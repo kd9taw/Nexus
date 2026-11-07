@@ -36,6 +36,7 @@ const EXPECTED_SECTIONS: FeatureId[] = [
   'sats',
   'awards',
   'stats',
+  'mail',
   'memories',
   'program',
 ]

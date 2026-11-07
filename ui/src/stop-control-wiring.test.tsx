@@ -312,6 +312,7 @@ function respond(cmd: string, args?: Record<string, unknown>): unknown {
   // A computer running its own station: the backend answers None, and the banner asks once. The
   // catch-all's `{}` would read as driving a remote station, asked every half second.
   if (cmd === 'client_status') return null
+  if (cmd === 'get_credentials_status' || cmd === 'winlink_mailbox_list') return []
   return {}
 }
 
@@ -1273,12 +1274,12 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
   const BAR_STOP = sectionFeatures()
     .map((f) => f.id as View)
     // Conditions (code id 'connect') draws no top bar since 2026-10-01 — the operator's ruled exception, held in "Connect — no radio
-    // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other eleven.
+    // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other twelve.
     .filter((v) => !COCKPITS.includes(v) && v !== 'connect')
 
-  it('control: the census is the eleven screens without a cockpit but Conditions, Field Day among them', () => {
+  it('control: the census is the twelve screens without a cockpit but Conditions, Field Day and Mail among them', () => {
     expect([...BAR_STOP].sort()).toEqual([
-      'awards', 'dxped', 'fieldDay', 'logbook', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
+      'awards', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
     ])
   })
 
@@ -1314,6 +1315,26 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
     const before = bridgeCalls.length
     await press(/^hold tx$/i)
     expect(bridgeCalls.slice(before).filter((c) => c.cmd === 'set_hold_tx_freq').map((c) => c.args)).toEqual([{ on: true }])
+  })
+
+  // Mail is the one screen in this census where an operator sits typing for minutes, with a rig
+  // that something else may be keying. Its own content is drawn (a crash inside it would leave the
+  // bar standing and pass the sweep above), and the bar's stop works from inside its text box.
+  it('mail: the screen itself is drawn, and Stop TX halts from the middle of a message', async () => {
+    everySectionOn()
+    await mountOn('mail')
+    await waitFor(() => expect(shown('main.mail-view'), 'control: Mail drew its own content').not.toBeNull())
+    const main = shown('main.mail-view')!
+    expect(main.querySelector('.cockpit-txdock'), 'Mail has no TX controls of its own').toBeNull()
+    fireEvent.click(within(main).getByRole('button', { name: EN['mail.compose.new'] }))
+    const box = main.querySelector('textarea')!
+    box.focus()
+    fireEvent.change(box, { target: { value: 'half a message' } })
+    const bar = document.querySelector<HTMLElement>('header.topbar')!
+    const stop = within(bar).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
+    expect(stop.disabled).toBe(false)
+    expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+    expect(box.value, 'the stop costs the operator nothing they typed').toBe('half a message')
   })
 
   it.each([

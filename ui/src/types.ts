@@ -4131,6 +4131,50 @@ export interface CallHistoryFile {
  *
  *  These Options carry no `skip_serializing_if` on the Rust side, so serde emits explicit
  *  `null` — declared `| null`, not `?:`. */
+/** One row of a mail folder (`WinlinkRow` in dto.rs). */
+export interface WinlinkRow {
+  mid: string
+  from: string
+  to: string[]
+  subject: string
+  /** The `Date:` header verbatim: the sender's clock. */
+  date: string
+  bodyLen: number
+  attachments: string[]
+  blobLen: number
+  /** False: the file on disk is not a readable message. It is still listed. */
+  parsed: boolean
+  /** When it reached this folder here, or null when that cannot be accounted for. */
+  arrivedUnix: number | null
+  unread: boolean
+}
+
+/** One message for the reader (`WinlinkMessage` in dto.rs). */
+export interface WinlinkMessage {
+  mid: string
+  headers: [string, string][]
+  body: string
+  attachments: { name: string; len: number }[]
+}
+
+/** The mail session (`WinlinkSession` in dto.rs). */
+export interface WinlinkSession {
+  /** A session has been started and has not ended. */
+  running: boolean
+  connected: boolean
+  loggedIn: boolean
+  bytesIn: number
+  bytesOut: number
+  lastByteUnix: number
+  received: string[]
+  sent: number
+  declined: number
+  /** The protocol's own log lines, shown as they are. */
+  traces: string[]
+  outcome: 'complete' | 'stopped' | 'peerClosed' | 'io' | null
+  failed: string | null
+}
+
 export interface CredStatus {
   /** Stable slug: 'lotw' | 'qrz-xml' | 'qrz-logbook' | 'eqsl' | 'clublog' | 'hrdlog' | 'wrl' |
    *  'cloudlog' | 'repeaterbook' | 'winlink'. Branch on THIS, never on `connector` (a display label). */

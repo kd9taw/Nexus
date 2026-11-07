@@ -104,6 +104,10 @@
       "label": "Stats"
     },
     {
+      "id": "mail",
+      "label": "Mail"
+    },
+    {
       "id": "pota",
       "label": "POTA / SOTA"
     }

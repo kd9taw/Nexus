@@ -5780,6 +5780,9 @@ pub struct WinlinkMessage {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WinlinkSession {
+    /// A session has been started and has not ended, which is true from before the TCP connection
+    /// is up. `outcome` says how the last one ended once this is false.
+    pub running: bool,
     /// The TCP connection to the CMS is up.
     pub connected: bool,
     /// The telnet pre-login finished — the B2F session has begun.
@@ -5792,6 +5795,10 @@ pub struct WinlinkSession {
     pub last_byte_unix: i64,
     /// MIDs stored this session, in arrival order.
     pub received: Vec<String>,
+    /// Outbound messages the server took this session.
+    pub sent: usize,
+    /// Outbound messages the server declined this session.
+    pub declined: usize,
     /// Protocol traces, display only.
     pub traces: Vec<String>,
     /// How the last session ended, once it has: "complete" | "stopped" | "peerClosed" | "io".
@@ -6327,11 +6334,14 @@ mod winlink_dto_tests {
                 "bytesIn",
                 "bytesOut",
                 "connected",
+                "declined",
                 "failed",
                 "lastByteUnix",
                 "loggedIn",
                 "outcome",
                 "received",
+                "running",
+                "sent",
                 "traces",
             ],
             "the session DTO's field set changed; every field here is polled to the front end"

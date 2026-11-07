@@ -4,7 +4,8 @@
 //! sockets; `tempo_net::wl2k` owns a socket and knows nothing about B2F (it cannot — `tempo-net`
 //! is a leaf over `std` with no `tempo-core` dependency). [`Driver`] is the join: it owns the
 //! session, implements [`tempo_net::wl2k::ByteSession`], answers the peer's proposals from this
-//! station's own mailbox, and writes every received message to disk.
+//! station's own mailbox, writes every received message to disk, offers everything in the outbox,
+//! and files each outbound message by what the peer answered.
 //!
 //! Because the seam is a trait rather than a socket, the **same** driver will be handed to the
 //! ARDOP transport with no change here — which is the whole reason the telnet path can settle the
@@ -78,6 +79,7 @@ use tempo_core::winlink::fbb::{HaveState, Proposal};
 use tempo_core::winlink::journal::{self, Event};
 use tempo_core::winlink::mailbox::{self, Mailbox};
 use tempo_core::winlink::message::assemble_b2;
+use tempo_core::winlink::outbox::{self, Outbox};
 use tempo_core::winlink::restore::{self, MailboxState};
 use tempo_core::winlink::ClientConfig;
 
@@ -141,6 +143,10 @@ pub struct SessionLog {
     elems: usize,
     /// Whether the ceiling has already refused something, so the note is written exactly once.
     full: bool,
+    /// Outbound messages the peer took this session. A count, for [`SessionLog::stored`]'s reason.
+    sent: usize,
+    /// Outbound messages the peer declined this session.
+    declined: usize,
 }
 
 impl SessionLog {
@@ -162,6 +168,16 @@ impl SessionLog {
     /// How many messages this session wrote to the mailbox. Never short.
     pub fn stored(&self) -> usize {
         self.stored
+    }
+
+    /// How many outbound messages the peer took this session.
+    pub fn sent(&self) -> usize {
+        self.sent
+    }
+
+    /// How many outbound messages the peer declined this session.
+    pub fn declined(&self) -> usize {
+        self.declined
     }
 
     /// Everything this log is holding on the peer's behalf, in charged bytes.
@@ -190,6 +206,8 @@ impl SessionLog {
             // Scalars: no buffer behind them.
             stored: _,
             full: _,
+            sent: _,
+            declined: _,
             elems,
         } = self;
         elems
@@ -333,6 +351,8 @@ impl SessionLog {
             stored,
             elems,
             full,
+            sent,
+            declined,
         } = self;
         into.traces
             .extend_from_slice(traces.get(into.traces.len()..).unwrap_or(&[]));
@@ -342,6 +362,8 @@ impl SessionLog {
         into.stored = *stored;
         into.elems = *elems;
         into.full = *full;
+        into.sent = *sent;
+        into.declined = *declined;
     }
 }
 
@@ -353,6 +375,8 @@ pub struct Driver {
     mailbox: Mailbox,
     /// The arrival/read record. One row appended per stored message.
     journal: journal::Journal,
+    /// Where what this session offers came from, and where it is filed afterwards.
+    outbox: Outbox,
     /// The mailbox state this session opened against — the answer to `have`.
     state: MailboxState,
     /// What has happened so far.
@@ -388,12 +412,35 @@ impl Driver {
                 HaveState::No
             }
         }));
+        let outbox = outbox::open(root);
+        let (pending, unreadable) = outbox.pending()?;
+        let mut log = SessionLog::default();
+        if unreadable > 0 {
+            log.trace(format!(
+                "{unreadable} message(s) in the outbox could not be read and were not offered"
+            ));
+        }
+        let outgoing: Vec<_> = pending
+            .iter()
+            .filter_map(|msg| {
+                let prepared = b2f::Outgoing::from_message(msg);
+                if prepared.is_none() {
+                    log.trace(format!(
+                        "{} could not be prepared and was not offered",
+                        String::from_utf8_lossy(&msg.mid)
+                    ));
+                }
+                prepared
+            })
+            .collect();
+        session.set_outbound(outgoing);
         Ok(Driver {
             session,
             mailbox: mailbox::open(root),
             journal: journal::open(root),
+            outbox,
             state,
-            log: SessionLog::default(),
+            log,
             now,
             root: root.to_path_buf(),
         })
@@ -447,6 +494,25 @@ impl Driver {
         self.log.arrived(mid);
     }
 
+    /// Files a message the peer took. The peer has it, so a failure here costs the filing and not
+    /// the mail: the next session offers it again and the peer declines it.
+    fn filed_sent(&mut self, mid: &[u8]) {
+        let shown = String::from_utf8_lossy(mid).into_owned();
+        self.log.sent += 1;
+        if let Err(e) = self.outbox.mark_sent(mid, (self.now)()) {
+            self.storage_failed(&shown, &format!("sent, but could not be filed: {e}"));
+        }
+    }
+
+    /// Files a message the peer declined, apart from what it took.
+    fn filed_declined(&mut self, mid: &[u8]) {
+        let shown = String::from_utf8_lossy(mid).into_owned();
+        self.log.declined += 1;
+        if let Err(e) = self.outbox.mark_declined(mid, (self.now)()) {
+            self.storage_failed(&shown, &format!("declined, but could not be filed: {e}"));
+        }
+    }
+
     /// Records a storage failure without ending the session.
     fn storage_failed(&mut self, mid: &str, why: &str) {
         self.log.fail(format!("{mid}: {why}"));
@@ -461,6 +527,8 @@ impl tempo_net::wl2k::ByteSession for Driver {
                 Action::Send(bytes) => out.push(bytes),
                 Action::Trace(t) => self.log.trace(t),
                 Action::Received(msg) => self.store(msg),
+                Action::Sent(mid) => self.filed_sent(&mid),
+                Action::Declined(mid) => self.filed_declined(&mid),
                 Action::Done => self.log.trace("session complete"),
                 Action::Failed(e) => self.log.fail(e.to_string()),
             }
