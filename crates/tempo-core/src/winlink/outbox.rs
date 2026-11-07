@@ -1,31 +1,41 @@
-//! Mail on its way out: the outbox, the sent copies, and what a server declined.
+//! Mail on its way out: the outbox, what may have crossed, sent copies, and what a server refused.
 //!
-//! Three folders beside the received mail, each a whole [`super::mailbox`] with its own blobs,
-//! index and journal, so everything that module and [`super::restore`] promise about a folder holds
-//! here without a second implementation:
+//! Four folders beside the received mail, each a whole [`super::mailbox`] with its own blobs, index
+//! and journal, so everything that module and [`super::restore`] promise about a folder holds here
+//! without a second implementation:
 //!
 //! ```text
-//! <root>/messages/            received mail
-//! <root>/outbox/messages/     composed and not yet taken by a server
-//! <root>/sent/messages/       taken by a server
-//! <root>/declined/messages/   a server said it already has it, or refuses it
+//! <root>/messages/              received mail
+//! <root>/outbox/messages/       composed, and not yet sent to anyone
+//! <root>/unconfirmed/messages/  started crossing, and the server has not said it got it
+//! <root>/sent/messages/         a server has it
+//! <root>/declined/messages/     a server would not take it
 //! ```
 //!
 //! Each folder's journal `Received` row is when the message arrived in *that folder*.
 //!
-//! **Why `declined` is not `sent`.** FBB has one character for both "I already have it" and "I
-//! refuse it". A message that crossed in a session whose acknowledgement was lost comes back as `-`
-//! the next time it is offered, and so does one a server will not take, and only the operator can
-//! read which from the message. Filing the second kind under Sent would be telling them it went.
+//! **`unconfirmed` is a state of knowledge, and the reason `declined` can be trusted.** A message
+//! moves there *before* its bytes are written ([`Outbox::mark_transferring`]), because FBB's
+//! acknowledgement is the peer's next line and a socket can drop before it. From then on nobody on
+//! this side knows whether it arrived. It is offered again next session under the same MID, and the
+//! server's answer settles it:
 //!
-//! **Nothing that crossed is ever deleted.** §97.309(b)(3) lets a Regional Director require a record
-//! of what a station sent, so the copy in `sent` or `declined` stays. [`Outbox::cancel`] removes
-//! only a message that is still in the outbox, which never left this computer as far as this
-//! station knows.
+//! | answer | never sent by us | in `unconfirmed` |
+//! |---|---|---|
+//! | `+` | it crosses | it crosses again |
+//! | `-` (does not want it) | `declined`: it cannot be our delivery | `sent`: it has what we sent |
+//! | `R` (refused) | `declined` | `declined` |
+//! | `=` (later) | stays put | stays put |
 //!
-//! The order in [`Outbox::file`] is copy, then journal, then remove: a crash leaves the message in
-//! both folders, and the next session offers it again and files it again under the same name.
-//! Mail cannot be lost in any of the gaps.
+//! Without the middle column, `-` meant two opposite things and delivered mail read as refused.
+//!
+//! **Nothing that may have crossed is ever deleted.** §97.309(b)(3) lets a Regional Director require
+//! a record of what a station sent, so the copy in `sent`, `declined` or `unconfirmed` stays.
+//! [`Outbox::cancel`] removes only what is still in the outbox, which never left this computer.
+//!
+//! Every move is copy, then journal, then remove: a crash leaves the message in two folders, and
+//! the next session offers it once and files it again under the same name. Mail cannot be lost in
+//! any of the gaps, and a message found in both `outbox` and `unconfirmed` counts as unconfirmed.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -37,6 +47,8 @@ use super::restore;
 
 /// The outbox folder under the mailbox root.
 pub const OUTBOX_DIR: &str = "outbox";
+/// The folder for what started crossing and has not been confirmed, under the mailbox root.
+pub const UNCONFIRMED_DIR: &str = "unconfirmed";
 /// The sent folder under the mailbox root.
 pub const SENT_DIR: &str = "sent";
 /// The declined folder under the mailbox root.
@@ -67,11 +79,17 @@ impl Outbox {
         mailbox::open(&self.folder(OUTBOX_DIR))
     }
 
+    /// The folder of what may have crossed, as a mailbox.
+    fn unconfirmed_box(&self) -> Mailbox {
+        mailbox::open(&self.folder(UNCONFIRMED_DIR))
+    }
+
     /// Whether this MID is already used by any message on this station, in any folder.
     pub fn knows(&self, mid: &[u8]) -> bool {
         [
             self.root.clone(),
             self.folder(OUTBOX_DIR),
+            self.folder(UNCONFIRMED_DIR),
             self.folder(SENT_DIR),
             self.folder(DECLINED_DIR),
         ]
@@ -90,52 +108,83 @@ impl Outbox {
         })
     }
 
-    /// Everything waiting to go, oldest first, and how many blobs could not be read as messages.
+    /// Everything to offer: what may already have crossed first, then what is waiting, each oldest
+    /// first, and how many blobs could not be read as messages.
     ///
-    /// A blob that will not parse is counted and left alone. It is on disk and it is the operator's,
-    /// and refusing to send the rest of the outbox over it would be worse.
+    /// Unconfirmed mail goes first because the operator is waiting to hear about it. A blob that will
+    /// not parse is counted and left alone. It is on disk and it is the operator's, and refusing to
+    /// send the rest over it would be worse.
     pub fn pending(&self) -> io::Result<(Vec<Message>, usize)> {
-        let root = self.folder(OUTBOX_DIR);
-        let state = restore::restore(&root)?;
-        let queue = self.queue_box();
-        let mut mids: Vec<&Vec<u8>> = state.index.entries.iter().map(|e| &e.mid).collect();
-        mids.sort_by_key(|mid| (state.arrived.get(*mid).copied(), mid.as_slice()));
+        let mut out: Vec<Message> = Vec::new();
         let mut unreadable = 0;
-        let mut out = Vec::with_capacity(mids.len());
-        for mid in mids {
-            match queue.read(mid).ok().and_then(|b| parse_b2(&b).ok()) {
-                Some(msg) => out.push(msg),
-                None => unreadable += 1,
+        for name in [UNCONFIRMED_DIR, OUTBOX_DIR] {
+            let root = self.folder(name);
+            let state = restore::restore(&root)?;
+            let folder = mailbox::open(&root);
+            let mut mids: Vec<&Vec<u8>> = state.index.entries.iter().map(|e| &e.mid).collect();
+            mids.sort_by_key(|mid| (state.arrived.get(*mid).copied(), mid.as_slice()));
+            for mid in mids {
+                if out.iter().any(|m| &m.mid == mid) {
+                    continue;
+                }
+                match folder.read(mid).ok().and_then(|b| parse_b2(&b).ok()) {
+                    Some(msg) => out.push(msg),
+                    None => unreadable += 1,
+                }
             }
         }
         Ok((out, unreadable))
     }
 
-    /// Files a message the server took under `sent`.
+    /// Records that this message is about to cross. Call it **before** writing any of its bytes.
+    /// A message already unconfirmed stays as it is, keeping the time it first crossed.
+    pub fn mark_transferring(&self, mid: &[u8], now: i64) -> io::Result<()> {
+        let unconfirmed = self.unconfirmed_box();
+        if unconfirmed.read(mid).is_ok() {
+            return self.queue_box().remove(mid);
+        }
+        let blob = self.queue_box().read(mid)?;
+        unconfirmed.store(mid, &blob)?;
+        journal::open(&self.folder(UNCONFIRMED_DIR)).append(&Event::Received {
+            mid: mid.to_vec(),
+            at: now,
+        })?;
+        self.queue_box().remove(mid)
+    }
+
+    /// Whether this message has started crossing in some session and has not been settled.
+    pub fn is_unconfirmed(&self, mid: &[u8]) -> bool {
+        self.unconfirmed_box().read(mid).is_ok()
+    }
+
+    /// Files a message the server has under `sent`.
     pub fn mark_sent(&self, mid: &[u8], now: i64) -> io::Result<()> {
         self.file(mid, SENT_DIR, now)
     }
 
-    /// Files a message the server declined under `declined`.
+    /// Files a message the server would not take under `declined`.
     pub fn mark_declined(&self, mid: &[u8], now: i64) -> io::Result<()> {
         self.file(mid, DECLINED_DIR, now)
     }
 
-    /// Moves a message out of the outbox. See the module header for the order.
+    /// Moves a message to where it ends up, from wherever it is. See the module header for the order.
     fn file(&self, mid: &[u8], folder: &str, now: i64) -> io::Result<()> {
         let queue = self.queue_box();
-        let blob = queue.read(mid)?;
+        let unconfirmed = self.unconfirmed_box();
+        let blob = unconfirmed.read(mid).or_else(|_| queue.read(mid))?;
         let root = self.folder(folder);
         mailbox::open(&root).store(mid, &blob)?;
         journal::open(&root).append(&Event::Received {
             mid: mid.to_vec(),
             at: now,
         })?;
+        unconfirmed.remove(mid)?;
         queue.remove(mid)
     }
 
     /// Takes back a message that has not gone. It is removed outright: nothing crossed, so there
-    /// is nothing a record would be a record of.
+    /// is nothing a record would be a record of. An unconfirmed message cannot be taken back: it may
+    /// have crossed, and this reaches only the outbox.
     pub fn cancel(&self, mid: &[u8]) -> io::Result<()> {
         self.queue_box().remove(mid)
     }
@@ -248,6 +297,63 @@ mod tests {
         assert!(mids(&root, OUTBOX_DIR).is_empty());
         let state = restore::restore(&root.join(SENT_DIR)).unwrap();
         assert_eq!(state.arrived.get(&b"AAA"[..]), Some(&200));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_message_that_may_have_crossed_moves_out_of_the_outbox_and_is_offered_first() {
+        let root = tmp("unconfirmed");
+        let outbox = open(&root);
+        outbox.queue(&message(b"AAA"), 100).unwrap();
+        outbox.queue(&message(b"BBB"), 200).unwrap();
+        outbox.mark_transferring(b"BBB", 300).unwrap();
+        assert_eq!(mids(&root, OUTBOX_DIR), [b"AAA".to_vec()]);
+        assert_eq!(mids(&root, UNCONFIRMED_DIR), [b"BBB".to_vec()]);
+        assert!(outbox.is_unconfirmed(b"BBB"));
+        assert!(!outbox.is_unconfirmed(b"AAA"));
+        let (pending, _) = outbox.pending().unwrap();
+        let order: Vec<&[u8]> = pending.iter().map(|m| m.mid.as_slice()).collect();
+        assert_eq!(order, [&b"BBB"[..], b"AAA"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn crossing_again_keeps_the_time_it_first_crossed() {
+        let root = tmp("again");
+        let outbox = open(&root);
+        outbox.queue(&message(b"AAA"), 100).unwrap();
+        outbox.mark_transferring(b"AAA", 200).unwrap();
+        outbox.mark_transferring(b"AAA", 300).unwrap();
+        let state = restore::restore(&root.join(UNCONFIRMED_DIR)).unwrap();
+        assert_eq!(state.arrived.get(&b"AAA"[..]), Some(&200));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_crash_between_the_copy_and_the_remove_offers_it_once_and_files_it_from_both() {
+        let root = tmp("both");
+        let outbox = open(&root);
+        let msg = message(b"AAA");
+        outbox.queue(&msg, 100).unwrap();
+        mailbox::open(&root.join(UNCONFIRMED_DIR))
+            .store(b"AAA", &assemble_b2(&msg).unwrap())
+            .unwrap();
+        assert_eq!(outbox.pending().unwrap().0.len(), 1, "offered twice");
+        outbox.mark_sent(b"AAA", 200).unwrap();
+        assert!(mids(&root, OUTBOX_DIR).is_empty());
+        assert!(mids(&root, UNCONFIRMED_DIR).is_empty());
+        assert_eq!(mids(&root, SENT_DIR), [b"AAA".to_vec()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_unconfirmed_message_cannot_be_taken_back() {
+        let root = tmp("nocancel");
+        let outbox = open(&root);
+        outbox.queue(&message(b"AAA"), 100).unwrap();
+        outbox.mark_transferring(b"AAA", 200).unwrap();
+        outbox.cancel(b"AAA").unwrap();
+        assert_eq!(mids(&root, UNCONFIRMED_DIR), [b"AAA".to_vec()]);
         let _ = std::fs::remove_dir_all(&root);
     }
 

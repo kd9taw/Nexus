@@ -4169,6 +4169,8 @@ export interface WinlinkSession {
   received: string[]
   sent: number
   declined: number
+  /** Started crossing this session, and nothing has confirmed them. */
+  unconfirmed: number
   /** The protocol's own log lines, shown as they are. */
   traces: string[]
   outcome: 'complete' | 'stopped' | 'peerClosed' | 'io' | null

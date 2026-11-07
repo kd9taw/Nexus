@@ -18,7 +18,8 @@ and it joins the rail.
 ## Set up your account
 
 Under **Account**, check your callsign and type your Winlink password, then press
-**Save password**. The password goes into this computer's keychain. Nexus never shows
+**Save password**. Nexus remembers the callsign you type here, separately from your station
+callsign, because a Winlink account can be a different one. The password goes into this computer's keychain. Nexus never shows
 it again, and it does not cross the network: the server asks a question that only
 someone with the password can answer, and Nexus sends the answer.
 
@@ -33,7 +34,7 @@ Press **Get and send mail**. Nexus opens one session, sends what is in your Outb
 collects what is waiting for you, and closes. It only does this when you press the
 button: it never connects by itself, never checks on a timer, and does not retry after
 a failure. **Disconnect** ends a session early, and it is safe: anything the server has
-not confirmed stays in your Outbox.
+not confirmed stays on this computer, in Outbox or Unconfirmed.
 
 The **Session** pane shows what happened in the server's and the protocol's own words.
 If something goes wrong, the answer is usually in that log.
@@ -60,15 +61,17 @@ radio may carry still apply.
 - **Outbox** holds what is waiting to go.
 - **Sent** holds what a server took. Those copies stay. Nexus keeps a record of what
   your station sent, and there is no delete for it.
-- **Declined** holds what a server answered it already has, or refuses. The protocol
-  uses one answer for both, so Nexus cannot tell you which. If a session dropped just
-  after sending, the message probably arrived and the server is saying it already has
-  it. If not, the server refused it, so it did not go.
+- **Unconfirmed** holds what was being sent when a connection was lost. It may have
+  arrived, and nobody on this side can know yet, so **you do not need to write it again**.
+  The next session offers it again under the same message identity. If the server says it
+  already has it, it moves to Sent. If the server does not have it, it goes again. You
+  cannot take these back, because they may already have gone.
+- **Declined** holds what a server would not take, so as far as Nexus knows it was not
+  delivered. Mail that was sent and then unconfirmed does not end up here just because the
+  server already has it.
 
-A message counts as sent only once the server speaks again after taking it. If the
-connection drops before that, the message stays in your Outbox and is offered again
-next time under the same message identity, which a server that already has it should
-decline. That is how Declined can hold a message that did arrive.
+A message counts as sent only once the server speaks again after taking it. These answers
+have only been seen from a stand-in server so far, so a real one may differ.
 
 ## Where it lives
 

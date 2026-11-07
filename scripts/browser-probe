@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage|mail
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -144,6 +144,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         ATU ON is lit, a click tunes, and the right-click and long-press menu
                         switches the tuner out clear of Stop TX, with a planted overflow and a
                         cover that must be caught (ui/probe/atu-probe.mjs)
+  --desktop mail        the Mail screen at the CORE screens and small windows:
+                        its folders, reader, account and session controls on screen, in
+                        each state, and a covered control seen as covered
+                        (ui/probe/mail-probe.mjs)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:
                         the dock's Messages box, Edit keys and the eight
                         F-keys (and, while editing, the eight key boxes and Defaults)
@@ -546,14 +550,14 @@ USAGE
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
 # `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide`,
-# `boardeditlangs`, `radioframematrix`, `radioframestage` and `radioframestagecw` are APPENDED, so no probe before them changed
+# `boardeditlangs`, `radioframematrix`, `radioframestage`, `radioframestagecw` and `mail` are APPENDED, so no probe before them changed
 # shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
   callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage
-  headheight boardeditwide boardeditlangs radioframematrix radioframestage radioframestagecw)
+  headheight boardeditwide boardeditlangs radioframematrix radioframestage radioframestagecw mail)
 
 SCENARIO='stream'
 SHARD=''
@@ -650,6 +654,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = contactcard ] && exec node "$ROOT/ui/probe/contactcard-probe.mjs"
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
+  [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
   [ "$DESKTOP" = waterfalls ] && exec node "$ROOT/ui/probe/waterfalls-probe.mjs"
   [ "$DESKTOP" = txmeters ] && exec node "$ROOT/ui/probe/txmeters-probe.mjs"
   [ "$DESKTOP" = txmeterspane ] && exec node "$ROOT/ui/probe/txmeterspane-probe.mjs"

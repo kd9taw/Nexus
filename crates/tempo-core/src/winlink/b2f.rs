@@ -259,8 +259,9 @@
 //! [`Session::set_outbound`] queues what to propose, at most [`MAX_BLOCK_PROPOSALS`] to a block.
 //! A queued message is compressed before the session opens and owned by this station, so
 //! [`Session::held_bytes`] does not charge it: the bound there is on what the *peer* can make the
-//! session hold. Each message leaves the session as [`Action::Sent`], [`Action::Declined`] or,
-//! when the peer defers it or the socket drops, nothing at all, and nothing means it stays queued.
+//! session hold. Each message leaves the session as [`Action::Sent`], [`Action::AlreadyHeld`],
+//! [`Action::Refused`] or, when the peer defers it or the socket drops, nothing at all. Nothing
+//! means it stays queued, and [`Action::Transferring`] is what says whether it may have crossed.
 //!
 //! # The store seam
 //!
@@ -469,9 +470,19 @@ pub enum Action {
     /// The peer took this outbound message and has since spoken, which is its acknowledgement
     /// (module header, "Whose turn it is").
     Sent(Vec<u8>),
-    /// The peer answered that it will not take this outbound message: it already has it or refuses
-    /// it, and the wire does not say which. It must not be offered again.
-    Declined(Vec<u8>),
+    /// This outbound message is about to cross. Comes **before** the [`Action::Send`] that carries
+    /// it, so the caller can record that first: from here on, nobody on this side can know whether
+    /// the peer got it until the peer speaks, and a crash or a dropped socket must not lose that.
+    Transferring(Vec<u8>),
+    /// The peer answered `-` about this outbound message. Whether that is delivery or refusal turns
+    /// on whether we ever sent it, which this session cannot know: [`Action::Transferring`] may have
+    /// been in an earlier session. Either way it must not be offered again.
+    AlreadyHeld(Vec<u8>),
+    /// The peer refused this outbound message. It must not be offered again.
+    Refused(Vec<u8>),
+    /// The peer reported an error in its own words, on a `***` line. ⚠️ A reading, not a citation:
+    /// unproven until a live capture shows how a refusal really looks.
+    PeerError(String),
     /// A human-readable protocol event, for the log and the telemetry pane. Display only: nothing
     /// parses a `Trace`, and its bytes-to-text rendering is lossy on purpose.
     Trace(String),
@@ -923,6 +934,9 @@ impl Session {
                 }
                 self.handle_command(line, out);
             }
+            // The peer telling us what is wrong: its own words are the operator's only clue, and the
+            // session goes on until the peer closes, because a line we misread must not end it.
+            b'*' if line.starts_with(b"***") => out.push(Action::PeerError(show(line))),
             // A CMS puts banner and MOTD text on the same stream. Refusing the session over a
             // line we do not recognise would refuse a working server for saying hello, which is
             // the forward-compatibility trap `sid.rs` documents at length. The integrity checks
@@ -1112,6 +1126,7 @@ impl Session {
                     return;
                 }
                 FsAnswer::Accept { offset } => {
+                    out.push(Action::Transferring(message.mid.clone()));
                     out.push(Action::Send(fbb::frame_transfer(
                         &message.title,
                         offset,
@@ -1119,12 +1134,19 @@ impl Session {
                     )));
                     self.unconfirmed.push(message.mid);
                 }
-                FsAnswer::Decline => {
+                FsAnswer::AlreadyHeld => {
                     out.push(Action::Trace(format!(
-                        "the peer declined {}: it already has it or refuses it",
+                        "the peer does not want {}: it says it already has it",
                         show(&message.mid)
                     )));
-                    out.push(Action::Declined(message.mid));
+                    out.push(Action::AlreadyHeld(message.mid));
+                }
+                FsAnswer::Refused => {
+                    out.push(Action::Trace(format!(
+                        "the peer refused {}",
+                        show(&message.mid)
+                    )));
+                    out.push(Action::Refused(message.mid));
                 }
                 FsAnswer::Defer => out.push(Action::Trace(format!(
                     "the peer deferred {}; it stays queued",
@@ -1330,7 +1352,7 @@ impl Session {
             .collect();
         out.push(Action::Trace(format!(
             "answered the block: {} ({} transfer(s) to come)",
-            show(&answer),
+            show(answer.trim_ascii_end()),
             self.accepted.len()
         )));
         out.push(Action::Send(answer));
@@ -1444,18 +1466,8 @@ impl Session {
                     show(title),
                     show(offset)
                 )));
-                // The title is a cross-check, not the message's identity — `parse_b2` lifts the
-                // authoritative `Mid:` out of the body itself, so a mismatch is worth saying out
-                // loud and is not worth failing a transfer that will name itself in a moment.
-                if let Some(expected) = self.accepted.front() {
-                    if !title.is_empty() && title != expected.mid.as_slice() {
-                        out.push(Action::Trace(format!(
-                            "transfer title {} does not match the proposal it answers ({})",
-                            show(title),
-                            show(&expected.mid)
-                        )));
-                    }
-                }
+                // Not compared to anything. A sender's title is its subject, and `parse_b2` lifts the
+                // authoritative `Mid:` out of the body itself.
             }
             Frame::Data(data) => self.image.extend_from_slice(&data),
             Frame::Eot => self.complete_transfer(out),
@@ -1998,6 +2010,38 @@ mod tests {
         assert_eq!(actions.last(), Some(&Action::Done));
     }
 
+    /// The record of "this may have crossed" must exist before the bytes do.
+    #[test]
+    fn a_transfer_is_announced_before_the_bytes_that_carry_it() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+        session.feed(GREETING);
+        let actions = session.feed(b"FS +\r");
+        let announced = actions
+            .iter()
+            .position(|a| *a == Action::Transferring(b"OUTMID000001".to_vec()))
+            .expect("the transfer was not announced");
+        let sent = actions
+            .iter()
+            .position(|a| matches!(a, Action::Send(_)))
+            .expect("nothing crossed");
+        assert!(announced < sent, "{actions:?}");
+    }
+
+    #[test]
+    fn a_refusal_and_a_message_already_held_are_different_answers() {
+        let mut session = client();
+        session.set_outbound(vec![
+            outgoing(b"HELDMID00001", b"a"),
+            outgoing(b"REFUSED00001", b"b"),
+        ]);
+        session.feed(GREETING);
+        let actions = session.feed(b"FS -R\r");
+        assert!(actions.contains(&Action::AlreadyHeld(b"HELDMID00001".to_vec())));
+        assert!(actions.contains(&Action::Refused(b"REFUSED00001".to_vec())));
+        assert!(sends(&actions).is_empty());
+    }
+
     #[test]
     fn declined_is_final_and_deferred_stays_queued_and_neither_crosses() {
         let mut session = client();
@@ -2008,7 +2052,7 @@ mod tests {
         session.feed(GREETING);
         let actions = session.feed(b"FS -=\r");
         assert!(sends(&actions).is_empty(), "nothing was accepted");
-        assert!(actions.contains(&Action::Declined(b"HELDMID00001".to_vec())));
+        assert!(actions.contains(&Action::AlreadyHeld(b"HELDMID00001".to_vec())));
         assert!(
             sent_mids(&actions).is_empty(),
             "a deferred message is not sent"

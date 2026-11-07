@@ -59013,14 +59013,14 @@ fn winlink_read_message(root: &Path, mid: &str) -> Result<WinlinkMessage, String
 /// The root of one of the folders outbound mail lives in. Anything else is refused before a path
 /// is built: `folder` comes from the front end, and this is a filesystem path.
 fn winlink_folder_root(folder: &str) -> Result<PathBuf, String> {
-    use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR};
+    use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
     match folder {
-        OUTBOX_DIR | SENT_DIR | DECLINED_DIR => Ok(winlink_dir().join(folder)),
+        OUTBOX_DIR | UNCONFIRMED_DIR | SENT_DIR | DECLINED_DIR => Ok(winlink_dir().join(folder)),
         _ => Err("that is not a Winlink folder".into()),
     }
 }
 
-/// The outbox, sent or declined list, newest first, in the inbox list's own shape.
+/// The outbox, unconfirmed, sent or declined list, newest first, in the inbox list's own shape.
 #[tauri::command(async)]
 fn winlink_folder_list(folder: String) -> Result<Vec<WinlinkRow>, String> {
     let state = tempo_core::winlink::restore::restore(&winlink_folder_root(&folder)?)
@@ -59028,7 +59028,7 @@ fn winlink_folder_list(folder: String) -> Result<Vec<WinlinkRow>, String> {
     Ok(winlink_rows_from(&state))
 }
 
-/// One message from the outbox, sent or declined folder.
+/// One message from the outbox, unconfirmed, sent or declined folder.
 #[tauri::command(async)]
 fn winlink_folder_message(folder: String, mid: String) -> Result<WinlinkMessage, String> {
     winlink_read_message(&winlink_folder_root(&folder)?, &mid)
@@ -59409,9 +59409,11 @@ fn winlink_start(
                 let stored = t_log.lock().unwrap_or_else(|e| e.into_inner()).stored();
                 let log = t_log.lock().unwrap_or_else(|e| e.into_inner());
                 format!(
-                    "session ended ({token}); {stored} message(s) stored, {} sent, {} declined",
+                    "session ended ({token}); {stored} message(s) stored, {} sent, {} declined, \
+                     {} unconfirmed",
                     log.sent(),
-                    log.declined()
+                    log.declined(),
+                    log.unconfirmed()
                 )
             });
             *t_outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(token.to_string());
@@ -59474,6 +59476,7 @@ fn winlink_session_status() -> Result<WinlinkSession, String> {
             .collect(),
         sent: log.sent(),
         declined: log.declined(),
+        unconfirmed: log.unconfirmed(),
         traces: log.traces().to_vec(),
         outcome,
         failed: log.failed().map(str::to_owned),
@@ -59571,10 +59574,10 @@ mod tests {
         );
     }
 
-    /// `folder` comes from the front end and becomes a path, so only the three names are a folder.
+    /// `folder` comes from the front end and becomes a path, so only the four names are a folder.
     #[test]
     fn a_winlink_folder_is_one_of_three_names_and_never_a_path() {
-        for name in ["outbox", "sent", "declined"] {
+        for name in ["outbox", "unconfirmed", "sent", "declined"] {
             assert!(super::winlink_folder_root(name).is_ok(), "{name}");
         }
         for name in [

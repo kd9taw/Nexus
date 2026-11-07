@@ -285,11 +285,12 @@ fn an_empty_session_on_both_sides_ends_cleanly_and_stores_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The whole reason delivery is confirmed by the server's next line. The server takes the message
-/// and the socket goes. Next time it is offered again, the server says it has it, and it is out of
-/// the outbox with nothing lost and nothing doubled.
+/// Delivered mail must never read as refused. The server takes the message and the socket goes
+/// before it can say so, so nobody on this side knows whether it arrived. It is held apart as
+/// unconfirmed, and next time it is offered under the same MID. A server that says it already has
+/// it is confirming delivery of the very message we sent it, so that files under Sent.
 #[test]
-fn a_socket_that_drops_after_the_transfer_leaves_the_message_queued_for_next_time() {
+fn a_message_taken_before_a_drop_is_unconfirmed_and_then_sent_never_declined() {
     let root = tmp("drop");
     queue(&root, b"OUTMID000001", "Going out");
     let (outcome, _, log) = session(&root, |peer| {
@@ -299,9 +300,14 @@ fn a_socket_that_drops_after_the_transfer_leaves_the_message_queued_for_next_tim
         peer.read_transfer(&lines[0]);
     });
     assert_eq!(outcome, Outcome::PeerClosed, "traces: {:?}", log.traces());
-    assert_eq!(log.sent(), 0);
-    assert_eq!(mids(&root.join(OUTBOX_DIR)), ["OUTMID000001"]);
+    assert_eq!(log.sent(), 0, "nothing has confirmed it");
+    assert_eq!(mids(&root.join("unconfirmed")), ["OUTMID000001"]);
+    assert!(
+        mids(&root.join(OUTBOX_DIR)).is_empty(),
+        "it is not simply waiting to go"
+    );
     assert!(mids(&root.join(SENT_DIR)).is_empty());
+    assert!(mids(&root.join(DECLINED_DIR)).is_empty());
 
     let (outcome, _, log) = session(&root, |peer| {
         let block = peer.accept_login();
@@ -311,10 +317,96 @@ fn a_socket_that_drops_after_the_transfer_leaves_the_message_queued_for_next_tim
         assert_eq!(peer.line(), b"FQ");
     });
     assert_eq!(outcome, Outcome::Complete, "traces: {:?}", log.traces());
-    assert_eq!((log.sent(), log.declined()), (0, 1));
-    assert!(mids(&root.join(OUTBOX_DIR)).is_empty());
-    assert_eq!(mids(&root.join(DECLINED_DIR)), ["OUTMID000001"]);
+    assert_eq!((log.sent(), log.declined()), (1, 0));
+    assert!(mids(&root.join("unconfirmed")).is_empty());
+    assert_eq!(mids(&root.join(SENT_DIR)), ["OUTMID000001"]);
+    assert!(
+        mids(&root.join(DECLINED_DIR)).is_empty(),
+        "delivered mail was filed as refused"
+    );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The other answer to the same re-offer: the server does not have it, so it crosses again under
+/// the same MID, and only the server's next line makes it sent.
+#[test]
+fn a_message_the_server_never_got_goes_again_under_the_same_mid() {
+    let root = tmp("resend");
+    let msg = queue(&root, b"OUTMID000001", "Going out");
+    session(&root, |peer| {
+        let block = peer.accept_login();
+        let lines = Peer::proposals(&block);
+        peer.say(b"FS +\r");
+        peer.read_transfer(&lines[0]);
+    });
+    let (outcome, _, log) = session(&root, move |peer| {
+        let block = peer.accept_login();
+        let lines = Peer::proposals(&block);
+        peer.say(b"FS +\r");
+        assert_eq!(peer.read_transfer(&lines[0]), msg, "not the same message");
+        peer.say(b"FF\r");
+        assert_eq!(peer.line(), b"FQ");
+    });
+    assert_eq!(outcome, Outcome::Complete, "traces: {:?}", log.traces());
+    assert_eq!(log.sent(), 1);
+    assert!(mids(&root.join("unconfirmed")).is_empty());
+    assert_eq!(mids(&root.join(SENT_DIR)), ["OUTMID000001"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A drop before the server has even answered our proposals: nothing crossed, so it is still just
+/// waiting to go. "Unconfirmed" must mean what it says.
+#[test]
+fn a_drop_before_the_transfer_leaves_the_message_in_the_outbox() {
+    let root = tmp("early");
+    queue(&root, b"OUTMID000001", "Going out");
+    session(&root, |peer| {
+        peer.accept_login();
+    });
+    assert_eq!(mids(&root.join(OUTBOX_DIR)), ["OUTMID000001"]);
+    assert!(mids(&root.join("unconfirmed")).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `-` on a message we never sent cannot be our delivery, and `R` is a refusal whatever went
+/// before. Those two, and only those, file under Declined.
+#[test]
+fn only_a_real_refusal_files_under_declined() {
+    let root = tmp("refusal");
+    queue(&root, b"OUTMID000001", "Never crossed");
+    queue(&root, b"OUTMID000002", "Refused outright");
+    let (_, _, log) = session(&root, |peer| {
+        let block = peer.accept_login();
+        assert_eq!(Peer::proposals(&block).len(), 2);
+        peer.say(b"FS -R\r");
+        peer.say(b"FF\r");
+        assert_eq!(peer.line(), b"FQ");
+    });
+    assert_eq!((log.sent(), log.declined()), (0, 2));
+    let mut declined = mids(&root.join(DECLINED_DIR));
+    declined.sort();
+    assert_eq!(declined, ["OUTMID000001", "OUTMID000002"]);
+
+    // R after a drop: we sent it and the server says no. That is a refusal, not a delivery.
+    let root2 = tmp("refusal2");
+    queue(&root2, b"OUTMID000003", "Sent, then refused");
+    session(&root2, |peer| {
+        let block = peer.accept_login();
+        let lines = Peer::proposals(&block);
+        peer.say(b"FS +\r");
+        peer.read_transfer(&lines[0]);
+    });
+    let (_, _, log) = session(&root2, |peer| {
+        peer.accept_login();
+        peer.say(b"FS R\r");
+        peer.say(b"FF\r");
+        assert_eq!(peer.line(), b"FQ");
+    });
+    assert_eq!((log.sent(), log.declined()), (0, 1));
+    assert_eq!(mids(&root2.join(DECLINED_DIR)), ["OUTMID000003"]);
+    assert!(mids(&root2.join(SENT_DIR)).is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&root2);
 }
 
 #[test]
@@ -327,10 +419,14 @@ fn a_server_that_refuses_the_login_costs_no_mail_and_says_why_in_the_session_log
     });
     assert_eq!(outcome, Outcome::PeerClosed);
     assert!(
+        log.failed()
+            .is_some_and(|f| f.contains("Secure login failed")),
+        "the server's own words are the operator's only clue, so they are the failure: {:?}",
         log.traces()
-            .iter()
-            .any(|t| t.contains("Secure login failed")),
-        "the server's own words are the operator's only clue: {:?}",
+    );
+    assert!(
+        !log.traces().iter().any(|t| t.contains("ignored")),
+        "a refusal is not something to call ignored: {:?}",
         log.traces()
     );
     assert_eq!(mids(&root.join(OUTBOX_DIR)), ["OUTMID000001"]);

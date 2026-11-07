@@ -145,8 +145,10 @@ pub struct SessionLog {
     full: bool,
     /// Outbound messages the peer took this session. A count, for [`SessionLog::stored`]'s reason.
     sent: usize,
-    /// Outbound messages the peer declined this session.
+    /// Outbound messages the peer would not take this session.
     declined: usize,
+    /// Outbound messages that started crossing this session and that nothing has confirmed.
+    unconfirmed: usize,
 }
 
 impl SessionLog {
@@ -175,9 +177,14 @@ impl SessionLog {
         self.sent
     }
 
-    /// How many outbound messages the peer declined this session.
+    /// How many outbound messages the peer would not take this session.
     pub fn declined(&self) -> usize {
         self.declined
+    }
+
+    /// How many outbound messages started crossing this session and have not been confirmed.
+    pub fn unconfirmed(&self) -> usize {
+        self.unconfirmed
     }
 
     /// Everything this log is holding on the peer's behalf, in charged bytes.
@@ -208,6 +215,7 @@ impl SessionLog {
             full: _,
             sent: _,
             declined: _,
+            unconfirmed: _,
             elems,
         } = self;
         elems
@@ -353,6 +361,7 @@ impl SessionLog {
             full,
             sent,
             declined,
+            unconfirmed,
         } = self;
         into.traces
             .extend_from_slice(traces.get(into.traces.len()..).unwrap_or(&[]));
@@ -364,6 +373,7 @@ impl SessionLog {
         into.full = *full;
         into.sent = *sent;
         into.declined = *declined;
+        into.unconfirmed = *unconfirmed;
     }
 }
 
@@ -494,17 +504,52 @@ impl Driver {
         self.log.arrived(mid);
     }
 
+    /// Records that a message is about to cross, before any of its bytes are written.
+    ///
+    /// A failure here is reported and the transfer goes on: the bytes are already decided, and the
+    /// message is still on disk in the outbox. What it costs is the record, so a later `-` would read
+    /// as a refusal, which is why it is loud.
+    fn filed_transferring(&mut self, mid: &[u8]) {
+        self.log.unconfirmed += 1;
+        if let Err(e) = self.outbox.mark_transferring(mid, (self.now)()) {
+            let shown = String::from_utf8_lossy(mid).into_owned();
+            self.storage_failed(
+                &shown,
+                &format!("could not record that it is crossing: {e}"),
+            );
+        }
+    }
+
     /// Files a message the peer took. The peer has it, so a failure here costs the filing and not
-    /// the mail: the next session offers it again and the peer declines it.
+    /// the mail: the next session offers it again and the peer says it has it.
     fn filed_sent(&mut self, mid: &[u8]) {
         let shown = String::from_utf8_lossy(mid).into_owned();
         self.log.sent += 1;
+        self.log.unconfirmed = self.log.unconfirmed.saturating_sub(1);
         if let Err(e) = self.outbox.mark_sent(mid, (self.now)()) {
             self.storage_failed(&shown, &format!("sent, but could not be filed: {e}"));
         }
     }
 
-    /// Files a message the peer declined, apart from what it took.
+    /// The peer says it already has this message. If we sent it, that is delivery. If we never did,
+    /// it cannot be, and the peer is declining it for a reason of its own. See
+    /// `tempo_core::winlink::outbox`'s table.
+    fn filed_already_held(&mut self, mid: &[u8]) {
+        if self.outbox.is_unconfirmed(mid) {
+            let shown = String::from_utf8_lossy(mid).into_owned();
+            self.log.trace(format!(
+                "{shown} was sent in an earlier session and the peer has it"
+            ));
+            self.log.sent += 1;
+            if let Err(e) = self.outbox.mark_sent(mid, (self.now)()) {
+                self.storage_failed(&shown, &format!("sent, but could not be filed: {e}"));
+            }
+        } else {
+            self.filed_declined(mid);
+        }
+    }
+
+    /// Files a message the peer would not take, apart from what it took.
     fn filed_declined(&mut self, mid: &[u8]) {
         let shown = String::from_utf8_lossy(mid).into_owned();
         self.log.declined += 1;
@@ -528,8 +573,11 @@ impl tempo_net::wl2k::ByteSession for Driver {
                 Action::Trace(t) => self.log.trace(t),
                 Action::Received(msg) => self.store(msg),
                 Action::Sent(mid) => self.filed_sent(&mid),
-                Action::Declined(mid) => self.filed_declined(&mid),
+                Action::Transferring(mid) => self.filed_transferring(&mid),
+                Action::AlreadyHeld(mid) => self.filed_already_held(&mid),
+                Action::Refused(mid) => self.filed_declined(&mid),
                 Action::Done => self.log.trace("session complete"),
+                Action::PeerError(words) => self.log.fail(format!("the server says: {words}")),
                 Action::Failed(e) => self.log.fail(e.to_string()),
             }
         }

@@ -2778,8 +2778,8 @@ export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_mailbox_list')
 }
 
-/** Winlink mail: the outbox, sent or declined list. */
-export function winlinkFolder(folder: 'outbox' | 'sent' | 'declined'): Promise<import('./types').WinlinkRow[]> {
+/** Winlink mail: the outbox, unconfirmed, sent or declined list. */
+export function winlinkFolder(folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined'): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_folder_list', { folder })
 }
 
@@ -2788,9 +2788,9 @@ export function winlinkMessage(mid: string): Promise<import('./types').WinlinkMe
   return invoke('winlink_message', { mid })
 }
 
-/** Winlink mail: one message from the outbox, sent or declined folder. */
+/** Winlink mail: one message from the outbox, unconfirmed, sent or declined folder. */
 export function winlinkFolderMessage(
-  folder: 'outbox' | 'sent' | 'declined',
+  folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined',
   mid: string,
 ): Promise<import('./types').WinlinkMessage> {
   return invoke('winlink_folder_message', { folder, mid })

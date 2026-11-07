@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { __resetDurableForTest } from '../features/durableStore'
 import { t } from '../i18n'
 import { composeErrorText, MailView } from './MailView'
 
@@ -30,6 +31,7 @@ const IDLE = {
   received: [],
   sent: 0,
   declined: 0,
+  unconfirmed: 0,
   traces: [],
   outcome: null,
   failed: null,
@@ -55,6 +57,8 @@ const button = (key: Parameters<typeof t>[0]) => screen.getByRole('button', { na
 beforeEach(() => {
   ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke }
   invoked.length = 0
+  localStorage.clear()
+  __resetDurableForTest()
   answers = {
     winlink_mailbox_list: [],
     winlink_folder_list: [],
@@ -176,6 +180,86 @@ describe('connecting', () => {
   })
 })
 
+describe('the account callsign', () => {
+  const box = () => screen.getByLabelText(t('mail.account.callsign')) as HTMLInputElement
+
+  it('is still there after a restart, and wins over the station callsign', async () => {
+    render(<MailView />)
+    await screen.findByDisplayValue('N0CALL')
+    fireEvent.change(box(), { target: { value: 'w1aw' } })
+    expect(box().value).toBe('W1AW')
+    cleanup()
+    render(<MailView />)
+    await screen.findByDisplayValue('W1AW')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(box().value, 'the station callsign must not overwrite the saved one').toBe('W1AW')
+  })
+
+  it('is what a session logs in with', async () => {
+    localStorage.setItem('nexus.mail.callsign', 'W1AW')
+    answers.winlink_connect = undefined
+    render(<MailView />)
+    await screen.findByDisplayValue('W1AW')
+    fireEvent.click(button('mail.session.connect'))
+    await waitFor(() => expect(called('winlink_connect')).toHaveLength(1))
+    expect(called('winlink_connect')[0].args).toEqual({ callsign: 'W1AW', password: '' })
+  })
+
+  it('falls back to the station callsign once it is cleared', async () => {
+    localStorage.setItem('nexus.mail.callsign', 'W1AW')
+    render(<MailView />)
+    await screen.findByDisplayValue('W1AW')
+    fireEvent.change(box(), { target: { value: '' } })
+    cleanup()
+    render(<MailView />)
+    await screen.findByDisplayValue('N0CALL')
+  })
+
+  it('still works where the browser refuses to store anything', async () => {
+    const refuse = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage is off')
+    })
+    const refuseSet = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage is off')
+    })
+    try {
+      render(<MailView />)
+      await screen.findByDisplayValue('N0CALL')
+      fireEvent.change(box(), { target: { value: 'w1aw' } })
+      expect(box().value).toBe('W1AW')
+    } finally {
+      refuse.mockRestore()
+      refuseSet.mockRestore()
+    }
+  })
+})
+
+describe('mail whose fate is unknown', () => {
+  it('has a folder of its own that says not to write it again, and cannot be taken back', async () => {
+    answers.winlink_folder_list = (a: unknown) =>
+      (a as { folder: string }).folder === 'unconfirmed' ? [{ ...ROW, unread: false }] : []
+    answers.winlink_folder_message = { mid: ROW.mid, headers: [], body: 'crossing', attachments: [] }
+    render(<MailView />)
+    fireEvent.click(screen.getByRole('tab', { name: t('mail.folder.unconfirmed') }))
+    expect(await screen.findByText(t('mail.folder.unconfirmedHint'))).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: /Radiogram/ }))
+    await screen.findByText('crossing')
+    expect(screen.queryByRole('button', { name: t('mail.reader.cancel') })).toBeNull()
+    expect(called('winlink_folder_list').some((c) => (c.args as { folder: string }).folder === 'unconfirmed')).toBe(true)
+  })
+
+  it('is called out when a session ends with mail unconfirmed, and not otherwise', async () => {
+    answers.winlink_session_status = { ...IDLE, outcome: 'peerClosed', unconfirmed: 1 }
+    render(<MailView />)
+    expect(await screen.findByText(t('mail.session.unconfirmedNote'))).toBeTruthy()
+    cleanup()
+    answers.winlink_session_status = { ...IDLE, outcome: 'complete', unconfirmed: 0 }
+    render(<MailView />)
+    await screen.findByText(t('mail.session.outcome.complete'))
+    expect(screen.queryByText(t('mail.session.unconfirmedNote'))).toBeNull()
+  })
+})
+
 describe('reading', () => {
   it('opens a message, marks it read once, and offers a reply to its sender', async () => {
     answers.winlink_mailbox_list = [ROW]
@@ -197,6 +281,18 @@ describe('reading', () => {
     fireEvent.click(button('mail.reader.reply'))
     expect((screen.getByLabelText(t('mail.compose.to')) as HTMLInputElement).value).toBe('W1AW')
     expect((screen.getByLabelText(t('mail.compose.subject')) as HTMLInputElement).value).toBe('Re: Radiogram')
+  })
+
+  it('forgets the Outbox note once the operator has moved on', async () => {
+    answers.winlink_compose = 'ABCDEF123456'
+    render(<MailView />)
+    await screen.findByDisplayValue('N0CALL')
+    fireEvent.click(button('mail.compose.new'))
+    fireEvent.change(screen.getByLabelText(t('mail.compose.to')), { target: { value: 'W1AW' } })
+    fireEvent.click(button('mail.compose.queue'))
+    await screen.findByText(t('mail.compose.queued'))
+    fireEvent.click(screen.getByRole('tab', { name: t('mail.folder.sent') }))
+    expect(screen.queryByText(t('mail.compose.queued'))).toBeNull()
   })
 
   it('still lists a file it cannot read, and says so', async () => {

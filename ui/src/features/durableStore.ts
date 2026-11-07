@@ -56,6 +56,7 @@ export const DURABLE_KEYS: readonly string[] = [
   'nexus.memory.bank.v2',
   'nexus.memory.bank.v1', // the orphaned predecessor: carried so an old install is not stranded
   'nexus.watchlist',
+  'nexus.mail.callsign',
   'nexus.sats.chasing',
   'nexus.dxped.chasing',
   'nexus.sats.alarms',
@@ -123,6 +124,7 @@ export const STATION_KEYS: readonly string[] = [
   'nexus.dxped.alarms',
   'nexus.dxped.alarms.fired',
   'nexus.dxped.chasing',
+  'nexus.mail.callsign',
   'nexus.memory.bank.v1',
   'nexus.memory.bank.v2',
   'nexus.profiles',

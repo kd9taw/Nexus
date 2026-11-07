@@ -411,17 +411,20 @@ pub enum FsAnswer {
         /// Where in the compressed body to start.
         offset: u32,
     },
-    /// Do not send it, and do not offer it again: the peer already has it or refuses it. The wire
-    /// has no field that says which.
-    Decline,
+    /// Do not send it: `-`, FBB's "I don't want" this one, which is what a peer says about a MID it
+    /// already holds. What that means for the mail depends on whether we ever sent it, which only
+    /// the caller knows.
+    AlreadyHeld,
+    /// `R`: the peer refuses this message. It has been told about it and will not take it.
+    Refused,
     /// Not now. The message stays queued for another session.
     Defer,
 }
 
 /// Parses the characters of an `FS` line, the part after `FS `, into one answer per proposal.
 ///
-/// The answers from f6fbb.org/fbbdoc/docfwpro.htm: `+` accepts, `-` declines, `=` defers, and the
-/// protocol's later `R` (rejected), `H` (held) and `E` (format error). `Y`, `N`, `L` and `A` are
+/// The answers from f6fbb.org/fbbdoc/docfwpro.htm: `+` accepts, `-` says it is not wanted, `=`
+/// defers, and the protocol's later `R` (rejected), `H` (held) and `E` (format error). `Y`, `N`, `L` and `A` are
 /// the older letters for `+`, `-`, `=` and `!`. `H` and `E` defer rather than decline because a
 /// held or malformed message has not been finished with, and deferring keeps it in the outbox.
 ///
@@ -437,7 +440,8 @@ pub fn parse_fs_answers(body: &[u8]) -> Option<Vec<FsAnswer>> {
         i += 1;
         answers.push(match code {
             b'+' | b'Y' => FsAnswer::Accept { offset: 0 },
-            b'-' | b'N' | b'R' => FsAnswer::Decline,
+            b'-' | b'N' => FsAnswer::AlreadyHeld,
+            b'R' => FsAnswer::Refused,
             b'=' | b'L' | b'H' | b'E' => FsAnswer::Defer,
             b'!' | b'A' => {
                 let from = i;
@@ -1001,9 +1005,9 @@ mod outbound_tests {
             Some(vec![
                 accept,
                 accept,
-                FsAnswer::Decline,
-                FsAnswer::Decline,
-                FsAnswer::Decline,
+                FsAnswer::AlreadyHeld,
+                FsAnswer::AlreadyHeld,
+                FsAnswer::Refused,
                 FsAnswer::Defer,
                 FsAnswer::Defer,
                 FsAnswer::Defer,

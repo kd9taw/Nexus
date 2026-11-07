@@ -5797,8 +5797,10 @@ pub struct WinlinkSession {
     pub received: Vec<String>,
     /// Outbound messages the server took this session.
     pub sent: usize,
-    /// Outbound messages the server declined this session.
+    /// Outbound messages the server would not take this session.
     pub declined: usize,
+    /// Outbound messages that started crossing this session and that nothing has confirmed.
+    pub unconfirmed: usize,
     /// Protocol traces, display only.
     pub traces: Vec<String>,
     /// How the last session ended, once it has: "complete" | "stopped" | "peerClosed" | "io".
@@ -6343,6 +6345,7 @@ mod winlink_dto_tests {
                 "running",
                 "sent",
                 "traces",
+                "unconfirmed",
             ],
             "the session DTO's field set changed; every field here is polled to the front end"
         );

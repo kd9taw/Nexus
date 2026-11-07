@@ -31,15 +31,16 @@ import {
   winlinkMessage,
   winlinkSessionStatus,
 } from '../api'
+import { durableGet, durableRemove, durableSet } from '../features/durableStore'
 import { t } from '../i18n'
 import type { WinlinkMessage, WinlinkRow, WinlinkSession } from '../types'
 import { usePinnedScroll } from '../usePinnedScroll'
 import { useRegionCols } from '../useRegionCols'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 
-type Folder = 'inbox' | 'outbox' | 'sent' | 'declined'
+type Folder = 'inbox' | 'outbox' | 'unconfirmed' | 'sent' | 'declined'
 
-const FOLDERS: Folder[] = ['inbox', 'outbox', 'sent', 'declined']
+const FOLDERS: Folder[] = ['inbox', 'outbox', 'unconfirmed', 'sent', 'declined']
 
 function folderLabel(folder: Folder): string {
   switch (folder) {
@@ -47,6 +48,8 @@ function folderLabel(folder: Folder): string {
       return t('mail.folder.inbox')
     case 'outbox':
       return t('mail.folder.outbox')
+    case 'unconfirmed':
+      return t('mail.folder.unconfirmed')
     case 'sent':
       return t('mail.folder.sent')
     case 'declined':
@@ -94,6 +97,11 @@ function outcomeText(outcome: NonNullable<WinlinkSession['outcome']>): string {
   }
 }
 
+/** The account callsign when the operator has typed one, which may not be the station's own. */
+const CALLSIGN_KEY = 'nexus.mail.callsign'
+
+const NOTHING_SCROLLS_THE_WINDOW = { block: 'nearest' } as const
+
 const EMPTY_DRAFT = { to: '', cc: '', subject: '', body: '' }
 
 /** A comma-separated box as the list the command takes. */
@@ -121,7 +129,7 @@ export function MailView() {
   const [composeError, setComposeError] = useState<string | null>(null)
   const [queuedNote, setQueuedNote] = useState(false)
 
-  const [callsign, setCallsign] = useState('')
+  const [callsign, setCallsign] = useState(() => durableGet(CALLSIGN_KEY) ?? '')
   const [passwordStored, setPasswordStored] = useState(false)
   const [password, setPassword] = useState('')
   const [accountError, setAccountError] = useState<string | null>(null)
@@ -131,6 +139,11 @@ export function MailView() {
   const [connectError, setConnectError] = useState<string | null>(null)
 
   const logPin = usePinnedScroll<HTMLPreElement>()
+  // A narrow region stacks the panes, so what the operator just opened can be below the fold.
+  const messageFrame = useRef<HTMLElement>(null)
+  const showMessagePane = () => {
+    window.requestAnimationFrame(() => messageFrame.current?.scrollIntoView?.(NOTHING_SCROLLS_THE_WINDOW))
+  }
 
   const loadFolder = useCallback(async (which: Folder) => {
     try {
@@ -195,6 +208,7 @@ export function MailView() {
     setSelected(mid)
     setMessage(null)
     setReaderError(null)
+    showMessagePane()
     try {
       setMessage(folder === 'inbox' ? await winlinkMessage(mid) : await winlinkFolderMessage(folder, mid))
       if (folder === 'inbox' && rows.find((r) => r.mid === mid)?.unread) {
@@ -207,6 +221,7 @@ export function MailView() {
   }
 
   const switchFolder = (next: Folder) => {
+    setQueuedNote(false)
     setFolder(next)
     setSelected(null)
     setMessage(null)
@@ -218,6 +233,7 @@ export function MailView() {
     setComposing(true)
     setComposeError(null)
     setQueuedNote(false)
+    showMessagePane()
   }
 
   const queue = async () => {
@@ -264,6 +280,12 @@ export function MailView() {
     }
   }
 
+  const changeCallsign = (next: string) => {
+    setCallsign(next)
+    if (next.trim() === '') durableRemove(CALLSIGN_KEY)
+    else durableSet(CALLSIGN_KEY, next)
+  }
+
   const savePassword = async () => {
     setAccountError(null)
     try {
@@ -287,6 +309,7 @@ export function MailView() {
 
   const connect = async () => {
     setConnectError(null)
+    setQueuedNote(false)
     setClaiming(true)
     try {
       await winlinkConnect(callsign)
@@ -325,6 +348,7 @@ export function MailView() {
         </button>
       </div>
       <div className="mail-rows">
+        {folder === 'unconfirmed' && <p className="mail-note">{t('mail.folder.unconfirmedHint')}</p>}
         {folder === 'declined' && <p className="mail-note">{t('mail.folder.declinedHint')}</p>}
         {listError && (
           <p className="mail-error" role="alert">
@@ -356,7 +380,7 @@ export function MailView() {
 
   const composeForm = (
     <form
-      className="mail-form"
+      className="mail-form mail-compose"
       onSubmit={(e) => {
         e.preventDefault()
         void queue()
@@ -387,7 +411,7 @@ export function MailView() {
           onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
         />
       </label>
-      <label>
+      <label className="mail-compose-body">
         {t('mail.compose.body')}
         <textarea
           className="settings-input"
@@ -460,7 +484,7 @@ export function MailView() {
   )
 
   const messagePane = (
-    <CockpitPaneFrame key="message" title={t('mail.pane.message')} paneId="message" weight={2}>
+    <CockpitPaneFrame key="message" title={t('mail.pane.message')} paneId="message" weight={2} paneRef={messageFrame}>
       {composing ? composeForm : reader}
     </CockpitPaneFrame>
   )
@@ -481,7 +505,7 @@ export function MailView() {
             value={callsign}
             autoComplete="off"
             spellCheck={false}
-            onChange={(e) => setCallsign(e.target.value.toUpperCase())}
+            onChange={(e) => changeCallsign(e.target.value.toUpperCase())}
           />
         </label>
         <label>
@@ -517,6 +541,7 @@ export function MailView() {
 
   const sessionPane = (
     <CockpitPaneFrame key="session" title={t('mail.pane.session')} paneId="session">
+      <div className="mail-session">
       <div className="mail-form">
         <div className="mail-actions">
           {running ? (
@@ -542,6 +567,11 @@ export function MailView() {
             {connectError}
           </p>
         )}
+        {(session?.unconfirmed ?? 0) > 0 && session?.running === false && (
+          <p className="mail-note mail-note-warn" role="status">
+            {t('mail.session.unconfirmedNote')}
+          </p>
+        )}
         {session?.failed && (
           <p className="mail-error" role="alert">
             {session.failed}
@@ -561,11 +591,13 @@ export function MailView() {
       <pre className="mail-log" ref={logPin.ref} aria-label={t('mail.session.log')} tabIndex={0}>
         {(session?.traces ?? []).join('\n')}
       </pre>
+      </div>
     </CockpitPaneFrame>
   )
 
-  // Three tracks on a wide region; below that the two columns of mail share one, and a narrow region
-  // stacks them and scrolls. KEYED, as every region's columns are.
+  // Three tracks on a wide region and two below that. A narrow region is ONE column, not the same two
+  // stacked: each would be its own scroller sharing the height, and Message would get a sliver of it.
+  // KEYED, as every region's columns are.
   const { ref: panesRef, cols } = useRegionCols<HTMLDivElement>(3)
   const tracks: Array<[key: string, panes: ReactElement[]]> =
     cols === 3
@@ -574,10 +606,12 @@ export function MailView() {
           ['message', [messagePane]],
           ['side', [accountPane, sessionPane]],
         ]
-      : [
-          ['folders', [foldersPane, messagePane]],
-          ['side', [accountPane, sessionPane]],
-        ]
+      : cols === 2
+        ? [
+            ['folders', [foldersPane, messagePane]],
+            ['side', [accountPane, sessionPane]],
+          ]
+        : [['folders', [foldersPane, messagePane, accountPane, sessionPane]]]
 
   return (
     <main className="layout single mail-view">
