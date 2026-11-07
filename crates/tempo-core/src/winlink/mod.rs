@@ -12,11 +12,13 @@
 //! open a port, or read a clock.
 
 pub mod b2f;
+pub mod compose;
 pub mod fbb;
 pub mod journal;
 pub mod lzhuf;
 pub mod mailbox;
 pub mod message;
+pub mod outbox;
 pub mod restore;
 pub mod secure;
 pub mod sid;

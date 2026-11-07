@@ -22,17 +22,32 @@
 //! <  [WL2K-5.0-B2FWIHJM$]            the peer announces itself
 //! <  ;PQ: 41913235                   the secure-login challenge
 //! >  ;FW: N0CALL                     |
-//! >  [Nexus-1.0-B2FHM$]              | one block: who we forward for, who we are,
+//! >  [Nexus-1.1-B2FHM$]              | one block: who we forward for, who we are,
 //! >  ;PR: 74706169                   | the challenge answered, the identity line,
-//! >  ; WL2K DE N0CALL                | and "nothing to propose"
-//! >  FF                              |
+//! >  ; WL2K DE N0CALL                | and our first turn: our proposals, or
+//! >  FF                              | "nothing to propose"
 //! <  FC EM ABCDEFGHIJKL 598 365 0    the peer offers a message
 //! <  F> 76                           and closes the block with its checksum
 //! >  FS +                            one answer per proposal, in order: send it
 //! <  <SOH>…<STX>…<EOT><cks>          the body, binary-framed, LZHUF-compressed
+//! >  FF                              the turn is ours again, and we have nothing
 //! <  FF                              nothing more from the peer
 //! >  FQ                              nor from us: end the session
 //! ```
+//!
+//! # Whose turn it is
+//!
+//! FBB reverses direction after every block: "When the other BBS has received all the asked
+//! messages, it acknowledges by sending its proposal, and the system is reversed. If it has no
+//! message to send, it only sends a line: FF" (f6fbb.org/fbbdoc/docfwpro.htm). So a turn ends in a
+//! proposal block or `FF`, the other side answers and takes its turn, and `FQ` is said by whichever
+//! side has nothing after hearing that the other has nothing too. [`Session::take_turn`] is that
+//! rule, and it runs from three places: the greeting, a peer's `FF`, and the end of a peer's block.
+//!
+//! The same sentence is why delivery is confirmed by the peer's *next line* and not by writing the
+//! `EOT`. "It acknowledges by sending its proposal": anything the peer says next, a proposal, `FF`
+//! or `FQ`, means it took the transfer. A socket that drops first leaves the message in the outbox,
+//! and the next session offers it again by the same MID, which a peer that already has it declines.
 //!
 //! # Six readings, not citations
 //!
@@ -239,13 +254,17 @@
 //! the 5,751,076 comes from; and the two live-heap transients. Each was taken in a debug build on
 //! this machine with a private `CARGO_TARGET_DIR`, which is the second half of reproducing one.
 //!
-//! # What this engine does not do yet
+//! # Sending
 //!
-//! It **proposes nothing**: its greeting block ends in `FF` and it answers every inbound `FF` with
-//! `FQ`. Outbound mail needs our own `FC` lines, our `F>` checksum, the peer's `FS` answer read
-//! back, and a SOH/STX/EOT stream built rather than only parsed; none of that is here.
+//! [`Session::set_outbound`] queues what to propose, at most [`MAX_BLOCK_PROPOSALS`] to a block.
+//! A queued message is compressed before the session opens and owned by this station, so
+//! [`Session::held_bytes`] does not charge it: the bound there is on what the *peer* can make the
+//! session hold. Each message leaves the session as [`Action::Sent`], [`Action::Declined`] or,
+//! when the peer defers it or the socket drops, nothing at all, and nothing means it stays queued.
 //!
-//! What *is* here now is the store seam it was written around: [`Session::set_have`] installs the
+//! # The store seam
+//!
+//! [`Session::set_have`] installs the
 //! callback [`Session::close_proposal_block`] consults, so a station declines mail it already
 //! holds instead of downloading it twice. Unset, it answers [`fbb::HaveState::No`] for every MID,
 //! which is `+` — the offline default every test in this file and the golden replay run under, and
@@ -257,7 +276,7 @@
 
 use std::collections::VecDeque;
 
-use super::fbb::{self, FbbError, Frame, Framer, HaveState, Proposal};
+use super::fbb::{self, FbbError, Frame, Framer, FsAnswer, HaveState, Proposal};
 use super::lzhuf;
 use super::message::{self, Message};
 use super::secure;
@@ -273,19 +292,23 @@ pub const SID_PRODUCT: &[u8] = b"Nexus";
 /// release number.** Wiring `CARGO_PKG_VERSION` in here would put the release number on the wire
 /// at the cost of breaking the golden transcript on every release, for a field no peer reads.
 /// It moves when the B2F implementation's behaviour moves, and then fixture #1 moves with it.
-pub const SID_VERSION: &[u8] = b"1.0";
+/// `1.1` is the first version that proposes outbound mail and takes its turn after a peer's block.
+pub const SID_VERSION: &[u8] = b"1.1";
 
 /// The flag letters our SID advertises: `B2` (message format) + `F` (FBB forwarding) + `H` + `M`.
 ///
 /// **Reading 5.** `B2` and `F` are the two capabilities this implementation actually requires and
-/// implements — [`super::sid`] refuses a peer that lacks either. `H` and `M` are carried because
-/// this is verbatim the flag set of the client the CMS is built and tested against (`B2FHM$`),
-/// which is the strongest interop
-/// evidence available offline. ⚠️ Their exact meanings are not established from the documents
-/// available here, so this constant advertises two letters whose semantics we cannot state. If a
-/// live CMS ever behaves as though we claimed something we do not do, narrowing this to `B2F` is
-/// the first experiment and touches nothing else.
+/// implements — [`super::sid`] refuses a peer that lacks either. `H` and `M` are the flags Winlink
+/// clients commonly carry beside them. ⚠️ Their exact meanings are not established from the
+/// documents available here, so this constant advertises two letters whose semantics we cannot
+/// state. If a live CMS ever behaves as though we claimed something we do not do, narrowing this
+/// to `B2F` is the first experiment and touches nothing else.
 pub const SID_FLAGS: &[u8] = b"B2FHM";
+
+/// The most proposals this station puts in one block. FBB: "A proposal can handle up to five FB
+/// command lines". This caps what we send and never what we accept; the module header says why
+/// those are different.
+pub const MAX_BLOCK_PROPOSALS: usize = 5;
 
 /// Longest FBB command line this session will hold in order to interpret it, in bytes. A line
 /// over it is **discarded, not fatal**. Matching `aprsis`'s bound.
@@ -443,6 +466,12 @@ pub enum Action {
     Send(Vec<u8>),
     /// A fully received, checksum-verified, decompressed and parsed inbound message.
     Received(Message),
+    /// The peer took this outbound message and has since spoken, which is its acknowledgement
+    /// (module header, "Whose turn it is").
+    Sent(Vec<u8>),
+    /// The peer answered that it will not take this outbound message: it already has it or refuses
+    /// it, and the wire does not say which. It must not be offered again.
+    Declined(Vec<u8>),
     /// A human-readable protocol event, for the log and the telemetry pane. Display only: nothing
     /// parses a `Trace`, and its bytes-to-text rendering is lossy on purpose.
     Trace(String),
@@ -579,6 +608,43 @@ pub struct Session {
     /// the offline default that every existing test and the golden replay run under, so
     /// installing this changes nothing until a caller sets it.
     have: Option<HaveFn>,
+    /// Messages to propose in a later turn, in order.
+    outbound: VecDeque<Outgoing>,
+    /// The block we have proposed and the peer has not answered. Non-empty is what "waiting for an
+    /// `FS`" means, so no separate flag can disagree with it.
+    proposed: Vec<Outgoing>,
+    /// MIDs transferred in full and not yet acknowledged by the peer's next line.
+    unconfirmed: Vec<Vec<u8>>,
+}
+
+/// One outbound message, compressed and ready to propose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outgoing {
+    /// The MID it is proposed under.
+    mid: Vec<u8>,
+    /// The SOH title: the message's subject.
+    title: Vec<u8>,
+    /// The size of the assembled message before compression.
+    u_size: u32,
+    /// The LZHUF image, which is what crosses the wire.
+    image: Vec<u8>,
+}
+
+impl Outgoing {
+    /// Prepares a message for proposal. `None` when it has no B2 representation or will not fit
+    /// the size fields of an `FC` line, either of which means it cannot be offered at all.
+    pub fn from_message(msg: &Message) -> Option<Outgoing> {
+        let plain = message::assemble_b2(msg).ok()?;
+        let u_size = u32::try_from(plain.len()).ok()?;
+        let image = lzhuf::compress(&plain);
+        u32::try_from(image.len()).ok()?;
+        Some(Outgoing {
+            mid: msg.mid.clone(),
+            title: msg.headers.get(b"Subject").unwrap_or_default().to_vec(),
+            u_size,
+            image,
+        })
+    }
 }
 
 /// The store callback [`Session::set_have`] installs: given one of the peer's proposals, say
@@ -613,7 +679,16 @@ impl Session {
             image: Vec::new(),
             binary_bytes: 0,
             have: None,
+            outbound: VecDeque::new(),
+            proposed: Vec::new(),
+            unconfirmed: Vec::new(),
         }
+    }
+
+    /// Queues what this session will propose, in order. Call it before the first [`Session::feed`]:
+    /// the greeting block carries the first proposals.
+    pub fn set_outbound(&mut self, outbound: Vec<Outgoing>) {
+        self.outbound = outbound.into();
     }
 
     /// Answers the peer's proposals from this station's own store.
@@ -760,6 +835,11 @@ impl Session {
             // whatever the mailbox behind it holds is the mailbox's own bound, not this session's.
             // Charged zero deliberately — see this function's warning about `_`.
             have: _,
+            // Ours, from the outbox: the module header's "Sending". The peer's answers shrink
+            // these three and cannot grow them.
+            outbound: _,
+            proposed: _,
+            unconfirmed: _,
         } = self;
         buf.capacity()
             + peer_sid.as_ref().map_or(0, |sid| {
@@ -924,7 +1004,8 @@ impl Session {
             return false;
         }
         if !self.greeted {
-            let block = self.greeting_block();
+            let mut block = self.greeting_block();
+            block.extend_from_slice(&self.next_turn(out));
             out.push(Action::Send(block));
             self.greeted = true;
         }
@@ -934,10 +1015,9 @@ impl Session {
 
     /// Our whole opening block, as one write.
     ///
-    /// Five lines, and spec §2.8's structural identity is three of them: `;FW:` names the station
-    /// we forward for, the SID names what we can carry, and the `; <target> DE <call>` comment
-    /// (reading 4) puts both callsigns in the transcript. The block ends in `FF` because this
-    /// implementation proposes nothing — see the module header's last section.
+    /// Spec §2.8's structural identity is three of these lines: `;FW:` names the station we forward
+    /// for, the SID names what we can carry, and the `; <target> DE <call>` comment (reading 4) puts
+    /// both callsigns in the transcript. Our first turn follows in the same write.
     fn greeting_block(&self) -> Vec<u8> {
         let mut block = Vec::new();
         block.extend_from_slice(b";FW: ");
@@ -964,9 +1044,94 @@ impl Session {
         block.extend_from_slice(b" DE ");
         block.extend_from_slice(&self.callsign);
         block.push(b'\r');
-
-        block.extend_from_slice(b"FF\r");
         block
+    }
+
+    /// What this station says when the turn is its own: its next proposal block, or `FF`.
+    ///
+    /// Moves up to [`MAX_BLOCK_PROPOSALS`] messages from `outbound` to `proposed`, so what the
+    /// `FS` answer is matched against is exactly what went on the wire.
+    fn next_turn(&mut self, out: &mut Vec<Action>) -> Vec<u8> {
+        let take = self.outbound.len().min(MAX_BLOCK_PROPOSALS);
+        if take == 0 {
+            return b"FF\r".to_vec();
+        }
+        self.proposed = self.outbound.drain(..take).collect();
+        let mut block = Vec::new();
+        for message in &self.proposed {
+            out.push(Action::Trace(format!(
+                "proposing {} ({} bytes, {} compressed)",
+                show(&message.mid),
+                message.u_size,
+                message.image.len()
+            )));
+            block.extend_from_slice(&fbb::proposal_line(
+                &message.mid,
+                message.u_size,
+                message.image.len() as u32,
+            ));
+        }
+        let checksum = fbb::fb_checksum(&block);
+        block.extend_from_slice(format!("F> {checksum:02X}\r").as_bytes());
+        block
+    }
+
+    /// The turn is ours after a peer's block: propose what is queued, or say `FF`.
+    fn take_turn(&mut self, out: &mut Vec<Action>) {
+        let turn = self.next_turn(out);
+        out.push(Action::Send(turn));
+    }
+
+    /// The peer has spoken after our transfers, which is its acknowledgement of them. See the
+    /// module header, "Whose turn it is".
+    fn confirm_transfers(&mut self, out: &mut Vec<Action>) {
+        for mid in std::mem::take(&mut self.unconfirmed) {
+            out.push(Action::Trace(format!("the peer has taken {}", show(&mid))));
+            out.push(Action::Sent(mid));
+        }
+    }
+
+    /// The peer's `FS` line for the block we proposed: send what it accepted, in proposal order.
+    fn handle_fs_answer(&mut self, line: &[u8], out: &mut Vec<Action>) {
+        let answers = fbb::parse_fs_answers(&line[3..]);
+        let Some(answers) = answers.filter(|a| a.len() == self.proposed.len()) else {
+            self.fail(
+                out,
+                SessionError::Protocol("the FS answer does not match the block we proposed"),
+            );
+            return;
+        };
+        out.push(Action::Trace(format!("peer answered: {}", show(line))));
+        for (message, answer) in std::mem::take(&mut self.proposed).into_iter().zip(answers) {
+            match answer {
+                FsAnswer::Accept { offset } if offset as usize > message.image.len() => {
+                    self.fail(
+                        out,
+                        SessionError::Protocol("the peer asked to resume past the end of a body"),
+                    );
+                    return;
+                }
+                FsAnswer::Accept { offset } => {
+                    out.push(Action::Send(fbb::frame_transfer(
+                        &message.title,
+                        offset,
+                        &message.image,
+                    )));
+                    self.unconfirmed.push(message.mid);
+                }
+                FsAnswer::Decline => {
+                    out.push(Action::Trace(format!(
+                        "the peer declined {}: it already has it or refuses it",
+                        show(&message.mid)
+                    )));
+                    out.push(Action::Declined(message.mid));
+                }
+                FsAnswer::Defer => out.push(Action::Trace(format!(
+                    "the peer deferred {}; it stays queued",
+                    show(&message.mid)
+                ))),
+            }
+        }
     }
 
     /// The `;PR:` line for the challenge in hand. Empty when there is none.
@@ -989,26 +1154,49 @@ impl Session {
         // `F>` and `FS ` are checked before the generic `F<code> ` proposal shape, because `>`
         // and `S` are both syntactically valid proposal codes and would otherwise be deferred.
         if line == b"FQ" {
+            self.confirm_transfers(out);
             out.push(Action::Trace("peer ended the session (FQ)".into()));
             self.finish(out);
-        } else if line == b"FF" {
-            // We propose nothing, so an inbound "nothing more from me" ends the session. When the
-            // mailbox lands this is where an outbound proposal block goes instead.
-            out.push(Action::Trace(
-                "peer has nothing more (FF); closing with FQ".into(),
-            ));
-            out.push(Action::Send(b"FQ\r".to_vec()));
-            self.finish(out);
-        } else if line.starts_with(b"F>") {
-            self.close_proposal_block(line, out);
         } else if line.starts_with(b"FS ") {
-            // We proposed nothing, so there is nothing for an inbound FS to answer. Traced rather
-            // than refused: it costs nothing and a refusal here would end a working session.
-            out.push(Action::Trace(format!(
-                "unexpected FS answer (this session proposed nothing): {}",
-                show(line)
-            )));
+            if self.proposed.is_empty() {
+                // We have nothing outstanding for an inbound FS to answer. Traced rather than
+                // refused: it costs nothing and a refusal here would end a working session.
+                out.push(Action::Trace(format!(
+                    "unexpected FS answer (nothing of ours is waiting for one): {}",
+                    show(line)
+                )));
+            } else {
+                self.handle_fs_answer(line, out);
+            }
+        } else if !self.proposed.is_empty() {
+            if line == b"FF" {
+                // Reading 1 closes our greeting on the first command after a SID, so this can be
+                // the very line that opened our turn. Our proposals still stand.
+                out.push(Action::Trace(
+                    "peer said FF; still waiting for its answer to our proposals".into(),
+                ));
+            } else {
+                self.fail(
+                    out,
+                    SessionError::Protocol("the peer did not answer the block we proposed"),
+                );
+            }
+        } else if line == b"FF" {
+            self.confirm_transfers(out);
+            if self.outbound.is_empty() {
+                out.push(Action::Trace(
+                    "peer has nothing more (FF); closing with FQ".into(),
+                ));
+                out.push(Action::Send(b"FQ\r".to_vec()));
+                self.finish(out);
+            } else {
+                self.take_turn(out);
+            }
+        } else if line.starts_with(b"F>") {
+            self.confirm_transfers(out);
+            self.close_proposal_block(line, out);
         } else if line.len() > 2 && line[2] == b' ' {
+            self.confirm_transfers(out);
             self.handle_proposal(line, out);
         } else {
             out.push(Action::Trace(format!(
@@ -1146,7 +1334,10 @@ impl Session {
             self.accepted.len()
         )));
         out.push(Action::Send(answer));
-        if !self.accepted.is_empty() {
+        if self.accepted.is_empty() {
+            // Nothing is coming, so the answer itself ended the peer's turn.
+            self.take_turn(out);
+        } else {
             self.state = State::Binary;
             // Belt and braces, and **no test covers it**: measured, deleting this line leaves the
             // whole crate green. Every path that reaches here has `binary_bytes` already at zero —
@@ -1326,8 +1517,9 @@ impl Session {
         )));
         out.push(Action::Received(msg));
         if self.accepted.is_empty() {
-            // Back to line mode for the peer's `FF`/`FQ`, or its next proposal block.
+            // Back to line mode, and the turn is ours: the module header's "Whose turn it is".
             self.state = State::Line;
+            self.take_turn(out);
         }
     }
 
@@ -1603,6 +1795,305 @@ mod tests {
         assert_eq!(session.accepted.len(), 2);
     }
 
+    /// A peer that has offered one message, framed exactly as a real transfer is. Everything up to
+    /// and including the EOT, and nothing after it: what happens next is what these tests ask.
+    fn peer_offers_one_message(mid: &[u8]) -> Vec<u8> {
+        let plain = message::assemble_b2(&Message {
+            mid: mid.to_vec(),
+            body: b"hello".to_vec(),
+            ..Message::default()
+        })
+        .unwrap();
+        let image = lzhuf::compress(&plain);
+        let line = format!(
+            "FC EM {} {} {} 0\r",
+            String::from_utf8_lossy(mid),
+            plain.len(),
+            image.len()
+        );
+        let mut wire = Vec::from(&b"[WL2K-5.0-B2FWIHJM$]\r;PQ: 41913235\r"[..]);
+        wire.extend_from_slice(line.as_bytes());
+        wire.extend_from_slice(
+            format!("F> {:02X}\r", fbb::fb_checksum(line.as_bytes())).as_bytes(),
+        );
+        let mut title = mid.to_vec();
+        title.extend_from_slice(b"\x000\x00");
+        wire.push(0x01);
+        wire.push(title.len() as u8);
+        wire.extend_from_slice(&title);
+        for block in image.chunks(250) {
+            wire.push(0x02);
+            wire.push(block.len() as u8);
+            wire.extend_from_slice(block);
+        }
+        let sum = image.iter().fold(0u8, |a, b| a.wrapping_add(*b));
+        wire.push(0x04);
+        wire.push(0u8.wrapping_sub(sum));
+        wire
+    }
+
+    fn sends(actions: &[Action]) -> Vec<u8> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Send(bytes) => Some(bytes.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    fn client() -> Session {
+        Session::new(
+            &ClientConfig {
+                callsign: "N0CALL".into(),
+                password: "pw".into(),
+            },
+            Role::Client,
+        )
+    }
+
+    /// FBB: "When the other BBS has received all the asked messages, it acknowledges by sending
+    /// its proposal, and the system is reversed. If it has no message to send, it only sends a
+    /// line: FF." A peer that has just finished sending is waiting for that line. A session that
+    /// goes quiet here and waits for the peer's `FF` is two stations each waiting for the other:
+    /// an open socket, no data, for ever, with mail already on disk.
+    #[test]
+    fn after_taking_a_block_the_turn_is_ours_and_we_say_so() {
+        let mut session = client();
+        let actions = session.feed(&peer_offers_one_message(b"ABCDEFGHIJKL"));
+        assert!(
+            actions.iter().any(|a| matches!(a, Action::Received(_))),
+            "the message was not delivered: {actions:?}"
+        );
+        let sent = String::from_utf8_lossy(&sends(&actions)).into_owned();
+        assert!(
+            sent.ends_with("FS +\rFF\r"),
+            "the turn came back to us and we did not take it: {sent:?}"
+        );
+        assert!(!session.wants_close(), "the peer may still have mail");
+    }
+
+    /// The same turn when nothing was accepted: no transfer is coming, so the answer itself hands
+    /// the turn back. Waiting here is the identical deadlock, one state earlier.
+    #[test]
+    fn declining_a_whole_block_also_hands_the_turn_back() {
+        let mut session = client();
+        session.set_have(Box::new(|_| HaveState::Yes));
+        let wire = peer_offers_one_message(b"ABCDEFGHIJKL");
+        let upto = wire.iter().position(|&b| b == 0x01).unwrap();
+        let sent = sends(&session.feed(&wire[..upto]));
+        let sent = String::from_utf8_lossy(&sent).into_owned();
+        assert!(sent.ends_with("FS -\rFF\r"), "{sent:?}");
+    }
+
+    fn outgoing(mid: &[u8], subject: &[u8]) -> Outgoing {
+        Outgoing::from_message(&Message {
+            mid: mid.to_vec(),
+            headers: vec![(b"Subject".to_vec(), subject.to_vec())]
+                .into_iter()
+                .collect(),
+            body: b"hello from the outbox".to_vec(),
+            attachments: Vec::new(),
+        })
+        .unwrap()
+    }
+
+    const GREETING: &[u8] = b"[WL2K-5.0-B2FWIHJM$]\r;PQ: 41913235\r";
+
+    fn sent_mids(actions: &[Action]) -> Vec<Vec<u8>> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                Action::Sent(mid) => Some(mid.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn queued_mail_is_proposed_in_our_first_turn_with_a_checksum_the_block_sums_to() {
+        let mut session = client();
+        let message = outgoing(b"OUTMID000001", b"hi");
+        let (u_size, c_size) = (message.u_size, message.image.len());
+        session.set_outbound(vec![message]);
+        let sent = sends(&session.feed(GREETING));
+        let text = String::from_utf8_lossy(&sent).into_owned();
+        let line = format!("FC EM OUTMID000001 {u_size} {c_size} 0\r");
+        let close = format!("F> {:02X}\r", fbb::fb_checksum(line.as_bytes()));
+        assert!(
+            text.ends_with(&format!("; WL2K DE N0CALL\r{line}{close}")),
+            "{text:?}"
+        );
+        assert!(!text.contains("FF\r"), "we have mail; FF says we do not");
+    }
+
+    /// The framer and the decompressor are the receiver here, both written long before this path.
+    #[test]
+    fn an_accepted_message_crosses_in_a_form_the_receiving_half_reads_back() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"the subject")]);
+        session.feed(GREETING);
+        let actions = session.feed(b"FS +\r");
+        let frames = Framer::new().feed(&sends(&actions)).unwrap();
+        assert_eq!(
+            frames[0],
+            Frame::Header(b"the subject\x000\x00".to_vec()),
+            "the SOH title is the subject"
+        );
+        let mut image = Vec::new();
+        for frame in &frames {
+            if let Frame::Data(data) = frame {
+                image.extend_from_slice(data);
+            }
+        }
+        let parsed = message::parse_b2(&lzhuf::decompress(&image).unwrap()).unwrap();
+        assert_eq!(parsed.mid, b"OUTMID000001");
+        assert_eq!(parsed.body, b"hello from the outbox");
+    }
+
+    /// The FBB acknowledgement. A socket that drops after our EOT must leave the message queued.
+    #[test]
+    fn a_transfer_is_not_sent_until_the_peer_speaks_again() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+        session.feed(GREETING);
+        assert!(
+            sent_mids(&session.feed(b"FS +\r")).is_empty(),
+            "writing the EOT is not delivery"
+        );
+        assert!(
+            sent_mids(&session.feed(b";a comment\r")).is_empty(),
+            "a comment is not the peer's turn"
+        );
+        let actions = session.feed(b"FF\r");
+        assert_eq!(sent_mids(&actions), vec![b"OUTMID000001".to_vec()]);
+        assert_eq!(sends(&actions), b"FQ\r");
+        assert_eq!(actions.last(), Some(&Action::Done));
+    }
+
+    #[test]
+    fn the_peers_own_proposal_acknowledges_our_transfer_and_then_we_answer_it() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+        session.feed(GREETING);
+        session.feed(b"FS +\r");
+        let line = b"FC EM INMID0000001 100 90 0\r";
+        assert_eq!(
+            sent_mids(&session.feed(line)),
+            vec![b"OUTMID000001".to_vec()]
+        );
+        let close = format!("F> {:02X}\r", fbb::fb_checksum(line));
+        assert_eq!(sends(&session.feed(close.as_bytes())), b"FS +\r");
+    }
+
+    #[test]
+    fn the_peers_fq_acknowledges_our_transfer_too() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+        session.feed(GREETING);
+        session.feed(b"FS +\r");
+        let actions = session.feed(b"FQ\r");
+        assert_eq!(sent_mids(&actions), vec![b"OUTMID000001".to_vec()]);
+        assert_eq!(actions.last(), Some(&Action::Done));
+    }
+
+    #[test]
+    fn declined_is_final_and_deferred_stays_queued_and_neither_crosses() {
+        let mut session = client();
+        session.set_outbound(vec![
+            outgoing(b"HELDMID00001", b"a"),
+            outgoing(b"LATERMID0001", b"b"),
+        ]);
+        session.feed(GREETING);
+        let actions = session.feed(b"FS -=\r");
+        assert!(sends(&actions).is_empty(), "nothing was accepted");
+        assert!(actions.contains(&Action::Declined(b"HELDMID00001".to_vec())));
+        assert!(
+            sent_mids(&actions).is_empty(),
+            "a deferred message is not sent"
+        );
+        assert!(
+            sent_mids(&session.feed(b"FF\r")).is_empty(),
+            "nor does the peer's next line make it so"
+        );
+    }
+
+    #[test]
+    fn six_queued_messages_go_five_and_then_one_turn_by_turn() {
+        let mut session = client();
+        let mids: Vec<Vec<u8>> = (0..6).map(|i| format!("MID{i:09}").into_bytes()).collect();
+        session.set_outbound(mids.iter().map(|m| outgoing(m, b"s")).collect());
+        let first = String::from_utf8_lossy(&sends(&session.feed(GREETING))).into_owned();
+        assert_eq!(first.matches("FC EM ").count(), 5, "{first:?}");
+        session.feed(b"FS +++++\r");
+        let actions = session.feed(b"FF\r");
+        assert_eq!(sent_mids(&actions).len(), 5, "the first block is confirmed");
+        let second = String::from_utf8_lossy(&sends(&actions)).into_owned();
+        assert_eq!(second.matches("FC EM ").count(), 1, "{second:?}");
+        assert!(second.contains("MID000000005"), "{second:?}");
+        assert!(!session.wants_close(), "the sixth is still outstanding");
+        session.feed(b"FS +\r");
+        let last = session.feed(b"FF\r");
+        assert_eq!(sends(&last), b"FQ\r");
+        assert_eq!(sent_mids(&last), vec![mids[5].clone()]);
+    }
+
+    #[test]
+    fn an_fs_line_for_a_different_block_fails_and_sends_nothing() {
+        for bad in [&b"FS ++\r"[..], b"FS ?\r"] {
+            let mut session = client();
+            session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+            session.feed(GREETING);
+            let actions = session.feed(bad);
+            assert!(sends(&actions).is_empty(), "{actions:?}");
+            assert!(matches!(
+                actions.last(),
+                Some(Action::Failed(SessionError::Protocol(_)))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_resume_past_the_end_of_the_body_fails_rather_than_panicking() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+        session.feed(GREETING);
+        let actions = session.feed(b"FS !999999\r");
+        assert!(sends(&actions).is_empty());
+        assert!(matches!(
+            actions.last(),
+            Some(Action::Failed(SessionError::Protocol(_)))
+        ));
+    }
+
+    #[test]
+    fn a_peer_that_proposes_instead_of_answering_is_refused() {
+        let mut session = client();
+        session.set_outbound(vec![outgoing(b"OUTMID000001", b"s")]);
+        session.feed(GREETING);
+        let actions = session.feed(b"FC EM INMID0000001 100 90 0\r");
+        assert!(matches!(
+            actions.last(),
+            Some(Action::Failed(SessionError::Protocol(_)))
+        ));
+    }
+
+    /// The identity on the wire is this program's own, whatever the peer calls itself.
+    #[test]
+    fn our_sid_names_nexus_and_parses_as_a_b2_forwarding_peer() {
+        let mut session = client();
+        let sent = sends(&session.feed(GREETING));
+        let line = sent
+            .split(|&b| b == b'\r')
+            .find(|l| l.starts_with(b"["))
+            .unwrap();
+        let sid = sid::parse_sid(line).unwrap();
+        assert_eq!(sid.product, b"Nexus");
+        assert_eq!(sid.version, SID_VERSION);
+        assert!(sid.fbb && sid.b2);
+    }
+
     /// A peer that says `FF` before it has said who it is cannot be answered — the identity line
     /// has no target and its capabilities are unknown — so the session refuses rather than
     /// guessing. The positive control is right below it.
@@ -1641,7 +2132,7 @@ mod tests {
             .collect();
         assert_eq!(
             sent,
-            b";FW: N0CALL\r[Nexus-1.0-B2FHM$]\r; WL2K DE N0CALL\rFF\rFQ\r".to_vec(),
+            b";FW: N0CALL\r[Nexus-1.1-B2FHM$]\r; WL2K DE N0CALL\rFF\rFQ\r".to_vec(),
             "an unchallenged peer gets the same block without a ;PR: line"
         );
         assert_eq!(actions.last(), Some(&Action::Done));
