@@ -1263,6 +1263,7 @@ pub mod query;
 pub mod reader;
 mod records;
 pub mod share;
+pub mod share_wire;
 pub mod sqlite;
 pub mod writer;
 pub use edit::{edited_state, FieldEdit, OtaEdit, QsoEdit};
