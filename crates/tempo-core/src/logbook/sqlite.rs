@@ -827,8 +827,9 @@ pub struct Batch<'a> {
     pub outbox: &'a [super::share::OutboxEntry],
     /// At Home, the outbox number of the Client's change this batch applies. Checked against the
     /// Client's high-water before anything is written — a number at or under it is refused,
-    /// [`Error::Replayed`] — and the high-water moved to it in this same transaction, so a change
-    /// is applied once however often it is sent. On a change's last chunk only.
+    /// [`Error::Replayed`] — and, on the change's last chunk ([`super::share::Ack::last`]), the
+    /// high-water moved to it in this same transaction, so a change is applied once however often
+    /// it is sent. On EVERY chunk of the change, so a resend is refused at its first.
     pub ack: Option<super::share::Ack<'a>>,
     /// At a Client, where its copy stands once this batch of the feed is in: moved in this same
     /// transaction, so a crash re-reads a chunk and never skips one. On a chunk's last batch only.
@@ -1069,9 +1070,6 @@ impl LogDb {
         // The change history's two tables, beside the log's own. An older build opens a store
         // holding them as it always did, and never reads them.
         db.conn.execute_batch(super::history::DDL)?;
-        // The shared log's tables and the feed's triggers, the same way: new, and never read by an
-        // older build, whose writes still move the feed ([`super::share`]).
-        db.conn.execute_batch(super::share::DDL)?;
         Ok(db)
     }
 
@@ -1217,6 +1215,12 @@ impl LogDb {
         // A Client's change already taken is answered again, never applied again: checked first,
         // inside the write lock, so nothing of it is written.
         if let Some(ack) = b.ack {
+            if ack.n > i64::MAX as u64 {
+                return Err(Error::OutOfRange {
+                    what: "outbox number",
+                    value: ack.n,
+                });
+            }
             let acked: u64 = tx
                 .query_row(
                     "SELECT n FROM share_acked WHERE client = ?1",
@@ -1380,11 +1384,11 @@ impl LogDb {
                 )?;
             }
             // A one-statement clear is a log replaced wholesale: a new epoch, so every Client's
-            // copy is of a log that is no longer this one ([`super::share`]).
+            // copy is of a log that is no longer this one ([`super::share`]). An UPDATE, so a
+            // store that is not shared, and has no epoch, is left exactly as it was.
             if b.clear {
                 tx.execute(
-                    "INSERT INTO log_meta (k, v) VALUES (?1, ?2)
-                     ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                    "UPDATE log_meta SET v = ?2 WHERE k = ?1",
                     params![super::share::EPOCH, super::share::new_epoch()],
                 )?;
             }
@@ -1397,7 +1401,7 @@ impl LogDb {
                     put.execute(params![e.op, e.base_key, e.made_unix, e.contest])?;
                 }
             }
-            if let Some(ack) = b.ack {
+            if let Some(ack) = b.ack.filter(|a| a.last) {
                 tx.execute(
                     "INSERT INTO share_acked (client, n) VALUES (?1, ?2)
                      ON CONFLICT(client) DO UPDATE SET n = excluded.n",

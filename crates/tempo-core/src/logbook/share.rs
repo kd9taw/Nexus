@@ -11,6 +11,15 @@
 //!
 //! # The tables, and the transaction each is written in
 //!
+//! # Nothing of it exists while the log is not shared
+//!
+//! ⭐ **A store with sharing off is exactly the store it was before this module**: none of these
+//! tables, no trigger, no `log_meta` key of theirs, and no write at open — so every write, import,
+//! conversion and 1.13-path launch costs what it always did. They are made when the computer joins a
+//! shared log, as Home or as a Client ([`LogDb::enable_sharing`]), and the feed's part goes again
+//! when it leaves ([`LogDb::disable_sharing`]); the outbox stays, since a computer that leaves keeps
+//! its unsent changes. Pinned by `a_store_with_sharing_off_has_none_of_it`.
+//!
 //! - **`share_feed`**: one row per contact the log holds or has held — its id, the feed number it
 //!   last changed at, and whether it is gone (a tombstone). Written by **triggers on `qso`**, so
 //!   every write to a contact moves it, in the very statement that writes the contact: an append, an
@@ -21,14 +30,13 @@
 //!   number is one past the largest the feed holds (`MAX(seq) + 1`, read off the number's own
 //!   index), so it only ever rises and there is no separate counter to disagree with it.
 //!
-//!   ⚠️ **What the triggers cost, measured** (release, 150,000 contacts, the timing test below):
-//!   about 18 µs a contact written, and nearly all of it is SQLite running a trigger at all — a
-//!   trigger that does nothing costs 13 µs of it on this 70-column table. A contact the operator
-//!   logs pays 18 µs beside its commit's one fsync (20 ms); a bulk write pays it per row: 150,000
-//!   contacts went in in 3.5–3.7 s against 0.7–0.9 s without the feed, by the writer's batches and
-//!   by the one-time conversion's bulk insert alike. Written from [`LogDb::apply`] instead it would
-//!   be cheaper, and blind to every other writer — an older build's above all, which the operator
-//!   moving between builds makes a real path.
+//!   ⚠️ **What the feed costs, measured** (release, 150,000 contacts, the timing test below): a bulk
+//!   write of 150,000 contacts took about 4 times as long with it as without, by the writer's batches
+//!   and the conversion's bulk insert alike — the feed's own B-tree writes, a row each. A contact the
+//!   operator logs pays microseconds beside its commit's fsync. That is why the feed exists only
+//!   while the log is shared: then it is the price of the feature, and never otherwise. Triggers
+//!   rather than code in [`LogDb::apply`], so that while it does exist every writer moves it — an
+//!   older build's above all, which an operator moving between builds makes a real path.
 //! - **`share_outbox`**: a Client's changes still to send, numbered `n` in the order they were
 //!   made. Written by [`LogDb::apply`] **in the transaction that writes the change's rows**
 //!   ([`super::sqlite::Batch::outbox`]): a crash keeps both or neither. The outbox IS the queue;
@@ -39,7 +47,19 @@
 //!   — applied, or refused and answered. Moved **in the transaction that applies the change**
 //!   ([`super::sqlite::Batch::ack`]), and that transaction refuses a number at or under it
 //!   ([`super::sqlite::Error::Replayed`]), so a Client resending after Home died between commit
-//!   and answer never has a change applied twice.
+//!   and answer never has a change applied twice. A change written in several chunks carries its
+//!   number on EVERY chunk, each checked, and moves the high-water on its last ([`Ack::last`]): a
+//!   resend of a change Home took whole is refused at its first chunk, before any of it is written
+//!   again. ⚠️ A change Home took only part of before it died passes the check and its first chunks
+//!   are written again: Home writes a Client's multi-chunk ops — appends and imports, by id — so
+//!   that a row it already holds is kept, never overwritten (its import rule), which makes that
+//!   repeat harmless. That rule is the Home backend's to keep.
+//!
+//!   ⚠️ **A Client store file copied back over the live one by hand rewinds its outbox numbers**
+//!   (`sqlite_sequence` with it), so its next changes are numbered at or under Home's high-water
+//!   and would be refused as replays. Whoever answers a Client's hello treats a Client whose largest
+//!   number is under the high-water it holds as such a store, and has it draw a new outbox identity
+//!   ([`OUTBOX_ID`]) — the mirror of the epoch rule below.
 //! - **`share_link`**: at a Client, the Home it follows — the station, the epoch its copy is of, and
 //!   the last feed number applied. One row or none. The cursor moves **in the transaction that
 //!   writes the feed's rows** ([`super::sqlite::Batch::cursor`]): a crash between the two re-reads
@@ -50,7 +70,8 @@
 //!
 //! # The epoch
 //!
-//! A random number, minted the first time this build opens a store, and drawn again whenever the
+//! A random number, drawn when sharing is turned on (the feed's numbers start again then, so every
+//! Client copies the log again), and drawn again whenever the
 //! log is replaced wholesale in a way the feed cannot describe row by row: a one-statement clear
 //! ([`super::sqlite::Batch::clear`]) and a replacement of the store ([`LogDb::roll_epoch`], for a
 //! restore). A Client whose copy is of another epoch drops it and copies the log again. A purge that
@@ -61,22 +82,24 @@
 //! numbers are the old ones too, so a Client holding a cursor past [`LogDb::feed_head`] is following
 //! a log that went back: whoever answers a Client's hello treats that as a new epoch.
 //!
-//! # Stores from before the feed
+//! # Turning it on, and older builds
+//!
+//! Turning sharing on puts every contact the log holds on the feed ([`LogDb::fill_feed`]), in
+//! chunks, each its own transaction, from a rowid high-water kept in `log_meta` — so a fill cut short
+//! by a crash carries on where it stopped, at the next open ([`LogDb::open`] resumes it while the
+//! triggers are there, and does nothing else). A contact changed while the fill is under way keeps
+//! the number its change gave it.
 //!
 //! The tables are new and `schema_version` does not move, as the history's did not: a build from
-//! before them opens the store as it always did and never reads them, and what it writes still
-//! moves the feed, because the triggers are part of the store. A store that held contacts before
-//! this build first opened it has them put on the feed once ([`LogDb::fill_feed`]), in chunks, each
-//! its own transaction, from a rowid high-water kept in `log_meta` — so a fill cut short by a crash
-//! carries on where it stopped. A contact changed while the fill is under way keeps the number its
-//! change gave it.
+//! before them opens a shared store as it always did and never reads them, and what it writes still
+//! moves the feed, because the triggers are part of the store.
 //!
 //! # What is NOT here
 //!
 //! The lane, the hello, the roles and pairing, the Home backend that turns a Client's op into a
-//! change, and the plumbing of these three batch fields through the writer thread's `Change` (the
-//! outbox entry rides a change's FIRST chunk, the ack and the cursor its LAST): the milestones that
-//! use them.
+//! change, the presses that turn sharing on and off, and the plumbing of these three batch fields
+//! through the writer thread's `Change` (the outbox entry rides a change's FIRST chunk, the ack
+//! EVERY chunk with `last` on the last, the cursor its LAST): the milestones that use them.
 
 use std::collections::HashMap;
 
@@ -88,8 +111,8 @@ use super::{QsoRecord, RecordId};
 /// The `log_meta` key of the log's epoch (see the module header).
 pub const EPOCH: &str = "log_epoch";
 
-/// The `log_meta` key of this store's outbox identity: a random number minted with the store's
-/// first open by this build. A Home keys its high-water on it together with the computer
+/// The `log_meta` key of this store's outbox identity: a random number minted the first time sharing
+/// is turned on in this store, and kept when it is turned off. A Home keys its high-water on it together with the computer
 /// ([`LogDb::acked`]): a computer that starts a new store (joining again, after leaving) starts a
 /// new outbox at 1, and must not meet the high-water its old one left.
 pub const OUTBOX_ID: &str = "share_outbox_id";
@@ -106,14 +129,9 @@ const FILLED: &str = "share_feed_filled";
 /// step holds the store's lock for a few milliseconds.
 pub const FILL_ROWS: usize = 16_384;
 
-/// The tables and the triggers, applied by every open after the store's own. `IF NOT EXISTS`
-/// throughout, so an existing store gains them on its first open by this build and nothing else
-/// about it changes.
-///
-/// ⚠️ The triggers fire for every write to `qso`, whoever makes it. `INSERT … ON CONFLICT DO
-/// UPDATE` (the writer's upsert) fires the UPDATE one for a row that was there and the INSERT one
-/// for a row that was not; a delete by any means fires the DELETE one, `DELETE FROM qso` too.
-pub(crate) const DDL: &str = "
+/// The tables, made when sharing is turned on ([`LogDb::enable_sharing`]) and never by an open.
+/// `IF NOT EXISTS` throughout, so turning sharing on again after it was off keeps the outbox.
+const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS share_feed (
   qso_id TEXT PRIMARY KEY NOT NULL,  -- the contact's id (APP_NEXUS_ID)
   seq    INTEGER NOT NULL UNIQUE,    -- the feed number it last changed at
@@ -136,6 +154,14 @@ CREATE TABLE IF NOT EXISTS share_link (
   epoch   INTEGER,                   -- the Home log's epoch this copy is of; NULL: not copied yet
   cursor  INTEGER NOT NULL DEFAULT 0 -- the last feed number applied
 );
+";
+
+/// The feed's triggers, made with the tables and dropped when sharing is turned off.
+///
+/// ⚠️ They fire for every write to `qso`, whoever makes it. `INSERT … ON CONFLICT DO UPDATE` (the
+/// writer's upsert) fires the UPDATE one for a row that was there and the INSERT one for a row that
+/// was not; a delete by any means fires the DELETE one, `DELETE FROM qso` too.
+const TRIGGERS: &str = "
 CREATE TRIGGER IF NOT EXISTS share_feed_put AFTER INSERT ON qso BEGIN
   INSERT INTO share_feed (qso_id, seq, gone)
   VALUES (NEW.id, COALESCE((SELECT MAX(seq) FROM share_feed), 0) + 1, 0)
@@ -155,6 +181,17 @@ CREATE TRIGGER IF NOT EXISTS share_feed_gone AFTER DELETE ON qso BEGIN
   VALUES (OLD.id, COALESCE((SELECT MAX(seq) FROM share_feed), 0) + 1, 1)
   ON CONFLICT(qso_id) DO UPDATE SET seq = excluded.seq, gone = 1;
 END;
+";
+
+/// What turning sharing off takes out: the feed, its triggers and its fill's keys. The outbox, the
+/// high-waters and the link stay (a computer that leaves keeps its unsent changes; the lane takes
+/// the link out when it lets the Home go).
+const DROP_FEED: &str = "
+DROP TRIGGER IF EXISTS share_feed_put;
+DROP TRIGGER IF EXISTS share_feed_change;
+DROP TRIGGER IF EXISTS share_feed_gone;
+DROP TABLE IF EXISTS share_feed;
+DELETE FROM log_meta WHERE k IN ('share_feed_fill_rowid', 'share_feed_filled', 'log_epoch');
 ";
 
 /// One change waiting in a Client's outbox, as [`super::sqlite::Batch::outbox`] writes it.
@@ -179,13 +216,19 @@ pub struct Queued {
     pub entry: OutboxEntry,
 }
 
-/// At Home, the outbox number a change from a Client takes: written with the change, and refused
-/// if it is not past the Client's high-water ([`super::sqlite::Batch::ack`]).
+/// At Home, the outbox number a change from a Client takes: refused on every chunk that carries it
+/// if it is not past the Client's high-water, and written with the change's last chunk
+/// ([`super::sqlite::Batch::ack`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ack<'a> {
     /// The computer and its outbox ([`OUTBOX_ID`]), as the lane names them.
     pub client: &'a str,
+    /// At most `i64::MAX`, the most the store can hold; a bigger one is refused, never clamped (a
+    /// clamped high-water would let every bigger number past it again).
     pub n: u64,
+    /// This is the change's last chunk: the high-water moves to `n` with it. Every earlier chunk is
+    /// only checked.
+    pub last: bool,
 }
 
 /// At a Client, where its copy stands after a chunk of the feed ([`super::sqlite::Batch::cursor`]).
@@ -240,36 +283,91 @@ pub(crate) fn new_epoch() -> i64 {
 }
 
 impl LogDb {
-    /// What this build's open does for the shared log, after the schema and the indexes: mint the
-    /// epoch and the outbox identity a store does not have yet, and put on the feed the contacts it
-    /// held before the feed existed ([`Self::fill_feed`]). Not the one-time conversion's open and
-    /// not a reader's: neither may write to a store another window is using.
+    /// What this build's open does for the shared log: on a store that is shared, finish a fill a
+    /// crash cut short ([`Self::fill_feed`]); on any other, nothing — one read of the schema, no
+    /// write. Not the one-time conversion's open and not a reader's: neither may write to a store
+    /// another window is using.
     pub(crate) fn open_share(&mut self) -> Result<()> {
-        if self.meta(EPOCH)?.is_none() {
-            self.set_meta(EPOCH, new_epoch())?;
+        if self.sharing()? {
+            self.fill_feed(FILL_ROWS)?;
         }
-        if self.meta(OUTBOX_ID)?.is_none() {
-            self.set_meta(OUTBOX_ID, new_epoch())?;
+        Ok(())
+    }
+
+    /// Whether this store is part of a shared log: its feed's triggers are there.
+    pub fn sharing(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'share_feed_put')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Make this store part of a shared log — the computer joined one, as Home or as a Client: the
+    /// tables and the feed's triggers, a new epoch and, the first time, an outbox identity, in ONE
+    /// transaction; then every contact the log holds onto the feed ([`Self::fill_feed`]). A store
+    /// already shared is left as it is.
+    pub fn enable_sharing(&mut self) -> Result<()> {
+        if !self.sharing()? {
+            self.start_sharing()?;
         }
         self.fill_feed(FILL_ROWS)
     }
 
-    /// The log's epoch (see the module header). `0` only for a store this build has not opened
-    /// with [`LogDb::open`].
+    /// [`Self::enable_sharing`]'s transaction, without the fill — the seam a test cuts the fill
+    /// short at.
+    pub(crate) fn start_sharing(&mut self) -> Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        tx.execute_batch(TABLES)?;
+        tx.execute_batch(TRIGGERS)?;
+        tx.execute(
+            "DELETE FROM log_meta WHERE k IN (?1, ?2)",
+            params![FILL_ROWID, FILLED],
+        )?;
+        tx.execute(
+            "INSERT INTO log_meta (k, v) VALUES (?1, ?2)
+             ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+            params![EPOCH, new_epoch()],
+        )?;
+        tx.execute(
+            "INSERT INTO log_meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO NOTHING",
+            params![OUTBOX_ID, new_epoch()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Take this store out of a shared log — the computer left it: the feed, its triggers, its fill
+    /// and the epoch go, in one transaction, and from then on writes cost what they did before it
+    /// joined. The outbox, the high-waters and the link stay.
+    pub fn disable_sharing(&mut self) -> Result<()> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        tx.execute_batch(DROP_FEED)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The log's epoch (see the module header). `0` for a store that is not shared.
     pub fn log_epoch(&self) -> Result<i64> {
         Ok(self.meta(EPOCH)?.unwrap_or(0))
     }
 
     /// Draw a new epoch: the log was replaced wholesale (a restore), and every Client's copy is of a
-    /// log that is no longer this one. Answers the new epoch.
+    /// log that is no longer this one. Answers the new epoch. Call it only on a shared store; on
+    /// another it writes the one key, which nothing reads.
     pub fn roll_epoch(&mut self) -> Result<i64> {
         let epoch = new_epoch();
         self.set_meta(EPOCH, epoch)?;
         Ok(epoch)
     }
 
-    /// This store's outbox identity ([`OUTBOX_ID`]). `0` only for a store this build has not opened
-    /// with [`LogDb::open`].
+    /// This store's outbox identity ([`OUTBOX_ID`]). `0` for a store that has never been shared.
     pub fn outbox_id(&self) -> Result<i64> {
         Ok(self.meta(OUTBOX_ID)?.unwrap_or(0))
     }

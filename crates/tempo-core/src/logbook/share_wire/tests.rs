@@ -359,6 +359,45 @@ fn a_message_out_of_bounds_is_refused_at_both_ends() {
         decode_to_client(&serde_json::to_vec(&feed).unwrap()),
         Err(Refused::OutOfBounds)
     );
+    // A number past what the store can hold is refused, never clamped: a clamped high-water would
+    // let the same change past it again on every resend.
+    for m in [
+        ToHome::Op {
+            n: i64::MAX as u64 + 1,
+            contest: false,
+            op: ShareOp::Delete { id: minted() },
+        },
+        ToHome::Open {
+            version: LOG_VERSION,
+            outbox: "op-pc-2/1".into(),
+            epoch: None,
+            cursor: u64::MAX,
+        },
+    ] {
+        assert_eq!(encode(&m), Err(Refused::OutOfBounds), "encode {m:?}");
+        assert_eq!(
+            decode_to_home(&serde_json::to_vec(&m).unwrap()),
+            Err(Refused::OutOfBounds)
+        );
+    }
+    let welcome = ToClient::Welcome {
+        version: LOG_VERSION,
+        epoch: 1,
+        acked: u64::MAX,
+        head: 0,
+        rows: 0,
+        restored_at: None,
+    };
+    assert_eq!(
+        decode_to_client(&serde_json::to_vec(&welcome).unwrap()),
+        Err(Refused::OutOfBounds)
+    );
+    assert!(encode(&ToHome::Op {
+        n: i64::MAX as u64,
+        contest: false,
+        op: ShareOp::Delete { id: minted() },
+    })
+    .is_ok());
     // Past the message bound, refused whole before it is parsed.
     let big = vec![b' '; MESSAGE_BYTES + 1];
     assert_eq!(decode_to_home(&big), Err(Refused::TooLarge));
@@ -445,7 +484,7 @@ proptest! {
         tag in "[A-Z][A-Z0-9_]{0,20}",
         old in proptest::option::of(".{0,40}"),
         new in proptest::option::of(".{0,40}"),
-        n in 1u64..u64::MAX,
+        n in 1u64..=i64::MAX as u64,
     ) {
         let m = ToHome::Op {
             n,

@@ -376,11 +376,24 @@ impl Validate for ShareOp {
     }
 }
 
+/// A number the store keeps as SQLite's signed INTEGER — an outbox number, a feed number, a count:
+/// at most `i64::MAX`. A bigger one is refused here, never clamped where it is stored: a high-water
+/// held at the clamp would let every bigger number past it, and the same change be applied again on
+/// every resend.
+fn counted(n: u64) -> bool {
+    n <= i64::MAX as u64
+}
+
+/// An outbox or feed number: counted from 1.
+fn numbered(n: u64) -> bool {
+    n > 0 && counted(n)
+}
+
 impl Validate for ToHome {
     fn valid(&self) -> bool {
         match self {
-            ToHome::Open { outbox, .. } => key_ok(outbox),
-            ToHome::Op { n, op, .. } => *n > 0 && op.valid(),
+            ToHome::Open { outbox, cursor, .. } => key_ok(outbox) && counted(*cursor),
+            ToHome::Op { n, op, .. } => numbered(*n) && op.valid(),
         }
     }
 }
@@ -388,9 +401,12 @@ impl Validate for ToHome {
 impl Validate for ToClient {
     fn valid(&self) -> bool {
         match self {
-            ToClient::Welcome { .. } | ToClient::Refused { .. } => true,
+            ToClient::Welcome {
+                acked, head, rows, ..
+            } => counted(*acked) && counted(*head) && counted(*rows),
+            ToClient::Refused { .. } => true,
             ToClient::Answer { n, outcome } => {
-                *n > 0
+                numbered(*n)
                     && match outcome {
                         Outcome::Refused { row_now, .. } => {
                             row_now.as_deref().is_none_or(record_ok)
@@ -403,7 +419,7 @@ impl Validate for ToClient {
                     && items.len() <= RECORDS
                     && items
                         .iter()
-                        .all(|i| i.seq > 0 && i.record.as_deref().is_none_or(record_ok))
+                        .all(|i| numbered(i.seq) && i.record.as_deref().is_none_or(record_ok))
             }
         }
     }

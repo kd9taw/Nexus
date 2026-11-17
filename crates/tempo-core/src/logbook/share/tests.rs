@@ -86,6 +86,51 @@ fn store(db: &mut LogDb, c: &Change) {
     .expect("the store accepts the change");
 }
 
+/// A store in memory that is part of a shared log.
+fn shared_mem() -> LogDb {
+    let mut db = LogDb::open_in_memory().unwrap();
+    db.enable_sharing().unwrap();
+    db
+}
+
+/// The store at `path`, part of a shared log (turning it on again is a no-op).
+fn shared_at(path: &std::path::Path) -> LogDb {
+    let mut db = LogDb::open(path).unwrap();
+    db.enable_sharing().unwrap();
+    db
+}
+
+/// Every schema object the store holds, by type and name.
+fn schema(db: &LogDb) -> Vec<(String, String)> {
+    let mut st = db
+        .conn_for_tests()
+        .prepare("SELECT type, name FROM sqlite_master ORDER BY type, name")
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+/// The shared log's objects and keys among `db`'s: its tables, its triggers, its `log_meta` keys.
+fn share_objects(db: &LogDb) -> Vec<String> {
+    let mut found: Vec<String> = schema(db)
+        .into_iter()
+        .filter(|(_, n)| n.starts_with("share_") || n == "sqlite_sequence")
+        .map(|(t, n)| format!("{t} {n}"))
+        .collect();
+    let mut st = db
+        .conn_for_tests()
+        .prepare("SELECT k FROM log_meta WHERE k LIKE 'share_%' OR k = 'log_epoch'")
+        .unwrap();
+    found.extend(
+        st.query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(|r| format!("key {}", r.unwrap())),
+    );
+    found
+}
+
 struct TempDir(std::path::PathBuf);
 
 impl TempDir {
@@ -118,7 +163,7 @@ fn a_change_and_its_outbox_entry_land_together_or_not_at_all() {
     let dir = TempDir::new("outbox");
     let a = rec("K1ABC", 1);
     for (fail_on, table) in [("outbox", "share_outbox"), ("row", "qso")] {
-        let mut db = LogDb::open(&dir.db()).unwrap();
+        let mut db = shared_at(&dir.db());
         db.conn_for_tests()
             .execute_batch(&format!(
                 "CREATE TEMP TRIGGER boom BEFORE INSERT ON main.{table}
@@ -135,7 +180,7 @@ fn a_change_and_its_outbox_entry_land_together_or_not_at_all() {
             "{fail_on}: the failure reached the caller"
         );
         drop(db);
-        let db = LogDb::open(&dir.db()).unwrap();
+        let db = shared_at(&dir.db());
         assert_eq!(
             db.row_count().unwrap(),
             0,
@@ -147,7 +192,7 @@ fn a_change_and_its_outbox_entry_land_together_or_not_at_all() {
             "{fail_on}: no entry without its row"
         );
     }
-    let mut db = LogDb::open(&dir.db()).unwrap();
+    let mut db = shared_at(&dir.db());
     db.apply(Batch {
         upsert: &rows(std::slice::from_ref(&a)),
         outbox: &[entry("append K1ABC")],
@@ -155,7 +200,7 @@ fn a_change_and_its_outbox_entry_land_together_or_not_at_all() {
     })
     .unwrap();
     drop(db);
-    let db = LogDb::open(&dir.db()).unwrap();
+    let db = shared_at(&dir.db());
     assert_eq!(db.row_count().unwrap(), 1);
     let queued = db.outbox(0, 10).unwrap();
     assert_eq!(queued.len(), 1);
@@ -166,7 +211,7 @@ fn a_change_and_its_outbox_entry_land_together_or_not_at_all() {
 /// either: the entry is the change's, and it did not happen.
 #[test]
 fn a_refused_change_queues_nothing() {
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     let a = rec("K1ABC", 1);
     write(&mut db, std::slice::from_ref(&a));
     let mut b = a.clone();
@@ -247,7 +292,7 @@ fn every_kind_of_change_moves_the_feed() {
         let mut second = rec("K5XYZ", 0);
         second.id = None;
         lb.add(second);
-        let mut db = LogDb::open_in_memory().unwrap();
+        let mut db = shared_mem();
         let held: Vec<QsoRecord> = lb.records().iter().map(|r| (**r).clone()).collect();
         write(&mut db, &held);
         let before = db.feed_head().unwrap();
@@ -298,7 +343,7 @@ fn every_kind_of_change_moves_the_feed() {
 #[test]
 fn a_purge_leaves_a_tombstone_for_every_contact() {
     let all = [rec("K1ABC", 1), rec("K2ABC", 2), rec("K3ABC", 3)];
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     write(&mut db, &all);
     let epoch = db.log_epoch().unwrap();
     db.apply(Batch {
@@ -315,7 +360,7 @@ fn a_purge_leaves_a_tombstone_for_every_contact() {
         "a purge that names its rows is on the feed"
     );
 
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     write(&mut db, &all);
     let epoch = db.log_epoch().unwrap();
     db.apply(Batch {
@@ -337,7 +382,7 @@ fn a_purge_leaves_a_tombstone_for_every_contact() {
 /// never outgrows the log plus its tombstones. A contact put back after its delete is live again.
 #[test]
 fn the_feed_is_one_row_per_contact_and_only_rises() {
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     let mut a = rec("K1ABC", 1);
     let mut last = 0;
     for i in 0..5 {
@@ -369,7 +414,7 @@ fn the_feed_is_one_row_per_contact_and_only_rises() {
 /// moved under a row.
 #[test]
 fn a_write_by_an_older_build_still_moves_the_feed() {
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     write(&mut db, &[rec("K1ABC", 1), rec("K2ABC", 2)]);
     let head = db.feed_head().unwrap();
     let conn = db.conn_for_tests();
@@ -412,11 +457,12 @@ fn a_write_by_an_older_build_still_moves_the_feed() {
 /// has its own high-water.
 #[test]
 fn a_change_from_a_client_is_applied_once() {
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     let a = rec("K1ABC", 1);
     let ack = |n| Ack {
         client: "op-pc-2/77",
         n,
+        last: true,
     };
     db.apply(Batch {
         upsert: &rows(std::slice::from_ref(&a)),
@@ -467,6 +513,7 @@ fn a_change_from_a_client_is_applied_once() {
         ack: Some(Ack {
             client: "op-pc-2/78",
             n: 1,
+            last: true,
         }),
         ..Batch::default()
     })
@@ -480,7 +527,7 @@ fn a_change_from_a_client_is_applied_once() {
 #[test]
 fn outbox_numbers_never_go_back_after_the_queue_empties() {
     let dir = TempDir::new("numbers");
-    let mut db = LogDb::open(&dir.db()).unwrap();
+    let mut db = shared_at(&dir.db());
     for i in 0..3 {
         db.apply(Batch {
             outbox: &[entry(&format!("op {i}"))],
@@ -494,7 +541,7 @@ fn outbox_numbers_never_go_back_after_the_queue_empties() {
     assert_eq!(db.outbox_drop_through(3).unwrap(), 3);
     assert_eq!(db.outbox_len().unwrap(), 0);
     drop(db);
-    let mut db = LogDb::open(&dir.db()).unwrap();
+    let mut db = shared_at(&dir.db());
     db.apply(Batch {
         outbox: &[entry("op 3")],
         ..Batch::default()
@@ -507,7 +554,7 @@ fn outbox_numbers_never_go_back_after_the_queue_empties() {
 /// the chunk is refused whole, and with one both land.
 #[test]
 fn the_cursor_moves_with_the_feeds_rows() {
-    let mut db = LogDb::open_in_memory().unwrap();
+    let mut db = shared_mem();
     assert_eq!(db.link().unwrap(), None);
     let chunk = rows(&[rec("K1ABC", 1)]);
     let cursor = FeedCursor { epoch: 42, seq: 7 };
@@ -555,18 +602,23 @@ fn the_cursor_moves_with_the_feeds_rows() {
     assert_eq!(db.row_count().unwrap(), 1, "the copy stays");
 }
 
-/// The epoch and the outbox identity are minted once, kept across opens, and the epoch is drawn
-/// again by a restore. The store's schema version does not move: an older build still opens it.
+/// The epoch and the outbox identity are minted when sharing is turned on, kept across opens, and
+/// the epoch is drawn again by a restore. The store's schema version does not move: an older build
+/// still opens it.
 #[test]
 fn the_epoch_is_kept_until_the_log_is_replaced() {
     let dir = TempDir::new("epoch");
-    let db = LogDb::open(&dir.db()).unwrap();
+    let db = shared_at(&dir.db());
     let (epoch, outbox) = (db.log_epoch().unwrap(), db.outbox_id().unwrap());
     assert_ne!(epoch, 0);
     assert_ne!(outbox, 0);
     drop(db);
-    let mut db = LogDb::open(&dir.db()).unwrap();
-    assert_eq!(db.log_epoch().unwrap(), epoch);
+    let mut db = shared_at(&dir.db());
+    assert_eq!(
+        db.log_epoch().unwrap(),
+        epoch,
+        "turning it on again changes nothing"
+    );
     assert_eq!(db.outbox_id().unwrap(), outbox);
     let rolled = db.roll_epoch().unwrap();
     assert_ne!(rolled, epoch);
@@ -577,39 +629,218 @@ fn the_epoch_is_kept_until_the_log_is_replaced() {
         "the outbox is this store's, not the log's"
     );
     assert_eq!(db.meta("schema_version").unwrap(), Some(SCHEMA_VERSION));
-    assert_eq!(
-        SCHEMA_VERSION, 1,
-        "an older build opens a store with the feed"
-    );
+    assert_eq!(SCHEMA_VERSION, 1, "an older build opens a shared store");
 }
 
-/// Make `db` a store as a build from before the feed left it: none of the shared log's tables, no
-/// triggers, none of its `log_meta` keys.
-fn as_before_the_feed(db: &LogDb) {
-    db.conn_for_tests()
-        .execute_batch(
-            "DROP TRIGGER share_feed_put; DROP TRIGGER share_feed_change;
-             DROP TRIGGER share_feed_gone; DROP TABLE share_feed; DROP TABLE share_outbox;
-             DROP TABLE share_acked; DROP TABLE share_link;
-             DELETE FROM log_meta WHERE k LIKE 'share_%' OR k = 'log_epoch';",
-        )
-        .unwrap();
-}
-
-/// ★ A store that held contacts before this build first opened it has every one of them put on the
-/// feed, once, each at its own number — and a fill cut short carries on where it stopped. A contact
-/// changed while the fill is under way keeps the number its change gave it.
+/// ★ A store with sharing off — every store until its computer joins a shared log — is exactly the
+/// store it was before the shared log existed: an existing database opened by this build gains no
+/// table, no trigger and no `log_meta` key of the shared log, its writes leave no feed anywhere, and
+/// a one-statement clear writes no epoch. Its schema is the schema a store never touched by sharing
+/// has, object for object.
 #[test]
-fn a_store_from_before_the_feed_gains_it_whole_and_resumably() {
+fn a_store_with_sharing_off_has_none_of_it() {
+    let dir = TempDir::new("off");
+    let mut db = LogDb::open(&dir.db()).unwrap();
+    write(&mut db, &[rec("K1ABC", 1), rec("K2ABC", 2)]);
+    let before = schema(&db);
+    drop(db);
+    // An existing database, opened again by this build, written, edited, cleared.
+    let mut db = LogDb::open(&dir.db()).unwrap();
+    assert!(!db.sharing().unwrap());
+    let mut a = rec("K1ABC", 1);
+    a.comment = Some("edited".into());
+    write(&mut db, &[a, rec("K3ABC", 3)]);
+    db.apply(Batch {
+        remove: &[id(2)],
+        ..Batch::default()
+    })
+    .unwrap();
+    db.apply(Batch {
+        clear: true,
+        ..Batch::default()
+    })
+    .unwrap();
+    assert_eq!(
+        share_objects(&db),
+        Vec::<String>::new(),
+        "no feed object, no key"
+    );
+    assert_eq!(schema(&db), before, "the schema is the one it opened with");
+    assert_eq!(db.log_epoch().unwrap(), 0);
+    // The other opens make none either: the conversion's (and the 1.13 path's load) and a reader's.
+    drop(db);
+    let conv = LogDb::open_for_conversion(&dir.db()).unwrap();
+    assert_eq!(share_objects(&conv), Vec::<String>::new());
+    drop(conv);
+    let mem = LogDb::open_in_memory().unwrap();
+    assert_eq!(share_objects(&mem), Vec::<String>::new());
+}
+
+/// ★ Join, then leave: turning sharing on makes the feed and puts every contact already in the log
+/// on it; writes then move it; turning it off takes the feed, its triggers, its fill and the epoch
+/// out — writes no longer move anything — and keeps the outbox, whose numbers carry on. Turned on
+/// again, the feed starts over under a new epoch, every contact on it once more.
+#[test]
+fn join_fill_leave_and_join_again() {
+    let dir = TempDir::new("cycle");
+    let mut db = LogDb::open(&dir.db()).unwrap();
+    write(&mut db, &[rec("K1ABC", 1), rec("K2ABC", 2)]);
+    let never_shared = schema(&db);
+
+    db.enable_sharing().unwrap();
+    assert!(db.sharing().unwrap());
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM share_feed"), 2, "the fill");
+    let epoch = db.log_epoch().unwrap();
+    write(&mut db, &[rec("K3ABC", 3)]);
+    assert_eq!(
+        fed(&db, id(3)).map(|f| f.1),
+        Some(false),
+        "a write moves it"
+    );
+    db.apply(Batch {
+        outbox: &[entry("op 1")],
+        ..Batch::default()
+    })
+    .unwrap();
+
+    db.disable_sharing().unwrap();
+    assert!(!db.sharing().unwrap());
+    let left: Vec<String> = share_objects(&db);
+    assert!(
+        left.iter()
+            .all(|o| !o.contains("share_feed") && o != "key log_epoch"),
+        "the feed, its triggers, its fill and the epoch are gone: {left:?}"
+    );
+    assert_eq!(db.outbox_len().unwrap(), 1, "unsent changes stay");
+    write(&mut db, &[rec("K4ABC", 4)]);
+    db.apply(Batch {
+        clear: true,
+        ..Batch::default()
+    })
+    .unwrap();
+    assert_eq!(
+        db.log_epoch().unwrap(),
+        0,
+        "a clear writes no epoch once it is off"
+    );
+    // A shared store that left, opened again: still off, and nothing filled.
+    drop(db);
+    let mut db = LogDb::open(&dir.db()).unwrap();
+    assert!(!db.sharing().unwrap());
+    // What it keeps beside a store never shared is the outbox and its peers, which an older build
+    // never reads: tables only, and no trigger.
+    let extra: Vec<(String, String)> = schema(&db)
+        .into_iter()
+        .filter(|o| !never_shared.contains(o))
+        .collect();
+    assert!(
+        extra.iter().all(|(t, _)| t == "table" || t == "index"),
+        "only tables stay: {extra:?}"
+    );
+
+    write(&mut db, &[rec("K5ABC", 5), rec("K6ABC", 6)]);
+    db.enable_sharing().unwrap();
+    assert_ne!(db.log_epoch().unwrap(), epoch, "a new feed, a new epoch");
+    assert_eq!(
+        count(&db, "SELECT COUNT(*) FROM share_feed"),
+        2,
+        "the log as it is now"
+    );
+    assert_eq!(
+        count(&db, "SELECT COUNT(*) FROM share_feed WHERE gone = 1"),
+        0
+    );
+    db.apply(Batch {
+        outbox: &[entry("op 2")],
+        ..Batch::default()
+    })
+    .unwrap();
+    assert_eq!(db.outbox(1, 10).unwrap()[0].n, 2, "outbox numbers carry on");
+}
+
+/// A store that is shared opens in a build from before the shared log: its own open runs only its
+/// own schema (`init`, which this build's conversion open is), and what it writes still moves the
+/// feed, because the triggers are in the file.
+#[test]
+fn a_shared_store_stays_readable_and_fed_under_an_older_open() {
+    let dir = TempDir::new("older");
+    drop(shared_at(&dir.db()));
+    let mut older = LogDb::open_for_conversion(&dir.db()).unwrap();
+    assert_eq!(older.meta("schema_version").unwrap(), Some(SCHEMA_VERSION));
+    write(&mut older, &[rec("K1ABC", 1)]);
+    assert_eq!(fed(&older, id(1)).map(|f| f.1), Some(false));
+}
+
+/// ★ A change Home took whole, written in several chunks, sent again after Home died between its
+/// commit and its answer, is refused at its FIRST chunk: none of it is written again, so nothing a
+/// contact was changed to since is written over. Each chunk carries the number; only the last moves
+/// the high-water.
+#[test]
+fn a_multi_chunk_change_sent_again_is_refused_at_its_first_chunk() {
+    let mut db = shared_mem();
+    let chunk = |n: u64, last| Ack {
+        client: "op-pc-2/77",
+        n,
+        last,
+    };
+    let first = rows(&[rec("K1ABC", 1), rec("K2ABC", 2)]);
+    let second = rows(&[rec("K3ABC", 3)]);
+    db.apply(Batch {
+        upsert: &first,
+        ack: Some(chunk(5, false)),
+        ..Batch::default()
+    })
+    .unwrap();
+    assert_eq!(
+        db.acked("op-pc-2/77").unwrap(),
+        0,
+        "a first chunk only checks"
+    );
+    db.apply(Batch {
+        upsert: &second,
+        ack: Some(chunk(5, true)),
+        ..Batch::default()
+    })
+    .unwrap();
+    assert_eq!(db.acked("op-pc-2/77").unwrap(), 5, "the last moves it");
+    // Someone edits a contact of the first chunk at Home.
+    let mut edited = rec("K1ABC", 1);
+    edited.comment = Some("changed at Home since".into());
+    write(&mut db, std::slice::from_ref(&edited));
+    let head = db.feed_head().unwrap();
+    // The resend's first chunk.
+    assert!(matches!(
+        db.apply(Batch {
+            upsert: &first,
+            ack: Some(chunk(5, false)),
+            ..Batch::default()
+        }),
+        Err(Error::Replayed { n: 5, acked: 5, .. })
+    ));
+    assert_eq!(db.feed_head().unwrap(), head, "nothing written");
+    assert_eq!(db.rows_by_ids(&[id(1)]).unwrap()[0].comment, edited.comment);
+    // A number past what the store holds is refused, never clamped.
+    assert!(matches!(
+        db.apply(Batch {
+            ack: Some(chunk(i64::MAX as u64 + 1, true)),
+            ..Batch::default()
+        }),
+        Err(Error::OutOfRange { .. })
+    ));
+}
+
+/// ★ Turning sharing on puts every contact already in the log on the feed, once, each at its own
+/// number — and a fill cut short carries on at the next open. A contact changed while the fill is
+/// under way keeps the number its change gave it.
+#[test]
+fn turning_sharing_on_fills_the_feed_whole_and_resumably() {
     let dir = TempDir::new("fill");
     let mut db = LogDb::open(&dir.db()).unwrap();
     let all: Vec<QsoRecord> = (1..=10).map(|n| rec(&format!("K{n}ABC"), n)).collect();
     write(&mut db, &all);
-    as_before_the_feed(&db);
-    drop(db);
-    // This build's open, cut short after one step of three contacts.
-    let mut db = LogDb::open_for_conversion(&dir.db()).unwrap();
-    db.set_meta(EPOCH, 5).unwrap();
+    // Turned on, and cut short after one step of three contacts.
+    db.start_sharing().unwrap();
+    let epoch = db.log_epoch().unwrap();
     assert!(!db.fill_feed_step(3).unwrap());
     assert_eq!(count(&db, "SELECT COUNT(*) FROM share_feed"), 3);
     // A contact past the high-water is changed meanwhile: the trigger feeds it.
@@ -635,7 +866,11 @@ fn a_store_from_before_the_feed_gains_it_whole_and_resumably() {
         10,
         "a first copy gets them all"
     );
-    assert_eq!(db.log_epoch().unwrap(), 5, "an epoch already there is kept");
+    assert_eq!(
+        db.log_epoch().unwrap(),
+        epoch,
+        "the open only finished the fill"
+    );
     // Done is done: a later open adds nothing and moves nothing.
     let head = db.feed_head().unwrap();
     drop(db);
@@ -643,11 +878,11 @@ fn a_store_from_before_the_feed_gains_it_whole_and_resumably() {
     assert_eq!(db.feed_head().unwrap(), head);
 }
 
-/// The timing of the fill for a lifetime log: 150,000 contacts put on the feed by the first open of
-/// a store from before it. Run by hand (`--ignored`); the number is recorded in the report.
+/// The timing of a lifetime log: 150,000 contacts written with sharing off and with it on, and the
+/// fill when it is turned on. Run by hand (`--ignored`); the numbers are recorded in the report.
 #[test]
 #[ignore = "a timing run: 150,000 contacts"]
-fn time_the_fill_of_a_lifetime_log() {
+fn time_a_lifetime_log() {
     let n = 150_000u64;
     let all: Vec<RowWrite> = (1..=n)
         .map(|i| RowWrite::new(Arc::new(rec(&format!("K{i}AB"), i))))
@@ -663,24 +898,30 @@ fn time_the_fill_of_a_lifetime_log() {
         }
         t.elapsed()
     };
-    // Without the feed first, so neither side has the other's warm file cache.
-    let bare = TempDir::new("fill-timed-bare");
-    {
-        let mut db = LogDb::open(&bare.db()).unwrap();
-        as_before_the_feed(&db);
+    for round in 0..2 {
+        let off = TempDir::new("timed-off");
+        let mut db = LogDb::open(&off.db()).unwrap();
         eprintln!(
-            "150k contacts written WITHOUT the feed: {:?}",
+            "round {round}: 150k written, sharing OFF: {:?}",
+            fill(&mut db)
+        );
+        drop(db);
+        let on = TempDir::new("timed-on");
+        let mut db = shared_at(&on.db());
+        eprintln!(
+            "round {round}: 150k written, sharing ON: {:?}",
             fill(&mut db)
         );
     }
-    let dir = TempDir::new("fill-timed");
+    let dir = TempDir::new("timed-fill");
     let mut db = LogDb::open(&dir.db()).unwrap();
-    eprintln!("150k contacts written WITH the feed: {:?}", fill(&mut db));
-    as_before_the_feed(&db);
-    drop(db);
+    fill(&mut db);
     let t = std::time::Instant::now();
-    let db = LogDb::open(&dir.db()).unwrap();
-    eprintln!("the fill of 150k contacts at open: {:?}", t.elapsed());
+    db.enable_sharing().unwrap();
+    eprintln!(
+        "turning sharing on for 150k contacts (the fill): {:?}",
+        t.elapsed()
+    );
     assert_eq!(count(&db, "SELECT COUNT(*) FROM share_feed"), n as i64);
     let t = std::time::Instant::now();
     let items = db.feed_after(0, 4096).unwrap();
