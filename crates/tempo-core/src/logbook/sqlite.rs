@@ -62,7 +62,7 @@ use super::{
     ContestFields, Logbook, Ota, QslRcvd, QslSent, QslVia, QsoRecord, RecordId, UploadDetail,
     UploadOutcome, UploadState, UploadStatus, Watermarks,
 };
-use rusqlite::{params, params_from_iter, Connection};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -627,6 +627,21 @@ pub enum Error {
         /// The rows that were not as the change expected.
         rows: Vec<RecordId>,
     },
+    /// At Home, a Client's change whose outbox number is not past the high-water this store holds
+    /// for that Client ([`Batch::ack`]): it was taken already, and answered, before Home went down
+    /// or the link dropped. The batch wrote nothing; the change is answered again, never applied
+    /// again.
+    Replayed {
+        /// The computer and its outbox, as the lane names them.
+        client: String,
+        /// The number it came with.
+        n: u64,
+        /// The high-water the store holds for it.
+        acked: u64,
+    },
+    /// A chunk of a Home's feed for a store that follows no Home ([`Batch::cursor`]). The batch
+    /// wrote nothing.
+    Unlinked,
 }
 
 impl std::fmt::Display for Error {
@@ -652,6 +667,11 @@ impl std::fmt::Display for Error {
                 "another window changed {} contact(s) since this change read them",
                 rows.len()
             ),
+            Error::Replayed { client, n, acked } => write!(
+                f,
+                "change {n} from {client} was taken already (its high-water is {acked})"
+            ),
+            Error::Unlinked => write!(f, "a shared log's feed for a log that follows no Home"),
         }
     }
 }
@@ -801,6 +821,18 @@ pub struct Batch<'a> {
     /// it, or none there ([`Expect`]). Checked inside this transaction before anything is
     /// written ([`LogDb::apply`]); a row not listed is written as it is.
     pub expect: Option<&'a HashMap<RecordId, Expect>>,
+    /// At a Client, the changes to send to Home that this batch makes, written to the outbox in
+    /// this same transaction: the change and its entry land together or not at all
+    /// ([`super::share`]). Empty everywhere else.
+    pub outbox: &'a [super::share::OutboxEntry],
+    /// At Home, the outbox number of the Client's change this batch applies. Checked against the
+    /// Client's high-water before anything is written — a number at or under it is refused,
+    /// [`Error::Replayed`] — and the high-water moved to it in this same transaction, so a change
+    /// is applied once however often it is sent. On a change's last chunk only.
+    pub ack: Option<super::share::Ack<'a>>,
+    /// At a Client, where its copy stands once this batch of the feed is in: moved in this same
+    /// transaction, so a crash re-reads a chunk and never skips one. On a chunk's last batch only.
+    pub cursor: Option<super::share::FeedCursor>,
 }
 
 /// What a change expects of one row before it writes it or takes it out: that the row is still
@@ -834,7 +866,8 @@ pub const INDEX_SEQ: &str = "index_seq";
 /// The logbook's database.
 #[derive(Debug)]
 pub struct LogDb {
-    conn: Connection,
+    /// The shared log's tables ([`super::share`]) read and write through it there.
+    pub(super) conn: Connection,
 }
 
 impl LogDb {
@@ -842,16 +875,18 @@ impl LogDb {
     /// index, building any index the file does not have.
     pub fn open(path: &Path) -> Result<LogDb> {
         quiet_memory_statistics();
-        let db = LogDb::init(Connection::open(path)?)?;
+        let mut db = LogDb::init(Connection::open(path)?)?;
         db.build_indexes(&mut |_, _| {})?;
+        db.open_share()?;
         Ok(db)
     }
 
     /// An in-memory database, for tests and for a caller that wants the schema without a file.
     pub fn open_in_memory() -> Result<LogDb> {
         quiet_memory_statistics();
-        let db = LogDb::init(Connection::open_in_memory()?)?;
+        let mut db = LogDb::init(Connection::open_in_memory()?)?;
         db.build_indexes(&mut |_, _| {})?;
+        db.open_share()?;
         Ok(db)
     }
 
@@ -1034,6 +1069,9 @@ impl LogDb {
         // The change history's two tables, beside the log's own. An older build opens a store
         // holding them as it always did, and never reads them.
         db.conn.execute_batch(super::history::DDL)?;
+        // The shared log's tables and the feed's triggers, the same way: new, and never read by an
+        // older build, whose writes still move the feed ([`super::share`]).
+        db.conn.execute_batch(super::share::DDL)?;
         Ok(db)
     }
 
@@ -1176,6 +1214,25 @@ impl LogDb {
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
+        // A Client's change already taken is answered again, never applied again: checked first,
+        // inside the write lock, so nothing of it is written.
+        if let Some(ack) = b.ack {
+            let acked: u64 = tx
+                .query_row(
+                    "SELECT n FROM share_acked WHERE client = ?1",
+                    [ack.client],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?
+                .map_or(0, |v| u64::try_from(v).unwrap_or(0));
+            if ack.n <= acked {
+                return Err(Error::Replayed {
+                    client: ack.client.to_owned(),
+                    n: ack.n,
+                    acked,
+                });
+            }
+        }
         // What the batch writes, by id: a row it also takes out is an edit, not a delete.
         let written: HashSet<RecordId> = b.upsert.iter().filter_map(|w| w.rec.id).collect();
         let read =
@@ -1321,6 +1378,40 @@ impl LogDb {
                      ON CONFLICT(k) DO UPDATE SET v = v + 1",
                     [INDEX_SEQ],
                 )?;
+            }
+            // A one-statement clear is a log replaced wholesale: a new epoch, so every Client's
+            // copy is of a log that is no longer this one ([`super::share`]).
+            if b.clear {
+                tx.execute(
+                    "INSERT INTO log_meta (k, v) VALUES (?1, ?2)
+                     ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                    params![super::share::EPOCH, super::share::new_epoch()],
+                )?;
+            }
+            if !b.outbox.is_empty() {
+                let mut put = tx.prepare(
+                    "INSERT INTO share_outbox (op, base_key, made_unix, contest)
+                     VALUES (?1, ?2, ?3, ?4)",
+                )?;
+                for e in b.outbox {
+                    put.execute(params![e.op, e.base_key, e.made_unix, e.contest])?;
+                }
+            }
+            if let Some(ack) = b.ack {
+                tx.execute(
+                    "INSERT INTO share_acked (client, n) VALUES (?1, ?2)
+                     ON CONFLICT(client) DO UPDATE SET n = excluded.n",
+                    params![ack.client, super::share::signed(ack.n)],
+                )?;
+            }
+            if let Some(c) = b.cursor {
+                let moved = tx.execute(
+                    "UPDATE share_link SET epoch = ?1, cursor = ?2 WHERE one = 1",
+                    params![c.epoch, super::share::signed(c.seq)],
+                )?;
+                if moved == 0 {
+                    return Err(Error::Unlinked);
+                }
             }
         }
         tx.commit()?;
@@ -4227,6 +4318,7 @@ mod tests {
             index_move: false,
             expect: None,
             history: None,
+            ..Batch::default()
         };
         db.apply(batch()).expect("first write");
         db.apply(batch()).expect("the same row written again");

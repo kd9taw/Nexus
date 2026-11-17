@@ -1303,6 +1303,9 @@ fn plan(job: &Job) -> Chunk<'_> {
             index_move: finishes && job.index_move,
             expect: (!job.expect.is_empty()).then_some(&job.expect),
             history: job.history.as_deref(),
+            outbox: &[],
+            ack: None,
+            cursor: None,
         },
         removed,
         upserted,
@@ -2841,6 +2844,7 @@ mod tests {
             index_move: !c.stamp_only,
             expect: None,
             history: None,
+            ..Batch::default()
         })
         .expect("the store accepts the change");
     }

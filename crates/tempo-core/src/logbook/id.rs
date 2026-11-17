@@ -196,7 +196,7 @@ fn minted_nonces<'a>(ids: impl IntoIterator<Item = &'a RecordId>) -> HashSet<u64
 
 /// 64 bits from the OS-seeded hasher keys (every `RandomState` has fresh ones), mixed with the
 /// process id and the clock. No new dependency; ids are identity, not secrets.
-fn draw_nonce() -> u64 {
+pub(super) fn draw_nonce() -> u64 {
     use std::hash::{BuildHasher, Hash, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     std::process::id().hash(&mut h);
