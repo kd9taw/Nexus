@@ -265,7 +265,10 @@ afterEach(() => {
 
 describe('the boards swept are what the sweep claims', () => {
   it('every frame gets the empty board, the fullest and the seeded ones, all valid, in stacks, from the real registry', () => {
+    // The catalogue is the whole shared list: an entry left out of the registry for naming a transmit control
+    // would shrink it, and is a red here as well as in the registry's own test.
     expect(REGISTRY_CATALOG.ids).toEqual(WIDGETS.map((w) => w.id))
+    expect(REGISTRY_CATALOG.ids).toEqual(SHARED_PANES.map((p) => p.id))
     for (const frame of OPERATING_FRAME_IDS) {
       const boards = frameBoards(frame, SEEDS)
       expect(boards.map((b) => b.name)).toEqual(['empty', 'full', ...Array.from({ length: SEEDS }, (_, i) => `seed${i + 1}`)])
