@@ -163,7 +163,10 @@ async function open(hash, size, storage) {
 
 // Every element's full computed style and its ::before/::after, as one string, hashed (FNV-1a); keyed by its
 // path. Text and canvas pixels are not styles, so the clock and the random spectrum do not enter it.
-const CENSUS = `(() => {
+// One slice of the page per call: a whole page in one evaluate can outlast the browser runtime's 10 s
+// command limit on a loaded machine. `CENSUS(from, to)` hashes elements [from, to) of the same list.
+const CENSUS_SLICE = 300
+const CENSUS = (from, to) => `(() => {
   const h = (s) => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193) >>> 0 } return x.toString(16) }
   // Custom properties are left out: a runtime one on <html> (the slot clock's) changes between two reads and is inherited
   // by every element, and a token can only change the picture through a real property, which is compared.
@@ -171,7 +174,7 @@ const CENSUS = `(() => {
   const out = {}
   const path = (el) => { const parts = []; for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
     const i = e.parentElement ? [...e.parentElement.children].indexOf(e) : 0; parts.push(e.tagName.toLowerCase() + (e.classList.length ? '.' + [...e.classList].join('.') : '') + ':' + i) } return parts.reverse().join('>') }
-  const all = [document.documentElement, ...document.querySelectorAll('body *')]
+  const all = [document.documentElement, ...document.querySelectorAll('body *')].slice(${from}, ${to})
   for (const el of all) {
     if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue
     out[path(el)] = h(dump(getComputedStyle(el)) + '|' + dump(getComputedStyle(el, '::before')) + '|' + dump(getComputedStyle(el, '::after')))
@@ -188,7 +191,10 @@ try {
       for (const [view, hash] of VIEWS) {
         const p = await open(hash, SIZE, storage)
         const attrs = await p.evaluate(`[...document.documentElement.attributes].map((a) => a.name + '=' + a.value).filter((a) => !a.startsWith('style=')).join(' ')`)
-        result[`${name}/${view}`] = { attrs, styles: await p.evaluate(CENSUS) }
+        const total = await p.evaluate(`1 + document.querySelectorAll('body *').length`)
+        const styles = {}
+        for (let from = 0; from < total; from += CENSUS_SLICE) Object.assign(styles, await p.evaluate(CENSUS(from, from + CENSUS_SLICE)))
+        result[`${name}/${view}`] = { attrs, styles }
         console.log(name, view, Object.keys(result[`${name}/${view}`].styles).length, 'elements;', attrs)
         await p.close()
       }
