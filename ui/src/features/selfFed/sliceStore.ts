@@ -5,9 +5,15 @@
 // board widget — with nothing passed to it but where it is.
 //
 // WHAT IT GUARANTEES
-//   · NO LAG, NO SECOND RENDER. App STAGES a slice during its own render (`stage`), before it returns the
-//     tree, so every pane rendered in that pass reads the value App just built, exactly as it read the
-//     prop. Staging notifies nobody: notifying during a render would update other components mid-render.
+//   · NO LAG, NO SECOND RENDER — WHILE APP NEVER RENDERS IN A CONCURRENT LANE. App STAGES a slice during
+//     its own render (`stage`), before it returns the tree, so every pane rendered in that pass reads the
+//     value App just built, exactly as it read the prop. Staging notifies nobody: notifying during a render
+//     would update other components mid-render.
+//     ⚠️ THE CONDITION: this is correct only while App's renders are synchronous and always commit — no
+//     startTransition, useDeferredValue, Suspense or lazy above or inside App (true today; StrictMode's
+//     double render is harmless, since both renders stage the same value). A concurrent render can be
+//     thrown away after it staged, leaving the store ahead of what is on screen. A shell that introduces
+//     any of those must first move the slices to a commit-phase publish.
 //   · THE WAKE-UP, AFTER COMMIT. App's one `useCommitSlices()` tells each slice's readers that did NOT
 //     render in that pass: the panes inside a keep-alive cockpit that sat the render out behind its hidden
 //     host (keepAliveProps). It is a PASSIVE effect on purpose: React records the value each reader drew in
@@ -68,6 +74,11 @@ export function sliceStore<T>(): Slice<T> {
   const listeners = new Set<() => void>()
   const commit = () => {
     if (Object.is(current, told)) return
+    // No reader to wake: no compare to make.
+    if (listeners.size === 0) {
+      told = current
+      return
+    }
     const quiet = quietlyEqual(told, current)
     told = current
     if (!quiet) for (const l of [...listeners]) l()
