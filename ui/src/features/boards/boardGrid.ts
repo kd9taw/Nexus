@@ -262,8 +262,9 @@ export function columnsWithNoFeed(layout: BoardLayout, sizing: SizingOf): number
  * so three tracks on two are {0} and {1, 2}: the leading column keeps a track to itself and the
  * side columns share one). The cells that now share a track stack in it, the left track's cells
  * first, as a pane region's columns do at its narrower tiers (features/panelPlace). A cell that
- * spanned the whole board keeps its place between what stood above and below it. Cells move; no
- * stack is split or joined.
+ * spanned the whole board keeps its place between what stood above and below it. Cells move, and
+ * the last cell of a track left shorter than its neighbours grows down to the foot; no stack is
+ * split or joined.
  */
 export function reflowLayout(layout: BoardLayout, n: number, sizing: SizingOf): BoardLayout {
   const cols = layout.cols
@@ -282,6 +283,15 @@ export function reflowLayout(layout: BoardLayout, n: number, sizing: SizingOf): 
     for (let x = m.x; x < m.x + m.w; x++) y = Math.max(y, skyline[x])
     for (let x = m.x; x < m.x + m.w; x++) skyline[x] = y + m.src.h
     cells.push({ ...m.src, x: m.x, y, w: m.w })
+  }
+  // A merge makes one track taller than its neighbours. The last cell of every shorter track takes
+  // the rows that opened under it, where it can use them (it holds a feed): the engine made the
+  // hole, so the engine fills it.
+  const rows = Math.max(0, ...skyline)
+  for (const c of cells) {
+    let last = cellRole(c, sizing) === 'fill'
+    for (let x = c.x; x < c.x + c.w; x++) last &&= skyline[x] === c.y + c.h
+    if (last) c.h = Math.min(MAX_SPAN, rows - c.y)
   }
   // A merged track keeps the mean of the weights it was made of, so the proportions survive.
   const colWeights = Array.from({ length: to }, (_, t) => {

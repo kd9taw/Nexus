@@ -286,6 +286,31 @@ describe('reflowLayout: the same board on fewer column tracks, merged from the r
     expect(groups(3, 1)).toEqual([[0, 1, 2]])
   })
 
+  it('a merge leaves no hole: the last cell of a track left shorter than its neighbours grows down to the foot', () => {
+    const two = reflowLayout(three, 2, sizing)
+    expect(two.cells.map((c) => [cellKey(c), c.x, c.y, c.h])).toEqual([[S1, 0, 0, 2], [F2, 1, 0, 1], [F4, 1, 1, 1]])
+    expect(columnsWithNoFeed(two, sizing)).toEqual([])
+    // A cell of strips cannot use the rows, so it is left one row tall, and the no-feed check names its track.
+    const strips = normalizeLayout({ cols: 3, cells: [cell([S1, S2], 0, 0), cell(F1, 1, 0), cell(F2, 2, 0)] }, sizing)
+    const merged = reflowLayout(strips, 2, sizing)
+    expect(at(merged, S1).h).toBe(1)
+    expect(columnsWithNoFeed(merged, sizing)).toEqual([0])
+  })
+
+  it('300 generated layouts with a feed in every column and no hole: merged to any count, they still have none', () => {
+    let checked = 0
+    for (let seed = 1; seed <= 300; seed++) {
+      const next = rng(seed)
+      const n = 2 + Math.floor(next() * 5)
+      const layout = normalizeLayout({ cols: n, cells: Array.from({ length: n }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: [{ key: `s${x}`, widget: S1 }, { key: `f${x}`, widget: F1 }].slice(next() < 0.5 ? 1 : 0) })) }, sizing)
+      for (let to = n - 1; to >= 1; to--) {
+        expect(columnsWithNoFeed(reflowLayout(layout, to, sizing), sizing), `seed ${seed}: ${n} on ${to}`).toEqual([])
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(500)
+  })
+
   it('at one track the columns stack left to right, each stack whole', () => {
     const one = reflowLayout(three, 1, sizing)
     expectValid(one)
