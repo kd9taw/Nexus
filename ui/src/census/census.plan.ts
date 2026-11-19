@@ -27,6 +27,7 @@ export const PLAN: Record<FixtureId, readonly string[]> = {
   contest: ['fieldDay', 'operate', 'phone', 'cw', 'rtty'],
   activation: ['pota'],
   satpass: ['sats'],
+  transmitting: ['operate', 'phone', 'cw'],
 }
 
 export interface Job {

@@ -12,6 +12,7 @@
 //   contest     `capable`, with ARRL Field Day running.
 //   activation  `capable`, with a POTA activation on the air.
 //   satpass     `capable`, with a satellite pass in progress and the bird list loaded.
+//   transmitting `capable`, with the station on the air (the snapshot says TX on; nothing is sent).
 //
 // A fixture is DATA only: the snapshot the backend would send, the answers its api calls would give,
 // the settings and the storage keys. Nothing here asserts. The census's manifest is a function of
@@ -31,8 +32,8 @@ import dxpeditions from '../remote-web/__fixtures__/dxpeditions.json'
 import memories from '../remote-web/__fixtures__/memories.json'
 import programming from '../remote-web/__fixtures__/configuration-programming.json'
 
-export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass'
-export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass']
+export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting'
+export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting']
 
 type Answer = (...args: unknown[]) => unknown
 export interface Fixture {
@@ -446,9 +447,23 @@ function satpass(): Fixture {
   return f
 }
 
+/** `capable`, with the station transmitting: TX enabled, the rig keyed, an over on the air. Only the
+ *  snapshot says so; every command is the same mock as in the other fixtures. */
+function transmitting(): Fixture {
+  const radio = { ...CAPABLE_RADIO, transmitting: true, txEnabled: true, rigKeyed: true, txSwr: 1.2, txAlc: 0.3, txPoW: 50 }
+  return capable({ ...CAPABLE_SNAPSHOT, radio } as unknown as AppSnapshot)
+}
+
 let fixtures: Record<FixtureId, Fixture> | null = null
 function build(): Record<FixtureId, Fixture> {
-  return { bare: base(BARE_SNAPSHOT, BARE_SETTINGS), capable: capable(), contest: contest(), activation: activation(), satpass: satpass() }
+  return {
+    bare: base(BARE_SNAPSHOT, BARE_SETTINGS),
+    capable: capable(),
+    contest: contest(),
+    activation: activation(),
+    satpass: satpass(),
+    transmitting: transmitting(),
+  }
 }
 
 /** The fixture in use, kept on the global object: the census re-imports the app's modules for every
