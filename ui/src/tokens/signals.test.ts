@@ -210,33 +210,10 @@ function problems(): Problem[] {
  *  worse by more than BOUND_SLACK, or fails in more palette-modes, fails the test like a new failure;
  *  run with SIGNALS_REPORT=1 for every measured number. */
 const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> = {
-  // The standard: each is a design decision for the maintainer (listed in the build report), two meanings, or a meaning and a palette's accent, closer than the floor in some palettes.
-  'nexus: my-call vs new-grid': { worst: 0.0924, count: 52 },
-  'nexus: new-dxcc-band vs new-zone': { worst: 0.0659, count: 12 },
-  'nexus: new-dxcc-band vs new-zone-band': { worst: 0.0833, count: 52 },
-  'nexus: new-grid vs the transmit red': { worst: 0.1454, count: 40 },
-  'nexus: new-grid-band vs my-tx': { worst: 0.0909, count: 12 },
-  'nexus: new-grid-band vs the accent': { worst: 0.0578, count: 4 },
-  'nexus: new-state vs the accent': { worst: 0.0509, count: 12 },
-  'nexus: new-zone vs the accent': { worst: 0.0556, count: 2 },
-  'nexus: new-zone-band vs the accent': { worst: 0.0998, count: 2 },
-  // The standard under the colour-vision mode: the same, and the remap the maintainer has yet to approve.
-  'nexus colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
-  'nexus colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
-  'nexus colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
-  'nexus colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
-  'nexus colour-vision: new-dxcc vs new-zone-band': { worst: 0.077, count: 12 },
-  'nexus colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
-  'nexus colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
-  'nexus colour-vision: new-dxcc-band vs new-zone-band': { worst: 0.0418, count: 52 },
-  'nexus colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
-  'nexus colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
-  'nexus colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
-  'nexus colour-vision: new-state vs cq': { worst: 0.0356, count: 12 },
-  'nexus colour-vision: new-state vs the accent': { worst: 0.0509, count: 12 },
-  'nexus colour-vision: new-zone vs the accent': { worst: 0.0556, count: 2 },
-  'nexus colour-vision: new-zone-band vs the accent': { worst: 0.0998, count: 2 },
-  // Classic fills are WSJT-X's own colours exactly; black letters on these read under 7:1.
+  // The standard, and the standard under the colour-vision mode, clear every floor: they have no entry
+  // here but these two, and a guard below keeps it so.
+  // The standard's magenta and crimson are WSJT-X's own fills, copied value for value so the Classic
+  // highlighting is the one WSJT-X operators know; black letters on those two read under 7:1.
   'nexus high classic fill: new-continent': { worst: 5.4322, count: 1 },
   'nexus high classic fill: new-dxcc': { worst: 6.696, count: 1 },
   // WSJT-X's own table, value for value: its collisions are WSJT-X's.
@@ -249,15 +226,8 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'wsjtx: new-zone-band vs my-tx': { worst: 0.0504, count: 12 },
   'wsjtx: new-zone-band vs the accent': { worst: 0.0676, count: 4 },
   // WSJT-X's table under the colour-vision mode.
-  'wsjtx colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
-  'wsjtx colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
-  'wsjtx colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
   'wsjtx colour-vision: new-continent vs the transmit red': { worst: 0.0791, count: 40 },
-  'wsjtx colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
-  'wsjtx colour-vision: new-dxcc vs new-continent-band': { worst: 0.0214, count: 12 },
-  'wsjtx colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
-  'wsjtx colour-vision: new-dxcc-band vs new-continent-band': { worst: 0.0864, count: 12 },
-  'wsjtx colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
+  'wsjtx colour-vision: new-dxcc-band vs new-continent-band': { worst: 0.0331, count: 52 },
   'wsjtx colour-vision: new-zone vs my-tx': { worst: 0.0579, count: 12 },
   'wsjtx colour-vision: new-zone vs new-zone-band': { worst: 0.0293, count: 5 },
   'wsjtx colour-vision: new-zone-band vs my-tx': { worst: 0.0504, count: 12 },
@@ -294,28 +264,18 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'wsjtx-2: new-zone-band vs new-grid-band': { worst: 0.0568, count: 12 },
   'wsjtx-2: new-zone-band vs the accent': { worst: 0.0543, count: 8 },
   // WSJT-X's Default 2 under the colour-vision mode.
-  'wsjtx-2 colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
-  'wsjtx-2 colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
-  'wsjtx-2 colour-vision: my-call vs new-itu': { worst: 0.0723, count: 12 },
-  'wsjtx-2 colour-vision: my-call vs new-itu-band': { worst: 0.0869, count: 12 },
-  'wsjtx-2 colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
-  'wsjtx-2 colour-vision: new-call vs cq': { worst: 0.0922, count: 12 },
-  'wsjtx-2 colour-vision: new-call-band vs cq': { worst: 0.0445, count: 12 },
+  'wsjtx-2 colour-vision: new-call vs cq': { worst: 0.019, count: 52 },
+  'wsjtx-2 colour-vision: new-call-band vs cq': { worst: 0.0537, count: 12 },
   'wsjtx-2 colour-vision: new-call-band vs the accent': { worst: 0.0994, count: 2 },
-  'wsjtx-2 colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
-  'wsjtx-2 colour-vision: new-dxcc vs my-tx': { worst: 0.021, count: 12 },
-  'wsjtx-2 colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
-  'wsjtx-2 colour-vision: new-dxcc-band vs my-tx': { worst: 0.0685, count: 52 },
-  'wsjtx-2 colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
-  'wsjtx-2 colour-vision: new-dxcc-band vs new-zone-band': { worst: 0.0927, count: 12 },
-  'wsjtx-2 colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
-  'wsjtx-2 colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
-  'wsjtx-2 colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
+  'wsjtx-2 colour-vision: new-dxcc vs new-continent': { worst: 0.0522, count: 52 },
+  'wsjtx-2 colour-vision: new-dxcc vs new-continent-band': { worst: 0.0597, count: 52 },
+  'wsjtx-2 colour-vision: new-dxcc-band vs my-tx': { worst: 0.0493, count: 52 },
+  'wsjtx-2 colour-vision: new-dxcc-band vs new-continent-band': { worst: 0.0801, count: 52 },
   'wsjtx-2 colour-vision: new-itu vs the accent': { worst: 0.0467, count: 20 },
   'wsjtx-2 colour-vision: new-itu-band vs the accent': { worst: 0.0775, count: 16 },
   'wsjtx-2 colour-vision: new-zone vs new-call-band': { worst: 0.0768, count: 12 },
   'wsjtx-2 colour-vision: new-zone-band vs new-call-band': { worst: 0.0849, count: 12 },
-  'wsjtx-2 colour-vision: new-zone-band vs new-grid-band': { worst: 0.055, count: 12 },
+  'wsjtx-2 colour-vision: new-zone-band vs new-grid-band': { worst: 0.0981, count: 12 },
   'wsjtx-2 colour-vision: new-zone-band vs the accent': { worst: 0.0543, count: 8 },
   // WSJT-X's Default 2 dark-red lettering on its own fills.
   'wsjtx-2 classic fill: cq': { worst: 4.3978, count: 1 },
@@ -355,23 +315,10 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'gridtracker: new-zone-band vs new-grid-band': { worst: 0.0961, count: 52 },
   'gridtracker: new-zone-band vs the accent': { worst: 0.0699, count: 4 },
   // GridTracker's colours under the colour-vision mode.
-  'gridtracker colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
-  'gridtracker colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
-  'gridtracker colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
-  'gridtracker colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
-  'gridtracker colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
-  'gridtracker colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
-  'gridtracker colour-vision: new-dxcc-band vs new-zone': { worst: 0.0455, count: 52 },
-  'gridtracker colour-vision: new-dxcc-band vs new-zone-band': { worst: 0.0455, count: 52 },
-  'gridtracker colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
-  'gridtracker colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
-  'gridtracker colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
-  'gridtracker colour-vision: new-state vs cq': { worst: 0.0593, count: 12 },
+  'gridtracker colour-vision: new-state vs cq': { worst: 0.0235, count: 52 },
   'gridtracker colour-vision: new-state vs my-tx': { worst: 0.088, count: 12 },
-  'gridtracker colour-vision: new-zone vs new-grid-band': { worst: 0.0737, count: 52 },
   'gridtracker colour-vision: new-zone vs new-zone-band': { worst: 0.0, count: 12 },
   'gridtracker colour-vision: new-zone vs the accent': { worst: 0.0323, count: 4 },
-  'gridtracker colour-vision: new-zone-band vs new-grid-band': { worst: 0.0737, count: 12 },
   'gridtracker colour-vision: new-zone-band vs the accent': { worst: 0.0699, count: 4 },
   // Nexus's need colours before the standard, value for value: the collisions the standard exists to remove.
   'nexus-classic: new-dxcc-band vs my-tx': { worst: 0.0565, count: 12 },
@@ -387,22 +334,12 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'nexus-classic: new-zone-band vs my-tx': { worst: 0.0565, count: 12 },
   'nexus-classic: new-zone-band vs new-grid-band': { worst: 0.0, count: 52 },
   // The old need colours under the colour-vision mode.
-  'nexus-classic colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
-  'nexus-classic colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
-  'nexus-classic colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
-  'nexus-classic colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
-  'nexus-classic colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
-  'nexus-classic colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
-  'nexus-classic colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
-  'nexus-classic colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
-  'nexus-classic colour-vision: new-grid-band vs my-tx': { worst: 0.0768, count: 12 },
-  'nexus-classic colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
-  'nexus-classic colour-vision: new-state vs cq': { worst: 0.0356, count: 12 },
+  'nexus-classic colour-vision: new-grid-band vs my-tx': { worst: 0.0751, count: 12 },
   'nexus-classic colour-vision: new-state vs the accent': { worst: 0.0509, count: 12 },
   'nexus-classic colour-vision: new-zone vs the accent': { worst: 0.0556, count: 2 },
   'nexus-classic colour-vision: new-zone-band vs my-tx': { worst: 0.0565, count: 12 },
-  'nexus-classic colour-vision: new-zone-band vs new-grid': { worst: 0.0688, count: 12 },
-  'nexus-classic colour-vision: new-zone-band vs new-grid-band': { worst: 0.0607, count: 12 },
+  'nexus-classic colour-vision: new-zone-band vs new-grid': { worst: 0.0477, count: 52 },
+  'nexus-classic colour-vision: new-zone-band vs new-grid-band': { worst: 0.0206, count: 52 },
   // The old need colours as Classic fills under the High-contrast lettering floor.
   'nexus-classic high classic fill: my-call': { worst: 5.2485, count: 1 },
   'nexus-classic high classic fill: new-dxcc': { worst: 6.2257, count: 1 },
@@ -440,6 +377,11 @@ describe('the signals fitted to every palette, preset and colour mode', () => {
 
   it('no known failure got worse than its bound, in value or in how many palette-modes', () => {
     expect(beyondBound(found)).toEqual([])
+  })
+
+  it('the standard clears every floor, colour-vision mode off and on: its only known failures are the two WSJT-X fills it copies', () => {
+    const own = Object.keys(KNOWN_FAILING).filter((k) => /^nexus[: ]/.test(k))
+    expect(own).toEqual(['nexus high classic fill: new-continent', 'nexus high classic fill: new-dxcc'])
   })
 
   it('every known failure still fails (fixed ones leave the list)', () => {

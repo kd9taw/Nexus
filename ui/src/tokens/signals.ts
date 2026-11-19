@@ -114,14 +114,27 @@ export function paleOf(hex: string): string {
 const PALE_TOWARD_WHITE = 0.6
 
 /** THE STANDARD (the default). Sources, meaning by meaning:
- *   · my call, CQ, my transmission, new DXCC (and on band), new grid (and on band), new continent,
- *     new ITU zone (and on band): WSJT-X 3.0.2's own default fills, exactly;
- *   · new zone: violet, Nexus's zone colour today (--need-zone), because WSJT-X's amber is the
- *     caution colour and sits next to my transmission's yellow; on band, its pale variant;
- *   · new state: teal, Nexus's state colour today (--need-state); WSJT-X has no state highlight;
+ *   · my call, CQ, my transmission, new DXCC, new continent, new ITU zone (and on band): WSJT-X
+ *     3.0.2's own default fills, exactly;
+ *   · new DXCC on band: WSJT-X's pale magenta, a little pinker and stronger, so it stays apart from
+ *     the zone violet and its lavender in a light theme, where every bar has the same lightness;
+ *   · new grid (and on band): WSJT-X's orange turned a few degrees toward yellow and lightened, and
+ *     its on-band tint kept stronger than WSJT-X's. WSJT-X's own orange sits too near the transmit
+ *     red and the red of a message to my call; its pale tint is the cream of the Amber LCD accent;
+ *   · new zone: violet, because WSJT-X's amber is the caution colour and sits next to my
+ *     transmission's yellow. A purer, pinker violet than the old zone colour, to stay apart from the
+ *     Nebula theme's violet accent; on band, a pale lavender;
+ *   · new state: teal, brighter and a touch greener than the old state colour, to stay apart from
+ *     the Lagoon theme's teal accent; WSJT-X has no state highlight;
  *   · new call: sky, Nexus's own sky (--need-dxped today), because WSJT-X's cyan is the accent;
  *     off by default, as in WSJT-X;
- *   · the watch list: the operator's own colours; LoTW: the L tag only. */
+ *   · the watch list: the operator's own colours; LoTW: the L tag only.
+ *
+ *  The meanings on by default clear every floor below in every palette and colour mode. The values
+ *  were chosen against all of them at once, so moving one is a decision the guard must re-measure:
+ *  the transmit red comes first (nothing but a message to my call may sit near it), then the
+ *  meanings from each other, then each palette's accent. The meanings that are off by default (new
+ *  call, continent, ITU zone) are not held to the separation floors. */
 const NEXUS: SignalPreset = {
   id: 'nexus',
   source: 'The reconciled Nexus standard (WSJT-X hues where they are free; Nexus violet, teal and sky where they are not)',
@@ -162,12 +175,12 @@ const NEXUS: SignalPreset = {
   colours: {
     'my-call': { bg: '#ff6666' },
     'new-dxcc': { bg: '#ff00ff' },
-    'new-dxcc-band': { bg: '#ffaaff' },
-    'new-zone': { bg: '#c084fc' },
-    'new-zone-band': { bg: paleOf('#c084fc') },
-    'new-grid': { bg: '#ff8000' },
-    'new-grid-band': { bg: '#ffcc99' },
-    'new-state': { bg: '#2dd4bf' },
+    'new-dxcc-band': { bg: '#f688d3' },
+    'new-zone': { bg: '#cd6eff' },
+    'new-zone-band': { bg: '#d6c4f9' },
+    'new-grid': { bg: '#ff9b4a' },
+    'new-grid-band': { bg: '#ffb471' },
+    'new-state': { bg: '#00fad7' },
     'new-call': { bg: '#38bdf8' },
     'new-call-band': { bg: paleOf('#38bdf8') },
     'new-continent': { bg: '#ff0063' },
@@ -355,18 +368,26 @@ export const SIGNAL_PRESETS: readonly SignalPreset[] = [NEXUS, WSJTX, WSJTX_2, G
 export const DEFAULT_PRESET = NEXUS
 
 /** THE COLOUR-VISION MODE (tokens/modes.ts): the four hues a red-green deficiency confuses most (the
- *  standard's green, red, magenta and orange) remapped onto Okabe and Ito's colour-universal set, the
- *  palette designed to stay apart for red-green and blue-yellow deficiencies: a message to my call
- *  blue, CQ bluish green, a new DXCC reddish purple, a new grid vermillion (and their on-band tints).
+ *  standard's red, green, magenta and orange) remapped so they stay apart to a deutan, a protan and
+ *  a tritan eye in every palette. It follows Okabe and Ito's colour-universal idea (carry the
+ *  difference on the blue to yellow axis, which a red-green deficiency keeps), with values fitted to
+ *  the floors, because their published set collides here: their blue is the accent of the light
+ *  themes, their vermillion sits on the transmit red, and their bluish green is the state teal.
+ *   · a message to my call: a strong blue, the one hue no red-green deficiency confuses with green
+ *     or orange, deeper and more saturated than any palette's blue accent;
+ *   · CQ: stays green, a shade bluer;
+ *   · a new DXCC: a pink, lighter than the magenta, which a protan eye reads apart from the blue;
+ *   · a new grid: orange, a shade redder than the standard's, apart from the green to a deutan eye;
+ *   · the on-band tints of the last two follow them.
  *  The other meanings keep their hues, and the tags carry every meaning regardless. It applies over
  *  whichever preset is picked. */
 export const COLOUR_VISION: Readonly<Partial<Record<SignalId, SignalSource>>> = {
-  'my-call': { bg: '#0072b2' },
-  cq: { bg: '#009e73' },
-  'new-dxcc': { bg: '#cc79a7' },
-  'new-dxcc-band': { bg: paleOf('#cc79a7') },
-  'new-grid': { bg: '#d55e00' },
-  'new-grid-band': { bg: paleOf('#d55e00') },
+  'my-call': { bg: '#237aff' },
+  cq: { bg: '#5aef72' },
+  'new-dxcc': { bg: '#ff4ed8' },
+  'new-dxcc-band': { bg: '#ff8dce' },
+  'new-grid': { bg: '#ff9140' },
+  'new-grid-band': { bg: '#ffaf68' },
 }
 
 /** A preset with the colour-vision remap applied. */
