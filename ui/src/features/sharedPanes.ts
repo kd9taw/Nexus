@@ -49,7 +49,7 @@ export type SharedPane =
   | (SharedPaneBase & { readonly role: 'fill'; readonly weight: number })
 
 /** Every Conditions box once, in the registry's id order. */
-export const SHARED_PANES: readonly SharedPane[] = [
+export const SHARED_PANES = [
   { id: 'advisory', pane: 'advisory', role: 'content', remote: true },
   { id: 'bandAdvisor', pane: 'bandAdvisor', role: 'content', remote: true },
   { id: 'selection', pane: 'selection', role: 'content', remote: true },
@@ -98,7 +98,7 @@ export const SHARED_PANES: readonly SharedPane[] = [
   // Best times to work a call: its answer and chart grow with the call asked and scroll in their box.
   // Not on the hosted page until it is checked there.
   { id: 'bestTimes', pane: 'bestTimes', role: 'fill', weight: 1, remote: false },
-]
+] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))
 const BY_PANE = new Map<PaneId, SharedPane>(SHARED_PANES.map((e) => [e.pane, e]))
