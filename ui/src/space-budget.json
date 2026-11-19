@@ -130,7 +130,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "chat": {
       "kind": "digital",
@@ -241,7 +242,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "rtty": {
       "kind": "digital",
@@ -359,7 +361,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "psk": {
       "kind": "digital",
@@ -477,7 +480,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "jtty": {
       "kind": "digital",
@@ -595,7 +599,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "js8": {
       "kind": "digital",
@@ -713,7 +718,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "sstv": {
       "kind": "digital",
@@ -824,7 +830,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "aprs": {
       "kind": "digital",
@@ -928,7 +935,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "phone": {
       "kind": "voice",
@@ -1046,7 +1054,8 @@
           "tails": 2,
           "tailPx": 2243
         }
-      }
+      },
+      "unclassified": false
     },
     "cw": {
       "kind": "voice",
@@ -1164,7 +1173,8 @@
           "tails": 1,
           "tailPx": 1085
         }
-      }
+      },
+      "unclassified": false
     },
     "connect": {
       "kind": "other",
@@ -1254,7 +1264,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "needed": {
       "kind": "other",
@@ -1351,7 +1362,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": true
     },
     "spots": {
       "kind": "other",
@@ -1448,7 +1460,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": true
     },
     "dxped": {
       "kind": "other",
@@ -1545,7 +1558,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": true
     },
     "logbook": {
       "kind": "other",
@@ -1642,7 +1656,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "stats": {
       "kind": "other",
@@ -1739,7 +1754,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": true
     },
     "fieldDay": {
       "kind": "other",
@@ -1836,7 +1852,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "pota": {
       "kind": "other",
@@ -1933,7 +1950,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "memories": {
       "kind": "other",
@@ -2030,7 +2048,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": true
     },
     "program": {
       "kind": "other",
@@ -2127,7 +2146,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     },
     "settings": {
       "kind": "other",
@@ -2224,7 +2244,8 @@
           "tails": 0,
           "tailPx": 0
         }
-      }
+      },
+      "unclassified": false
     }
   }
 }

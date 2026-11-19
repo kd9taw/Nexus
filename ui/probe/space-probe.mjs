@@ -195,20 +195,22 @@ const BETTER = { content: Math.max, unalloc: Math.min, top: Math.min, bottom: Ma
 function ratchet(old, m) {
   const now = { content: m.content, unalloc: m.unalloc, top: m.top, bottom: m.bottom, strips: m.strips, tails: m.tails, tailPx: m.tailPx }
   if (!old) return [now, []]
-  const out = {}, worse = []
-  for (const [k, pick] of Object.entries(BETTER)) {
-    const best = pick(old[k], now[k])
-    out[k] = LOWER ? now[k] : best
+  const worse = []
+  const pick = (k) => {
+    const best = BETTER[k](old[k], now[k])
     if (LOWER && best !== now[k]) worse.push([k, old[k], now[k]])
+    return LOWER ? now[k] : best
   }
   // A strip the old floor did not have stands at 0 px there: a new strip is never taken in by a plain record.
-  out.strips = {}
+  const strips = {}
   for (const sel of new Set([...Object.keys(old.strips ?? {}), ...Object.keys(now.strips)])) {
     const a = old.strips?.[sel] ?? 0, b = now.strips[sel] ?? 0
     const v = LOWER ? b : Math.min(a, b)
-    if (v > 0) out.strips[sel] = v
+    if (v > 0) strips[sel] = v
     if (LOWER && b > a) worse.push([`strips.${sel}`, a, b])
   }
+  // The file's own key order, so a record's diff shows only the values that moved.
+  const out = { content: pick('content'), unalloc: pick('unalloc'), top: pick('top'), bottom: pick('bottom'), strips, tails: pick('tails'), tailPx: pick('tailPx') }
   return [out, worse]
 }
 
