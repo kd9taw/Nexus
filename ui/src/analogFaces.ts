@@ -1,6 +1,6 @@
 // THE ANALOG FACES, AND WHERE A DIGITAL COCKPIT MAY DRAW ONE: the vocabulary of the "no analog in digital" rule.
 //
-// THE RULE (UI redesign spec, the digital cockpits; ledger rows B9 and B10): no analog meter and no segment digits
+// THE RULE (UI redesign spec, the digital cockpits, and the redesign's ledger): no analog meter and no segment digits
 // in any digital cockpit (every FT tier, Tempo, RTTY, PSK, JTTY, JS8, SSTV, APRS), in the stock layout and in every
 // default. Bars and plain digits there. The needle S-meter and the seven-segment VFO belong to Phone and CW only.
 // ONE NAMED EXCEPTION: the large TX Meters pane of FT and SSTV, which ships hidden, may draw its needle faces once
@@ -12,6 +12,10 @@
 // seven-segment VFO) MUST CARRY `data-analog-face` on its root, or the test and the probe cannot see it.
 // noAnalogDigital.test.tsx renders each face that exists and fails if this selector stops finding it, so a class
 // rename cannot blind the rule silently.
+//
+// OUT OF SCOPE: the rotator's azimuth needle (RotorStrip, the Rotor box). It is a bearing, where the antenna points,
+// not a meter of the radio's signal or output: the rule is about meters, and the spec keeps the rotator's dial as a
+// bearing-only widget. It draws only with a rotator configured.
 //
 // Read by noAnalogDigital.test.tsx (jsdom) and by ui/probe/analog-probe.mjs (real Chrome, loaded through Vite), so
 // the two judge with one definition.

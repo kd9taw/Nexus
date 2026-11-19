@@ -90,7 +90,11 @@ export async function startApp(tag) {
       await browser.call('Target.closeTarget', { targetId }).catch(() => {})
       await browser.call('Target.disposeBrowserContext', { browserContextId }).catch(() => {})
     }
-    return { call, evaluate, resize, close }
+    /** The section App is showing (the view it persists for this window), or null before it has decided: a route the
+     *  build does not have, or a section switched off, falls back to the landing, and a probe that measured that
+     *  would be measuring the wrong screen. */
+    const activeView = () => evaluate(`(() => { try { return localStorage.getItem('nexus.view') } catch { return null } })()`)
+    return { call, evaluate, resize, close, activeView }
   }
 
   /** `expr` evaluated until two reads ~`gapMs` apart agree (the app re-measures a frame or two after a resize), or

@@ -9,7 +9,9 @@
 // 3840×2160 and at 4K at 150 % maximised (probe/sizes.mjs). After a warm-up it samples SAMPLE_S seconds and reads:
 //   · busy — the main thread's task time per second of wall time (CDP Performance.getMetrics `TaskDuration`);
 //   · frames — the 95th-percentile interval between animation frames, and the long tasks (> 50 ms) seen;
-//   · unit — the page's own time for a fixed piece of arithmetic, run before the sample (median of five).
+//   · unit — the page's own time for a fixed piece of arithmetic of about 50 ms, the median of three runs taken just
+//     before the sample and three just after, and the mean of those two medians (one alone moved with whatever else
+//     the machine was doing at that moment).
 // The asserted figure is `cost` = busy ÷ unit: the main-thread time per second in units of what this machine needs for
 // a fixed job, so a slower or faster runner moves both together. Both canvases must be on screen and must have drawn
 // during the sample (a frozen canvas would make the case cheap and the check vacuous).
@@ -17,7 +19,8 @@
 // WHAT IT ASSERTS, against ui/probe/perf-baseline.json: each case's cost ≤ its baseline × `factor`. The factor is wide
 // (the figure is a regression alarm for a screen that costs several times what it did, not a benchmark); frame
 // intervals and long tasks are PRINTED ONLY: on a shared CI runner they follow the runner's load, not the code.
-// `PERF_RECORD=1` measures and rewrites the baselines (reviewed in the diff) and asserts nothing. `PERF_REPORT_ONLY=1`
+// `PERF_RECORD=1` measures each case three times and writes the median as its baseline (reviewed in the diff), and
+// asserts nothing. `PERF_REPORT_ONLY=1`
 // prints the comparison and never fails on cost (for a machine known to be overloaded).
 //
 // THE CONTROL, run every time: 25 ms of busy work planted in every animation frame of the 3840×2160 case must exceed
@@ -62,9 +65,9 @@ const CANVASES = `(() => {
   })
 })()`
 const UNIT = `(() => {
-  const once = () => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e6; i++) x += Math.sqrt(i) * 1.0000001; window.__sink = x; return performance.now() - t }
-  const runs = [once(), once(), once(), once(), once()].sort((a, b) => a - b)
-  return runs[2]
+  const once = () => { const t = performance.now(); let x = 0; for (let i = 0; i < 3.5e7; i++) x += Math.sqrt(i) * 1.0000001; window.__sink = x; return performance.now() - t }
+  const runs = [once(), once(), once()].sort((a, b) => a - b)
+  return runs[1]
 })()`
 const FRAMES = `new Promise((done) => {
   const ts = [], longs = []
@@ -84,9 +87,10 @@ async function measure(app, route, size, plant) {
     await p.call('Performance.enable', {})
     const drawn = await app.settle(p, `document.querySelector('.app main') ? document.querySelectorAll('canvas').length : null`)
     if (drawn == null) return { error: 'the screen never drew' }
+    if ((await p.activeView()) !== route) return { error: `the app showed ${await p.activeView()}, not ${route}` }
     if ((await p.evaluate(TICK)) == null) return { error: 'the RF scope pane could not be ticked on' }
     await sleep(3000)
-    const unit = await p.evaluate(UNIT)
+    const unitBefore = await p.evaluate(UNIT)
     if (plant) await p.evaluate(plant)
     await sleep(500)
     const before = await p.evaluate(CANVASES)
@@ -94,27 +98,41 @@ async function measure(app, route, size, plant) {
     const frames = await p.evaluate(FRAMES)
     const task1 = await metric(p, 'TaskDuration'), wall = (Date.now() - wall0) / 1000
     const after = await p.evaluate(CANVASES)
+    const unitAfter = await p.evaluate(UNIT)
+    const unit = (unitBefore + unitAfter) / 2
     const busy = (task1 - task0) / wall // seconds of task per second
     const live = after.filter((c, i) => before[i] && c.sum !== before[i].sum).length // the order is the document's both times
     return { canvases: after.length, live, busyPct: Math.round(busy * 1000) / 10, unitMs: Math.round(unit * 10) / 10,
+      unitSpread: `${Math.round(unitBefore * 10) / 10}/${Math.round(unitAfter * 10) / 10}`,
       cost: Math.round(((busy * 1000) / unit) * 100) / 100, ...frames, sizes: after.map((c) => `${c.w}×${c.h} (${c.bw}×${c.bh})`).join(', ') }
   } finally { await p.close() }
 }
 
 const doc = JSON.parse(await readFile(BASELINE_FILE, 'utf8').catch(() => '{"factor":3,"cases":{}}'))
 const key = (route, size) => `${route} ${size.name}`
-const fmt = (m) => `busy ${m.busyPct} % of the main thread (unit ${m.unitMs} ms, cost ${m.cost}) · frames ${m.frames} in ${SAMPLE_S} s, p95 ${m.p95} ms · long tasks ${m.longTasks} (${m.longMs} ms) · canvases ${m.canvases}, ${m.live} drawing: ${m.sizes}`
+const fmt = (m) => `busy ${m.busyPct} % of the main thread (unit ${m.unitMs} ms from ${m.unitSpread} before/after, cost ${m.cost}) · frames ${m.frames} in ${SAMPLE_S} s, p95 ${m.p95} ms · long tasks ${m.longTasks} (${m.longMs} ms) · canvases ${m.canvases}, ${m.live} drawing: ${m.sizes}`
 
 let code = 0
 const app = await startApp('perf')
 try {
   let worst = 0
   for (const [name, route, size] of CASES) {
-    const m = await measure(app, route, size)
-    if (m.error) { console.error(`perf-probe: ${name} at ${size.name}: ${m.error}`); code = 2; continue }
-    console.log(`perf-probe: ${name} at ${size.name}: ${fmt(m)}`)
-    if (m.canvases < 2 || m.live < 2) { console.error(`perf-probe: ${name} at ${size.name}: ${m.live} of ${m.canvases} canvases drew — the two-canvas case is not running`); code = 2; continue }
-    if (RECORD) { doc.cases[key(route, size)] = { cost: m.cost }; continue }
+    const runs = []
+    for (let r = 0; r < (RECORD ? 3 : 1); r++) {
+      const m = await measure(app, route, size)
+      if (m.error) { console.error(`perf-probe: ${name} at ${size.name}: ${m.error}`); code = 2; break }
+      console.log(`perf-probe: ${name} at ${size.name}: ${fmt(m)}`)
+      if (m.canvases < 2 || m.live < 2) { console.error(`perf-probe: ${name} at ${size.name}: ${m.live} of ${m.canvases} canvases drew — the two-canvas case is not running`); code = 2; break }
+      runs.push(m)
+    }
+    if (runs.length < (RECORD ? 3 : 1)) continue
+    const m = runs[0]
+    if (RECORD) {
+      const costs = runs.map((x) => x.cost).sort((a, b) => a - b)
+      doc.cases[key(route, size)] = { cost: costs[1], runs: costs }
+      console.log(`perf-probe:   baseline ${costs[1]} (the median of ${costs.join(', ')})`)
+      continue
+    }
     const base = doc.cases[key(route, size)]
     if (!base) { console.error(`perf-probe: no baseline for ${key(route, size)} (run PERF_RECORD=1 and review the diff)`); code = code || 1; continue }
     const allow = base.cost * doc.factor

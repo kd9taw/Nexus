@@ -20,15 +20,15 @@
 //      says Needle; and the look's storage key is written by its own setter alone, whose only callers are the
 //      operator's Needle chip and that restore.
 //   4. The exception exists nowhere else among the digital cockpits: no other digital vocabulary has the pane.
-//   5. The detector can fail: the needle faces, rendered for real in the strip and in the large pane, are found by
-//      the selector, and FT's large pane ticked on draws faces the rule sees and the named exception admits.
+//   5. The detector can fail: the needle faces, rendered for real in the strip and in the large pane, and the CW
+//      zero-beat needle with a tone heard, are found by the selector, and FT's large pane ticked on draws faces the rule sees and the named exception admits.
 //
 // WHAT IS NOT TRUE YET, and is a named, skipped placeholder that the FT step of the redesign must enable: today the
 // TX meters' look is ONE app-global setting (txMeterStyle.ts), so Needle draws needles in every digital cockpit's TX
 // strip, and the large pane draws needles whenever it is shown. The spec's target is a needle-face setting OF THE
 // LARGE PANE, off by default, and no setting that can put a face anywhere else in a digital cockpit.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, waitFor } from '@testing-library/react'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { ANALOG_FACE_SELECTOR, NEEDLE_PANE_VIEWS, analogOffences, type DigitalView } from '../analogFaces'
@@ -38,15 +38,20 @@ import { appearanceIn } from '../features/appearanceBackup'
 import { SKINS } from '../features/skins'
 import { TxMeters } from './TxMeters'
 import { TempoHeader } from './TempoHeader'
+import { ZeroBeat } from './ZeroBeat'
 import { OperateCockpit } from './OperateCockpit'
 import { CASE_SNAPS, boxSource, js8, jtty, panelsWith, psk, rtty, settle, snap, sstv, type Case } from './stop-line.testkit'
 import type { AppSnapshot, Tier } from '../types'
 
 vi.setConfig({ testTimeout: 30_000 })
 
-vi.mock('../api', async (importOriginal) =>
-  (await import('./stop-line.api.testkit')).stopLineApi(await importOriginal<Record<string, unknown>>()),
-)
+// The stop-line sweeps' api answers, with the live meters' CW tone settable (`cwTone`): null for every cockpit, a
+// heard tone for the zero-beat control, so its needle is really drawn.
+const meterBus = vi.hoisted(() => ({ cwTone: null as number | null }))
+vi.mock('../api', async (importOriginal) => ({
+  ...(await import('./stop-line.api.testkit')).stopLineApi(await importOriginal<Record<string, unknown>>()),
+  getMeters: vi.fn(async () => ({ rxLevel: 0.1, smeterDb: null, cwToneHz: meterBus.cwTone })),
+}))
 vi.mock('../toast', () => ({
   pushToast: vi.fn(),
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
@@ -74,6 +79,26 @@ const EVERY_METER = {
   compLevel: 40,
   comp: true,
   paTempC: 41,
+  amp: {
+    family: 'acom',
+    model: 'ACOM 1200S',
+    linked: true,
+    reason: '',
+    operate: true,
+    transmitting: true,
+    outputWatts: 600,
+    bandLabel: '20m',
+    swr: 1.2,
+    swrAtu: null,
+    volts: 48,
+    amps: 12,
+    temp: 52,
+    tempCelsius: true,
+    alarm: '',
+    alarmRaised: false,
+    warning: '',
+    warningRaised: false,
+  },
 }
 for (const s of CASE_SNAPS) Object.assign(s.radio, EVERY_METER)
 /** FT's snapshot as the stop-line cases give it (the third of CASE_SNAPS), now on the air. */
@@ -287,6 +312,17 @@ describe("the one exception's switch: off by default, and nothing but the operat
 })
 
 describe('the detector can fail (controls)', () => {
+  it('finds the zero-beat needle with a tone heard', async () => {
+    meterBus.cwTone = 620
+    try {
+      render(<ZeroBeat targetHz={600} filterHz={500} />)
+      // The needle is drawn once a tone has been read (ZeroBeat polls the live meters).
+      await waitFor(() => expect(document.querySelectorAll(ANALOG_FACE_SELECTOR).length, 'the zero-beat needle').toBe(1), { timeout: 3000 })
+    } finally {
+      meterBus.cwTone = null
+    }
+  })
+
   it('finds the needle TX meters in the strip and in the large pane', async () => {
     localStorage.setItem(TX_METER_STYLE_KEY, 'needle')
     render(<TxMeters radio={snap.radio} strip />)
@@ -329,4 +365,10 @@ describe('STEP 2 MUST ENABLE (the FT step of the redesign): the needle faces bec
   it.skip('with every other setting at every value, including the TX meters look at Needle, no digital cockpit draws a face outside the large pane', () => {})
   it.skip("the large pane, ticked on with its needle-face setting off (the default), draws bars", () => {})
   it.skip('the needle-face setting is offered by the large pane of FT and SSTV only, and no migration or preset turns it on', () => {})
+})
+
+describe('THE BOARDS STEP MUST ENABLE: every stock board', () => {
+  // No board ships yet (the board engine renders nothing a user sees). When the stock boards of the digital
+  // frames exist, each is rendered here with every meter on the air, at every tier and theme, and must draw no face.
+  it.skip('every stock board of every digital frame draws no needle, dial or segment face', () => {})
 })

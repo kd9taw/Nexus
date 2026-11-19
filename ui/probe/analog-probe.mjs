@@ -6,7 +6,7 @@
 //
 // WHAT IT RUNS: the REAL app (probe/realapp.mjs) on every digital route, with fresh storage (every default) and a radio
 // on the air that reports every meter (`probe.radio`: power, ALC and its zone, SWR on a verified scale, compression,
-// the PA temperature, the S-meter), in Dark and in Light, at every screen of probe/sizes.mjs `SPEC` and `CORE` (so
+// the PA temperature, the S-meter, an amplifier's output, SWR, volts, amps and temperature), in Dark and in Light, at every screen of probe/sizes.mjs `SPEC` and `CORE` (so
 // every size tier the matrix reaches, sm to xl, at the app's own fit). Every built-in theme is jsdom's to sweep: a
 // theme retunes colour tokens and never adds an element.
 //
@@ -31,7 +31,9 @@ import { CORE, SPEC } from './sizes.mjs'
 import { pool, startApp } from './realapp.mjs'
 
 const ON_AIR = { transmitting: true, rigKeyed: true, txEnabled: true, smeterDb: -73, txPoW: 80, ratedWatts: 100, txAlc: 0.3, txAlcZone: 0.5,
-  txSwr: 1.3, swrScaleVerified: true, txCompDb: 6, compLevel: 40, comp: true, paTempC: 41 }
+  txSwr: 1.3, swrScaleVerified: true, txCompDb: 6, compLevel: 40, comp: true, paTempC: 41,
+  amp: { family: 'acom', model: 'ACOM 1200S', linked: true, reason: '', operate: true, transmitting: true, outputWatts: 600, bandLabel: '20m',
+    swr: 1.2, swrAtu: null, volts: 48, amps: 12, temp: 52, tempCelsius: true, alarm: '', alarmRaised: false, warning: '', warningRaised: false } }
 const SIZES = [...SPEC.map((e) => e.size), ...CORE].filter((s, i, all) => all.findIndex((x) => x.w === s.w && x.h === s.h && x.scale === s.scale) === i)
   .sort((a, b) => a.w - b.w)
 const THEMES = ['dark', 'light']
@@ -79,6 +81,8 @@ async function sweep(view, theme, sizes, storage = {}, before = null) {
     for (const s of sizes) {
       await p.resize(s)
       let m = await app.settle(p, MEASURE)
+      const shown = await p.activeView()
+      if (m && shown !== view) { rows.push([s, null, did, `the app showed ${shown}, not ${view}`]); continue }
       if (m && before && did == null) { did = await p.evaluate(before); m = await app.settle(p, MEASURE) }
       rows.push([s, m, did])
     }
@@ -95,8 +99,8 @@ try {
   let reds = 0
   const noMeters = new Set()
   for (const [i, [view, theme]] of jobs.entries()) {
-    for (const [s, m] of results[i]) {
-      if (!m) { console.error(`analog-probe: ${view} (${theme}) at ${s.name}: the page never drew`); code = 2; continue }
+    for (const [s, m, , why] of results[i]) {
+      if (!m) { console.error(`analog-probe: ${view} (${theme}) at ${s.name}: ${why ?? 'the page never drew'}`); code = 2; continue }
       if (!m.meters) noMeters.add(view)
       if (m.faces.length) { console.error(`analog-probe: RED ${view} (${theme}) at ${s.name} (${m.vp}): ${fmt(m.faces)}`); reds++ }
     }
