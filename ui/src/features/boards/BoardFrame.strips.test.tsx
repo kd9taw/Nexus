@@ -175,6 +175,115 @@ describe('the real transmit strip in a board frame: the frame is the shell it me
   })
 })
 
+describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands it the dock’s height', () => {
+  const STRIP = { top: 400, height: 350 }
+  const LINE_BOTTOM = 400 + 105
+  const park = () => Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'cq-txctl': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
+  const dockH = () => frame().style.getPropertyValue('--board-dock-h')
+  const clear = () => frame().style.getPropertyValue('--board-dock-clear')
+  const level = () => frame().style.getPropertyValue('--board-ftstrip-z')
+
+  it('a frame with room for both: the whole dock’s height, in layout px for the offset and rendered for the scroll padding', () => {
+    frameH = 1000
+    park()
+    boxes['board-frame'] = box(0, 400) // rendered 400 over a layout height of 400 / 1.75: the frame's zoom
+    render(<FtFrame />)
+    expect(frame().style.getPropertyValue('--cockpit-ftstrip-park-h'), 'the strip’s own line, which the frame reads').toBe('105px')
+    expect(dockH(), 'the parked line would stand at the frame’s foot, under the dock').toBe(`${DOCK_H}px`)
+    expect(clear()).toBe(`${Math.ceil(DOCK_H * ZOOM)}px`)
+    expect(level(), 'with room for both the strip keeps the dock’s level, so the dock hides the rest of the strip').toBe('')
+  })
+
+  it('a frame too short for the dock and the line: only the room the line leaves, so Stop TX never leaves the top for the dock', () => {
+    park()
+    boxes['board-frame'] = box(0, 400)
+    frameH = 150 // layout px; the line is 105 rendered = 60 layout
+    render(<FtFrame />)
+    expect(dockH()).toBe('90px')
+    expect(level(), 'the line stands inside the dock’s box there: the strip must be over the dock').toBe('6')
+    expect(parseFloat(dockH()) + 105 / ZOOM, 'the line’s top is inside the frame').toBeLessThanOrEqual(frameH)
+  })
+
+  it('a frame shorter than the line itself lifts it by nothing', () => {
+    park()
+    boxes['board-frame'] = box(0, 400)
+    frameH = 40
+    render(<FtFrame />)
+    expect(dockH()).toBe('0px')
+    expect(level()).toBe('6')
+  })
+
+  it('a dock that is not parked (no sticky rule reaches it) lifts nothing', () => {
+    sheet!.textContent = ''
+    frameH = 1000
+    park()
+    render(<FtFrame />)
+    expect(dockH()).toBe('')
+    expect(clear()).toBe('')
+    expect(level()).toBe('')
+  })
+
+  it('a strip that parks no line there (every screen but FT) gets neither input: its own strip measures its own dock', () => {
+    frameH = 900
+    render(<CwFrame />)
+    expect(dockH()).toBe('')
+    expect(clear()).toBe('')
+    expect(strip().style.getPropertyValue('--cockpit-txstrip-bottom')).toBe(`${DOCK_H}px`)
+  })
+
+  it('a dock React replaces is the dock that is watched: the new one grows, and the height follows', async () => {
+    // jsdom has no ResizeObserver: one that records what is observed and can be fired by hand.
+    let fire: () => void = () => {}
+    let observed = new Set<Element>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { fire = cb }
+      observe(el: Element) { observed.add(el) }
+      disconnect() { observed = new Set() }
+    })
+    try {
+      frameH = 1000
+      park()
+      const Frame = ({ dockKey }: { dockKey: string }) => (
+        <BoardFrame frame="ft" radio={<div className="radio-line" />} scope={<div className="scope" />} dock={<div key={dockKey} className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
+          strip={<OperateQsoStrip qso={null} radio={radio} onSetMode={() => {}} onCallCq={() => {}} onResend={() => {}} onFreetext={() => {}} onLog={() => {}} onSetTxEnabled={() => {}} onSetTune={() => {}} onHaltTx={() => {}} onSetHoldTxFreq={() => {}} />} />
+      )
+      const { rerender } = render(<Frame dockKey="a" />)
+      const first = theDock()
+      expect(observed.has(first)).toBe(true)
+      expect(dockH()).toBe(`${DOCK_H}px`)
+
+      rerender(<Frame dockKey="b" />)
+      const second = theDock()
+      expect(second, 'React replaced the element').not.toBe(first)
+      await new Promise((r) => setTimeout(r, 0)) // the frame's child-list observer reports
+      expect(observed.has(second), 'the new dock is not watched: its growth would never be heard').toBe(true)
+      expect(observed.has(first), 'the old dock is still watched').toBe(false)
+
+      // The new dock grows, and only its own resize says so.
+      vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('board-frame')) return 400 / ZOOM
+        if (this.classList.contains('cockpit-txdock')) return DOCK_H + 80
+        if (this.classList.contains('cockpit-qso')) return 350 / ZOOM
+        return 0
+      })
+      fire()
+      expect(dockH(), 'the parked line would stand 80 px into the taller dock').toBe(`${DOCK_H + 80}px`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('unmounting leaves nothing on the frame', () => {
+    frameH = 1000
+    park()
+    const { unmount } = render(<FtFrame />)
+    const el = frame()
+    expect(dockH()).not.toBe('')
+    unmount()
+    expect(el.style.getPropertyValue('--board-dock-h')).toBe('')
+  })
+})
+
 describe('FT’s real QSO strip in a board frame: its parked line’s height goes on the frame', () => {
   it('the strip is the frame’s child, and the frame carries the height its scroll padding reads', () => {
     frameH = 1000
