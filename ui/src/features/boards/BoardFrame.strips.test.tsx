@@ -231,6 +231,48 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
     expect(strip().style.getPropertyValue('--cockpit-txstrip-bottom')).toBe(`${DOCK_H}px`)
   })
 
+  it('a dock React replaces is the dock that is watched: the new one grows, and the height follows', async () => {
+    // jsdom has no ResizeObserver: one that records what is observed and can be fired by hand.
+    let fire: () => void = () => {}
+    let observed = new Set<Element>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { fire = cb }
+      observe(el: Element) { observed.add(el) }
+      disconnect() { observed = new Set() }
+    })
+    try {
+      frameH = 1000
+      park()
+      const Frame = ({ dockKey }: { dockKey: string }) => (
+        <BoardFrame frame="ft" radio={<div className="radio-line" />} scope={<div className="scope" />} dock={<div key={dockKey} className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
+          strip={<OperateQsoStrip qso={null} radio={radio} onSetMode={() => {}} onCallCq={() => {}} onResend={() => {}} onFreetext={() => {}} onLog={() => {}} onSetTxEnabled={() => {}} onSetTune={() => {}} onHaltTx={() => {}} onSetHoldTxFreq={() => {}} />} />
+      )
+      const { rerender } = render(<Frame dockKey="a" />)
+      const first = theDock()
+      expect(observed.has(first)).toBe(true)
+      expect(dockH()).toBe(`${DOCK_H}px`)
+
+      rerender(<Frame dockKey="b" />)
+      const second = theDock()
+      expect(second, 'React replaced the element').not.toBe(first)
+      await new Promise((r) => setTimeout(r, 0)) // the frame's child-list observer reports
+      expect(observed.has(second), 'the new dock is not watched: its growth would never be heard').toBe(true)
+      expect(observed.has(first), 'the old dock is still watched').toBe(false)
+
+      // The new dock grows, and only its own resize says so.
+      vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('board-frame')) return 400 / ZOOM
+        if (this.classList.contains('cockpit-txdock')) return DOCK_H + 80
+        if (this.classList.contains('cockpit-qso')) return 350 / ZOOM
+        return 0
+      })
+      fire()
+      expect(dockH(), 'the parked line would stand 80 px into the taller dock').toBe(`${DOCK_H + 80}px`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('unmounting leaves nothing on the frame', () => {
     frameH = 1000
     park()

@@ -17,8 +17,9 @@
 //   · THE DOCK NEVER COVERS STOP TX. The other screens' strip measures the dock itself and parks
 //     above it. FT's strip parks its first line at the frame's foot, where today's FT has no dock;
 //     in a frame it has one, so the frame measures its dock and hands the strip the height to park
-//     above (features/boards/useDockPark), and inside a frame the sheet stacks that strip over the
-//     dock, so that even on a frame too short for both it is the dock that gives way.
+//     above (features/boards/useDockPark). With room for both, the line's foot is the dock's top
+//     and the two cannot overlap. Only on a frame too short for both does the strip outrank the
+//     dock, and it is that hook, not the sheet, that writes the higher level there.
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.

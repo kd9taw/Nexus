@@ -71,17 +71,27 @@ export function useDockPark(ref: RefObject<HTMLElement | null>, on: boolean) {
     const frame = ref.current
     if (!frame || !on) return
     const observers: Array<{ disconnect(): void }> = []
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(apply)
+    // The frame and whatever its children are NOW. React may replace the dock's element (a new key, a
+    // new root type): an observer left on the old one would never hear the new dock grow, and the
+    // height written here would go stale under a taller dock, which is the defect this hook exists
+    // to remove. So the children are observed again whenever the frame's child list changes.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null
+    const watch = () => {
+      if (!ro) return
+      ro.disconnect()
       ro.observe(frame)
       for (const child of Array.from(frame.children)) ro.observe(child)
-      observers.push(ro)
     }
+    watch()
+    if (ro) observers.push(ro)
     // The strip re-measures its line without this component rendering (a resize, an alarm cell):
     // the frame's own style attribute is where that lands.
     if (typeof MutationObserver !== 'undefined') {
-      const mo = new MutationObserver(apply)
-      mo.observe(frame, { attributes: true, attributeFilter: ['style'] })
+      const mo = new MutationObserver((records) => {
+        if (records.some((r) => r.type === 'childList')) watch()
+        apply()
+      })
+      mo.observe(frame, { attributes: true, attributeFilter: ['style'], childList: true })
       observers.push(mo)
     }
     return () => {
