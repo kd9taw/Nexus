@@ -368,26 +368,38 @@ export const SIGNAL_PRESETS: readonly SignalPreset[] = [NEXUS, WSJTX, WSJTX_2, G
 export const DEFAULT_PRESET = NEXUS
 
 /** THE COLOUR-VISION MODE (tokens/modes.ts): the four hues a red-green deficiency confuses most (the
- *  standard's red, green, magenta and orange) remapped so they stay apart to a deutan, a protan and
- *  a tritan eye in every palette. It follows Okabe and Ito's colour-universal idea (carry the
- *  difference on the blue to yellow axis, which a red-green deficiency keeps), with values fitted to
- *  the floors, because their published set collides here: their blue is the accent of the light
- *  themes, their vermillion sits on the transmit red, and their bluish green is the state teal.
- *   · a message to my call: a strong blue, the one hue no red-green deficiency confuses with green
- *     or orange, deeper and more saturated than any palette's blue accent;
- *   · CQ: stays green, a shade bluer;
- *   · a new DXCC: a pink, lighter than the magenta, which a protan eye reads apart from the blue;
- *   · a new grid: orange, a shade redder than the standard's, apart from the green to a deutan eye;
- *   · the on-band tints of the last two follow them.
+ *  standard's red, green, magenta and orange) and the on-band tints of the last two, remapped. It
+ *  follows Okabe and Ito's colour-universal idea (blue, bluish green, reddish purple and a warm
+ *  earth, told apart on the blue to yellow axis, which a red-green deficiency keeps), but as DEEP
+ *  colours lettered in white, where the standard's are bright and lettered in black. Deep sources
+ *  are what makes the set fit: a light theme draws them as they are, darker than every bright
+ *  meaning beside them, and a dark theme lifts them only as far as the bar floor, so lightness
+ *  separates them from the meanings that keep their own hue, which hue alone could not do for an
+ *  eye that confuses red and green.
+ *   · a message to my call: a deep blue, more saturated than any palette's blue accent;
+ *   · CQ: a deep bluish green;
+ *   · a new DXCC: a deep purple, and on band a lighter, pinker purple;
+ *   · a new grid: orange darkened to a bronze, and on band a redder brown of the same depth. It is
+ *     not a paler tint, as an on-band variant is everywhere else: every paler one sits on the Amber
+ *     LCD accent, the yellow of my transmission or another preset's own orange.
+ *
+ *  What tokens/signals.test.ts holds it to, in every palette and colour mode, and no more than this:
+ *   · over the standard, every floor of the standard itself, and each of the four remapped meanings
+ *     apart (0.06) from EVERY meaning on by default, remapped or not, to a deutan, a protan and a
+ *     tritan eye, its own on-band tint excepted (that pair is one hue by design);
+ *   · its own lettering readable on each of its fills, at the High contrast floor;
+ *   · over every other preset, where it meets colours it was not chosen against: no pair worse than
+ *     it measured under the remap this one replaced (a recorded baseline). Those presets keep
+ *     their own collisions, listed in the test; the colour-vision mode does not cure them.
  *  The other meanings keep their hues, and the tags carry every meaning regardless. It applies over
  *  whichever preset is picked. */
 export const COLOUR_VISION: Readonly<Partial<Record<SignalId, SignalSource>>> = {
-  'my-call': { bg: '#237aff' },
-  cq: { bg: '#5aef72' },
-  'new-dxcc': { bg: '#ff4ed8' },
-  'new-dxcc-band': { bg: '#ff8dce' },
-  'new-grid': { bg: '#ff9140' },
-  'new-grid-band': { bg: '#ffaf68' },
+  'my-call': { bg: '#1616ac', fg: '#ffffff' },
+  cq: { bg: '#004237', fg: '#ffffff' },
+  'new-dxcc': { bg: '#710077', fg: '#ffffff' },
+  'new-dxcc-band': { bg: '#893281', fg: '#ffffff' },
+  'new-grid': { bg: '#604d00', fg: '#ffffff' },
+  'new-grid-band': { bg: '#5f4115', fg: '#ffffff' },
 }
 
 /** A preset with the colour-vision remap applied. */

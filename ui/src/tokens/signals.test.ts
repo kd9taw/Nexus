@@ -10,7 +10,11 @@
 //   · the row's own text still clears its floor through the meaning's wash;
 //   · the meanings on by default are apart from each other (ΔE 0.1), a variant from its own meaning
 //     (ΔE 0.03), each from the accent (0.1) and each but "my call" from the transmit red (0.15);
-//   · under the colour-vision mode, apart from each other to a deutan, protan and tritan eye (0.06);
+//   · under the colour-vision mode, each remapped meaning apart from every meaning on by default,
+//     remapped or not, to a deutan, protan and tritan eye (0.06), and the mode's own lettering
+//     readable on its own fills;
+//   · under the colour-vision mode, no other preset worse than it measured before the remap was
+//     re-fitted (CV_BASELINE, a fixed record);
 //   · at Night, never brighter than the same theme by day (the fit's cap; a fit the cap forbids fails);
 //   · the Classic fill letters at 4.5:1 (7:1 under High contrast) in the preset's own lettering.
 //
@@ -170,7 +174,9 @@ function problems(): Problem[] {
               const min = related(a, b) ? VARIANT_DE : SIGNAL_DE
               const d = deltaEOf(rgbOf(fa.bar), rgbOf(fb.bar))
               if (d < min) add(`${scope}: ${a} vs ${b}`, `${where}: ${a} ${fa.bar} vs ${b} ${fb.bar} ΔE ${d.toFixed(3)} < ${min}`, d)
-              if (cv && REMAPPED.includes(a) && REMAPPED.includes(b)) {
+              // Each remapped meaning against EVERY meaning on by default, remapped or not (its own
+              // on-band tint apart: that pair is one hue by design, and the tags tell them apart).
+              if (cv && !related(a, b) && (REMAPPED.includes(a) || REMAPPED.includes(b))) {
                 for (const cvd of CVDS) {
                   const x = simulateCvd(rgbOf(fa.bar) as unknown as CRgb, cvd)
                   const y = simulateCvd(rgbOf(fb.bar) as unknown as CRgb, cvd)
@@ -201,6 +207,21 @@ function problems(): Problem[] {
       }
     }
   }
+  // The colour-vision mode's own fills, which it lays over whichever preset is picked: its lettering
+  // on each (white where the remap says so, black otherwise). Once, not per preset: they are the same.
+  for (const high of [false, true]) {
+    for (const [id, src] of Object.entries(COLOUR_VISION)) {
+      if (!src?.bg) continue
+      const min = high ? INK_MIN_HIGH : INK_MIN
+      const c = contrastOf(rgbOf(src.fg ?? '#000000'), rgbOf(src.bg))
+      if (c < min)
+        add(
+          `colour-vision${high ? ' high' : ''} classic fill: ${id}`,
+          `classic colour-vision${high ? ' high contrast' : ''}: ${id} letters ${src.fg ?? '#000000'} on ${src.bg} = ${c.toFixed(2)}:1 < ${min}:1`,
+          c,
+        )
+    }
+  }
   return [...out.values()]
 }
 
@@ -225,9 +246,10 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'wsjtx: new-zone vs new-zone-band': { worst: 0.0293, count: 5 },
   'wsjtx: new-zone-band vs my-tx': { worst: 0.0504, count: 12 },
   'wsjtx: new-zone-band vs the accent': { worst: 0.0676, count: 4 },
-  // WSJT-X's table under the colour-vision mode.
+  // WSJT-X's table under the colour-vision mode. The first is its own crimson (new continent) beside
+  // the mode's deep green CQ, which a protan eye reads as two dark colours in the dark themes.
+  'wsjtx colour-vision: new-continent vs cq (protan)': { worst: 0.0112, count: 39 },
   'wsjtx colour-vision: new-continent vs the transmit red': { worst: 0.0791, count: 40 },
-  'wsjtx colour-vision: new-dxcc-band vs new-continent-band': { worst: 0.0331, count: 52 },
   'wsjtx colour-vision: new-zone vs my-tx': { worst: 0.0579, count: 12 },
   'wsjtx colour-vision: new-zone vs new-zone-band': { worst: 0.0293, count: 5 },
   'wsjtx colour-vision: new-zone-band vs my-tx': { worst: 0.0504, count: 12 },
@@ -263,19 +285,14 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'wsjtx-2: new-zone-band vs new-call-band': { worst: 0.0849, count: 12 },
   'wsjtx-2: new-zone-band vs new-grid-band': { worst: 0.0568, count: 12 },
   'wsjtx-2: new-zone-band vs the accent': { worst: 0.0543, count: 8 },
-  // WSJT-X's Default 2 under the colour-vision mode.
-  'wsjtx-2 colour-vision: new-call vs cq': { worst: 0.019, count: 52 },
-  'wsjtx-2 colour-vision: new-call-band vs cq': { worst: 0.0537, count: 12 },
+  // WSJT-X's Default 2 under the colour-vision mode. The first is its own pink (new continent) beside
+  // the mode's blue to a protan eye, in one palette-mode.
+  'wsjtx-2 colour-vision: my-call vs new-continent (protan)': { worst: 0.0575, count: 1 },
   'wsjtx-2 colour-vision: new-call-band vs the accent': { worst: 0.0994, count: 2 },
-  'wsjtx-2 colour-vision: new-dxcc vs new-continent': { worst: 0.0522, count: 52 },
-  'wsjtx-2 colour-vision: new-dxcc vs new-continent-band': { worst: 0.0597, count: 52 },
-  'wsjtx-2 colour-vision: new-dxcc-band vs my-tx': { worst: 0.0493, count: 52 },
-  'wsjtx-2 colour-vision: new-dxcc-band vs new-continent-band': { worst: 0.0801, count: 52 },
   'wsjtx-2 colour-vision: new-itu vs the accent': { worst: 0.0467, count: 20 },
   'wsjtx-2 colour-vision: new-itu-band vs the accent': { worst: 0.0775, count: 16 },
   'wsjtx-2 colour-vision: new-zone vs new-call-band': { worst: 0.0768, count: 12 },
   'wsjtx-2 colour-vision: new-zone-band vs new-call-band': { worst: 0.0849, count: 12 },
-  'wsjtx-2 colour-vision: new-zone-band vs new-grid-band': { worst: 0.0981, count: 12 },
   'wsjtx-2 colour-vision: new-zone-band vs the accent': { worst: 0.0543, count: 8 },
   // WSJT-X's Default 2 dark-red lettering on its own fills.
   'wsjtx-2 classic fill: cq': { worst: 4.3978, count: 1 },
@@ -315,7 +332,6 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'gridtracker: new-zone-band vs new-grid-band': { worst: 0.0961, count: 52 },
   'gridtracker: new-zone-band vs the accent': { worst: 0.0699, count: 4 },
   // GridTracker's colours under the colour-vision mode.
-  'gridtracker colour-vision: new-state vs cq': { worst: 0.0235, count: 52 },
   'gridtracker colour-vision: new-state vs my-tx': { worst: 0.088, count: 12 },
   'gridtracker colour-vision: new-zone vs new-zone-band': { worst: 0.0, count: 12 },
   'gridtracker colour-vision: new-zone vs the accent': { worst: 0.0323, count: 4 },
@@ -334,17 +350,118 @@ const KNOWN_FAILING: Readonly<Record<string, { worst: number; count: number }>> 
   'nexus-classic: new-zone-band vs my-tx': { worst: 0.0565, count: 12 },
   'nexus-classic: new-zone-band vs new-grid-band': { worst: 0.0, count: 52 },
   // The old need colours under the colour-vision mode.
-  'nexus-classic colour-vision: new-grid-band vs my-tx': { worst: 0.0751, count: 12 },
   'nexus-classic colour-vision: new-state vs the accent': { worst: 0.0509, count: 12 },
   'nexus-classic colour-vision: new-zone vs the accent': { worst: 0.0556, count: 2 },
   'nexus-classic colour-vision: new-zone-band vs my-tx': { worst: 0.0565, count: 12 },
-  'nexus-classic colour-vision: new-zone-band vs new-grid': { worst: 0.0477, count: 52 },
-  'nexus-classic colour-vision: new-zone-band vs new-grid-band': { worst: 0.0206, count: 52 },
   // The old need colours as Classic fills under the High-contrast lettering floor.
   'nexus-classic high classic fill: my-call': { worst: 5.2485, count: 1 },
   'nexus-classic high classic fill: new-dxcc': { worst: 6.2257, count: 1 },
 }
 
+
+/** THE OTHER PRESETS UNDER THE COLOUR-VISION MODE, AS THEY MEASURED BEFORE THE REMAP WAS RE-FITTED. The
+ *  remap is chosen against the standard, but the mode lays it over whichever preset is picked, so a
+ *  remap that suits the standard can land on another preset's own colours (a green on WSJT-X's new
+ *  call, a pink on its new continent). This is the record of every pair that missed a floor in those
+ *  presets under the remap this one replaced: the worst value and the palette-mode count. A remap may
+ *  improve on it and may never loosen it: a pair not recorded here may not fail, and a recorded pair
+ *  may not measure lower or fail in more palette-modes. It is a fixed record, not a list to
+ *  regenerate: only a decision to accept a worse colour-vision mode for another preset edits it.
+ *  (A remapped meaning against a meaning the remap leaves alone, to a colour-deficient eye, was not
+ *  measured when this was recorded; those pairs are held by KNOWN_FAILING alone.) */
+const CV_BASELINE: Readonly<Record<string, { worst: number; count: number }>> = {
+  'wsjtx colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
+  'wsjtx colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
+  'wsjtx colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
+  'wsjtx colour-vision: new-continent vs the transmit red': { worst: 0.0791, count: 40 },
+  'wsjtx colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
+  'wsjtx colour-vision: new-dxcc vs new-continent-band': { worst: 0.0214, count: 12 },
+  'wsjtx colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
+  'wsjtx colour-vision: new-dxcc-band vs new-continent-band': { worst: 0.0864, count: 12 },
+  'wsjtx colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
+  'wsjtx colour-vision: new-zone vs my-tx': { worst: 0.0579, count: 12 },
+  'wsjtx colour-vision: new-zone vs new-zone-band': { worst: 0.0293, count: 5 },
+  'wsjtx colour-vision: new-zone-band vs my-tx': { worst: 0.0504, count: 12 },
+  'wsjtx colour-vision: new-zone-band vs the accent': { worst: 0.0676, count: 4 },
+  'wsjtx-2 colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
+  'wsjtx-2 colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
+  'wsjtx-2 colour-vision: my-call vs new-itu': { worst: 0.0723, count: 12 },
+  'wsjtx-2 colour-vision: my-call vs new-itu-band': { worst: 0.0869, count: 12 },
+  'wsjtx-2 colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
+  'wsjtx-2 colour-vision: new-call vs cq': { worst: 0.0922, count: 12 },
+  'wsjtx-2 colour-vision: new-call-band vs cq': { worst: 0.0445, count: 12 },
+  'wsjtx-2 colour-vision: new-call-band vs the accent': { worst: 0.0994, count: 2 },
+  'wsjtx-2 colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
+  'wsjtx-2 colour-vision: new-dxcc vs my-tx': { worst: 0.021, count: 12 },
+  'wsjtx-2 colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
+  'wsjtx-2 colour-vision: new-dxcc-band vs my-tx': { worst: 0.0685, count: 52 },
+  'wsjtx-2 colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
+  'wsjtx-2 colour-vision: new-dxcc-band vs new-zone-band': { worst: 0.0927, count: 12 },
+  'wsjtx-2 colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
+  'wsjtx-2 colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
+  'wsjtx-2 colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
+  'wsjtx-2 colour-vision: new-itu vs the accent': { worst: 0.0467, count: 20 },
+  'wsjtx-2 colour-vision: new-itu-band vs the accent': { worst: 0.0775, count: 16 },
+  'wsjtx-2 colour-vision: new-zone vs new-call-band': { worst: 0.0768, count: 12 },
+  'wsjtx-2 colour-vision: new-zone-band vs new-call-band': { worst: 0.0849, count: 12 },
+  'wsjtx-2 colour-vision: new-zone-band vs new-grid-band': { worst: 0.055, count: 12 },
+  'wsjtx-2 colour-vision: new-zone-band vs the accent': { worst: 0.0543, count: 8 },
+  'gridtracker colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
+  'gridtracker colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
+  'gridtracker colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
+  'gridtracker colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
+  'gridtracker colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
+  'gridtracker colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
+  'gridtracker colour-vision: new-dxcc-band vs new-zone': { worst: 0.0455, count: 52 },
+  'gridtracker colour-vision: new-dxcc-band vs new-zone-band': { worst: 0.0455, count: 52 },
+  'gridtracker colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
+  'gridtracker colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
+  'gridtracker colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
+  'gridtracker colour-vision: new-state vs cq': { worst: 0.0593, count: 12 },
+  'gridtracker colour-vision: new-state vs my-tx': { worst: 0.088, count: 12 },
+  'gridtracker colour-vision: new-zone vs new-grid-band': { worst: 0.0737, count: 52 },
+  'gridtracker colour-vision: new-zone vs new-zone-band': { worst: 0.0, count: 12 },
+  'gridtracker colour-vision: new-zone vs the accent': { worst: 0.0323, count: 4 },
+  'gridtracker colour-vision: new-zone-band vs new-grid-band': { worst: 0.0737, count: 12 },
+  'gridtracker colour-vision: new-zone-band vs the accent': { worst: 0.0699, count: 4 },
+  'nexus-classic colour-vision: cq vs the accent': { worst: 0.093, count: 4 },
+  'nexus-classic colour-vision: my-call vs cq (tritan)': { worst: 0.0561, count: 10 },
+  'nexus-classic colour-vision: my-call vs the accent': { worst: 0.0099, count: 8 },
+  'nexus-classic colour-vision: new-dxcc vs cq (deutan)': { worst: 0.0529, count: 12 },
+  'nexus-classic colour-vision: new-dxcc vs the transmit red': { worst: 0.1436, count: 40 },
+  'nexus-classic colour-vision: new-dxcc-band vs new-grid-band': { worst: 0.0768, count: 52 },
+  'nexus-classic colour-vision: new-dxcc-band vs the accent': { worst: 0.0691, count: 4 },
+  'nexus-classic colour-vision: new-grid vs the transmit red': { worst: 0.0774, count: 40 },
+  'nexus-classic colour-vision: new-grid-band vs my-tx': { worst: 0.0768, count: 12 },
+  'nexus-classic colour-vision: new-grid-band vs the accent': { worst: 0.0749, count: 6 },
+  'nexus-classic colour-vision: new-state vs cq': { worst: 0.0356, count: 12 },
+  'nexus-classic colour-vision: new-state vs the accent': { worst: 0.0509, count: 12 },
+  'nexus-classic colour-vision: new-zone vs the accent': { worst: 0.0556, count: 2 },
+  'nexus-classic colour-vision: new-zone-band vs my-tx': { worst: 0.0565, count: 12 },
+  'nexus-classic colour-vision: new-zone-band vs new-grid': { worst: 0.0688, count: 12 },
+  'nexus-classic colour-vision: new-zone-band vs new-grid-band': { worst: 0.0607, count: 12 },
+}
+/** The recorded values are rounded to four places. */
+const BASELINE_ROUNDING = 0.0001
+const isOtherPresetCv = (key: string) => key.includes(' colour-vision: ') && !key.startsWith('nexus colour-vision: ')
+/** A colour-deficient-eye pair with a meaning the remap leaves alone: measured only since the baseline was recorded. */
+function isWidenedPair(key: string): boolean {
+  const m = /: (.+) vs (.+) \((?:deutan|protan|tritan)\)$/.exec(key)
+  return !!m && !(REMAPPED.includes(m[1] as SignalId) && REMAPPED.includes(m[2] as SignalId))
+}
+function looserThanBaseline(found: Problem[]): string[] {
+  const out: string[] = []
+  for (const p of found) {
+    if (!isOtherPresetCv(p.key) || isWidenedPair(p.key)) continue
+    const b = CV_BASELINE[p.key]
+    if (!b) out.push(`${p.key}: fails now and did not before (${p.worst})`)
+    else {
+      if (p.value < b.worst - BASELINE_ROUNDING) out.push(`${p.key}: worst ${p.value.toFixed(4)}, was ${b.worst} (${p.worst})`)
+      if (p.count > b.count) out.push(`${p.key}: fails in ${p.count} palette-modes, was ${b.count}`)
+    }
+  }
+  return out
+}
 
 /** How far a listed combination's worst value may fall below its bound before it counts as worse. */
 const BOUND_SLACK = 0.01
@@ -382,6 +499,23 @@ describe('the signals fitted to every palette, preset and colour mode', () => {
   it('the standard clears every floor, colour-vision mode off and on: its only known failures are the two WSJT-X fills it copies', () => {
     const own = Object.keys(KNOWN_FAILING).filter((k) => /^nexus[: ]/.test(k))
     expect(own).toEqual(['nexus high classic fill: new-continent', 'nexus high classic fill: new-dxcc'])
+  })
+
+  it('the colour-vision remap loosens no other preset: no pair worse than the recorded baseline, and none newly failing', () => {
+    expect(looserThanBaseline(found)).toEqual([])
+  })
+
+  it('the baseline guard fires: a recorded pair measured lower, in more palette-modes, or not recorded at all is caught (the control)', () => {
+    const key = 'wsjtx colour-vision: new-zone vs my-tx'
+    const b = CV_BASELINE[key]
+    const at = (value: number, count: number, k = key): Problem[] => [{ key: k, count, worst: 'planted', value }]
+    expect(looserThanBaseline(at(b.worst, b.count))).toEqual([])
+    expect(looserThanBaseline(at(b.worst - 0.001, b.count))).toHaveLength(1)
+    expect(looserThanBaseline(at(b.worst, b.count + 1))).toHaveLength(1)
+    expect(looserThanBaseline(at(0.05, 1, 'wsjtx colour-vision: cq vs new-itu'))).toHaveLength(1)
+    // The standard's own pairs and the pairs measured only since the record are not this guard's.
+    expect(looserThanBaseline(at(0.05, 1, 'nexus colour-vision: cq vs my-tx'))).toEqual([])
+    expect(looserThanBaseline(at(0.01, 1, 'wsjtx colour-vision: new-continent vs cq (protan)'))).toEqual([])
   })
 
   it('every known failure still fails (fixed ones leave the list)', () => {

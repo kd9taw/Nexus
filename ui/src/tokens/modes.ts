@@ -41,8 +41,9 @@ export const COLOUR_MODES: readonly ModeAxis[] = [
     writer: 'useFieldMode.ts',
     transforms: ['palette', 'signals'],
   },
-  // Colour vision: the signal hues remapped to a set that stays apart for a red-green or blue-yellow
-  // deficiency (tokens/signals.ts COLOUR_VISION). Signals only; the text tags carry every meaning anyway.
+  // Colour vision: the four signal hues a red-green deficiency confuses most, remapped (tokens/signals.ts
+  // COLOUR_VISION says to what, and exactly what its test holds the remap to). Signals only; the text
+  // tags carry every meaning anyway.
   // Its attribute is reserved here and has no writer yet: the Colours settings own it when they ship.
   {
     id: 'colour-vision',
