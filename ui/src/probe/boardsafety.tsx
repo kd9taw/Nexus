@@ -21,7 +21,8 @@
 //     times, Getting out, Chase), for opening each over Stop TX.
 // PLANTED BREACHES (`&plant=`), each of which the probe must catch:
 //   · `overlap`: the canvas drawn down over the dock, above it;
-//   · `portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX.
+//   · `portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX;
+//   · `dockover`: the dock drawn 20 px up, over FT's parked strip line when the frame scrolls.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { useEffect, useState } from 'react'
@@ -239,6 +240,13 @@ function Probe() {
         renderWidget={renderWidget} />
     </div>
   )
+}
+
+if (plant === 'dockover') {
+  // The dock drawn up over FT's parked line: what a dock that grew without the strip clearing it would do.
+  const s = document.createElement('style')
+  s.textContent = '.board-frame > .cockpit-txdock { transform: translateY(-20px) }'
+  document.head.appendChild(s)
 }
 
 if (plant === 'overlap') {

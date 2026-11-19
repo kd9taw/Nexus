@@ -32,6 +32,8 @@
 //      opened again without the stop layer and what escapes is printed.
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
 //   · `plant=overlap`: the canvas drawn down over the dock and above it (check 2);
+//   · `plant=dockover`: in FT with the frame scrolling, the dock drawn 20 px up over the strip's parked line
+//     (check 2 as narrowed for FT's parked strip: see MEASURE);
 //   · `plant=portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX with no overlay role, so nothing
 //     mirrors Stop TX above it (check 6);
 //   · `heavy-second`: the band scope second in its cell at one tier, remounted by the switch (check 5).
@@ -116,10 +118,21 @@ const MEASURE = `(() => {
     const share = n ? mine / n : 0
     return { at: centre ? mid : at, mirror, share: Math.round(share * 100) / 100, centre, covered: !centre || share < 0.9, onTop, portals: [...portals] }
   }
-  /** Points of the strip and the dock (inside the window) where something else is on top. */
+  /** Points of the strip and the dock (inside the window) where something else is on top.
+   *  FT'S STRIP, WHILE THE FRAME SCROLLS, IS READ ONLY OVER ITS PARKED LINE. Where the frame's own scroll is in
+   *  play, FT's QSO strip parks only its first line (the TX cluster, Stop TX in it; and the alarm line where both
+   *  fit) above the dock, and the rest of the strip waits under the dock by design (OperateQsoStrip
+   *  \`useParkLine\`). The parked part is the strip's top down to the height the strip writes on the frame for it
+   *  (\`--cockpit-ftstrip-park-h\`, rendered px), so that is the band read here; the rest of the strip is not a
+   *  surface that must be on top. Everywhere else, and FT's strip in a frame that does not scroll, the whole box
+   *  is read. Stop TX, Tune and the latch are held whole and on top by their own check whatever this reads. */
   const intruders = []
+  const frameScrolls = frame.scrollHeight > frame.clientHeight + 1
+  const parkH = parseFloat(frame.style.getPropertyValue('--cockpit-ftstrip-park-h'))
   for (const [name, el] of [['strip', strip], ['dock', dock]]) {
-    const q = el.getBoundingClientRect()
+    const b = el.getBoundingClientRect()
+    const parked = name === 'strip' && el.matches('.cockpit-qso') && frameScrolls && parkH > 0
+    const q = parked ? { left: b.left, width: b.width, top: b.top, height: Math.min(b.height, parkH) } : b
     for (let j = 1; j <= 3; j++) for (let i = 1; i <= 9; i++) {
       const x = q.left + (q.width * i) / 10, y = q.top + (q.height * j) / 4
       if (x < 0 || y < 0 || x >= W || y >= H) continue
@@ -487,6 +500,17 @@ try {
     console.error('boardsafety-probe: CONTROL FAILED — the canvas planted over the dock was not seen; check 2 cannot fail')
     code = code || 1
   }
+  // CONTROL: in FT with the frame scrolling, the dock drawn up over the strip's parked line must still be caught
+  // by check 2, the band it is narrowed to.
+  const dp = await open(FLOOR, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
+  const dm = dp ? await dp.measure() : null
+  if (dp) await dp.close()
+  const parkedCaught = !!dm && dm.frame.scrollH > dm.frame.clientH + 1 && dm.intruders.some((x) => x.startsWith('strip'))
+  console.log(`boardsafety-probe: CONTROL plant=dockover: ${JSON.stringify(dm && { strip: dm.strip, dock: dm.dock, intruders: dm.intruders.slice(0, 3) })}`)
+  if (!parkedCaught) {
+    console.error("boardsafety-probe: CONTROL FAILED — the dock planted over FT's parked line was not seen; the narrowed check 2 cannot fail")
+    code = code || 1
+  }
   // CONTROL: a widget's portaled menu over Stop TX must be caught by check 6.
   const pp = await open(FHD, { frame: 'cw', board: 'planted', plant: 'portal' })
   let portalCaught = false
@@ -505,7 +529,7 @@ try {
   }
 
   if (red.length) code = code || 1
-  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers opened over Stop TX and it still stopped once; each planted overlap, portal and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers opened over Stop TX and it still stopped once; each planted overlap, dock over FT's parked line, portal and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {
