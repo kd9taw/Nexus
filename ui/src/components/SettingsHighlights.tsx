@@ -144,3 +144,14 @@ export function SettingsHighlights() {
     </div>
   )
 }
+
+/** The section as Settings will mount it: not mounted yet (SettingsPanel.tsx DECODE_HIGHLIGHTING_SHOWN,
+ *  where step 2 moves this fieldset back). */
+export function SettingsHighlightsSection() {
+  return (
+    <fieldset className="settings-section" id="settings-highlighting">
+      <legend>{t('signals.list.label')}</legend>
+      <SettingsHighlights />
+    </fieldset>
+  )
+}
