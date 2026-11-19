@@ -1,0 +1,252 @@
+// GENERATED BOARDS IN EVERY OPERATING FRAME, IN A REAL BROWSER, for `scripts/browser-probe --desktop
+// boardsafety` (ui/probe/boardsafety-probe.mjs drives it). jsdom lays nothing out, so only here can it be
+// seen whether a board's canvas overlaps the transmit strip or the dock, clips, or covers Stop TX.
+//
+// The page draws one operating frame (`?frame=`) in a real BoardFrame: a radio line and a scope of fixed
+// height, the section's REAL transmit strip (components/CockpitTxStrip, FT's components/OperateQsoStrip),
+// the canvas holding a generated board (features/boards/boardGen.testkit, the same boards the jsdom sweep
+// draws), and a dock with the send box, the section's key and its stop. Every widget is the real
+// WidgetView over a live station's stores. The stop layer (components/StopLayer) is mounted as main.tsx
+// mounts it, unless `&layer=0`.
+//
+// The probe talks to the page through `window.__boards`: which board to draw (`show(name)`), how many
+// times each transmit handler ran, and a `ready` flag once a board is drawn and settled.
+//
+// Boards beyond the generated ones:
+//   · `heavy` / `heavy-second`: the band scope (a canvas) leading its cell at both tiers (lg and sm), or
+//     second in it at one, for the tier-switch identity check;
+//   · `openers`: the widgets that open menus, tabs, disclosures and cards (Spots, Needed, POTA/SOTA, Best
+//     times, Getting out, Chase), for opening each over Stop TX.
+// PLANTED BREACHES (`&plant=`), each of which the probe must catch:
+//   · `overlap`: the canvas drawn down over the dock, above it;
+//   · `portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX.
+import '../styles.css'
+import '../cockpit-panes.css'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { useViewport } from '../useViewport'
+import { CockpitTxStrip } from '../components/CockpitTxStrip'
+import { OperateQsoStrip } from '../components/OperateQsoStrip'
+import { StopLayer } from '../components/StopLayer'
+import { CallCardHost } from '../components/CallCard'
+import { BestTimesCardHost } from '../components/BestTimesCard'
+import type { AppSnapshot, NeedAlert, PropagationSnapshot, RadioStatus, SpotRow, Station } from '../types'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { BoardPane, type BoardItemContext } from '../features/boards/BoardCanvas'
+import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/boardSchema'
+import { OPERATING_FRAME_IDS, type OperatingFrameId } from '../features/boards/frames'
+import { REGISTRY_CATALOG, gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
+import { WIDGETS, widgetById } from '../features/widgets/registry'
+import { WidgetView } from '../features/widgets/WidgetView'
+import { lendAppWidgetData } from '../features/widgets/appLent'
+import { publishFeedBoards } from '../features/selfFed/feeds'
+import settings from '../components/__fixtures__/defaultSettings.json'
+
+const params = new URLSearchParams(location.search)
+const frame = params.get('frame') as OperatingFrameId
+if (!(OPERATING_FRAME_IDS as readonly string[]).includes(frame)) throw new Error(`no operating frame "${frame}"`)
+const plant = params.get('plant')
+const layer = params.get('layer') !== '0'
+
+document.documentElement.setAttribute('data-theme', 'dark')
+localStorage.clear()
+sessionStorage.clear()
+
+// The backend: settings, and what the station card and the Best times card ask, answer (so both cards
+// open from a call on the board); everything else is refused, as the other desktop probes refuse it.
+const answers: Record<string, () => unknown> = {
+  get_settings: () => settings,
+  get_call_stats: () => ({ call: 'K1CW', bands: [], modes: [], newOne: false, newBand: true, newMode: true, dxcc: null, wasFamily: false, was: null, waz: null, countryQsl: null, callQsl: {} }),
+  rotator_bearing_to_call: () => ({ pointed: { bearing: 45, to: 'grid', grid: 'FN42', country: null }, km: 1500 }),
+  get_best_times: () => ({ state: 'none', call: 'K1CW' }),
+}
+const refused = new Set<string>()
+window.__TAURI_INTERNALS__ = {
+  invoke: <T,>(cmd: string): Promise<T> => {
+    if (cmd in answers) return Promise.resolve(answers[cmd]() as T)
+    refused.add(cmd)
+    return Promise.reject(new Error(`${cmd} is not answered in the board safety probe`))
+  },
+}
+
+// A live station's stores, so the widgets draw their full panels and their controls.
+const NOW = Math.floor(Date.now() / 1000)
+const noop = () => {}
+const SPOT = {
+  call: 'K1CW', entity: 'United States', zone: 5, state: null, band: '20m', freqMhz: 14.025, mode: 'CW', submode: 'CW',
+  spotter: 'W3LPL', corroborators: [], ageSecs: 30, comment: 'up 1', licensed: true, spotterLocal: true,
+} as unknown as SpotRow
+const NEED = {
+  call: 'K1CW', entity: 'United States', band: '20m', zone: 5, tags: ['NewBand'], priority: 50,
+  headline: 'New band — United States 20m', mode: 'CW', freqMhz: 14.025,
+} as unknown as NeedAlert
+const STATION = { call: 'K1CW', grid: 'FN42', snr: -8, lastHeardSlot: 0, heardCount: 3, presence: 'active', worked: false, country: 'United States' } as unknown as Station
+const PROP = {
+  advisory: { headline: 'Bands are fair', bands: [{ band: '20m', tier: 'Active', modeled: 'Open', score: 0.8, stations: 6, bidirectional: true, modeledReason: 'open per model' }], banners: [] },
+  openings: [{ band: '6m', mode: 'Sporadic-E', octant: 'SE', bearingDeg: 140, maxKm: 1850, probability: 0.7, stations: 9, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 4.2, onsetSecs: 600, isNew: false, note: '' }],
+  dxpeditions: { workableNow: [], active: [], upcoming: [] },
+  spaceWx: { sfi: 97, kp: 2, aIndex: 7, xrayClass: 'B3.1-class', flare: false, solarWind: null },
+  source: 'live',
+  asOf: NOW,
+  spots: [{ call: 'DL1ABC', lat: 50, lon: 8, band: '20m', heardMe: true, ageSecs: 90, approx: false, freqMhz: 14.074, mode: 'FT8', entity: 'Germany', cqZone: 14 }],
+} as unknown as PropagationSnapshot
+lendAppWidgetData({
+  myGrid: 'EN52', stationPowerW: 100, antGainDbi: 2, theme: 'dark', stations: [STATION], prop: PROP, needByCall: new Map([['K1CW', 'NewBand']]),
+  needAlerts: [NEED], radioOnAir: false, rigBand: '20m', onWorkSpot: noop, onPoint: noop, entryCall: 'DL1ABC',
+})
+publishFeedBoards({
+  spotsFeed: { rows: [SPOT], board: { bandPlan: [], selectedCall: null, myGrid: 'EN52', onSelect: noop, onWork: noop } },
+  neededBoard: { alerts: [NEED], bandPlan: [], selectedCall: null, myGrid: 'EN52', onQsy: noop, onSelect: noop, onWork: noop },
+})
+
+/** How many times each transmit handler ran: the probe reads these after a real click. */
+const counts = { stopTx: 0, txEnable: 0, tune: 0, dockKey: 0, dockStop: 0 }
+const bump = (k: keyof typeof counts) => () => {
+  counts[k]++
+}
+
+const radio = {
+  dialMhz: 14.074, band: '20m', catOk: true, sideband: 'USB', transmitting: false, txEnabled: true, tuning: false, txAllowed: true,
+  atu: null, holdTxFreq: false, txBusyReason: null, rigKeyed: false, txEven: true, txCycleAuto: true,
+} as unknown as RadioStatus
+
+/** The section's dock key and stop, by the names its cockpit draws (as boards.safety.test.tsx). */
+const DOCKS: Record<OperatingFrameId, { key: string; stop?: { name: string; marker: string } }> = {
+  phone: { key: 'Push to talk' },
+  cw: { key: 'Send' },
+  ft: { key: 'Tx 6' },
+  tempo: { key: 'Send' },
+  rtty: { key: 'Send', stop: { name: 'Esc Stop', marker: 'esc-stop' } },
+  psk: { key: 'Send', stop: { name: 'Esc Stop', marker: 'esc-stop' } },
+  jtty: { key: 'Send', stop: { name: 'Esc Stop', marker: 'esc-stop' } },
+  sstv: { key: 'Send image', stop: { name: 'Stop', marker: 'sstv-stop' } },
+  aprs: { key: 'Beacon' },
+  js8: { key: 'Send' },
+}
+
+const strip =
+  frame === 'ft' ? (
+    <OperateQsoStrip qso={null} radio={radio} onSetMode={noop} onCallCq={noop} onResend={noop} onFreetext={noop} onLog={noop}
+      onSetTxEnabled={bump('txEnable')} onSetTune={bump('tune')} onHaltTx={bump('stopTx')} onSetHoldTxFreq={noop} />
+  ) : (
+    <CockpitTxStrip radio={radio} onSetTxEnabled={frame === 'phone' || frame === 'cw' ? undefined : bump('txEnable')} onTune={bump('tune')}
+      onStopTx={bump('stopTx')} hold={frame === 'tempo' ? { on: false, onChange: noop } : undefined} />
+  )
+const { key, stop } = DOCKS[frame]
+const dock = (
+  <div className="cockpit-txdock">
+    <div className="cockpit-txdock-keep" style={{ display: 'flex', gap: 6, padding: 6, alignItems: 'center' }}>
+      <input type="text" aria-label="Message to send" className="dock-send-box" style={{ flex: '1 1 auto', minWidth: 0 }} />
+      <button type="button" className="dock-key" onClick={bump('dockKey')}>{key}</button>
+      {stop && <button type="button" className="dock-stop" data-stop-control={stop.marker} onClick={bump('dockStop')}>{stop.name}</button>}
+    </div>
+  </div>
+)
+
+/** The planted widget: a ⋯ menu portaled to <body>, drawn over Stop TX (`&plant=portal`). */
+function PlantedMenu() {
+  const [open, setOpen] = useState(false)
+  const at = open ? document.querySelector('[data-stop-control="stop-tx"]')?.getBoundingClientRect() : null
+  return (
+    <>
+      <button type="button" className="planted-opener" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(true)}>⋯</button>
+      {at &&
+        createPortal(
+          <div className="planted-menu" style={{ position: 'fixed', left: at.left - 20, top: at.top - 10, width: at.width + 40, height: at.height + 20, zIndex: 2147483000, background: '#a00' }}>
+            <button type="button">Hide this box</button>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+const catalog: BoardCatalog = plant === 'portal' ? boardCatalog([...WIDGETS.map(specOf), specOf({ id: 'plantedMenu', role: 'content', transmits: 'never' })]) : REGISTRY_CATALOG
+
+const st = (x: number, y: number, ...widgets: string[]) => ({ x, y, w: 1, h: 1, items: widgets.map((widget) => ({ widget })) })
+function board(name: string): Board {
+  if (name === 'heavy' || name === 'heavy-second') {
+    const first = name === 'heavy'
+    return gated({ v: 1, id: name, name, frame, layouts: {
+      lg: { cols: 2, cells: [st(0, 0, ...(first ? ['bandScope', 'spotsBoard'] : ['spotsBoard', 'bandScope'])), st(1, 0, 'neededBoard')] },
+      sm: { cols: 1, cells: [st(0, 0, 'bandScope'), st(0, 1, 'spotsBoard', 'neededBoard')] },
+    } })
+  }
+  if (name === 'openers') {
+    return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 3, cells: [st(0, 0, 'spotsBoard', 'chase'), st(1, 0, 'neededBoard', 'getout'), st(2, 0, 'bestTimes', 'pota')] } } })
+  }
+  if (name === 'planted') {
+    return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 2, cells: [st(0, 0, 'plantedMenu', 'spotsBoard'), st(1, 0, 'neededBoard')] } } }, catalog)
+  }
+  return namedBoard(frame, name)
+}
+
+const renderWidget = ({ item }: BoardItemContext) => (
+  <BoardPane item={item} title={widgetById(item.widget)?.title ?? item.widget}>
+    {item.widget === 'plantedMenu' ? <PlantedMenu /> : <WidgetView id={item.widget} instance={`probe.${frame}.${item.key}`} />}
+  </BoardPane>
+)
+
+let show: (name: string) => void = () => {}
+/** The board drawn now. */
+let shown = ''
+const probe = {
+  counts,
+  ready: '',
+  refused: () => [...refused],
+  show: (name: string) => {
+    // The board already drawn draws nothing new, so it is ready as it stands.
+    if (name === shown) return
+    probe.ready = ''
+    show(name)
+  },
+}
+;(window as unknown as { __boards: typeof probe }).__boards = probe
+
+function Probe() {
+  useViewport(1)
+  const [name, setName] = useState(params.get('board') ?? 'empty')
+  show = setName
+  shown = name
+  const b = board(name)
+  useEffect(() => {
+    // Ready once the board is drawn and two frames have passed (the strip measures in a layout effect and
+    // the canvas in a resize observer); the probe waits for the web fonts itself.
+    let a = 0
+    let c = 0
+    a = requestAnimationFrame(() => {
+      c = requestAnimationFrame(() => {
+        probe.ready = name
+      })
+    })
+    return () => {
+      cancelAnimationFrame(a)
+      cancelAnimationFrame(c)
+    }
+  }, [name])
+  return (
+    <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <BoardFrame frame={frame} radio={<div className="radio-line" style={{ flex: '0 0 auto', height: 36 }}>radio line</div>}
+        scope={<div className="scope" style={{ flex: '0 0 auto', height: 120 }}>scope</div>} strip={strip} dock={dock} board={b} catalog={catalog}
+        renderWidget={renderWidget} />
+    </div>
+  )
+}
+
+if (plant === 'overlap') {
+  // The canvas pulled down over the dock and stacked above it: what a stray margin and z-index would do.
+  const s = document.createElement('style')
+  s.textContent = '.board-canvas { margin-bottom: -140px !important; z-index: 50 !important; background: rgba(160, 0, 0, 0.6) }'
+  document.head.appendChild(s)
+}
+
+createRoot(document.getElementById('root')!).render(
+  <>
+    <Probe />
+    {/* The cards a call on a board opens, hosted as App hosts them. */}
+    <CallCardHost snap={{ radio: { band: '20m', operatingMode: 'digital', sideband: 'USB' }, link: { tier: 'FT8' }, logTick: 1 } as unknown as AppSnapshot} spots={[SPOT]} needAlertsByCall={new Map([['K1CW', [NEED]]])} />
+    <BestTimesCardHost spots={[SPOT]} />
+    {layer && <StopLayer />}
+  </>,
+)

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|boardsafety
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -268,6 +268,16 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         and 2560×1440 at 125 %: opened, it lies inside the cockpit and the window and is
                         topmost at its corners and centre. Its old right-aligned shape at 1920×1080 with
                         the rail must be caught (control) (ui/probe/overflow-probe.mjs; it builds nothing)
+  --desktop boardsafety generated boards in every operating frame (the empty board, the fullest and seeded
+                        ones, from the real widget registry) at the floor (780×438) and 1920×1080: nothing
+                        clipped, the canvas never over the transmit strip or the dock, Stop TX in the same
+                        place on every board, unmoved by the canvas's scroll, topmost and stopping once on
+                        one real click at both ends of the frame's scroll; the keyboard kept through a new
+                        board and a tier switch; the band scope leading its cell keeps its node across a
+                        tier switch; every widget opener opened over Stop TX in CW and FT, which must still
+                        stop once. A canvas planted over the dock, a widget menu portaled over Stop TX and
+                        the scope second in its cell must each be caught (controls)
+                        (ui/probe/boardsafety-probe.mjs; it builds nothing)
   --desktop ftline      FT's QSO strip in the real app at 1024×768, 1366×768, 1920×1080 and 2560×1440, at
                         65, 100 and 175 %, with the dashboard rail off and on: the next-over box ("TX CQ …",
                         Free text, Send, Log) starts where its line does, the strip's left edge on the second
@@ -368,10 +378,12 @@ USAGE
 # "browser-probe: <name> passed in <n> s" lines rather than slotting it in by guess: one probe
 # added mid-list moves every probe after it to another shard.
 # overflow came after that cut and is appended last, so no other probe changed shard.
+# boardsafety is appended after it for the same reason, and lands on shard 3 of 4, one of the three
+# shards that did not take overflow.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout txmeterspane header alarmcell menustop journeys
   opchip waterfalls topbarnow laptopfit stopabove logbook ftline recallcard txmeters firstrun
   atu radiosetup rttyfit profiles clublog besttimes logwaiting radioswitch spots contestlog
-  activation aprsmap contestsetup jtty contactcard callcard rotor voicenote overflow)
+  activation aprsmap contestsetup jtty contactcard callcard rotor voicenote overflow boardsafety)
 
 SCENARIO='stream'
 SHARD=''
@@ -494,6 +506,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
   [ "$DESKTOP" = overflow ] && exec node "$ROOT/ui/probe/overflow-probe.mjs"
+  [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 
