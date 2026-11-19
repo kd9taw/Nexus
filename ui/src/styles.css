@@ -2671,9 +2671,14 @@ button.nb-chip:hover {
    the right, when the two do not fit side by side, as the rail's own head does. At the rail's floor a
    box is 175 px, and a one-line head left its title "SELEC…" beside a picker reading "Sel ▾"
    (measured in Chrome). The rail's boxes stand in a column, not a row, so no neighbour's head has to
-   match its height; at the rail's default width every head still fits on one line. */
+   match its height; at the rail's default width every head still fits on one line.
+   THE TWO LINES STAND 2 PX APART, not the gap that parts the title from the controls beside it: four
+   boxes share the rail, and at the smallest window (780×438) that gap between the lines left each
+   body 32 px once the small type was 12 px, under half the Activation box's three-line head line, which
+   could then not be scrolled into view (measured in Chrome, the activation probe; 39 px now). */
 .dash-boxes .pane-frame > .pane-head {
   flex-wrap: wrap;
+  row-gap: 2px;
 }
 .dash-boxes .pane-frame > .pane-head > .pane-acts {
   margin-left: auto;
