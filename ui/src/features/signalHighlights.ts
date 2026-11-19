@@ -70,8 +70,17 @@ function read(): StoredHighlights | null {
   try {
     const raw = localStorage.getItem(HIGHLIGHTS_KEY)
     if (!raw) return null
-    const v = JSON.parse(raw) as StoredHighlights
-    return v && typeof v === 'object' ? { ...v, preset: presetOf(v.preset).id } : null
+    const v: unknown = JSON.parse(raw)
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+    // Each field is kept only in the shape this build writes; anything else falls back to the preset.
+    const o = v as Record<string, unknown>
+    const colours = o.colours && typeof o.colours === 'object' && !Array.isArray(o.colours) ? (o.colours as Record<string, unknown>) : null
+    return {
+      preset: presetOf(typeof o.preset === 'string' ? o.preset : undefined).id,
+      order: Array.isArray(o.order) ? o.order.filter(isId) : undefined,
+      enabled: Array.isArray(o.enabled) ? o.enabled.filter(isId) : undefined,
+      colours: colours ? Object.fromEntries(Object.entries(colours).filter(([id, c]) => isId(id) && isHex(c))) : undefined,
+    }
   } catch {
     return null
   }

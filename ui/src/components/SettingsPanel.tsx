@@ -292,6 +292,12 @@ import { SettingsLooks } from './SettingsLooks'
 import { PalettePicker } from './PalettePicker'
 import { SettingsColours } from './SettingsColours'
 import { SettingsHighlights } from './SettingsHighlights'
+
+// THE DECODE HIGHLIGHTING SECTION IS NOT SHOWN YET. The list (SettingsHighlights, features/signalHighlights)
+// is built and tested, but no decode feed reads it until the redesign's step 2 re-points the feeds at the
+// signals module; a control that changes nothing would mislead. Step 2 removes this gate (and with it the
+// section's registry entry, guide section and CHANGELOG line come back).
+const DECODE_HIGHLIGHTING_SHOWN = false
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb } from './LiveMeters'
 import { TxMeters } from './TxMeters'
@@ -5225,7 +5231,7 @@ export function SettingsPanel({
               WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
               presets with no colour field; this list's colours are the decode meanings', never the
               transmit red, the critical orange or a role. */}
-          {tab === 'appearance' && (
+          {DECODE_HIGHLIGHTING_SHOWN && tab === 'appearance' && (
           <fieldset className="settings-section" id="settings-highlighting" {...fold('highlighting')}>
             <legend>{t('signals.list.label')}</legend>
             <SettingsHighlights />

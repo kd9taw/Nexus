@@ -47,6 +47,24 @@ describe('the decode highlighting list', () => {
     expect(stored().colours).toEqual({ cq: '#00aa00' })
   })
 
+  it('renders from a corrupt stored list: a non-array order, a string enabled and an array of colours fall back to the preset', () => {
+    for (const bad of [
+      { preset: 'wsjtx', order: 'cq,my-call', enabled: 'cq', colours: ['#ff0000'] },
+      { preset: 42, order: { 0: 'cq' }, enabled: null, colours: 'red' },
+      ['not', 'an', 'object'],
+      'just a string',
+    ]) {
+      localStorage.setItem('nexus-signal-highlights', JSON.stringify(bad))
+      render(<SettingsHighlights />)
+      const preset = typeof (bad as { preset?: unknown }).preset === 'string' ? SIGNAL_PRESETS.find((p) => p.id === 'wsjtx')! : DEFAULT_PRESET
+      expect(rowNames(), JSON.stringify(bad)).toHaveLength(preset.order.length)
+      // Every row's switch is the preset's own, and no colour is anyone's but the preset's.
+      const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
+      expect(boxes.filter((b) => b.checked)).toHaveLength(preset.enabled.length)
+      cleanup()
+    }
+  })
+
   it('reads a stored list defensively: an unknown meaning is dropped, a missing one joins at its place', () => {
     const rows = rowsOf({ preset: 'nexus', order: ['cq', 'no-such' as never, 'my-call'], colours: { cq: 'red' } })
     const ids = rows.map((r) => r.id)
