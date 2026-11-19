@@ -124,7 +124,18 @@ describe('THE FRAME is a bounded column whose own scrolling is the deficit valve
 
   it('it clears what is parked when it scrolls to a focus, with the shells’ own measurements', () => {
     expect(of('board-frame', 'scroll-padding-top')).toBe('var(--cockpit-txstrip-h, 0px)')
-    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txdock-keep-h, 0px)')
+    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txdock-keep-h, var(--cockpit-ftstrip-park-h, 0px))')
+  })
+
+  it('…the same two paddings, arm for arm, as the cockpit shells’ own rule in styles.css: FT’s parked line is cleared too', () => {
+    const styles = readFileSync(fileURLToPath(new URL('../../styles.css', import.meta.url)), 'utf8')
+    const shells = rules(styles).filter((r) => /scroll-padding-bottom\s*:[^;]*--cockpit-txdock-keep-h/.test(r.body))
+    expect(shells.length).toBeGreaterThan(0)
+    for (const r of shells) {
+      const b = decls(r.body)
+      expect(winner(b, 'scroll-padding-bottom'), r.selector).toBe(of('board-frame', 'scroll-padding-bottom'))
+      expect(winner(b, 'scroll-padding-top'), r.selector).toBe(of('board-frame', 'scroll-padding-top'))
+    }
   })
 
   it('the valve guard bites: a frame that clips fails it (control)', () => {
@@ -197,6 +208,12 @@ describe('THE CANVAS is the frame’s one grower, and its floor is legal', () =>
     expect(of('board-canvas', 'grid-template-rows')).toBe('var(--board-rows, none)')
   })
 
+  it('it resets the two knobs a pane region hands its frames, so a canvas inside one inherits neither', () => {
+    // `initial` on a custom property is "not set": every `var(--knob, stock)` under the canvas reads its stock.
+    expect(of('board-canvas', '--cockpit-pane-flex')).toBe('initial')
+    expect(of('board-canvas', '--cockpit-fill-min')).toBe('initial')
+  })
+
   it('with nothing laid out yet it is one shrinkable column of content-height rows that scrolls: never a clip', () => {
     expect(of('board-canvas', 'grid-template-columns')).toMatch(/, minmax\(0, 1fr\)\)$/)
     expect(of('board-canvas', 'grid-auto-rows')).toBe('auto')
@@ -234,9 +251,10 @@ describe('THE CELL is a rectangle of tracks and the interposed scroller', () => 
     }
   })
 
-  it('it lays its widget frame out in a column, which is what the frame’s inline role is read against', () => {
+  it('it lays its stack of widget frames out in a column with the board’s gap, which is what each frame’s inline role is read against', () => {
     expect(of('board-cell', 'display')).toBe('flex')
     expect(of('board-cell', 'flex-direction')).toBe('column')
+    expect(of('board-cell', 'gap')).toBe(of('board-canvas', 'gap'))
   })
 
   it('the scroller guard bites: a cell that clips fails it (control)', () => {

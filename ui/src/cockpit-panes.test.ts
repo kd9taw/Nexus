@@ -1425,12 +1425,15 @@ describe('styles.css cannot size a pane frame either (the fence has two sides)',
     // columns (2026-10-07), the same: `.op-stack` scrolls (computed in its block above). So does FT's stock
     // rail while it holds the Recent contacts pane (`.op-rail-floor`, computed in its block above).
     const ALLOWED_REGION = new Set([".cockpit-panes[data-flow='fill']", '.cockpit-left-col', '.op-stack', '.op-rail-floor'])
+    // The board canvas (features/boards) RESETS the knob (`initial`: not set), so that a canvas inside something
+    // that sets it inherits no floor. A reset is the opposite of an owner: it is admitted by its value alone.
+    const isReset = (r: Rule) => r.selector === '.board-canvas' && /--cockpit-fill-min\s*:\s*initial\s*(;|$)/.test(r.body)
     const offenders = [
       ...STYLES_RULES.filter(
         (r) => /--cockpit-fill-min\s*:/.test(r.body) && !ALLOWED_KNOB.has(r.selector),
       ).map((r) => `styles.css: ${r.selector}`),
       ...RULES.filter(
-        (r) => /--cockpit-fill-min\s*:/.test(r.body) && !ALLOWED_REGION.has(r.selector),
+        (r) => /--cockpit-fill-min\s*:/.test(r.body) && !ALLOWED_REGION.has(r.selector) && !isReset(r),
       ).map((r) => `cockpit-panes.css: ${r.selector}`),
     ]
     expect(
