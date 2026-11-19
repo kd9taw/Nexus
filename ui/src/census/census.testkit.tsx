@@ -7,20 +7,37 @@
 //     field, select, ARIA widget role, or anything in the tab order) that no `hidden`, `display:none`
 //     or `visibility:hidden` ancestor removes. Its role and name are the ARIA ones (what a screen
 //     reader announces and what `getByRole` finds), its shortcut is `aria-keyshortcuts`.
+//   · Names and state labels carry no sample data: callsigns, grids, times, dates and measured
+//     numbers are replaced (census.plan.ts `normalise`), so a key names the control, not the row.
 //   · `state` is the fixture, then the surface the control lives on: `capable` for the screen at
 //     rest, `capable › menu: Help`, `capable › dialog: Spot a callsign`, `capable › tab: Audio`,
-//     `capable › open: More controls` (a disclosure), `capable › after: Edit G4ABC` (what a press
-//     added in place), and one level down, `capable › menu: Help › dialog: Getting started`. A
-//     surface reached from two triggers is one state.
+//     `capable › open: More controls` (a disclosure), `capable › after: Edit <call>` (what a press
+//     added in place), and one level down, `capable › tab: App › dialog: Reset all settings?`. A
+//     surface reached by two routes is one state whose counts add up, so a control one route drops
+//     changes the count.
 //   · A crashed section never passes as a census: the run fails, naming the section and fixture.
-//   · The same tree gives the same manifest: the clock is fixed (CENSUS_NOW), every fixture is data,
-//     the walk goes in document order, and entries are sorted on every field.
+//   · The same tree gives the same manifest: every timer is fake, the clock is fixed (CENSUS_NOW),
+//     every fixture is data, the walk goes in document order, and entries are sorted on every field.
+//   · A failure says what kind it is: MISSING is a control the operator lost (put it back; regenerate
+//     only for an agreed removal), NEW and COUNT CHANGED and STATE RENAMED are regenerated. Exact
+//     equality is this step's contract; from step 1 the check becomes "every entry present, or mapped
+//     by a ledger row".
 //
-// What it does NOT see (each is said again in the manifest's own `notes`): CSS. Vitest loads no
-// stylesheets, so a control the stylesheet hides at a window size (a fold, a `[data-viewport]` rule)
-// is listed here as present. The census is the DOM's contract; the desktop probes own geometry.
-// Pop-out windows and right-click context menus are not walked, and surfaces are walked two levels
-// deep: what a menu or disclosure item opens is read, what a control inside a dialog opens is not.
+// What it walks, and what it cuts (said again in the manifest's own `notes`):
+//   · Every control on the screen at rest is pressed once, except section switches, fields and links.
+//     A control that repeats by name (each row's Edit, ⋯, card button) is pressed on its first row
+//     only, so a list costs what one row costs.
+//   · One level below: every control a menu, disclosure, tab or in-place change shows is pressed, and
+//     the surface it opens is read; what it changes in place is not. A control inside a dialog is not
+//     pressed, and nothing below the second level is.
+//   · Not walked: pop-out windows and right-click context menus. A press that moves to another
+//     section is not read (that section is its own job).
+//   · CSS: vitest loads no stylesheet, so a control a stylesheet hides at a window size (a fold, a
+//     `[data-viewport]` rule) is listed as present. The census is the DOM's contract; the desktop
+//     probes own geometry.
+//   · Shortcuts: only what `aria-keyshortcuts` declares. The app keeps no keybinding table (the
+//     user guide's shortcut table is prose, not bound to code), so the keys themselves are covered by
+//     the redesign's keyboard pass over the guide's table (steps 2 and 3), not by this census.
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { computeAccessibleName, getRole } from 'dom-accessibility-api'
 import { writeFileSync, mkdirSync } from 'node:fs'
@@ -30,7 +47,7 @@ import App from '../App'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
 import { CENSUS_NOW, selectCensusFixture } from './census.fixtures'
-import { SECTIONS, entryKey, fixtureOf, readManifest, sortEntries, type Entry, type Job } from './census.plan'
+import { SECTIONS, entryKey, fixtureOf, normalise, readManifest, sortEntries, type Entry, type Job } from './census.plan'
 
 // ── reading the controls ─────────────────────────────────────────────────────────────────────────
 
@@ -78,7 +95,7 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {
   return {
     role: getRole(el) ?? el.tagName.toLowerCase(),
-    name: clean(computeAccessibleName(el)),
+    name: normalise(clean(computeAccessibleName(el))),
     shortcut: clean(el.getAttribute('aria-keyshortcuts') ?? ''),
   }
 }
@@ -98,10 +115,12 @@ function tally(section: string, state: string, els: Element[], into: Map<string,
     got.count++
     local.set(k, got)
   }
-  // The same surface reached twice (two triggers open one dialog) keeps its larger count.
+  // The same surface reached by two routes (two triggers open one dialog) adds both routes' counts, so
+  // a control that one route stops showing changes the count.
   for (const [k, e] of local) {
     const prev = into.get(k)
-    if (!prev || prev.count < e.count) into.set(k, e)
+    if (prev) prev.count += e.count
+    else into.set(k, e)
   }
 }
 
@@ -142,6 +161,18 @@ export function installCensusEnvironment(): void {
     }) as unknown as MediaQueryList) as typeof window.matchMedia
   Element.prototype.scrollIntoView = () => {}
   window.open = (() => null) as typeof window.open
+  // jsdom has no 2D context and says so on stderr for every canvas; it answers null either way.
+  HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext
+  // jsdom lays nothing out, so a virtualised list (the Logbook's) measures its viewport as 0 and draws
+  // no row. Give the Logbook's scroller a height of about five rows (the list adds its overscan) and
+  // each row 43 px, as the Logbook's own tests do; every other element keeps jsdom's 0.
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get() {
+      const cl = (this as HTMLElement).classList
+      return cl?.contains('logbook-row') ? 43 : cl?.contains('log-scroll') ? 215 : 0
+    },
+  })
 }
 
 async function mount(job: Job): Promise<void> {
@@ -208,13 +239,31 @@ const sigCounts = (els: Element[]): Sigs => {
   for (const el of els) m.set(sig(el), (m.get(sig(el)) ?? 0) + 1)
   return m
 }
-/** The controls on screen now that were not on it before (by signature, so a re-rendered control
- *  that reads the same is not new). */
-function newControls(before: Sigs): Element[] {
-  const left = new Map(before)
-  return controls().filter((el) => {
+/** The controls on screen now that were not on it before. Compared by signature first, then, for the
+ *  ones that changed, by normalised description: a row control drawn for another row (a sort or a
+ *  filter brings a different contact into view) reads the same and is not new. */
+function newControls(before: Element[]): Element[] {
+  const left = sigCounts(before)
+  const changed = controls().filter((el) => {
     const n = left.get(sig(el)) ?? 0
     left.set(sig(el), n - 1)
+    return n <= 0
+  })
+  if (!changed.length) return []
+  const key = (el: Element) => {
+    const d = describe(el)
+    return `${d.role}|${d.name}|${d.shortcut}`
+  }
+  const gone = new Map<string, number>()
+  const stay = sigCounts(controls())
+  for (const el of before) {
+    const n = stay.get(sig(el)) ?? 0
+    stay.set(sig(el), n - 1)
+    if (n <= 0) gone.set(key(el), (gone.get(key(el)) ?? 0) + 1)
+  }
+  return changed.filter((el) => {
+    const n = gone.get(key(el)) ?? 0
+    gone.set(key(el), n - 1)
     return n <= 0
   })
 }
@@ -234,7 +283,7 @@ function pressResult(before: Set<Element>, trigger: Element, triggerName: string
   const opened = [...document.querySelectorAll(SURFACE)].filter((s) => !before.has(s) && shown(s))
   if (opened.length) {
     const role = opened[0].getAttribute('role') ?? 'dialog'
-    return { kind: role === 'alertdialog' ? 'dialog' : role, label: clean(computeAccessibleName(opened[0])) || triggerName, roots: opened }
+    return { kind: role === 'alertdialog' ? 'dialog' : role, label: normalise(clean(computeAccessibleName(opened[0]))) || triggerName, roots: opened }
   }
   if (kind === 'disclosure' && trigger.isConnected && trigger.getAttribute('aria-expanded') === 'true') return { kind: 'open', label: triggerName, roots: null }
   if (kind === 'tab' && trigger.isConnected && trigger.getAttribute('aria-selected') === 'true') return { kind: 'tab', label: triggerName, roots: null }
@@ -269,8 +318,11 @@ export async function censusJob(job: Job): Promise<Entry[]> {
   // Whether the DOM's structure or text changed since the last press: a press that changed neither
   // left the screen as it was, and the comparison is skipped.
   let dirty = false
+  // Whether anything changed since the screen was last known to be at rest.
+  let touched = false
   const watch = new MutationObserver(() => {
     dirty = true
+    touched = true
   })
   watch.observe(document.body, { childList: true, subtree: true, characterData: true })
   const crashed = (after: string) => {
@@ -284,19 +336,20 @@ export async function censusJob(job: Job): Promise<Entry[]> {
   const restText = rest.map(sig).join('\n')
   const restore = async () => {
     await closeSurfaces()
-    if (dirty && restSig() !== restText) await mount(job)
+    if (touched && restSig() !== restText) await mount(job)
     dirty = false
+    touched = false
   }
 
   /** Press `el` on the screen as it is now and read what it opened into the state under `prefix`
    *  (null: only re-opening a surface already read). With `surfacesOnly`, a change in place is not
-   *  read (a menu item's: the filter chip it adds is the item's effect, not a control of the menu).
-   *  Returns what it opened, or null for nothing. */
+   *  read (an item's: the filter chip a menu item adds is the item's effect, not a control of the
+   *  menu). Returns what it opened, or null for nothing. */
   const pressAndRead = async (el: Element, prefix: string | null, surfacesOnly = false): Promise<Opened | null> => {
-    const name = clean(computeAccessibleName(el)) || describe(el).role
+    const name = normalise(clean(computeAccessibleName(el))) || describe(el).role
     const kind = getRole(el) === 'tab' && el.getAttribute('aria-selected') !== 'true' ? 'tab' : el.getAttribute('aria-expanded') === 'false' ? 'disclosure' : 'press'
     const before = new Set(document.querySelectorAll(SURFACE))
-    const prior = sigCounts(controls())
+    const prior = controls()
     const section = document.title
     dirty = false
     await press(el)
@@ -310,25 +363,53 @@ export async function censusJob(job: Job): Promise<Entry[]> {
     return els.length || r.roots ? { ...r, els } : null
   }
 
-  for (const ref of refsOf(rest.filter(clickable))) {
+  /** The controls to press of `els`: the clickable ones, one per name (a repeated row's controls are
+   *  pressed on its first row only, so a 40-row list costs what one row costs). */
+  const firstOfEach = (els: Element[], seen = new Set<string>()) =>
+    els.filter((el) => {
+      if (!clickable(el)) return false
+      const d = describe(el)
+      const k = `${d.role}|${d.name}|${d.shortcut}`
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+
+  const restRefs = refsOf(rest)
+  touched = false
+  for (const ref of firstOfEach(rest).map((el) => restRefs[rest.indexOf(el)])) {
     const el = find(ref)
     if (!el || !clickable(el)) continue
     const r = await pressAndRead(el, job.fixture)
-    if ((r?.kind === 'menu' || r?.kind === 'open') && r.els.length) {
-      // Each control of the menu or disclosure, the surface re-opened for each one, so a dialog an
-      // item opens (a Reset layout question, a Help guide) is read too.
+    if (r && r.kind !== 'dialog' && r.els.length) {
+      // One level down: each control the menu, disclosure, tab or in-place change showed is pressed
+      // in turn, so a dialog it opens (Reset all in a Settings tab, Getting started in Help, what
+      // FT's Classic layout's Tx buttons do) is read too. The surface is re-opened only when an
+      // item's press changed the screen; what an item changes in place is not read.
       const state = `${job.fixture} › ${r.kind}: ${r.label}`
-      const scope = (o: Opened | null): ParentNode | null => (o?.roots ? o.roots[0] : o ? document.body : null)
-      const inScope = controls(scope(r)!)
+      let root: ParentNode = r.roots ? r.roots[0] : document.body
+      const inScope = controls(root)
       const all = refsOf(inScope)
-      const items = r.els.filter(clickable).map((el) => all[inScope.indexOf(el)])
+      const items = firstOfEach(r.els).map((el) => all[inScope.indexOf(el)])
+      let opened = controls().map(sig).join('\n')
+      let isOpen = true
       for (const item of items) {
-        await restore()
-        const trigger = find(ref)
-        if (!trigger) break
-        const root = scope(await pressAndRead(trigger, null))
-        const it = root ? find(item, root) : null
-        if (it) await pressAndRead(it, state, true)
+        if (!isOpen) {
+          await restore()
+          const trigger = find(ref)
+          const again = trigger ? await pressAndRead(trigger, null) : null
+          if (!again) break
+          root = again.roots ? again.roots[0] : document.body
+          opened = controls().map(sig).join('\n')
+        }
+        const it = find(item, root)
+        if (!it) {
+          isOpen = false
+          continue
+        }
+        await pressAndRead(it, state, true)
+        await closeSurfaces()
+        isOpen = !dirty || controls().map(sig).join('\n') === opened
       }
     }
     await restore()
@@ -343,7 +424,35 @@ export async function censusJob(job: Job): Promise<Entry[]> {
 /** Where the generator collects each shard's entries (set by census/generate.mjs). */
 const OUT_DIR = process.env.NEXUS_CENSUS_OUT
 
-/** Run one shard: in generate mode write its entries; otherwise match them to the manifest exactly. */
+/** A state that is entirely missing while another state of the same section is entirely new, with the
+ *  same controls in it: one rename of the trigger or surface that names the state, reported as one
+ *  line instead of one MISSING and one NEW line per control. */
+function statesRenamed(missing: Entry[], added: Entry[], want: Entry[], got: Entry[]) {
+  const group = (es: Entry[]) => {
+    const m = new Map<string, Entry[]>()
+    for (const e of es) m.set(`${e.section}\u241f${e.state}`, [...(m.get(`${e.section}\u241f${e.state}`) ?? []), e])
+    return m
+  }
+  const body = (es: Entry[]) => es.map((e) => `${e.role}|${e.name}|${e.shortcut}|${e.count}`).sort().join('\n')
+  const wantStates = group(want)
+  const gotStates = group(got)
+  const gone = [...group(missing)].filter(([k, es]) => wantStates.get(k)!.length === es.length)
+  const fresh = [...group(added)].filter(([k, es]) => gotStates.get(k)!.length === es.length)
+  const out: { section: string; from: string; to: string; entries: number }[] = []
+  const used = new Set<string>()
+  for (const [k, es] of gone) {
+    const match = fresh.find(([k2, es2]) => !used.has(k2) && es2[0].section === es[0].section && body(es2) === body(es))
+    if (!match) continue
+    used.add(match[0])
+    out.push({ section: es[0].section, from: k.split('\u241f')[1], to: match[0].split('\u241f')[1], entries: es.length })
+  }
+  return out
+}
+
+/** Run one shard: in generate mode write its entries; otherwise match them to the manifest exactly.
+ *  Exact equality is this step's contract; from the redesign's step 1 the check becomes "every entry
+ *  present, or mapped by a ledger row" (moved, renamed, merged, folded; a removal only with a recorded
+ *  yes), keyed by `entryKey`. */
 export async function runShard(shard: number, jobs: Job[]): Promise<void> {
   const got: Entry[] = []
   for (const job of jobs) got.push(...(await censusJob(job)))
@@ -357,18 +466,31 @@ export async function runShard(shard: number, jobs: Job[]): Promise<void> {
   const have = new Map(got.map((e) => [entryKey(e), e]))
   const wantMap = new Map(want.map((e) => [entryKey(e), e]))
   const show = (e: Entry) => `  ${e.section} · ${e.state} · ${e.role} "${e.name}"${e.shortcut ? ` [${e.shortcut}]` : ''} ×${e.count}`
-  const missing = want.filter((e) => !have.has(entryKey(e)))
-  const added = got.filter((e) => !wantMap.has(entryKey(e)))
+  let missing = want.filter((e) => !have.has(entryKey(e)))
+  let added = got.filter((e) => !wantMap.has(entryKey(e)))
   const recount = got.filter((e) => wantMap.has(entryKey(e)) && wantMap.get(entryKey(e))!.count !== e.count)
+  const renamed = statesRenamed(missing, added, want, got)
+  for (const r of renamed) {
+    missing = missing.filter((e) => !(e.section === r.section && e.state === r.from))
+    added = added.filter((e) => !(e.section === r.section && e.state === r.to))
+  }
   const problems: string[] = []
-  if (missing.length) problems.push(`MISSING — in the manifest, not in the UI (${missing.length}):`, ...missing.map(show))
-  if (added.length) problems.push(`NEW — in the UI, not in the manifest (${added.length}):`, ...added.map(show))
+  if (missing.length)
+    problems.push(
+      `MISSING — in the manifest, not in the UI (${missing.length}). A control the operator has lost: put it back,`,
+      `or, only if its removal is intended and agreed, regenerate the manifest with the change.`,
+      ...missing.map(show),
+    )
+  if (renamed.length)
+    problems.push(
+      `STATE RENAMED — the same controls, under a renamed trigger or surface (${renamed.length}); regenerate:`,
+      ...renamed.map((r) => `  ${r.section} · "${r.from}" → "${r.to}" (${r.entries} entries)`),
+    )
+  if (added.length) problems.push(`NEW — in the UI, not in the manifest (${added.length}); regenerate with \`npm run census\`:`, ...added.map(show))
   if (recount.length)
     problems.push(
-      `COUNT CHANGED (${recount.length}):`,
+      `COUNT CHANGED (${recount.length}); a lower count is a control lost from a row or a route, a higher one is new; regenerate when intended:`,
       ...recount.map((e) => `${show(e)} (manifest ×${wantMap.get(entryKey(e))!.count})`),
     )
-  if (problems.length)
-    problems.push('', 'A control that moved, was renamed or is new: regenerate with `npm run census` and commit the manifest with the change.')
   expect(problems.join('\n'), 'the UI no longer matches ui/census/manifest.json').toBe('')
 }

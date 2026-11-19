@@ -5,8 +5,10 @@
 //               radio it supports.
 //   capable     every rig-dependent control there is: each DSP reading reported, an ATU, a confirmed
 //               commandable sub receiver, a scope stream, a rotator that answers and a linked
-//               amplifier; plus a log, decodes, a QSO in progress and live spots, so the controls that
-//               draw only beside data are drawn.
+//               amplifier; plus the data that row and card controls draw beside: a 40-contact log,
+//               decodes and stations, a QSO in progress, three cluster spots, three needs, the
+//               propagation snapshot with a DXpedition in each list, four memories, three programming
+//               channels, POTA feeds, awards, journey, statistics and satellites.
 //   contest     `capable`, with ARRL Field Day running.
 //   activation  `capable`, with a POTA activation on the air.
 //   satpass     `capable`, with a satellite pass in progress and the bird list loaded.
@@ -24,6 +26,10 @@ import type { LogQuestion } from '../features/logAnswers'
 import insights from '../remote-web/__fixtures__/insights.json'
 import fieldDay from '../remote-web/__fixtures__/field-day.json'
 import ota from '../remote-web/__fixtures__/ota.json'
+import connect from '../remote-web/__fixtures__/navigation-connect.json'
+import dxpeditions from '../remote-web/__fixtures__/dxpeditions.json'
+import memories from '../remote-web/__fixtures__/memories.json'
+import programming from '../remote-web/__fixtures__/configuration-programming.json'
 
 export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass'
 export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass']
@@ -334,6 +340,29 @@ const TRACKING: SatTrackStatus = {
   losUnix: IN_PASS.losUnix,
 } as unknown as SatTrackStatus
 
+// ── rows for the boards: spots, needs, DXpeditions, memories, programming channels ─────────────────
+
+const SPOTS = [
+  { call: 'JA1ABC', entity: 'Japan', zone: 25, band: '20m', freqMhz: 14.074, mode: 'FT8', spotter: 'K1ABC', corroborators: [], ageSecs: 60, comment: 'FT8 -12 dB', licensed: true },
+  { call: 'VK3DEF', entity: 'Australia', zone: 30, band: '40m', freqMhz: 7.025, mode: 'CW', spotter: 'W5XYZ', corroborators: ['G4ABC'], ageSecs: 180, comment: '22 WPM CQ', licensed: true },
+  { call: 'EA8XX', entity: 'Canary Islands', zone: 33, band: '15m', freqMhz: 21.25, mode: 'SSB', spotter: 'DL1XYZ', corroborators: [], ageSecs: 420, comment: 'up 5', licensed: true },
+]
+const NEEDS = [
+  { call: 'JA1ABC', entity: 'Japan', band: '20m', zone: 25, tags: ['NewEntity'], priority: 3, headline: 'New one: Japan', mode: 'FT8', freqMhz: 14.074, evidence: 'Spotted by K1ABC' },
+  { call: 'VK3DEF', entity: 'Australia', band: '40m', zone: 30, tags: ['NewBand'], priority: 2, headline: 'New band: Australia on 40m', mode: 'CW', freqMhz: 7.025, evidence: 'Spotted by W5XYZ' },
+  { call: 'EA8XX', entity: 'Canary Islands', band: '15m', zone: 33, tags: ['NewMode'], priority: 1, headline: 'New mode: Canary Islands SSB', mode: 'SSB', freqMhz: 21.25, evidence: 'Spotted by DL1XYZ' },
+]
+/** The captured Conditions snapshot, current as of now, with the captured DXpedition lists. */
+const PROPAGATION = { ...connect.prop, asOf: NOW_S, dxpeditions: dxpeditions.dxpeditions }
+const PROGRAMMING = programming.projects.map((p) => ({ ...p, channels: p.channels.slice(0, 3) }))
+
+/** Every callsign the fixtures put on screen, for the manifest's `<call>` (census.plan.ts normalise).
+ *  Harvested from the fixtures' own data rather than kept by hand, so a call added there is covered. */
+export const FIXTURE_CALLS: ReadonlySet<string> = new Set(
+  JSON.stringify([CALLS, APP_SNAPSHOT.mycall, 'G4ABC', LOG, SPOTS, NEEDS, insights, fieldDay, ota, PROPAGATION, dxpeditions, memories, PROGRAMMING, JOURNEY])
+    .match(/\b(?:[A-Z]{1,2}|\d[A-Z]{1,2}|[A-Z]\d)\d{1,4}[A-Z]{1,4}\b/g),
+)
+
 /** Every section switched on, so each one is reachable. */
 function allSectionsOn(ids: readonly string[]): string {
   return JSON.stringify({ profile: 'custom', enabled: Object.fromEntries(ids.map((id) => [id, true])) })
@@ -377,9 +406,15 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
     getSatPassNeeds: answer([pass()]),
     getSatDetail: answer(SAT_DETAIL(pass())),
     getOtaSpots: async (program: unknown) => structuredClone(ota.feeds.find((feed) => feed.program === program)?.spots ?? []),
+    getAllSpots: answer(SPOTS),
+    getNeedAlerts: answer(NEEDS),
+    getPropagation: answer(PROPAGATION),
+    getDxpedWindows: answer(dxpeditions.windows),
+    radioprogListProjects: answer(PROGRAMMING),
     parksCount: answer(ota.parkCount),
     huntedParksCount: answer(ota.huntedCount),
   } satisfies Record<string, Answer>)
+  f.storage['nexus.memory.bank.v2'] = JSON.stringify(memories)
   return f
 }
 

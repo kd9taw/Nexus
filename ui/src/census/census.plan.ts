@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { sectionFeatures } from '../features/registry'
-import { FIXTURE_IDS, type FixtureId } from './census.fixtures'
+import { FIXTURE_CALLS, FIXTURE_IDS, type FixtureId } from './census.fixtures'
 
 // ── the plan: which sections render in which fixture ─────────────────────────────────────────────
 
@@ -44,6 +44,29 @@ export const SHARDS = 10
 export function shardJobs(shard: number): Job[] {
   return allJobs().filter((_, i) => i % SHARDS === shard)
 }
+
+// ── names without data ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * A control's name, or a state's label, with the fixture's data taken out, so that a manifest key names
+ * the control and not the sample it was drawn beside: a callsign of the fixtures reads `<call>`, a grid
+ * `<grid>`, a clock time `<time>`, a date `<date>`, a decimal or a number with a unit (a frequency, a
+ * level, a distance, a bearing) `<n>`, and a count in brackets `(<n>)`. Other digits stay: they are part
+ * of the control's own words (FT8, Tx1, F6, 20m, Alt+1, 73). Two controls that differ only by their data
+ * (Tune up 100 Hz, Tune up 1000 Hz) become one entry with a count of two. Callsigns come from the
+ * fixtures' own list rather than a pattern, because a pattern also takes an F-key caption (F1CQ).
+ */
+export function normalise(s: string): string {
+  return s
+    .replace(CALL_RE, '<call>')
+    .replace(/\b[A-R]{2}\d{2}(?:[A-Xa-x]{2}(?:\d{2})?)?\b/g, '<grid>')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<date>')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '<time>')
+    .replace(/(?<![\w.])\d+(?:[.,]\d+)?(?=\s?(?:Hz|kHz|MHz|GHz|dB|dBm|km|mi|degrees|hertz|wpm|WPM|ms|s|min|W|px)\b|\s?[°%])/g, '<n>')
+    .replace(/(?<![\w.])\d+[.,]\d+(?![\w.])/g, '<n>')
+    .replace(/\((\d+)\)/g, '(<n>)')
+}
+const CALL_RE = new RegExp(`(?<![A-Z0-9])(?:${[...FIXTURE_CALLS].sort((a, b) => b.length - a.length).join('|')})(?![0-9])`, 'g')
 
 // ── the manifest ─────────────────────────────────────────────────────────────────────────────────
 
