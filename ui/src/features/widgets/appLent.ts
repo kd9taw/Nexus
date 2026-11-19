@@ -13,6 +13,11 @@
 // rather than drawing its panes over a made-up station. A test host lends fixtures; the app will lend its
 // state once a board is on screen. Nothing in today's UI lends or reads this yet.
 //
+// CUT-OVER HOST WORK, not done here: the host must lend a MEMOISED object — the same object for as long
+// as nothing in it changed. Readers re-render on every lend of a new object (identity is the change
+// signal, as useSyncExternalStore reads it), so a host that builds a fresh object on each of App's 300 ms
+// snapshot renders re-renders every widget on screen every time.
+//
 // The codebase's store pattern (module state + listeners + useSyncExternalStore): one per window.
 import { useSyncExternalStore } from 'react'
 import type { BoxSource } from '../../components/panes/CockpitBox'

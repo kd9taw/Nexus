@@ -8,6 +8,13 @@
 // Conditions box uses (connect/PaneFrame `PaneBody`), so a widget reads exactly as the same box does on
 // Conditions, in the dashboard rail and beside a cockpit — registry.test.tsx compares them.
 //
+// WORK PASSES THROUGH TO APP. A widget's clicks that SELECT go to the selection bus and never to App (a
+// row's select, a band tile). A Work, HUNT or Point is the board's own and is App's lent handler,
+// unchanged (`onWorkSpot`, the Spots, Needed and POTA/SOTA boards' `onWork` / `onHunt`, `onPoint`): it
+// moves the rig, or the rotator, and opens a cockpit; it keys nothing. A board host therefore lends the
+// same handlers a cockpit's boxes get, and must not lend one that keys. A Spots or Needed ROW's click is
+// both at once, as it is on those boards today: its select goes to the bus, its Work to App's handler.
+//
 // THE TEXT SIZE is the box's own: the frame is `.pane-frame[data-slot]` and the factor is written
 // inline on its `.pane-body` as `--box-text-scale`, only when it is not 1 — the DOM and the sheet's rule
 // that PaneFrame.textScale.test.tsx computes for every box, so the A− / A+ a box had is the one the

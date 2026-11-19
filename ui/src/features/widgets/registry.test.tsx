@@ -58,7 +58,9 @@ import { SHARED_PANES } from '../sharedPanes'
 import { STOP_CONTROL_WORDS } from '../panelState'
 import {
   WIDGETS,
+  buildWidgets,
   defineWidgetId,
+  excludedWidgetIds,
   isStopControlId,
   knownWidgetIds,
   namesAStopControl,
@@ -71,6 +73,11 @@ import { PaneFrame } from '../../components/connect/PaneFrame'
 import { usePaneContext, resolveSelection } from '../../components/connect/usePaneContext'
 import type { BoxSelection } from '../../components/panes/CockpitBox'
 import { selectStation, toggleBand } from './selectionBus'
+import { TX_CONTROL_NAME } from '../../components/txControlNames.testkit'
+import { paneById } from '../../components/connect/panes'
+import { paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
+import { loadGetoutSort } from '../getoutSort'
+import { t } from '../../i18n'
 import { setWidgetSettings } from './settings'
 import { EMPTY_LENT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from './widgets.testkit'
 import type { AppLentWidgetData } from './appLent'
@@ -129,11 +136,25 @@ describe('the registry is the shared list, derived', () => {
       expect(w.defaults).toEqual({ textScale: 1 })
     }
   })
+
+  it('takes its title from the Conditions box, and its minimums from the cockpit pane frame, inventing none', () => {
+    for (const w of WIDGETS) {
+      expect(w.title, w.id).toBe(paneById(w.pane)!.title)
+      expect(w.title.length, `${w.id} has no title`).toBeGreaterThan(0)
+      const frame = paneRoleStyle(w.role === 'fill' ? { weight: w.weight } : { fit: 'content' })
+      expect(w.minHeight, w.id).toBe(frame.minHeight == null ? null : String(frame.minHeight))
+      expect(w.minWidth, w.id).toBeNull()
+    }
+    // What that reads today: a fill widget floors at the host's stock fill floor, a content widget at nothing.
+    expect(new Set(WIDGETS.filter((w) => w.role === 'fill').map((w) => w.minHeight))).toEqual(new Set(['var(--cockpit-fill-min, 0)']))
+    expect(new Set(WIDGETS.filter((w) => w.role === 'content').map((w) => w.minHeight))).toEqual(new Set([null]))
+  })
 })
 
 describe('no widget can be a transmit or safety control', () => {
   it('by id: none is named for a stop control, and the check fires on every word of the name guard', () => {
     expect(WIDGETS.filter((w) => isStopControlId(w.id)).map((w) => w.id)).toEqual([])
+    expect(excludedWidgetIds(), 'a shared-list id names a stop control and was left out of the registry').toEqual([])
     for (const word of STOP_CONTROL_WORDS) expect(isStopControlId(word), word).toBe(true)
     // Compared exactly as the name guard compares: case and separators do not hide a word.
     for (const id of ['stopTx', 'stop_tx', 'STOPTX', 'Ptt', 'enable-tx']) expect(isStopControlId(id), id).toBe(true)
@@ -141,16 +162,29 @@ describe('no widget can be a transmit or safety control', () => {
     expect(isStopControlId('voiceKeyer')).toBe(false)
   })
 
-  it('by type, and at runtime for an id the type cannot see', () => {
+  it('at import: a stop-word entry is LEFT OUT and reported, never thrown (a throw would blank the window)', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const planted = [...SHARED_PANES, { id: 'stopTx', pane: 'clock', role: 'content', remote: true }, { id: 'PTT', pane: 'clock', role: 'content', remote: true }] as const
+    let built!: ReturnType<typeof buildWidgets>
+    expect(() => (built = buildWidgets(planted))).not.toThrow()
+    expect(built.excluded).toEqual(['stopTx', 'PTT'])
+    expect(built.widgets.map((w) => w.id)).toEqual(SHARED_PANES.map((e) => e.id))
+    expect(errors).toHaveBeenCalledTimes(2)
+    errors.mockRestore()
+  })
+
+  it('by type, for ids written in code; defineWidgetId never throws on anything read at runtime', () => {
     expect(defineWidgetId('bandScope')).toBe('bandScope')
     // @ts-expect-error a literal stop-control id does not compile
-    expect(() => defineWidgetId('stopTx')).toThrow(/names a stop control/)
+    defineWidgetId('stopTx')
     // @ts-expect-error case and separators do not hide it from the type either
-    expect(() => defineWidgetId('Stop_TX')).toThrow(/names a stop control/)
+    defineWidgetId('Stop_TX')
     // @ts-expect-error
-    expect(() => defineWidgetId('ptt')).toThrow(/names a stop control/)
-    const plain: string = 'abort'
-    expect(() => defineWidgetId(plain)).toThrow(/names a stop control/)
+    defineWidgetId('ptt')
+    // A string from a file is not the type's to judge: it passes through, and isStopControlId is its check.
+    const fromFile: string = 'abort'
+    expect(() => defineWidgetId(fromFile)).not.toThrow()
+    expect(isStopControlId(fromFile)).toBe(true)
   })
 
   it('by type: a widget is given its id and instance, and nothing App could hand it', () => {
@@ -160,33 +194,82 @@ describe('no widget can be a transmit or safety control', () => {
   })
 })
 
-/** A transmit control by its accessible name: the name guard's words, plus every sender's (the dashboard
- *  rail's sweep). */
-const SENDER = /\b(ptt|push to talk|tx|transmit\w*|key(ing)?|unkey|tune|cq|send\w*|halt|abort)\b/i
-const CONTROL = 'button, input, select, textarea, a[href], [role="button"], [role="switch"], [role="checkbox"], [role="menuitem"], [role="radio"], [role="slider"], [role="tab"], [role="combobox"]'
+/** Every kind of element a pointer or a key can act on: native controls, focusable elements, every
+ *  interactive ARIA role, and (below) anything React gave a click or key handler. */
+const CONTROL = [
+  'button', 'input', 'select', 'textarea', 'summary', 'a', '[tabindex]',
+  ...['button', 'switch', 'checkbox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'radio', 'slider', 'tab', 'combobox', 'option', 'link', 'treeitem', 'gridcell', 'spinbutton'].map((r) => `[role="${r}"]`),
+].join(', ')
 
+/** Handlers that make an element act on a press, as React attaches them (its props on the DOM node). */
+const PRESS_HANDLERS = ['onClick', 'onMouseDown', 'onMouseUp', 'onPointerDown', 'onPointerUp', 'onKeyDown', 'onKeyUp', 'onDoubleClick'] as const
+
+function hasReactPressHandler(el: Element): boolean {
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'))
+  if (!key) return false
+  const props = (el as unknown as Record<string, Record<string, unknown>>)[key]
+  return PRESS_HANDLERS.some((h) => typeof props?.[h] === 'function')
+}
+
+/** Every element in `root` that can be acted on. */
+function controlsIn(root: Element): Element[] {
+  const out = new Set<Element>(root.querySelectorAll(CONTROL))
+  for (const el of root.querySelectorAll('*')) if (hasReactPressHandler(el)) out.add(el)
+  return [...out]
+}
+
+/** The accessible name as a screen reader computes it (aria-labelledby, aria-label, content, title). */
 function nameOf(el: Element): string {
   const by = el.getAttribute('aria-labelledby')
   const labelled = by ? by.split(/\s+/).map((id) => el.ownerDocument.getElementById(id)?.textContent ?? '').join(' ') : ''
-  return (el.getAttribute('aria-label') || labelled || el.textContent || el.getAttribute('title') || '').trim()
+  return (labelled || el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim()
 }
 
 /** The one stop a widget may draw: the Rotor's ■ STOP, which stops the antenna and keys nothing. */
 const ANTENNA_STOP = { widget: 'rotor', name: /^(■\s*)?stop$/i }
 
-/** Every control in `root` the stop line would treat as a transmit or stop control, as "widget: name". */
+/** The words a widget's control may carry although they name a stop, each EXACTLY one catalogue string on
+ *  one widget, and why: a description that names a stop to say what the control is not, or the antenna's.
+ *  Read in the catalogue's words, so a reworded string is a red here, not a silent pass. */
+const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
+  { widget: 'rotor', text: () => t('rotor.pane.stop.title'), why: 'the title of the antenna’s ■ STOP: it stops the rotator' },
+  { widget: 'amp', text: () => t('amp.strip.toStandby.title'), why: 'Standby’s title, which says it does NOT stop a transmission' },
+]
+
+/** Every control in `root` the stop line would treat as a transmit or stop control, as "widget: string".
+ *  Every word a control carries is read, TOGETHER and not first-non-empty: its accessible name, its
+ *  aria-label, its content, its title, its id and its name attribute — a label saying "Hold" over content
+ *  saying "PTT" is caught. The Rotor's STOP is allowed only as its accessible name; its id, title and the
+ *  rest are still read. */
 function txControls(widget: string, root: Element): string[] {
   const out: string[] = []
-  for (const el of root.querySelectorAll(CONTROL)) {
-    // Its accessible name and its ids. Not a title beside a name: that is a description, and the
-    // Amplifier's Standby rightly explains there that it does NOT stop a transmission.
-    const names = [nameOf(el), el.id, el.getAttribute('name') ?? ''].filter(Boolean)
-    const flagged = names.find((n) => namesAStopControl(n) || SENDER.test(n))
-    if (!flagged) continue
-    if (widget === ANTENNA_STOP.widget && ANTENNA_STOP.name.test(nameOf(el))) continue
-    out.push(`${widget}: ${flagged}`)
+  for (const el of controlsIn(root)) {
+    const name = nameOf(el)
+    const strings = [name, el.getAttribute('aria-label'), el.textContent?.trim(), el.getAttribute('title'), el.id, el.getAttribute('name')]
+    for (const str of new Set(strings.filter((x): x is string => !!x))) {
+      if (!(namesAStopControl(str) || TX_CONTROL_NAME.test(str))) continue
+      if (widget === ANTENNA_STOP.widget && str === name && ANTENNA_STOP.name.test(str)) continue
+      if (str === el.getAttribute('title') && ALLOWED_WORDS.some((a) => a.widget === widget && a.text() === str)) continue
+      out.push(`${widget}: ${str}`)
+    }
   }
   return out
+}
+
+/** A Conditions box's body, in a real PaneFrame, over the same lent data a widget is given — built the
+ *  way ConnectView builds it (its own pane context), not through the widget's path. */
+function ConditionsBox({ pane, lent, instance }: { pane: (typeof WIDGETS)[number]['pane']; lent: AppLentWidgetData; instance: string }) {
+  const { ctx } = usePaneContext({
+    ...lent,
+    intent: 'dx',
+    rigBand: lent.rigBand ?? null,
+    selectedCall: null,
+    selection: resolveSelection(null, lent.stations, lent.prop),
+    onSelectCall: () => {},
+    focusBand: null,
+    toggleFocusBand: () => {},
+  })
+  return <PaneFrame slotId={instance} paneId={pane} ctx={ctx} onAssign={() => {}} />
 }
 
 describe('every widget renders alone, with no props from App', () => {
@@ -217,6 +300,14 @@ describe('every widget renders alone, with no props from App', () => {
         for (let i = 0; i < 4; i++) await act(async () => {})
         expect(drawn, `"${w.id}" draws other than its box`).toBe(html(r.container))
         r.unmount()
+        // …and as the box draws on Conditions: a real PaneFrame, its context built apart from the widget's.
+        let c!: ReturnType<typeof render>
+        await act(async () => {
+          c = render(<ConditionsBox pane={w.pane} lent={lent} instance={instance} />)
+        })
+        for (let i = 0; i < 4; i++) await act(async () => {})
+        expect(drawn, `"${w.id}" draws other than its Conditions box`).toBe(html(c.container.querySelector('.pane-frame > .pane-body')!))
+        c.unmount()
       }
       expect(blank, 'these widgets drew an empty body').toEqual([])
     })
@@ -237,11 +328,11 @@ describe('no widget draws a transmit control', () => {
     let controls = 0
     for (const w of WIDGETS) {
       const { container, unmount } = await renderWidgetAlone(w.id)
-      controls += container.querySelectorAll(CONTROL).length
+      controls += controlsIn(container).length
       found.push(...txControls(w.id, container))
       // The allowance is read, not assumed: the Rotor draws its STOP here.
       if (w.id === 'rotor') {
-        expect([...container.querySelectorAll(CONTROL)].some((el) => ANTENNA_STOP.name.test(nameOf(el))), 'the rotator’s STOP never drew').toBe(true)
+        expect(controlsIn(container).some((el) => ANTENNA_STOP.name.test(nameOf(el))), 'the rotator’s STOP never drew').toBe(true)
       }
       unmount()
     }
@@ -249,20 +340,51 @@ describe('no widget draws a transmit control', () => {
     expect(found).toEqual([])
   })
 
-  it('FIRES: a planted transmit control is caught, by name, by a title that is its name, and by id', () => {
-    const root = document.createElement('div')
-    root.innerHTML = [
-      '<button>Stop TX</button>',
-      '<button aria-label="Push to talk">●</button>',
-      '<button title="PTT"></button>',
-      '<button id="haltTx">x</button>',
-      '<div role="button">Send CQ</div>',
-      '<button>■ STOP</button>',
-      '<button>Point</button>',
-    ].join('')
-    expect(txControls('clock', root)).toEqual(['clock: Stop TX', 'clock: Push to talk', 'clock: PTT', 'clock: haltTx', 'clock: Send CQ', 'clock: ■ STOP'])
-    // The antenna's STOP is allowed in the Rotor widget only.
-    expect(txControls('rotor', root)).not.toContain('rotor: ■ STOP')
+  it('FIRES: a planted transmit control is caught, whatever kind of element and wherever its words are', () => {
+    const { container } = render(
+      <div>
+        <button>Stop TX</button>
+        <button aria-label="Push to talk">●</button>
+        <button title="PTT"></button>
+        <button id="haltTx">x</button>
+        <div role="button">Send CQ</div>
+        <button>■ STOP</button>
+        <button>Point</button>
+        {/* The review's three: a focusable div with a click handler, an option, a label over other words. */}
+        <div tabIndex={0} onClick={() => {}}>Send CQ now</div>
+        <div role="option">PTT</div>
+        <button aria-label="Hold">PTT ●</button>
+        {/* Found by its React handler alone: no role, no tabindex. */}
+        <span onClick={() => {}}>Tune</span>
+        {/* The antenna STOP's allowance is for its name only: an id still counts. */}
+        <button id="stopTx">■ STOP</button>
+      </div>,
+    )
+    expect(txControls('clock', container)).toEqual([
+      'clock: Stop TX',
+      'clock: Push to talk',
+      'clock: PTT',
+      'clock: haltTx',
+      'clock: Send CQ',
+      'clock: ■ STOP',
+      'clock: Send CQ now',
+      'clock: PTT',
+      'clock: PTT ●',
+      'clock: ■ STOP',
+      'clock: stopTx',
+      'clock: Tune',
+    ])
+    // An allowed description counts only on its own widget and only as a title.
+    const { container: amp } = render(
+      <div>
+        <button title={t('amp.strip.toStandby.title')}>Standby</button>
+        <button>{t('amp.strip.toStandby.title')}</button>
+      </div>,
+    )
+    expect(txControls('amp', amp)).toEqual([`amp: ${t('amp.strip.toStandby.title')}`])
+    expect(txControls('clock', amp).length, 'on another widget the title counts').toBe(2)
+    // In the Rotor widget its ■ STOP name is allowed; the planted id is not.
+    expect(txControls('rotor', container).filter((x) => /STOP|stopTx/.test(x))).toEqual(['rotor: stopTx'])
   })
 })
 
@@ -305,19 +427,68 @@ describe('the text size carries over', () => {
   })
 })
 
+describe('each instance keeps its own choices', () => {
+  it('two Getting Out widgets: a sort chosen in one leaves the other, now and when both are drawn again', async () => {
+    resetWidgetStores(FULL_LENT)
+    const a = await renderWidgetAlone('getout', 'board.a')
+    const b = await renderWidgetAlone('getout', 'board.b')
+    const radio = (r: typeof a, name: RegExp) => within(r.container).getByRole('radio', { name }) as HTMLInputElement
+    expect(radio(a, /distance/i).checked && radio(b, /distance/i).checked, 'both start on the stock sort').toBe(true)
+    await act(async () => radio(a, /a.z/i).click())
+    expect(radio(a, /a.z/i).checked).toBe(true)
+    expect(radio(b, /distance/i).checked, 'the other instance moved').toBe(true)
+    // Kept per instance, not per widget: the stored choice is keyed by each one's own name.
+    expect([loadGetoutSort('board.a'), loadGetoutSort('board.b')]).toEqual(['call', 'distance'])
+    a.unmount()
+    b.unmount()
+    const b2 = await renderWidgetAlone('getout', 'board.b')
+    expect(radio(b2, /distance/i).checked, 'drawn again, the other instance took the first one’s sort').toBe(true)
+  })
+})
+
 describe('the selection bus links the widgets', () => {
-  it('a station selected in one widget fills the Selection widget, and nothing App owns moves', async () => {
-    const lent: AppLentWidgetData = { ...FULL_LENT, neededBoard: { ...FULL_LENT.neededBoard!, onSelect: vi.fn() } }
+  it('a station selected in one widget fills the Selection widget, and nothing App owns is called', async () => {
+    const lent: AppLentWidgetData = {
+      ...FULL_LENT,
+      onWorkSpot: vi.fn(),
+      onPoint: vi.fn(),
+      neededBoard: { ...FULL_LENT.neededBoard!, onSelect: vi.fn(), onWork: vi.fn(), onQsy: vi.fn() },
+      spotsFeed: { rows: FULL_LENT.spotsFeed!.rows, board: { ...FULL_LENT.spotsFeed!.board, onSelect: vi.fn(), onWork: vi.fn() } },
+    }
+    const appHandlers = () => ({
+      neededSelect: lent.neededBoard!.onSelect,
+      neededWork: lent.neededBoard!.onWork,
+      neededQsy: lent.neededBoard!.onQsy,
+      spotsSelect: lent.spotsFeed!.board.onSelect,
+      spotsWork: lent.spotsFeed!.board.onWork,
+      workSpot: lent.onWorkSpot,
+      point: lent.onPoint,
+    })
     resetWidgetStores(lent)
     const sel = await renderWidgetAlone('selection')
-    expect(sel.container.textContent).not.toContain('K1CW')
+    expect(sel.container.textContent).not.toContain('K1ABC')
+    // A pure select: a Getting Out row selects its station and does nothing else.
+    const getout = await renderWidgetAlone('getout')
+    const row = [...getout.container.querySelectorAll<HTMLElement>('[title]')].find((r) => r.title === t('connect.getout.select.title', { call: 'K1ABC' }))
+    expect(row, 'the Getting Out widget drew no K1ABC row').toBeTruthy()
+    await act(async () => row!.click())
+    expect(sel.container.textContent, 'the Selection widget did not follow the bus').toContain('K1ABC')
+    for (const [name, fn] of Object.entries(appHandlers())) expect(fn, `${name} was called by a select`).not.toHaveBeenCalled()
+  })
+
+  it('a Needed row is select AND Work, as on the Needed board: the select goes to the bus, the Work to App', async () => {
+    const lent: AppLentWidgetData = { ...FULL_LENT, neededBoard: { ...FULL_LENT.neededBoard!, onSelect: vi.fn(), onWork: vi.fn() } }
+    resetWidgetStores(lent)
+    const sel = await renderWidgetAlone('selection')
     const needed = await renderWidgetAlone('neededBoard')
     const row = [...needed.container.querySelectorAll<HTMLElement>('.np-row')].find((r) => r.textContent?.includes('K1CW'))
     expect(row, 'the Needed widget drew no K1CW row').toBeTruthy()
     await act(async () => row!.click())
     expect(sel.container.textContent, 'the Selection widget did not follow the bus').toContain('K1CW')
-    // The board's own select (App's selection) is never what a widget's click calls.
+    // App's selection is never what a widget's click sets…
     expect(lent.neededBoard!.onSelect).not.toHaveBeenCalled()
+    // …and the row's Work is the board's own, passed through unchanged (it moves the rig and keys nothing).
+    expect(lent.neededBoard!.onWork).toHaveBeenCalledTimes(1)
   })
 
   it('a band tile toggles the selected band for every widget', async () => {

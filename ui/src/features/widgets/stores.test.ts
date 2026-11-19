@@ -59,6 +59,30 @@ describe('per-instance settings', () => {
     expect(serializeWidgetSettings()).toEqual({})
   })
 
+  it('drops a value at ITS WIDGET’S default, in a set and in a load, and keeps one off it', () => {
+    const big = { textScale: 1.2 }
+    setWidgetSettings('a', { textScale: 1.2 }, big)
+    expect(serializeWidgetSettings()).toEqual({})
+    expect(widgetSettings('a', big).textScale).toBe(1.2)
+    // 1 is off this widget's default, so it is kept (it would be dropped for the shared default).
+    setWidgetSettings('a', { textScale: 1 }, big)
+    expect(serializeWidgetSettings()).toEqual({ a: { textScale: 1 } })
+    hydrateWidgetSettings({ a: { textScale: 1.2 }, b: { textScale: 1.2 }, c: { textScale: 1 } }, (i) => (i === 'b' ? WIDGET_DEFAULT_SETTINGS : big))
+    expect(serializeWidgetSettings()).toEqual({ b: { textScale: 1.2 }, c: { textScale: 1 } })
+  })
+
+  it('loads plain objects only: an array or a class instance is junk, at the top and per record', () => {
+    class Rec {
+      textScale = 1.3
+    }
+    hydrateWidgetSettings(Object.assign([], { a: { textScale: 1.3 } }))
+    expect(serializeWidgetSettings()).toEqual({})
+    hydrateWidgetSettings(new Map([['a', { textScale: 1.3 }]]))
+    expect(serializeWidgetSettings()).toEqual({})
+    hydrateWidgetSettings({ a: new Rec(), b: [1.3], c: Object.assign(Object.create(null), { textScale: 1.3 }) })
+    expect(serializeWidgetSettings()).toEqual({ c: { textScale: 1.3 } })
+  })
+
   it('forgets an instance that left its board', () => {
     setWidgetSettings('a', { textScale: 1.3 })
     clearWidgetSettings('a')

@@ -8,11 +8,18 @@
 //   · Everything that enters is CLAMPED, whether set by a control or loaded from a stored board: the text
 //     size goes through the one validator the Conditions boxes' A− / A+ uses (panelState `boxScaleValue`,
 //     80–160 %, rounded to the hundredth), and a key this build does not know is dropped, never guessed at.
-//   · A setting at its default is not stored, so a placement nobody touched serialises to nothing.
+//   · A setting at ITS WIDGET'S default is not stored, so a placement nobody touched serialises to nothing.
+//     The store does not know which widget an instance is, so the caller says: `setWidgetSettings` and
+//     `hydrateWidgetSettings` take the widget's defaults (the registry entry's `defaults`); omitted, the
+//     shared default.
+//   · A load takes PLAIN OBJECTS only: an array, a class instance or anything else is junk and is dropped,
+//     at the top and per record.
 //
 // NOT PERSISTED HERE. The settings belong to the board that holds the placement, so the board engine
 // stores them in its file: `serializeWidgetSettings` is what it writes, `hydrateWidgetSettings` what it
-// loads (and clamps). A choice a pane already keeps per box by itself (Getting Out's sort, keyed on the
+// loads (and clamps). Matching an instance to its placement — that a stored instance is still on the
+// board, that two placements never share an instance name — is the board engine's job, not this store's.
+// A choice a pane already keeps per box by itself (Getting Out's sort, keyed on the
 // same instance name) stays the pane's.
 //
 // THE TEXT SIZE carries over unchanged: the same factor, the same range and the same inline
@@ -29,7 +36,9 @@ export interface WidgetSettings {
 /** What a fresh placement starts with (every widget, until one needs its own). */
 export const WIDGET_DEFAULT_SETTINGS: Readonly<WidgetSettings> = Object.freeze({ textScale: 1 })
 
-/** One instance's stored settings: only what differs from the default. */
+type Defaults = Readonly<WidgetSettings>
+
+/** One instance's stored settings: only what differs from its widget's default. */
 type Stored = Partial<WidgetSettings>
 
 let byInstance = new Map<string, Stored>()
@@ -39,23 +48,38 @@ function notify(): void {
   for (const l of [...listeners]) l()
 }
 
-/** A stored or requested settings record, clamped: unknown keys dropped, a default value not kept. */
-export function coerceWidgetSettings(raw: unknown): Stored {
-  if (!raw || typeof raw !== 'object') return {}
+/** A plain object (`{}` or `Object.create(null)`), never an array or a class instance. */
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (v == null || typeof v !== 'object' || Array.isArray(v)) return false
+  const proto = Object.getPrototypeOf(v)
+  return proto === Object.prototype || proto === null
+}
+
+/** A text size clamped as the A− / A+ menu clamps it (`boxScaleValue`, which answers null for 1), or
+ *  undefined for anything that is not a positive number. */
+function clampedScale(v: unknown): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return undefined
+  return boxScaleValue(v) ?? 1
+}
+
+/** A stored or requested settings record, clamped: unknown keys dropped, a value at `defaults` not kept. */
+export function coerceWidgetSettings(raw: unknown, defaults: Defaults = WIDGET_DEFAULT_SETTINGS): Stored {
+  if (!isPlainObject(raw)) return {}
   const out: { textScale?: number } = {}
-  const scale = boxScaleValue((raw as { textScale?: unknown }).textScale)
-  if (scale != null) out.textScale = scale
+  const scale = clampedScale(raw.textScale)
+  if (scale != null && scale !== defaults.textScale) out.textScale = scale
   return out
 }
 
 /** The settings of `instance`, over `defaults` (its widget's). */
-export function widgetSettings(instance: string, defaults: Readonly<WidgetSettings> = WIDGET_DEFAULT_SETTINGS): WidgetSettings {
+export function widgetSettings(instance: string, defaults: Defaults = WIDGET_DEFAULT_SETTINGS): WidgetSettings {
   return { ...defaults, ...byInstance.get(instance) }
 }
 
-/** Change some of an instance's settings; each value is clamped, and one back at its default is dropped. */
-export function setWidgetSettings(instance: string, patch: Partial<WidgetSettings>): void {
-  const next = coerceWidgetSettings({ ...byInstance.get(instance), ...patch })
+/** Change some of an instance's settings; each value is clamped, and one back at its widget's default
+ *  (`defaults`) is dropped. */
+export function setWidgetSettings(instance: string, patch: Partial<WidgetSettings>, defaults: Defaults = WIDGET_DEFAULT_SETTINGS): void {
+  const next = coerceWidgetSettings({ ...byInstance.get(instance), ...patch }, defaults)
   const map = new Map(byInstance)
   if (Object.keys(next).length === 0) map.delete(instance)
   else map.set(instance, next)
@@ -77,12 +101,13 @@ export function serializeWidgetSettings(): Record<string, Stored> {
   return Object.fromEntries([...byInstance].map(([k, v]) => [k, { ...v }]))
 }
 
-/** Replace the store with a board's stored settings, every record clamped (junk is dropped). */
-export function hydrateWidgetSettings(raw: unknown): void {
+/** Replace the store with a board's stored settings, every record clamped against its widget's defaults
+ *  (`defaultsOf`, by instance; omitted, the shared default). Junk is dropped. */
+export function hydrateWidgetSettings(raw: unknown, defaultsOf: (instance: string) => Defaults = () => WIDGET_DEFAULT_SETTINGS): void {
   const map = new Map<string, Stored>()
-  if (raw && typeof raw === 'object') {
-    for (const [instance, rec] of Object.entries(raw as Record<string, unknown>)) {
-      const v = coerceWidgetSettings(rec)
+  if (isPlainObject(raw)) {
+    for (const [instance, rec] of Object.entries(raw)) {
+      const v = coerceWidgetSettings(rec, defaultsOf(instance))
       if (Object.keys(v).length > 0) map.set(instance, v)
     }
   }
@@ -103,7 +128,7 @@ function storedOf(instance: string): Stored | undefined {
 }
 
 /** An instance's settings, re-rendering when they change. */
-export function useWidgetSettings(instance: string, defaults: Readonly<WidgetSettings> = WIDGET_DEFAULT_SETTINGS): WidgetSettings {
+export function useWidgetSettings(instance: string, defaults: Defaults = WIDGET_DEFAULT_SETTINGS): WidgetSettings {
   const stored = useSyncExternalStore(subscribe, () => storedOf(instance))
   return { ...defaults, ...stored }
 }

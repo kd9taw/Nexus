@@ -76,6 +76,7 @@ vi.mock('./prop/ClockPane', async (importOriginal) => {
 })
 
 import { OwnedDashRail } from './DashRail.testkit'
+import { TX_CONTROL_NAME } from './txControlNames.testkit'
 import { publishDashRailSwitch } from './dashRailSwitch'
 import { PANE_IDS } from '../features/connectConfig'
 import { APP_SNAPSHOT } from '../appCockpits.testkit'
@@ -166,7 +167,7 @@ describe('the stock rail', () => {
 
 describe('the rail renders no transmit control, whichever box is in which slot', () => {
   // A transmit control, by its accessible name: the stop-line vocabulary and every sender's words.
-  const TX = /\b(ptt|tx|transmit\w*|key(ing)?|unkey|tune|cq|send\w*|halt|abort)\b/i
+  const TX = TX_CONTROL_NAME
   const STOP = /\bstop\b/i
   const ROLES = ['button', 'checkbox', 'switch', 'menuitem', 'radio', 'combobox', 'slider'] as const
   const controls = (name?: RegExp) =>
