@@ -1,0 +1,11 @@
+{
+  "factor": 3,
+  "cases": {
+    "operate 3840×2160": {
+      "cost": 32.39
+    },
+    "operate 3840×2160 @150 % maximised": {
+      "cost": 29.38
+    }
+  }
+}

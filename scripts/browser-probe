@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -335,6 +335,23 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen WITHOUT scrolling (the step buttons are pinned); a planted
                         overflow, and at the floor the buttons un-pinned, are controls that
                         must be caught (ui/probe/contestsetup-probe.mjs; it builds nothing)
+  --desktop space       the space budget: every section of the real app at the redesign spec's screens
+                        (probe/sizes.mjs SPEC), content / chrome / unallocated share of the window,
+                        the chrome above and below the content, each chrome strip's height and every
+                        pane column's blank tail, held to ui/src/space-budget.json (today's measured
+                        floor, or the spec's budget once a screen is marked enforced); a forced strip
+                        break in FT and a content-height pane at CW's column foot must be caught
+                        (ui/probe/space-probe.mjs; SPACE_RECORD=1 rewrites the floors)
+  --desktop analog      no needle, dial or segment face in any digital cockpit as shipped: every
+                        digital route with every meter on the air, Dark and Light, at the SPEC and
+                        CORE screens; the large TX Meters pane of FT and SSTV ticked on keeps its
+                        faces inside it; a needle planted in FT's strip must be caught
+                        (ui/probe/analog-probe.mjs)
+  --desktop perf        two live canvases (FT's waterfall and the RF scope pane) at 3840×2160 and 4K at 150 %
+                        maximised: the main thread's busy time in units of the machine's own speed,
+                        held to ui/probe/perf-baseline.json × its factor; frame intervals and long
+                        tasks printed only; planted per-frame work must be caught
+                        (ui/probe/perf-probe.mjs; PERF_RECORD=1, PERF_REPORT_ONLY=1)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -367,11 +384,13 @@ USAGE
 # new probe, or when the shards drift apart again, re-cut the columns from the CI log's
 # "browser-probe: <name> passed in <n> s" lines rather than slotting it in by guess: one probe
 # added mid-list moves every probe after it to another shard.
-# overflow came after that cut and is appended last, so no other probe changed shard.
+# overflow came after that cut and is appended last, so no other probe changed shard. space, analog and perf
+# (the UI redesign's probes) are appended after it for the same reason: they deal to shards 3, 0 and 1, and each
+# took about a minute locally (space 49 s, analog 68 s, perf 60 s), against the shards' ~20 minutes.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout txmeterspane header alarmcell menustop journeys
   opchip waterfalls topbarnow laptopfit stopabove logbook ftline recallcard txmeters firstrun
   atu radiosetup rttyfit profiles clublog besttimes logwaiting radioswitch spots contestlog
-  activation aprsmap contestsetup jtty contactcard callcard rotor voicenote overflow)
+  activation aprsmap contestsetup jtty contactcard callcard rotor voicenote overflow space analog perf)
 
 SCENARIO='stream'
 SHARD=''
@@ -494,6 +513,9 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
   [ "$DESKTOP" = overflow ] && exec node "$ROOT/ui/probe/overflow-probe.mjs"
+  [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
+  [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
+  [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 
