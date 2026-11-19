@@ -15365,6 +15365,8 @@ export const EN = {
   'theme.ember.line': 'Warm sepia dark with amber digits and aqua keys',
   'theme.nebula.label': 'Nebula',
   'theme.nebula.line': 'Violet-tinted dark with lavender keys and digits',
+  'theme.console.label': 'Console',
+  'theme.console.line': 'Calm grey-navy dark, one cyan key, pale cyan digits',
   'theme.paper.label': 'Paper',
   'theme.paper.line': 'Warm cream page, white panels, ink-blue keys — low glare',
   // The standard Light until 2026-10-13, when Light took the Silver chassis look; a plain name

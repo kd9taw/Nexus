@@ -893,6 +893,8 @@ export const IT: PartialCatalog = {
   "theme.ember.line": "Scuro seppia caldo con cifre ambra e tasti acquamarina",
   "theme.nebula.label": "Nebulosa",
   "theme.nebula.line": "Scuro con riflessi viola, tasti e cifre lavanda",
+  "theme.console.label": "Console",
+  "theme.console.line": "Scuro grigio-blu notte e calmo, un tasto ciano, cifre ciano pallido",
   "theme.paper.label": "Carta",
   "theme.paper.line": "Pagina color crema caldo, pannelli bianchi, tasti blu inchiostro — pochi riflessi",
   "theme.bright.label": "Brillante",

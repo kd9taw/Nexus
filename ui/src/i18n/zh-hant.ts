@@ -837,6 +837,8 @@ export const ZH_HANT: PartialCatalog = {
   "theme.ember.line": "暖棕褐暗色，琥珀色數碼與青色按鍵",
   "theme.nebula.label": "星雲",
   "theme.nebula.line": "紫調暗色，薰衣草色按鍵與數碼",
+  "theme.console.label": "控制台",
+  "theme.console.line": "沉穩的灰海軍藍暗色，一個青色按鍵，淡青色數字",
   "theme.paper.label": "紙張",
   "theme.paper.line": "暖米色頁面，白色面板，墨藍按鍵——低眩光",
   "theme.bright.label": "明亮",

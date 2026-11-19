@@ -9790,6 +9790,8 @@ export const DE: PartialCatalog = {
   "theme.ember.line": "Warmes Sepia mit bernsteinfarbenen Ziffern und aquafarbenen Tasten",
   "theme.nebula.label": "Nebel",
   "theme.nebula.line": "Violett getöntes Dunkel mit lavendelfarbenen Tasten und Ziffern",
+  "theme.console.label": "Konsole",
+  "theme.console.line": "Ruhiges Grau-Marineblau-Dunkel, eine Cyan-Taste, blass cyanfarbene Ziffern",
   "theme.paper.label": "Papier",
   "theme.paper.line": "Cremefarbene Seite, weiße Flächen, tintenblaue Tasten, blendarm",
   "theme.bright.label": "Strahlend",

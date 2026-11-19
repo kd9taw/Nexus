@@ -9764,6 +9764,8 @@ export const JA: PartialCatalog = {
   "theme.ember.line": "暖かいセピアにアンバーの数字とアクアのキー",
   "theme.nebula.label": "ネビュラ",
   "theme.nebula.line": "紫がかったダークにラベンダーのキーと数字",
+  "theme.console.label": "コンソール",
+  "theme.console.line": "落ち着いたグレーネイビーのダーク、シアンのキーひとつ、淡いシアンの数字",
   "theme.paper.label": "ペーパー",
   "theme.paper.line": "クリーム色のページ、白いパネル、インクブルーのキー、まぶしさ控えめ",
   "theme.bright.label": "ブライト",

@@ -10042,6 +10042,8 @@ export const FR: PartialCatalog = {
   "theme.ember.line": "Sépia chaud, chiffres ambre et touches turquoise",
   "theme.nebula.label": "Nébuleuse",
   "theme.nebula.line": "Sombre teinté de violet, touches et chiffres lavande",
+  "theme.console.label": "Console",
+  "theme.console.line": "Sombre gris-marine et calme, une touche cyan, chiffres cyan pâle",
   "theme.paper.label": "Papier",
   "theme.paper.line": "Page crème, panneaux blancs, touches bleu encre, peu éblouissant",
   "theme.bright.label": "Lumineux",

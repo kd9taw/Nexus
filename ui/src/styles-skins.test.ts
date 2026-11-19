@@ -461,11 +461,12 @@ function fillProblems(rules: Rule[], id: string, base: Theme): string[] {
 // ── The table is well formed ────────────────────────────────────────────────────────────────
 
 describe('the theme table', () => {
-  it('holds the ten themes, the three rig looks first, each id once', () => {
+  it('holds the eleven themes, the three rig looks first, each id once', () => {
     // Silver left the gallery when the standard Light took its look (2026-10-13), and the Light it
-    // replaced joined as Bright (styles-light-is-silver.test.ts).
-    expect(SKINS.map((s) => s.id)).toEqual(['amber-lcd', 'green-lcd', 'blue-vfd', 'midnight', 'slate', 'lagoon', 'ember', 'nebula', 'paper', 'bright'])
-    expect(SKINS.map((s) => s.family)).toEqual(['rig', 'rig', 'rig', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern'])
+    // replaced joined as Bright (styles-light-is-silver.test.ts). Console joined in 2026-11, the first
+    // theme with a finish of its own.
+    expect(SKINS.map((s) => s.id)).toEqual(['amber-lcd', 'green-lcd', 'blue-vfd', 'midnight', 'slate', 'lagoon', 'ember', 'nebula', 'console', 'paper', 'bright'])
+    expect(SKINS.map((s) => s.family)).toEqual(['rig', 'rig', 'rig', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern'])
     expect(SKINS.filter((s) => s.base === 'light').map((s) => s.id)).toEqual(['paper', 'bright'])
   })
 

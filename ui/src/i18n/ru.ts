@@ -897,6 +897,8 @@ export const RU: PartialCatalog = {
   "theme.ember.line": "Тёплая тёмная сепия с янтарными цифрами и бирюзовыми клавишами",
   "theme.nebula.label": "Туманность",
   "theme.nebula.line": "Тёмная с фиолетовым оттенком, лавандовые клавиши и цифры",
+  "theme.console.label": "Консоль",
+  "theme.console.line": "Спокойная серо-синяя тёмная, одна голубая клавиша, бледно-голубые цифры",
   "theme.paper.label": "Бумага",
   "theme.paper.line": "Тёплый кремовый фон, белые панели, чернильно-синие клавиши — мало бликов",
   "theme.bright.label": "Яркая",

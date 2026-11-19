@@ -10042,6 +10042,8 @@ export const ES: PartialCatalog = {
   "theme.ember.line": "Sepia cálido con dígitos ámbar y teclas aguamarina",
   "theme.nebula.label": "Nebulosa",
   "theme.nebula.line": "Oscuro violáceo con teclas y dígitos lavanda",
+  "theme.console.label": "Consola",
+  "theme.console.line": "Oscuro gris azulado y sereno, una tecla cian, dígitos cian pálido",
   "theme.paper.label": "Papel",
   "theme.paper.line": "Página crema, paneles blancos, teclas azul tinta, poco deslumbrante",
   "theme.bright.label": "Brillante",
