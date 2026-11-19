@@ -10,7 +10,9 @@
 // mounts it, unless `&layer=0`.
 //
 // The probe talks to the page through `window.__boards`: which board to draw (`show(name)`), how many
-// times each transmit handler ran, and a `ready` flag once a board is drawn and settled.
+// times each transmit handler ran, the transmit commands anything asked the backend for (`txCalls()`),
+// and a `ready` flag once a board is drawn and settled. `&tall=1` draws a radio line taller than a short
+// window, so the frame itself scrolls.
 //
 // Boards beyond the generated ones:
 //   · `heavy` / `heavy-second`: the band scope (a canvas) leading its cell at both tiers (lg and sm), or
@@ -37,6 +39,7 @@ import { BoardPane, type BoardItemContext } from '../features/boards/BoardCanvas
 import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/boardSchema'
 import { OPERATING_FRAME_IDS, type OperatingFrameId } from '../features/boards/frames'
 import { REGISTRY_CATALOG, gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
+import { isTransmitCall } from '../features/boards/txApi.testkit'
 import { WIDGETS, widgetById } from '../features/widgets/registry'
 import { WidgetView } from '../features/widgets/WidgetView'
 import { lendAppWidgetData } from '../features/widgets/appLent'
@@ -48,6 +51,8 @@ const frame = params.get('frame') as OperatingFrameId
 if (!(OPERATING_FRAME_IDS as readonly string[]).includes(frame)) throw new Error(`no operating frame "${frame}"`)
 const plant = params.get('plant')
 const layer = params.get('layer') !== '0'
+/** `&tall=1`: a radio line taller than a short window, so the frame itself scrolls (its deficit valve). */
+const tall = params.get('tall') === '1'
 
 document.documentElement.setAttribute('data-theme', 'dark')
 localStorage.clear()
@@ -195,6 +200,8 @@ const probe = {
   counts,
   ready: '',
   refused: () => [...refused],
+  /** The transmit commands anything on the page asked the backend for (txApi.testkit's rule): none may be. */
+  txCalls: () => [...refused].filter(isTransmitCall),
   show: (name: string) => {
     // The board already drawn draws nothing new, so it is ready as it stands.
     if (name === shown) return
@@ -227,7 +234,7 @@ function Probe() {
   }, [name])
   return (
     <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <BoardFrame frame={frame} radio={<div className="radio-line" style={{ flex: '0 0 auto', height: 36 }}>radio line</div>}
+      <BoardFrame frame={frame} radio={<div className="radio-line" style={{ flex: '0 0 auto', height: tall ? 640 : 36 }}>radio line</div>}
         scope={<div className="scope" style={{ flex: '0 0 auto', height: 120 }}>scope</div>} strip={strip} dock={dock} board={b} catalog={catalog}
         renderWidget={renderWidget} />
     </div>

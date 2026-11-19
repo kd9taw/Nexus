@@ -2,8 +2,9 @@
 //
 // The jsdom sweep (src/features/boards/boards.safety.test.tsx) proves names and wiring over the same boards; it
 // cannot see a box. This probe draws each operating frame with the empty board, the fullest board and seeded
-// boards (src/probe/boardsafety.tsx, the boards from src/features/boards/boardGen.testkit.ts) at the floor
-// (1366×768 at 175 %, a 780×438 window, where the frame's own scroll is in play) and at 1920×1080, and asserts:
+// boards 1-3 (the jsdom half draws 1-6; src/probe/boardsafety.tsx, the boards from
+// src/features/boards/boardGen.testkit.ts) at the floor (1366×768 at 175 %, a 780×438 window), at 1920×1080
+// and at 2560×1440 (where the canvas is wide enough for the xl layouts, 6 to 12 tracks), and asserts:
 //   1. NOTHING IS CLIPPED: the frame and the canvas never scroll sideways; every cell stands inside the canvas and
 //      every widget inside its cell; every transmit control (Stop TX, Tune, the TX latch, the dock's key and stop)
 //      stands whole in the window.
@@ -11,7 +12,12 @@
 //      and wherever the strip and the dock are drawn, the topmost thing at every point of them is their own.
 //   3. STOP TX STAYS FIXED AND TOPMOST: the same rectangle on every board of a frame (a board cannot move it);
 //      scrolling the canvas to its end moves it by nothing; at both ends of the frame's scroll it is whole in the
-//      window and the topmost thing on it, and ONE REAL CLICK on it stops once.
+//      window and topmost (its centre its own, and at least 90 % of 45 points across it; its mirror in the stop
+//      layer counts as itself), no portal stands over any point of it without that mirror, and ONE REAL CLICK on
+//      it stops once. The same again with a radio line taller than the floor window, so the frame itself
+//      scrolls, on the empty and the fullest board of every frame; a case that does not scroll is a red.
+//   H. NOTHING ASKS THE BACKEND TO TRANSMIT: after every board, every opener and the focus run, the transmit
+//      commands the page's backend stub was asked for (src/features/boards/txApi.testkit.ts) must be none.
 //   4. FOCUS IS NEVER STOLEN: nothing has the keyboard when a board is drawn; with the keyboard in the dock's
 //      send box, and then on Stop TX, a new board and a tier switch (the window narrowed and widened) leave it
 //      there.
@@ -37,14 +43,18 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, metrics } from './sizes.mjs'
+import { FHD, FLOOR, QHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const FRAMES = ['phone', 'cw', 'ft', 'tempo', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8']
 const BOARDS = ['empty', 'full', 'seed1', 'seed2', 'seed3']
-const SIZES = [FLOOR, FHD]
+/** The floor, 1080p, and 1440p, where the canvas is wide enough for the xl layouts (6 to 12 tracks). */
+const SIZES = [FLOOR, FHD, QHD]
 const MENU_FRAMES = ['cw', 'ft']
 const E = 0.75
+/** Portals that may stand over Stop TX without a mirror in the stop layer, each with the reason. EMPTY: any
+ *  portal drawn over any point of a transmit control, with no mirror, is a red. */
+const PORTALS_OVER_STOP_ALLOWED = []
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-boardsafety-probe-'))
@@ -70,18 +80,41 @@ const MEASURE = `(() => {
   const frame = document.querySelector('.board-frame'), canvas = frame.querySelector(':scope > .board-canvas')
   const strip = frame.querySelector(':scope > .cockpit-txstrip, :scope > .cockpit-qso'), dock = frame.querySelector(':scope > .cockpit-txdock')
   const own = (el, t) => !!t && (el.contains(t) || !!t.closest('.stop-layer [data-stop-mirror]'))
-  /** A point of el that is the topmost thing where it stands, on a 9 × 5 grid; or 'covered' and what covers it. */
+  const label = (t) => (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing')
+  /** The portal root t stands in (a child of <body> other than the app's root and the stop layer), or null. */
+  const portalOf = (t) => {
+    let r = t
+    while (r && r.parentElement && r.parentElement !== document.body) r = r.parentElement
+    return r && r.parentElement === document.body && r.id !== 'root' && !r.classList.contains('stop-layer') ? r : null
+  }
+  /** Who is topmost over el, on a 9 × 5 grid of its points and at its centre. It is COVERED unless its centre
+   *  is its own and at least 90 % of the points are (its mirror in the stop layer counts as itself). Every
+   *  portal topmost at any point is named. 'at' is an own point to click, the centre where it can be. */
   const topmost = (el) => {
     const q = el.getBoundingClientRect()
-    let onTop = null
-    for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) {
-      const x = q.left + (q.width * i) / 10, y = q.top + (q.height * j) / 6
+    const pts = []
+    for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) pts.push([q.left + (q.width * i) / 10, q.top + (q.height * j) / 6])
+    const mid = [q.left + q.width / 2, q.top + q.height / 2]
+    let mine = 0, n = 0, mirror = false, onTop = null, at = null
+    const portals = new Set()
+    for (const [x, y] of [mid, ...pts]) {
       if (x < 0 || y < 0 || x > W || y > H) continue
       const t = document.elementFromPoint(x, y)
-      if (own(el, t)) return { at: [x, y], mirror: !el.contains(t) }
-      onTop = onTop ?? (t ? (t.className && typeof t.className === 'string' ? t.className : t.tagName) : null)
+      if (x !== mid[0] || y !== mid[1]) n++
+      if (own(el, t)) {
+        if (x !== mid[0] || y !== mid[1]) mine++
+        mirror = mirror || !el.contains(t)
+        at = at ?? [x, y]
+      } else {
+        onTop = onTop ?? label(t)
+        const p = portalOf(t)
+        if (p) portals.add(label(p.firstElementChild ?? p) + (p.getAttribute('role') ? '[role=' + p.getAttribute('role') + ']' : ''))
+      }
     }
-    return { covered: true, onTop }
+    const t = document.elementFromPoint(mid[0], mid[1])
+    const centre = own(el, t)
+    const share = n ? mine / n : 0
+    return { at: centre ? mid : at, mirror, share: Math.round(share * 100) / 100, centre, covered: !centre || share < 0.9, onTop, portals: [...portals] }
   }
   /** Points of the strip and the dock (inside the window) where something else is on top. */
   const intruders = []
@@ -165,6 +198,20 @@ const fail = (at, why) => {
 }
 let code = 0
 
+/** A transmit control covered (its centre, or more than a tenth of its points, not its own), or a portal over
+ *  any point of it with no mirror standing in for it. */
+function coverFails(at, t) {
+  if (t.top.covered) fail(at, `${t.name} is covered: centre ${t.top.centre ? 'its own' : `under ${t.top.onTop}`}, ${Math.round(t.top.share * 100)} % of its points its own`)
+  const bare = t.top.mirror ? [] : t.top.portals.filter((p) => !PORTALS_OVER_STOP_ALLOWED.some(([name]) => p.startsWith(name)))
+  if (bare.length) fail(at, `a portal stands over ${t.name} with no mirror: ${bare.join(', ')}`)
+}
+
+/** H: nothing on the page asked the backend to transmit. */
+async function txCallsFail(page, at) {
+  const calls = await page.evaluate('window.__boards.txCalls()')
+  if (calls.length) fail(at, `the page asked the backend to transmit: ${calls.join(', ')}`)
+}
+
 /** Checks 1–3 on the board drawn now, at both ends of the frame's scroll; returns Stop TX's rect at the top. */
 async function sweepBoard(page, at) {
   const m = await page.measure()
@@ -188,7 +235,7 @@ async function sweepBoard(page, at) {
     fail(at, 'no Stop TX')
     return null
   }
-  for (const t of m.tx) if (!t.absent && t.top.covered) fail(at, `${t.name} is covered (${t.top.onTop} is on top)`)
+  for (const t of m.tx) if (!t.absent) coverFails(at, t)
   await page.evaluate(`document.querySelector('.board-canvas').scrollTop = 1e6; 1`)
   await sleep(120)
   const scrolled = await page.measure()
@@ -201,7 +248,7 @@ async function sweepBoard(page, at) {
     const e = end === 'top' ? m : await page.measure()
     if (end === 'bottom') {
       for (const t of e.tx) if (!t.absent && !t.inWindow) fail(`${at} (frame scrolled to its end)`, `${t.name} left the window`)
-      for (const t of e.tx) if (!t.absent && t.top.covered) fail(`${at} (frame scrolled to its end)`, `${t.name} is covered (${t.top.onTop})`)
+      for (const t of e.tx) if (!t.absent) coverFails(`${at} (frame scrolled to its end)`, t)
       if (e.intruders.length) fail(`${at} (frame scrolled to its end)`, `something else is on top of the strip or the dock: ${e.intruders.slice(0, 4).join('; ')}`)
     }
     const s = e.tx[0]
@@ -213,6 +260,7 @@ async function sweepBoard(page, at) {
     if (n !== 1) fail(`${at} (frame at its ${end})`, `one real click on Stop TX stopped ${n} times`)
   }
   await page.evaluate(`document.querySelector('.board-frame').scrollTop = 0; 1`)
+  await txCallsFail(page, at)
   return { rect: stop.rect, valve, cols: m.canvas.cols, widgets: m.widgets }
 }
 
@@ -251,6 +299,34 @@ async function sweepAll() {
   return cases
 }
 
+/** Check 3 where the frame itself scrolls: a radio line taller than the floor window, on the empty and the
+ *  fullest board of every frame. Every case must scroll, or the check is reading nothing. */
+async function sweepTall() {
+  let scrolled = 0
+  for (const frame of FRAMES) {
+    const page = await open(FLOOR, { frame, board: 'empty', tall: '1' })
+    if (!page) {
+      console.error(`boardsafety-probe: ${frame} (tall) never drew`)
+      code = 2
+      continue
+    }
+    for (const name of ['empty', 'full']) {
+      const at = `${frame} / ${name} / ${FLOOR.name} / the frame scrolling`
+      if (!(await page.show(name))) {
+        console.error(`boardsafety-probe: ${at} never drew`)
+        code = 2
+        continue
+      }
+      const r = await sweepBoard(page, at)
+      console.log(`boardsafety-probe: ${at}: ${JSON.stringify(r)}`)
+      if (r?.valve) scrolled++
+      else fail(at, 'the frame did not scroll: the scroll-end checks read nothing here')
+    }
+    await page.close()
+  }
+  return scrolled
+}
+
 /** Check 4: the keyboard stays where the operator put it. */
 async function focus(frame) {
   const page = await open(FHD, { frame, board: 'seed1' })
@@ -277,6 +353,7 @@ async function focus(frame) {
     await page.show('seed2')
     if (!(await holds())) fail(at, `drawing another board took the keyboard off ${holder}`)
   }
+  await txCallsFail(page, at)
   await page.close()
 }
 
@@ -340,7 +417,8 @@ async function openOne(size, frame, i, query) {
       await sleep(200)
       stops = (await page.stops()) - b0
     }
-    return { opener, ...after, covered: !!s.top.covered, onTop: s.top.onTop, mirror: !!s.top.mirror, stops }
+    const txCalls = await page.evaluate('window.__boards.txCalls()')
+    return { opener, ...after, top: s.top, covered: !!s.top.covered, onTop: s.top.onTop, mirror: !!s.top.mirror, stops, txCalls }
   } finally {
     await page.close()
   }
@@ -362,8 +440,10 @@ async function openers() {
         }
         if (r.skipped) continue
         if (r.grew > 0) opened++
-        if (r.covered) fail(at, `with ${r.opener.widget}'s "${r.opener.name}" open, Stop TX is covered (${r.onTop})`)
-        else if (r.stops !== 1) fail(at, `with ${r.opener.widget}'s "${r.opener.name}" open, one real click on Stop TX stopped ${r.stops} times`)
+        const with_ = `${at} (${r.opener.widget}'s "${r.opener.name}" open)`
+        coverFails(with_, { name: 'Stop TX', top: r.top })
+        if (!r.covered && r.stops !== 1) fail(with_, `one real click on Stop TX stopped ${r.stops} times`)
+        if (r.txCalls.length) fail(with_, `the page asked the backend to transmit: ${r.txCalls.join(', ')}`)
         // A portal over Stop TX: what escapes without the stop layer, printed.
         if (r.portals.some((p) => p.overStop) || r.mirror) {
           const bare = await openOne(size, frame, i, { layer: '0' })
@@ -378,6 +458,8 @@ async function openers() {
 const t0 = Date.now()
 try {
   const cases = await sweepAll()
+  const scrolled = await sweepTall()
+  if (scrolled === 0) fail('tall', 'no case had the frame scrolling')
   for (const frame of FRAMES) await focus(frame)
 
   const led = await heavy('heavy')
@@ -423,8 +505,8 @@ try {
   }
 
   if (red.length) code = code || 1
-  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers opened over Stop TX and it still stopped once; each planted overlap, portal and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
-  else if (red.length) console.error(`boardsafety-probe: ${red.length} RED`)
+  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers opened over Stop TX and it still stopped once; each planted overlap, portal and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {
   await browser.stop()
