@@ -69,6 +69,13 @@ function quietEqual(a: unknown, b: unknown, depth: number): boolean {
   return false
 }
 
+/** `quietEqual` from the top: equal in value as a hidden cockpit compares, `LIVE_FIELDS` aside. The
+ *  self-fed stores' change gate (features/selfFed/sliceStore), so a store wakes a hidden cockpit's pane
+ *  exactly when this comparator would have rendered the cockpit for it. */
+export function quietlyEqual(a: unknown, b: unknown): boolean {
+  return quietEqual(a, b, 0)
+}
+
 /** The polled snapshot as a host is handed it: `snap`, or `radio` for APRS, which is given only
  *  that part. A new object here is a new poll; the same one is App rendering for another reason. */
 function polled(p: object): object | null {
