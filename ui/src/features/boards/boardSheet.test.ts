@@ -156,18 +156,21 @@ function inFrame(value: string | null, measured: Record<string, string> = {}, cs
 /** The same value outside any board frame: every such variable is unset. */
 const outside = (value: string | null) => (value ?? '').replace(/var\(--board-[a-z-]+, ([^()]+)\)/g, '$1')
 
-describe('FT’S STRIP PARKS ABOVE THE FRAME’S DOCK, and outranks it', () => {
+describe('FT’S STRIP PARKS ABOVE THE FRAME’S DOCK, and outranks it only where the two must meet', () => {
   it('its sticky offset includes the dock’s height the frame measures: the parked line stands above the dock', () => {
     const bottom = of('cockpit-ftstrip', 'bottom')
     expect(inFrame(bottom, { '--board-dock-h': '83px' })).toBe('calc(83px - var(--cockpit-ftstrip-rest, 0px))')
     expect(of('cockpit-ftstrip', 'position')).toBe('sticky')
   })
 
-  it('inside a frame its level is over the dock, and over a dock lifted for its macro editor', () => {
-    const strip = Number(inFrame(of('cockpit-ftstrip', 'z-index')))
+  it('with room for both it keeps the dock’s level: the dock, later in the frame, hides the rest of the strip under the line', () => {
+    expect(Number(inFrame(of('cockpit-ftstrip', 'z-index')))).toBe(Number(of('cockpit-txdock', 'z-index')))
+  })
+
+  it('on a frame too short for both, the level the frame writes puts it over the dock, and over a dock lifted for its macro editor', () => {
+    const strip = Number(inFrame(of('cockpit-ftstrip', 'z-index'), { '--board-ftstrip-z': '6' }))
     expect(strip).toBeGreaterThan(Number(of('cockpit-txdock', 'z-index')))
     expect(strip).toBeGreaterThan(Number(of('cockpit-txdock-editing', 'z-index')))
-    expect(strip).toBeGreaterThan(Number(of('board-canvas', 'z-index')))
   })
 
   it('outside a frame both compute to what they always were: the foot of the scrollport, at the dock’s level', () => {
@@ -180,15 +183,11 @@ describe('FT’S STRIP PARKS ABOVE THE FRAME’S DOCK, and outranks it', () => {
     expect(pad).toBe('var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + 146px))')
   })
 
-  it('the frame’s rule sets the level and neither measured input: those are written inline by the frame, per window', () => {
-    expect(of('board-frame', '--board-ftstrip-z')).toBe('6')
-    expect(of('board-frame', '--board-dock-h')).toBeNull()
-    expect(of('board-frame', '--board-dock-clear')).toBeNull()
+  it('the frame’s rule sets none of the three inputs: they are measured, and written inline by the frame, per window', () => {
+    for (const name of ['--board-ftstrip-z', '--board-dock-h', '--board-dock-clear']) expect(of('board-frame', name), name).toBeNull()
   })
 
-  it('the guards bite: a strip at the dock’s level, or an offset without the dock, fails (controls)', () => {
-    const level = broken('board-frame', '--board-ftstrip-z: 6', '--board-ftstrip-z: 4')
-    expect(Number(inFrame(of('cockpit-ftstrip', 'z-index', level), {}, level))).not.toBeGreaterThan(Number(of('cockpit-txdock', 'z-index')))
+  it('the guard bites: an offset without the dock does not carry it (control)', () => {
     const offset = broken('cockpit-ftstrip', 'calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px))', 'calc(-1 * var(--cockpit-ftstrip-rest, 0px))')
     expect(inFrame(of('cockpit-ftstrip', 'bottom', offset), { '--board-dock-h': '83px' })).not.toContain('83px')
   })

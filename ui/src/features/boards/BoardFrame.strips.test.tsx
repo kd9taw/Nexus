@@ -181,6 +181,7 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
   const park = () => Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'cq-txctl': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
   const dockH = () => frame().style.getPropertyValue('--board-dock-h')
   const clear = () => frame().style.getPropertyValue('--board-dock-clear')
+  const level = () => frame().style.getPropertyValue('--board-ftstrip-z')
 
   it('a frame with room for both: the whole dock’s height, in layout px for the offset and rendered for the scroll padding', () => {
     frameH = 1000
@@ -190,6 +191,7 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
     expect(frame().style.getPropertyValue('--cockpit-ftstrip-park-h'), 'the strip’s own line, which the frame reads').toBe('105px')
     expect(dockH(), 'the parked line would stand at the frame’s foot, under the dock').toBe(`${DOCK_H}px`)
     expect(clear()).toBe(`${Math.ceil(DOCK_H * ZOOM)}px`)
+    expect(level(), 'with room for both the strip keeps the dock’s level, so the dock hides the rest of the strip').toBe('')
   })
 
   it('a frame too short for the dock and the line: only the room the line leaves, so Stop TX never leaves the top for the dock', () => {
@@ -198,6 +200,7 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
     frameH = 150 // layout px; the line is 105 rendered = 60 layout
     render(<FtFrame />)
     expect(dockH()).toBe('90px')
+    expect(level(), 'the line stands inside the dock’s box there: the strip must be over the dock').toBe('6')
     expect(parseFloat(dockH()) + 105 / ZOOM, 'the line’s top is inside the frame').toBeLessThanOrEqual(frameH)
   })
 
@@ -207,6 +210,7 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
     frameH = 40
     render(<FtFrame />)
     expect(dockH()).toBe('0px')
+    expect(level()).toBe('6')
   })
 
   it('a dock that is not parked (no sticky rule reaches it) lifts nothing', () => {
@@ -216,6 +220,7 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
     render(<FtFrame />)
     expect(dockH()).toBe('')
     expect(clear()).toBe('')
+    expect(level()).toBe('')
   })
 
   it('a strip that parks no line there (every screen but FT) gets neither input: its own strip measures its own dock', () => {

@@ -10,14 +10,19 @@
 //     (`--board-dock-h`, layout px: CSS cannot read a sibling's box), and the strip's sticky offset
 //     reads it. The other screens' strip (components/CockpitTxStrip) measures the dock itself and
 //     reads its own variable, so nothing changes for it.
+//     Where both fit, the two cannot overlap, by construction: the line's foot is the dock's top.
+//     The strip keeps its level, the dock's own, so the dock (later in the frame) still paints over
+//     the rest of the strip that waits under the line, as the window's foot hides it in the cockpit.
 //   · THE LINE NEVER LEAVES THE TOP OF THE WINDOW FOR THE DOCK. What is written is the dock's height
-//     or the room the frame has over the parked line, whichever is less: on a frame too short for
-//     both, the line stands at the top of the frame and the dock's upper edge is under it. The sheet
-//     stacks the strip over the dock inside a frame (`--board-ftstrip-z`), so where the two do meet
-//     it is the dock that is covered, never Stop TX.
+//     or the room the frame has over the parked line, whichever is less. On a frame too short for
+//     both, the line stands at the top of the frame, inside the dock's box; THERE, AND ONLY THERE,
+//     the strip is stacked over the dock (`--board-ftstrip-z`, over a dock lifted for its macro
+//     editor too), so it is the dock that is covered and never Stop TX. The whole strip is over the
+//     dock in that state, which is the price: a dock nearly as tall as its frame has to fold, as
+//     the keyboard docks do, and that is the dock's to do.
 //   · A FOCUS CLEARS BOTH. The same height, as rendered, is added to what the frame's scroll padding
 //     clears (`--board-dock-clear`), so Tab never stops on a control behind the dock either.
-//   · OUTSIDE A BOARD FRAME NOTHING IS WRITTEN, so both variables are unset and today's FT cockpit
+//   · OUTSIDE A BOARD FRAME NOTHING IS WRITTEN, so all three variables are unset and today's FT cockpit
 //     computes exactly what it did.
 // The parked line's height is the strip's own measurement, read off the frame where the strip
 // writes it (`--cockpit-ftstrip-park-h`, components/OperateQsoStrip). A frame whose strip writes
@@ -27,6 +32,9 @@ import { useLayoutEffect, type RefObject } from 'react'
 const PARK_H = '--cockpit-ftstrip-park-h'
 export const BOARD_DOCK_H = '--board-dock-h'
 export const BOARD_DOCK_CLEAR = '--board-dock-clear'
+export const BOARD_FTSTRIP_Z = '--board-ftstrip-z'
+/** Over the dock (4) and over a dock lifted for its macro editor (5): cockpit-panes.css. */
+const OVER_DOCK = '6'
 
 function set(el: HTMLElement, name: string, value: string | null) {
   if (value == null) {
@@ -45,6 +53,7 @@ export function useDockPark(ref: RefObject<HTMLElement | null>, on: boolean) {
     if (!(dock instanceof HTMLElement) || parkRendered <= 0 || frame.offsetHeight === 0 || getComputedStyle(dock).position !== 'sticky') {
       set(frame, BOARD_DOCK_H, null)
       set(frame, BOARD_DOCK_CLEAR, null)
+      set(frame, BOARD_FTSTRIP_Z, null)
       return
     }
     // The frame's zoom: its rendered box over its layout box. The strip's line is written rendered.
@@ -53,6 +62,7 @@ export function useDockPark(ref: RefObject<HTMLElement | null>, on: boolean) {
     const lift = Math.min(dock.offsetHeight, Math.floor(room))
     set(frame, BOARD_DOCK_H, `${lift}px`)
     set(frame, BOARD_DOCK_CLEAR, `${Math.ceil(lift * z)}px`)
+    set(frame, BOARD_FTSTRIP_Z, lift < dock.offsetHeight ? OVER_DOCK : null)
   }
   // After every render: the strip writes its line in its own layout effect, which runs before this
   // one (a child's effects run first).
@@ -78,6 +88,7 @@ export function useDockPark(ref: RefObject<HTMLElement | null>, on: boolean) {
       for (const o of observers) o.disconnect()
       set(frame, BOARD_DOCK_H, null)
       set(frame, BOARD_DOCK_CLEAR, null)
+      set(frame, BOARD_FTSTRIP_Z, null)
     }
     // `apply` reads only the ref and the DOM; the observers are set up once per mount.
   }, [ref, on])
