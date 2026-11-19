@@ -1,0 +1,900 @@
+// THE SHELL'S TWO BARS — the global bar (44 px) and its second row (34 px), the chrome every screen
+// lives under. They replace the top bar and the left rail; what each held is here, or in the row.
+//
+//   global bar   brand · call/grid · the eight areas · status lane · TX lamp · dial+mode · CAT ·
+//                the NOW chips · mode badge · UTC
+//   second row   the area's sections · screen tools (Help, Field, the RX level, and on the FT screens
+//                the mode tier, the Tx cycle and slot timing) · on the screens with no cockpit, the
+//                four transmit buttons at the right end
+//
+// What this module guarantees:
+//   · WHICH SCREEN GETS WHAT IS ONE TABLE (screenChrome.ts `chromeFor`), not a prop per screen threaded
+//     from App, and screenChrome.test.ts holds it: the transmit buttons are in the row on exactly the screens that
+//     have no cockpit strip of their own and are not Conditions or Satellites, as before the shell.
+//   · THE FOUR TRANSMIT BUTTONS ARE THE TOP BAR'S FOUR, MOVED: the same elements, names, tooltips,
+//     order and handlers (`ShellTx`, props from App, never the slice), the same `data-stop-control`.
+//   · THE BAR NEVER SCROLLS AND NEVER CLIPS. When its line is full, things leave in a fixed order
+//     (useBarFit): the version, then the NOW chips fold into one "Now" button, then the dial readout
+//     shortens, then the spacing tightens. The callsign, the areas, the TX lamp, CAT and UTC never
+//     leave. Below that the bar wraps onto another line; it is never cut.
+//   · NOTHING STATE-DEPENDENT CHANGES THE BAR'S OR THE ROW'S HEIGHT: the status lane and the operator
+//     chip take only free room (cockpit-panes.css), and the row's groups keep their widths.
+//
+// ⚠️ THIS FILE IS **PARTIAL** ON THE i18n LIST (i18n/hardcoded-strings.test.ts), and what is
+// deferred is the TX CLUSTER: TX On/Off (its two tooltip arms state the abort semantics — "an
+// FT over already in flight finishes" — and its labels name the latch), TUNE and STOP TX, which
+// key and cut a carrier. (The TX WATCHDOG chip was deferred with them; since 2026-11-07 the
+// watchdog's halt is a status-lane item App raises in catalog words.) Transmit-path controls and their accessible names move in their own
+// batch, with the stop-line sweeps re-run. Everything else here is migrated under `topbar.*`.
+//
+// The units rule lands on the BAR: every tier and mode name, the DT and clock readouts, the
+// slot countdown, the callsign and grid, and the four plates below are tokens and measurements
+// and stay in the code.
+import { useEffect, useId, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { ListenLevel } from '../components/ListenLevel'
+import type { RadioStatus, Tier } from '../types'
+import { isOnAir, isRxOnly } from '../types'
+import { Menu } from '../components/ui/Menu'
+import { FrequencyControl } from '../components/FrequencyControl'
+import { StatusLane } from '../components/StatusLane'
+import { LiveLevelMeter } from '../components/LiveMeters'
+import { RadioSwitcher } from '../components/RadioSwitcher'
+import { stationProfileName } from '../components/StationProfiles'
+import { NowBar } from '../components/NowBar'
+import { appVersion, repairClock } from '../api'
+import { pushToast } from '../toast'
+import { t } from '../i18n'
+import type { MessageKey } from '../i18n'
+import { useLocale } from '../i18n/useLocale'
+import { T } from '../i18n/T'
+import { UtcClock } from '../components/UtcClock'
+import { drivesAnotherStation } from '../features/durableStore'
+import { useCompactChrome } from '../features/compactChrome'
+import { catDetailText } from '../features/catDetail'
+import { localizeRefusal } from '../radioRefusal'
+import { useShellChrome, type ShellChrome } from '../features/selfFed/shell'
+import { AreaNav, ModeBadge, SectionNav } from './ShellNav'
+import { areaById, areaLabel, areaOf } from './areas'
+import { chromeFor } from './screenChrome'
+import { useBarFit } from './useBarFit'
+
+/** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
+ *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
+ *  deliberate constants they are. (The clock's UTC label is the clock's own, `UtcClock`.) */
+const NEXUS = 'Nexus'
+const TX = 'TX'
+const RX = 'RX'
+const OP = 'OP'
+const REC = 'REC'
+const CAT_OK = 'CAT ✓'
+const CAT_BAD = 'CAT ✗'
+const CAT_NA = 'CAT —'
+
+/** The tier pills in the top bar. Order is deliberate: the two Tempo tiers, then the
+ *  production FT modes, then the other WSJT-X modes roughly by how often they get used.
+ *  A tier that cannot transmit (`isRxOnly`, the one list mirroring the modes' declared
+ *  capability) is marked RX with a receive-only style and tooltip, so that is visible before
+ *  the operator tries to call CQ rather than after. The mark is read from that list, never
+ *  set per pill: a per-pill flag kept JT65 marked receive-only long after it could transmit.
+ *
+ *  Where a title points into Settings it names the SECTION, never the tab: a pill is a tier
+ *  selector, so these five cannot become deep links, and a tab name in a sentence nobody can
+ *  click goes stale the next time the rail is rearranged (this said "Settings ▸ Modes").
+ *
+ *  The NAMES are the modes' and tiers' own — tokens, and they stay written here. The titles are
+ *  prose and resolve through the catalog when the pill renders (a resolved constant would
+ *  freeze the first locale loaded). */
+/** A pill's tooltip, read where it renders: the pill's own, and its item in the folded menu. */
+const tierTitle = (p: { tier: Tier; titleKey: MessageKey }) => {
+  const title = t(p.titleKey)
+  return isRxOnly(p.tier) ? `${title}\n${t('topbar.rxOnly.why')}` : title
+}
+/** A pill's tag: RX on a tier that cannot transmit, else its own. */
+const pillSmall = (p: { tier: Tier; small?: string }) => (isRxOnly(p.tier) ? 'RX' : p.small)
+
+const TIER_PILLS: {
+  tier: Tier
+  small?: string
+  name: string
+  titleKey: MessageKey
+}[] = [
+  { tier: 'TempoFast', small: 'Tempo', name: 'Fast', titleKey: 'topbar.tier.tempoFast.title' },
+  { tier: 'TempoDeep', small: 'Tempo', name: 'Deep', titleKey: 'topbar.tier.tempoDeep.title' },
+  { tier: 'FT4', name: 'FT4', titleKey: 'topbar.tier.ft4.title' },
+  { tier: 'FT8', name: 'FT8', titleKey: 'topbar.tier.ft8.title' },
+  { tier: 'FT2', name: 'FT2', titleKey: 'topbar.tier.ft2.title' },
+  { tier: 'WSPR', name: 'WSPR', small: 'BCN', titleKey: 'topbar.tier.wspr.title' },
+  { tier: 'Q65', name: 'Q65', titleKey: 'topbar.tier.q65.title' },
+  { tier: 'MSK144', name: 'MSK144', titleKey: 'topbar.tier.msk144.title' },
+  { tier: 'JT65', name: 'JT65', titleKey: 'topbar.tier.jt65.title' },
+  { tier: 'FST4', name: 'FST4', titleKey: 'topbar.tier.fst4.title' },
+  { tier: 'FST4W', name: 'FST4W', small: 'BCN', titleKey: 'topbar.tier.fst4w.title' },
+]
+
+// The robust tier is TempoDeep — a non-coherent, fading-resilient 15 s mode that
+// holds up where TempoFast (and FT8) collapse under multipath/Doppler. FT8 itself is
+// a separate Phase-2 addition (its decode pipeline isn't wired yet).
+
+function dtLabel(dtSec: number): string {
+  const v = Math.round(dtSec * 10) / 10
+  return `DT ${v > 0 ? '+' : ''}${v.toFixed(1)}s`
+}
+
+/** Collapse a CAT mode string to its sideband FAMILY, so the top bar only flags a real
+ * disagreement. The data variants ride the same sideband (PKTUSB is USB with the rear jack
+ * live — an Icom shows it as USB-D), and FMN/WFM are still FM, so none of those are a
+ * mismatch worth shouting about outside an operating cockpit. */
+function modeFamily(mode: string): string {
+  const m = mode.trim().toUpperCase()
+  // PKTFM / FM-D belongs to the FM family for exactly the reason PKTUSB belongs to USB: same
+  // emission, rear jack live. Nexus commands it while an SSTV image is on the air on an FM
+  // channel, and a Hamlib backend reports an FTDX10 in DATA-FM as PKTFM — so without this the
+  // top bar would flag a mismatch against the FM it believes, for the whole picture.
+  if (/^(PKT|DATA[- ]?)?W?FM/.test(m) || m === 'FM-D') return 'FM'
+  if (/^(PKT|DATA[- ]?)?USB/.test(m) || m === 'USB-D') return 'USB'
+  if (/^(PKT|DATA[- ]?)?LSB/.test(m) || m === 'LSB-D') return 'LSB'
+  // ⭐ CW AND CWR ARE **NOT** COLLAPSED — this arm used to read `if (m === 'CWR') return 'CW'`,
+  // and removing it (operator 2026-09-11) is half the fix for the IC-7300 report.
+  //
+  // The collapse was the reason the old band-aware CW ruling was INVISIBLE in Nexus. Nexus was
+  // commanding CWR below 10 MHz; the rig obediently showed CW-R; and this line told the top bar
+  // that CW-R and CW were the same thing, so the mismatch pill never appeared. The reporter had
+  // to read it off the radio's own front panel, and the maintainer never saw that the same rule
+  // was putting HIS rig in CW-U above 10 MHz. A display that hides the distinction a setting
+  // controls is not acceptable next to a setting that controls it (`Settings::cw_reverse`).
+  //
+  // It is NOT the same case as the families above. PKTUSB-vs-USB and FMN-vs-FM are one emission
+  // wearing two vendor names, so flagging them would be noise. CW-vs-CWR is a real difference in
+  // what the rig is doing — the operator hears a different pitch on the same signal — and is
+  // exactly what the new setting selects, so it is a disagreement worth showing.
+  //
+  // ⚠️ KNOWN, ACCEPTED NOISE: an operator who turns `cw_reverse` ON and runs a rig with no CWR
+  // at all (2036 SmartSDR CAT, 23005 SmartSDR native, 2048 PowerSDR, 2054 Thetis) now gets a
+  // standing pill. That is the mode ladder's CWR→CW fallback landing honestly, and the pill is
+  // telling the truth: the rig is not in reverse and cannot be. Silence there would be the
+  // defect this line was removed for.
+  if (m === 'RTTYR') return 'RTTY'
+  return m
+}
+
+/** The rig's real mode when it disagrees with what Nexus believes, else null.
+ * `rigMode` is Hamlib's `m`, which some backends answer from cache — good enough for a
+ * display hint, never good enough to verify a set (see reference-section-follow).
+ *
+ * Exported because the Operate cockpit needs the SAME verdict and could not have it: App hides
+ * the whole frequency-readout group there (`hideFrequencyControl`), and this pill lives inside
+ * it, so a rig moved at the radio — the everyday SmartSDR case — was invisible in the one cockpit
+ * that transmits unattended (2026-08-17 Flex audit, wave-1 #54). One rule, one place. */
+export function modeMismatch(
+  rigMode: string | null | undefined,
+  believed: string,
+  rigConfirmed: boolean | undefined,
+): string | null {
+  const rig = (rigMode ?? '').trim()
+  if (!rigConfirmed || rig === '') return null
+  return modeFamily(rig) === modeFamily(believed) ? null : rig.toUpperCase()
+}
+
+/** Format the clock offset as a signed seconds value, e.g. "+0.32s". */
+function clockLabel(ms: number): string {
+  const s = ms / 1000
+  return `${s > 0 ? '+' : ''}${s.toFixed(2)}s`
+}
+
+/** Measurement age as an invariant `N min`, floored at 1 so a just-taken
+ *  measurement never reads "0 min ago". `min` is the SI symbol and stays in the
+ *  code with the other units. */
+function clockAgeLabel(secs: number): string {
+  return `${Math.max(1, Math.round(secs / 60))} min`
+}
+
+/** Above this much CORRECTED offset the chip goes amber — not because the
+ *  station's timing is wrong (it is not; Nexus is steering by exactly this
+ *  number) but because `tempo_core::logbook` stamps QSOs from the RAW system
+ *  clock, so a second of PC-clock error is a second of error in every logged
+ *  and uploaded record. */
+const CLOCK_LOG_CONCERN_MS = 1000
+
+/** The clock chip — what Nexus knows about the PC clock, said honestly.
+ *
+ * ⚠️ THIS CHIP USED TO LIE, AND THE LIE WAS SPECIFIC. It painted the raw offset
+ * red above 1 s and its tooltip told the operator to "sync via NTP / time.is"
+ * — advice for a problem Nexus has corrected in the radio loop since June 2026
+ * (`service.rs` subtracts the measured offset from the system clock so TX keys
+ * and decode windows land on the true UTC grid). A working station with a
+ * sloppy clock therefore showed a red alarm about nothing, which is how an
+ * operator learns to ignore a chip.
+ *
+ * Four states, each saying something different and only one of them asking the
+ * operator to do anything:
+ *
+ *  - **too far out** (guard 3, |offset| > 60 s) — the one case where "fix the
+ *    machine's clock" is the right advice, because Nexus refuses to steer by it;
+ *  - **corrected** — the ordinary case: the offset is what we are ALREADY
+ *    applying, with its age and how many servers agreed;
+ *  - **expired** — off-grid long enough that the last measurement aged out of
+ *    its hold window, so steering has stopped and slot timing follows the PC
+ *    clock again. This one used to happen SILENTLY;
+ *  - **never measured** — the pre-existing DT-derived health, unchanged. */
+function ClockChip({ radio }: { radio: RadioStatus }) {
+  // Who is keeping this clock right, appended to whatever the chip says. On the
+  // machines where it matters most it is the whole answer: a station running
+  // NetTime or Meinberg has a clock Nexus deliberately does not touch (guard 8),
+  // and without this the operator sees a chip full of numbers and no way to know
+  // that nothing here is theirs to fix.
+  const owner = radio.clockOwnerNote?.trim() ? ` (${radio.clockOwnerNote.trim()})` : ''
+
+  if (radio.clockGrossMs != null) {
+    const offset = clockLabel(radio.clockGrossMs)
+    return (
+      <span className="timesync bad" title={t('topbar.clock.gross.title', { offset }) + owner}>
+        <span className="dot" />
+        {t('topbar.clock.gross.label', { offset })}
+      </span>
+    )
+  }
+
+  if (radio.clockOffsetMs != null) {
+    const offset = clockLabel(radio.clockOffsetMs)
+    const concerning = Math.abs(radio.clockOffsetMs) > CLOCK_LOG_CONCERN_MS
+    const title =
+      t('topbar.clock.corrected.title', {
+        offset,
+        age: clockAgeLabel(radio.clockAgeSecs ?? 0),
+        servers: String(radio.clockServers ?? 0),
+      }) +
+      (concerning ? ` ${t('topbar.clock.logNote')}` : '') +
+      owner
+    return (
+      <span className={`timesync ${concerning ? 'warn' : 'ok'}`} title={title}>
+        <span className="dot" />
+        {t('topbar.clock.corrected.label', { offset })}
+      </span>
+    )
+  }
+
+  if (radio.clockAgeSecs != null) {
+    const age = clockAgeLabel(radio.clockAgeSecs)
+    return (
+      <span className="timesync warn" title={t('topbar.clock.stale.title', { age }) + owner}>
+        <span className="dot" />
+        {t('topbar.clock.stale.label')}
+      </span>
+    )
+  }
+
+  return (
+    <span
+      className={`timesync ${radio.timeSyncOk ? 'ok' : 'bad'}`}
+      title={(radio.timeSyncOk ? t('topbar.sync.ok.title') : t('topbar.sync.bad.title')) + owner}
+    >
+      <span className="dot" />
+      {radio.timeSyncOk ? t('topbar.sync.ok.label') : t('topbar.sync.bad.label')}
+    </span>
+  )
+}
+
+/** What a refused Repair clock press says. The backend's codes, each its own sentence. On a
+ *  computer driving a station the repair is the station's, and the refusal comes in words
+ *  (`api.ts`): those are said as they came. */
+function clockRepairRefused(code: unknown): string {
+  if (drivesAnotherStation()) return code instanceof Error ? code.message : String(code)
+  if (code === 'onAir') return t('topbar.clock.repair.onAir')
+  if (code === 'midMessage') return t('topbar.clock.repair.midMessage')
+  if (code === 'repairRunning') return t('topbar.clock.repair.running')
+  if (code === 'nothingToRepair') return t('topbar.clock.repair.nothing')
+  return t('topbar.clock.repair.failed')
+}
+
+/** Repair clock, under the chip: the clock check found a real fault Windows can fix (its time
+ *  service stopped, a service that has not synchronised, or a clock that just jumped; operator,
+ *  2026-10-06: "Only for real faults"), and the fix needs administrator rights. Nexus never asks
+ *  for them on its own (operator, 2026-10-06: "Only when you press Repair"), so the fix waits
+ *  here for the press, and the line under the button says the prompt is coming before it comes.
+ *  While it runs, nothing starts transmitting, and the status lane says so. It is stacked under
+ *  the chip because the bar has no width to spare (see `.clock-stack`).
+ *
+ *  The bar draws it only for the station's own window: a Remote browser could not answer a
+ *  prompt on the station's screen, and the command is not in the Remote vocabulary either. It
+ *  is disabled while anything is on the air, because a repair can move the clock mid-over; the
+ *  backend refuses that too, and this only says so first. */
+function ClockRepair({ radio, keyed }: { radio: RadioStatus; keyed: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const noteId = useId()
+  const note = radio.clockOwnerNote?.trim() ? ` (${radio.clockOwnerNote.trim()})` : ''
+  const press = () => {
+    setBusy(true)
+    repairClock()
+      .then((took) =>
+        took
+          ? pushToast(t('topbar.clock.repair.done'), 'success')
+          : pushToast(t('topbar.clock.repair.failed'), 'error'),
+      )
+      .catch((e) => pushToast(clockRepairRefused(e), 'error'))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <span className="clock-repair">
+      <button
+        type="button"
+        className="clock-repair-btn"
+        disabled={busy || keyed}
+        aria-busy={busy}
+        aria-describedby={noteId}
+        onClick={press}
+        title={(keyed ? t('topbar.clock.repair.onAir') : t('topbar.clock.repair.title')) + note}
+      >
+        {busy ? t('topbar.clock.repair.busy') : t('topbar.clock.repair.label')}
+      </button>
+      <small id={noteId} className="clock-repair-note">
+        {t('topbar.clock.repair.note')}
+      </small>
+    </span>
+  )
+}
+
+
+/** The transmit handlers of the chrome, as props straight from App (never the slice): the four
+ *  buttons the screens without a cockpit keep in the second row, and the FT screens' Tx cycle. */
+export interface ShellTx {
+  onSetTxEnabled: (enabled: boolean) => void
+  onSetTune: (on: boolean) => void
+  onHaltTx: () => void
+  onSetHoldTxFreq: (on: boolean) => void
+  onSetTxEven: (even: boolean) => void
+  onSetTxCycleAuto: (auto: boolean) => void
+}
+
+/** The dial as text: MHz to the Hz, grouped as the cockpits group it (14.074.000). */
+function dialParts(mhz: number): { khz: string; hz: string } {
+  const hzTotal = Math.round(mhz * 1e6)
+  const whole = Math.floor(hzTotal / 1e6)
+  const khz = String(Math.floor((hzTotal % 1e6) / 1e3)).padStart(3, '0')
+  const hz = String(hzTotal % 1e3).padStart(3, '0')
+  return { khz: `${whole}.${khz}`, hz: `.${hz}` }
+}
+
+/** The station's own call and grid; with two or more "My station" profiles it IS the picker (the
+ *  select stands over the call and grid, out of the bar's line: cockpit-panes.css). */
+function StationCall({ c }: { c: ShellChrome }) {
+  const { stationProfiles, activeStationProfile, stationProfileLocked, onSwitchStationProfile } = c
+  const showStationPicker = stationProfiles != null && stationProfiles.length > 1
+  // The bar draws only the call and grid, so the tooltip names the profile: two with one call and grid
+  // are told apart there.
+  const activeProfile = stationProfiles?.find((p) => p.id === activeStationProfile)
+  return (
+    <span className={`mycall${showStationPicker ? ' mycall-picker' : ''}`}>
+      {c.mycall}
+      <span className="mygrid">{c.mygrid}</span>
+      {showStationPicker && (
+        <select
+          className="station-profile-picker"
+          aria-label={t('topbar.stationProfile.label')}
+          title={[
+            activeProfile && t('topbar.stationProfile.active', { name: stationProfileName(activeProfile) }),
+            drivesAnotherStation()
+              ? t('topbar.stationProfile.atStation')
+              : stationProfileLocked
+                ? t('topbar.stationProfile.busy')
+                : t('topbar.stationProfile.title'),
+          ].filter(Boolean).join('\n')}
+          disabled={drivesAnotherStation() || stationProfileLocked || !onSwitchStationProfile}
+          value={activeStationProfile ?? ''}
+          onChange={(e) => onSwitchStationProfile?.(e.target.value)}
+        >
+          {stationProfiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {stationProfileName(p)} · {p.call}
+            </option>
+          ))}
+        </select>
+      )}
+    </span>
+  )
+}
+
+/** WHO IS AT THE KEY (multi-op). Shown when an operator is set, and whenever contest mode is on even
+ *  before one is: that is the station where seats get swapped, from every screen. In the bar's free
+ *  room, in front of the status lane: it counts only a small floor toward the bar's line and takes
+ *  the room the lane would have, up to its text (cockpit-panes.css `.topbar-opchip`), so it coming up
+ *  never adds a line to the bar. Where that room is short "OP" gives way first so the call stays
+ *  whole, then the words end in an ellipsis; the tooltip and the accessible name keep the whole. */
+function OperatorChip({ c }: { c: ShellChrome }) {
+  const { operator, operatorRoster, onSetOperator, fdActive } = c
+  const set = operator != null && operator.trim() !== ''
+  if (!fdActive && !set) return null
+  return (
+    <Menu
+      trigger={
+        <button
+          type="button"
+          className="theme-chip op-chip topbar-opchip"
+          data-fit-floor=""
+          title={set ? t('topbar.operator.title', { call: operator }) : t('topbar.operator.set.title')}
+        >
+          {set ? (
+            <>
+              <span className="topbar-opchip-tag">{OP}</span>{' '}
+              <span className="topbar-opchip-text">{operator}</span>
+            </>
+          ) : (
+            <span className="topbar-opchip-text">{t('topbar.operator.set')}</span>
+          )}
+        </button>
+      }
+      items={[
+        // The roster is the operators this log has already seen, so the second and
+        // every later seat swap is a click.
+        ...(operatorRoster ?? [])
+          .filter((o) => o.toUpperCase() !== (operator ?? '').toUpperCase())
+          .map((o) => ({
+            label: t('topbar.operator.switch', { call: o }),
+            onSelect: () => onSetOperator?.(o),
+          })),
+        // Clearing is only offered when there is something to clear; with nobody set it
+        // would be a row that does nothing.
+        ...(set ? [{ label: t('topbar.operator.single'), onSelect: () => onSetOperator?.('') }] : []),
+        // ...which leaves ONE case with an empty menu, and it is the first event: the
+        // roster is built from operators already in the log, so a station that has never
+        // logged one opens this chip onto nothing. Say where the first name is typed
+        // instead. Disabled on purpose — it is a signpost, not a second control.
+        ...((operatorRoster ?? []).length === 0 && !set
+          ? [{ label: t('topbar.operator.firstSet'), onSelect: () => {}, disabled: true }]
+          : []),
+      ]}
+    />
+  )
+}
+
+/** The NOW chips: in the bar's line while they fit, behind one "Now" button when the line is full.
+ *  The button opens them in a panel under the bar; Esc or a press outside closes it and the keyboard
+ *  goes back to the button. Every chip is in the panel exactly as it is in the line. */
+function NowChips({ c, folded }: { c: ShellChrome; folded: boolean }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      button.current?.focus({ preventScroll: true })
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onDown)
+    }
+  }, [open])
+  // Unfolded again (the window grew): the panel has nothing left to hold.
+  useEffect(() => {
+    if (!folded) setOpen(false)
+  }, [folded])
+  const chips = (
+    <NowBar
+      {...c.now}
+      needsAvailable
+      onNavigate={(v) => {
+        setOpen(false)
+        c.onSelect(v)
+      }}
+      inBar
+    />
+  )
+  if (!folded) return <div className="shell-now">{chips}</div>
+  return (
+    <div className="shell-now shell-now-folded" ref={wrap}>
+      <button
+        ref={button}
+        type="button"
+        className="shell-now-btn"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        title={t('frame.now.title')}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {t('nowbar.label')}
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={panelId} className="shell-now-panel">
+          {chips}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** THE GLOBAL BAR. */
+export function GlobalBar() {
+  const c = useShellChrome()
+  const bar = useRef<HTMLElement>(null)
+  // The words' widths change with the language, so the fit is taken again from the top.
+  const fit = useBarFit(bar, useLocale())
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    appVersion().then(setVersion).catch(() => {})
+  }, [])
+  if (!c) return null
+  const { radio } = c
+  const screen = chromeFor(c.view)
+  // The readout prints `radio.sideband` — what Nexus BELIEVES the rig is on. The rig can
+  // legitimately be somewhere else (it powered up in FM, or the operator turned the mode knob):
+  // launch is a read-only act, so Nexus never commands the rig into agreement. Surface the
+  // disagreement instead of printing the belief as if it were fact. Display only.
+  const rigModeMismatch = modeMismatch(radio.rigMode, radio.sideband, radio.rigConfirmed)
+  // The TX/RX plate asks the arbiter the cockpit header's ON AIR sign asks. It keyed on the FT
+  // slot flag alone, so a voice over, CW, a tune or a mic key held at the radio read RX in green
+  // under a header saying ON AIR. Display only.
+  const onAir = isOnAir(radio)
+  const dial = dialParts(radio.dialMhz)
+  // The mode beside the dial: the FT screens' is the tier in use, every other screen's the sideband.
+  const dialMode = screen.ft ? c.tier : radio.sideband
+  const catOk = radio.catOk
+  return (
+    <header className="shell-bar" ref={bar} data-fit={fit}>
+      <span className="shell-brand">
+        <span className="logo">{NEXUS}</span>
+        {/* The first thing to leave a full line. */}
+        {version && fit < 1 && <span className="app-version">v{version}</span>}
+      </span>
+      <StationCall c={c} />
+      {c.radios && c.radios.length > 1 && (
+        <RadioSwitcher
+          radios={c.radios}
+          pegged={c.radioPegged ?? false}
+          onSwitch={(id) => c.onSetActiveRadio?.(id)}
+          onTogglePeg={(on) => c.onSetPegLock?.(on)}
+        />
+      )}
+
+      <AreaNav />
+
+      <OperatorChip c={c} />
+
+      {/* THE STATUS LANE: ALWAYS DRAWN, and HERE, in front of the group that carries the bar's free
+          room. A zero-basis grower takes exactly that room, so nothing after it moves, empty or full
+          (cockpit-panes.css `.status-lane`). The TX watchdog's halt is a CRITICAL LANE ITEM (App), not
+          a chip of its own; REC rides in the lane too; on the operating screens every critical item
+          is also shown beside Stop TX on the TX strip. */}
+      <StatusLane
+        keepCritical={!screen.alarmCell}
+        lead={
+          radio.qsoRecording ? (
+            <button
+              type="button"
+              className="topbar-rec"
+              onClick={() => c.onStopRecording?.()}
+              title={t('topbar.recording.title')}
+            >
+              ● {REC}
+            </button>
+          ) : undefined
+        }
+      />
+
+      <span className={`txrx-indicator ${onAir ? 'tx' : 'rx'}`}>{onAir ? TX : RX}</span>
+
+      <div className="shell-dial" title={t('frame.dial.title')}>
+        {screen.dialControl ? (
+          <FrequencyControl
+            channels={c.bandPlan}
+            dialMhz={radio.dialMhz}
+            band={radio.band}
+            mode={radio.sideband}
+            variant="compact"
+            showModeToggle={false}
+            onSet={c.onSetFrequency}
+          />
+        ) : (
+          <span className="shell-dial-text">
+            {dial.khz}
+            {/* The Hz are what "the dial readout shortens" drops. */}
+            {fit < 3 && <span className="shell-dial-hz">{dial.hz}</span>}
+            <span className="shell-dial-mode">{dialMode}</span>
+          </span>
+        )}
+        {rigModeMismatch && (
+          <span
+            className="topbar-rig-mode"
+            title={t('topbar.rigMode.title', {
+              rig: rigModeMismatch,
+              believed: radio.sideband,
+            })}
+          >
+            {t('topbar.rigMode.chip', { mode: rigModeMismatch })}
+          </span>
+        )}
+      </div>
+
+      {/* CAT, always: `catDetail` is the backend's own report and passes through verbatim, but for a
+          launch Nexus refused itself (`catDetailText`). No CAT configured (VOX) reads a dash. */}
+      <span
+        className={`shell-cat cockpit-cat ${catOk === true ? 'ok' : catOk === false ? 'bad' : 'na'}`}
+        title={
+          (radio.catDetail && catDetailText(localizeRefusal(radio.catDetail))) ||
+          (catOk === true ? t('cockpit.header.cat.ok.title') : catOk === false ? t('cockpit.header.cat.bad.title') : undefined)
+        }
+      >
+        {catOk === true ? CAT_OK : catOk === false ? CAT_BAD : CAT_NA}
+      </span>
+
+      <NowChips c={c} folded={fit >= 2} />
+
+      <ModeBadge />
+
+      <UtcClock />
+      {c.showLocalClock && <UtcClock local />}
+    </header>
+  )
+}
+
+/** The eleven tier pills (xl and up) or the one menu button that stands for them (md and lg, and the
+ *  FT screens at the small size). Each menu item keeps its pill's tooltip, the receive-only ones say
+ *  so, and the keyboard reaches all eleven. */
+function TierGroup({ tier, onTierChange }: { tier: Tier; onTierChange: (t: Tier) => void }) {
+  // md and lg (features/compactChrome): the eleven tier pills are one menu button. xl and wider keep
+  // the pills, which fit there.
+  const { fold } = useCompactChrome()
+  const currentPill = TIER_PILLS.find((p) => p.tier === tier)
+  const modeButton = (
+    <button
+      type="button"
+      className={`tier-btn active tier-menu-btn${fold ? ' tier-menu-folded' : ''}${currentPill && isRxOnly(currentPill.tier) ? ' rx-only' : ''}`}
+      title={t('topbar.tier.aria')}
+    >
+      {currentPill && pillSmall(currentPill) ? <small>{pillSmall(currentPill)}</small> : null}
+      {currentPill?.name ?? tier}
+      <ChevronDown size={12} aria-hidden="true" />
+    </button>
+  )
+  return (
+    <div className="shell-group tier-toggle" role="group" aria-label={t('topbar.tier.aria')}>
+      {!fold &&
+        TIER_PILLS.map((p) => (
+          <button
+            key={p.tier}
+            type="button"
+            className={`tier-btn${tier === p.tier ? ' active' : ''}${isRxOnly(p.tier) ? ' rx-only' : ''}`}
+            aria-pressed={tier === p.tier}
+            onClick={() => onTierChange(p.tier)}
+            title={tierTitle(p)}
+          >
+            {pillSmall(p) ? <small>{pillSmall(p)}</small> : null}
+            {p.name}
+          </button>
+        ))}
+      {/* The one mode button: the mode in use, opening all eleven with their tags. The group's LAST
+          child, so every pill keeps its place among its siblings. Drawn where the pills are not
+          (the sheet shows it at the small size and where the pills fold). */}
+      <Menu
+        trigger={modeButton}
+        items={TIER_PILLS.map((p) => ({
+          label: p.name,
+          icon: pillSmall(p) ? <small>{pillSmall(p)}</small> : undefined,
+          title: tierTitle(p),
+          onSelect: () => onTierChange(p.tier),
+        }))}
+      />
+    </div>
+  )
+}
+
+/** THE Tx CYCLE (Auto / Tx 1st / Tx 2nd), on the FT screens. The buttons, their order, their handlers
+ *  and what they set are the top bar's, untouched. */
+function TxCycle({ radio, tx }: { radio: RadioStatus; tx: ShellTx }) {
+  const { fold } = useCompactChrome()
+  // THE SMALL CAPTIONS ("cycle", "even", "odd"), presentation only: at md and lg they are kept for
+  // the ear and taken off the screen (`.sr-only`), so the three buttons are their big words alone and
+  // each keeps its whole accessible name and tooltip.
+  const cycleCaption = fold ? <small className="sr-only" /> : <small />
+  return (
+    <div className="shell-group tier-toggle tx-period" role="group" aria-label={t('topbar.txCycle.aria')}>
+      {/* THREE WHOLE labels, never a stem plus a period token: the <small> is supplied by
+          this call site as a marker, so the catalog carries one label per state. */}
+      <button
+        type="button"
+        className={`tier-btn${radio.txCycleAuto ? ' active' : ''}`}
+        aria-pressed={radio.txCycleAuto ?? false}
+        onClick={() => tx.onSetTxCycleAuto(true)}
+        title={t('topbar.txCycle.auto.title')}
+      >
+        {radio.txCycleAuto ? (
+          radio.txEven ? (
+            <T k="topbar.txCycle.auto.first" tags={{ s: cycleCaption }} />
+          ) : (
+            <T k="topbar.txCycle.auto.second" tags={{ s: cycleCaption }} />
+          )
+        ) : (
+          <T k="topbar.txCycle.auto.idle" tags={{ s: cycleCaption }} />
+        )}
+      </button>
+      {/* `derived`: the cycle auto-pick landed on this side (POTA field report — the
+          flip on answering a station showed only in the Auto button's small text, so a
+          correct flip read as a no-op and got reported as one). Distinct from `active`
+          on purpose: active is the operator's LOCK, derived is the sequencer's current
+          answer, and dressing one as the other would misreport who chose it. */}
+      <button
+        type="button"
+        className={`tier-btn${!radio.txCycleAuto && radio.txEven ? ' active' : ''}${radio.txCycleAuto && radio.txEven ? ' derived' : ''}`}
+        aria-pressed={!radio.txCycleAuto && radio.txEven}
+        onClick={() => tx.onSetTxEven(true)}
+        title={t('topbar.txCycle.first.title')}
+      >
+        <T k="topbar.txCycle.first.label" tags={{ s: cycleCaption }} />
+      </button>
+      <button
+        type="button"
+        className={`tier-btn${!radio.txCycleAuto && !radio.txEven ? ' active' : ''}${radio.txCycleAuto && !radio.txEven ? ' derived' : ''}`}
+        aria-pressed={!radio.txCycleAuto && !radio.txEven}
+        onClick={() => tx.onSetTxEven(false)}
+        title={t('topbar.txCycle.second.title')}
+      >
+        <T k="topbar.txCycle.second.label" tags={{ s: cycleCaption }} />
+      </button>
+    </div>
+  )
+}
+
+/**
+ * THE FOUR TRANSMIT BUTTONS of the screens with no cockpit (Logbook, Awards, Stats, Needed, Spots,
+ * DXpeditions, Contest, POTA/SOTA, Memories, Repeaters, Settings), at the right end of the second
+ * row. They are the top bar's four, moved: the same order (TX On/Off, Tune, Stop TX, Hold Tx), the
+ * same names and tooltips, the same handlers, the same `data-stop-control` on Stop TX.
+ *
+ * ⚠️ DEFERRED from the i18n move, the first three: TX On/Off's tooltip states the abort semantics,
+ * Tune keys a carrier and Stop TX cuts an over in flight. They move in the transmit-path batch — see
+ * this file's header.
+ */
+function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: ShellTx }) {
+  // The engine refuses to arm TX on a receive-only tier; don't offer the control.
+  // Stop TX stays live — disarming is always allowed, and it is the operator's way
+  // out if they switched tiers mid-over.
+  const noTx = isRxOnly(tier)
+  // WHY a mode cannot transmit — prose about the MODE, shown on every control it disables.
+  const NO_TX_WHY = t('topbar.rxOnly.why')
+  return (
+    <div className="op-controls shell-tx" role="group" aria-label={t('topbar.txControls.aria')}>
+      <button
+        type="button"
+        className={`op-btn monitor${radio.txEnabled ? ' on' : ''}`}
+        aria-pressed={radio.txEnabled}
+        onClick={() => tx.onSetTxEnabled(!radio.txEnabled)}
+        disabled={noTx}
+        title={
+          noTx
+            ? NO_TX_WHY
+            : radio.txEnabled
+            ? 'Transmit ENABLED — your queued message will go out. Click to disable: an FT over already in flight finishes, then TX stays off (Stop TX is the immediate halt). Receive keeps decoding either way.'
+            : 'Transmit DISABLED — receive keeps decoding. Click to enable transmit (WSJT-X "Enable Tx").'
+        }
+      >
+        {radio.txEnabled ? 'TX On' : 'TX Off'}
+      </button>
+      <button
+        type="button"
+        className={`op-btn tune${radio.tuning ? ' keyed' : ''}`}
+        aria-pressed={radio.tuning}
+        onClick={() => tx.onSetTune(!radio.tuning)}
+        disabled={noTx}
+        title={noTx ? NO_TX_WHY : 'Key a tune carrier'}
+      >
+        Tune
+      </button>
+      <button
+        type="button"
+        className="op-btn stop"
+        data-stop-control="stop-tx"
+        onClick={tx.onHaltTx}
+        title="Stop transmitting immediately — cuts even an over already in flight"
+      >
+        Stop TX
+      </button>
+      <button
+        type="button"
+        className={`op-btn hold${radio.holdTxFreq ? ' on' : ''}`}
+        aria-pressed={radio.holdTxFreq}
+        onClick={() => tx.onSetHoldTxFreq(!radio.holdTxFreq)}
+        title={t('topbar.holdTx.title')}
+      >
+        {t('topbar.holdTx.label')}
+      </button>
+    </div>
+  )
+}
+
+/** THE SECOND ROW: the area's sections, then the screen's tools, then (on the screens with no
+ *  cockpit) the transmit buttons at the right end. Not drawn on Conditions. `onOpenMoved` opens the
+ *  "what moved" guide from Help. */
+export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () => void }) {
+  const c = useShellChrome()
+  if (!c) return null
+  const screen = chromeFor(c.view)
+  if (!screen.row) return null
+  const { radio, link } = c
+  const onAir = isOnAir(radio)
+  const countdown = (radio.nextSlotMs / 1000).toFixed(1)
+  const area = areaById(areaOf(c.view))
+  return (
+    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`}>
+      <span className="shell-row-label" aria-hidden="true">
+        {areaLabel(area)}
+      </span>
+      <SectionNav />
+
+      <div className="shell-tools" role="group" aria-label={t('frame.tools.aria')}>
+        {/* Help is in the group every screen with a row has, so the guide is one click away there. */}
+        <Menu
+          trigger={
+            <button type="button" className="theme-chip" title={t('topbar.help.label')}>
+              {t('topbar.help.label')}
+            </button>
+          }
+          items={[
+            { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
+            ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
+            ...(onOpenMoved ? [{ label: t('frame.moved.title'), onSelect: onOpenMoved }] : []),
+          ]}
+        />
+        {/* The outdoor quick toggle: Field must stay one tap away, because the operator who needs
+            it is the one who cannot read Settings to find it. */}
+        {c.onFieldChange && (
+          <button
+            type="button"
+            title={c.field ? t('topbar.field.on.title') : t('topbar.field.off.title')}
+            aria-pressed={c.field === true}
+            className={`theme-chip field-chip${c.field ? ' active' : ''}`}
+            onClick={() => c.onFieldChange!(!c.field)}
+          >
+            {t('topbar.field.label')}
+          </button>
+        )}
+
+        {screen.ft && (
+          <>
+            <TierGroup tier={c.tier} onTierChange={c.onTierChange} />
+            <TxCycle radio={radio} tx={tx} />
+            <div className="slot-clock" title={t('topbar.slotClock.title')}>
+              <span className="slot-count">{countdown}s</span>
+              <span className="slot-label">{t('topbar.slotClock.label')}</span>
+            </div>
+            {radio.clockRepairAvailable ? (
+              <span className="clock-stack">
+                <ClockChip radio={radio} />
+                <ClockRepair radio={radio} keyed={onAir || radio.tuning} />
+              </span>
+            ) : (
+              <ClockChip radio={radio} />
+            )}
+            <span className={`dt-readout${Math.abs(link.dtSec) > 0.5 ? ' bad' : ''}`} title={t('topbar.dt.title')}>
+              {dtLabel(link.dtSec)}
+            </span>
+          </>
+        )}
+
+        {/* Live-polled meter (100 ms, lock-free backend) — the meter's own title carries the
+            live dB readout, so the wrapper title stays static. While receive audio plays here, the
+            meter is also the listening level's button (ListenLevel): the row gets no new width. */}
+        {c.listenLevel ? (
+          <ListenLevel className="rx-level" level={c.listenLevel.level} onCommit={c.listenLevel.onCommit}>
+            <span className="rx-level-label">{RX}</span>
+            <LiveLevelMeter label={t('topbar.rxLevel.label')} variant="compact" />
+          </ListenLevel>
+        ) : (
+          <div className="rx-level" title={t('topbar.rxLevel.title')}>
+            <span className="rx-level-label">{RX}</span>
+            <LiveLevelMeter label={t('topbar.rxLevel.label')} variant="compact" />
+          </div>
+        )}
+      </div>
+
+      {screen.txCluster && <TxCluster radio={radio} tier={c.tier} tx={tx} />}
+    </div>
+  )
+}

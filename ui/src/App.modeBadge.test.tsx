@@ -13,7 +13,7 @@
 //   · CONTROL: ARRL Field Day running still reads FIELD DAY.
 //   · CONTROL: Contest mode off with the party still picked: the plain mode's badge.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, cleanup, waitFor } from '@testing-library/react'
+import { act, render, cleanup, waitFor } from '@testing-library/react'
 import App from './App'
 import { allFeatureIds } from './features/registry'
 import { pastTheSwitch } from './components/ConnectView.testkit'
@@ -92,6 +92,9 @@ const snapshot = () => ({
   harqRescues: 0,
 })
 
+/** How many times the settings were asked for (and so answered) since the test began. */
+let settingsAsks = 0
+
 function respond(cmd: string): unknown {
   // Entering the contest (the Contest screen opened with the switch on): the engine's S&P session.
   if (cmd === 'set_mode') {
@@ -100,7 +103,10 @@ function respond(cmd: string): unknown {
     return snapshot()
   }
   if (/^(get_snapshot|halt_tx|set_operating_mode|set_area|select_peer)$/.test(cmd)) return snapshot()
-  if (cmd === 'get_settings') return settingsAnswer
+  if (cmd === 'get_settings') {
+    settingsAsks += 1
+    return settingsAnswer
+  }
   if (cmd === 'cw_decode') return CW_DECODE
   if (cmd === 'get_awards') return { achievements: [] }
   if (cmd === 'get_journey') return { firsts: [], feats: [], ladders: [] }
@@ -117,6 +123,7 @@ function respond(cmd: string): unknown {
 }
 
 beforeEach(() => {
+  settingsAsks = 0
   localStorage.clear()
   pastTheSwitch()
   mode = 'fieldDay'
@@ -169,7 +176,7 @@ async function mount(view: string, drawn: string): Promise<HTMLElement> {
 
 const badge = () => document.querySelector('.mode-current')?.textContent
 
-describe('the mode badge above Settings, in the app', () => {
+describe('the mode badge in the global bar, in the app', () => {
   it('reads NYQP with the New York QSO Party running, on the CW cockpit and on the Contest screen titled for it', async () => {
     await mount('cw', 'main.cw-cockpit')
     await waitFor(() => expect(badge()).toBe('NYQP'))
@@ -218,8 +225,11 @@ describe('the mode badge above Settings, in the app', () => {
     fieldDay = null
     settingsAnswer = { ...settingsAnswer, fdActive: false }
     const ft = await mount('operate', 'main.operate-cockpit')
-    // The settings have landed (the rail's Contest item names the picked party) before anything is read.
-    await waitFor(() => expect(document.querySelector('[aria-label="Contest — New York QSO Party"]')).toBeTruthy())
+    // The settings have landed before anything is read: they were asked for and answered, and App has
+    // rendered with them (the twin case above shows what they change when the switch is on).
+    await waitFor(() => expect(settingsAsks).toBeGreaterThan(0))
+    await act(async () => {})
+    await act(async () => {})
     expect(badge()).toBe('QSO')
     expect(ft.querySelector('.cockpit-contest-chip')).toBeNull()
   })

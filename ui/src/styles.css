@@ -342,10 +342,6 @@ html {
   white-space: nowrap;
   border: 0;
 }
-/* Lucide icons sit crisply in the nav glyph slot. */
-.mode-glyph svg {
-  display: block;
-}
 
 .ui-tooltip {
   background: var(--bg-elev-2);
@@ -7516,169 +7512,6 @@ body.resizing {
   font-family: var(--font-mono);
 }
 
-/* ===========================================================================
-   Mode nav (slim left rail)
-   =========================================================================== */
-.mode-nav {
-  flex: 0 0 auto;
-  width: 88px;
-  background: var(--bg-elev);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  /* Bounded: the mode-icon section (top) scrolls when there are more sections than fit; the
-     bottom cluster stays pinned + always reachable. The rail keeps its 88px and NEVER grows
-     out of view or shrinks the whole UI (the operator's "left icons overflow" report). */
-  min-height: 0;
-  overflow: hidden;
-  padding: 10px var(--space-2);
-}
-.mode-nav-top,
-.mode-nav-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-/* The mode/section icons scroll within the rail when there are more than fit — a thin scrollbar
-   so the icons keep their full width. flex:1 pushes the bottom cluster to the bottom edge. */
-.mode-nav-top {
-  flex: 1 1 0;
-  min-height: 0;
-  /* 6 px, tighter on a short window (cockpit-panes.css, the short-window tier). */
-  gap: var(--chrome-rail-gap, 6px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-.mode-nav-top::-webkit-scrollbar {
-  width: 4px;
-}
-.mode-nav-top::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 2px;
-}
-/* "N more" under the section list while sections sit below its edge (ModeNav's cue): outside the
-   scroller, so it covers no section, and gone once the list is scrolled to its end. */
-.mode-nav-more {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  margin-top: var(--space-1);
-  padding: 3px var(--space-1);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elev-2);
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.mode-nav-more:hover {
-  color: var(--text);
-  border-color: var(--accent);
-}
-/* The bottom cluster (settings, help, theme…) never scrolls off — always reachable. */
-.mode-nav-bottom {
-  flex: 0 0 auto;
-  margin-top: 6px;
-}
-/* The "Digital" group in the rail: a labelled box holding the FT8 / FT4 / Tempo
-   sub-items (the three digital tiers), so FT8/FT4 read as distinct modes UNDER
-   Digital rather than as a separate top-level pair. Boxed + tinted so the grouping
-   is obvious in the narrow vertical rail. */
-.mode-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg-elev-2) 45%, transparent);
-}
-.mode-nav-group-label {
-  text-align: center;
-  font-size: calc(9px * var(--text-scale));
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  padding-top: 2px;
-}
-/* Compact variant of the nav button for the Digital sub-items. */
-.mode-btn.sub {
-  min-height: 0;
-  /* 6 px top and bottom, tighter on a short window (cockpit-panes.css, the short-window tier). */
-  padding: var(--chrome-rail-sub-pad-y, 6px) var(--space-1);
-  gap: 3px;
-}
-.mode-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: var(--touch);
-  /* Never squeezed below its icon + label when the section list overflows: a declared
-     min-height replaces the flex item's content minimum, so at --touch 30 px Phone and CW
-     (the bare buttons atop the scroller) shrank and spilled past its top edge. */
-  flex-shrink: 0;
-  /* --space-2 top and bottom, tighter on a short window (cockpit-panes.css, the short-window tier). */
-  padding: var(--chrome-rail-btn-pad-y, var(--space-2)) var(--space-1);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-dim);
-  transition: var(--transition);
-}
-.mode-btn:hover {
-  background: var(--bg-elev-2);
-  color: var(--text);
-}
-.mode-btn.active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: var(--accent);
-  color: var(--text);
-}
-/* Drag-to-reorder wrapper for the global section buttons. `display: contents` would drop the
-   drag box, so it's a real flex item that stretches full-width like the bare buttons it
-   replaced (mode-nav-top stretches its children). */
-.mode-nav-drag {
-  display: flex;
-  cursor: grab;
-}
-.mode-nav-drag.dragging {
-  opacity: 0.45;
-}
-.mode-nav-drag.dragover {
-  box-shadow: inset 0 2px 0 0 var(--accent);
-}
-/* Only appears once the operator has customized the order. */
-.mode-nav-reset {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
-  padding: var(--space-1);
-  font-size: calc(10px * var(--text-scale));
-  color: var(--text-faint);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-.mode-nav-reset:hover {
-  color: var(--text);
-}
-.mode-glyph {
-  font-size: calc(18px * var(--text-scale));
-  line-height: 1;
-}
-.mode-label {
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
 .mode-current {
   display: inline-flex;
   align-items: center;
@@ -7688,14 +7521,6 @@ body.resizing {
   font-weight: 800;
   letter-spacing: 0.06em;
   color: var(--text-faint);
-  padding: 6px var(--space-1);
-  border-top: 1px solid var(--border-soft);
-  text-align: center;
-  /* It names the contest running ("CQ WW RTTY", or the rules-file id of one the picker does not
-     list), so a word wider than the rail breaks inside the badge rather than run past the rail's
-     edge, which clips. Every shipped name breaks only between its words (measured in Chrome at
-     each text size). */
-  overflow-wrap: anywhere;
 }
 .mode-current-dot {
   /* The dot keeps its size beside a name that wraps: it was squeezed thinner, out of round. */
@@ -7705,50 +7530,6 @@ body.resizing {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-/* ===========================================================================
-   Top bar
-   =========================================================================== */
-.topbar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  /* 18 px and 10 px 14 px, tighter on a short window (cockpit-panes.css, the short-window tier). */
-  gap: var(--chrome-bar-gap, 18px);
-  padding: var(--chrome-bar-pad, 10px 14px);
-  background: var(--bg-elev);
-  border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-/* (The 2026-08-09/10 .topbar-row / .topbar-right experiments are fully removed: the
-   operator ruled "back to release format on how the top bar is organized". The release
-   bar is a single flex-wrap; the tier row left-packs with its slack on the right. The
-   layout-harness remains the geometry gate for any future change here.) */
-
-.topbar-group {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.brand .logo-wrap {
-  display: flex;
-  flex-direction: column;
-  line-height: 1;
-}
-.brand .logo {
-  font-weight: 800;
-  font-size: calc(18px * var(--text-scale));
-  letter-spacing: -0.01em;
-  color: var(--accent);
-}
-.brand .app-version {
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 600;
-  color: var(--text-dim);
-  letter-spacing: 0.02em;
-  margin-top: 1px;
 }
 
 .mycall {
@@ -7764,22 +7545,6 @@ body.resizing {
   color: var(--text-faint);
 }
 
-.radio-readout {
-  margin-left: auto;
-  /* Let the pinned-right frequency pill wrap instead of running off the header edge when the
-     window isn't maximized (or at 110-125% UI zoom, where raw @media breakpoints mis-fire under
-     the app's zoom). Same remedy as the .cockpit-meta clip fix. */
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-/* Phone/CW hide the frequency readout, which is the group that normally carries
-   the trailing controls (TX/RX + theme toggle) to the right. Without it, those
-   controls bunch mid-left and the theme switcher is easy to miss — re-pin the
-   trailing cluster right in those views. */
-.topbar--no-readout .txrx {
-  margin-left: auto;
-}
 
 /* Dual-radio switcher (only rendered with >1 radio) — pills in the brand group. */
 .radio-switcher {
@@ -8203,10 +7968,6 @@ select optgroup {
   background: var(--bg-elev-2);
 }
 
-.txrx {
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .txrx-indicator {
   font-weight: 800;
   font-size: calc(13px * var(--text-scale));
@@ -8362,13 +8123,6 @@ select optgroup {
 /* TX Off in the buttons' own ink: the faint ink read under 4.5:1 on the button's face. */
 .op-btn.monitor:not(.on) {
   color: var(--text-dim);
-}
-/* The top bar's TX On/Off is ONE width whichever it says (wider than "TX Off", 3.46em): at its text's
-   width "TX On" was a px narrower, and the bar's Stop TX after it moved 0.8 px whenever transmit was
-   switched on or off (Logbook, 1366×768 @175 %; topbarnow-probe). The strip's own (`.cq-txctl`) is not
-   this rule's. */
-.topbar .op-btn.monitor {
-  min-width: calc(4em + 2 * var(--space-3) + 2px);
 }
 /* ATU ON (#344): the radio reports its tuner in line. Lit like Hold Tx's latch, from variables
    both themes define. The menu that switches it out is anchored on an empty span inside the
@@ -19072,67 +18826,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='xs'] .shell {
   flex-direction: column;
 }
-[data-viewport='sm'] .mode-nav,
-[data-viewport='xs'] .mode-nav {
-  width: 100%;
-  flex-direction: row;
-  justify-content: space-between;
-  padding: 6px var(--space-2);
-  border-right: none;
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  /* The bar keeps its stock spacing: the short-window step (cockpit-panes.css) is the vertical rail's. */
-  --chrome-rail-gap: 6px;
-  --chrome-rail-btn-pad-y: var(--space-2);
-  --chrome-rail-sub-pad-y: 6px;
-}
-/* …and no "N more" cue: the bar scrolls sideways, nothing sits below it. */
-[data-viewport='sm'] .mode-nav-more,
-[data-viewport='xs'] .mode-nav-more {
-  display: none;
-}
-[data-viewport='sm'] .mode-nav-top,
-[data-viewport='sm'] .mode-nav-bottom,
-[data-viewport='xs'] .mode-nav-top,
-[data-viewport='xs'] .mode-nav-bottom {
-  flex-direction: row;
-  gap: 6px;
-  align-items: center;
-}
-[data-viewport='sm'] .mode-nav-group,
-[data-viewport='xs'] .mode-nav-group {
-  /* Horizontal top bar in the narrow collapse → re-row the Digital group inline. */
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 3px 6px;
-}
-[data-viewport='sm'] .mode-nav-group-label,
-[data-viewport='xs'] .mode-nav-group-label {
-  padding: 0 2px 0 0;
-}
-/* :where() so this keeps the OLD @media weight of (0,1,0). Bare
-   `[data-viewport='sm'] .mode-btn` is (0,2,0) and, later in the file, beat
-   `.mode-btn.sub` — which the media body always lost to — refattening every
-   Digital sub-mode button to a 44px touch target and a wider gap in exactly the
-   layout where width is scarcest. The sub variant must keep winning here. */
-:where([data-viewport='sm']) .mode-btn,
-:where([data-viewport='xs']) .mode-btn {
-  flex-direction: row;
-  gap: 6px;
-  padding: 6px var(--space-3);
-  min-height: var(--touch);
-  white-space: nowrap;
-}
-[data-viewport='sm'] .mode-current,
-[data-viewport='xs'] .mode-current {
-  border-top: none;
-  border-right: 1px solid var(--border-soft);
-  padding: 0 10px;
-  /* The top bar scrolls sideways, so the badge keeps its widest word whole there: breaking
-     anywhere let a crowded bar squeeze NYQP to one letter a line. */
-  overflow-wrap: normal;
-}
 [data-viewport='sm'] .layout,
 [data-viewport='xs'] .layout {
   grid-template-columns: 1fr;
@@ -19212,10 +18905,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='xs'] .right-rail {
   min-height: 420px;
 }
-[data-viewport='sm'] .radio-readout,
-[data-viewport='xs'] .radio-readout {
-  margin-left: 0;
-}
 [data-viewport='sm'] .freq-control.compact,
 [data-viewport='xs'] .freq-control.compact {
   flex-wrap: wrap;
@@ -19225,35 +18914,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='xs'] .freq-control.full {
   gap: 10px;
 }
-[data-viewport='sm'] .topbar,
-[data-viewport='xs'] .topbar {
-  gap: var(--space-3);
-}
-/* The top bar at the small size (operator, 2026-10-01): four lines on the screens without
-   FT, two with the FT-only items out. Every screen but Operate and Tempo (`.topbar--ft`) drops
-   the mode pills, the Tx cycle, the slot countdown, Sync (and Repair clock beside it) and DT.
-   Operate and Tempo keep them,
-   the eleven pills folded into one mode button (`.tier-menu-btn`, never drawn above sm) and
-   the Tx cycle's small captions dropped. Larger windows are unchanged.
-   ⚠️ NOTHING HERE MAY REACH THE TX CLUSTER (`.op-controls`): on Field Day and every other
-   screen without a cockpit it is the only Stop TX. TopBar.small.test.tsx computes these
-   rules' winners on the real bar, cluster included. */
 .tier-menu-btn {
   display: none;
-}
-[data-viewport='sm'] .topbar:not(.topbar--ft) :is(.tier-toggle, .slot-clock, .timesync, .clock-repair, .dt-readout),
-[data-viewport='xs'] .topbar:not(.topbar--ft) :is(.tier-toggle, .slot-clock, .timesync, .clock-repair, .dt-readout),
-[data-viewport='sm'] .topbar--ft .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn),
-[data-viewport='xs'] .topbar--ft .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn),
-[data-viewport='sm'] .topbar--ft .tx-period small,
-[data-viewport='xs'] .topbar--ft .tx-period small {
-  display: none;
-}
-[data-viewport='sm'] .topbar--ft .tier-menu-btn,
-[data-viewport='xs'] .topbar--ft .tier-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 [data-viewport='sm'] .log-row,
 [data-viewport='xs'] .log-row {

@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+//
+// THE SHELL'S SHEET, COMPUTED (shell/shell.css over styles.css and cockpit-panes.css, in import order):
+// the contract at the head of the sheet, read through the real selector engine with the cascade
+// resolved (cssCascade.testkit: importance, then specificity, then source order), on the DOM the
+// components build. Never a presence match: each case names an element and reads what wins on it.
+//
+// jsdom lays nothing out, so this is the cascade's half. The geometry (the bar on one line at 1366 px
+// in nine languages, nothing clipped, navigation never scrolled to, Stop TX where it was) is real
+// Chrome's: scripts/browser-probe --desktop nav, topbar, stopvisible.
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
+import { loadSheets, css, pxOf, atToken } from '../cssCascade.testkit'
+import { VIEWPORT_TIERS } from '../useViewport'
+
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'shell/shell.css']))
+
+const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'mode-current', 'utc-clock']
+
+/** The two bars as the components build them, on a screen with the four transmit buttons. */
+function mount(viewport: string, fit = 0) {
+  document.documentElement.setAttribute('data-viewport', viewport)
+  document.body.innerHTML =
+    '<div class="app">' +
+    `<header class="shell-bar" data-fit="${fit}">` +
+    BAR_CHILDREN.map((c) => (c === 'shell-areas' ? '<nav class="shell-areas"><button class="shell-area active">A</button><button class="shell-area">B</button></nav>' : `<span class="${c}"></span>`)).join('') +
+    '</header>' +
+    '<div class="shell-row">' +
+    '<span class="shell-row-label">LOG</span>' +
+    '<nav class="shell-sections"><button class="shell-section active">A</button><button class="shell-section">B</button></nav>' +
+    '<div class="shell-tools"><button class="theme-chip">Help</button><div class="rx-level"></div></div>' +
+    '<div class="op-controls shell-tx"><button class="op-btn monitor">TX Off</button><button class="op-btn tune">Tune</button>' +
+    '<button class="op-btn stop" data-stop-control="stop-tx">Stop TX</button><button class="op-btn hold">Hold Tx</button></div>' +
+    '</div>' +
+    '<div class="shell"><main class="layout single"></main><aside class="shell-stage" hidden></aside></div>' +
+    '</div>'
+  const q = (sel: string) => document.querySelector(sel)!
+  return { bar: q('.shell-bar'), row: q('.shell-row'), tx: q('.shell-tx'), q }
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+})
+
+describe('two bars: 44 and 34 px, never a fixed height, never a scroller, never clipped', () => {
+  it.each(VIEWPORT_TIERS)('[data-viewport=%s]', (vp) => {
+    const { bar, row } = mount(vp)
+    expect(pxOf(bar, 'min-height')).toBe(44)
+    expect(pxOf(row, 'min-height')).toBe(34)
+    for (const el of [bar, row]) {
+      // `min-height`, so larger text grows it: a fixed height would clip.
+      expect(css(el, 'height'), `${el.className}: a fixed height`).toBeNull()
+      for (const prop of ['overflow', 'overflow-x', 'overflow-y'])
+        expect(css(el, prop), `${el.className}: ${prop}`).toBeNull()
+      // When a line cannot hold its things it wraps, at any size: navigation is never scrolled to.
+      expect(css(el, 'flex-wrap'), `${el.className}`).toBe('wrap')
+      expect(css(el, 'flex'), `${el.className} never grows or shrinks in the window's column`).toBe('0 0 auto')
+    }
+  })
+
+  it('the navs wrap inside themselves rather than run past the window, and never scroll', () => {
+    const { q } = mount('sm')
+    for (const sel of ['.shell-areas', '.shell-sections']) {
+      expect(css(q(sel), 'flex-wrap'), sel).toBe('wrap')
+      expect(pxOf(q(sel), 'min-width'), sel).toBe(0)
+      expect(css(q(sel), 'overflow'), sel).toBeNull()
+    }
+  })
+})
+
+describe('what fits is decided in one place: the bar’s children are rigid, the lane and the chip take only free room', () => {
+  it('every child of the bar but the status lane keeps its own width', () => {
+    const { bar } = mount('md')
+    for (const el of bar.children) {
+      const cls = el.className.split(' ')[0]
+      if (cls === 'status-lane') continue
+      if (cls === 'shell-areas') {
+        // The areas may shrink only to wrap their own buttons (alone on a line narrower than them).
+        expect(css(el, 'flex')).toBe('0 1 auto')
+        continue
+      }
+      // `flex: none`, as the engine spells it.
+      expect(css(el, 'flex'), `.${cls} is not rigid: it would be squeezed before the fit level changes`).toBe('0 0 auto')
+    }
+  })
+
+  it('the status lane is zero wide to the bar’s line: the bar’s gap and the lane’s margin are one property, at the stock level and the tight one', () => {
+    for (const [fit, gap] of [[0, 10], [3, 10], [4, 6]] as const) {
+      const { bar, q } = mount('md', fit)
+      const lane = q('.status-lane')
+      const declared = css(bar, '--chrome-bar-gap')
+      expect(declared, `fit ${fit}`).toBe(`${gap}px`)
+      atToken('--chrome-bar-gap', declared!, () => {
+        expect(pxOf(bar, 'column-gap'), `fit ${fit}: the bar spaces its children by it`).toBe(gap)
+        expect((css(lane, 'margin') ?? '').replace(/\s+/g, ''), `fit ${fit}: and the lane cancels it`).toContain(`calc(-1*${gap}px)`)
+        expect(pxOf(lane, 'width')).toBe(0)
+        // (That it is the bar's one grower, `flex: 1 1 0`, is cockpit-panes.test.ts's, on the sheet that declares it.)
+      })
+    }
+  })
+
+  it('the station picker’s overhang is the bar’s gap (the picker reaches 10 px past the call, into it)', () => {
+    const { bar } = mount('md')
+    expect(css(bar, '--chrome-bar-gap')).toBe('10px')
+  })
+
+  it('no fit level, and no size class, hides the callsign, an area, the TX lamp, CAT or the clock', () => {
+    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock', '.shell-brand']
+    for (const vp of VIEWPORT_TIERS)
+      for (const fit of [0, 1, 2, 3, 4]) {
+        const { q } = mount(vp, fit)
+        for (const sel of NEVER) {
+          expect(css(q(sel), 'display'), `${vp} fit ${fit}: ${sel}`).not.toBe('none')
+          expect(css(q(sel), 'visibility'), `${vp} fit ${fit}: ${sel}`).toBeNull()
+        }
+      }
+  })
+})
+
+describe('⛔ the row’s four transmit buttons: last, at the right end, 32 px, at every size class', () => {
+  it.each(VIEWPORT_TIERS)('[data-viewport=%s]', (vp) => {
+    const { row, tx } = mount(vp)
+    expect(row.lastElementChild, 'the row’s last item').toBe(tx)
+    expect(css(tx, 'flex'), 'never squeezed').toBe('0 0 auto')
+    expect(css(tx, 'display')).not.toBe('none')
+    expect(css(tx, 'order'), 'never reordered').toBeNull()
+    for (const b of tx.querySelectorAll('button')) {
+      expect(pxOf(b, 'min-height'), `${b.textContent}: the floor for anything that transmits`).toBeGreaterThanOrEqual(32)
+      expect(css(b, 'display'), `${b.textContent}`).not.toBe('none')
+      expect(css(b, 'visibility'), `${b.textContent}`).toBeNull()
+    }
+    // The tools before it carry the row's free room, so the four keep the right end.
+    expect(css(document.querySelector('.shell-tools')!, 'margin-left')).toBe('auto')
+  })
+
+  it('with no tools before them the four still take the right end', () => {
+    const { row, tx } = mount('md')
+    row.querySelector('.shell-tools')!.remove()
+    expect(css(tx, 'margin-left')).toBe('auto')
+  })
+
+  it('TX On and TX Off are one button with a floor for its wider word, so the latch never moves Stop TX', () => {
+    const { tx } = mount('md')
+    expect(css(tx.querySelector('.op-btn.monitor')!, 'min-width')).toBe('5.2em')
+  })
+})
+
+describe('readability floors in the chrome: 12 px text, 28 px controls', () => {
+  it('the navigation’s buttons and the row’s tools', () => {
+    const { q } = mount('md')
+    expect(pxOf(q('.shell-area'), 'min-height')).toBeGreaterThanOrEqual(28)
+    expect(pxOf(q('.shell-section'), 'min-height')).toBeGreaterThanOrEqual(28)
+    expect(pxOf(q('.shell-row .theme-chip'), 'min-height')).toBeGreaterThanOrEqual(28)
+  })
+})
+
+describe('the side stage', () => {
+  it('is a column of its own after the screen, never an overlay; empty, it takes no room', () => {
+    const { q } = mount('xxl')
+    const stage = q('.shell-stage')
+    expect(q('.shell').lastElementChild).toBe(stage)
+    expect(css(stage, 'position'), 'in flow beside the screen').toBeNull()
+    expect(css(stage, 'display'), 'empty and hidden').toBe('none')
+    stage.removeAttribute('hidden')
+    expect(css(stage, 'display')).not.toBe('none')
+    expect(css(stage, 'flex')).toBe('0 0 auto')
+  })
+})

@@ -589,7 +589,13 @@ const MIGRATED = [
   // a transmit control) and its ▲ TX indicator, a state token, did not move at all.
   'App.tsx',
   'DetachedPanel.tsx',
-  'components/ModeNav.tsx',
+  'shell/ShellNav.tsx',
+  // The shell (the global bar's areas, the side stage's host, the "what moved" guide and its rows).
+  'shell/areas.ts',
+  'shell/AppShell.tsx',
+  'shell/SideStage.tsx',
+  'shell/WhatMoved.tsx',
+  'shell/whatMoved.ts',
   'components/NowBar.tsx',
   'components/TempoHeader.tsx',
   // CockpitHeader.tsx (graduated 2026-10-02). It sat on PARTIAL for the four
@@ -1013,7 +1019,7 @@ const PARTIAL = [
   // tooltips until the transmit-path batch, with the stop-line sweeps re-run. Everything else it
   // draws (the group's name, the TX state, Hold Tx, a remote stop's progress) is catalogued.
   'components/CockpitTxStrip.tsx',
-  'components/TopBar.tsx',
+  'shell/ShellBars.tsx',
   'components/UtcClock.tsx',
   'components/SetupHealth.tsx',
   'components/AprsCockpit.tsx',

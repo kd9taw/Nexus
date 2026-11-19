@@ -6,11 +6,12 @@
 // sharing `effective width − RAIL_CHROME − CENTER_MIN` between them (and index.html's preseed carries
 // the same two numbers). Both were measured in Chrome and written down as numbers, which means the
 // guarantee rests on the sheet still agreeing with them — and nothing checked that it did:
-//   · RAIL_CHROME is everything across the window that is neither rail nor conversation. It was
-//     first written as 161 (the navigation rail's border counted on top of its 88 px, where the
-//     sheet sizes every box border-box). Widen the rail, the layout's padding or its gap, or give a
-//     divider a width of its own, and the pair's fit silently leaves the conversation less than
-//     CENTER_MIN — the 0 px conversation L1-1 fixed, coming back by a few px at a time.
+//   · RAIL_CHROME is everything across the window that is neither rail nor conversation: the
+//     layout's padding and gaps (the navigation is the global bar above the screen; while a rail
+//     stood at the left its 88 px were in it too). Put anything beside the panes again, widen the
+//     layout's padding or its gap, or give a divider a width of its own, and the pair's fit silently
+//     leaves the conversation less than CENTER_MIN — the 0 px conversation L1-1 fixed, coming back
+//     by a few px at a time.
 //   · CENTER_MIN is only the conversation's floor if the grid renders the widths the hook fits: no
 //     sheet floor on the conversation's own track or cell above it, and no sheet floor on a rail
 //     above the hook's own (a rail the grid draws wider than the hook fitted takes the difference
@@ -21,8 +22,8 @@
 //
 // jsdom lays nothing out: these read the CASCADE (cssCascade.testkit — the real selector engine,
 // importance → specificity → source order), not the screen. What the screen does with them was
-// measured in Chrome by L1 (the three panes share exactly effective width − 160 at 1366×768 and
-// 1920×1080; End on both rails at 1920 leaves the conversation exactly 360 px).
+// measured in Chrome by L1 with the rail (effective width − 160 at 1366×768 and 1920×1080; End on
+// both rails at 1920 left the conversation exactly 360 px); the shell's probes hold it without one.
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { loadSheets, css, pxOf, atToken } from './cssCascade.testkit'
 import { CENTER_MIN, LEFT_MIN, RAIL_CHROME, RIGHT_MIN } from './usePaneWidths'
@@ -34,7 +35,6 @@ function mountThreePane(viewport: string) {
   document.documentElement.setAttribute('data-viewport', viewport)
   document.body.innerHTML =
     '<div id="root"><div class="app"><div class="shell">' +
-    '<nav class="mode-nav"></nav>' +
     '<main class="layout" data-three-pane>' +
     '<div class="grid-stations"></div>' +
     '<div class="pane-splitter left" role="separator"></div>' +
@@ -44,7 +44,7 @@ function mountThreePane(viewport: string) {
     '</main></div></div></div>'
   const q = (sel: string) => document.querySelector(sel)!
   return {
-    nav: q('.mode-nav'),
+    shell: q('.shell'),
     main: q('main.layout'),
     splitters: [q('.pane-splitter.left'), q('.pane-splitter.right')],
     center: q('.grid-center'),
@@ -87,11 +87,10 @@ beforeEach(() => {
 
 describe('RAIL_CHROME is what the sheet puts across the window besides the rails and the conversation', () => {
   for (const vp of SIDE_BY_SIDE) {
-    it(`[data-viewport='${vp}']: rail + padding + gaps + dividers = ${RAIL_CHROME} px`, () => {
-      const { nav, main, splitters } = mountThreePane(vp)
-      // The navigation rail, border included: every box is border-box (styles.css `*`).
-      expect(css(nav, 'box-sizing'), 'the rail is no longer border-box: its border adds to its width').toBe('border-box')
-      const rail = pxOf(nav, 'width')
+    it(`[data-viewport='${vp}']: padding + gaps + dividers = ${RAIL_CHROME} px, and nothing stands beside the panes`, () => {
+      const { shell, main, splitters } = mountThreePane(vp)
+      // The shell's body gives the screen its whole width: no padding of its own beside it.
+      const rail = (pxOf(shell, 'padding-left') || 0) + (pxOf(shell, 'padding-right') || 0)
       const pad = pxOf(main, 'padding-left') + pxOf(main, 'padding-right')
       const gap = pxOf(main, 'gap')
       const n = templateAt(main).length
@@ -104,7 +103,7 @@ describe('RAIL_CHROME is what the sheet puts across the window besides the rails
       expect(
         chrome,
         `at ${vp} the sheet puts ${chrome} px across the window besides the rails and the conversation ` +
-          `(rail ${rail} + padding ${pad} + ${n - 1} gaps of ${gap} + dividers ${dividers}), but ` +
+          `(beside the screen ${rail} + padding ${pad} + ${n - 1} gaps of ${gap} + dividers ${dividers}), but ` +
           `usePaneWidths.RAIL_CHROME is ${RAIL_CHROME}: the pair's fit now leaves the conversation ` +
           `${RAIL_CHROME - chrome} px off CENTER_MIN. Re-measure in Chrome and change RAIL_CHROME ` +
           'AND index.html\'s preseed together (index-preseed.test.ts holds them to each other).',
@@ -123,10 +122,9 @@ describe('RAIL_CHROME is what the sheet puts across the window besides the rails
   it('control: at sm the panes stack in one column (where RAIL_CHROME is not read by the layout)', () => {
     // The tier the constant does NOT speak for — and the positive control for templateAt's
     // element-scoped --rail-min read (sm declares one of its own).
-    const { main, nav } = mountThreePane('sm')
+    const { main } = mountThreePane('sm')
     expect(css(main, '--rail-min'), 'the sm rail floor the template read relies on is gone').toBe('190px')
     expect(templateAt(main)).toEqual(['1fr'])
-    expect(css(nav, 'width')).toBe('100%')
   })
 })
 

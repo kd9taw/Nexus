@@ -15091,13 +15091,10 @@ export const EN = {
   'detached.fdClub.off.wait': 'Leave this window open. The board fills in by itself the moment sync starts.',
   'detached.unavailable': 'Panel “{{panel}}” isn’t available as a standalone window yet.',
 
-  // ── The navigation rail ─────────────────────────────────────────────────────────────
+  // ── The navigation (the global bar's areas and the sections under them) ────────────
   // Every `label` a MODE names — FT, Tempo, Phone, CW, RTTY, PSK, SSTV, APRS — and the two
-  // programme/event names (Field Day, POTA/SOTA) stay in `components/ModeNav.tsx`. Their
-  // TOOLTIPS are prose and live here.
-  'nav.aria': 'Operating mode',
-  'nav.digital.group.label': 'Digital',
-  'nav.digital.group.aria': 'Digital modes',
+  // programme/event names (Field Day, POTA/SOTA) stay in `shell/ShellNav.tsx`. Their
+  // TOOLTIPS are prose and live here. The areas' own words are under `frame.*`, below.
   'nav.digital.ft.title': 'FT weak-signal cockpit — FT8 / FT4 (pick the tier in the top bar)',
   'nav.digital.tempo.title':
     'Tempo — two-way free-text calling (TempoFast / TempoDeep), with Roam (coordinated QSY) inside',
@@ -15149,8 +15146,6 @@ export const EN = {
     'Repeaters — build channel lists for your radios: local repeaters → CHIRP CSV, rig memories, or tune-now',
   // The rail's "more below" cue (ModeNav): {{n}} is how many sections sit below the fold. The title is
   // also the button's accessible name, so it starts with the label's own words (WCAG 2.5.3, label in name).
-  'nav.more.label': '{{n}} more',
-  'nav.more.title': '{{n}} more sections below — show them',
   'nav.order.reset.label': 'Reset order',
   'nav.order.reset.title': 'Reset the section order to default',
   'nav.mode.title': 'Active operating mode',
@@ -16318,4 +16313,42 @@ export const EN = {
   // key that two surfaces want to word differently cannot be split later without orphaning
   // both translations. When in doubt, give the surface its own key.
   'common.dismiss': 'Dismiss',
+  // ── The shell: the global bar's areas, its second row, the side stage, the what-moved guide ──
+  'frame.area.operate': 'Operate',
+  'frame.area.hunt': 'Hunt',
+  'frame.area.log': 'Log',
+  'frame.area.events': 'Events',
+  'frame.area.station': 'Station',
+  'frame.area.networks': 'Networks',
+  'frame.areas.aria': 'Areas',
+  'frame.sections.aria': '{{area}} sections',
+  'frame.networks.soon': 'Networks — its screens arrive in a later version',
+  'frame.now.title': 'Now — the band, who hears you, what you need and the live feeds',
+  'frame.dial.title': 'Dial frequency and mode',
+  'frame.tools.aria': 'Screen tools',
+  'frame.stage.aria': 'Side stage',
+  'frame.moved.title': 'What moved',
+  'frame.moved.intro': 'The layout changed in this version. Everything is still here; this is where the things you knew went.',
+  'frame.moved.col.what': 'What',
+  'frame.moved.col.from': 'Where it was',
+  'frame.moved.col.to': 'Where it is now',
+  'frame.moved.close': 'Got it',
+  'frame.moved.nav.what': 'The sections',
+  'frame.moved.nav.from': 'The rail down the left side',
+  'frame.moved.nav.to': 'Eight areas in the top bar. Each area lists its sections in the row below and reopens where you left it.',
+  'frame.moved.tx.what': 'TX Off, Tune, Stop TX and Hold Tx on the screens without a cockpit',
+  'frame.moved.tx.from': 'The top bar',
+  'frame.moved.tx.to': 'The right end of the row under it',
+  'frame.moved.now.what': 'The NOW chips (band, getting out, needs, feeds)',
+  'frame.moved.now.from': 'Their own line under the top bar',
+  'frame.moved.now.to': 'In the top bar; on a full bar, behind the NOW button',
+  'frame.moved.badge.what': 'The operating-mode badge',
+  'frame.moved.badge.from': 'The foot of the rail',
+  'frame.moved.badge.to': 'The top bar, beside the clock',
+  'frame.moved.ft.what': 'The FT mode buttons, the Tx cycle, the slot clock, Sync and DT',
+  'frame.moved.ft.from': 'The top bar, on every screen',
+  'frame.moved.ft.to': 'The row under it, on the FT and Tempo screens',
+  'frame.moved.help.what': 'Help, Field and the RX level',
+  'frame.moved.help.from': 'The top bar',
+  'frame.moved.help.to': 'The row under it',
 } satisfies Record<string, Message>

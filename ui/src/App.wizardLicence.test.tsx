@@ -199,9 +199,9 @@ async function mount(hash: string): Promise<void> {
 }
 /** Open the wizard again from Settings, by the Radio tab's button or the App tab's link (beside Features). */
 async function openRerun(from: 'radio' | 'app') {
-  // Finish lands on the operating screen; the gear in the mode rail goes back to Settings. It is
-  // looked up inside the rail, for the same reason the wizard's controls are looked up in the wizard.
-  const rail = within(screen.getByRole('navigation', { name: EN['nav.aria'] }))
+  // Finish lands on the operating screen; the Settings area in the global bar goes back to Settings.
+  // It is looked up inside the areas, for the same reason the wizard's controls are looked up in the wizard.
+  const rail = within(screen.getByRole('navigation', { name: EN['frame.areas.aria'] }))
   const gear = rail.queryByRole('button', { name: EN['nav.settings.label'] })
   if (gear && gear.getAttribute('aria-current') !== 'page') fireEvent.click(gear)
   fireEvent.click(await screen.findByRole('tab', { name: EN[`settings.tabs.${from}`] }))
@@ -212,6 +212,8 @@ async function openRerun(from: 'radio' | 'app') {
 /** A station that has used Nexus, in Settings. */
 async function mountStation() {
   localStorage.setItem('nexus.features.wizardSeen', '1')
+  // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+  localStorage.setItem('nexus.shell.movedSeen', '1')
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'everything', enabled: {} }))
   await mount('#settings')
 }

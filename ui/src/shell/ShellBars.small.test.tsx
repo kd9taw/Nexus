@@ -1,32 +1,34 @@
 // @vitest-environment jsdom
 //
-// THE TOP BAR AT THE SMALL SIZE (operator, 2026-10-01) — COMPUTED, never presence-matched.
+// THE SHELL'S BARS AT EVERY SIZE CLASS — COMPUTED, never presence-matched.
 //
-// At sm and xs every screen without FT drops the FT-only items from the bar (the eleven mode pills,
-// the Tx cycle, the slot countdown, Sync and DT), which takes it from four lines to two. Operate and
-// Tempo keep them: the pills fold into one mode button and the Tx cycle loses its small captions.
-// Larger windows are unchanged. The drop is CSS keyed on `[data-viewport]`, which jsdom never
-// applies, so this file applies it: it reads the sheet the bar renders under (styles.css), renders
-// the REAL TopBar with the props App passes on Field
-// Day, Operate and Tempo, and computes at every size class the winning `display` and `visibility`
-// of each item and of every ancestor up to <html> (`!important`, then specificity with
-// :is/:not/:where/:has, then source order), matching through jsdom's own selector engine.
+// What is in the two bars is decided by the screen (ShellBars `chromeFor`), not by the window's size:
+// off the FT screens the FT-only items (the mode tier, the Tx cycle, the slot countdown, Sync and DT)
+// are not drawn at any size, and the screens with no cockpit carry the four transmit buttons at the
+// right end of the second row. The only thing a size class changes is on the FT screens at sm and xs:
+// the eleven pills fold into one mode button and the Tx cycle loses its small captions. That fold is
+// CSS keyed on `[data-viewport]`, which jsdom never applies, so this file applies it: it reads the
+// sheets the bars render under (styles.css, cockpit-panes.css, shell/shell.css, in import order),
+// renders the REAL bars as App draws them on the Contest screen, Operate and Tempo, and computes at
+// every size class the winning `display` and `visibility` of each item and of every ancestor up to
+// <html> (`!important`, then specificity with :is/:not/:where/:has, then source order), matching
+// through jsdom's own selector engine.
 //
-// ⚠️ THE TX CLUSTER IS THE POINT. App's `hideDigitalChrome` hides the FT items AND the bar's TX
-// cluster, and on Field Day and every other screen without a cockpit that cluster is the only Stop
-// TX. So the small-size drop has its own flag (`ftScreen`), and the first test is that NO rule in
-// the sheet, conditional or not, hides TX On/Off, Tune, Stop TX or Hold Tx at any size.
+// ⚠️ THE TRANSMIT BUTTONS ARE THE POINT. On the Contest screen and every other screen without a
+// cockpit they are the only Stop TX, so the first test is that NO rule in any of the sheets,
+// conditional or not, hides TX On/Off, Tune, Stop TX or Hold Tx, or the row they stand in, at any
+// size. The same is held for the navigation: no rule hides an area or a section at any size.
 //
-// WHAT THIS DOES NOT PROVE: geometry. A rule that moved the cluster off screen, shrank it to 0×0 or
-// covered it passes here. The real-browser sweep (the bar's lines on the twelve screens, Stop TX
-// reachable and enabled on every screen at every pinned scale) and scripts/browser-probe are the
-// instruments for that. The App-level half (the twelve screens really render the bar's Stop TX,
-// enabled and sending halt_tx) is in stop-control-wiring.test.tsx.
+// WHAT THIS DOES NOT PROVE: geometry. A rule that moved the buttons off screen, shrank them to 0×0
+// or covered them passes here. The real-browser sweeps (Stop TX reachable and enabled on every screen
+// at every size and scale: scripts/browser-probe --desktop stopvisible, topbar, nav) are the
+// instruments for that. The App-level half (the screens really render the row's Stop TX, enabled and
+// sending halt_tx) is in stop-control-wiring.test.tsx.
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest'
 import { render, cleanup, screen, fireEvent, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus, Tier } from '../types'
 
 // THE BUDGET (2026-10-08). The top bar renders for real at each size, and the FT-only case's time scales with the CPU it
@@ -173,10 +175,10 @@ function specificity(sel: string): Spec {
   return s
 }
 
-const RULES = parseRules(read('../styles.css')).filter(
+const RULES = parseRules(read('../styles.css') + '\n' + read('../cockpit-panes.css') + '\n' + read('./shell.css')).filter(
   (r) => r.display || r.visibility,
 )
-const BAR_WORDS = /topbar|tier-|tx-period|op-controls|op-btn|slot-clock|timesync|clock-repair|dt-readout|txrx|theme-chip/
+const BAR_WORDS = /shell-|topbar|tier-|tx-period|op-controls|op-btn|slot-clock|timesync|clock-repair|dt-readout|txrx|theme-chip/
 
 /** Selectors a bar class appears in that jsdom could not evaluate. Collected, then asserted empty:
  *  skipping one would let a rule hide the cluster unseen. */
@@ -224,7 +226,7 @@ function anyHider(el: Element): string[] {
   )
 }
 
-const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 const SMALL = new Set(['xs', 'sm'])
 
 const radio = {
@@ -251,9 +253,8 @@ const radio = {
 
 const noop = () => {}
 
-/** The bar as App mounts it on `screenName` (App.tsx's TopBar props for that view). */
+/** The two bars as App draws them on `screenName`. */
 function bar(screenName: 'fieldDay' | 'operate' | 'chat', over: Record<string, unknown> = {}) {
-  const ft = screenName !== 'fieldDay'
   return render(
     <div className="app">
       <TopBar
@@ -275,10 +276,7 @@ function bar(screenName: 'fieldDay' | 'operate' | 'chat', over: Record<string, u
         field={false}
         onFieldChange={noop}
         fdActive={screenName === 'fieldDay'}
-        hideTxControls={ft}
-        hideFrequencyControl={ft}
-        hideDigitalChrome={false}
-        ftScreen={ft}
+        view={screenName}
         {...over}
       />
     </div>,
@@ -304,21 +302,24 @@ afterEach(() => {
   delete document.documentElement.dataset.viewport
 })
 
-describe('the top bar at the small size', () => {
-  it('reads the sheet, and every selector that names a bar class was evaluated', () => {
+describe('the shell’s bars at every size class', () => {
+  const CHROME = 'header.shell-bar, .shell-row'
+
+  it('reads the sheets, and every selector that names a bar class was evaluated', () => {
     // Control: the parse found the rules this file is about, so a green below is not an empty sheet.
     expect(RULES.some((r) => r.selector.includes('.tier-menu-btn') && r.display?.value === 'none')).toBe(true)
-    expect(RULES.some((r) => r.selector.includes(".topbar:not(.topbar--ft)"))).toBe(true)
+    expect(RULES.some((r) => r.selector.includes('.shell-row .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn)'))).toBe(true)
     const { container } = bar('fieldDay')
-    for (const el of q(container, 'header.topbar *')) for (const r of RULES) matches(el, r)
+    for (const root of q(container, CHROME)) for (const el of [root, ...root.querySelectorAll('*')]) for (const r of RULES) matches(el, r)
     expect([...unreadable]).toEqual([])
   })
 
-  it('no rule in the sheet hides the TX cluster, at any size: on Field Day it is the only Stop TX', () => {
+  it('no rule in the sheets hides the transmit buttons, at any size: on the Contest screen they are the only Stop TX', () => {
     const { container } = bar('fieldDay')
-    const cluster = one(container, 'header.topbar .op-controls')
-    const buttons = q(container, 'header.topbar .op-controls button')
+    const cluster = one(container, '.shell-row > .op-controls')
+    const buttons = q(container, '.shell-row > .op-controls button')
     expect(buttons.map((b) => b.textContent)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
+    expect(cluster.parentElement!.lastElementChild, 'the row’s last item').toBe(cluster)
     for (const vp of VIEWPORTS) {
       document.documentElement.dataset.viewport = vp
       for (let e: Element | null = cluster; e; e = e.parentElement) expect(anyHider(e), `${vp}: ${e.className}`).toEqual([])
@@ -329,30 +330,51 @@ describe('the top bar at the small size', () => {
     }
   })
 
-  it('the screens without FT drop exactly the FT-only items, and only at sm and xs', () => {
+  it('CONTROL: a planted rule that hides the row at one size is caught by the same reading', () => {
     const { container } = bar('fieldDay')
-    const ftOnly = {
-      pills: one(container, 'header.topbar > .tier-toggle:not(.tx-period)'),
-      cycle: one(container, 'header.topbar > .tx-period'),
-      slot: one(container, 'header.topbar .slot-clock'),
-      sync: one(container, 'header.topbar .timesync'),
-      repair: one(container, 'header.topbar .clock-repair'),
-      dt: one(container, 'header.topbar .dt-readout'),
+    const stop = one(container, '.shell-row [data-stop-control="stop-tx"]')
+    const planted: Rule = { selector: "[data-viewport='sm'] .shell-row", display: { value: 'none', important: false }, visibility: null, order: 1e9, cond: null }
+    RULES.push(planted)
+    try {
+      document.documentElement.dataset.viewport = 'sm'
+      expect(hidden(stop)).toBe(true)
+      expect(anyHider(stop.closest('.shell-row')!)).toEqual([planted.selector])
+    } finally {
+      RULES.pop()
     }
+  })
+
+  it('no rule hides an area or a section at any size: navigation is never folded away', () => {
+    for (const screenName of ['fieldDay', 'operate'] as const) {
+      const { container } = bar(screenName)
+      const nav = q(container, '.shell-areas > button, .shell-sections > button')
+      expect(q(container, '.shell-areas > button')).toHaveLength(8)
+      expect(q(container, '.shell-sections > button').length).toBeGreaterThanOrEqual(2)
+      for (const vp of VIEWPORTS) {
+        document.documentElement.dataset.viewport = vp
+        for (const b of nav) expect(hidden(b), `${screenName} ${vp}: ${b.textContent}`).toBe(false)
+      }
+      cleanup()
+    }
+  })
+
+  it('the screens without FT draw none of the FT-only items, and keep everything else at every size', () => {
+    const { container } = bar('fieldDay')
+    expect(q(container, '.tier-toggle, .tx-period, .slot-clock, .timesync, .clock-repair, .dt-readout, .tier-menu-btn')).toEqual([])
     const kept = {
-      brand: one(container, 'header.topbar > .brand'),
-      readout: one(container, 'header.topbar > .radio-readout'),
-      plate: one(container, 'header.topbar .txrx-indicator'),
-      meter: one(container, 'header.topbar .rx-level'),
-      utc: one(container, 'header.topbar .utc-clock'),
-      chips: one(container, 'header.topbar > .topbar-chips'),
-      ...Object.fromEntries(q(container, 'header.topbar > .topbar-chips > button, header.topbar > .op-chip').map((b) => [b.textContent!, b])),
+      brand: one(container, 'header.shell-bar > .shell-brand'),
+      call: one(container, 'header.shell-bar > .mycall'),
+      dial: one(container, 'header.shell-bar > .shell-dial'),
+      plate: one(container, 'header.shell-bar > .txrx-indicator'),
+      cat: one(container, 'header.shell-bar > .shell-cat'),
+      utc: one(container, 'header.shell-bar > .utc-clock'),
+      meter: one(container, '.shell-row .rx-level'),
+      tools: one(container, '.shell-row > .shell-tools'),
+      ...Object.fromEntries(q(container, '.shell-row > .shell-tools > button, header.shell-bar > .op-chip').map((b) => [b.textContent!, b])),
     }
     expect(Object.keys(kept)).toEqual(expect.arrayContaining(['Help', 'Field', 'Set operator']))
-    expect(q(container, '.tier-menu-btn'), 'no mode button off the FT screens').toEqual([])
     for (const vp of VIEWPORTS) {
       document.documentElement.dataset.viewport = vp
-      for (const [name, el] of Object.entries(ftOnly)) expect(hidden(el), `${vp}: ${name}`).toBe(SMALL.has(vp))
       for (const [name, el] of Object.entries(kept)) expect(hidden(el), `${vp}: ${name}`).toBe(false)
     }
   })
@@ -361,20 +383,20 @@ describe('the top bar at the small size', () => {
     '%s keeps them: one mode button for the eleven pills, the Tx cycle without its captions, at sm and xs only',
     (screenName) => {
       const { container } = bar(screenName)
-      expect(container.querySelector('header.topbar')!.classList.contains('topbar--ft')).toBe(true)
-      const pills = q(container, 'header.topbar > .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn)')
+      expect(container.querySelector('.shell-row')!.classList.contains('shell-row--ft')).toBe(true)
+      const pills = q(container, '.shell-tools > .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn)')
       expect(pills).toHaveLength(11)
-      const menu = one(container, 'header.topbar > .tier-toggle:not(.tx-period) > .tier-menu-btn')
-      const cycle = q(container, 'header.topbar > .tx-period > .tier-btn')
+      const menu = one(container, '.shell-tools > .tier-toggle:not(.tx-period) > .tier-menu-btn')
+      const cycle = q(container, '.shell-tools > .tx-period > .tier-btn')
       expect(cycle).toHaveLength(3)
-      const captions = q(container, 'header.topbar > .tx-period small')
+      const captions = q(container, '.shell-tools > .tx-period small')
       expect(captions).toHaveLength(3)
       const keptAlways = [
-        one(container, 'header.topbar .slot-clock'),
-        one(container, 'header.topbar .timesync'),
-        one(container, 'header.topbar .clock-repair'),
-        one(container, 'header.topbar .dt-readout'),
-        one(container, 'header.topbar > .topbar-chips'),
+        one(container, '.shell-row .slot-clock'),
+        one(container, '.shell-row .timesync'),
+        one(container, '.shell-row .clock-repair'),
+        one(container, '.shell-row .dt-readout'),
+        one(container, '.shell-row > .shell-tools'),
       ]
       for (const vp of VIEWPORTS) {
         document.documentElement.dataset.viewport = vp

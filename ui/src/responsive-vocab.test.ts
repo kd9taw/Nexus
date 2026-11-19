@@ -23,9 +23,10 @@ import { spawnSync } from 'node:child_process'
 //      state, not a stopgap. Converting `.ui-dialog`'s 12vh/84vh to --vh-eff
 //      would mis-position the dialog: --vh-eff is pre-divided for in-`.app` use.
 //   4. A converted rule must not out-cascade what its @media body used to lose
-//      to: `@media (…) { .mode-btn { } }` was (0,1,0); `[data-viewport='sm']
-//      .mode-btn` is (0,2,0) and started beating `.mode-btn.sub`. Attribute keys
-//      that stand in for a media CONDITION go in `:where()` (zero specificity).
+//      to: `@media (…) { .x { } }` was (0,1,0) and `[data-viewport='sm'] .x` is
+//      (0,2,0). Attribute keys that stand in for a media CONDITION go in
+//      `:where()` (zero specificity). (The rule this was found on, the old rail's
+//      buttons, left with the rail; the guidance stands for the next conversion.)
 //   5. Nothing keyed on [data-viewport] may declare a value that JS publishes as
 //      an INLINE style on the same element (<html>) — inline always wins.
 //
@@ -38,7 +39,10 @@ import { spawnSync } from 'node:child_process'
 const raw =
   readFileSync(fileURLToPath(new URL('./styles.css', import.meta.url)), 'utf8') +
   '\n' +
-  readFileSync(fileURLToPath(new URL('./cockpit-panes.css', import.meta.url)), 'utf8')
+  readFileSync(fileURLToPath(new URL('./cockpit-panes.css', import.meta.url)), 'utf8') +
+  '\n' +
+  // The shell's sheet (the global bar and its second row): chrome, held to the same vocabulary.
+  readFileSync(fileURLToPath(new URL('./shell/shell.css', import.meta.url)), 'utf8')
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '')
 
 interface Rule {
@@ -65,21 +69,6 @@ function splitSelectorList(sel: string): string[] {
   }
   out.push(sel.slice(start))
   return out
-}
-
-/** Specificity of the selector shapes this sheet uses (classes, attributes,
- *  pseudo-classes, type selectors; `:where()` contributes zero by definition).
- *  Returned as a comparable number — no ID selector in this sheet gets near
- *  the 100s, and the sheet has no `!important` on the rules compared here. */
-function specificity(sel: string): number {
-  const s = sel.replace(/:where\([^()]*\)/g, ' ')
-  const ids = (s.match(/#[\w-]+/g) ?? []).length
-  const classes =
-    (s.match(/\.[\w-]+/g) ?? []).length +
-    (s.match(/\[[^\]]*\]/g) ?? []).length +
-    (s.match(/(?<!:):[\w-]+(?:\([^()]*\))?/g) ?? []).length
-  const types = (s.match(/(?:^|[\s>+~])([a-z][\w-]*)/g) ?? []).length
-  return ids * 10000 + classes * 100 + types
 }
 
 /** Brace-aware rule walk. @media/@supports nest (rules inside carry the
@@ -233,29 +222,6 @@ describe('responsive vocabulary', () => {
     expect(
       offenders,
       `these declare rail widths on <html>, where usePaneWidths' inline vars always win:\n${offenders.join('\n')}`,
-    ).toEqual([])
-  })
-
-  it('the narrow collapse does not out-cascade the compact .mode-btn.sub variant', () => {
-    // Conversion cascade fidelity. `@media (max-width:900px) { .mode-btn {…} }` was
-    // (0,1,0) and LOST to `.mode-btn.sub` (0,2,0), so the Digital sub-mode buttons
-    // kept min-height:0 / 6px·space-1 padding / 3px gap in the horizontal nav strip.
-    // Rewritten as `[data-viewport='sm'] .mode-btn` the rule is (0,2,0) and, being
-    // later in the file, started winning — refattening every sub button to a 44px
-    // touch target and a wider gap, in the one layout where width is scarcest (and
-    // which now only a pinned-zoom operator ever sees). `:where()` restores (0,1,0).
-    const sub = RULES.find((r) => r.selector === '.mode-btn.sub')
-    expect(sub, '.mode-btn.sub rule must exist').toBeTruthy()
-    const narrow = RULES.filter(
-      (r) => /\[data-viewport=/.test(r.selector) && /(^|\s)\.mode-btn$/.test(r.selector),
-    )
-    expect(narrow.length, 'the narrow .mode-btn collapse must exist').toBeGreaterThan(0)
-    const offenders = narrow
-      .filter((r) => specificity(r.selector) >= specificity(sub!.selector))
-      .map((r) => `${r.selector}  (${specificity(r.selector)} ≥ .mode-btn.sub ${specificity(sub!.selector)})`)
-    expect(
-      offenders,
-      `these beat .mode-btn.sub and undo its compact sizing — wrap the viewport key in :where():\n${offenders.join('\n')}`,
     ).toEqual([])
   })
 

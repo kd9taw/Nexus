@@ -40,7 +40,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
 import { OperateQsoStrip } from './components/OperateQsoStrip'
-import { TopBar } from './components/TopBar'
+import { ChromeBars as TopBar } from './shell/chrome.testkit'
 import {
   MODES,
   chainOf,

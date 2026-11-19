@@ -7,7 +7,7 @@
 // real menu and asserts the item calls back.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus } from '../types'
 
 // THE BUDGET (2026-10-09). The slowest case here, "opens the guide from the top bar", takes 0.26 s and 0.30 s on one

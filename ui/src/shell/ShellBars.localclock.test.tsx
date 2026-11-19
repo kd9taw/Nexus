@@ -6,7 +6,7 @@
 // away. The local clock is an extra, off unless the operator turns it on.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus } from '../types'
 import { EN } from '../i18n'
 

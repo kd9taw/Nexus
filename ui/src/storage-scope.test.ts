@@ -200,6 +200,9 @@ export const PER_SURFACE = [
   'nexus.split.sstv.stage',
   // Tempo's waterfall strip (2026-10-26): a % of THIS window's workspace grid, the same kind.
   'nexus.split.tempo.waterfall',
+  // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
+  // `nexus.view` is where it left off.
+  'nexus.shell.last',
   'nexus.view',
   'nexus.waterfall.dss',
   'nexus.waterfall.flow',
@@ -329,6 +332,8 @@ const SHARED = [
   'nexus.dxped.chasing',
   'nexus.features.v1',
   'nexus.features.wizardSeen',
+  // The "what moved" guide has been read (shell/whatMoved): once per person, like the wizard's mark.
+  'nexus.shell.movedSeen',
   // ★-pinned JS8 calls. SHARED, and NOT durable: which calls this operator is holding at the
   // top of the roster is a fact about the operator rather than a window, but it is about who is
   // on the band right now — one click to remake, meaningless tomorrow — so it does not join the

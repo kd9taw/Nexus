@@ -565,10 +565,10 @@ describe('the entry transmits nothing, and Esc is still the stop', () => {
     expect(keyingSince(from)).toEqual([])
   })
 
-  it('control: the sweep sees a transmit command — the top bar’s Stop TX, and the screen’s Running', async () => {
+  it('control: the sweep sees a transmit command — the second row’s Stop TX, and the screen’s Running', async () => {
     const host = await contestScreen()
     const from = mark()
-    fireEvent.click(within(document.querySelector('header.topbar') as HTMLElement).getByRole('button', { name: /^stop tx$/i }))
+    fireEvent.click(within(document.querySelector('.shell-row') as HTMLElement).getByRole('button', { name: /^stop tx$/i }))
     fireEvent.click(within(host.querySelector('main.layout.single') as HTMLElement).getByRole('button', { name: t('fieldDay.role.running') }))
     await waitFor(() => expect(keyingSince(from)).toEqual(['halt_tx', 'set_mode']))
   })

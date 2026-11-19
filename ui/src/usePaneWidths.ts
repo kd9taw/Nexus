@@ -12,12 +12,11 @@ export const LEFT_DEFAULT = 300
  *  monitor and opened at 1366×768 left the conversation 0 px wide. */
 export const CENTER_MIN = 360
 /** Everything across the window at md and up that is neither rail nor conversation, in CSS px:
- *  the navigation rail (`.mode-nav`, 88 px with its border inside: the sheet sizes every box
- *  border-box), the three-pane layout's padding either side and the four gaps between its five
- *  tracks (`--gap`, 12 px; the two dividers' own tracks are 0 wide, their 8 px taken back by their
- *  margins). Measured in Chrome at 1366×768 and 1920×1080: the three panes share exactly
- *  effective width − 160. */
-export const RAIL_CHROME = 88 + 2 * 12 + 4 * 12
+ *  the three-pane layout's padding either side and the four gaps between its five tracks (`--gap`,
+ *  12 px; the two dividers' own tracks are 0 wide, their 8 px taken back by their margins). The
+ *  navigation is the global bar above the screen, so nothing else stands beside the panes: the three
+ *  share exactly effective width − 72. (It was 160 while a navigation rail stood at the left, 88 px.) */
+export const RAIL_CHROME = 2 * 12 + 4 * 12
 
 const KEY_RIGHT = 'tempo-right-rail-w'
 const KEY_LEFT = 'tempo-left-rail-w'

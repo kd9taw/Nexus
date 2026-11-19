@@ -11,7 +11,7 @@
 //   · the bar's TX cluster (TX On/Off, Tune, Stop TX, Hold Tx) is unchanged at every size.
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus, Tier } from '../types'
 
 vi.mock('../api', async (importOriginal) => ({
@@ -40,7 +40,9 @@ const TIERS: Array<[Tier, string]> = [
   ['Q65', 'Q65'], ['MSK144', 'MSK144'], ['JT65', 'JT65'], ['FST4', 'FST4'], ['FST4W', 'FST4W'],
 ]
 
-function bar(radio: Partial<RadioStatus>, calls: string[], ft = false) {
+// `ft`: the FT screen (Operate), where the mode tier and the Tx cycle are. Off it, the Logbook: the
+// row carries the four transmit buttons instead.
+function bar(radio: Partial<RadioStatus>, calls: string[], ft = true) {
   const r = {
     dialMhz: 14.074, band: '20m', sideband: 'USB', rigMode: 'USB', rigConfirmed: true, nextSlotMs: 0,
     txEven: true, txCycleAuto: false, txEnabled: false, txAllowed: true, transmitting: false, tuning: false,
@@ -88,7 +90,7 @@ describe('FT presentation: the Tx cycle is the same three controls at every size
     document.documentElement.dataset.viewport = vp
     const calls: string[] = []
     const { container } = bar({ txCycleAuto: false, txEven: false }, calls, true)
-    expect(container.querySelector('header.topbar')!.classList.contains('topbar--ft')).toBe(true)
+    expect(container.querySelector('.shell-row')!.classList.contains('shell-row--ft')).toBe(true)
     const btns = cycle(container)
     expect(names(btns)).toEqual(['Auto cycle', 'Tx 1st even', 'Tx 2nd odd'])
     for (const name of ['Auto cycle', 'Tx 1st even', 'Tx 2nd odd']) expect(screen.getByRole('button', { name }), `${vp}: ${name}`).toBeTruthy()
@@ -112,12 +114,10 @@ describe('FT presentation: every tier is reachable at every size and picks exact
     document.documentElement.dataset.viewport = vp
     const calls: string[] = []
     const { container } = bar({}, calls)
-    if (vp === 'sm') {
-      // Off the FT screens the small size drops the tiers from the bar (unchanged, TopBar.small.test.tsx).
-      return
-    }
-    if (FOLDS.has(vp)) {
-      const trigger = container.querySelector('.tier-menu-folded') as HTMLButtonElement
+    // At sm the sheet folds the pills into the one mode button (ShellBars.small.test.tsx computes it);
+    // at md and lg the component does.
+    if (FOLDS.has(vp) || vp === 'sm') {
+      const trigger = container.querySelector('.tier-menu-btn') as HTMLButtonElement
       for (const [tier, label] of TIERS) {
         fireEvent.keyDown(trigger, { key: 'Enter' })
         const menu = await screen.findByRole('menu')
@@ -140,7 +140,7 @@ describe('FT presentation: the bar’s TX cluster is untouched at every size', (
   it.each(SIZES)('at %s: TX Off, Tune, Stop TX, Hold Tx, each calling its own handler', (vp) => {
     document.documentElement.dataset.viewport = vp
     const calls: string[] = []
-    const { container } = bar({}, calls)
+    const { container } = bar({}, calls, false)
     const btns = [...container.querySelectorAll('.op-controls > button')] as HTMLButtonElement[]
     expect(names(btns)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
     btns.forEach((b) => fireEvent.click(b))

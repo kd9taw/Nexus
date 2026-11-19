@@ -5,7 +5,7 @@
 // no-op gets reported as broken, and was.
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus } from '../types'
 
 beforeAll(() => {
@@ -29,6 +29,7 @@ function bar(r: RadioStatus) {
   const noop = () => {}
   return render(
     <TopBar
+      ftScreen
       mycall="KD9TAW" mygrid="EN52xa" radio={r} link={{ tier: 'FT8' } as never} bandPlan={[]}
       onSetFrequency={noop} onSetTxEnabled={noop} onSetTune={noop} onHaltTx={noop}
       onSetTxEven={noop} onSetTxCycleAuto={noop} onSetHoldTxFreq={noop}

@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { Activity, PanelRight, Radio, SignalHigh, Target } from 'lucide-react'
 import { t } from '../i18n'
 import type { AppSnapshot, FeedHealth, FeedStatus, PropagationSnapshot } from '../types'
-import type { View } from './ModeNav'
+import type { View } from '../features/registry'
 import { azimuthLabel, backendAzimuth } from '../grid'
 import { useBandConditions } from '../bandConditions'
 

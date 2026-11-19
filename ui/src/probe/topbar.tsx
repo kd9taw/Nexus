@@ -10,7 +10,7 @@
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
-import { TopBar } from '../components/TopBar'
+import { ChromeBars as TopBar } from '../shell/chrome.testkit'
 import { setStatus } from '../status'
 import { slotUnkeyFailedLane } from '../features/slotUnkeyFailed'
 import { useViewport, useViewportClass } from '../useViewport'

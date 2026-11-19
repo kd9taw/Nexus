@@ -15,6 +15,7 @@
 // AT THE WIRE, IN THE REAL App (App.sstvToPhone.test.tsx's idiom).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, waitFor } from '@testing-library/react'
+import { navButton, shownSection } from './shell/nav.testkit'
 import type { AppSnapshot } from './types'
 import App from './App'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
@@ -117,11 +118,7 @@ async function mountOn(view: string): Promise<void> {
 }
 
 /** The screen in front of the operator: the navigation's current button. */
-const shown = () => document.querySelector('.mode-nav .mode-btn[aria-current="page"] .mode-label')?.textContent
-const navButton = (label: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
+const shown = shownSection
 const entries = () => bridgeCalls.filter((c) => c.cmd === 'set_operating_mode')
 
 let phoneLabel = ''
@@ -169,9 +166,9 @@ afterEach(() => {
 /** The nav labels, read off the real navigation rather than assumed. */
 function readLabels(): void {
   const byAria = (re: RegExp) =>
-    [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')]
+    [...document.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section')]
       .find((b) => re.test(b.getAttribute('aria-label') ?? ''))
-      ?.querySelector('.mode-label')?.textContent ?? ''
+      ?.textContent ?? ''
   phoneLabel = byAria(/phone/i)
   cwLabel = byAria(/^cw|\bcw\b/i)
   ftLabel = byAria(/ft8/i)
@@ -232,9 +229,9 @@ describe('a computer driving a station in the Keyboard section', () => {
   // PSK and JTTY are one section ('keyboard'); the station names the modem on the air
   // (`keyboardMode`), and the screen follows that.
   const byAria = (re: RegExp) =>
-    [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')]
+    [...document.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section')]
       .find((b) => re.test(b.getAttribute('aria-label') ?? ''))
-      ?.querySelector('.mode-label')?.textContent ?? ''
+      ?.textContent ?? ''
   const keyboardFeatures = () =>
     localStorage.setItem(
       'nexus.features.v1',

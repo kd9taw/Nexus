@@ -25,7 +25,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { CockpitHeader } from './CockpitHeader'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from '../shell/chrome.testkit'
 import {
   MODES as BASE_AND_SENTINEL_MODES,
   SKIN_MODES,

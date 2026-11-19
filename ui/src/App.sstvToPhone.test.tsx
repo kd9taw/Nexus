@@ -18,7 +18,8 @@
 //   · Entering the SSTV screen still asserts nothing (RX-first).
 //   · The backend has a `keep_dial` parameter to receive it.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, act, fireEvent, waitFor } from '@testing-library/react'
+import { render, cleanup, act, waitFor } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { AppSnapshot } from './types'
@@ -101,12 +102,8 @@ async function mountOn(view: string): Promise<void> {
 /** The navigation's button for a section, by its visible label, and what the click sent to
  *  `set_operating_mode`. */
 async function entriesSentBy(label: string): Promise<Record<string, unknown>[]> {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, `no navigation button labelled ${label}`).toBeTruthy()
-  const from = bridgeCalls.length
-  fireEvent.click(btn!)
+    const from = bridgeCalls.length
+  pressNav(label)
   await settle()
   return bridgeCalls
     .slice(from)

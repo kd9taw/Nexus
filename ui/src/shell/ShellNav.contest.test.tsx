@@ -7,7 +7,7 @@
 // upgrade, under its new name, and the record says exactly what it said before.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
-import { ModeNav } from './ModeNav'
+import { ChromeNav as ModeNav } from './chrome.testkit'
 import type { FeatureId } from '../features/registry'
 import type { OpMode } from '../types'
 import { CONTESTS } from '../fdEvent'
@@ -17,7 +17,8 @@ const ALL_ON = new Proxy({}, { get: () => true }) as Record<FeatureId, boolean>
 function renderNav(contest?: string) {
   render(
     <ModeNav
-      view="operate"
+      // A screen of the Events area, so the second row lists Contest and POTA/SOTA.
+      view="pota"
       mode="chat"
       enabled={ALL_ON}
       onSelect={vi.fn()}
@@ -29,54 +30,40 @@ function renderNav(contest?: string) {
   )
 }
 
-/** The reorderable items, top to bottom, by the label on screen. */
-const railLabels = () =>
-  [...document.querySelectorAll('.mode-nav-drag .mode-label')].map((el) => el.textContent)
+/** The areas, left to right, and the sections of the area on screen, by the label on screen. */
+const areaLabels = () => [...document.querySelectorAll('.shell-areas > .shell-area')].map((el) => el.textContent)
+const sectionLabels = () => [...document.querySelectorAll('.shell-sections > [data-section]')].map((el) => el.textContent)
 
 // ⭐ AN UPGRADE FIXTURE: the record an older build stored for an operator who had dragged the
-// Field Day item up beside the Logbook, and the rail that build drew from it.
+// Field Day item up beside the Logbook in the rail that build drew.
 const STORED = JSON.stringify(['logbook', 'fieldDay', 'connect', 'needed', 'spots', 'awards', 'stats'])
-const OLD_RAIL = [
-  'Logbook',
-  'Field Day',
-  'Conditions',
-  'Needed',
-  'Spots',
-  'Awards',
-  'Stats',
-  'DXped',
-  'Satellites',
-  'POTA/SOTA',
-  'Memories',
-  'Repeaters',
-]
 
 beforeEach(() => localStorage.clear())
 afterEach(cleanup)
 
-describe('the rail item for the contest screen', () => {
+describe('the section button for the contest screen', () => {
   it('reads "Contest", and its tooltip names the picked contest', () => {
     renderNav('Illinois QSO Party')
     const btn = screen.getByRole('button', { name: 'Contest — Illinois QSO Party' })
-    expect(btn.querySelector('.mode-label')!.textContent).toBe('Contest')
-    // The event keeps its own name everywhere it is the event; the rail item is not the event.
-    expect(railLabels()).not.toContain('Field Day')
+    expect(btn.textContent).toBe('Contest')
+    // The event keeps its own name everywhere it is the event; the section is not the event.
+    expect(sectionLabels()).toEqual(['Contest', 'POTA/SOTA'])
   })
 
   it('before the settings arrive, the label alone', () => {
     renderNav()
-    expect(screen.getByRole('button', { name: 'Contest' }).querySelector('.mode-label')!.textContent).toBe(
-      'Contest',
-    )
+    expect(screen.getByRole('button', { name: 'Contest' }).textContent).toBe('Contest')
   })
 
-  it('keeps its place: an older build’s stored order puts it where the operator left it, record untouched', () => {
+  it('keeps its place: an older build’s stored rail order carries over, record untouched', () => {
     localStorage.setItem('nexus.navOrder', STORED)
     renderNav('ARRL Field Day')
-    // Same rail, same order, one new name.
-    expect(railLabels()).toEqual(OLD_RAIL.map((l) => (l === 'Field Day' ? 'Contest' : l)))
-    // The Club Board button still rides directly under it.
-    const buttons = [...document.querySelectorAll('.mode-nav-top button')]
+    // The rail had Logbook, then the contest screen, then Conditions, Needed…: the areas stand in
+    // the order their first section stood, after Operate, and the ones it never named keep their place.
+    expect(areaLabels()).toEqual(['Operate', 'Log', 'Events', 'Conditions', 'Hunt', 'Station', 'Networks', 'Settings'])
+    expect(sectionLabels()).toEqual(['Contest', 'POTA/SOTA'])
+    // The Club Board button still rides directly after it.
+    const buttons = [...document.querySelectorAll('.shell-sections button')]
     const contest = buttons.findIndex((b) => b.getAttribute('aria-label') === 'Contest — ARRL Field Day')
     expect(buttons[contest + 1].getAttribute('aria-label')).toMatch(/club band board/i)
     // Nothing rewrote the record: it is byte for byte what the older build stored.
@@ -84,7 +71,7 @@ describe('the rail item for the contest screen', () => {
   })
 })
 
-// THE MODE BADGE ABOVE SETTINGS NAMES THE CONTEST THAT IS RUNNING. It read FIELD DAY in Contest mode
+// THE MODE BADGE IN THE GLOBAL BAR NAMES THE CONTEST THAT IS RUNNING. It read FIELD DAY in Contest mode
 // whatever ran (the operator, with the New York QSO Party set up and saved, on the CW cockpit). It names
 // the contest the engine runs (`snap.fieldDay.event`) by the short form the Contest screen's header
 // shows, in the badge's capitals, so ARRL Field Day keeps FIELD DAY; the three VHF contests by a
@@ -110,7 +97,7 @@ function badge(mode: OpMode, runningContest?: string, contestOn?: string): strin
   return text
 }
 
-describe('the mode badge above Settings', () => {
+describe('the mode badge', () => {
   it('reads NYQP with the New York QSO Party running in Contest mode', () => {
     expect(badge('fieldDay', 'nyqp')).toBe('NYQP')
   })
