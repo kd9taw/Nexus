@@ -22,7 +22,8 @@
 // PLANTED BREACHES (`&plant=`), each of which the probe must catch:
 //   · `overlap`: the canvas drawn down over the dock, above it;
 //   · `portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX;
-//   · `dockover`: the dock drawn 20 px up, over FT's parked strip line when the frame scrolls.
+//   · `dockover`: the dock drawn 20 px up, over FT's parked strip line when the frame scrolls;
+//   · `underpark`: FT's strip reporting a parked height of 10 px.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { useEffect, useState } from 'react'
@@ -247,6 +248,16 @@ if (plant === 'dockover') {
   const s = document.createElement('style')
   s.textContent = '.board-frame > .cockpit-txdock { transform: translateY(-20px) }'
   document.head.appendChild(s)
+}
+
+if (plant === 'underpark') {
+  // FT's strip reporting a parked height far under its parked line: the frame's value is held at 10 px however
+  // often the strip writes it back.
+  const hold = () => {
+    const f = document.querySelector<HTMLElement>('.board-frame')
+    if (f && f.style.getPropertyValue('--cockpit-ftstrip-park-h') !== '10px') f.style.setProperty('--cockpit-ftstrip-park-h', '10px')
+  }
+  new MutationObserver(hold).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['style'] })
 }
 
 if (plant === 'overlap') {
