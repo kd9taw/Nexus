@@ -1,8 +1,12 @@
 // Regenerates ui/census/manifest.json, the control census contract (src/census/census.testkit.tsx
 // says what it holds and guarantees). Run from ui/: `npm run census`.
 //
-// It runs the census shards in generate mode (NEXUS_CENSUS_OUT names a fresh directory; each shard
-// writes its entries there instead of comparing), then merges, sorts and writes the manifest. The
+// It runs the census shards in generate mode (NEXUS_CENSUS_OUT names a fresh directory), then merges,
+// sorts and writes the manifest. Each shard first holds the UI to the current manifest and the ledger
+// (ui/census/ledger.json) and writes only if the UI meets them: a regeneration adds new controls and
+// raised counts and keeps every entry a ledger row maps, but never drops a control the operator lost.
+// `NEXUS_CENSUS_REBASE=1 npm run census` writes exactly what the UI shows instead, for a change in how
+// the census reads the UI (src/census/census.ledger.ts says when). The
 // same tree always writes the same bytes, in the layout census.testkit.tsx's formatManifest gives
 // (the census.manifest test fails if the two ever disagree).
 import { spawnSync } from 'node:child_process'
@@ -21,7 +25,7 @@ try {
     env: { ...process.env, NEXUS_CENSUS_OUT: out },
   })
   if (run.status !== 0) {
-    console.error('census: the shards did not all finish; the manifest is unchanged')
+    console.error('census: a shard failed (a crash, or a control lost from the manifest with no ledger row); the manifest is unchanged')
     process.exit(run.status ?? 1)
   }
   const parts = readdirSync(out).filter((f) => /^shard-\d+\.json$/.test(f))

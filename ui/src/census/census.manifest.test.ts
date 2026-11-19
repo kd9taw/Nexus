@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readLedger } from './census.ledger'
 import { MANIFEST_PATH, SHARDS, allJobs, entryKey, fixtureOf, formatManifest, readManifest } from './census.plan'
 
 describe('ui/census/manifest.json', () => {
@@ -30,5 +31,9 @@ describe('ui/census/manifest.json', () => {
     const seen = new Set(manifest.entries.map((e) => `${e.section}|${fixtureOf(e.state)}`))
     expect([...seen].filter((j) => !jobs.has(j)), 'entries for a job the census no longer runs').toEqual([])
     expect([...jobs].filter((j) => !seen.has(j)), 'jobs with no entries — regenerate with `npm run census`').toEqual([])
+  })
+
+  it('has a valid ledger: known kinds, a recorded yes on every removal, no stale or duplicate row', () => {
+    expect(() => readLedger(manifest.entries)).not.toThrow()
   })
 })
