@@ -53,7 +53,6 @@ import { controlsIn, nameOf, txControls } from '../widgets/txSweep.testkit'
 import { BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame } from './BoardFrame'
 import { boardCatalog, coerceBoard, importBoard, namesTxControl, type Board, type BoardCatalog } from './boardSchema'
-import { coerceBoardStore } from './boardStore'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
 import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsOn, type NamedBoard } from './boardGen.testkit'
 
@@ -575,7 +574,7 @@ describe('PLANTED: each breach is caught', () => {
     ]))
   })
 
-  it('a board file naming a stop control: refused whole from a file, a store and a raw hand-off, and the canvas draws nothing', async () => {
+  it('a board file naming a stop control: refused whole from a file and from a raw hand-off, and the canvas draws nothing', async () => {
     for (const frame of OPERATING_FRAME_IDS) {
       for (const word of ['stopTx', 'PTT', 'Stop_TX', 'txdock', 'transmit']) {
         const raw = rawBoard(frame, 2) as { id: string; layouts: Record<string, { cells: Array<{ items: unknown[] }> }> }
@@ -583,11 +582,9 @@ describe('PLANTED: each breach is caught', () => {
         raw.layouts[tier].cells[0].items.push({ key: 'x', widget: word })
         expect(coerceBoard(raw, REGISTRY_CATALOG), `${frame} ${word}`).toEqual({ ok: false, reason: 'names-tx-control' })
         expect(importBoard(JSON.stringify({ format: 'nexus-board', board: raw }), REGISTRY_CATALOG)).toEqual({ ok: false, reason: 'names-tx-control' })
-        const store = coerceBoardStore({ v: 1, frames: { [frame]: { active: raw.id, boards: [raw] } } }, REGISTRY_CATALOG)
-        expect(store.frames[frame]?.boards ?? [], `${frame} ${word}: the store kept it`).toEqual([])
-        // The control: the same board without the word is kept, so it was the word that cost it.
-        const clean = rawBoard(frame, 2)
-        expect(coerceBoardStore({ v: 1, frames: { [frame]: { boards: [clean] } } }, REGISTRY_CATALOG).frames[frame]?.boards.length, `${frame}: control`).toBe(1)
+        // The control: the same board without the word passes, so it was the word that cost it. (A stored
+        // record is read through this same gate: features/boards/boardStore and its own tests.)
+        expect(coerceBoard(rawBoard(frame, 2), REGISTRY_CATALOG).ok, `${frame}: control`).toBe(true)
       }
     }
     // Handed to the frame raw, unvetted: the canvas runs the gate itself and draws nothing, and the stop
