@@ -225,8 +225,8 @@ describe('#215 text size: the three picks resolve on the root', () => {
     }
   })
 
-  it('--fs-body / --fs-label / --fs-micro / --fs-title are the Normal size times the pick', () => {
-    const NORMAL = { '--fs-title': 18, '--fs-body': 14, '--fs-label': 12, '--fs-micro': 11 }
+  it('--fs-body / --fs-label / --fs-micro / --fs-feed / --fs-title are the Normal size times the pick', () => {
+    const NORMAL = { '--fs-title': 18, '--fs-body': 14, '--fs-label': 12, '--fs-micro': 12, '--fs-feed': 13 }
     for (const size of SIZES) {
       const { tokens, remPx } = context(size)
       for (const [name, base] of Object.entries(NORMAL)) {

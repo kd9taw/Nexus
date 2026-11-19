@@ -515,7 +515,8 @@ describe('the recovered chrome survives the small viewports', () => {
       // way --space-scale does not touch it, exactly as it did not touch the log heading's
       // 18px line box.
       const hint = framedKeyer.vk.querySelector('.vk-hint')!
-      expect(pxOf(hint, 'font-size'), `${cls}: --fs-micro changed — this pass shrank no font`).toBe(11)
+      // 12 px since the type floors raised --fs-micro from 11 (tokens/type.test.ts).
+      expect(pxOf(hint, 'font-size'), `${cls}: --fs-micro changed — this pass shrank no font`).toBe(12)
       expect(
         NOTE_LINES * lineBox(hint),
         `${cls}: the paragraph's line box evaporated into token spacing`,

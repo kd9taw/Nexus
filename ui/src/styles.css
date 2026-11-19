@@ -50,7 +50,10 @@
   --fs-title: calc(18px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
   --fs-label: calc(12px * var(--text-scale));
-  --fs-micro: calc(11px * var(--text-scale));
+  /* The type floors (tokens/type.test.ts): nothing that reads is under 12 px at Normal, and feed
+     text (a decode, a spot, a log row) is 13 px. Micro was 11 px until the redesign raised it. */
+  --fs-micro: calc(12px * var(--text-scale));
+  --fs-feed: calc(13px * var(--text-scale));
   --lh-tight: 1.2;
   --lh-normal: 1.45;
   /* Elevation (--elev-2 inherits the per-theme --shadow) */
@@ -2754,7 +2757,7 @@ button.nb-chip:hover {
    · The frame hands its inherited --text-scale down under another name first: declaring
      `--text-scale: calc(var(--text-scale) * …)` on one element is a cycle, and a cycle makes the
      property invalid, not bigger.
-   · The five --fs-* tokens are declared AGAIN on the body because a custom property is computed
+   · The six --fs-* tokens are declared AGAIN on the body because a custom property is computed
      where it is declared: the root's --fs-body is already 14 px × the root's --text-scale when a box
      inherits it, so a `var(--fs-label)` inside a box would stay put while its neighbours grew. They
      are the root's expressions, verbatim — PaneFrame.textScale.test.tsx fails if one drifts (every
@@ -2770,7 +2773,8 @@ button.nb-chip:hover {
   --fs-title: calc(18px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
   --fs-label: calc(12px * var(--text-scale));
-  --fs-micro: calc(11px * var(--text-scale));
+  --fs-micro: calc(12px * var(--text-scale));
+  --fs-feed: calc(13px * var(--text-scale));
   font-size: calc(1em * var(--box-text-scale, 1));
 }
 .pane-basic {
@@ -23080,7 +23084,7 @@ button.cq-skiptx1.on {
 }
 /* THE SIZE. A− / A+ is a factor on the app's Text size, a Connect box's range (80–160 %), written
    inline as `--logger-text-scale` on the two blocks it sizes. Each multiplies the inherited
-   --text-scale by it and declares the five --fs-* tokens again, because a custom property is
+   --text-scale by it and declares the six --fs-* tokens again, because a custom property is
    computed where it is declared (`.pane-frame[data-slot] > .pane-body` above has the long form);
    text with no size of its own follows the block's own font size. */
 .contest-logger-scaled,
@@ -23090,7 +23094,8 @@ button.cq-skiptx1.on {
   --fs-title: calc(18px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
   --fs-label: calc(12px * var(--text-scale));
-  --fs-micro: calc(11px * var(--text-scale));
+  --fs-micro: calc(12px * var(--text-scale));
+  --fs-feed: calc(13px * var(--text-scale));
   font-size: calc(1em * var(--logger-text-scale, 1));
 }
 /* …and at 100 % the entry is read from a chair: title-size captions over 40 px boxes (the app's
