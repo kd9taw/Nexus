@@ -7,10 +7,16 @@
 // at most 2 % unallocated on any screen. A screen's FLOOR is its measured baseline until a redesign step marks it
 // `enforce`, after which the probe holds it to the budget itself.
 //
-// THE FLOORS ONLY RATCHET: against the committed file (HEAD, when the working copy differs) and against the file
-// before its last commit, no floor may be worse unless the file's `lowerings` lists that exact value with a reason
-// (what the probe's SPACE_LOWER=1 writes), and no screen may leave the enforced set. Where git or the earlier version
-// is not to hand (a shallow clone, the commit that created the file), that comparison is skipped and says so.
+// THE FLOORS ONLY RATCHET, against EVERY committed version of the file since the branch left its base: the merge-base
+// of HEAD with SPACE_BUDGET_BASE (default origin/main), that commit's version if it has the file, and each commit
+// since that changed it. No floor may be worse than in any of them (so worse than the best it has had), and no screen
+// enforced in any of them may be unenforced now, unless the file's `lowerings` covers it with a reason (what the
+// probe's SPACE_LOWER=1 writes; an enforce drop is an entry with field "enforce"). Comparing with every version, not
+// the last, is what keeps a later commit from burying an unmarked lowering.
+//
+// IT NEEDS THE HISTORY. Under CI=true a base that cannot be found, or a shallow clone (git log cannot reach the
+// merge-base), FAILS and says the job needs full history (ci.yml gives ui-vitest `fetch-depth: 0`). Locally it warns
+// and skips the comparison.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -27,18 +33,34 @@ const doc = JSON.parse(readFileSync(resolve(ROOT, PATH), 'utf8')) as BudgetDoc
 const screens = doc.screens
 
 const git = (...args: string[]) => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-/** The versions the working copy must not be worse than: [label, document]. */
-function priors(): Array<[string, BudgetDoc]> {
-  const out: Array<[string, BudgetDoc]> = []
+/** Every committed version the working copy must not be worse than, as [label, document], or why there are none
+ *  to be had (`missing`: no base, or a history too short to reach it). */
+function priors(): { versions: Array<[string, BudgetDoc]>; missing: string | null } {
+  const base = process.env.SPACE_BUDGET_BASE || 'origin/main'
+  let mb: string
   try {
-    const head = git('show', `HEAD:${PATH}`)
-    if (head !== readFileSync(resolve(ROOT, PATH), 'utf8')) out.push(['HEAD', JSON.parse(head)])
-    const last = git('log', '-n', '1', '--format=%H', '--', PATH).trim()
-    if (last) out.push([`${last.slice(0, 9)}^ (before the file's last commit)`, JSON.parse(git('show', `${last}^:${PATH}`))])
+    if (git('rev-parse', '--is-shallow-repository').trim() === 'true') return { versions: [], missing: 'the clone is shallow, so git log cannot reach the merge-base' }
+    mb = git('merge-base', 'HEAD', base).trim()
   } catch {
-    /* no git, a shallow clone, or the commit that created the file: nothing earlier to compare with */
+    return { versions: [], missing: `no merge-base of HEAD with ${base} (the ref is missing, or the history does not reach it)` }
   }
-  return out
+  const versions: Array<[string, BudgetDoc]> = []
+  const at = (rev: string): BudgetDoc | null => {
+    try {
+      return JSON.parse(git('show', `${rev}:${PATH}`)) as BudgetDoc
+    } catch {
+      return null // the file is not in that commit (before it was created, or deleted there)
+    }
+  }
+  const start = at(mb)
+  if (start) versions.push([`the merge-base ${mb.slice(0, 9)} with ${base}`, start])
+  // --full-history: a version on a merged side branch counts too, even where the merge took the other side's bytes.
+  for (const c of git('log', '--full-history', '--format=%H', `${mb}..HEAD`, '--', PATH).split('\n').filter(Boolean)) {
+    const v = at(c)
+    if (v) versions.push([`commit ${c.slice(0, 9)}`, v])
+    else versions.push([`commit ${c.slice(0, 9)} (the file deleted)`, { ...doc, screens: {} }])
+  }
+  return { versions, missing: null }
 }
 
 /** Every value of `now` worse than `was`, with no lowering entry for it: "screen size field from → to". */
@@ -101,12 +123,18 @@ describe('space-budget.json', () => {
     expect(bad).toEqual([])
   })
 
-  it('only ratchets: no floor worse than the committed one without its lowering entry, and the enforced set only grows', () => {
-    const ps = priors()
-    if (!ps.length) console.warn('space-budget.test: no earlier version of the file to compare with; the ratchet check is skipped')
-    for (const [label, was] of ps) {
+  it('only ratchets: no floor worse than in any committed version since the base without its lowering entry, and the enforced set only grows', () => {
+    const { versions, missing } = priors()
+    if (missing) {
+      const msg = `space-budget.test: cannot check the floors' ratchet: ${missing}. This job needs full history (actions/checkout with fetch-depth: 0) and the base ref (SPACE_BUDGET_BASE, default origin/main).`
+      if (process.env.CI === 'true') throw new Error(msg)
+      console.warn(`${msg} Skipped locally.`)
+      return
+    }
+    const enforceDropped = (v: string) => (doc.lowerings ?? []).some((l) => l.screen === v && l.field === 'enforce' && l.reason.trim().length >= 10)
+    for (const [label, was] of versions) {
       expect(unmarkedLowerings(was, doc), `floors worse than ${label}`).toEqual([])
-      const dropped = Object.entries(was.screens).filter(([v, s]) => s.enforce && !screens[v]?.enforce).map(([v]) => v)
+      const dropped = Object.entries(was.screens).filter(([v, s]) => s.enforce && !screens[v]?.enforce && !enforceDropped(v)).map(([v]) => v)
       expect(dropped, `screens enforced in ${label} and not now`).toEqual([])
     }
   })
