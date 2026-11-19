@@ -11,11 +11,13 @@
 //   · EVERY BOARD IS VALID AND IN THE STACK FORMAT: cells hold ordered stacks of widgets, and each
 //     board passes the one gate (boardSchema `coerceBoard`) with nothing dropped; `frameBoards`
 //     throws otherwise, so a generator bug is a red, never a quietly thinner sweep.
-//   · REPRODUCIBLE: a board is a function of its frame and its seed (boards.testkit `rng`).
+//   · REPRODUCIBLE AND DISTINCT: a board is a function of its frame's id (hashed) and its seed (boards.testkit
+//     `rng`), so a seed names one board, and no two frames share one.
 //   · THE TWO ENDS ARE ALWAYS SWEPT: the empty board and the fullest one (every widget the frame
-//     may host, in stacks, at two tiers).
+//     may host, in stacks, at two tiers; filled to the item limit once a widget may stand twice).
+// The jsdom half sweeps seeds 1-6 per frame, the Chrome half seeds 1-3 (each file's header says so).
 import { WIDGETS, type WidgetEntry } from '../widgets/registry'
-import { MAX_COLS, layoutFromColumns, type BoardCell, type BoardLayout, type BoardTier } from './boardGrid'
+import { BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, normalizeLayout, type BoardCell, type BoardTier } from './boardGrid'
 import { boardCatalog, coerceBoard, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
 import type { FrameId } from './frames'
 import { rng } from './boards.testkit'
@@ -33,42 +35,71 @@ export function widgetsFor(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATA
   return catalog.ids.filter((id) => widgetAllowed(catalog.get(id)!, frame))
 }
 
-/** One generated board as written (raw), before the gate: what a stored record or a file would hold. */
+/** FNV-1a of a string: each frame's boards are seeded by its id, so no two frames draw the same boards. */
+function hash(s: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0
+  return h
+}
+
+/** The most column tracks a generated layout uses at each tier: the narrow tiers stay narrow, the widest
+ *  reaches the engine's limit. */
+const TIER_COLS: Readonly<Record<BoardTier, number>> = { xs: 2, sm: 3, md: 4, lg: 8, xl: MAX_COLS }
+
+/**
+ * One generated board as written (raw), before the gate: what a stored record or a file would hold. Any
+ * non-empty set of the five tiers is authored, each with its own stacks; spans reach the engine's limits
+ * (`MAX_COLS` wide, `MAX_SPAN` tall, the gate clamps and packs them), stacks hold one to four widgets, a
+ * board holds from one widget to every one the frame may host, and column, row and stack weights vary.
+ */
 export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
-  const next = rng(seed * 7919 + frame.length)
+  const next = rng(hash(frame) ^ Math.imul(seed, 0x9e3779b1))
   const pick = (n: number) => Math.floor(next() * n)
-  const ids = [...widgetsFor(frame, catalog)].sort(() => next() - 0.5).slice(0, 1 + pick(18))
+  const all = widgetsFor(frame, catalog)
+  const ids = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(all.length))
+  const tiers = BOARD_TIERS.filter(() => next() < 0.5)
+  if (tiers.length === 0) tiers.push(BOARD_TIERS[pick(BOARD_TIERS.length)])
   const layouts: Partial<Record<BoardTier, unknown>> = {}
-  // Every board has a wide layout; about half are also authored narrow, with different stacks.
-  const tiers: BoardTier[] = next() < 0.5 ? ['xl', 'sm'] : ['lg']
-  tiers.forEach((tier, t) => {
-    const cols = t === 0 ? 1 + pick(6) : 1 + pick(2)
+  const weight = () => [0.5, 1, 2, 3, TRACK_WEIGHT_MAX][pick(5)]
+  for (const tier of tiers) {
+    const cols = 1 + pick(TIER_COLS[tier])
+    const order = [...ids].sort(() => next() - 0.5)
     const cells: Array<Record<string, unknown>> = []
-    for (let i = 0; i < ids.length; ) {
-      const size = Math.min(ids.length - i, 1 + pick(3))
-      const items = ids.slice(i, i + size).map((widget) => {
+    for (let i = 0; i < order.length; ) {
+      const size = Math.min(order.length - i, 1 + pick(4))
+      const items = order.slice(i, i + size).map((widget) => {
         const item: Record<string, unknown> = { key: widget, widget }
-        if (catalog.get(widget)!.role === 'fill' && next() < 0.3) item.weight = [0.5, 2, 3][pick(3)]
+        if (catalog.get(widget)!.role === 'fill' && next() < 0.3) item.weight = weight()
         return item
       })
-      cells.push({ x: pick(cols), y: pick(6), w: 1 + pick(2), h: 1 + pick(3), items })
+      // Mostly small spans, now and then up to the limits.
+      const w = next() < 0.85 ? 1 + pick(Math.min(2, cols)) : 1 + pick(MAX_COLS)
+      const h = next() < 0.85 ? 1 + pick(3) : 1 + pick(MAX_SPAN)
+      cells.push({ x: pick(cols), y: pick(8), w, h, items })
       i += size
     }
     const layout: Record<string, unknown> = { cols, cells }
-    if (next() < 0.3) layout.colWeights = Array.from({ length: cols }, () => [0.5, 1, 2][pick(3)])
+    if (next() < 0.4) layout.colWeights = Array.from({ length: cols }, weight)
+    if (next() < 0.4) layout.rowWeights = Array.from({ length: 1 + pick(8) }, weight)
     layouts[tier] = layout
-  })
+  }
   return { v: 1, id: `gen-${frame}-${seed}`, name: `Generated ${frame} ${seed}`, frame, layouts }
 }
 
-/** The fullest board a frame can hold: every widget it may host, in stacks of columns, at two tiers. */
+/**
+ * The fullest board a frame can hold, in stacks of columns at two tiers: every widget it may host, and,
+ * where a widget may stand more than once, repeats of those up to the engine's item limit.
+ */
 export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
   const ids = widgetsFor(frame, catalog)
-  const columns = (n: number) => Array.from({ length: n }, (_, c) => ids.filter((_, i) => i % n === c))
-  const sizing = sizingOf(catalog)
-  const xl: BoardLayout = layoutFromColumns(columns(Math.min(6, MAX_COLS)), sizing)
-  const sm: BoardLayout = layoutFromColumns(columns(2), sizing)
-  return { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl, sm } }
+  const repeatable = ids.filter((id) => catalog.get(id)!.multiple)
+  const items: Array<{ key: string; widget: string }> = ids.map((id) => ({ key: id, widget: id }))
+  for (let n = 2; repeatable.length > 0 && items.length < MAX_ITEMS; n++) {
+    for (const id of repeatable) if (items.length < MAX_ITEMS) items.push({ key: `${id}-${n}`, widget: id })
+  }
+  const layout = (cols: number) =>
+    normalizeLayout({ cols, cells: Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: items.filter((_, i) => i % cols === x) })) }, sizingOf(catalog))
+  return { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layout(6), sm: layout(2) } }
 }
 
 export function emptyRaw(frame: FrameId): Record<string, unknown> {

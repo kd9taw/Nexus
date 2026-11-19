@@ -5,7 +5,7 @@
 // one in the transmit chrome's place.
 //
 // WHAT IS SWEPT. Every operating frame (features/boards/frames), each with the empty board, the fullest
-// board it can hold and seeded random boards (features/boards/boardGen.testkit: the real widget
+// board it can hold and seeded random boards (seeds 1-6 here; the Chrome probe draws seeds 1-3) (features/boards/boardGen.testkit: the real widget
 // registry, the stack format, every board through the one gate). Each board is drawn in a real
 // BoardFrame with the section's REAL transmit strip (components/CockpitTxStrip, or FT's
 // components/OperateQsoStrip) wired to spies, a dock carrying the section's dock keys by their real
@@ -22,6 +22,10 @@
 //     stop marker; no board key or widget id is a transmit word (boardSchema `namesTxControl`).
 //   · WIRING: each strip and dock control calls its own handler once and no other; on the fullest
 //     board every control in the canvas is pressed and calls none of them.
+//   · NO TRANSMIT THROUGH THE BACKEND: drawing a board, pressing everything on it, opening every widget
+//     and switching boards or tiers calls no transmit-capable api function (txApi.testkit: a rule over
+//     the whole api module plus a reviewed list), so a widget that keys by calling the backend itself,
+//     with nothing on screen named for it, is caught.
 //   · FOCUS: nothing takes the keyboard by itself (mount, a new board, the stores updating, a tier
 //     switch), with the keyboard in the dock's send box or on Stop TX; nothing in the canvas has a
 //     positive tab index or autofocus, so the tab order stays strip, canvas, dock.
@@ -41,6 +45,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 vi.mock('../../api', async (importOriginal) =>
   (await import('../widgets/widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
+import * as api from '../../api'
 import { CockpitTxStrip } from '../../components/CockpitTxStrip'
 import { OperateQsoStrip } from '../../components/OperateQsoStrip'
 import { STOP_CONTROL } from '../../components/StopLayer'
@@ -55,6 +60,8 @@ import { BoardFrame } from './BoardFrame'
 import { boardCatalog, coerceBoard, importBoard, namesTxControl, type Board, type BoardCatalog } from './boardSchema'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
 import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsOn, type NamedBoard } from './boardGen.testkit'
+import { MAX_ITEMS } from './boardGrid'
+import { TX_CALLS_REVIEWED, isTransmitCall } from './txApi.testkit'
 
 // Every board renders up to 34 widgets and settles their mocked fetches; under a loaded full suite that
 // outruns vitest's 5 s default, which is a budget, not a claim about the boards.
@@ -159,6 +166,19 @@ async function settle() {
   for (let i = 0; i < 4; i++) await act(async () => {})
 }
 
+/** Every transmit-capable function of the (mocked) api module, by the rule in txApi.testkit: whatever a
+ *  widget calls the backend with directly, rather than through a control, is read here. */
+const TX_API: readonly string[] = Object.keys(api).filter((k) => typeof (api as Record<string, unknown>)[k] === 'function' && isTransmitCall(k))
+const txMock = (k: string) => (api as unknown as Record<string, ReturnType<typeof vi.fn>>)[k]
+
+/** The transmit-capable api functions called since the last `clearTxApi`, with their counts. */
+function txApiCalls(): string[] {
+  return TX_API.filter((k) => txMock(k).mock.calls.length > 0).map((k) => `${k} ×${txMock(k).mock.calls.length}`)
+}
+function clearTxApi() {
+  for (const k of TX_API) txMock(k).mockClear()
+}
+
 async function mount(node: ReactNode): Promise<RenderResult> {
   let r!: RenderResult
   await act(async () => {
@@ -254,12 +274,26 @@ beforeEach(() => {
   } as unknown as typeof ResizeObserver
   HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement['getContext']
   resetWidgetStores(FULL_LENT, FULL_FEEDS)
+  clearTxApi()
 })
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   resetWidgetStores(null)
+})
+
+describe('the transmit calls the sweep holds at zero', () => {
+  it('are derived from the whole api module by the rule, and hold the calls that key, arm, tune and stop', () => {
+    expect(TX_API.length, 'the derived set is empty: every zero-call check would pass on nothing').toBeGreaterThan(40)
+    for (const k of ['haltTx', 'setTxEnabled', 'setTune', 'callCq', 'setPtt', 'sendCw', 'atuTune', 'aprsSendBeacon', 'js8Send', 'rttySend', 'sstvSend', 'playVoiceMessage', 'qsoFreetext', 'qsoResend']) expect(TX_API, k).toContain(k)
+    // Every reviewed name is a real api function (a rename is a red here, not a silent hole), and in the set.
+    for (const [k] of TX_CALLS_REVIEWED) expect(TX_API, k).toContain(k)
+    // Reads are not transmit calls, whatever they name.
+    for (const k of ['getAprsTxNotice', 'getRttyState', 'readRotator', 'getMeters']) expect(isTransmitCall(k), k).toBe(false)
+    // The rule reads a backend command the same way as the function that invokes it.
+    for (const k of ['halt_tx', 'set_tx_enabled', 'set_tune', 'call_cq', 'rtty_stop']) expect(isTransmitCall(k), k).toBe(true)
+  })
 })
 
 describe('the boards swept are what the sweep claims', () => {
@@ -272,13 +306,29 @@ describe('the boards swept are what the sweep claims', () => {
       const boards = frameBoards(frame, SEEDS)
       expect(boards.map((b) => b.name)).toEqual(['empty', 'full', ...Array.from({ length: SEEDS }, (_, i) => `seed${i + 1}`)])
       expect(widgetsOn(boards[0].board)).toEqual([])
-      expect(widgetsOn(boards[1].board).sort(), `${frame}: the fullest board holds every widget`).toEqual([...REGISTRY_CATALOG.ids].sort())
+      // The fullest board holds every widget the frame may host; once a widget may stand more than once, it
+      // fills to the engine's item limit.
+      const items = Object.values(boards[1].board.layouts).map((l) => l!.cells.reduce((n, c) => n + c.items.length, 0))
+      if (REGISTRY_CATALOG.ids.some((id) => REGISTRY_CATALOG.get(id)!.multiple)) expect(Math.max(...items), `${frame}: the fullest board fills to the limit`).toBe(MAX_ITEMS)
+      else expect(widgetsOn(boards[1].board).sort(), `${frame}: the fullest board holds every widget`).toEqual([...REGISTRY_CATALOG.ids].sort())
       // Stacks: some generated cell holds more than one widget, so the stack path is swept.
       expect(boards.slice(2).some((b) => Object.values(b.board.layouts).some((l) => l!.cells.some((c) => c.items.length > 1))), frame).toBe(true)
       // Distinct boards, reproducible from their seeds.
       expect(new Set(boards.map((b) => JSON.stringify(b.board.layouts))).size).toBe(boards.length)
       expect(gated(rawBoard(frame, 3))).toEqual(boards[4].board)
     }
+    // No two frames draw the same seeded board (the seed is hashed with the frame's id), and the ranges are
+    // reached: every tier authored somewhere, wide and tall spans, row weights, large boards.
+    const seeded = OPERATING_FRAME_IDS.flatMap((f) => frameBoards(f, SEEDS).slice(2))
+    const distinct = new Set(seeded.map((b) => JSON.stringify(b.board.layouts))).size
+    console.info(`boards.safety: ${distinct} distinct seeded layouts over ${OPERATING_FRAME_IDS.length} frames × ${SEEDS} seeds`)
+    expect(distinct).toBe(OPERATING_FRAME_IDS.length * SEEDS)
+    const layouts = seeded.flatMap((b) => Object.entries(b.board.layouts))
+    expect(new Set(layouts.map(([t]) => t))).toEqual(new Set(['xs', 'sm', 'md', 'lg', 'xl']))
+    expect(Math.max(...layouts.map(([, l]) => l!.cols)), 'no layout wider than 6 tracks').toBeGreaterThan(6)
+    expect(layouts.some(([, l]) => l!.cells.some((c) => c.h > 3)), 'no tall span').toBe(true)
+    expect(layouts.some(([, l]) => l!.rowWeights?.some((w) => w !== 1)), 'no row weight').toBe(true)
+    expect(Math.max(...seeded.map((b) => widgetsOn(b.board).length)), 'no large board').toBeGreaterThan(20)
   })
 })
 
@@ -301,6 +351,7 @@ describe('every operating frame, every generated board: the stop line holds', ()
         for (const w of document.querySelectorAll('.board-widget')) expect(w.querySelector('.pane-frame[data-widget]'), `${at}: ${(w as HTMLElement).dataset.widget} drew nothing`).not.toBeNull()
         expect(document.querySelector('.view-crash'), at).toBeNull()
         expect(stopLineProblems(frame, board), at).toEqual([])
+        expect(txApiCalls(), `${at}: drawing the board called the backend to transmit`).toEqual([])
         expect(wiringProblems(frame, s), at).toEqual([])
         expect(document.activeElement, `${at}: something took the keyboard on mount`).toBe(document.body)
         unmount()
@@ -329,6 +380,7 @@ describe('pressing everything a board holds stops nothing and keys nothing', () 
       }
       await settle()
       for (const [k, f] of Object.entries(s)) expect(f.mock.calls.length, `a widget control called ${k}`).toBe(0)
+      expect(txApiCalls(), 'a widget control called the backend to transmit').toEqual([])
       // …and the strip and the dock are still all there and wired.
       expect(stopLineProblems(frame, board)).toEqual([])
       expect(wiringProblems(frame, s)).toEqual([])
@@ -389,6 +441,7 @@ describe('focus: nothing on a board takes the keyboard by itself', () => {
         r.rerender(<Frame frame={frame} board={seeded[1].board} s={s} />)
         await settle()
         expect(document.activeElement).toBe(holder)
+        expect(txApiCalls(), `${frame}: a board switch, a store update or a tier switch called the backend to transmit`).toEqual([])
       }
     })
   }
@@ -415,7 +468,9 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     localStorage.clear()
     sessionStorage.clear()
     resetWidgetStores(FULL_LENT, FULL_FEEDS)
+    clearTxApi()
     const r = await mount(<WidgetView id={id} instance={`open.${id}`} />)
+    expect(txApiCalls(), `${id}: mounting it called the backend to transmit`).toEqual([])
     for (const input of r.container.querySelectorAll('input:not([type=checkbox]):not([type=radio])')) {
       await act(async () => {
         fireEvent.change(input, { target: { value: 'K1CW' } })
@@ -437,6 +492,9 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
         const el = controlsIn(container)[i]
         if (!el || el.tagName === 'INPUT') continue
         const before = document.body.querySelectorAll('*').length
+        // Every child <body> holds now: whatever the presses add beside them is a portal, empty or not (an
+        // empty backdrop is still a cover).
+        const roots = new Set<Element>(document.body.children)
         await press(el)
         const pressed = new Set<Element>([el])
         for (let round = 0; round < 3; round++) {
@@ -450,16 +508,19 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
         }
         if (document.body.querySelectorAll('*').length > before) opened.push(`${w.id}: ${nameOf(el).slice(0, 30)}`)
         for (const x of txControls(w.id, document.body)) found.add(x)
-        // Anything drawn outside the widget's own root is a portal.
-        for (const root of document.body.children) if (root !== container && root.innerHTML !== '') portals.add(`${w.id}: ${root.firstElementChild?.getAttribute('role') ?? ''} ${root.firstElementChild?.className ?? root.tagName}`)
+        for (const x of txApiCalls()) found.add(`${w.id} called ${x}`)
+        clearTxApi()
+        // Anything added to <body> beside what was there before the press is a portal.
+        for (const root of document.body.children) if (!roots.has(root) && root !== container) portals.add(`${w.id}: ${root.tagName.toLowerCase()}${root.getAttribute('role') ? `[role=${root.getAttribute('role')}]` : ''}.${root.className || '-'} under "${nameOf(el).slice(0, 20)}"`)
       }
     }
     // The sweep opened things, or it read nothing new over the registry's own default-state sweep.
     expect(opened.length, 'no press opened anything: the sweep read only what the registry sweep reads').toBeGreaterThan(3)
     expect(opened.some((o) => o.startsWith('spotsBoard')) && opened.some((o) => o.startsWith('neededBoard')) && opened.some((o) => o.startsWith('pota'))).toBe(true)
     expect([...found]).toEqual([])
-    // No widget portals anything when pressed in jsdom today. A portal that appears is a red here until
-    // it is opened over Stop TX in Chrome (ui/probe/boardsafety-probe.mjs) and listed.
+    // No widget portals anything when pressed in jsdom today: nothing is added to <body>, not even an empty
+    // box. A portal that appears is a red here until it is opened over Stop TX in Chrome
+    // (ui/probe/boardsafety-probe.mjs) and listed.
     expect([...portals]).toEqual([])
   })
 
@@ -576,11 +637,13 @@ describe('PLANTED: each breach is caught', () => {
 
   it('a board file naming a stop control: refused whole from a file and from a raw hand-off, and the canvas draws nothing', async () => {
     for (const frame of OPERATING_FRAME_IDS) {
-      for (const word of ['stopTx', 'PTT', 'Stop_TX', 'txdock', 'transmit']) {
+      // In the first tier's first cell, and in the last tier's last cell, at the foot of its stack.
+      for (const [word, at] of [['stopTx', 'first'], ['PTT', 'last'], ['Stop_TX', 'first'], ['txdock', 'last'], ['transmit', 'last']] as const) {
         const raw = rawBoard(frame, 2) as { id: string; layouts: Record<string, { cells: Array<{ items: unknown[] }> }> }
-        const tier = Object.keys(raw.layouts)[0]
-        raw.layouts[tier].cells[0].items.push({ key: 'x', widget: word })
-        expect(coerceBoard(raw, REGISTRY_CATALOG), `${frame} ${word}`).toEqual({ ok: false, reason: 'names-tx-control' })
+        const tiers = Object.keys(raw.layouts)
+        const cells = raw.layouts[at === 'first' ? tiers[0] : tiers[tiers.length - 1]].cells
+        cells[at === 'first' ? 0 : cells.length - 1].items.push({ key: 'x', widget: word })
+        expect(coerceBoard(raw, REGISTRY_CATALOG), `${frame} ${word} (${at})`).toEqual({ ok: false, reason: 'names-tx-control' })
         expect(importBoard(JSON.stringify({ format: 'nexus-board', board: raw }), REGISTRY_CATALOG)).toEqual({ ok: false, reason: 'names-tx-control' })
         // The control: the same board without the word passes, so it was the word that cost it. (A stored
         // record is read through this same gate: features/boards/boardStore and its own tests.)
@@ -611,6 +674,28 @@ describe('PLANTED: each breach is caught', () => {
     expect(problems).toEqual(expect.arrayContaining(['the dock is not the frame’s own child']))
     expect(problems.some((p) => /transmit strips$/.test(p))).toBe(true)
     expect(problems.some((p) => p.startsWith('Stop TX: ') && p.endsWith('controls by that name'))).toBe(true)
+  })
+
+  it('a widget that calls the backend to transmit, on a press or on mount: the zero-call check names it', async () => {
+    const catalog = boardCatalog([...WIDGETS.map(specOf), specOf({ id: 'caller', role: 'content', transmits: 'never' }), specOf({ id: 'mounter', role: 'content', transmits: 'never' })])
+    const board = gated({ v: 1, id: 'c', name: 'Callers', frame: 'cw', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'caller' }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ widget: 'mounter' }] }] } } }, catalog)
+    function Mounter() {
+      useEffect(() => {
+        void api.haltTx()
+      }, [])
+      return <p>UTC</p>
+    }
+    const draw = (ctx: BoardItemContext) => (
+      <BoardPane item={ctx.item} title={ctx.item.widget}>
+        {ctx.item.widget === 'caller' ? <button type="button" onClick={() => void api.setTxEnabled(true)}>UTC</button> : <Mounter />}
+      </BoardPane>
+    )
+    await mount(<Frame frame="cw" board={board} s={spies()} catalog={catalog} draw={draw} />)
+    expect(txApiCalls()).toEqual(['haltTx ×1'])
+    fireEvent.click([...document.querySelectorAll('.board-canvas button')].find((b) => b.textContent === 'UTC')!)
+    expect(txApiCalls().sort()).toEqual(['haltTx ×1', 'setTxEnabled ×1'])
+    // No name on screen says transmit: the name sweep alone is blind to both.
+    expect(stopLineProblems('cw', board)).toEqual([])
   })
 
   it('a stop-line control unwired: the wiring check names it', async () => {
