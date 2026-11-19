@@ -451,15 +451,18 @@ function build(): Record<FixtureId, Fixture> {
   return { bare: base(BARE_SNAPSHOT, BARE_SETTINGS), capable: capable(), contest: contest(), activation: activation(), satpass: satpass() }
 }
 
-let current: FixtureId = 'capable'
+/** The fixture in use, kept on the global object: the census re-imports the app's modules for every
+ *  mount (census.testkit.tsx), and with them this one, so module state would not survive the switch. */
+const CURRENT = '__nexusCensusFixture'
+const scope = globalThis as unknown as Record<string, FixtureId | undefined>
 /** The fixture the next api call answers from. */
 export function censusFixture(): Fixture {
   fixtures ??= build()
-  return fixtures[current]
+  return fixtures[scope[CURRENT] ?? 'capable']
 }
 /** Switch the fixture; returns it. Every answer is re-read at call time, so the switch is immediate. */
 export function selectCensusFixture(id: FixtureId, sectionIds: readonly string[]): Fixture {
-  current = id
+  scope[CURRENT] = id
   const f = censusFixture()
   f.storage['nexus.features.v1'] ??= allSectionsOn(sectionIds)
   return f

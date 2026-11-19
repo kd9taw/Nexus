@@ -43,7 +43,6 @@ import { computeAccessibleName, getRole } from 'dom-accessibility-api'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, vi } from 'vitest'
-import App from '../App'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
 import { CENSUS_NOW, selectCensusFixture } from './census.fixtures'
@@ -175,7 +174,8 @@ export function installCensusEnvironment(): void {
   })
 }
 
-async function mount(job: Job): Promise<void> {
+let App: (typeof import('../App'))['default'] | null = null
+async function mount(job: Job, fresh = false): Promise<void> {
   cleanup()
   localStorage.clear()
   sessionStorage.clear()
@@ -184,6 +184,13 @@ async function mount(job: Job): Promise<void> {
   localStorage.setItem('nexus.locale', 'en')
   for (const [k, v] of Object.entries(f.storage)) localStorage.setItem(k, v)
   window.location.hash = `#${job.section}`
+  // Every job starts from freshly imported app modules, so a module's own state (the memories store,
+  // the durable-storage cache, a feed's last answer) cannot carry from one job to the next and make a
+  // job's census depend on which jobs ran before it in its shard. A remount within the job keeps them.
+  if (fresh || !App) {
+    vi.resetModules()
+    App = (await import('../App')).default
+  }
   render(<App />)
   for (let i = 0; i < 100 && document.querySelector('.app.loading'); i++) await settle(1)
   if (document.querySelector('.app.loading')) throw new Error(`census: ${job.section} never finished loading in the ${job.fixture} fixture`)
@@ -306,6 +313,14 @@ function refsOf(els: Element[]): Ref[] {
 }
 const find = (ref: Ref, root: ParentNode = document.body) => controls(root).filter((el) => sig(el) === ref.s)[ref.n] ?? null
 
+/** The app frame around every section: the top bar, the NOW bar and the section rail. */
+const FRAME = '.topbar, .now-bar, .nowbar, .mode-nav'
+/** The jobs that walk the frame's surfaces one level down: FT for the frame a cockpit wears, Logbook
+ *  for the one every other section wears. Elsewhere the frame's surfaces are read at the first level
+ *  only; walking them again in every section of every fixture would double the census's cost and add
+ *  nothing (stated in the manifest's notes). */
+const FRAME_DESCENT = new Set(['operate|capable', 'logbook|capable'])
+
 /**
  * One job: mount, read the screen at rest, then press each control once in document order and read
  * what the press opened or added. A menu's items are pressed in turn as well (the menu re-opened
@@ -330,7 +345,7 @@ export async function censusJob(job: Job): Promise<Entry[]> {
     if (crash) throw new Error(`census: ${job.section} crashed in the ${job.fixture} fixture after pressing ${after} — ${clean(crash.textContent ?? '').slice(0, 400)}`)
   }
 
-  await mount(job)
+  await mount(job, true)
   const rest = controls()
   tally(job.section, job.fixture, rest, out)
   const restText = rest.map(sig).join('\n')
@@ -380,36 +395,37 @@ export async function censusJob(job: Job): Promise<Entry[]> {
   for (const ref of firstOfEach(rest).map((el) => restRefs[rest.indexOf(el)])) {
     const el = find(ref)
     if (!el || !clickable(el)) continue
+    const inFrame = el.closest(FRAME) != null
     const r = await pressAndRead(el, job.fixture)
-    if (r && r.kind !== 'dialog' && r.els.length) {
+    if (r && r.kind !== 'dialog' && r.els.length && (!inFrame || FRAME_DESCENT.has(`${job.section}|${job.fixture}`))) {
       // One level down: each control the menu, disclosure, tab or in-place change showed is pressed
       // in turn, so a dialog it opens (Reset all in a Settings tab, Getting started in Help, what
-      // FT's Classic layout's Tx buttons do) is read too. The surface is re-opened only when an
-      // item's press changed the screen; what an item changes in place is not read.
+      // FT's Classic layout's Tx buttons do) is read too; what an item changes in place is not.
       const state = `${job.fixture} › ${r.kind}: ${r.label}`
-      let root: ParentNode = r.roots ? r.roots[0] : document.body
+      let root: Element = r.roots ? r.roots[0] : document.body
       const inScope = controls(root)
       const all = refsOf(inScope)
       const items = firstOfEach(r.els).map((el) => all[inScope.indexOf(el)])
-      let opened = controls().map(sig).join('\n')
-      let isOpen = true
+      // The surface is re-opened only when the next item cannot be found on screen any more (a menu
+      // closes on a choice; a press moved away). Otherwise the items are pressed one after another,
+      // the screen as the last press left it: a toggle's new state does not hide its neighbours.
+      const reopen = async (): Promise<boolean> => {
+        await restore()
+        const trigger = find(ref)
+        const again = trigger ? await pressAndRead(trigger, null) : null
+        if (!again) return false
+        root = again.roots ? again.roots[0] : document.body
+        return true
+      }
       for (const item of items) {
-        if (!isOpen) {
-          await restore()
-          const trigger = find(ref)
-          const again = trigger ? await pressAndRead(trigger, null) : null
-          if (!again) break
-          root = again.roots ? again.roots[0] : document.body
-          opened = controls().map(sig).join('\n')
-        }
-        const it = find(item, root)
+        let it = root.isConnected ? find(item, root) : null
         if (!it) {
-          isOpen = false
-          continue
+          if (!(await reopen())) break
+          it = find(item, root)
+          if (!it) continue
         }
         await pressAndRead(it, state, true)
         await closeSurfaces()
-        isOpen = !dirty || controls().map(sig).join('\n') === opened
       }
     }
     await restore()
