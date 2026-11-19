@@ -2462,8 +2462,8 @@ button.nb-chip:hover {
   position: relative;
   isolation: isolate;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius));
   box-shadow: var(--elev-2);
 }
 .pane-head {
@@ -2473,14 +2473,15 @@ button.nb-chip:hover {
   gap: var(--space-2);
   flex: none;
   padding: var(--space-1) var(--space-2);
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hairline, 1px) solid var(--border);
 }
+/* A group label (THE FINISH, features/skins.ts FINISH_TOKENS): a theme may restyle it, never resize it. */
 .pane-title {
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-dim);
+  font-size: var(--label-size, var(--fs-micro));
+  font-weight: var(--label-weight, 700);
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.04em);
+  color: var(--label-color, var(--text-dim));
 }
 /* A SLOT'S TABS (several panes in one slot, features/connectConfig `tabs`): in the title's place and in
    its face, one button per pane, the shown one in ink over an accent rule. A narrow slot's tabs WRAP
@@ -5615,7 +5616,9 @@ body.resizing-row {
    <html> beside its base's own `data-theme`, so every [data-theme] component rule in this sheet
    still applies, and it is ABSENT for Dark, Light and System. A theme retunes the surfaces, the
    three inks, the accent family, the frequency readout and the display-well trio, and a dark
-   theme also brings the map's basemap (MAP BASEMAP, below, is the standard one). It never
+   theme also brings the map's basemap (MAP BASEMAP, below, is the standard one). A theme may
+   also bring its FINISH (features/skins.ts FINISH_TOKENS: corners, chip and label style), which
+   no other block declares: each primitive reads it as `var(--token, <its own value>)`. It never
    declares a locked colour (TX and the ON AIR sign, the critical orange, the status and need
    sets) or an OK, Amber or Cyan role colour: the signal colours stay the base theme's.
 
@@ -6823,13 +6826,14 @@ textarea::placeholder {
   font-weight: 400;
 }
 
+/* A group label, a panel's heading: the finish's label tokens (features/skins.ts FINISH_TOKENS). */
 h2 {
   margin: 0;
-  font-size: calc(13px * var(--text-scale));
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+  font-size: var(--label-size, calc(13px * var(--text-scale)));
+  font-weight: var(--label-weight, 700);
+  letter-spacing: var(--label-tracking, 0.02em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-dim));
 }
 
 /* ===========================================================================
@@ -7288,8 +7292,8 @@ body.resizing {
 
 .panel {
   background: var(--panel);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius);
+  border: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -7301,7 +7305,7 @@ body.resizing {
   align-items: center;
   justify-content: space-between;
   padding: var(--space-3) 14px;
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
   flex: 0 0 auto;
 }
 
@@ -7898,7 +7902,7 @@ select optgroup {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-1);
-  font-family: var(--font-mono);
+  font-family: var(--font-readout, var(--font-mono));
 }
 .readout.editable {
   cursor: text;
@@ -8375,9 +8379,10 @@ select optgroup {
   padding: 2px;
   border: 1px solid var(--border-soft);
 }
+/* A chip (THE FINISH, features/skins.ts FINISH_TOKENS: --pill-*, --radius-pill). */
 .theme-chip {
   border: none;
-  background: transparent;
+  background: var(--pill-bg, transparent);
   /* Full-strength ink (operator, 2026-08-09: stared at the Field chip and could not
      see it — dim 11px text in a far corner is camouflage, not de-emphasis). */
   color: var(--text);
@@ -8386,13 +8391,14 @@ select optgroup {
   /* Tightened (operator, 2026-08-09: "buttons could be smaller on their outlines and
      spacing in general") — was 6px 10px / 32px. Still a comfortable mouse target. */
   padding: var(--space-1) var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   min-height: 26px;
   transition: var(--transition);
 }
 .theme-chip.active {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-sel-bg, var(--accent));
+  color: var(--pill-sel-ink, var(--accent-ink));
+  box-shadow: var(--pill-sel-mark, none);
 }
 /* #468: the listening level's popover, opened from the top bar's RX level meter (its button box is
    cockpit-panes.css's `.listen-trigger`). Portaled, so this styles content only. */
@@ -8577,21 +8583,23 @@ select optgroup {
   border-bottom: 1px solid var(--border-soft);
   flex: 0 0 auto;
 }
+/* A chip (THE FINISH, features/skins.ts FINISH_TOKENS: --pill-*, --radius-pill). */
 .filter-chip {
-  border: 1px solid var(--border-soft);
-  background: var(--bg-elev-2);
+  border: var(--hairline, 1px) solid var(--pill-border, var(--border-soft));
+  background: var(--pill-bg, var(--bg-elev-2));
   color: var(--text-dim);
   font-size: calc(11px * var(--text-scale));
   font-weight: 600;
   padding: 6px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   min-height: 32px;
   transition: var(--transition);
 }
 .filter-chip.active {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: var(--accent);
-  color: var(--text);
+  background: var(--pill-sel-bg, color-mix(in srgb, var(--accent) 18%, transparent));
+  border-color: var(--pill-sel-border, var(--accent));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, none);
 }
 
 /* The Stations filter row: chips left, search right. `.filter-row` (shared with the
@@ -12488,8 +12496,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* Phone mode picker (AUTO·USB·LSB·FM) — segmented; the active mode is filled. */
 .ph-mode-pick {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border: var(--hairline, 1px) solid var(--seg-border, var(--border));
+  border-radius: var(--radius-pill, var(--radius-sm));
   overflow: hidden;
 }
 .ph-mode-btn {
@@ -12498,16 +12506,17 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-weight: 700;
   letter-spacing: 0.02em;
   border: 0;
-  background: transparent;
+  background: var(--pill-bg, transparent);
   color: var(--text-dim);
   cursor: pointer;
 }
 .ph-mode-btn:not(:last-child) {
-  border-right: 1px solid var(--border);
+  border-right: var(--hairline, 1px) solid var(--seg-border, var(--border));
 }
 .ph-mode-btn.active {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-sel-bg, var(--accent));
+  color: var(--pill-sel-ink, var(--accent-ink));
+  box-shadow: var(--pill-sel-mark, none);
 }
 .ph-mode-btn:disabled {
   opacity: 0.4;
@@ -22495,28 +22504,29 @@ button.cq-skiptx1.on {
 .cockpit-layout-toggle {
   display: inline-flex;
   gap: 0;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
+  border: var(--hairline, 1px) solid var(--seg-border, var(--accent));
+  border-radius: var(--radius-pill, var(--radius-sm));
   overflow: hidden;
 }
 .clt-opt {
   padding: 5px 14px;
   border: none;
-  background: var(--bg-elev-2);
+  background: var(--pill-bg, var(--bg-elev-2));
   color: var(--text);
   font-size: 0.78rem;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 .clt-opt + .clt-opt {
-  border-left: 1px solid var(--accent);
+  border-left: var(--hairline, 1px) solid var(--seg-border, var(--accent));
 }
 .clt-opt:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .clt-opt.active {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-sel-bg, var(--accent));
+  color: var(--pill-sel-ink, var(--accent-ink));
+  box-shadow: var(--pill-sel-mark, none);
 }
 /* The Map button: a sibling control next to the Classic/Roster pill, not a member of it
  * (it opens the POTA map pop-out, it does not switch layoutMode) — so it carries its own
@@ -32882,16 +32892,17 @@ tr.sel .aprs-sym {
 .cockpit-depth-chip {
   font-size: calc(11px * var(--text-scale));
   padding: 2px 6px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border: var(--hairline, 1px) solid var(--pill-border, var(--border-soft));
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--pill-bg, transparent);
   color: var(--text-dim);
   cursor: pointer;
 }
 .cockpit-depth-chip.active {
-  color: var(--text);
-  border-color: var(--accent, #4f8cff);
-  background: color-mix(in srgb, var(--accent, #4f8cff) 15%, transparent);
+  color: var(--pill-sel-ink, var(--text));
+  border-color: var(--pill-sel-border, var(--accent, #4f8cff));
+  background: var(--pill-sel-bg, color-mix(in srgb, var(--accent, #4f8cff) 15%, transparent));
+  box-shadow: var(--pill-sel-mark, none);
 }
 
 /* Per-radio editing (Settings ▸ Radio): the card you're editing + the "editing another radio" note. */

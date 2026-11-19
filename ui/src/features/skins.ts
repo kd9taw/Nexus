@@ -27,7 +27,8 @@
 //
 // WHAT A SKIN MAY DECLARE: `SKIN_TOKENS` — the surfaces, the three inks, the accent family, the
 // frequency readout and the display-well trio — and, on a dark skin, the map's basemap
-// (`MAP_TOKENS`, in its day block; a light skin keeps the standard, dark one). NEVER a locked colour (the TX red and the ON AIR
+// (`MAP_TOKENS`, in its day block; a light skin keeps the standard, dark one), and its finish (`FINISH_TOKENS`: corners,
+// chip and label style, in its day block too). NEVER a locked colour (the TX red and the ON AIR
 // sign, the critical orange, the status and need sets) and never an OK, Amber or Cyan role token:
 // the signal colours stay the theme's, so every colour-role preset holds on every skin.
 //
@@ -99,6 +100,9 @@ export interface Skin {
   /** A dark skin's map basemap (MAP_TOKENS), in its day block and so at night too. A light
    *  skin keeps the standard one. */
   map?: SkinValues
+  /** The FINISH (FINISH_TOKENS): how the shared primitives are drawn rather than coloured, in its
+   *  day block and so at night too. Absent on a theme that keeps the standard finish. */
+  finish?: SkinValues
 }
 
 /** The tokens a skin may declare, and the only ones. */
@@ -124,6 +128,9 @@ export const SKIN_TOKENS: readonly string[] = [
   '--well-ink',
   '--well-grid',
 ]
+
+/** The finish's tokens live in their own module (tokens/finish.ts); a theme may declare them in its `finish`. */
+export { FINISH_TOKENS } from '../tokens/finish'
 
 /** The map's basemap: the tokens MapView bakes its land, sea, coasts, borders and globe from. */
 export const MAP_TOKENS = [

@@ -72,7 +72,7 @@ import {
   type Rule,
 } from './cssCascade'
 import { PALETTE_ROLES, isLockedToken, type PaletteRole } from './features/paletteRoles'
-import { MAP_TOKENS, SKINS, SKIN_TOKENS, SKY_TOKENS, STANDARD_MAP, STANDARD_SKY, type Skin } from './features/skins'
+import { FINISH_TOKENS, MAP_TOKENS, SKINS, SKIN_TOKENS, SKY_TOKENS, STANDARD_MAP, STANDARD_SKY, type Skin } from './features/skins'
 
 // THE BUDGET (2026-10-09). The slowest case here, "an accent fill its own ink cannot be read on is refused", takes
 // 0.71 s and 0.65 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -368,7 +368,8 @@ function blockProblems(rules: Rule[]): string[] {
       }
       for (const d of rule.decls) {
         if (isLockedToken(d.prop)) bad.push(`${rule.selector} { ${d.prop} } — a LOCKED colour`)
-        else if (!SKIN_TOKENS.includes(d.prop) && !(MAP_TOKENS as readonly string[]).includes(d.prop)) bad.push(`${rule.selector} { ${d.prop} } — not a theme's token`)
+        else if (!SKIN_TOKENS.includes(d.prop) && !(MAP_TOKENS as readonly string[]).includes(d.prop) && !(FINISH_TOKENS as readonly string[]).includes(d.prop))
+          bad.push(`${rule.selector} { ${d.prop} } — not a theme's token`)
       }
     }
   }
@@ -391,8 +392,9 @@ function fillsIn(rules: Rule[]): Fill[] {
   const out: Fill[] = []
   for (const rule of rules) {
     const bg = rule.decls.filter((d) => d.prop === 'background' || d.prop === 'background-color').pop()
-    const m = bg && /^var\((--[\w-]+)\)$/.exec(bg.value.trim())
-    if (!m || !owned.has(m[1])) continue
+    // A primitive's fill may sit behind a theme's finish (`var(--pill-sel-bg, var(--accent))`): its role fill is the fallback.
+    const m = bg && /^var\((--[\w-]+)(?:,\s*var\((--[\w-]+)\))?\)$/.exec(bg.value.trim())
+    if (!m || !owned.has(m[2] ?? m[1])) continue
     const base = rule.selector.replace(/\.[\w-]+$/, '')
     const ink = declOf(rule.selector, 'color') ?? (base && base !== rule.selector ? declOf(base, 'color') : undefined)
     // No ink = a dot or a bar, not lettering; an ink that IS the fill is a dot drawn in its colour.
@@ -519,6 +521,51 @@ describe('every theme paints exactly its table values, at <html> and inside a we
 
   it('no theme block declares anything but a theme’s tokens, names a theme the table lacks, or rides the wrong base', () => {
     expect(blockProblems(RULES)).toEqual([])
+  })
+})
+
+// ── The finish ──────────────────────────────────────────────────────────────────────────────
+
+/** A theme's finish is its own: it paints in every one of its modes at <html> and inside a well, and no
+ *  rule but a theme block declares a finish token, so with none set every primitive draws its own
+ *  fallback, which is the look it had before the tokens existed. */
+function finishProblems(rules: Rule[]): string[] {
+  const out: string[] = []
+  const finish = FINISH_TOKENS as readonly string[]
+  for (const rule of rules) {
+    for (const d of rule.decls) {
+      if (finish.includes(d.prop) && !/\[data-skin='[^']*'\]/.test(rule.selector)) out.push(`${rule.selector} { ${d.prop} } — a finish token outside a theme block`)
+    }
+  }
+  for (const s of SKINS) {
+    for (const t of Object.keys(s.finish ?? {})) if (!finish.includes(t)) out.push(`${s.id}: ${t} is not a finish token`)
+    for (const mode of modesOf(s.id, s.base).filter((m) => Object.keys(rolesOf(m)).length === 1)) {
+      for (const scope of SCOPES) {
+        const tk = tokensIn(rules, mode, scope)
+        for (const t of finish) {
+          const want = s.finish?.[t] === undefined ? '' : expandWith(tk, s.finish[t]).trim().toLowerCase()
+          if (valueOf(tk, t) !== want) out.push(`${mode} ${scope}: ${t} paints "${valueOf(tk, t)}", the table says "${want}"`)
+        }
+      }
+    }
+  }
+  return out
+}
+
+describe('the finish', () => {
+  it('is declared by a theme block alone, and every theme paints exactly its own (none on a theme without one)', () => {
+    expect(finishProblems(RULES)).toEqual([])
+  })
+  it('the standard themes declare none of it', () => {
+    for (const mode of BASE_MODES) for (const scope of SCOPES) {
+      const tk = tokensIn(RULES, mode, scope)
+      expect((FINISH_TOKENS as readonly string[]).filter((t) => valueOf(tk, t) !== ''), `${mode} ${scope}`).toEqual([])
+    }
+  })
+  it('a finish token outside a theme block is caught (the control)', () => {
+    const at = '/* ---- FIELD MODE: HIGH-CONTRAST TOKENS'
+    const planted = parseRules(blank(RAW.replace(at, `.pane-frame { --radius-panel: 0; }\n${at}`)) + '\n' + PANES)
+    expect(finishProblems(planted)).toEqual(['.pane-frame { --radius-panel } — a finish token outside a theme block'])
   })
 })
 
