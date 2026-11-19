@@ -557,6 +557,25 @@ describe('the finish', () => {
   it('is declared by a theme block alone, and every theme paints exactly its own (none on a theme without one)', () => {
     expect(finishProblems(RULES)).toEqual([])
   })
+  it("a selected chip's ink reads on its fill in every theme with a finish, every mode and colour-role set, and inside a well", () => {
+    // The finish sets the selected chip's own fill and ink (`--pill-sel-bg`, `--pill-sel-ink`); the role
+    // fill guard sees only the role colour behind it, so this measures the pair the theme actually paints.
+    const bad: string[] = []
+    let measured = 0
+    for (const s of SKINS.filter((x) => x.finish?.['--pill-sel-bg'] && x.finish?.['--pill-sel-ink'])) {
+      for (const mode of modesOf(s.id, s.base)) {
+        for (const scope of SCOPES) {
+          const tk = tokensIn(RULES, mode, scope)
+          const ratio = contrast(rgbOf(tk, '--pill-sel-ink'), rgbOf(tk, '--pill-sel-bg'))
+          const min = isHigh(mode) ? TEXT_MIN_HIGH : TEXT_MIN
+          measured++
+          if (ratio < min) bad.push(`${mode} ${scope}: ${hex(rgbOf(tk, '--pill-sel-ink'))} on ${hex(rgbOf(tk, '--pill-sel-bg'))} = ${ratio.toFixed(2)}:1 < ${min}:1`)
+        }
+      }
+    }
+    expect(measured).toBeGreaterThan(0)
+    expect(bad).toEqual([])
+  })
   it('the standard themes declare none of it', () => {
     for (const mode of BASE_MODES) for (const scope of SCOPES) {
       const tk = tokensIn(RULES, mode, scope)
