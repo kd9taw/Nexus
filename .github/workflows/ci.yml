@@ -1098,8 +1098,14 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
+      # FULL HISTORY, for ui/src/space-budget.test.ts: the space budget's floors may only ratchet, and the test
+      # proves it by comparing the file with every version committed since the branch's merge-base with
+      # origin/main. The default depth-1 checkout has neither the base nor those versions, and under CI=true the
+      # test fails rather than skip the check. Depth 2 is not enough: one later commit would bury a lowering.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7

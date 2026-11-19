@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { CORE, FLOOR, MATRIX, SCREENS, UHD_200, metrics } from './sizes.mjs'
+import { CORE, FLOOR, MATRIX, SCREENS, SPEC, UHD_150_MAX, UHD_200, UW1600, UW5K, UWQHD, metrics } from './sizes.mjs'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
 /** [file, source] of every desktop probe, read once while the file is collected (not inside a test's timeout). */
@@ -33,6 +33,20 @@ describe('probe/sizes.mjs', () => {
 
   it('keeps the representative set to the floor, a mid laptop, 1080p, 1440p and 4K at 200 %', () => {
     expect(CORE.map((s) => s.name)).toEqual(['1366×768 @175 %', '1440×900', '1920×1080', '2560×1440', '3840×2160 @200 %'])
+  })
+
+  it("holds the redesign spec's screens apart from the ruling's matrix, each with its space-budget column", () => {
+    expect(SPEC.map((e) => [e.size.name, e.size.w, e.size.h, e.size.scale, e.budget])).toEqual([
+      ['1366×768', 1366, 768, 1, 'laptop'],
+      ['1920×1080', 1920, 1080, 1, 'fhd'],
+      ['3840×2160 @150 % maximised', 2560, 1392, 1.5, 'wide'],
+      ['3440×1440', 3440, 1440, 1, 'wide'],
+      ['3840×1600', 3840, 1600, 1, 'wide'],
+      ['3840×2160', 3840, 2160, 1, 'wide'],
+      ['5120×2160', 5120, 2160, 1, 'wide'],
+    ])
+    // The ultra-wides are the spec's additions, not the ruling's supported screens: MATRIX does not grow.
+    for (const s of [UWQHD, UW1600, UW5K, UHD_150_MAX]) expect(MATRIX.some((m) => m.w === s.w && m.h === s.h && m.scale === s.scale)).toBe(false)
   })
 
   it('is what every probe that sizes a screen imports', () => {
