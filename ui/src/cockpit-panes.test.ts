@@ -285,7 +285,10 @@ describe('the fence: styles.css never names a structural class', () => {
     'sstv-compose-row', 'sstv-compose-stage', 'sstv-compose-stage-packed', 'sstv-compose-opts',
     // SSTV's bar and FT's parked strip (2026-11-08): stop surfaces parked in the scrollport, and squeezed or parked
     // short so that nothing covers Stop TX. A styles.css offset, height or overflow on one would undo that.
-    'sstv-tx-bar', 'cockpit-ftstrip']) {
+    'sstv-tx-bar', 'cockpit-ftstrip',
+    // The board grid (features/boards): the frame, the canvas, a cell and the widget frame, one class each. A
+    // styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
+    'board-frame', 'board-canvas', 'board-cell', 'board-widget']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)
@@ -912,6 +915,9 @@ describe('panes are sized by the grid, never by themselves', () => {
         // viewport-capped floor is paired with computed overflow guards in
         // cockpit-shells.test.ts and real compiled-browser reachability tests.
         if (r.selector === '.remote-cockpit-lower' && v === 'min(18em, calc(0.35 * var(--vh-eff)))') continue
+        // The board canvas (features/boards): the region's stock floor, always yielding. Its ancestor is the board
+        // frame, whose own `overflow-y: auto` is the valve (computed in features/boards/boardSheet.test.ts).
+        if (r.selector === '.board-canvas' && v === 'min(18em, calc(0.25 * var(--vh-eff)))') continue
         offenders.push(`${r.selector} { min-height: ${v} }`)
       }
     }
