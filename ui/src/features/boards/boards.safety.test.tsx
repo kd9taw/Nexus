@@ -555,11 +555,13 @@ describe('a heavy widget that leads its cell keeps its node across a tier switch
 
   async function nodesAcrossSwitch(scopeFirst: boolean) {
     let width = 2400
-    let notify: () => void = () => {}
+    // Every observer is notified: the canvas's is not the only one in a frame (FT's strip observes the frame).
+    const observers: Array<() => void> = []
+    const notify = () => observers.forEach((n) => n())
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     vi.stubGlobal('ResizeObserver', class {
       constructor(cb: () => void) {
-        notify = cb
+        observers.push(cb)
       }
       observe() {}
       unobserve() {}
