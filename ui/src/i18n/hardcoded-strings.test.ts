@@ -601,6 +601,8 @@ const MIGRATED = [
   'components/PanelsMenu.tsx',
   'components/ThemeSwitcher.tsx',
   'features/skins.ts',
+  // The decode highlighting list — born migrated.
+  'components/SettingsHighlights.tsx',
   'components/PalettePicker.tsx',
   'components/Toasts.tsx',
   // Splitter.tsx and SplitterSeam.tsx sat here until PaneSeam replaced both (layout L1).

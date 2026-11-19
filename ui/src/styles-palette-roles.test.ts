@@ -457,8 +457,9 @@ function fillsIn(rules: Rule[]): Fill[] {
   const out: Fill[] = []
   for (const rule of rules) {
     const bg = rule.decls.filter((d) => d.prop === 'background' || d.prop === 'background-color').pop()
-    const m = bg && /^var\((--[\w-]+)\)$/.exec(bg.value.trim())
-    if (!m || !owned.has(m[1])) continue
+    // A primitive's fill may sit behind a theme's finish (`var(--pill-sel-bg, var(--accent))`): its role fill is the fallback.
+    const m = bg && /^var\((--[\w-]+)(?:,\s*var\((--[\w-]+)\))?\)$/.exec(bg.value.trim())
+    if (!m || !owned.has(m[2] ?? m[1])) continue
     const base = rule.selector.replace(/\.[\w-]+$/, '')
     const ink = declOf(rule.selector, 'color') ?? (base && base !== rule.selector ? declOf(base, 'color') : undefined)
     // No ink = a dot or a bar, not lettering; an ink that IS the fill is a dot drawn in its colour.

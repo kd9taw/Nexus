@@ -291,6 +291,7 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 import { SettingsLooks } from './SettingsLooks'
 import { PalettePicker } from './PalettePicker'
 import { SettingsColours } from './SettingsColours'
+import { SettingsHighlightsSection } from './SettingsHighlights'
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb } from './LiveMeters'
 import { TxMeters } from './TxMeters'
@@ -1235,6 +1236,15 @@ function positionNameMissing(saved: Settings | null, next: Settings): boolean {
   const clearingTheName = hadName && (next.fdPositionName ?? '').trim() === ''
   return (turningClubSyncOn || clearingTheName) && (next.fdPositionName ?? '').trim() === ''
 }
+
+// THE DECODE HIGHLIGHTING SECTION IS NOT SHOWN YET. The list (components/SettingsHighlights.tsx,
+// features/signalHighlights.ts) is built and tested, but no decode feed reads it until the redesign's
+// step 2 re-points the feeds at the signals module, and a control that changes nothing would mislead.
+// Its section (fieldset and legend) lives beside the list until then, so the registry's legend guard
+// does not ask for an entry, a guide heading or a search keyword for a section nobody can open. Step 2
+// removes this gate, moves the fieldset back into this file in place of SettingsHighlightsSection
+// (the registry test then requires the entry), and restores the guide section and CHANGELOG line.
+const DECODE_HIGHLIGHTING_SHOWN = false
 
 export function SettingsPanel({
   fieldDay,
@@ -5218,6 +5228,13 @@ export function SettingsPanel({
             <SettingsColours palette={palette} skin={skin} paintedTheme={paintedTheme} onChange={onPaletteChange} />
           </fieldset>
           )}
+
+          {/* ---- Decode highlighting: the signal standard's highlight list (tokens/signals.ts) ----
+              Right after Colours: which meanings colour a decode row, in what colour and order, the
+              WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
+              presets with no colour field; this list's colours are the decode meanings', never the
+              transmit red, the critical orange or a role. */}
+          {DECODE_HIGHLIGHTING_SHOWN && tab === 'appearance' && <SettingsHighlightsSection />}
 
           {/* ---- Waterfall & scopes: the palette pickers ----
               The same two settings as the pickers in the cockpit headers (waterfallPalette.ts): the
