@@ -44,6 +44,9 @@ export const PER_SURFACE = [
   'nexus.aprs.map.layers',
   'nexus.aprs.mapSide',
   'nexus.aprs.railWidth',
+  // The boards each frame keeps and which one it shows (features/boards/boardStore): what THIS window is
+  // arranged as. A pop-out opens on the main window's boards and keeps its own from its first change.
+  'nexus.boards',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',

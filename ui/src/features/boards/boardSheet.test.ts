@@ -1,0 +1,287 @@
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { BOARD_GAP_PX, CELL_MIN_EM } from './boardGrid'
+
+// THE BOARD GRID'S STRUCTURAL RULES, COMPUTED (cockpit-panes.css, THE BOARD GRID).
+//
+// The frame, the canvas, a cell and the widget frame are one flat class each, in the structural
+// sheet, where cockpit-panes.test.ts already holds every selector to uniform specificity and
+// forbids styles.css from naming any of them. With one rule per class and nothing able to
+// outrank it, the WINNER of a property is the last declaration of it in that one block. These
+// tests compute those winners, shorthands included, and ask of them what the layout contract
+// asks of a cockpit shell and its pane region. Nothing here matches CSS text for its own sake,
+// and every guard that could pass vacuously is run against a broken sheet to show it bites.
+
+const SHEET = readFileSync(fileURLToPath(new URL('../../cockpit-panes.css', import.meta.url)), 'utf8')
+const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+interface Rule {
+  selector: string
+  body: string
+}
+
+function rules(css: string): Rule[] {
+  const out: Rule[] = []
+  const sheet = strip(css)
+  let i = 0
+  let start = 0
+  while (i < sheet.length) {
+    if (sheet[i] !== '{') {
+      i++
+      continue
+    }
+    const sel = sheet.slice(start, i).trim()
+    let depth = 1
+    const bodyStart = ++i
+    while (i < sheet.length && depth > 0) {
+      if (sheet[i] === '{') depth++
+      else if (sheet[i] === '}') depth--
+      i++
+    }
+    for (const s of sel.split(',')) out.push({ selector: s.trim().replace(/\s+/g, ' '), body: sheet.slice(bodyStart, i - 1) })
+    start = i
+  }
+  return out
+}
+
+/** The declarations of a block, in order. */
+function decls(body: string): Array<[string, string]> {
+  return body
+    .split(';')
+    .map((d) => /^\s*([a-z-]+)\s*:\s*([^]*?)\s*$/.exec(d))
+    .filter((m): m is RegExpExecArray => m != null)
+    .map((m) => [m[1], m[2].replace(/\s+/g, ' ')])
+}
+
+/** The one block a flat class has in a sheet. Throws unless there is exactly one. */
+function block(css: string, cls: string): Array<[string, string]> {
+  const own = rules(css).filter((r) => r.selector === `.${cls}`)
+  if (own.length !== 1) throw new Error(`.${cls}: expected one rule, found ${own.length}`)
+  return decls(own[0].body)
+}
+
+/** The winning value of a longhand in a block: its last declaration, or the last shorthand that
+ *  resets it, whichever comes later. */
+function winner(block: Array<[string, string]>, prop: string): string | null {
+  let v: string | null = null
+  for (const [p, value] of block) {
+    if (p === prop) v = value
+    else if (p === 'overflow' && (prop === 'overflow-x' || prop === 'overflow-y')) {
+      const parts = value.split(' ')
+      v = prop === 'overflow-x' ? parts[0] : (parts[1] ?? parts[0])
+    } else if (p === 'flex' && (prop === 'flex-grow' || prop === 'flex-shrink' || prop === 'flex-basis')) {
+      const [g = '1', s = '1', b = '0'] = value.split(' ')
+      v = prop === 'flex-grow' ? g : prop === 'flex-shrink' ? s : b
+    } else if (p === 'inset' && ['top', 'right', 'bottom', 'left'].includes(prop)) v = value
+  }
+  return v
+}
+
+const BOARD = ['board-frame', 'board-canvas', 'board-cell', 'board-widget'] as const
+const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
+
+/** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
+function broken(cls: string, from: string, to: string): string {
+  const at = SHEET.indexOf(`\n.${cls} {`)
+  const end = SHEET.indexOf('\n}', at)
+  const body = SHEET.slice(at, end)
+  if (!body.includes(from)) throw new Error(`.${cls} has no "${from}" to break`)
+  return SHEET.slice(0, at) + body.replace(from, to) + SHEET.slice(end)
+}
+
+describe('four classes, one rule each', () => {
+  it.each(BOARD)('.%s is declared exactly once, as a bare class', (cls) => {
+    expect(() => block(SHEET, cls)).not.toThrow()
+  })
+
+  it('no other selector in the sheet names a board class: there is no variant to outrank the one rule', () => {
+    const naming = rules(SHEET).map((r) => r.selector).filter((s) => /\.board-/.test(s))
+    expect(naming.sort()).toEqual(BOARD.map((c) => `.${c}`).sort())
+  })
+
+  it('no board rule uses !important, the one spelling that would beat the engine’s inline placement', () => {
+    for (const cls of BOARD) for (const [p, v] of block(SHEET, cls)) expect(v, `.${cls} ${p}`).not.toContain('!important')
+  })
+})
+
+describe('THE FRAME is a bounded column whose own scrolling is the deficit valve', () => {
+  it('it is a flex column', () => {
+    expect(of('board-frame', 'display')).toBe('flex')
+    expect(of('board-frame', 'flex-direction')).toBe('column')
+  })
+
+  it('it takes the room it is given and can shrink to it: grow 1 from a zero basis, no floor', () => {
+    expect(of('board-frame', 'flex-grow')).toBe('1')
+    expect(of('board-frame', 'flex-basis')).toBe('0')
+    expect(of('board-frame', 'min-height')).toBe('0')
+    expect(of('board-frame', 'min-width')).toBe('0')
+  })
+
+  it('the winning overflow-y is auto: past the canvas’s floor the frame scrolls, it never clips', () => {
+    expect(of('board-frame', 'overflow-y')).toBe('auto')
+  })
+
+  it('it clears what is parked when it scrolls to a focus, with the shells’ own measurements', () => {
+    expect(of('board-frame', 'scroll-padding-top')).toBe('var(--cockpit-txstrip-h, 0px)')
+    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txdock-keep-h, var(--cockpit-ftstrip-park-h, 0px))')
+  })
+
+  it('…the same two paddings, arm for arm, as the cockpit shells’ own rule in styles.css: FT’s parked line is cleared too', () => {
+    const styles = readFileSync(fileURLToPath(new URL('../../styles.css', import.meta.url)), 'utf8')
+    const shells = rules(styles).filter((r) => /scroll-padding-bottom\s*:[^;]*--cockpit-txdock-keep-h/.test(r.body))
+    expect(shells.length).toBeGreaterThan(0)
+    for (const r of shells) {
+      const b = decls(r.body)
+      expect(winner(b, 'scroll-padding-bottom'), r.selector).toBe(of('board-frame', 'scroll-padding-bottom'))
+      expect(winner(b, 'scroll-padding-top'), r.selector).toBe(of('board-frame', 'scroll-padding-top'))
+    }
+  })
+
+  it('the valve guard bites: a frame that clips fails it (control)', () => {
+    expect(of('board-frame', 'overflow-y', broken('board-frame', 'overflow-y: auto', 'overflow-y: hidden'))).not.toBe('auto')
+    // …and a shorthand written after the longhand wins, as it does in a browser.
+    expect(of('board-frame', 'overflow-y', broken('board-frame', 'scroll-padding-top', 'overflow: hidden;\n  scroll-padding-top'))).toBe('hidden')
+  })
+})
+
+describe('THE CANVAS can never overlap the transmit strip or the dock', () => {
+  /** In flow, its own scroller, a stacking context at level 0. */
+  function contained(css: string): boolean {
+    const position = of('board-canvas', 'position', css)
+    return (
+      (position === 'relative' || position === 'static' || position == null) &&
+      of('board-canvas', 'overflow-y', css) === 'auto' &&
+      ['hidden', 'auto', 'clip'].includes(of('board-canvas', 'overflow-x', css) ?? '') &&
+      of('board-canvas', 'isolation', css) === 'isolate' &&
+      of('board-canvas', 'z-index', css) === '0'
+    )
+  }
+
+  it('it is in flow, scrolls its own overflow both ways, and is a stacking context at level 0', () => {
+    expect(contained(SHEET)).toBe(true)
+  })
+
+  it('every surface that holds a stop control stacks above it', () => {
+    for (const surface of ['cockpit-txstrip', 'cockpit-txdock', 'cockpit-ftstrip']) {
+      const z = Number(of(surface, 'z-index'))
+      expect(z, `.${surface} z-index`).toBeGreaterThan(Number(of('board-canvas', 'z-index')))
+    }
+  })
+
+  it('no board rule takes a box out of flow, lifts it, or moves it: nothing in the grid can leave its place', () => {
+    for (const cls of BOARD) {
+      const b = block(SHEET, cls)
+      expect(['relative', 'static', null], `.${cls} position`).toContain(winner(b, 'position'))
+      expect(Number(winner(b, 'z-index') ?? 0), `.${cls} z-index`).toBeLessThanOrEqual(0)
+      for (const prop of ['top', 'right', 'bottom', 'left', 'transform', 'translate', 'float']) expect(winner(b, prop), `.${cls} ${prop}`).toBeNull()
+      for (const [p, v] of b) if (p.startsWith('margin')) expect(v.trim().startsWith('-'), `.${cls} ${p}: ${v}`).toBe(false)
+    }
+  })
+
+  it('the containment guard bites: a canvas that does not scroll, is lifted, or is out of flow fails it (controls)', () => {
+    expect(contained(broken('board-canvas', 'overflow-y: auto', 'overflow-y: visible'))).toBe(false)
+    expect(contained(broken('board-canvas', 'z-index: 0', 'z-index: 9'))).toBe(false)
+    expect(contained(broken('board-canvas', 'isolation: isolate', 'isolation: auto'))).toBe(false)
+    expect(contained(broken('board-canvas', 'position: relative', 'position: absolute'))).toBe(false)
+  })
+})
+
+describe('THE CANVAS is the frame’s one grower, and its floor is legal', () => {
+  it('it grows from a zero basis, so it is what is left over between the strip and the dock', () => {
+    expect(of('board-canvas', 'flex-grow')).toBe('1')
+    expect(of('board-canvas', 'flex-shrink')).toBe('1')
+    expect(of('board-canvas', 'flex-basis')).toBe('0')
+  })
+
+  it('its floor yields to a share of a short window, and the box above it scrolls', () => {
+    const m = /^min\((\d+)em, calc\((0?\.\d+) \* var\(--vh-eff\)\)\)$/.exec(of('board-canvas', 'min-height') ?? '')
+    expect(m, 'an em floor capped at a share of the effective height').not.toBeNull()
+    expect(Number(m![2])).toBeLessThanOrEqual(0.3)
+    // A floor is legal only under a scroller: the frame.
+    expect(of('board-frame', 'overflow-y')).toBe('auto')
+  })
+
+  it('it is a grid whose tracks are the engine’s two custom properties and nothing else', () => {
+    expect(of('board-canvas', 'display')).toBe('grid')
+    expect(of('board-canvas', 'grid-template-columns')).toBe('var(--board-cols, minmax(0, 1fr))')
+    expect(of('board-canvas', 'grid-template-rows')).toBe('var(--board-rows, none)')
+  })
+
+  it('it resets the two knobs a pane region hands its frames, so a canvas inside one inherits neither', () => {
+    // `initial` on a custom property is "not set": every `var(--knob, stock)` under the canvas reads its stock.
+    expect(of('board-canvas', '--cockpit-pane-flex')).toBe('initial')
+    expect(of('board-canvas', '--cockpit-fill-min')).toBe('initial')
+  })
+
+  it('with nothing laid out yet it is one shrinkable column of content-height rows that scrolls: never a clip', () => {
+    expect(of('board-canvas', 'grid-template-columns')).toMatch(/, minmax\(0, 1fr\)\)$/)
+    expect(of('board-canvas', 'grid-auto-rows')).toBe('auto')
+    expect(of('board-canvas', 'overflow-y')).toBe('auto')
+  })
+
+  it('the feeds’ row floor yields too, and stands under the canvas’s scroller', () => {
+    const m = /^min\((\d+)em, calc\((0?\.\d+) \* var\(--vh-eff\)\)\)$/.exec(of('board-frame', '--board-row-min') ?? '')
+    expect(m).not.toBeNull()
+    expect(of('board-canvas', 'overflow-y')).toBe('auto')
+  })
+
+  it('the sheet and the engine agree on the gap and on a column’s useful minimum', () => {
+    expect(of('board-frame', '--board-gap')).toBe(`${BOARD_GAP_PX}px`)
+    expect(of('board-frame', '--board-col-min')).toBe(`${CELL_MIN_EM}em`)
+    expect(of('board-canvas', 'gap')).toBe(`var(--board-gap, ${BOARD_GAP_PX}px)`)
+  })
+})
+
+describe('THE CELL is a rectangle of tracks and the interposed scroller', () => {
+  it('its placement is the engine’s two custom properties', () => {
+    expect(of('board-cell', 'grid-column')).toBe('var(--board-cell-col, auto)')
+    expect(of('board-cell', 'grid-row')).toBe('var(--board-cell-row, auto)')
+  })
+
+  it('it can always shrink to its tracks, and scrolls what does not fit', () => {
+    expect(of('board-cell', 'min-height')).toBe('0')
+    expect(of('board-cell', 'min-width')).toBe('0')
+    expect(of('board-cell', 'overflow-y')).toBe('auto')
+  })
+
+  it('it declares no size of its own: no width, height, cap or flex', () => {
+    for (const prop of ['width', 'height', 'max-height', 'max-width', 'flex-grow', 'flex-basis', 'flex-shrink', 'aspect-ratio']) {
+      expect(of('board-cell', prop), prop).toBeNull()
+    }
+  })
+
+  it('it lays its stack of widget frames out in a column with the board’s gap, which is what each frame’s inline role is read against', () => {
+    expect(of('board-cell', 'display')).toBe('flex')
+    expect(of('board-cell', 'flex-direction')).toBe('column')
+    expect(of('board-cell', 'gap')).toBe(of('board-canvas', 'gap'))
+  })
+
+  it('the scroller guard bites: a cell that clips fails it (control)', () => {
+    expect(of('board-cell', 'overflow-y', broken('board-cell', 'overflow-y: auto', 'overflow-y: hidden'))).toBe('hidden')
+  })
+})
+
+describe('THE WIDGET FRAME declares no size: its role arrives inline, from the catalogue', () => {
+  const SIZING = ['width', 'height', 'min-height', 'max-height', 'max-width', 'flex-grow', 'flex-shrink', 'flex-basis', 'overflow-x', 'overflow-y', 'aspect-ratio', 'grid-column', 'grid-row']
+
+  it('no sizing property has a winner on it', () => {
+    for (const prop of SIZING) expect(of('board-widget', prop), prop).toBeNull()
+  })
+
+  it('it may shrink to its cell’s width', () => {
+    expect(of('board-widget', 'min-width')).toBe('0')
+  })
+
+  it('it is the containing block and the stacking context of what its widget draws', () => {
+    expect(of('board-widget', 'position')).toBe('relative')
+    expect(of('board-widget', 'isolation')).toBe('isolate')
+  })
+
+  it('the no-size guard bites: a floor on the widget frame is seen (control)', () => {
+    const css = broken('board-widget', 'min-width: 0', 'min-width: 0;\n  min-height: 10em')
+    expect(of('board-widget', 'min-height', css)).toBe('10em')
+    const flexed = broken('board-widget', 'min-width: 0', 'min-width: 0;\n  flex: 1 1 0')
+    expect(of('board-widget', 'flex-grow', flexed)).toBe('1')
+  })
+})

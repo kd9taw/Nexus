@@ -1,0 +1,194 @@
+// @vitest-environment jsdom
+//
+// THE REAL STRIPS INSIDE A BOARD FRAME. The transmit strip (components/CockpitTxStrip) and FT's QSO
+// strip (components/OperateQsoStrip) find the box that scrolls by themselves: the strip's parent
+// holding the dock for the fold and the parked heights, and the nearest `<main>` for bringing a
+// focused or opened control out from behind what is parked and for FT's parked line. A frame that
+// was not that `<main>` would leave all of it addressing nothing. So the real components are
+// mounted in a real `BoardFrame`, and what they write and what they scroll is read off the frame.
+// jsdom lays nothing out: the stickies are injected and the boxes stubbed, as the strips' own
+// tests do (CockpitTxStrip.fold.test.tsx, OperateQsoStrip.parkLine.test.tsx).
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, cleanup } from '@testing-library/react'
+import { CockpitTxStrip, FOLD_ROOM_EM, keepInSight, revealAfterPress } from '../../components/CockpitTxStrip'
+import { OperateQsoStrip } from '../../components/OperateQsoStrip'
+import type { RadioStatus } from '../../types'
+import { BoardPane, type BoardItemContext } from './BoardCanvas'
+import { BoardFrame } from './BoardFrame'
+import { coerceBoard } from './boardSchema'
+import { CATALOG, FILL_IDS } from './boards.testkit'
+
+vi.mock('../../api', () => ({ setFrequency: vi.fn(() => Promise.resolve(null)), haltTx: vi.fn() }))
+vi.mock('../../toast', () => ({ pushToast: vi.fn(), withErrorToast: vi.fn() }))
+
+const radio = {
+  dialMhz: 14.074, band: '20m', catOk: true, sideband: 'USB', transmitting: false, txEnabled: true, tuning: false, txAllowed: true, atu: false,
+  holdTxFreq: false, txBusyReason: null, rigKeyed: false, txEven: true, txCycleAuto: true,
+} as unknown as RadioStatus
+
+const EM = 16
+const STRIP_H = 40
+const DOCK_H = 200
+const KEEP_H = 50
+/** Strip + whole dock + the room the fold leaves: the smallest frame that parks the dock whole. */
+const FITS = STRIP_H + DOCK_H + FOLD_ROOM_EM * EM
+const ZOOM = 1.75
+
+const box = (top: number, height: number) => ({ x: 0, y: top, left: 0, right: 500, top, bottom: top + height, width: 500, height, toJSON() {} }) as DOMRect
+let frameH = 0
+let boxes: Record<string, DOMRect> = {}
+let sheet: HTMLStyleElement | null = null
+
+beforeEach(() => {
+  frameH = 0
+  boxes = {}
+  sheet = document.createElement('style')
+  sheet.textContent = '.cockpit-txstrip { position: sticky } .cockpit-txdock { position: sticky }'
+  document.head.appendChild(sheet)
+  // Only the FRAME has a height: were the strips to measure any other box as their shell, nothing would fold or park.
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('board-frame') ? frameH : 0
+  })
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('board-frame')) return 400 / ZOOM
+    if (this.classList.contains('cockpit-txdock')) return this.getAttribute('data-fold') === 'on' ? 0 : DOCK_H
+    if (this.classList.contains('cockpit-txdock-keep')) return KEEP_H
+    if (this.classList.contains('cockpit-txstrip')) return STRIP_H
+    if (this.classList.contains('cockpit-qso')) return 350 / ZOOM
+    return 0
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    for (const [c, b] of Object.entries(boxes)) if (this.classList.contains(c)) return b
+    return box(0, 0)
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  sheet?.remove()
+  sheet = null
+})
+
+const [F1] = FILL_IDS
+function board(frame: string) {
+  const res = coerceBoard({ v: 1, id: 'b', name: 'b', frame, layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: F1 }] }] } } }, CATALOG)
+  if (!res.ok) throw new Error(res.reason)
+  return res.board
+}
+const renderWidget = ({ item }: BoardItemContext) => (
+  <BoardPane item={item} title={item.key}>
+    <button type="button" className="in-widget">a control in a widget</button>
+  </BoardPane>
+)
+const dock = (
+  <div className="cockpit-txdock">
+    <div className="cw-macros" />
+    <div className="cw-send cockpit-txdock-keep" />
+  </div>
+)
+
+function CwFrame() {
+  return (
+    <BoardFrame frame="cw" radio={<div className="radio-strip" />} scope={<div className="scope" />} dock={dock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+      strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} />
+  )
+}
+function FtFrame() {
+  const noop = vi.fn()
+  return (
+    <BoardFrame frame="ft" radio={<div className="radio-line" />} scope={<div className="scope" />} dock={<div className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
+      strip={<OperateQsoStrip qso={null} radio={radio} onSetMode={noop} onCallCq={noop} onResend={noop} onFreetext={noop} onLog={noop} onSetTxEnabled={noop} onSetTune={noop} onHaltTx={noop} onSetHoldTxFreq={noop} />} />
+  )
+}
+const frame = () => document.querySelector<HTMLElement>('.board-frame')!
+const strip = () => document.querySelector<HTMLElement>('.cockpit-txstrip')!
+const theDock = () => document.querySelector<HTMLElement>('.cockpit-txdock')!
+
+describe('the real transmit strip in a board frame: the frame is the shell it measures and writes on', () => {
+  it('the strip and the dock are the frame’s own children, and the frame is their nearest <main>', () => {
+    frameH = 900
+    render(<CwFrame />)
+    expect(frame().tagName).toBe('MAIN')
+    expect(strip().parentElement).toBe(frame())
+    expect(theDock().parentElement).toBe(frame())
+    expect(strip().closest('main')).toBe(frame())
+    expect(document.querySelector('.in-widget')!.closest('main')).toBe(frame())
+  })
+
+  it('a frame with room parks the dock whole: the strip clears the whole dock and writes its parked height on the frame', () => {
+    frameH = FITS
+    boxes['cockpit-txstrip'] = box(100, 67)
+    render(<CwFrame />)
+    expect(theDock().getAttribute('data-fold')).toBeNull()
+    expect(strip().style.getPropertyValue('--cockpit-txstrip-bottom')).toBe(`${DOCK_H}px`)
+    expect(frame().style.getPropertyValue('--cockpit-txstrip-h'), 'what the frame’s scroll-padding-top reads').toBe('67px')
+    expect(frame().style.getPropertyValue('--cockpit-txdock-keep-h')).toBe('')
+  })
+
+  it('one pixel short, the dock folds against the FRAME’S height, and the keep row’s height goes on the frame', () => {
+    frameH = FITS - 1
+    boxes['cockpit-txdock-keep'] = box(300, 156)
+    render(<CwFrame />)
+    expect(theDock().getAttribute('data-fold'), 'the strip measured some box other than the frame').toBe('on')
+    expect(strip().style.getPropertyValue('--cockpit-txstrip-bottom')).toBe(`${KEEP_H}px`)
+    expect(frame().style.getPropertyValue('--cockpit-txdock-keep-h'), 'what the frame’s scroll-padding-bottom reads').toBe('156px')
+  })
+
+  it('keepInSight brings something opened in a widget out from behind the parked keep row by scrolling the frame', () => {
+    frameH = FITS - 1
+    Object.assign(boxes, { 'cockpit-txstrip': box(100, 67), 'cockpit-txdock-keep': box(300, 156), 'board-frame': box(50, 400), 'in-widget': box(300, 61) })
+    render(<CwFrame />)
+    frame().scrollTop = 500
+    keepInSight(document.querySelector<HTMLElement>('.in-widget')!)
+    // Its centre (330.5) goes to the middle of the room between the strip (ends 167) and the keep row (300), in layout px.
+    expect(frame().scrollTop).toBeCloseTo(500 + (330.5 - 233.5) / ZOOM, 3)
+  })
+
+  it('…and the control: something already in the clear moves nothing', () => {
+    frameH = FITS - 1
+    Object.assign(boxes, { 'cockpit-txstrip': box(100, 67), 'cockpit-txdock-keep': box(300, 156), 'board-frame': box(50, 400), 'in-widget': box(180, 40) })
+    render(<CwFrame />)
+    frame().scrollTop = 500
+    keepInSight(document.querySelector<HTMLElement>('.in-widget')!)
+    expect(frame().scrollTop).toBe(500)
+  })
+
+  it('revealAfterPress watches the frame’s own scroll: an operator who scrolled it in the gap is left where they are', () => {
+    vi.useFakeTimers()
+    try {
+      frameH = 900
+      render(<CwFrame />)
+      const el = document.querySelector<HTMLElement>('.in-widget')!
+      let ran = 0
+      el.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      revealAfterPress(el, () => { ran++ })
+      vi.advanceTimersByTime(600)
+      expect(ran, 'the frame did not scroll: the reveal runs').toBe(1)
+      el.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      revealAfterPress(el, () => { ran++ })
+      frame().scrollTop = 123
+      vi.advanceTimersByTime(600)
+      expect(ran, 'the frame was scrolled in the gap: the reveal must not run').toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('FT’s real QSO strip in a board frame: its parked line’s height goes on the frame', () => {
+  it('the strip is the frame’s child, and the frame carries the height its scroll padding reads', () => {
+    frameH = 1000
+    const STRIP = { top: 400, height: 350 }
+    const LINE_BOTTOM = 400 + 105
+    Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'cq-txctl': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
+    render(<FtFrame />)
+    const qso = document.querySelector<HTMLElement>('.cockpit-qso')!
+    expect(qso.parentElement).toBe(frame())
+    expect(qso.style.getPropertyValue('--cockpit-ftstrip-rest'), 'the strip measured its park line').not.toBe('')
+    expect(frame().style.getPropertyValue('--cockpit-ftstrip-park-h')).toBe(`${Math.ceil(LINE_BOTTOM - STRIP.top)}px`)
+    // Stop TX is in the strip, outside the canvas.
+    const stop = qso.querySelector('.op-btn.stop')!
+    expect(stop).not.toBeNull()
+    expect(document.querySelector('.board-canvas')!.contains(stop)).toBe(false)
+  })
+})

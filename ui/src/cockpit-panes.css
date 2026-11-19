@@ -1672,3 +1672,112 @@
   min-height: 0;
   overflow-y: auto;
 }
+
+/* ══ THE BOARD GRID ═══════════════════════════════════════════════════════════════════════════════
+   The frame a board is drawn in, and the three boxes of its canvas (features/boards). FOUR CLASSES,
+   ONE RULE EACH, no state variants: every number that differs from one board or one window to the
+   next is DATA, written inline by the engine as a custom property (features/boards/boardGrid
+   `gridStyle`, `cellStyle`; BoardCanvas `itemStyle`), the way the column dividers write theirs. So this section obeys the
+   file's one law with nothing to spare: uniform (0,1,0), and styles.css may not name any of the four
+   (the fence, cockpit-panes.test.ts). The winners are computed in features/boards/boardSheet.test.ts.
+
+   THE FRAME (`.board-frame`) is the cockpit shell's successor and is built the same way: a bounded
+   flex column whose own `overflow-y: auto` is the deficit valve. Its children, in an order fixed in
+   code (features/boards/frames): the radio strip or line, the scope, the TRANSMIT STRIP, the CANVAS,
+   the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
+   `.cockpit-txdock` above, drawn as direct children of the frame: nothing here restyles them, so
+   everything that keeps Stop TX parked and on top in a shell holds in a frame, and the scroll
+   padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
+   control clear of what is parked at the top (the strip) and at the bottom (a folded dock's keep row,
+   or, in FT, the parked line of its QSO strip). The frame is rendered as the section's `<main>`,
+   which is the element the strips write those heights on.
+
+   THE CANVAS (`.board-canvas`) is the frame's one grower and the only part a board arranges.
+     · It is IN FLOW between the strip and the dock, and it SCROLLS ITS OWN OVERFLOW, so nothing in
+       it can lie outside its box: it cannot overlap the strip or the dock whatever a board holds.
+     · It is a STACKING CONTEXT AT LEVEL 0 (`isolation`, `z-index: 0`), under the strip and the dock
+       (4). Whatever a widget stacks, it stacks inside the canvas; where the frame's valve scrolls and
+       the strip or the dock parks over the canvas, the parked surface is on top.
+     · Vertical deficit has the pane region's three fates, in the same order: a scrollbar in the
+       widget that overflowed (the pane body); a scrollbar in the CELL (a stack taller than its
+       tracks); the canvas's own scrollbar (the strips' heights and the feeds' floors add up to more
+       than the canvas). Past the canvas's floor, the frame's valve. Nothing clips vertically;
+       horizontal overflow is clipped, as in today's columns.
+     · It RESETS the two knobs a pane region hands its frames (`--cockpit-pane-flex`,
+       `--cockpit-fill-min`): a canvas standing inside something that sets one must not inherit a
+       content-height override or a floor meant for that region's columns. Reset to nothing, so every
+       pane in a board reads its own stock value.
+     · The floor is the pane region's stock one, always yielding: 18em, or a quarter of a short
+       window. Legal for the region's reason: the box above it scrolls.
+     · Its tracks are the engine's: `--board-cols` and `--board-rows`. A strip's row is `max-content`
+       (rigid: an `auto` row under a scrolling cell is squeezed to nothing on a short canvas, measured
+       in Chrome); every other row is `minmax(<its feeds' floor>, <w>fr)`, a floor that is safe
+       because the canvas scrolls; a column is `minmax(<a floor that yields to its even share>, <w>fr)`.
+       A floor is the widget's own where its catalogue entry names one, else the stock
+       `--board-row-min` / `--board-col-min` below. With
+       neither written (nothing laid out yet) it is one column of content-height rows that scrolls:
+       the failure direction is "scrolls", never "clips".
+
+   THE CELL (`.board-cell`) is a rectangle of tracks holding a STACK of widget frames, top to bottom
+   (a flex column with the board's gap): a column of panes is one cell, so its strips owe nothing to
+   the column beside it. Its placement is the two custom properties and nothing else. It is THE
+   INTERPOSED SCROLLER between the canvas's tracks and a stack that cannot shrink, so `min-height: 0`
+   and `overflow-y: auto`, for every cell alike. A cell of strips that must never be squeezed is held
+   by its ROW (`max-content`, above), not by its cell: a cell carries no size, inline or here.
+
+   THE WIDGET FRAME (`.board-widget`) is the box a widget is drawn in. It declares NO SIZE: its role
+   in its stack arrives inline as the pane frame's own `paneRoleStyle`, from the catalogue: a strip is
+   its own height (the last strip of a cell of strips also takes the cell's spare, so a strip beside a
+   taller one leaves no blank under it), a feed shares the stack's surplus by weight over its own floor. What
+   it does declare is containment: it is the containing block and the stacking context of whatever
+   the widget positions, so a widget's own layers stay in its own box. */
+.board-frame {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-padding-top: var(--cockpit-txstrip-h, 0px);
+  scroll-padding-bottom: var(--cockpit-txdock-keep-h, var(--cockpit-ftstrip-park-h, 0px));
+  --board-gap: 6px;
+  --board-col-min: 16em;
+  --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
+}
+.board-canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: min(18em, calc(0.25 * var(--vh-eff)));
+  display: grid;
+  grid-template-columns: var(--board-cols, minmax(0, 1fr));
+  grid-template-rows: var(--board-rows, none);
+  grid-auto-rows: auto;
+  gap: var(--board-gap, 6px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  --cockpit-pane-flex: initial;
+  --cockpit-fill-min: initial;
+}
+.board-cell {
+  grid-column: var(--board-cell-col, auto);
+  grid-row: var(--board-cell-row, auto);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.board-widget {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+}
