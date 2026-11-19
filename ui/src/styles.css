@@ -50,7 +50,10 @@
   --fs-title: calc(18px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
   --fs-label: calc(12px * var(--text-scale));
-  --fs-micro: calc(11px * var(--text-scale));
+  /* The type floors (tokens/type.test.ts): nothing that reads is under 12 px at Normal, and feed
+     text (a decode, a spot, a log row) is 13 px. Micro was 11 px until the redesign raised it. */
+  --fs-micro: calc(12px * var(--text-scale));
+  --fs-feed: calc(13px * var(--text-scale));
   --lh-tight: 1.2;
   --lh-normal: 1.45;
   /* Elevation (--elev-2 inherits the per-theme --shadow) */
@@ -705,6 +708,14 @@ html {
   font-weight: 800;
   letter-spacing: 0.08em;
   color: var(--text-faint);
+}
+/* NOT DRAWN ON THE NARROWEST WINDOW (xs). Under md the bar is a line of its own and wraps, and every
+   line it takes is height the cockpit under it loses. At 900×600 at 175 % (514 px wide) the label, the
+   three verdicts and the 12 px type came to 7 px more than the window; the second line cost RTTY the
+   room between its TX strip and its folded dock's keep row, where the macro keys scroll (measured in
+   Chrome, the digishell probe). The bar's accessible name is its own, not this label. */
+[data-viewport='xs'] .nb-label {
+  display: none;
 }
 .nb-chip {
   display: inline-flex;
@@ -2668,9 +2679,14 @@ button.nb-chip:hover {
    the right, when the two do not fit side by side, as the rail's own head does. At the rail's floor a
    box is 175 px, and a one-line head left its title "SELEC…" beside a picker reading "Sel ▾"
    (measured in Chrome). The rail's boxes stand in a column, not a row, so no neighbour's head has to
-   match its height; at the rail's default width every head still fits on one line. */
+   match its height; at the rail's default width every head still fits on one line.
+   THE TWO LINES STAND 2 PX APART, not the gap that parts the title from the controls beside it: four
+   boxes share the rail, and at the smallest window (780×438) that gap between the lines left each
+   body 32 px once the small type was 12 px, under half the Activation box's three-line head line, which
+   could then not be scrolled into view (measured in Chrome, the activation probe; 39 px now). */
 .dash-boxes .pane-frame > .pane-head {
   flex-wrap: wrap;
+  row-gap: 2px;
 }
 .dash-boxes .pane-frame > .pane-head > .pane-acts {
   margin-left: auto;
@@ -2754,7 +2770,7 @@ button.nb-chip:hover {
    · The frame hands its inherited --text-scale down under another name first: declaring
      `--text-scale: calc(var(--text-scale) * …)` on one element is a cycle, and a cycle makes the
      property invalid, not bigger.
-   · The five --fs-* tokens are declared AGAIN on the body because a custom property is computed
+   · The six --fs-* tokens are declared AGAIN on the body because a custom property is computed
      where it is declared: the root's --fs-body is already 14 px × the root's --text-scale when a box
      inherits it, so a `var(--fs-label)` inside a box would stay put while its neighbours grew. They
      are the root's expressions, verbatim — PaneFrame.textScale.test.tsx fails if one drifts (every
@@ -2770,7 +2786,8 @@ button.nb-chip:hover {
   --fs-title: calc(18px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
   --fs-label: calc(12px * var(--text-scale));
-  --fs-micro: calc(11px * var(--text-scale));
+  --fs-micro: calc(12px * var(--text-scale));
+  --fs-feed: calc(13px * var(--text-scale));
   font-size: calc(1em * var(--box-text-scale, 1));
 }
 .pane-basic {
@@ -23080,7 +23097,7 @@ button.cq-skiptx1.on {
 }
 /* THE SIZE. A− / A+ is a factor on the app's Text size, a Connect box's range (80–160 %), written
    inline as `--logger-text-scale` on the two blocks it sizes. Each multiplies the inherited
-   --text-scale by it and declares the five --fs-* tokens again, because a custom property is
+   --text-scale by it and declares the six --fs-* tokens again, because a custom property is
    computed where it is declared (`.pane-frame[data-slot] > .pane-body` above has the long form);
    text with no size of its own follows the block's own font size. */
 .contest-logger-scaled,
@@ -23090,7 +23107,8 @@ button.cq-skiptx1.on {
   --fs-title: calc(18px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
   --fs-label: calc(12px * var(--text-scale));
-  --fs-micro: calc(11px * var(--text-scale));
+  --fs-micro: calc(12px * var(--text-scale));
+  --fs-feed: calc(13px * var(--text-scale));
   font-size: calc(1em * var(--logger-text-scale, 1));
 }
 /* …and at 100 % the entry is read from a chair: title-size captions over 40 px boxes (the app's

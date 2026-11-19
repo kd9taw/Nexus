@@ -1536,13 +1536,15 @@
    It WRAPS: where the title and the group do not fit on one line (the 200 px floor, or a label grown
    by a hidden box — "⊞ Bereiche · 1 ausgeblendet"), the group goes under the title, at the rail's
    right edge. On one line the ✕ went past the window's edge and the page scrolled sideways (measured
-   in German, Spanish and French at 1366×768 and 1920×1080). */
+   in German, Spanish and French at 1366×768 and 1920×1080). Wrapped, its two lines stand 2 px apart:
+   the height goes to the boxes under it, which at the smallest window have about 39 px of body each. */
 .dash-rail-head {
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  row-gap: 2px;
   min-width: 0;
 }
 .dash-rail-acts {

@@ -911,6 +911,8 @@ describe('the AOS/LOS/az/el type is 25% smaller than it was', () => {
   // Resolved off the vitest cwd (ui/) rather than `import.meta.url`: this file
   // runs in the jsdom environment, where `import.meta.url` is not a file: URL.
   const SHEET = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8')
+  /** The smallest size on the type scale at Normal text size, as the root declares it. */
+  const MICRO_PX = Number(/--fs-micro:\s*calc\((\d+(?:\.\d+)?)px \* var\(--text-scale\)\)/.exec(SHEET)?.[1])
 
   /** Brace-aware rule walk, descending into at-rule blocks. */
   function rules(css: string, out: { sel: string; body: string; n: number }[] = [], c = { n: 0 }) {
@@ -1021,13 +1023,14 @@ describe('the AOS/LOS/az/el type is 25% smaller than it was', () => {
   })
 
   it('is still the section’s most prominent number, not its smallest', async () => {
-    // The honest ceiling on the cut. `--fs-micro` (11 px) is the smallest size
-    // token the app ships, and this is what a manual-rotor operator reads
+    // The honest ceiling on the cut. `--fs-micro` is the smallest size token the
+    // app ships (the readability floor, read from the sheet below, so this follows
+    // it), and this is what a manual-rotor operator reads
     // mid-turn with both hands busy. A "25%" delivered by taking it under the
     // app's own floor would be the wrong trade — and it is the trade a dome cap
     // makes silently if the plate constants are not raised to meet it.
     render(<SatellitesView focusSat="RS-44" />)
-    expect(await renderedPx()).toBeGreaterThanOrEqual(11)
+    expect(await renderedPx()).toBeGreaterThanOrEqual(MICRO_PX)
   })
 
   it('the two rim bearings take exactly the same size as the bird’s own plate', async () => {

@@ -353,7 +353,8 @@ describe('the CW decode window is readable at the shipped default window', () =>
     const { lead } = await renderAtDefaultWindow()
     const text = document.querySelector('.cw-decode-text')!
     expect(pxOf(text, 'font-size'), 'the decode transcript type changed').toBe(14)
-    expect(pxOf(document.querySelector('.pane-title')!, 'font-size'), 'the pane head type changed').toBe(11)
+    // 12 px since the type floors raised --fs-micro from 11 (tokens/type.test.ts).
+    expect(pxOf(document.querySelector('.pane-title')!, 'font-size'), 'the pane head type changed').toBe(12)
     for (const scale of ['1', '0.94', '0.86']) {
       const b = atToken('--space-scale', scale, () => columnBudget(lead))
       expect(

@@ -17,8 +17,14 @@
 // Across the two now-bar contents, the same: the now-bar's chips may never decide the bar's height.
 //
 // THE CONTROL, run every time: the old bar put back at 1920×1080 at 150 %, where the move was measured: the now-bar at
-// its own content width (`flex: 0 1 auto`) and the TX/RX sign and TX On/Off at their text's width. There transmitting
-// must move the cockpit; if it does not, the check cannot fail and the probe says so instead of passing.
+// its own content width (`flex: 0 1 auto`), the TX/RX sign and TX On/Off at their text's width, and the bar's small type
+// at the 11 px it had then. There transmitting must move the cockpit; if it does not, the check cannot fail and the
+// probe says so instead of passing.
+// WHY THE OLD TYPE IS PART OF THE OLD BAR: the move happens only where the first line is within the width between "TX"
+// and "RX" of holding the now-bar, a band under one CSS px wide. The type floors raised the bar's small type to 12 px,
+// which widened the first line and carried that band from this window (1280 CSS px) to one 1307 wide, which is no
+// supported screen: with the old sizing alone the now-bar then stays on its second line through every state here and
+// nothing moves (measured: 0 px at all thirteen sizes). At 11 px the old bar moves the cockpit 25.1 px, as measured.
 //
 // TOPBARNOW_SIZES ("1920x1080@150,1366x768@100") and TOPBARNOW_VIEWS ("operate,cw") narrow a local run.
 //
@@ -64,8 +70,10 @@ const NOWBARS = [
   ['empty', null],
   ['three feeds', { cluster: FEED('live', 12), phoneCluster: FEED('reconnecting', 245), pskr: FEED('live', 3), phoneClusterHost: 'dxc.example.net +2', phoneSpotsSeen: 4, clusterViaOtherWindow: false }],
 ]
-// The control: the bar before the fix — the now-bar at its own content width, the sign and the toggle at their text's.
-const OLD_SIZING = '.topbar-now{flex:0 1 auto!important}.topbar .txrx-indicator{min-width:46px!important}.topbar .op-btn.monitor{min-width:0!important}'
+// The control: the bar before the fix — the now-bar at its own content width, the sign and the toggle at their text's,
+// and the small type it was measured with (the header says why).
+const OLD_SIZING = '.topbar-now{flex:0 1 auto!important}.topbar .txrx-indicator{min-width:46px!important}.topbar .op-btn.monitor{min-width:0!important}' +
+  '.topbar{--fs-micro:calc(11px * var(--text-scale))}'
 
 const realSrc = await readFile(REAL_API, 'utf8')
 let stubSrc = await readFile(STUB_SRC, 'utf8')
