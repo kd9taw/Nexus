@@ -120,6 +120,11 @@ const CELL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** A stored or imported board's id. No `:`, so never a factory id. */
 const BOARD_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
 const FACTORY_ID = /^factory:[a-z0-9][a-z0-9_-]{0,47}$/
+
+/** Whether an id is a factory board's: the only ids a store may remember that it does not hold. */
+export function isFactoryBoardId(id: string): boolean {
+  return FACTORY_ID.test(id)
+}
 export const BOARD_NAME_MAX = 64
 const SETTINGS_MAX_BYTES = 4096
 const SETTINGS_MAX_DEPTH = 4

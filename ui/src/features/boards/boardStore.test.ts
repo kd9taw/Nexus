@@ -87,6 +87,17 @@ describe('coerceBoardStore', () => {
     expect(coerceBoardStore(JSON.parse(JSON.stringify(store)), CATALOG)).toEqual(store)
   })
 
+  it('a carried board that this build can read is a board again: nothing is lost across a downgrade and the upgrade back', () => {
+    const store = coerceBoardStore({ v: 1, frames: { ft: { boards: [board('b1')], kept: [board('came-back'), { ...board('still-future'), v: 3 }, 'junk'] } } }, CATALOG)
+    expect(store.frames.ft!.boards.map((b) => b.id)).toEqual(['b1', 'came-back'])
+    expect(store.frames.ft!.kept).toEqual([{ ...board('still-future'), v: 3 }])
+  })
+
+  it('a carried record that names a transmit control is not carried on', () => {
+    const store = coerceBoardStore({ v: 1, frames: { ft: { boards: [board('b1')], kept: [board('bad', 'ft', [{ widget: 'ptt' }])] } } }, CATALOG)
+    expect(JSON.stringify(store)).not.toContain('ptt')
+  })
+
   it('what it returns round-trips', () => {
     const store = coerceBoardStore({ v: 1, frames: { ft: { active: 'b2', boards: [board('b1'), board('b2', 'ft', [{ widget: S1, x: 0 }, { widget: F1, x: 1 }])] } } }, CATALOG)
     expect(coerceBoardStore(JSON.parse(JSON.stringify(store)), CATALOG)).toEqual(store)

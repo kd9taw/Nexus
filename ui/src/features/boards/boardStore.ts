@@ -17,7 +17,7 @@
 //   · Factory boards are code. They are never written here; the record only remembers that one is
 //     the frame's current board, by its `factory:` id.
 import { surfaceGet, surfaceSet } from '../windowScope'
-import { coerceBoard, type Board, type BoardCatalog } from './boardSchema'
+import { coerceBoard, isFactoryBoardId, type Board, type BoardCatalog } from './boardSchema'
 import { FRAME_IDS, type FrameId } from './frames'
 
 /** One record for every frame, per window. */
@@ -65,7 +65,10 @@ export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): BoardStor
     const boards: Board[] = []
     const kept: unknown[] = []
     const ids = new Set<string>()
-    for (const item of Array.isArray(src.boards) ? src.boards.slice(0, MAX_BOARDS_PER_FRAME * 4) : []) {
+    // The boards, then what an earlier build could not read and carried: a carried board this build
+    // CAN read is a board again, which is how one written by a newer build comes back after the upgrade.
+    const stored = [...(Array.isArray(src.boards) ? src.boards.slice(0, MAX_BOARDS_PER_FRAME * 4) : []), ...(Array.isArray(src.kept) ? src.kept.slice(0, MAX_KEPT) : [])]
+    for (const item of stored) {
       const res = coerceBoard(item, catalog)
       if (!res.ok) {
         if (res.reason === 'version' && kept.length < MAX_KEPT && JSON.stringify(item).length <= MAX_KEPT_CHARS) kept.push(item)
@@ -75,12 +78,8 @@ export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): BoardStor
       ids.add(res.board.id)
       boards.push(res.board)
     }
-    for (const item of Array.isArray(src.kept) ? src.kept : []) {
-      // Still unreadable: still carried. One this build can read now would have been in `boards`.
-      if (kept.length < MAX_KEPT && isObject(item) && !coerceBoard(item, catalog).ok && JSON.stringify(item).length <= MAX_KEPT_CHARS) kept.push(item)
-    }
     const entry: FrameBoards = { boards }
-    if (typeof src.active === 'string' && (ids.has(src.active) || /^factory:[a-z0-9][a-z0-9_-]{0,47}$/.test(src.active))) entry.active = src.active
+    if (typeof src.active === 'string' && (ids.has(src.active) || isFactoryBoardId(src.active))) entry.active = src.active
     if (kept.length > 0) entry.kept = kept
     if (boards.length > 0 || entry.active != null || entry.kept) out.frames[frame] = entry
   }
