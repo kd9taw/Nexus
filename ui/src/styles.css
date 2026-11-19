@@ -709,6 +709,14 @@ html {
   letter-spacing: 0.08em;
   color: var(--text-faint);
 }
+/* NOT DRAWN ON THE NARROWEST WINDOW (xs). Under md the bar is a line of its own and wraps, and every
+   line it takes is height the cockpit under it loses. At 900×600 at 175 % (514 px wide) the label, the
+   three verdicts and the 12 px type came to 7 px more than the window; the second line cost RTTY the
+   room between its TX strip and its folded dock's keep row, where the macro keys scroll (measured in
+   Chrome, the digishell probe). The bar's accessible name is its own, not this label. */
+[data-viewport='xs'] .nb-label {
+  display: none;
+}
 .nb-chip {
   display: inline-flex;
   align-items: center;
