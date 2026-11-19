@@ -265,7 +265,7 @@ describe('a cell is a stack: one widget frame per widget, each in its own role',
     const cells = [...canvasEl(container).children] as HTMLElement[]
     expect(cells.map((c) => c.className)).toEqual(['board-cell', 'board-cell'])
     expect([...cells[0].children].map((w) => [w.className, (w as HTMLElement).dataset.item])).toEqual([['board-widget', S1], ['board-widget', F1], ['board-widget', 'rxfreq']])
-    expect(canvasEl(container).style.getPropertyValue('--board-rows'), 'one sharing row: the strip is the stack’s business').toBe('minmax(max(calc(var(--board-row-min, 0px) + 8em), var(--board-row-min, 0px)), 1fr)')
+    expect(canvasEl(container).style.getPropertyValue('--board-rows'), 'one sharing row: the strip is the stack’s business').toBe('minmax(max(var(--board-row-min, 0px), 8em), 1fr)')
   })
 
   it('in a stack with feeds a strip is its own height, and each feed grows by its weight over its own floor', () => {

@@ -31,6 +31,14 @@
 //   · A REFLOW MOVES CELLS AND NOTHING ELSE. A stack is never split or joined by the window, so
 //     going from three columns to one moves boxes and remounts nothing.
 //
+// A RULE FOR WHOEVER AUTHORS A BOARD: A HEAVY OR STATEFUL WIDGET LEADS ITS CELL, AT EVERY TIER. A
+// cell's identity is its FIRST widget's key (`cellKey`). A reflow keeps every stack whole, so it
+// remounts nothing; but two tiers AUTHORED with different stacks are different cells, and a widget
+// that is first in its cell at one tier and second at another changes parent on the tier switch
+// and is remounted. For a feed that costs nothing, fine. For the map, a scope-like canvas, or
+// anything holding something in flight, put it FIRST in its cell in every tier's layout (or alone
+// in one), so that its cell, and so its mount, is the same at every width.
+//
 // The numbers a browser needs come out as two track templates, one placement per cell and one role
 // per widget (`gridStyle`, `cellStyle`, `itemPaneRole`): custom properties and the pane frame's own
 // inline placement, read by the flat structural sheet (cockpit-panes.css, THE BOARD GRID). No size
@@ -435,13 +443,6 @@ function itemFloor(widget: string, sizing: SizingOf): string {
   return own != null ? em(own) : ROW_MIN
 }
 
-/** A cell's floor: its feeds' floors, one on another. Its strips' heights are their content's and
- *  not known here; a cell too short for its stack scrolls. */
-function cellFloor(cell: BoardCell, sizing: SizingOf): string {
-  const terms = cell.items.filter((i) => sizing(i.widget).role === 'fill').map((i) => itemFloor(i.widget, sizing))
-  return terms.length === 1 ? terms[0] : `calc(${terms.join(' + ')})`
-}
-
 function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, sizing: SizingOf): { colTemplate: string; rowTemplate: string } {
   const n = layout.cols
   const floors = colFloors(layout, sizing)
@@ -449,10 +450,15 @@ function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, siz
   // that is less, so the tracks can never add up to more than the canvas.
   const colFloor = (x: number) => (n === 1 ? '0' : `min(${floors[x].css}, calc((100% - ${n - 1} * var(--board-gap, 0px)) / ${n}))`)
   const colTemplate = Array.from({ length: n }, (_, x) => `minmax(${colFloor(x)}, ${fr(layout.colWeights?.[x] ?? 1)})`).join(' ')
-  // A sharing row floors at the tallest floor among the one-row cells with a feed that stand in it
-  // (the sheet's stock floor where there is none). The canvas scrolls, so the floor is safe.
+  // A sharing row floors at the tallest floor of any ONE feed among the one-row cells that stand in
+  // it (the sheet's stock floor where there is none). Never the SUM of a stack's floors: the order
+  // of fates is widget, then cell, then canvas, so a stack too tall for its row scrolls in its own
+  // cell. Summed, one feed beside a stack of three made the whole canvas scroll AND the stack's cell
+  // scroll by the gaps the sum left out: two scrollbars for one deficit (measured in Chrome, FT
+  // frame at 1366×768). The canvas scrolls, so the floor is safe.
   const rowFloor = (y: number) => {
-    const own = [...new Set(layout.cells.filter((c) => c.y === y && c.h === 1 && cellRole(c, sizing) === 'fill').map((c) => cellFloor(c, sizing)))]
+    const feeds = layout.cells.filter((c) => c.y === y && c.h === 1).flatMap((c) => c.items.filter((i) => sizing(i.widget).role === 'fill'))
+    const own = [...new Set(feeds.map((i) => itemFloor(i.widget, sizing)))]
     return own.length === 0 ? ROW_MIN : own.length === 1 ? own[0] : `max(${own.join(', ')})`
   }
   const rowTemplate = kinds.map((k, y) => (k === 'auto' ? 'max-content' : `minmax(${rowFloor(y)}, ${fr(layout.rowWeights?.[y] ?? 1)})`)).join(' ')

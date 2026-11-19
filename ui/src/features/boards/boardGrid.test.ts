@@ -513,9 +513,16 @@ describe('the track templates and placements a browser is handed', () => {
     expect(out.rowTemplate).toBe('max-content minmax(var(--board-row-min, 0px), 3fr)')
   })
 
-  it('a sharing row floors at the tallest stack of feed floors among its one-row cells: a widget’s own, the stock one, or their sum', () => {
+  it('a stack of stock feeds floors its row at ONE stock floor, never their sum: a stack too tall scrolls in its cell, not the canvas', () => {
+    const l = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0), cell([F2, F3, F4], 1, 0)] }, sizing)
+    const rows = resolveLayout({ xs: l }, win, sizing).rowTemplate
+    expect(rows).toBe('minmax(var(--board-row-min, 0px), 1fr)')
+    expect(rows).not.toContain('calc(')
+  })
+
+  it('a sharing row floors at the tallest floor of any one feed among its one-row cells: a widget’s own or the stock one', () => {
     const l = normalizeLayout({ cols: 3, cells: [cell([S1, F1, F2], 0, 0), cell('rxfreq', 1, 0), cell(F3, 2, 0)] }, sizing)
-    expect(resolveLayout({ xs: l }, win, sizing).rowTemplate).toBe('minmax(max(calc(var(--board-row-min, 0px) + var(--board-row-min, 0px)), 8em, var(--board-row-min, 0px)), 1fr)')
+    expect(resolveLayout({ xs: l }, win, sizing).rowTemplate).toBe('minmax(max(var(--board-row-min, 0px), 8em), 1fr)')
     const alone = normalizeLayout({ cols: 1, cells: [cell('rxfreq', 0, 0)] }, sizing)
     expect(resolveLayout({ xs: alone }, win, sizing).rowTemplate, 'a feed that asks for less than the stock floor gets less').toBe('minmax(8em, 1fr)')
   })
