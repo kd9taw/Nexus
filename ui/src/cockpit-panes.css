@@ -643,10 +643,19 @@
    rendered height on the shell (`--cockpit-ftstrip-park-h`), which the shells' scroll padding reads. It does not park at the top: a
    strip that tall parked there would cover every pane under it at every scroll position. Above the region's dividers
    (3) at the strip's and the dock's level; opaque (`.panel`). Where the shell does not scroll, this changes nothing. */
+/* …AND IN A BOARD FRAME, ABOVE THE FRAME'S DOCK (features/boards). Today's FT cockpit has no dock, so the foot of the
+   scrollport is the strip's alone. A board frame always has one, parked at `bottom: 0` at this same level and later in
+   the frame, so it painted over the parked line: Stop TX, Tune and TX On under the dock's send box, taking no click
+   (measured in Chrome at 780×438). So the two inputs below, which ONLY a board frame sets: `--board-dock-h`, the dock's
+   height (or, on a frame too short for the dock and the line, the room the line leaves: features/boards/useDockPark
+   measures it, as the other screens' strip measures its own dock), added to the offset so the line parks above the
+   dock; and `--board-ftstrip-z`, the strip's level inside a frame (`.board-frame` below), over the dock and over a dock
+   lifted for its macro editor, so that wherever the two do meet it is the dock that is covered and never Stop TX.
+   Outside a board frame neither is set: the offset and the level compute to exactly what they were. */
 .cockpit-ftstrip {
   position: sticky;
-  bottom: calc(-1 * var(--cockpit-ftstrip-rest, 0px));
-  z-index: 4;
+  bottom: calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px));
+  z-index: var(--board-ftstrip-z, 4);
 }
 /* THE PINNED HEADER (SSTV, RTTY, PSK; CockpitHeader `pinned`). The header is the shell's first child
    and carries the mode, the dial, the band, ⊞ Panels, power and the CAT pill. In a shell whose
@@ -1689,7 +1698,9 @@
    everything that keeps Stop TX parked and on top in a shell holds in a frame, and the scroll
    padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
    control clear of what is parked at the top (the strip) and at the bottom (a folded dock's keep row,
-   or, in FT, the parked line of its QSO strip). The frame is rendered as the section's `<main>`,
+   or, in FT, the parked line of its QSO strip AND the dock it parks above, `--board-dock-clear`, which the
+   frame measures: features/boards/useDockPark). `--board-ftstrip-z` is FT's strip's level inside a frame, over the dock
+   (see `.cockpit-ftstrip` above). The frame is rendered as the section's `<main>`,
    which is the element the strips write those heights on.
 
    THE CANVAS (`.board-canvas`) is the frame's one grower and the only part a board arranges.
@@ -1741,7 +1752,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
-  scroll-padding-bottom: var(--cockpit-txdock-keep-h, var(--cockpit-ftstrip-park-h, 0px));
+  scroll-padding-bottom: var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)));
+  --board-ftstrip-z: 6;
   --board-gap: 6px;
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));

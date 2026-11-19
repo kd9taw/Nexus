@@ -175,6 +175,68 @@ describe('the real transmit strip in a board frame: the frame is the shell it me
   })
 })
 
+describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands it the dock’s height', () => {
+  const STRIP = { top: 400, height: 350 }
+  const LINE_BOTTOM = 400 + 105
+  const park = () => Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'cq-txctl': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
+  const dockH = () => frame().style.getPropertyValue('--board-dock-h')
+  const clear = () => frame().style.getPropertyValue('--board-dock-clear')
+
+  it('a frame with room for both: the whole dock’s height, in layout px for the offset and rendered for the scroll padding', () => {
+    frameH = 1000
+    park()
+    boxes['board-frame'] = box(0, 400) // rendered 400 over a layout height of 400 / 1.75: the frame's zoom
+    render(<FtFrame />)
+    expect(frame().style.getPropertyValue('--cockpit-ftstrip-park-h'), 'the strip’s own line, which the frame reads').toBe('105px')
+    expect(dockH(), 'the parked line would stand at the frame’s foot, under the dock').toBe(`${DOCK_H}px`)
+    expect(clear()).toBe(`${Math.ceil(DOCK_H * ZOOM)}px`)
+  })
+
+  it('a frame too short for the dock and the line: only the room the line leaves, so Stop TX never leaves the top for the dock', () => {
+    park()
+    boxes['board-frame'] = box(0, 400)
+    frameH = 150 // layout px; the line is 105 rendered = 60 layout
+    render(<FtFrame />)
+    expect(dockH()).toBe('90px')
+    expect(parseFloat(dockH()) + 105 / ZOOM, 'the line’s top is inside the frame').toBeLessThanOrEqual(frameH)
+  })
+
+  it('a frame shorter than the line itself lifts it by nothing', () => {
+    park()
+    boxes['board-frame'] = box(0, 400)
+    frameH = 40
+    render(<FtFrame />)
+    expect(dockH()).toBe('0px')
+  })
+
+  it('a dock that is not parked (no sticky rule reaches it) lifts nothing', () => {
+    sheet!.textContent = ''
+    frameH = 1000
+    park()
+    render(<FtFrame />)
+    expect(dockH()).toBe('')
+    expect(clear()).toBe('')
+  })
+
+  it('a strip that parks no line there (every screen but FT) gets neither input: its own strip measures its own dock', () => {
+    frameH = 900
+    render(<CwFrame />)
+    expect(dockH()).toBe('')
+    expect(clear()).toBe('')
+    expect(strip().style.getPropertyValue('--cockpit-txstrip-bottom')).toBe(`${DOCK_H}px`)
+  })
+
+  it('unmounting leaves nothing on the frame', () => {
+    frameH = 1000
+    park()
+    const { unmount } = render(<FtFrame />)
+    const el = frame()
+    expect(dockH()).not.toBe('')
+    unmount()
+    expect(el.style.getPropertyValue('--board-dock-h')).toBe('')
+  })
+})
+
 describe('FT’s real QSO strip in a board frame: its parked line’s height goes on the frame', () => {
   it('the strip is the frame’s child, and the frame carries the height its scroll padding reads', () => {
     frameH = 1000

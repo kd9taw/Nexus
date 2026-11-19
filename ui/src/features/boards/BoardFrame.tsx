@@ -14,13 +14,19 @@
 //     strip and the panels menu find the box that scrolls as their nearest `<main>` (to keep a
 //     focused control clear of what is parked, to write the parked heights on it, to hold a menu
 //     off Stop TX), so the frame has to be that element or all three would address the wrong box.
+//   · THE DOCK NEVER COVERS STOP TX. The other screens' strip measures the dock itself and parks
+//     above it. FT's strip parks its first line at the frame's foot, where today's FT has no dock;
+//     in a frame it has one, so the frame measures its dock and hands the strip the height to park
+//     above (features/boards/useDockPark), and inside a frame the sheet stacks that strip over the
+//     dock, so that even on a frame too short for both it is the dock that gives way.
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.
-import type { ReactElement, ReactNode } from 'react'
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import { BoardCanvas, type BoardItemContext } from './BoardCanvas'
 import type { Board, BoardCatalog } from './boardSchema'
 import { FRAMES, type OperatingFrameId } from './frames'
+import { useDockPark } from './useDockPark'
 
 interface CanvasProps {
   board: Board
@@ -46,16 +52,19 @@ export type BoardFrameProps =
 
 export function BoardFrame(props: BoardFrameProps) {
   const spec = FRAMES[props.frame]
+  const ref = useRef<HTMLElement>(null)
+  // Where the strip parks a line at the foot (FT's), it parks above the dock, never under it.
+  useDockPark(ref, spec.kind === 'operating')
   const canvas = <BoardCanvas frame={props.frame} board={props.board} factory={props.factory} catalog={props.catalog} renderWidget={props.renderWidget} />
   if (props.frame === 'free') {
     return (
-      <main className="board-frame" data-frame={spec.id} data-frame-kind={spec.kind}>
+      <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind}>
         {canvas}
       </main>
     )
   }
   return (
-    <main className="board-frame" data-frame={spec.id} data-frame-kind={spec.kind}>
+    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind}>
       {props.radio}
       {spec.parts.includes('scope') ? props.scope : null}
       {props.strip}
