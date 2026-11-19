@@ -291,6 +291,7 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 import { SettingsLooks } from './SettingsLooks'
 import { PalettePicker } from './PalettePicker'
 import { SettingsColours } from './SettingsColours'
+import { SettingsHighlights } from './SettingsHighlights'
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb } from './LiveMeters'
 import { TxMeters } from './TxMeters'
@@ -5216,6 +5217,18 @@ export function SettingsPanel({
             <legend>{t('settings.colours.legend')}</legend>
             <span className="settings-hint">{t('settings.colours.hint')}</span>
             <SettingsColours palette={palette} skin={skin} paintedTheme={paintedTheme} onChange={onPaletteChange} />
+          </fieldset>
+          )}
+
+          {/* ---- Decode highlighting: the signal standard's highlight list (tokens/signals.ts) ----
+              Right after Colours: which meanings colour a decode row, in what colour and order, the
+              WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
+              presets with no colour field; this list's colours are the decode meanings', never the
+              transmit red, the critical orange or a role. */}
+          {tab === 'appearance' && (
+          <fieldset className="settings-section" id="settings-highlighting" {...fold('highlighting')}>
+            <legend>{t('signals.list.label')}</legend>
+            <SettingsHighlights />
           </fieldset>
           )}
 

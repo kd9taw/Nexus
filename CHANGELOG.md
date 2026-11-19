@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Decode highlighting.** Settings ▸ Appearance has a **Decode highlighting** list, WSJT-X style: pick a preset (the Nexus standard, WSJT-X's two factory tables colour for colour, GridTracker's colours, or the Nexus colours of before), switch each meaning on or off, pick its colour, and set which one wins with the arrows. A row says when its colour cannot be made readable in your theme.
 - **Console theme.** Settings ▸ Appearance ▸ Theme has an eleventh built-in theme, **Console**, in the Modern group: a calm grey-navy dark with panels one step up from the page, one muted cyan for what is selected, and pale cyan frequency digits. Its chips and segmented buttons have no outline at rest, and the selected one is a slightly lighter fill with a thin cyan underline instead of a solid colour; panes and panels have smaller corners, and pane titles are a quieter grey. Nothing moves or changes size: every button and pane sits exactly where it does in Dark. Like the other themes it has its own Night look, its own map colours, and an Auto waterfall in blue, and High contrast and the Colours picks still take precedence over it. The other ten themes, Dark and Light look exactly as before.
 
 ### Fixed

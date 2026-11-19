@@ -800,6 +800,16 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'customise', 'customize', 'violet', 'purple', 'teal', 'amber'],
   },
   {
+    // The decode highlighting list (components/SettingsHighlights.tsx, tokens/signals.ts): which
+    // meanings colour a decode row, in what colour and priority, from a preset (the Nexus standard,
+    // WSJT-X's two tables, GridTracker's colours, the Nexus colours of before).
+    id: 'highlighting',
+    label: 'Decode highlighting',
+    tab: 'appearance',
+    keywords: ['decode highlighting', 'highlighting', 'highlight list', 'decode colours', 'decode colors',
+      'wsjt-x colours', 'wsjt-x colors', 'gridtracker', 'new dxcc colour', 'cq colour', 'colour vision'],
+  },
+  {
     // The waterfall and scope palettes, the same two settings the pickers in the cockpit headers
     // write: the one Phone, CW, RTTY and SSTV share, and the FT waterfall's own.
     id: 'waterfall-scopes',

@@ -1,0 +1,37 @@
+/* THE DECODE HIGHLIGHTING LIST (SettingsHighlights.tsx), in Settings ▸ Appearance ▸ Colours. A
+   plain list in the Settings column: it takes the column's width and its rows' own height, and
+   sizes nothing around it. Colours are the theme's tokens only (no literal colour in a component
+   rule). */
+.signal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.signal-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+.signal-name {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.signal-tag {
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.signal-colour {
+  inline-size: 28px;
+  block-size: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  background: transparent;
+}
+.signal-warn {
+  flex-basis: 100%;
+}

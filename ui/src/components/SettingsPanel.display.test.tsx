@@ -124,14 +124,15 @@ const rowLabels = (s: HTMLElement) =>
   Array.from(s.querySelectorAll('.settings-label')).map((n) => n.textContent)
 
 describe('Settings ▸ Appearance: the Display sections', () => {
-  it('lists Workspace, Theme, Colours, Waterfall & scopes and Map & globe first, in that order', async () => {
+  it('lists Workspace, Theme, Colours, Decode highlighting, Waterfall & scopes and Map & globe first, in that order', async () => {
     renderPanel()
     await sectionNamed('settings.mapGlobe.legend')
     const legends = Array.from(document.querySelectorAll('fieldset.settings-section > legend')).map((l) => l.textContent)
-    expect(legends.slice(0, 5)).toEqual([
+    expect(legends.slice(0, 6)).toEqual([
       EN['settings.workspace.legend'],
       EN['settings.theme.legend'],
       EN['settings.colours.legend'],
+      EN['signals.list.label'],
       EN['settings.waterfallScopes.legend'],
       EN['settings.mapGlobe.legend'],
     ])
