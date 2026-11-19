@@ -84,7 +84,7 @@ import { useNight } from './useNight'
 import { useScale } from './useScale'
 import { useDpiScaleSeed } from './useDpiSeed'
 import { useScaleFitNotice } from './useScaleFitNotice'
-import { useViewport, useViewportClass } from './useViewport'
+import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { foldedChrome } from './features/compactChrome'
 import { useDensity } from './useDensity'
 import { useTextSize } from './useTextSize'
@@ -427,7 +427,7 @@ function App() {
   // Its contents, per cockpit (each starting from the rail every cockpit shared before), owned here with the
   // cockpits' own records, so the two can share one reading of what is on screen.
   const dashRailRec = useDashRail()
-  const railFits = viewportClass === 'lg' || viewportClass === 'xl'
+  const railFits = viewportAtLeast(viewportClass, 'lg')
   // Density (row heights / padding) and text size (#215) — both chosen in Settings ▸ Workspace.
   const [density, setDensity] = useDensity()
   const [textSize, setTextSize] = useTextSize()

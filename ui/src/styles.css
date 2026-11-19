@@ -7305,7 +7305,9 @@ body.resizing {
    `scripts/browser-probe --desktop logbook`. POTA is prose-shaped and keeps the measure. */
 [data-viewport='md'] .layout.single > .panel.log-view,
 [data-viewport='lg'] .layout.single > .panel.log-view,
-[data-viewport='xl'] .layout.single > .panel.log-view {
+[data-viewport='xl'] .layout.single > .panel.log-view,
+[data-viewport='xxl'] .layout.single > .panel.log-view,
+[data-viewport='xxxl'] .layout.single > .panel.log-view {
   max-width: none;
 }
 /* Repeaters uses the whole width of its pane from md, as Settings does (the operator,
@@ -7318,7 +7320,9 @@ body.resizing {
    arithmetic, as Settings' rule below explains. */
 [data-viewport='md'] .layout.single > .panel.radioprog,
 [data-viewport='lg'] .layout.single > .panel.radioprog,
-[data-viewport='xl'] .layout.single > .panel.radioprog {
+[data-viewport='xl'] .layout.single > .panel.radioprog,
+[data-viewport='xxl'] .layout.single > .panel.radioprog,
+[data-viewport='xxxl'] .layout.single > .panel.radioprog {
   max-width: none;
 }
 /* THE FIELD DAY DASHBOARD is a board, not prose — and it arrives here from somewhere else.
@@ -7347,7 +7351,9 @@ body.resizing {
    one that matters — 1920 lands there, not in xl. Computed per tier in fdDashboardShell.test.tsx. */
 [data-viewport='md'] .layout.single > .panel.fieldday,
 [data-viewport='lg'] .layout.single > .panel.fieldday,
-[data-viewport='xl'] .layout.single > .panel.fieldday {
+[data-viewport='xl'] .layout.single > .panel.fieldday,
+[data-viewport='xxl'] .layout.single > .panel.fieldday,
+[data-viewport='xxxl'] .layout.single > .panel.fieldday {
   max-width: none;
 }
 /* …AND WHAT THE OLD CAP WAS BOUNDING KEEPS A MEASURE OF ITS OWN (Settings' prose audit, here).
@@ -7364,7 +7370,9 @@ body.resizing {
    there is room for the fields, which is what the operator asked for. Computed per tier in
    fdDashboardShell.test.tsx and, for the two inline-styled blocks, ContestView.measure.test.tsx. */
 [data-viewport='lg'] .layout.single > .panel.fieldday,
-[data-viewport='xl'] .layout.single > .panel.fieldday {
+[data-viewport='xl'] .layout.single > .panel.fieldday,
+[data-viewport='xxl'] .layout.single > .panel.fieldday,
+[data-viewport='xxxl'] .layout.single > .panel.fieldday {
   --fd-prose-measure: 90ch;
   --fd-control-measure: 520px;
 }
@@ -7402,7 +7410,9 @@ body.resizing {
    reported window untouched, which is the trap the rule above sets. */
 [data-viewport='md'] .layout.single > .panel.settings-panel,
 [data-viewport='lg'] .layout.single > .panel.settings-panel,
-[data-viewport='xl'] .layout.single > .panel.settings-panel {
+[data-viewport='xl'] .layout.single > .panel.settings-panel,
+[data-viewport='xxl'] .layout.single > .panel.settings-panel,
+[data-viewport='xxxl'] .layout.single > .panel.settings-panel {
   max-width: none;
 }
 /* Connect must flex-FILL rather than block-scroll — its map needs a DEFINITE height
@@ -16701,7 +16711,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    row is ever cramped again. */
 [data-viewport='md'] .settings-grid,
 [data-viewport='lg'] .settings-grid,
-[data-viewport='xl'] .settings-grid {
+[data-viewport='xl'] .settings-grid,
+[data-viewport='xxl'] .settings-grid,
+[data-viewport='xxxl'] .settings-grid {
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
 
@@ -16743,14 +16755,20 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='md'] .settings-hint,
 [data-viewport='lg'] .settings-hint,
 [data-viewport='xl'] .settings-hint,
+[data-viewport='xxl'] .settings-hint,
+[data-viewport='xxxl'] .settings-hint,
 [data-viewport='md'] .settings-note,
 [data-viewport='lg'] .settings-note,
-[data-viewport='xl'] .settings-note {
+[data-viewport='xl'] .settings-note,
+[data-viewport='xxl'] .settings-note,
+[data-viewport='xxxl'] .settings-note {
   max-width: 72ch;
 }
 [data-viewport='md'] .settings-field,
 [data-viewport='lg'] .settings-field,
-[data-viewport='xl'] .settings-field {
+[data-viewport='xl'] .settings-field,
+[data-viewport='xxl'] .settings-field,
+[data-viewport='xxxl'] .settings-field {
   max-width: 520px;
 }
 /* The radios roster stays unbounded (it is a list of rows), but the row's NAME input is
@@ -16760,7 +16778,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    stranding it against the far edge. md+ only — at 1024 it is 824px and unchanged. */
 [data-viewport='md'] .radio-name-input,
 [data-viewport='lg'] .radio-name-input,
-[data-viewport='xl'] .radio-name-input {
+[data-viewport='xl'] .radio-name-input,
+[data-viewport='xxl'] .radio-name-input,
+[data-viewport='xxxl'] .radio-name-input {
   max-width: 520px;
 }
 /* Features section: profile chips wrap; each category group gets a subheading. */
@@ -22154,7 +22174,9 @@ body.pane-dragging {
   flex-basis: 100%;
   height: 0;
 }
-[data-viewport='xl'] .cq-break {
+[data-viewport='xl'] .cq-break,
+[data-viewport='xxl'] .cq-break,
+[data-viewport='xxxl'] .cq-break {
   display: none;
 }
 /* …EXCEPT BESIDE THE DASHBOARD RAIL. "The one row always fits at xl" is a claim about a cockpit as
@@ -24376,7 +24398,9 @@ button.cq-skiptx1.on {
   height: calc(22px * var(--text-scale));
   min-width: 0;
 }
-[data-viewport='xl'] .cq-status {
+[data-viewport='xl'] .cq-status,
+[data-viewport='xxl'] .cq-status,
+[data-viewport='xxxl'] .cq-status {
   flex: none;
   height: auto;
 }
@@ -29022,7 +29046,9 @@ button.sat-chip:disabled {
    so width is frequency resolution — and deliberately finite. */
 [data-viewport='md'] .settings-audio-scope,
 [data-viewport='lg'] .settings-audio-scope,
-[data-viewport='xl'] .settings-audio-scope {
+[data-viewport='xl'] .settings-audio-scope,
+[data-viewport='xxl'] .settings-audio-scope,
+[data-viewport='xxxl'] .settings-audio-scope {
   max-width: 720px;
 }
 
@@ -29121,7 +29147,9 @@ button.sat-chip:disabled {
    buttons (their columns, gaps, buttons and scrollbar come to about 495), and no wider than 600 px,
    where its name boxes stop being worth the width (3440×1440). */
 [data-viewport='lg'] .rp-body,
-[data-viewport='xl'] .rp-body {
+[data-viewport='xl'] .rp-body,
+[data-viewport='xxl'] .rp-body,
+[data-viewport='xxxl'] .rp-body {
   grid-template-columns: minmax(0, 1fr) clamp(520px, 26%, 600px);
 }
 /* Narrow (EFFECTIVE width) stack: the source above the channel list. Each row floors at what
@@ -29152,7 +29180,9 @@ button.sat-chip:disabled {
    never shrink under their floors (.rp-found below), so nothing inside paints over anything. */
 [data-viewport='md'] .rp-source,
 [data-viewport='lg'] .rp-source,
-[data-viewport='xl'] .rp-source {
+[data-viewport='xl'] .rp-source,
+[data-viewport='xxl'] .rp-source,
+[data-viewport='xxxl'] .rp-source {
   min-height: 0;
   overflow-y: auto;
 }
@@ -29160,7 +29190,9 @@ button.sat-chip:disabled {
    flow along its width, each one whole, instead of stacking one under another, so the map and the
    list under it get the height. A group wider than what is left of a line takes the next one. */
 [data-viewport='lg'] .rp-query-body,
-[data-viewport='xl'] .rp-query-body {
+[data-viewport='xl'] .rp-query-body,
+[data-viewport='xxl'] .rp-query-body,
+[data-viewport='xxxl'] .rp-query-body {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
@@ -29394,11 +29426,15 @@ button.sat-chip:disabled {
    room to spare, and the map takes the surplus (3440×1440). With no map (before a fetch, or nothing
    shown) the list's words have the whole width. */
 [data-viewport='lg'] .rp-split,
-[data-viewport='xl'] .rp-split {
+[data-viewport='xl'] .rp-split,
+[data-viewport='xxl'] .rp-split,
+[data-viewport='xxxl'] .rp-split {
   flex-direction: row;
 }
 [data-viewport='lg'] .rp-map + .rp-list,
-[data-viewport='xl'] .rp-map + .rp-list {
+[data-viewport='xl'] .rp-map + .rp-list,
+[data-viewport='xxl'] .rp-map + .rp-list,
+[data-viewport='xxxl'] .rp-map + .rp-list {
   max-width: 1000px;
 }
 /* The map (RepeaterMap.tsx; the operator's picks: a hearham-only map, 2026-09-30; "A large map on
@@ -29415,7 +29451,9 @@ button.sat-chip:disabled {
   background: var(--bg-elev);
 }
 [data-viewport='lg'] .rp-map,
-[data-viewport='xl'] .rp-map {
+[data-viewport='xl'] .rp-map,
+[data-viewport='xxl'] .rp-map,
+[data-viewport='xxxl'] .rp-map {
   flex: 1 1 0px;
   min-width: 0;
 }

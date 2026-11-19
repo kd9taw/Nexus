@@ -1586,7 +1586,7 @@ describe('a dock of 12 or 16 macro keys is the keyboard: groups of four, wrappin
   // row, a narrower one two or more, a phone-width one a group per row. Width-driven, so it follows
   // the dock at any zoom and needs no viewport rule. The keys are senders; Esc/Stop and the latch are
   // never in the bank.
-  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
   const html = (vp: string) => new Set([`[data-viewport='${vp}']`])
   const shell = (cockpit: string) => [new Set(['app']), new Set(['shell']), new Set(['layout', 'single', cockpit])]
   const dock = new Set(['cockpit-txdock'])
@@ -2199,7 +2199,7 @@ describe('Settings ▸ Services ▸ Confirmations: the LoTW Sync buttons stay in
   // of its grid track and over the Station Location field beside it — width-driven, worse in a
   // longer language. The row now wraps, and a button may shrink (its text wrapping) rather than
   // stand wider than the column, so neither line can leave the track at any width.
-  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
   const at = (vp: string) => [
     new Set([`[data-viewport='${vp}']`]),
     new Set(['settings-grid']),

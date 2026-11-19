@@ -51,13 +51,14 @@
 // the item's overflow is, so a strip's row is rigid, and the deficit goes where it belongs: to the
 // canvas's scrollbar.
 import type { CSSProperties } from 'react'
-import { classifyViewport, type ViewportClass } from '../../useViewport'
+import { classifyViewport, VIEWPORT_TIERS, type ViewportClass } from '../../useViewport'
 import { MIN_SHARE } from '../panelState'
 
 /** The tiers a board may carry a layout for: the size classes `useViewport` publishes. */
 export type BoardTier = ViewportClass
-/** Narrowest first. */
-export const BOARD_TIERS: readonly BoardTier[] = ['xs', 'sm', 'md', 'lg', 'xl']
+/** Narrowest first. A board with no layout for an ultra-wide tier draws its nearest narrower one there
+ *  (`layoutForTier`), so the factory boards keep five layouts until one is drawn for xxl or xxxl. */
+export const BOARD_TIERS: readonly BoardTier[] = VIEWPORT_TIERS
 
 export type WidgetRole = 'content' | 'fill'
 

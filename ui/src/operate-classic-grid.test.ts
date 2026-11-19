@@ -241,7 +241,7 @@ function lowerChain(viewport: string | null, dataCols: string): El[] {
 }
 
 describe('the Classic lower region is the three-column decode-first grid', () => {
-  for (const vp of ['lg', 'xl']) {
+  for (const vp of ['lg', 'xl', 'xxl', 'xxxl']) {
     it(`[data-viewport='${vp}'] data-cols='three': 3 minmax tracks, seam vars live, no bare fr`, () => {
       const win = winner(lowerChain(vp, 'three'), 'grid-template-columns')
       expect(win, 'no grid-template-columns rule matches the classic grid').not.toBeNull()
@@ -464,7 +464,7 @@ describe('the deliberate wrap point engages on the EFFECTIVE-width vocabulary', 
   // BESIDE THE DASHBOARD RAIL the strip is narrower than the xl window its one-row decision was
   // measured for (the rail takes up to 720 px: 2560×1440 leaves ~2172), so it keeps the lg arrangement
   // at every width while the shell says the rail is taking width.
-  for (const vp of ['xl', 'lg']) {
+  for (const vp of ['xxxl', 'xxl', 'xl', 'lg']) {
     it(`${vp} beside the dashboard rail: .cq-break engages (the stable two-row wrap)`, () => {
       const win = winner(breakChain(vp, true), 'display')
       expect(
@@ -703,7 +703,7 @@ describe("Operate's lower region floors itself, and its narrow stack scrolls ins
   }
 
   it('the region floors at 18em at every tier and in both layouts, yielding to a short window', () => {
-    for (const { name, chain } of chains(['xs', 'sm', 'md', 'lg', 'xl'])) {
+    for (const { name, chain } of chains(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])) {
       const w = winner(chain, 'min-height')
       const f = floorOf(w?.value)
       expect(
@@ -732,7 +732,7 @@ describe("Operate's lower region floors itself, and its narrow stack scrolls ins
   })
 
   it('at md and wider the columns are bounded rows again, and the narrow scroller reaches none of them', () => {
-    for (const { name, chain } of chains(['md', 'lg', 'xl'])) {
+    for (const { name, chain } of chains(['md', 'lg', 'xl', 'xxl', 'xxxl'])) {
       expect(winner(chain, 'grid-template-rows')?.value, name).toBe('minmax(0, 1fr)')
       expect(winner(chain, 'grid-auto-rows'), `${name}: a row floor meant for the narrow stack`).toBeNull()
       expect(winnerOverflowY(chain), `${name}: a scroller meant for the narrow stack`).toBeNull()

@@ -18,11 +18,11 @@
 // the Esc/Stop macro and every macro key stay where they are, in the dock or the TX strip, at every
 // size; only read-only meters, a status line and occasional controls move. Pinned in
 // components/compact-chrome.test.tsx.
-import { useViewportClass, type ViewportClass } from '../useViewport'
+import { useViewportClass, viewportAtLeast, type ViewportClass } from '../useViewport'
 
 /** md and up: meters in the TX strip, the one-row Phone dock. */
 export function wideChrome(vc: ViewportClass | null): boolean {
-  return vc === 'md' || vc === 'lg' || vc === 'xl'
+  return viewportAtLeast(vc, 'md')
 }
 
 /** md and lg: the FT tiers behind one menu button, the now-bar in the top bar, the header's

@@ -115,7 +115,7 @@ function mount(vp: string, header: boolean) {
   return { layout, cells }
 }
 
-const TIERS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+const TIERS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 const NARROW = new Set(['xs', 'sm'])
 
 describe("the three-pane workspace's collapse leaves every cell a place of its own", () => {

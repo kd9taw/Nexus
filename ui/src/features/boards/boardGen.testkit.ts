@@ -44,7 +44,7 @@ function hash(s: string): number {
 
 /** The most column tracks a generated layout uses at each tier: the narrow tiers stay narrow, the widest
  *  reaches the engine's limit. */
-const TIER_COLS: Readonly<Record<BoardTier, number>> = { xs: 2, sm: 3, md: 4, lg: 8, xl: MAX_COLS }
+const TIER_COLS: Readonly<Record<BoardTier, number>> = { xs: 2, sm: 3, md: 4, lg: 8, xl: MAX_COLS, xxl: MAX_COLS, xxxl: MAX_COLS }
 
 /**
  * One generated board as written (raw), before the gate: what a stored record or a file would hold. Any

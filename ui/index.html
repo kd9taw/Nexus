@@ -133,7 +133,7 @@
           d.style.setProperty('--vw-eff', ew + 'px')
           // Initial size class from EFFECTIVE width (mirror classifyViewport() in
           // src/useViewport.ts) so the first paint is already at the right breakpoint.
-          d.setAttribute('data-viewport', ew < 768 ? 'xs' : ew < 1100 ? 'sm' : ew < 1600 ? 'md' : ew < 2400 ? 'lg' : 'xl')
+          d.setAttribute('data-viewport', ew < 768 ? 'xs' : ew < 1100 ? 'sm' : ew < 1600 ? 'md' : ew < 2400 ? 'lg' : ew < 3200 ? 'xl' : ew < 4400 ? 'xxl' : 'xxxl')
           // Rail preseed: a copy of usePaneWidths' fitRails, held to it by
           // index-preseed.test.ts. Each rail within its own bounds (left ≥220 ≤40% effW,
           // right ≥260 ≤60% effW), then the PAIR within what the conversation between

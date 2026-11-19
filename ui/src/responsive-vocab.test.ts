@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
 
 // Guards the responsive VOCABULARY (2026-07-30 layout assessment, census
 // responsive-vocab F2/F3/F6/F11 + verified V13):
@@ -138,10 +139,10 @@ function parseRules(sheet: string): Rule[] {
 const RULES = parseRules(css)
 
 describe('responsive vocabulary', () => {
-  it("every [data-viewport=…] value is one classifyViewport can emit (xs|sm|md|lg|xl)", () => {
-    // useViewport.ts sets exactly these five (mirrored by the index.html preseed).
+  it("every [data-viewport=…] value is one classifyViewport can emit (xs|sm|md|lg|xl|xxl|xxxl)", () => {
+    // useViewport.ts sets exactly these seven (mirrored by the index.html preseed).
     // Anything else matches no DOM ever — the rule is dead the day it ships.
-    const LIVE = new Set(['xs', 'sm', 'md', 'lg', 'xl'])
+    const LIVE = new Set(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])
     const offenders: string[] = []
     for (const r of RULES) {
       const re = /\[data-viewport=(?:'([^']*)'|"([^"]*)"|([^\]'"]+))\]/g
@@ -155,6 +156,16 @@ describe('responsive vocabulary', () => {
       offenders,
       `dead data-viewport vocabulary (classifyViewport never emits these):\n${offenders.join('\n')}`,
     ).toEqual([])
+  })
+
+  it("every [data-viewport='xl'] rule has its xxl and xxxl twins: xl means this wide or wider", () => {
+    // An attribute selector matches one value, so an xl rule without them stops at 3200 px, where the
+    // ultra-wide tiers begin. scripts/widen-xl-tier.mjs writes the twins and is re-run after a merge
+    // from main brings a new xl rule; its --check is this test.
+    const script = fileURLToPath(new URL('../../scripts/widen-xl-tier.mjs', import.meta.url))
+    const run = spawnSync(process.execPath, [script, '--check'], { encoding: 'utf8' })
+    expect(run.stdout + run.stderr, 'run `node scripts/widen-xl-tier.mjs` from the repo root').toBe('')
+    expect(run.status).toBe(0)
   })
 
   it('no size-based @media — the only legitimate conditions are motion preferences', () => {
