@@ -28,11 +28,11 @@
 // strip, and the large pane draws needles whenever it is shown. The spec's target is a needle-face setting OF THE
 // LARGE PANE, off by default, and no setting that can put a face anywhere else in a digital cockpit.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, act } from '@testing-library/react'
+import { render, cleanup } from '@testing-library/react'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { ANALOG_FACE_SELECTOR, NEEDLE_PANE_VIEWS, analogOffences, type DigitalView } from '../analogFaces'
-import { ALL_PANEL_VOCABULARIES, panelStateIn, type PanelVocabulary } from '../features/panelState'
+import { ALL_PANEL_VOCABULARIES, panelStateIn, type PanelLayout, type PanelLayoutApi, type PanelVocabulary } from '../features/panelState'
 import { TX_METER_STYLE_KEY, readTxMeterStyle } from '../txMeterStyle'
 import { appearanceIn } from '../features/appearanceBackup'
 import { SKINS } from '../features/skins'
@@ -112,7 +112,7 @@ function stamp(tier: (typeof TIERS)[number], theme: { theme: string; skin: strin
   if (theme.skin) localStorage.setItem('nexus-skin', theme.skin)
 }
 
-function renderFt(layout: 'classic' | 'roster', tier: Tier, panels = stock('operate')) {
+function renderFt(layout: 'classic' | 'roster', tier: Tier, panels: PanelLayoutApi<string> = stock('operate')) {
   return render(
     <OperateCockpit
       snap={{ ...ftSnap, link: { tier, periodSecs: 15 } } as unknown as AppSnapshot}
@@ -142,7 +142,8 @@ function renderFt(layout: 'classic' | 'roster', tier: Tier, panels = stock('oper
       onSelect={() => {}}
       layoutMode={layout}
       onLayoutMode={() => {}}
-      panels={panels}
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      panels={panels as PanelLayoutApi<any>}
       boxes={boxSource}
     />,
   )
@@ -226,7 +227,7 @@ describe("the one exception's switch: off by default, and nothing but the operat
       expect(v.panelIds, `${view} offers the large pane`).toContain('txMetersPane')
       expect(panelStateIn(v, { v: 1, state: {}, share: {} }, 'txMetersPane'), `${view}: nothing stored`).toBe('removed')
       // A record written before the pane existed carries entries for every other pane, and none for it.
-      const older = { v: 1, state: Object.fromEntries(v.panelIds.filter((id) => id !== 'txMetersPane').map((id) => [id, 'docked'])), share: {} }
+      const older: PanelLayout<string> = { v: 1, state: Object.fromEntries(v.panelIds.filter((id) => id !== 'txMetersPane').map((id) => [id, 'docked'])), share: {} }
       expect(panelStateIn(v, older, 'txMetersPane'), `${view}: an older record`).toBe('removed')
     }
   })
