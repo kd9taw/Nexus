@@ -2168,11 +2168,20 @@ describe('NOTHING PARKED COVERS STOP TX: the bottom surface squeezes into the ro
   it('FT’s strip parks at the foot with only its first line in the window, above the dividers, and never at the top', () => {
     const strip = [['app'], ['shell'], ['layout', 'single', 'operate-cockpit'], ['cockpit-body', 'cockpit-flat'], ['cockpit-qso', 'cockpit-ftstrip', 'panel']]
     expect(v(strip, 'position')?.value, 'Stop TX scrolls below the window as FT opens').toBe('sticky')
-    expect(v(strip, 'bottom')?.value, 'parked whole, a strip taller than the scrollport puts Stop TX above the window').toBe('calc(-1 * var(--cockpit-ftstrip-rest, 0px))')
+    // Two inputs only a board frame sets (features/boards/useDockPark, `.board-frame`): the dock's height in the offset and
+    // the strip's level over that dock. HERE, in the cockpit, neither is set, so each reads its fallback: the offset is
+    // `0px − rest`, which is what `-1 × rest` was, and the level is the strip's own.
+    const unset = (value: string | undefined) => (value ?? '').replace(/var\(--board-[a-z-]+, ([^()]+)\)/g, '$1')
+    expect(v(strip, 'bottom')?.value).toBe('calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px))')
+    expect(unset(v(strip, 'bottom')?.value), 'parked whole, a strip taller than the scrollport puts Stop TX above the window').toBe('calc(0px - var(--cockpit-ftstrip-rest, 0px))')
+    for (const name of ['--board-dock-h', '--board-ftstrip-z', '--board-dock-clear']) {
+      const setters = [...RULES, ...STYLES_RULES].filter((r) => new RegExp(`(^|[;\\s])${name}\\s*:`).test(r.body)).map((r) => r.selector)
+      expect(setters.filter((sel) => sel !== '.board-frame'), `${name} is set outside a board frame: today’s FT would park somewhere else`).toEqual([])
+    }
     // Parked at the top, a strip of 300–400 px would cover every pane under it at every scroll position.
     expect(v(strip, 'top'), 'FT’s strip parks at the top').toBeNull()
-    expect(Number(v(strip, 'z-index')?.value)).toBe(STRIP_Z)
-    expect(Number(v(strip, 'z-index')?.value)).toBeGreaterThan(SPLITTER_Z)
+    expect(Number(unset(v(strip, 'z-index')?.value))).toBe(STRIP_Z)
+    expect(Number(unset(v(strip, 'z-index')?.value))).toBeGreaterThan(SPLITTER_Z)
     expect(v(strip, 'background')?.value, 'what scrolls under the parked strip shows through it').toBe('var(--panel)')
     // What parks is cleared by a focus: the shell's scroll padding reads the parked line's height (OperateQsoStrip writes
     // it), as it reads a folded keep row's on the other screens, so Tab never stops on a control behind the parked line.

@@ -6685,6 +6685,7 @@
     {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Bright","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Comfortable","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Compact","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Console","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Contest","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Cyan","shortcut":"","count":3},
     {"section":"settings","state":"capable › tab: Appearance","role":"button","name":"Dark","shortcut":"","count":1},
