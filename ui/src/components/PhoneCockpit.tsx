@@ -41,8 +41,8 @@ import { LEFT_SIDE_MIN_VW, regionColsStyle } from '../features/paneColumns'
 import { useEffectiveWidthAtLeast } from '../useViewport'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
-import { SpotsPanel, type SpotsPanelProps } from './SpotsPanel'
-import { NeededPanel, type NeededPanelProps } from './NeededPanel'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
 import type { ModeClass } from '../neededFilters'
 import { PalettePicker } from './PalettePicker'
 import { BandPicker } from './BandPicker'
@@ -150,6 +150,7 @@ import { icomScopeCure } from '../rigFormChecks'
 import { catDetailText } from '../features/catDetail'
 import { SplitControl } from './SplitControl'
 import type { MessageKey } from '../i18n'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
 
 /** This cockpit's INVARIANT vocabulary — the words that are technical tokens rather than
  *  prose, gathered here so the i18n guard reads them as the deliberate constants they are:
@@ -279,12 +280,6 @@ interface Props {
   onOpenSatellite?: (norad: number) => void
   /** The call in this cockpit's log strip, for the Rotor box beside it (LogEntry `onEntryCall`). */
   onEntryCall?: (call: string) => void
-  /** The Spots board exactly as App wires the Spots VIEW (#345) — its handlers, not a copy of
-   *  them — so working a row from the Spots pane is the view's own act. `spots` above is the
-   *  feed. Absent ⇒ there is no Spots pane to show, ticked or not. */
-  spotsBoard?: Omit<SpotsPanelProps, 'spots' | 'pane'>
-  /** The Needed board exactly as App wires the Needed VIEW. Absent ⇒ no Needed pane. */
-  neededBoard?: Omit<NeededPanelProps, 'pane' | 'onPopOut'>
   /** What the window lends this cockpit's BOXES (2026-10-07: any pane in any area) — exactly what it
    *  lends the dashboard rail. Absent ⇒ no box is drawn or offered, whatever the record says: the hosted
    *  Remote page keeps its own panes. */
@@ -718,7 +713,13 @@ const YAESU_SPANS = [
  *  notch, the scope references and the scope's G and Z move one of their own steps. */
 const LEVEL_WHEEL_STEP = 2
 
-export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, spotsBoard, neededBoard, boxes }: Props) {
+export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, boxes }: Props) {
+  // The Spots board exactly as App wires the Spots VIEW (#345) — its handlers, not a copy of them — so
+  // working a row from the Spots pane is the view's own act, and the Needed board as App wires the Needed
+  // VIEW: self-fed (features/selfFed/feeds). `spots` is the feed. Absent ⇒ no Spots (Needed) pane to
+  // show, ticked or not.
+  const spotsBoard = useSpotsFeed()?.board
+  const neededBoard = useNeededBoard()
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip and the
   // dock is one row.
   const chrome = useCompactChrome()

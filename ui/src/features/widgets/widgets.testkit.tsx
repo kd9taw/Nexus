@@ -7,13 +7,15 @@
 //
 // The two lent fixtures are what App would lend (features/widgets/appLent, the named debt): EMPTY lends
 // the least a station has (its grid and theme, nothing heard, no feeds), FULL lends a live snapshot, a
-// decoded station, the Spots, POTA/SOTA and Needed boards' wiring, an amplifier, a running contest and a
-// call in the log entry, so the panes draw their full panels and every control they have.
+// decoded station, an amplifier, a running contest and a
+// call in the log entry, and FULL_FEEDS the Spots, POTA/SOTA and Needed boards' wiring (self-fed, not
+// lent), so the panes draw their full panels and every control they have.
 import { act, render } from '@testing-library/react'
 import { WidgetView } from './WidgetView'
 import { lendAppWidgetData, type AppLentWidgetData } from './appLent'
 import { clearWidgetSelection } from './selectionBus'
 import { hydrateWidgetSettings } from './settings'
+import { publishFeedBoards, type FeedBoards } from '../selfFed/feeds'
 import { APP_SNAPSHOT } from '../../appCockpits.testkit'
 import type { AmpStatus, AppSnapshot, FieldDayStatus, NeedAlert, PropagationSnapshot, SpotRow, Station } from '../../types'
 
@@ -96,19 +98,26 @@ export const FULL_LENT: AppLentWidgetData = {
   rigBand: '20m',
   onWorkSpot: noop,
   onPoint: noop,
-  spotsFeed: { rows: [SPOT], board: { bandPlan: [], selectedCall: null, myGrid: 'EN52', onSelect: noop, onWork: noop } },
-  otaBoard: { snap: APP_SNAPSHOT as unknown as AppSnapshot, onHunt: noop, onSnap: noop },
-  neededBoard: { alerts: [NEED], bandPlan: [], selectedCall: null, myGrid: 'EN52', onQsy: noop, onSelect: noop, onWork: noop },
   fieldDay: FIELD_DAY,
   activation: { act: null, logTick: 1 },
   entryCall: 'DL1ABC',
 }
 
-/** Empty every store a widget reads, then lend `lent` (null lends nothing). */
-export function resetWidgetStores(lent: AppLentWidgetData | null): void {
+/** The Spots, POTA/SOTA and Needed boards' wiring a live station has: self-fed (features/selfFed/feeds), no
+ *  longer lent, so published beside FULL_LENT. */
+export const FULL_FEEDS: FeedBoards = {
+  spotsFeed: { rows: [SPOT], board: { bandPlan: [], selectedCall: null, myGrid: 'EN52', onSelect: noop, onWork: noop } },
+  otaBoard: { snap: APP_SNAPSHOT as unknown as AppSnapshot, onHunt: noop, onSnap: noop },
+  neededBoard: { alerts: [NEED], bandPlan: [], selectedCall: null, myGrid: 'EN52', onQsy: noop, onSelect: noop, onWork: noop },
+}
+
+/** Empty every store a widget reads, then lend `lent` (null lends nothing) and publish `feeds` (none by
+ *  default: EMPTY's station has no feeds). */
+export function resetWidgetStores(lent: AppLentWidgetData | null, feeds: FeedBoards = {}): void {
   clearWidgetSelection()
   hydrateWidgetSettings(null)
   lendAppWidgetData(lent)
+  publishFeedBoards(feeds)
 }
 
 /** One widget alone — its id and its instance, nothing else — settled, every mocked fetch landed. */

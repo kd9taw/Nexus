@@ -49,7 +49,8 @@ import { t } from '../i18n'
 import { PaneFrame } from './connect/PaneFrame'
 import { paneById } from './connect/panes'
 import { resolveSelection, usePaneContext } from './connect/usePaneContext'
-import type { NeededBoard, OtaBoard, PaneContext, SpotsFeed } from './connect/paneContext'
+import type { PaneContext } from './connect/paneContext'
+import { useNeededBoard, useOtaBoard, useSpotsFeed } from '../features/selfFed/feeds'
 import { PanelsMenu } from './PanelsMenu'
 import { PaneSeam } from './PaneSeam'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -163,12 +164,6 @@ export interface DashRailProps {
   activation?: PaneContext['activation']
   onWorkSpot?: PaneContext['onWorkSpot']
   onPoint?: (call: string) => void
-  /** The window's Spots board and its feed, the POTA/SOTA board's hunt wiring and the Needed board, lent
-   *  to the rail's Spots, POTA/SOTA and Needed boxes as Connect's are (connect/paneContext). Absent ⇒
-   *  their one line. */
-  spotsFeed?: SpotsFeed
-  otaBoard?: OtaBoard
-  neededBoard?: NeededBoard
   /** The call in the log entry of the cockpit beside the rail (PaneContext `entryCall`), for the Rotor
    *  box: App reads it off the cockpit on screen. */
   entryCall?: string | null
@@ -301,11 +296,16 @@ function DashRailBody(p: DashRailProps) {
   )
   // The Spots and Needed boards with the rail's selection in place of the app's (see the header):
   // their Work is the board's own.
-  const spotsFeed = p.spotsFeed && {
-    rows: p.spotsFeed.rows,
-    board: { ...p.spotsFeed.board, selectedCall, onSelect: setSelectedCall },
+  // The window's Spots board and its feed, the POTA/SOTA board's hunt wiring and the Needed board are
+  // self-fed (features/selfFed/feeds), as Connect's boxes are lent them. Absent ⇒ their one line.
+  const lentSpots = useSpotsFeed()
+  const otaBoard = useOtaBoard()
+  const lentNeeded = useNeededBoard()
+  const spotsFeed = lentSpots && {
+    rows: lentSpots.rows,
+    board: { ...lentSpots.board, selectedCall, onSelect: setSelectedCall },
   }
-  const neededBoard = p.neededBoard && { ...p.neededBoard, selectedCall, onSelect: setSelectedCall }
+  const neededBoard = lentNeeded && { ...lentNeeded, selectedCall, onSelect: setSelectedCall }
   const { ctx } = usePaneContext({
     myGrid: p.myGrid,
     stationPowerW: p.stationPowerW,
@@ -326,7 +326,7 @@ function DashRailBody(p: DashRailProps) {
     focusBand,
     toggleFocusBand,
     spotsFeed,
-    otaBoard: p.otaBoard,
+    otaBoard,
     neededBoard,
     fieldDay: p.fieldDay,
     activation: p.activation,

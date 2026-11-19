@@ -35,6 +35,7 @@ import { CockpitBox, useBoxSelection, type BoxSelection, type BoxSource } from '
 import { SHARED_PANES } from '../../features/sharedPanes'
 import { PANE_CATEGORIES, paneById } from '../connect/panes'
 import { t } from '../../i18n'
+import { publishFeedBoards } from '../../features/selfFed/feeds'
 
 afterEach(cleanup)
 
@@ -115,8 +116,10 @@ describe('⛔ a click in a box never changes the station the cockpit is working'
     const appSelect = vi.fn()
     const appWork = vi.fn()
     const boxSelect = vi.fn()
+    // The Spots board is self-fed (features/selfFed/feeds): published as App stages it.
+    publishFeedBoards({ spotsFeed: { rows: [SPOT], board: { bandPlan: [], selectedCall: null, myGrid: 'EN52', onSelect: appSelect, onWork: appWork } } })
     await box('spotsBoard', {
-      source: source({ spotsFeed: { rows: [SPOT], board: { bandPlan: [], selectedCall: null, myGrid: 'EN52', onSelect: appSelect, onWork: appWork } } }),
+      source: source(),
       selection: selection({ onSelectCall: boxSelect }),
     })
     const row = frame().querySelector('.sp-row') as HTMLElement

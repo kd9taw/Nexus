@@ -107,6 +107,8 @@ import type { PaneId } from './features/connectConfig'
 import { DashRail, dashRailRecords, useDashRail } from './components/DashRail'
 import type { BoxSource, RailLink } from './components/panes/CockpitBox'
 import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRailSwitch'
+import { useCommitSlices } from './features/selfFed/sliceStore'
+import { stageFeedBoards } from './features/selfFed/feeds'
 import { usePaneWidths, LEFT_MIN, RIGHT_MIN } from './usePaneWidths'
 import { PaneSeam } from './components/PaneSeam'
 import { WATERFALL_SPLIT_MAX, WATERFALL_SPLIT_MIN } from './features/paneSeam'
@@ -3262,6 +3264,9 @@ function App() {
   )
   useLayoutEffect(() => publishDashRailSwitch(railSwitch), [railSwitch])
   useLayoutEffect(() => () => publishDashRailSwitch(null), [])
+  // The self-fed panes' slices, staged below where App builds them, committed after each render
+  // (features/selfFed/sliceStore).
+  useCommitSlices()
   // THE CALL IN EACH COCKPIT'S LOG ENTRY, the call its Log action would write, for the Rotor box
   // beside it (the bearing to it, and Point). Phone, CW, RTTY, PSK and JS8 report their log strip's
   // (LogEntry `onEntryCall`, settled, so this renders once per call rather than per keystroke); FT's
@@ -3624,9 +3629,9 @@ function App() {
   // WHAT THE BOXES ARE LENT, once: the dashboard rail beside the cockpits, and the boxes inside FT,
   // Phone, CW and JS8 (any pane in any area, 2026-10-07), get this one object, so a box can never be wired
   // differently in one place from the other. The amplifier and the band ride the snapshot App already
-  // polls, as on Connect; the Spots, POTA/SOTA and Needed boxes are the boards themselves, lent as they
-  // are to Connect. Neither the rail nor a box stands on the hosted Remote page (the desktop first), so
-  // this wiring is always the native one.
+  // polls, as on Connect; the Spots, POTA/SOTA and Needed boxes are the boards themselves, staged below
+  // (`stageFeedBoards`) as they are lent to Connect. Neither the rail nor a box stands on the hosted Remote
+  // page (the desktop first), so this wiring is always the native one.
   // What the shack's modelled sweeps are computed from beside the grid: a change asks for them again.
   const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
   const boxSource: BoxSource = {
@@ -3645,10 +3650,14 @@ function App() {
     activation: { act: snap.activation ?? null, logTick: snap.logTick },
     onWorkSpot: handleWorkMapSpot,
     onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? handlePointAntenna : undefined,
+  }
+  // THE FEEDS, SELF-FED (features/selfFed/feeds): the Spots, POTA/SOTA and Needed boards that the boxes,
+  // the rail and the Phone and CW cockpits' Spots and Needed panes draw, read from their store.
+  stageFeedBoards({
     spotsFeed: { rows: allSpots, board: spotsBoard },
     otaBoard: { snap, onHunt: handleHuntSpot, onSnap: setSnap },
     neededBoard,
-  }
+  })
   const cockpitBoxes = boxSource
   // ONCE PER SCREEN, ACROSS THE COCKPIT AND THE RAIL BESIDE IT (the operator's "Once per screen"): one reading
   // of what the two show, made here, where both records live. The cockpit's own Spots and Needed panes come
@@ -3788,8 +3797,6 @@ function App() {
       onOpenMemories={isViewEnabled('memories') ? () => setView('memories') : undefined}
       onOpenSettings={openSettingsAt}
       panels={cwPanels}
-      spotsBoard={spotsBoard}
-      neededBoard={neededBoard}
       boxes={boxesFor('cw')}
     />
   )
@@ -3822,8 +3829,6 @@ function App() {
       onRecallMemory={isViewEnabled('memories') ? recallMemory : undefined}
       onOpenMemories={isViewEnabled('memories') ? () => setView('memories') : undefined}
       onOpenSettings={openSettingsAt}
-      spotsBoard={spotsBoard}
-      neededBoard={neededBoard}
       boxes={boxesFor('phone')}
     />
   )
