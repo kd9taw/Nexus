@@ -32,6 +32,7 @@ import {
 } from '../features/panelState'
 import type { PanelLayoutApi } from '../features/panelState'
 import type { BoxSource } from './panes/CockpitBox'
+import { publishFeedBoards } from '../features/selfFed/feeds'
 import {
   arrangeIds,
   coerceLeftSide,
@@ -119,6 +120,12 @@ export const fdStatus = {
 /** The Spots and Needed boards as App lends them to Phone and CW (#345), empty. */
 export const spotsBoard = { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} }
 export const neededBoard = { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} }
+/** App's feed boards as Phone and CW read them (features/selfFed/feeds): the boards above, published
+ *  before the cockpit renders, as App stages them before its tree. */
+function withFeeds<T>(draw: () => T): T {
+  publishFeedBoards({ spotsFeed: { rows: [], board: spotsBoard }, neededBoard })
+  return draw()
+}
 /** What App lends the boxes of Phone, CW and JS8 on the desktop (any pane in any area, 2026-10-07). */
 export const boxSource: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 
@@ -167,18 +174,18 @@ export const phone: Case<(typeof PHONE_PANEL_IDS)[number]> = {
   // SHIPPED cockpit unswept for the whole of the weekend it exists for, which is how a mount
   // autofocus added for another cockpit reached this one and disarmed its Space PTT.
   render: (panels) =>
-    render(
-      <PhoneCockpit
-        snap={snap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 
@@ -193,18 +200,18 @@ export const cw: Case<(typeof CW_PANEL_IDS)[number]> = {
   // `fieldDay` for the same reason as Phone's case above: the FD log strip is a different
   // strip, and this cockpit is one of the two that host it during the event.
   render: (panels) =>
-    render(
-      <CwCockpit
-        snap={snap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <CwCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 
@@ -355,36 +362,36 @@ export const phoneDual: Case<(typeof PHONE_PANEL_IDS)[number]> = {
   ...phone,
   cockpit: 'Phone with a Sub receiver',
   render: (panels) =>
-    render(
-      <PhoneCockpit
-        snap={dualSnap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={dualSnap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 export const cwDual: Case<(typeof CW_PANEL_IDS)[number]> = {
   ...cw,
   cockpit: 'CW with a Sub receiver',
   render: (panels) =>
-    render(
-      <CwCockpit
-        snap={dualSnap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <CwCockpit
+          snap={dualSnap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 

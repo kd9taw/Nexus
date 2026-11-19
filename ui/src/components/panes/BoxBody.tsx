@@ -17,6 +17,7 @@ import { PaneBody } from '../connect/PaneFrame'
 import { resolveSelection, usePaneContext } from '../connect/usePaneContext'
 import type { PaneId } from '../../features/connectConfig'
 import type { BoxSelection, BoxSource } from './CockpitBox'
+import { useNeededBoard, useOtaBoard, useSpotsFeed } from '../../features/selfFed/feeds'
 
 export function BoxBody({
   pane,
@@ -35,11 +36,15 @@ export function BoxBody({
     () => resolveSelection(selectedCall, source.stations, source.prop),
     [selectedCall, source.stations, source.prop],
   )
-  const spotsFeed = source.spotsFeed && {
-    rows: source.spotsFeed.rows,
-    board: { ...source.spotsFeed.board, selectedCall, onSelect: onSelectCall },
+  // The Spots, POTA/SOTA and Needed boards are self-fed (features/selfFed/feeds), not lent in `source`.
+  const lentSpots = useSpotsFeed()
+  const otaBoard = useOtaBoard()
+  const lentNeeded = useNeededBoard()
+  const spotsFeed = lentSpots && {
+    rows: lentSpots.rows,
+    board: { ...lentSpots.board, selectedCall, onSelect: onSelectCall },
   }
-  const neededBoard = source.neededBoard && { ...source.neededBoard, selectedCall, onSelect: onSelectCall }
+  const neededBoard = lentNeeded && { ...lentNeeded, selectedCall, onSelect: onSelectCall }
   const { ctx } = usePaneContext({
     myGrid: source.myGrid,
     stationPowerW: source.stationPowerW,
@@ -60,7 +65,7 @@ export function BoxBody({
     focusBand: selection.focusBand,
     toggleFocusBand: selection.toggleFocusBand,
     spotsFeed,
-    otaBoard: source.otaBoard,
+    otaBoard,
     neededBoard,
     fieldDay: source.fieldDay,
     activation: source.activation,

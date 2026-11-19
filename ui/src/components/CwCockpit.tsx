@@ -78,8 +78,8 @@ import { CallStatsFrame, useStatsRoom, withStatsRoom } from './CallStatsPane'
 import { RecentQsosFrame } from './RecentQsosPane'
 import { ContestScoreChip } from './ContestScoreChip'
 import { SpotDialog } from './SpotDialog'
-import { SpotsPanel, type SpotsPanelProps } from './SpotsPanel'
-import { NeededPanel, type NeededPanelProps } from './NeededPanel'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
 import type { ModeClass } from '../neededFilters'
 import {
   getSettings,
@@ -155,6 +155,7 @@ import { showWhenDriving } from '../features/drivingRefusal'
 import { drivesAnotherStation } from '../features/durableStore'
 import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
 
 /** This cockpit's INVARIANT vocabulary — the words that are the mode's own technical tokens
  *  rather than prose, gathered here so the i18n guard reads them as the deliberate constants
@@ -391,12 +392,6 @@ interface Props {
   /** Panel visibility/resize record — host-owned (App) so it survives this view's remounts.
    *  Optional: without it every pane shows and there's no ⊞ menu. */
   panels?: PanelLayoutApi<CwPanelId>
-  /** The Spots board exactly as App wires the Spots VIEW — Phone's #345 prop, the same object —
-   *  so working a row from CW's Spots pane is the view's own act. `spots` above is the feed.
-   *  Absent ⇒ there is no Spots pane to show, ticked or not. */
-  spotsBoard?: Omit<SpotsPanelProps, 'spots' | 'pane'>
-  /** The Needed board exactly as App wires the Needed VIEW. Absent ⇒ no Needed pane. */
-  neededBoard?: Omit<NeededPanelProps, 'pane' | 'onPopOut'>
   /** What the window lends this cockpit's BOXES (2026-10-07) — exactly what it lends the dashboard
    *  rail. Absent ⇒ no box is drawn or offered, whatever the record says: the hosted Remote page keeps
    *  its own panes (Phone's rule). */
@@ -580,10 +575,13 @@ export function CwCockpit({
   onOpenSatellite,
   onEntryCall,
   panels,
-  spotsBoard,
-  neededBoard,
   boxes,
 }: Props) {
+  // The Spots board exactly as App wires the Spots VIEW — Phone's, the same object — so working a row from
+  // CW's Spots pane is the view's own act, and the Needed board as App wires the Needed VIEW: self-fed
+  // (features/selfFed/feeds). `spots` is the feed. Absent ⇒ no Spots (Needed) pane to show, ticked or not.
+  const spotsBoard = useSpotsFeed()?.board
+  const neededBoard = useNeededBoard()
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip, and the
   // header's occasional controls fold behind ⋯ at md and lg.
   const chrome = useCompactChrome()

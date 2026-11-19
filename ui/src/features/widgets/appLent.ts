@@ -9,6 +9,9 @@
 // CockpitBox `BoxSource`, without the rail link a board does not have), so this adds no second
 // description of what App lends: a field App starts lending the boxes is lent here too.
 //
+// PAID OFF SO FAR: the Spots, POTA/SOTA and Needed boards (the feeds) are self-fed (features/selfFed/feeds),
+// so they are no longer fields here; the rest moves the same way, one family at a time.
+//
 // NOTHING IS SHIMMED. With nothing lent, `useAppLentWidgetData` answers null and a widget draws nothing,
 // rather than drawing its panes over a made-up station. A test host lends fixtures; the app will lend its
 // state once a board is on screen. Nothing in today's UI lends or reads this yet.

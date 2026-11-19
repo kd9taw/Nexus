@@ -79,7 +79,8 @@ import { paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { loadGetoutSort } from '../getoutSort'
 import { t } from '../../i18n'
 import { setWidgetSettings } from './settings'
-import { EMPTY_LENT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from './widgets.testkit'
+import { EMPTY_LENT, FULL_FEEDS, FULL_LENT, renderWidgetAlone, resetWidgetStores } from './widgets.testkit'
+import type { FeedBoards } from '../selfFed/feeds'
 import type { AppLentWidgetData } from './appLent'
 
 // Each widget renders, settles its mocked fetches and is compared; under a loaded full suite that outruns
@@ -256,11 +257,13 @@ function txControls(widget: string, root: Element): string[] {
   return out
 }
 
-/** A Conditions box's body, in a real PaneFrame, over the same lent data a widget is given — built the
- *  way ConnectView builds it (its own pane context), not through the widget's path. */
-function ConditionsBox({ pane, lent, instance }: { pane: (typeof WIDGETS)[number]['pane']; lent: AppLentWidgetData; instance: string }) {
+/** A Conditions box's body, in a real PaneFrame, over the same lent data and feed boards a widget is given —
+ *  built the way ConnectView builds it (its own pane context, the boards handed in), not through the
+ *  widget's path. */
+function ConditionsBox({ pane, lent, feeds, instance }: { pane: (typeof WIDGETS)[number]['pane']; lent: AppLentWidgetData; feeds: FeedBoards; instance: string }) {
   const { ctx } = usePaneContext({
     ...lent,
+    ...feeds,
     intent: 'dx',
     rigBand: lent.rigBand ?? null,
     selectedCall: null,
@@ -273,13 +276,13 @@ function ConditionsBox({ pane, lent, instance }: { pane: (typeof WIDGETS)[number
 }
 
 describe('every widget renders alone, with no props from App', () => {
-  for (const [fixture, lent] of [
-    ['an empty station', EMPTY_LENT],
-    ['a live station', FULL_LENT],
+  for (const [fixture, lent, feeds] of [
+    ['an empty station', EMPTY_LENT, {}],
+    ['a live station', FULL_LENT, FULL_FEEDS],
   ] as const) {
     it(`draws every entry over ${fixture}, exactly as the same box draws beside a cockpit`, async () => {
       freezeClock()
-      resetWidgetStores(lent)
+      resetWidgetStores(lent, feeds)
       const blank: string[] = []
       for (const w of WIDGETS) {
         const instance = `test.${w.id}`
@@ -303,7 +306,7 @@ describe('every widget renders alone, with no props from App', () => {
         // …and as the box draws on Conditions: a real PaneFrame, its context built apart from the widget's.
         let c!: ReturnType<typeof render>
         await act(async () => {
-          c = render(<ConditionsBox pane={w.pane} lent={lent} instance={instance} />)
+          c = render(<ConditionsBox pane={w.pane} lent={lent} feeds={feeds} instance={instance} />)
         })
         for (let i = 0; i < 4; i++) await act(async () => {})
         expect(drawn, `"${w.id}" draws other than its Conditions box`).toBe(html(c.container.querySelector('.pane-frame > .pane-body')!))
@@ -323,7 +326,7 @@ describe('every widget renders alone, with no props from App', () => {
 
 describe('no widget draws a transmit control', () => {
   it('sweeps every widget over a live station: no control named for a transmit or a stop, but the rotator’s', async () => {
-    resetWidgetStores(FULL_LENT)
+    resetWidgetStores(FULL_LENT, FULL_FEEDS)
     const found: string[] = []
     let controls = 0
     for (const w of WIDGETS) {
@@ -390,7 +393,7 @@ describe('no widget draws a transmit control', () => {
 
 describe('the text size carries over', () => {
   it('a widget’s body carries its factor exactly as a Conditions box’s body does, and none at 1', async () => {
-    resetWidgetStores(FULL_LENT)
+    resetWidgetStores(FULL_LENT, FULL_FEEDS)
     const box = (scale: number) => {
       const Host = () => {
         const { ctx } = usePaneContext({
@@ -429,7 +432,7 @@ describe('the text size carries over', () => {
 
 describe('each instance keeps its own choices', () => {
   it('two Getting Out widgets: a sort chosen in one leaves the other, now and when both are drawn again', async () => {
-    resetWidgetStores(FULL_LENT)
+    resetWidgetStores(FULL_LENT, FULL_FEEDS)
     const a = await renderWidgetAlone('getout', 'board.a')
     const b = await renderWidgetAlone('getout', 'board.b')
     const radio = (r: typeof a, name: RegExp) => within(r.container).getByRole('radio', { name }) as HTMLInputElement
@@ -448,23 +451,22 @@ describe('each instance keeps its own choices', () => {
 
 describe('the selection bus links the widgets', () => {
   it('a station selected in one widget fills the Selection widget, and nothing App owns is called', async () => {
-    const lent: AppLentWidgetData = {
-      ...FULL_LENT,
-      onWorkSpot: vi.fn(),
-      onPoint: vi.fn(),
-      neededBoard: { ...FULL_LENT.neededBoard!, onSelect: vi.fn(), onWork: vi.fn(), onQsy: vi.fn() },
-      spotsFeed: { rows: FULL_LENT.spotsFeed!.rows, board: { ...FULL_LENT.spotsFeed!.board, onSelect: vi.fn(), onWork: vi.fn() } },
+    const lent: AppLentWidgetData = { ...FULL_LENT, onWorkSpot: vi.fn(), onPoint: vi.fn() }
+    const feeds: FeedBoards = {
+      ...FULL_FEEDS,
+      neededBoard: { ...FULL_FEEDS.neededBoard!, onSelect: vi.fn(), onWork: vi.fn(), onQsy: vi.fn() },
+      spotsFeed: { rows: FULL_FEEDS.spotsFeed!.rows, board: { ...FULL_FEEDS.spotsFeed!.board, onSelect: vi.fn(), onWork: vi.fn() } },
     }
     const appHandlers = () => ({
-      neededSelect: lent.neededBoard!.onSelect,
-      neededWork: lent.neededBoard!.onWork,
-      neededQsy: lent.neededBoard!.onQsy,
-      spotsSelect: lent.spotsFeed!.board.onSelect,
-      spotsWork: lent.spotsFeed!.board.onWork,
+      neededSelect: feeds.neededBoard!.onSelect,
+      neededWork: feeds.neededBoard!.onWork,
+      neededQsy: feeds.neededBoard!.onQsy,
+      spotsSelect: feeds.spotsFeed!.board.onSelect,
+      spotsWork: feeds.spotsFeed!.board.onWork,
       workSpot: lent.onWorkSpot,
       point: lent.onPoint,
     })
-    resetWidgetStores(lent)
+    resetWidgetStores(lent, feeds)
     const sel = await renderWidgetAlone('selection')
     expect(sel.container.textContent).not.toContain('K1ABC')
     // A pure select: a Getting Out row selects its station and does nothing else.
@@ -477,8 +479,8 @@ describe('the selection bus links the widgets', () => {
   })
 
   it('a Needed row is select AND Work, as on the Needed board: the select goes to the bus, the Work to App', async () => {
-    const lent: AppLentWidgetData = { ...FULL_LENT, neededBoard: { ...FULL_LENT.neededBoard!, onSelect: vi.fn(), onWork: vi.fn() } }
-    resetWidgetStores(lent)
+    const feeds: FeedBoards = { ...FULL_FEEDS, neededBoard: { ...FULL_FEEDS.neededBoard!, onSelect: vi.fn(), onWork: vi.fn() } }
+    resetWidgetStores(FULL_LENT, feeds)
     const sel = await renderWidgetAlone('selection')
     const needed = await renderWidgetAlone('neededBoard')
     const row = [...needed.container.querySelectorAll<HTMLElement>('.np-row')].find((r) => r.textContent?.includes('K1CW'))
@@ -486,13 +488,13 @@ describe('the selection bus links the widgets', () => {
     await act(async () => row!.click())
     expect(sel.container.textContent, 'the Selection widget did not follow the bus').toContain('K1CW')
     // App's selection is never what a widget's click sets…
-    expect(lent.neededBoard!.onSelect).not.toHaveBeenCalled()
+    expect(feeds.neededBoard!.onSelect).not.toHaveBeenCalled()
     // …and the row's Work is the board's own, passed through unchanged (it moves the rig and keys nothing).
-    expect(lent.neededBoard!.onWork).toHaveBeenCalledTimes(1)
+    expect(feeds.neededBoard!.onWork).toHaveBeenCalledTimes(1)
   })
 
   it('a band tile toggles the selected band for every widget', async () => {
-    resetWidgetStores(FULL_LENT)
+    resetWidgetStores(FULL_LENT, FULL_FEEDS)
     const tiles = await renderWidgetAlone('bandTiles', 'tiles')
     const tile = within(tiles.container).queryAllByRole('button').find((b) => /20m/.test(b.textContent ?? ''))
     expect(tile, 'no 20m tile to press').toBeTruthy()

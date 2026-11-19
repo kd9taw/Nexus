@@ -31,6 +31,8 @@ import { SpotsPanel } from './SpotsPanel'
 import { NeededPanel } from './NeededPanel'
 import { PHONE_PANELS, panelStorageKey, seamShares, usePanelLayout } from '../features/panelState'
 import type { AppSnapshot, BandChannel, FieldDayStatus, NeedAlert, SpotRow } from '../types'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "a fresh Phone screen shows neither, and ⊞ Panels offers…", takes
 // 0.39 s and 0.35 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -245,6 +247,9 @@ function Live({
   fieldDay?: FieldDayStatus
 }) {
   const panels = usePanelLayout(PHONE_PANELS)
+  // The feed boards as App wires them, self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards({ spotsFeed: { rows: SPOTS, board: wiring.spotsBoard }, neededBoard: wiring.neededBoard })
   return (
     <PhoneCockpit
       snap={makeSnap(band, band === '40m' ? 7.2 : 14.25)}
@@ -252,8 +257,6 @@ function Live({
       onWorkSpot={() => {}}
       spots={SPOTS}
       panels={panels}
-      spotsBoard={wiring.spotsBoard}
-      neededBoard={wiring.neededBoard}
       fieldDay={fieldDay}
     />
   )
