@@ -10,49 +10,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, within } from '@testing-library/react'
 
-vi.mock('../../api', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>()
-  const auto: Record<string, unknown> = {}
-  for (const k of Object.keys(actual)) auto[k] = typeof actual[k] === 'function' ? vi.fn(async () => ({})) : actual[k]
-  return {
-    ...auto,
-    getGettingOut: vi.fn(async () => ({
-      count: 2,
-      maxKm: 3200,
-      reports: [
-        { call: 'K1ABC', octant: 'E', km: 1500, band: '20m', snr: -12 },
-        { call: 'G4XYZ', octant: 'NE', km: 3200, band: '20m', snr: -18 },
-      ],
-    })),
-    getBandOutlook: vi.fn(async () => ({ bands: [], mufNow: 0 })),
-    getSpaceWxScales: vi.fn(async () => ({ scales: { r: 0, s: 0, g: 0 }, alerts: [] })),
-    getKc2gMuf: vi.fn(async () => []),
-    getXrayNow: vi.fn(async () => ({ flux: 1e-7, asOf: 0 })),
-    getDxpedWindows: vi.fn(async () => []),
-    getKpForecast: vi.fn(async () => ({ points: [] })),
-    getSolarIndices: vi.fn(async () => ({ days: [] })),
-    getPathOutlook: vi.fn(async () => null),
-    getDxccEntityLocations: vi.fn(async () => []),
-    getOpeningsLog: vi.fn(async () => []),
-    getSatellites: vi.fn(async () => null),
-    getContests: vi.fn(async () => []),
-    getSpectrumRow: vi.fn(() => Promise.reject(new Error('no spectrum here'))),
-    // A configured rotator, so the Rotor widget draws its own ■ STOP (the antenna's, never a transmitter's).
-    getSettings: vi.fn(async () => ({ rotatorModel: 202, rotatorHost: '' })),
-    readRotator: vi.fn(async () => 180),
-    readRotatorState: vi.fn(async () => null),
-    getMoonStatus: vi.fn(async () => null),
-    startMoonTrack: vi.fn(async () => ({ state: 'following', elevation: true, azDeg: null, elDeg: null })),
-    getDeclination: vi.fn(async () => null),
-    // The log entry's call (the live fixture lends one), for the Rotor widget's second line.
-    rotatorBearingToCall: vi.fn(async () => ({ pointed: { bearing: 45, to: 'grid', grid: 'JO40', country: null }, km: 6500 })),
-    getSatTrackStatus: vi.fn(async () => null),
-    getOtaSpots: vi.fn(async () => []),
-    getActivation: vi.fn(async () => ({ program: null, reference: null, qsoCount: 0 })),
-    parksCount: vi.fn(async () => 0),
-    huntedParksCount: vi.fn(async () => 0),
-  }
-})
+vi.mock('../../api', async (importOriginal) =>
+  (await import('./widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
 import { SHARED_PANES } from '../sharedPanes'
 import { STOP_CONTROL_WORDS } from '../panelState'
@@ -63,7 +22,6 @@ import {
   excludedWidgetIds,
   isStopControlId,
   knownWidgetIds,
-  namesAStopControl,
   paneFrameRole,
   widgetById,
 } from './registry'
@@ -73,7 +31,7 @@ import { PaneFrame } from '../../components/connect/PaneFrame'
 import { usePaneContext, resolveSelection } from '../../components/connect/usePaneContext'
 import type { BoxSelection } from '../../components/panes/CockpitBox'
 import { selectStation, toggleBand } from './selectionBus'
-import { TX_CONTROL_NAME } from '../../components/txControlNames.testkit'
+import { ANTENNA_STOP, controlsIn, nameOf, txControls } from './txSweep.testkit'
 import { paneById } from '../../components/connect/panes'
 import { paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { loadGetoutSort } from '../getoutSort'
@@ -194,68 +152,6 @@ describe('no widget can be a transmit or safety control', () => {
     expect(true).toBe(true)
   })
 })
-
-/** Every kind of element a pointer or a key can act on: native controls, focusable elements, every
- *  interactive ARIA role, and (below) anything React gave a click or key handler. */
-const CONTROL = [
-  'button', 'input', 'select', 'textarea', 'summary', 'a', '[tabindex]',
-  ...['button', 'switch', 'checkbox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'radio', 'slider', 'tab', 'combobox', 'option', 'link', 'treeitem', 'gridcell', 'spinbutton'].map((r) => `[role="${r}"]`),
-].join(', ')
-
-/** Handlers that make an element act on a press, as React attaches them (its props on the DOM node). */
-const PRESS_HANDLERS = ['onClick', 'onMouseDown', 'onMouseUp', 'onPointerDown', 'onPointerUp', 'onKeyDown', 'onKeyUp', 'onDoubleClick'] as const
-
-function hasReactPressHandler(el: Element): boolean {
-  const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'))
-  if (!key) return false
-  const props = (el as unknown as Record<string, Record<string, unknown>>)[key]
-  return PRESS_HANDLERS.some((h) => typeof props?.[h] === 'function')
-}
-
-/** Every element in `root` that can be acted on. */
-function controlsIn(root: Element): Element[] {
-  const out = new Set<Element>(root.querySelectorAll(CONTROL))
-  for (const el of root.querySelectorAll('*')) if (hasReactPressHandler(el)) out.add(el)
-  return [...out]
-}
-
-/** The accessible name as a screen reader computes it (aria-labelledby, aria-label, content, title). */
-function nameOf(el: Element): string {
-  const by = el.getAttribute('aria-labelledby')
-  const labelled = by ? by.split(/\s+/).map((id) => el.ownerDocument.getElementById(id)?.textContent ?? '').join(' ') : ''
-  return (labelled || el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim()
-}
-
-/** The one stop a widget may draw: the Rotor's ■ STOP, which stops the antenna and keys nothing. */
-const ANTENNA_STOP = { widget: 'rotor', name: /^(■\s*)?stop$/i }
-
-/** The words a widget's control may carry although they name a stop, each EXACTLY one catalogue string on
- *  one widget, and why: a description that names a stop to say what the control is not, or the antenna's.
- *  Read in the catalogue's words, so a reworded string is a red here, not a silent pass. */
-const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
-  { widget: 'rotor', text: () => t('rotor.pane.stop.title'), why: 'the title of the antenna’s ■ STOP: it stops the rotator' },
-  { widget: 'amp', text: () => t('amp.strip.toStandby.title'), why: 'Standby’s title, which says it does NOT stop a transmission' },
-]
-
-/** Every control in `root` the stop line would treat as a transmit or stop control, as "widget: string".
- *  Every word a control carries is read, TOGETHER and not first-non-empty: its accessible name, its
- *  aria-label, its content, its title, its id and its name attribute — a label saying "Hold" over content
- *  saying "PTT" is caught. The Rotor's STOP is allowed only as its accessible name; its id, title and the
- *  rest are still read. */
-function txControls(widget: string, root: Element): string[] {
-  const out: string[] = []
-  for (const el of controlsIn(root)) {
-    const name = nameOf(el)
-    const strings = [name, el.getAttribute('aria-label'), el.textContent?.trim(), el.getAttribute('title'), el.id, el.getAttribute('name')]
-    for (const str of new Set(strings.filter((x): x is string => !!x))) {
-      if (!(namesAStopControl(str) || TX_CONTROL_NAME.test(str))) continue
-      if (widget === ANTENNA_STOP.widget && str === name && ANTENNA_STOP.name.test(str)) continue
-      if (str === el.getAttribute('title') && ALLOWED_WORDS.some((a) => a.widget === widget && a.text() === str)) continue
-      out.push(`${widget}: ${str}`)
-    }
-  }
-  return out
-}
 
 /** A Conditions box's body, in a real PaneFrame, over the same lent data and feed boards a widget is given —
  *  built the way ConnectView builds it (its own pane context, the boards handed in), not through the

@@ -1,0 +1,80 @@
+// THE TRANSMIT-CONTROL SWEEP OVER WHAT A WIDGET DRAWS — the one reading of "this element is a transmit or
+// stop control" that the widget registry's sweep (features/widgets/registry.test.tsx) and the generated-board
+// safety tests (features/boards/boards.safety.test.tsx) both use, so the two cannot drift apart. It reads
+// every element a pointer or a key can act on, and every word that element carries, against the stop line's
+// name guard (registry `namesAStopControl`) and the senders' words (components/txControlNames.testkit).
+// Nothing here is a test of its own.
+//
+// Moved here from registry.test.tsx unchanged, with two additions to ALLOWED_WORDS, each one exact
+// catalogue string allowed only as a title on its own widget: the Spots board's and the Needed board's "My
+// privileges" chip titles (spots.filter.privileges.title, needed.filter.privileges.title). They name
+// transmitting to describe a licence-class filter, and are reached only with those boards' filters opened.
+import { t } from '../../i18n'
+import { TX_CONTROL_NAME } from '../../components/txControlNames.testkit'
+import { namesAStopControl } from './registry'
+
+/** Every kind of element a pointer or a key can act on: native controls, focusable elements, every
+ *  interactive ARIA role, and (below) anything React gave a click or key handler. */
+export const CONTROL = [
+  'button', 'input', 'select', 'textarea', 'summary', 'a', '[tabindex]',
+  ...['button', 'switch', 'checkbox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'radio', 'slider', 'tab', 'combobox', 'option', 'link', 'treeitem', 'gridcell', 'spinbutton'].map((r) => `[role="${r}"]`),
+].join(', ')
+
+/** Handlers that make an element act on a press, as React attaches them (its props on the DOM node). */
+const PRESS_HANDLERS = ['onClick', 'onMouseDown', 'onMouseUp', 'onPointerDown', 'onPointerUp', 'onKeyDown', 'onKeyUp', 'onDoubleClick'] as const
+
+function hasReactPressHandler(el: Element): boolean {
+  const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'))
+  if (!key) return false
+  const props = (el as unknown as Record<string, Record<string, unknown>>)[key]
+  return PRESS_HANDLERS.some((h) => typeof props?.[h] === 'function')
+}
+
+/** Every element in `root` that can be acted on. */
+export function controlsIn(root: Element): Element[] {
+  const out = new Set<Element>(root.querySelectorAll(CONTROL))
+  for (const el of root.querySelectorAll('*')) if (hasReactPressHandler(el)) out.add(el)
+  return [...out]
+}
+
+/** The accessible name as a screen reader computes it (aria-labelledby, aria-label, content, title). */
+export function nameOf(el: Element): string {
+  const by = el.getAttribute('aria-labelledby')
+  const labelled = by ? by.split(/\s+/).map((id) => el.ownerDocument.getElementById(id)?.textContent ?? '').join(' ') : ''
+  return (labelled || el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').trim()
+}
+
+/** The one stop a widget may draw: the Rotor's ■ STOP, which stops the antenna and keys nothing. */
+export const ANTENNA_STOP = { widget: 'rotor', name: /^(■\s*)?stop$/i }
+
+/** The words a widget's control may carry although they name a stop, each EXACTLY one catalogue string on
+ *  one widget, and why: a description that names a stop to say what the control is not, or the antenna's.
+ *  Read in the catalogue's words, so a reworded string is a red here, not a silent pass. */
+export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
+  { widget: 'rotor', text: () => t('rotor.pane.stop.title'), why: 'the title of the antenna’s ■ STOP: it stops the rotator' },
+  { widget: 'amp', text: () => t('amp.strip.toStandby.title'), why: 'Standby’s title, which says it does NOT stop a transmission' },
+  // Reached only with the boards' filters OPENED (boards.safety.test.tsx): the "My privileges" chip filters
+  // a list by the licence class, and its title says which spots or needs one may transmit to. It keys nothing.
+  { widget: 'spotsBoard', text: () => t('spots.filter.privileges.title'), why: 'the My privileges filter’s title: it filters spots by licence class' },
+  { widget: 'neededBoard', text: () => t('needed.filter.privileges.title'), why: 'the My privileges filter’s title: it filters needs by licence class' },
+]
+
+/** Every control in `root` the stop line would treat as a transmit or stop control, as "widget: string".
+ *  Every word a control carries is read, TOGETHER and not first-non-empty: its accessible name, its
+ *  aria-label, its content, its title, its id and its name attribute — a label saying "Hold" over content
+ *  saying "PTT" is caught. The Rotor's STOP is allowed only as its accessible name; its id, title and the
+ *  rest are still read. */
+export function txControls(widget: string, root: Element): string[] {
+  const out: string[] = []
+  for (const el of controlsIn(root)) {
+    const name = nameOf(el)
+    const strings = [name, el.getAttribute('aria-label'), el.textContent?.trim(), el.getAttribute('title'), el.id, el.getAttribute('name')]
+    for (const str of new Set(strings.filter((x): x is string => !!x))) {
+      if (!(namesAStopControl(str) || TX_CONTROL_NAME.test(str))) continue
+      if (widget === ANTENNA_STOP.widget && str === name && ANTENNA_STOP.name.test(str)) continue
+      if (str === el.getAttribute('title') && ALLOWED_WORDS.some((a) => a.widget === widget && a.text() === str)) continue
+      out.push(`${widget}: ${str}`)
+    }
+  }
+  return out
+}

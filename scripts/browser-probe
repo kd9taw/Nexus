@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -268,6 +268,16 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         and 2560×1440 at 125 %: opened, it lies inside the cockpit and the window and is
                         topmost at its corners and centre. Its old right-aligned shape at 1920×1080 with
                         the rail must be caught (control) (ui/probe/overflow-probe.mjs; it builds nothing)
+  --desktop boardsafety generated boards in every operating frame (the empty board, the fullest and seeded
+                        ones, from the real widget registry) at the floor (780×438) and 1920×1080: nothing
+                        clipped, the canvas never over the transmit strip or the dock, Stop TX in the same
+                        place on every board, unmoved by the canvas's scroll, topmost and stopping once on
+                        one real click at both ends of the frame's scroll; the keyboard kept through a new
+                        board and a tier switch; the band scope leading its cell keeps its node across a
+                        tier switch; every widget opener opened over Stop TX in CW and FT, which must still
+                        stop once. A canvas planted over the dock, a widget menu portaled over Stop TX and
+                        the scope second in its cell must each be caught (controls)
+                        (ui/probe/boardsafety-probe.mjs; it builds nothing)
   --desktop ftline      FT's QSO strip in the real app at 1024×768, 1366×768, 1920×1080 and 2560×1440, at
                         65, 100 and 175 %, with the dashboard rail off and on: the next-over box ("TX CQ …",
                         Free text, Send, Log) starts where its line does, the strip's left edge on the second
@@ -384,13 +394,20 @@ USAGE
 # new probe, or when the shards drift apart again, re-cut the columns from the CI log's
 # "browser-probe: <name> passed in <n> s" lines rather than slotting it in by guess: one probe
 # added mid-list moves every probe after it to another shard.
-# overflow came after that cut and is appended last, so no other probe changed shard. space, analog and perf
-# (the UI redesign's probes) are appended after it for the same reason: they deal to shards 3, 0 and 1, and each
-# took about a minute locally (space 49 s, analog 68 s, perf 60 s), against the shards' ~20 minutes.
-DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout txmeterspane header alarmcell menustop journeys
-  opchip waterfalls topbarnow laptopfit stopabove logbook ftline recallcard txmeters firstrun
-  atu radiosetup rttyfit profiles clublog besttimes logwaiting radioswitch spots contestlog
-  activation aprsmap contestsetup jtty contactcard callcard rotor voicenote overflow space analog perf)
+# RE-CUT 2026-11-19, when boardsafety grew to about 340 s and space, analog and perf had joined: the columns
+# below are four shards (11, 11, 11 and 10 probes), each shard's slowest first, interleaved so that index % 4
+# hands shard n its own column back. Seconds, from ONE local run of every probe on the build box (scripts/gates
+# --job desktop-probes; boardsafety from its own run; space, analog and perf as their probe's author recorded
+# them): stopvisible 516, toastcorner 419, digishell 397, topbar 349, boardsafety 340, alarmcell 262, header
+# 229, sstvlayout 217, txmeterspane 211, waterfalls 146, journeys 107, opchip 102, laptopfit 91, stopabove 88,
+# topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
+# 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
+# to read; re-cut from the CI log when it has one.
+DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
+  waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
+  radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
+  ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
+  callcard rotor jtty)
 
 SCENARIO='stream'
 SHARD=''
@@ -516,6 +533,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
   [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
   [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
+  [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 
