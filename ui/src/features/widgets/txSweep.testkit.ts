@@ -4,6 +4,11 @@
 // every element a pointer or a key can act on, and every word that element carries, against the stop line's
 // name guard (registry `namesAStopControl`) and the senders' words (components/txControlNames.testkit).
 // Nothing here is a test of its own.
+//
+// Moved here from registry.test.tsx unchanged, with two additions to ALLOWED_WORDS, each one exact
+// catalogue string allowed only as a title on its own widget: the Spots board's and the Needed board's "My
+// privileges" chip titles (spots.filter.privileges.title, needed.filter.privileges.title). They name
+// transmitting to describe a licence-class filter, and are reached only with those boards' filters opened.
 import { t } from '../../i18n'
 import { TX_CONTROL_NAME } from '../../components/txControlNames.testkit'
 import { namesAStopControl } from './registry'
