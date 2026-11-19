@@ -16,6 +16,7 @@ import { cleanup, render } from '@testing-library/react'
 import { NowBar } from './NowBar'
 import { css, loadSheets } from '../cssCascade.testkit'
 import type { AppSnapshot } from '../types'
+import { EN } from '../i18n/en'
 
 beforeAll(() => loadSheets())
 afterEach(() => {
@@ -37,7 +38,7 @@ describe('the now-bar’s label', () => {
     const { bar, label } = labelAt('xs')
     expect(css(label, 'display'), 'the label takes a line’s worth of width from the verdicts').toBe('none')
     expect(bar.getAttribute('role')).toBe('status')
-    expect(bar.getAttribute('aria-label'), 'the bar is named by its label alone').toBeTruthy()
+    expect(bar.getAttribute('aria-label'), 'the bar is named by its label alone').toBe(EN['nowbar.aria'])
   })
 
   it('CONTROL: is drawn at every other size', () => {

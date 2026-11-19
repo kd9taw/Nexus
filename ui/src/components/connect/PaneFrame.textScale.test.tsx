@@ -14,7 +14,7 @@
 //   inside a box at factor f, EVERY element that carries text has f × the font size it has at
 //   100 %, and at 100 % it has exactly the size it had before the box text size existed.
 //
-// The second half is the drift guard: the box re-declares the five --fs-* tokens, and a
+// The second half is the drift guard: the box re-declares every --fs-* token, and a
 // re-declaration that stopped matching the root's would change every box at 100 % — caught here.
 //
 // IT COMPUTES, with the app's own resolver (cssCascade.ts): selectors are matched against the

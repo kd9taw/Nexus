@@ -21,8 +21,11 @@ const RULES = parseRules(blank(RAW) + '\n' + blank(PANES))
 const FLOORS: Record<string, number> = { '--fs-label': 12, '--fs-micro': 12, '--fs-feed': 13, '--fs-body': 13 }
 const pxAtNormal = (v: string | undefined) => Number(/^calc\((\d+(?:\.\d+)?)px \* var\(--text-scale\)\)$/.exec((v ?? '').trim())?.[1] ?? NaN)
 
-/** Literal font sizes under the label floor in component rules today (11, 10 and 9 px). */
-const SUB_FLOOR_LITERALS_AT_MOST = 283
+/** Font sizes under the label floor that component rules still set by hand today, both spellings: a
+ *  size times the text scale (`calc(10.5px * var(--text-scale))`, whole or fractional, 9 up to under
+ *  12 px) and a bare one that the Text size setting cannot reach (`font-size: 9.45px`). */
+const SUB_FLOOR_SCALED_AT_MOST = 291
+const SUB_FLOOR_BARE_AT_MOST = 9
 
 describe('the type scale', () => {
   it('every size on the scale clears its floor at Normal, at the root', () => {
@@ -34,11 +37,12 @@ describe('the type scale', () => {
     const root = rootTokensFrom(RULES, 'dark')
     const blocks = RULES.filter((r) => !/^:root|^html|^\[data-/.test(r.selector) && r.decls.some((d) => d.prop === '--fs-micro'))
     expect(blocks.length).toBeGreaterThanOrEqual(2)
+    // EVERY size token the root declares, the feed size included: a block that left one out would hand its
+    // box the root's already-computed size, which does not follow the box's own text size.
+    const scale = [...root.keys()].filter((t) => t.startsWith('--fs-'))
+    for (const t of Object.keys(FLOORS)) expect(scale, 'the root no longer declares a floored size').toContain(t)
     for (const b of blocks)
-      for (const t of Object.keys(FLOORS)) {
-        const d = b.decls.find((x) => x.prop === t)
-        if (t === '--fs-body' || d) expect(d?.value.trim(), `${b.selector} ${t}`).toBe(root.get(t)?.trim())
-      }
+      for (const t of scale) expect(b.decls.find((x) => x.prop === t)?.value.trim(), `${b.selector} ${t}`).toBe(root.get(t)?.trim())
   })
 
   it('the font stacks are declared once, at the root, and end in a generic family', () => {
@@ -53,7 +57,10 @@ describe('the type scale', () => {
   })
 
   it('literal sizes under the floor in component rules only ever fall', () => {
-    const n = [...blank(RAW).matchAll(/font-size:\s*calc\((9|10|11)px \* var\(--text-scale\)\)/g)].length
-    expect(n).toBeLessThanOrEqual(SUB_FLOOR_LITERALS_AT_MOST)
+    const sheet = blank(RAW)
+    const scaled = [...sheet.matchAll(/font-size:\s*calc\((9|10|11)(\.\d+)?px \* var\(--text-scale\)\)/g)].length
+    const bare = [...sheet.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px\s*[;}]/g)].filter((m) => Number(m[1]) < 12).length
+    expect(scaled, 'sizes under the floor, times the text scale').toBeLessThanOrEqual(SUB_FLOOR_SCALED_AT_MOST)
+    expect(bare, 'bare sizes under the floor').toBeLessThanOrEqual(SUB_FLOOR_BARE_AT_MOST)
   })
 })
