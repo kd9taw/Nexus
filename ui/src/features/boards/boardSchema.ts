@@ -2,7 +2,7 @@
 // read from either passes through. Pure, like features/panelState's coercion, so every rule is
 // unit-tested without React.
 //
-//   Board = id + name + frame + one snap-grid layout per size tier + per-cell settings + version
+//   Board = id + name + frame + one snap-grid layout per size tier + per-widget settings + version
 //
 // WHAT THIS MODULE GUARANTEES
 //   · READING IS VALIDATION, NOT TRUST. `coerceBoard` takes anything (a stored record, an imported
@@ -15,15 +15,19 @@
 //     hands it a `BoardCatalog`. A board is only ever as wide as the catalogue it was read with.
 //   · THE STOP LINE. Transmit controls are frame, never widget (features/boards/frames). They have
 //     no catalogue entry, so a board cannot name one. That is held three ways: `boardCatalog`
-//     REFUSES TO BUILD a catalogue with an id named for one; a board that names one anywhere is
-//     REFUSED WHOLE, not repaired (a file that reaches for the dock is not a file to load the rest
-//     of); and the frame's parts come from code by the frame's id, so nothing a board carries can
-//     describe, move or hide them.
+//     REFUSES TO BUILD a catalogue with an id named for one; a board that asks for one AS A WIDGET
+//     is REFUSED WHOLE, not repaired (a file that reaches for the dock is not a file to load the
+//     rest of), while a mere NAME that is such a word (a widget's key on its board, a settings
+//     key) is dropped and reported, so that a label does not cost the operator a whole board; and
+//     the frame's parts come from code by the frame's id, so nothing a board carries can describe,
+//     move or hide them.
+//   · ONE KEY IS ONE WIDGET on a board, in every tier: a key that names another widget in another
+//     tier's layout is renumbered, so settings and React keys never cross widgets.
 //   · A VERSION THIS BUILD CANNOT READ IS REFUSED AND LEFT ALONE. A board written by a newer build
 //     (or by a version with no migration here) is not guessed at, and the store that held it keeps
 //     the record byte for byte (features/boards/boardStore).
 import { STOP_CONTROL_WORDS } from '../panelState'
-import { BOARD_TIERS, MAX_CELLS, normalizeLayout, type BoardCell, type BoardLayout, type BoardTier, type SizingOf, type WidgetRole } from './boardGrid'
+import { BOARD_TIERS, MAX_ITEMS, normalizeLayout, trackWeight, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type SizingOf, type WidgetRole } from './boardGrid'
 import { FRAMES, FRAME_TX_WORDS, isFrameId, type FrameId } from './frames'
 
 /** The version this build writes. A change of shape bumps it and adds a step to `MIGRATIONS`. */
@@ -42,6 +46,12 @@ export interface BoardWidgetSpec {
   readonly transmits: 'never' | 'starts'
   /** Its useful minimum width in em; absent is the engine's stock (boardGrid `CELL_MIN_EM`). */
   readonly minWidthEm?: number
+  /** A feed's minimum height in em; absent is the sheet's stock (`--board-row-min`). A strip's
+   *  minimum is its content, so it names none. */
+  readonly minHeightEm?: number
+  /** The width past which more room is no use to it, in em (a table's columns, a form). DECLARED
+   *  ONLY: nothing caps a cell at it yet; it is here so that every entry can say it from the start. */
+  readonly usefulWidthEm?: number
   /** May stand on one board more than once (each with its own settings). Absent: once per board. */
   readonly multiple?: boolean
 }
@@ -93,7 +103,7 @@ export function widgetAllowed(spec: BoardWidgetSpec, frame: FrameId): boolean {
 export function sizingOf(catalog: BoardCatalog): SizingOf {
   return (widget) => {
     const s = catalog.get(widget)
-    return s ? { role: s.role, minWidthEm: s.minWidthEm } : { role: 'content' }
+    return s ? { role: s.role, minWidthEm: s.minWidthEm, minHeightEm: s.minHeightEm } : { role: 'content' }
   }
 }
 
@@ -111,7 +121,8 @@ export interface Board {
   /** One layout per size tier it was arranged at; at least one. A tier it lacks is laid out from
    *  the nearest (boardGrid `layoutForTier`). */
   layouts: Partial<Record<BoardTier, BoardLayout>>
-  /** Per-cell options, by the cell's key: opaque to the engine, the widget's to interpret. */
+  /** Per-widget options, by the widget's key on this board: opaque to the engine, the widget's to
+   *  interpret. */
   settings?: Record<string, BoardSettings>
 }
 
@@ -140,11 +151,19 @@ export type BoardRefusal =
   | 'version'
   /** A frame this build does not have. */
   | 'frame'
-  /** It names a transmit control or a part of the frame's transmit chrome. */
+  /** It asks for a transmit control, or a part of the frame's transmit chrome, as a widget. */
   | 'names-tx-control'
 
 export type CoercedBoard =
-  | { ok: true; board: Board; /** Widget ids that were dropped: unknown, or not allowed in the frame. */ dropped: string[] }
+  | {
+      ok: true
+      board: Board
+      /** Widget ids that were dropped: unknown, or not allowed in the frame. */
+      dropped: string[]
+      /** Names that were dropped for being a transmit control's word: a widget's key (the widget
+       *  stands under its own id instead) or a settings key. For the caller to log or show. */
+      droppedKeys: string[]
+    }
   | { ok: false; reason: BoardRefusal }
 
 /** Older shapes, each rewritten to the next version's. Empty: 1 is the first version. */
@@ -185,45 +204,68 @@ function cleanSettings(v: Record<string, unknown>, depth: number): BoardSettings
   return out
 }
 
-/** Every widget id and cell key a raw board names, wherever it names it. */
-function namedIn(raw: Record<string, unknown>): string[] {
+/** Every widget id a raw board asks for, in any tier. */
+function widgetsNamedIn(raw: Record<string, unknown>): string[] {
   const out: string[] = []
-  if (isObject(raw.layouts)) {
-    for (const layout of Object.values(raw.layouts)) {
-      if (!isObject(layout) || !Array.isArray(layout.cells)) continue
-      for (const cell of layout.cells) {
-        if (!isObject(cell)) continue
-        if (typeof cell.widget === 'string') out.push(cell.widget)
-        if (typeof cell.key === 'string') out.push(cell.key)
-      }
+  if (!isObject(raw.layouts)) return out
+  for (const layout of Object.values(raw.layouts)) {
+    if (!isObject(layout) || !Array.isArray(layout.cells)) continue
+    for (const cell of layout.cells) {
+      if (!isObject(cell) || !Array.isArray(cell.items)) continue
+      for (const item of cell.items) if (isObject(item) && typeof item.widget === 'string') out.push(item.widget)
     }
   }
-  if (isObject(raw.settings)) out.push(...Object.keys(raw.settings))
   return out
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 
-function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, dropped: Set<string>): BoardLayout | null {
+/** What is carried from one tier's layout to the next while a board is read. */
+interface ReadState {
+  dropped: Set<string>
+  droppedKeys: Set<string>
+  /** The widget each key names, over every tier: one key is one widget on a board. */
+  widgetOf: Map<string, string>
+}
+
+function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: ReadState): BoardLayout | null {
   if (!isObject(raw) || !Array.isArray(raw.cells)) return null
   const cells: BoardCell[] = []
   const keys = new Set<string>()
   const seen = new Set<string>()
-  for (const c of raw.cells.slice(0, MAX_CELLS * 4)) {
-    if (cells.length >= MAX_CELLS) break
-    if (!isObject(c) || typeof c.widget !== 'string') continue
-    const spec = WIDGET_ID.test(c.widget) ? catalog.get(c.widget) : undefined
-    if (!spec || !widgetAllowed(spec, frame)) {
-      dropped.add(c.widget.slice(0, 64))
-      continue
+  let count = 0
+  for (const c of raw.cells.slice(0, MAX_ITEMS * 4)) {
+    if (count >= MAX_ITEMS) break
+    if (!isObject(c) || !Array.isArray(c.items)) continue
+    const items: BoardItem[] = []
+    for (const it of c.items.slice(0, MAX_ITEMS * 4)) {
+      if (count >= MAX_ITEMS) break
+      if (!isObject(it) || typeof it.widget !== 'string') continue
+      const spec = WIDGET_ID.test(it.widget) ? catalog.get(it.widget) : undefined
+      if (!spec || !widgetAllowed(spec, frame)) {
+        st.dropped.add(it.widget.slice(0, 64))
+        continue
+      }
+      if (seen.has(spec.id) && !spec.multiple) continue
+      // An item's key is its own, or its widget's id. A key that is a transmit control's word is
+      // not kept. A key already taken in this layout, or naming another widget in another tier,
+      // is numbered from the widget's id.
+      let key = spec.id
+      if (typeof it.key === 'string' && CELL_KEY.test(it.key)) {
+        if (namesTxControl(it.key)) st.droppedKeys.add(it.key)
+        else key = it.key
+      }
+      const taken = (k: string) => keys.has(k) || (st.widgetOf.has(k) && st.widgetOf.get(k) !== spec.id)
+      if (taken(key)) key = spec.id
+      for (let n = 2; taken(key); n++) key = `${spec.id}-${n}`
+      keys.add(key)
+      st.widgetOf.set(key, spec.id)
+      seen.add(spec.id)
+      count++
+      const weight = spec.role === 'fill' ? trackWeight(it.weight) : null
+      items.push(weight != null && weight !== 1 ? { key, widget: spec.id, weight } : { key, widget: spec.id })
     }
-    if (seen.has(spec.id) && !spec.multiple) continue
-    // A cell's key is its own, or its widget's id; a second cell of one widget is numbered.
-    let key = typeof c.key === 'string' && CELL_KEY.test(c.key) ? c.key : spec.id
-    for (let n = 2; keys.has(key); n++) key = `${spec.id}-${n}`
-    keys.add(key)
-    seen.add(spec.id)
-    cells.push({ key, widget: spec.id, x: num(c.x, 0), y: num(c.y, cells.length), w: num(c.w, 1), h: num(c.h, 1) })
+    if (items.length > 0) cells.push({ x: num(c.x, 0), y: num(c.y, cells.length), w: num(c.w, 1), h: num(c.h, 1), items })
   }
   return normalizeLayout(
     {
@@ -238,7 +280,8 @@ function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, dropp
 
 /**
  * A board from any input, or a refusal (see the header). `factory`: the caller is reading a board
- * that ships in code, whose id is a `factory:` one; everything else is held to a stored id.
+ * that ships in code, whose id is a `factory:` one; everything else is held to a stored id. Said by
+ * the caller, never read off the id: an id is data.
  */
 export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { factory?: boolean } = {}): CoercedBoard {
   if (!isObject(input)) return { ok: false, reason: 'not-a-board' }
@@ -250,13 +293,13 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
   }
   if (v !== BOARD_SCHEMA_VERSION) return { ok: false, reason: 'version' }
   if (!isFrameId(raw.frame)) return { ok: false, reason: 'frame' }
-  if (namedIn(raw).some(namesTxControl)) return { ok: false, reason: 'names-tx-control' }
+  if (widgetsNamedIn(raw).some(namesTxControl)) return { ok: false, reason: 'names-tx-control' }
   const frame = raw.frame
-  const dropped = new Set<string>()
+  const st: ReadState = { dropped: new Set(), droppedKeys: new Set(), widgetOf: new Map() }
   const layouts: Partial<Record<BoardTier, BoardLayout>> = {}
   if (isObject(raw.layouts)) {
     for (const tier of BOARD_TIERS) {
-      const layout = coerceLayout(raw.layouts[tier], frame, catalog, dropped)
+      const layout = coerceLayout(raw.layouts[tier], frame, catalog, st)
       if (layout) layouts[tier] = layout
     }
   }
@@ -271,7 +314,8 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
     layouts,
   }
   if (isObject(raw.settings)) {
-    const keys = new Set(Object.values(layouts).flatMap((l) => l.cells.map((c) => c.key)))
+    for (const k of Object.keys(raw.settings).slice(0, MAX_ITEMS * 4)) if (k.length <= 64 && namesTxControl(k)) st.droppedKeys.add(k)
+    const keys = new Set(Object.values(layouts).flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.key))))
     const settings: Record<string, BoardSettings> = {}
     for (const key of [...keys].sort()) {
       const s = raw.settings[key]
@@ -281,7 +325,7 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
     }
     if (Object.keys(settings).length > 0) board.settings = settings
   }
-  return { ok: true, board, dropped: [...dropped].sort() }
+  return { ok: true, board, dropped: [...st.dropped].sort(), droppedKeys: [...st.droppedKeys].sort() }
 }
 
 // ── ONE BOARD AS A FILE ──────────────────────────────────────────────────────────────────────────

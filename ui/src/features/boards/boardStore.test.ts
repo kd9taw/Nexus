@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { coerceBoard, type Board } from './boardSchema'
 import { BOARD_STORE_VERSION, MAX_BOARDS_PER_FRAME, activeBoard, coerceBoardStore, emptyBoardStore, loadBoardStore, saveBoardStore, type BoardStore } from './boardStore'
-import { CATALOG, FILL_IDS, STRIP_IDS } from './boards.testkit'
+import { CATALOG, FILL_IDS, STRIP_IDS, stacked } from './boards.testkit'
 
 // THE BOARDS A WINDOW KEEPS, against a real Storage: per window, coerced on the way in, and never
 // erasing what this build cannot read.
@@ -12,7 +12,7 @@ const [S1] = STRIP_IDS
 const KEY = 'nexus.boards'
 
 function board(id: string, frame = 'ft', cells: Array<Record<string, unknown>> = [{ widget: F1, x: 0, y: 0 }]): Record<string, unknown> {
-  return { v: 1, id, name: id, frame, layouts: { lg: { cols: 2, cells } } }
+  return stacked({ v: 1, id, name: id, frame, layouts: { lg: { cols: 2, cells } } })
 }
 const valid = (raw: unknown): Board => {
   const res = coerceBoard(raw, CATALOG)
@@ -45,7 +45,7 @@ describe('coerceBoardStore', () => {
 
   it('every board is put through the gate: unknown widgets go, sizes are clamped', () => {
     const store = coerceBoardStore({ v: 1, frames: { ft: { boards: [board('b1', 'ft', [{ widget: 'noSuch' }, { widget: F1, x: -9, y: 1e9, w: 400, h: -2 }])] } } }, CATALOG)
-    expect(store.frames.ft!.boards[0].layouts.lg).toEqual({ cols: 2, cells: [{ key: F1, widget: F1, x: 0, y: 0, w: 2, h: 1 }] })
+    expect(store.frames.ft!.boards[0].layouts.lg).toEqual({ cols: 2, cells: [{ x: 0, y: 0, w: 2, h: 1, items: [{ key: F1, widget: F1 }] }] })
   })
 
   it('a board that names a transmit control is not loaded, and is not carried either', () => {
@@ -62,7 +62,7 @@ describe('coerceBoardStore', () => {
   it('two boards with one id: the first stands', () => {
     const store = coerceBoardStore({ v: 1, frames: { ft: { boards: [board('b1', 'ft', [{ widget: F1 }]), board('b1', 'ft', [{ widget: F2 }])] } } }, CATALOG)
     expect(store.frames.ft!.boards.length).toBe(1)
-    expect(store.frames.ft!.boards[0].layouts.lg!.cells[0].widget).toBe(F1)
+    expect(store.frames.ft!.boards[0].layouts.lg!.cells[0].items[0].widget).toBe(F1)
   })
 
   it('a frame keeps at most its cap of boards', () => {
@@ -85,6 +85,13 @@ describe('coerceBoardStore', () => {
     expect(store.frames.ft!.boards.map((b) => b.id)).toEqual(['b1'])
     expect(store.frames.ft!.kept).toEqual([newer])
     expect(coerceBoardStore(JSON.parse(JSON.stringify(store)), CATALOG)).toEqual(store)
+  })
+
+  it('only a board a NEWER build wrote is carried: no version, an older one, a fraction or a string has no reader coming', () => {
+    const not = [0, -1, 1.5, 2.5, '2', null, undefined, Number.NaN, Number.POSITIVE_INFINITY].map((v, i) => ({ ...board(`n${i}`), v }))
+    const store = coerceBoardStore({ v: 1, frames: { ft: { boards: [board('b1'), ...not, { ...board('future'), v: 7 }] } } }, CATALOG)
+    expect(store.frames.ft!.boards.map((b) => b.id)).toEqual(['b1'])
+    expect(store.frames.ft!.kept).toEqual([{ ...board('future'), v: 7 }])
   })
 
   it('a carried board that this build can read is a board again: nothing is lost across a downgrade and the upgrade back', () => {

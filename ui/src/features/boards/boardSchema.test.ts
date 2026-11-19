@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ALL_PANEL_VOCABULARIES, STOP_CONTROL_WORDS } from '../panelState'
 import { SHARED_PANES } from '../sharedPanes'
-import { MAX_CELLS, MAX_COLS, rowCount, type BoardLayout } from './boardGrid'
+import { MAX_COLS, MAX_ITEMS, TRACK_WEIGHT_MAX, layoutItems, type BoardLayout } from './boardGrid'
 import {
   BOARD_FILE_MAX_CHARS,
   BOARD_NAME_MAX,
@@ -16,7 +16,7 @@ import {
   type CoercedBoard,
 } from './boardSchema'
 import { FRAME_IDS, FRAME_TX_WORDS, OPERATING_FRAME_IDS } from './frames'
-import { CATALOG, FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng } from './boards.testkit'
+import { CATALOG, FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng, stacked } from './boards.testkit'
 
 // THE BOARD FORMAT, read from hostile input. Every case here is something a stored record, an
 // imported file or a hand-edited blob can contain; the format's promise is that none of them gets
@@ -25,7 +25,9 @@ import { CATALOG, FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng } from '.
 const [F1, F2] = FILL_IDS
 const [S1] = STRIP_IDS
 
-const raw = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+// Cells are written flat here, one widget each, and `stacked` (the testkit) puts each in the
+// format's own shape; the stacks' own cases write `items` out.
+const raw = (over: Record<string, unknown> = {}): Record<string, unknown> => stacked({
   v: 1,
   id: 'my-board',
   name: 'My DX board',
@@ -47,7 +49,8 @@ function ok(res: CoercedBoard): Board {
   if (!res.ok) throw new Error(`refused: ${res.reason}`)
   return res.board
 }
-const cellsOf = (b: Board) => Object.values(b.layouts).flatMap((l) => l.cells)
+/** Every widget on a board, over every tier. */
+const cellsOf = (b: Board) => Object.values(b.layouts).flatMap(layoutItems)
 
 /** What every board that comes out of the gate satisfies. */
 function expectBoard(board: Board) {
@@ -55,23 +58,29 @@ function expectBoard(board: Board) {
   expect(FRAME_IDS).toContain(board.frame)
   expect(board.name.length).toBeLessThanOrEqual(BOARD_NAME_MAX)
   expect(Object.keys(board.layouts).length).toBeGreaterThan(0)
+  const widgetOf = new Map<string, string>()
   for (const layout of Object.values(board.layouts) as BoardLayout[]) {
     expect(layout.cols).toBeGreaterThanOrEqual(1)
     expect(layout.cols).toBeLessThanOrEqual(MAX_COLS)
-    expect(layout.cells.length).toBeLessThanOrEqual(MAX_CELLS)
-    expect(new Set(layout.cells.map((c) => c.key)).size, 'cell keys are unique').toBe(layout.cells.length)
+    const items = layoutItems(layout)
+    expect(items.length).toBeLessThanOrEqual(MAX_ITEMS)
+    expect(new Set(items.map((i) => i.key)).size, 'keys are unique in a layout').toBe(items.length)
     for (const c of layout.cells) {
-      const spec = CATALOG.get(c.widget)
-      expect(spec, `${c.widget} is in the catalogue`).toBeDefined()
-      expect(widgetAllowed(spec!, board.frame), `${c.widget} may stand in ${board.frame}`).toBe(true)
-      expect(namesTxControl(c.widget) || namesTxControl(c.key)).toBe(false)
+      expect(c.items.length).toBeGreaterThan(0)
       expect(c.x + c.w).toBeLessThanOrEqual(layout.cols)
     }
-    expect(rowCount(layout)).toBeLessThanOrEqual(MAX_CELLS * 12)
+    for (const i of items) {
+      const spec = CATALOG.get(i.widget)
+      expect(spec, `${i.widget} is in the catalogue`).toBeDefined()
+      expect(widgetAllowed(spec!, board.frame), `${i.widget} may stand in ${board.frame}`).toBe(true)
+      expect(namesTxControl(i.widget) || namesTxControl(i.key)).toBe(false)
+      expect(widgetOf.get(i.key) ?? i.widget, `key ${i.key} names one widget in every tier`).toBe(i.widget)
+      widgetOf.set(i.key, i.widget)
+    }
   }
   // It round-trips: through JSON and through the gate again, it is the same board.
   const again = coerceBoard(JSON.parse(JSON.stringify(board)), CATALOG)
-  expect(again).toEqual({ ok: true, board, dropped: [] })
+  expect(again).toEqual({ ok: true, board, dropped: [], droppedKeys: [] })
 }
 
 describe('a well-formed board loads as it was written', () => {
@@ -80,7 +89,7 @@ describe('a well-formed board loads as it was written', () => {
     const board = ok(res)
     expect(res.ok && res.dropped).toEqual([])
     expect(board).toMatchObject({ v: 1, id: 'my-board', name: 'My DX board', frame: 'free' })
-    expect(board.layouts.lg!.cells.map((c) => [c.key, c.widget, c.x, c.y, c.w, c.h])).toEqual([
+    expect(board.layouts.lg!.cells.map((c) => [c.items[0].key, c.items[0].widget, c.x, c.y, c.w, c.h])).toEqual([
       ['a', F1, 0, 0, 1, 2],
       ['b', S1, 1, 0, 1, 1],
       ['c', F2, 1, 1, 1, 1],
@@ -132,6 +141,62 @@ describe('unknown widget ids are dropped, and the rest of the board loads', () =
   })
 })
 
+describe('a cell is a stack of widgets', () => {
+  const stack = (items: unknown[], x = 0) => ({ x, y: 0, w: 1, h: 1, items })
+
+  it('keeps the stack’s order, each widget’s key and a feed’s weight', () => {
+    const board = ok(coerceBoard(raw({ layouts: { lg: { cols: 2, cells: [stack([{ widget: S1 }, { key: 'main', widget: F1, weight: 3 }]), stack([{ widget: F2, weight: 1e9 }], 1)] } }, settings: { main: { rows: 12 } } }), CATALOG))
+    expect(board.layouts.lg!.cells.map((c) => c.items)).toEqual([[{ key: S1, widget: S1 }, { key: 'main', widget: F1, weight: 3 }], [{ key: F2, widget: F2, weight: TRACK_WEIGHT_MAX }]])
+    expect(board.settings).toEqual({ main: { rows: 12 } })
+    expectBoard(board)
+  })
+
+  it('an unknown widget goes from its stack and the rest of the stack stays; a stack left empty is no cell', () => {
+    const res = coerceBoard(raw({ layouts: { lg: { cols: 2, cells: [stack([{ widget: 'noSuch' }, { widget: F1 }, 7, null, { widget: S1 }]), stack([{ widget: 'gone' }], 1)] } } }), CATALOG)
+    const board = ok(res)
+    expect(board.layouts.lg).toEqual({ cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: F1, widget: F1 }, { key: S1, widget: S1 }] }] })
+    expect(res.ok && res.dropped).toEqual(['gone', 'noSuch'])
+  })
+
+  it('a cell that is not a stack is no cell: no items, items that are not a list, a bare widget', () => {
+    const cells = [{ x: 0, y: 0 }, { x: 0, y: 0, items: 'spots' }, { x: 0, y: 0, widget: F2 }, stack([{ widget: F1 }])]
+    expect(cellsOf(ok(coerceBoard({ ...raw(), layouts: { lg: { cols: 1, cells } } }, CATALOG))).map((i) => i.widget)).toEqual([F1])
+  })
+
+  it('once per board counts every stack: the second of a widget goes, whichever cell it is in', () => {
+    const board = ok(coerceBoard(raw({ layouts: { lg: { cols: 2, cells: [stack([{ widget: F1 }, { widget: F1 }]), stack([{ widget: F1 }, { widget: F2 }], 1)] } } }), CATALOG))
+    expect(cellsOf(board).map((i) => i.widget)).toEqual([F1, F2])
+  })
+
+  it('the cap counts widgets, not cells', () => {
+    const multi = boardCatalog(SHARED_SPECS.map((s) => ({ ...s, multiple: true })))
+    const cells = Array.from({ length: 10 }, (_, x) => stack(Array.from({ length: 1000 }, () => ({ widget: F1 })), x))
+    expect(cellsOf(ok(coerceBoard(raw({ layouts: { lg: { cols: 10, cells } } }), multi))).length).toBe(MAX_ITEMS)
+  })
+})
+
+describe('one key is one widget on a board, in every tier', () => {
+  it('a key that names another widget in another tier is renumbered from its widget', () => {
+    const board = ok(coerceBoard(raw({ layouts: { xs: { cols: 1, cells: [{ key: 'a', widget: F1 }] }, lg: { cols: 2, cells: [{ key: 'a', widget: F2, x: 0 }, { key: 'b', widget: F1, x: 1 }] } }, settings: { a: { rows: 5 } } }), CATALOG))
+    expect(board.layouts.xs!.cells[0].items).toEqual([{ key: 'a', widget: F1 }])
+    // In `lg`, `a` would have named F2: it stands under its own id. `b` is F1's own key there: kept.
+    expect(layoutItems(board.layouts.lg!)).toEqual([{ key: F2, widget: F2 }, { key: 'b', widget: F1 }])
+    expect(board.settings, 'so F1’s settings never reach F2').toEqual({ a: { rows: 5 } })
+    expectBoard(board)
+  })
+
+  it('the same key for the same widget in two tiers is one widget: its settings and its mount follow it', () => {
+    const board = ok(coerceBoard(raw({ layouts: { xs: { cols: 1, cells: [{ key: 'a', widget: F1 }] }, lg: { cols: 1, cells: [{ key: 'a', widget: F1 }] } } }), CATALOG))
+    expect(cellsOf(board)).toEqual([{ key: 'a', widget: F1 }, { key: 'a', widget: F1 }])
+  })
+
+  it('a widget’s id used as another widget’s key in an earlier tier does not collide either', () => {
+    const board = ok(coerceBoard(raw({ layouts: { xs: { cols: 1, cells: [{ key: F2, widget: F1 }] }, lg: { cols: 1, cells: [{ widget: F2 }] } } }), CATALOG))
+    expect(layoutItems(board.layouts.lg!)).toEqual([{ key: `${F2}-2`, widget: F2 }])
+    expectBoard(board)
+  })
+})
+
 describe('sizes are clamped', () => {
   it.each([
     ['negative', { x: -40, y: -40, w: -40, h: -40 }],
@@ -156,7 +221,7 @@ describe('sizes are clamped', () => {
     const cells = Array.from({ length: 100_000 }, (_, i) => ({ widget: SHARED_PANES[i % SHARED_PANES.length].id, x: i, y: i, w: 1e6, h: 1e6 }))
     const multi = boardCatalog(SHARED_SPECS.map((s) => ({ ...s, multiple: true })))
     const res = coerceBoard(raw({ layouts: { lg: { cols: 12, cells } } }), multi)
-    expect(cellsOf(ok(res)).length).toBe(MAX_CELLS)
+    expect(cellsOf(ok(res)).length).toBe(MAX_ITEMS)
   })
 
   it('a tier this build does not have is not kept, and a board with no readable layout is the empty board', () => {
@@ -190,10 +255,19 @@ describe('THE STOP LINE: a board that names a transmit control is refused whole'
     expect(coerceBoard(naming(word), CATALOG)).toEqual({ ok: false, reason: 'names-tx-control' })
   })
 
-  it('in any tier’s layout, as a cell’s key, or as a settings key', () => {
-    expect(coerceBoard(raw({ layouts: { lg: { cols: 1, cells: [{ widget: F1 }] }, xs: { cols: 1, cells: [{ widget: 'ptt' }] } } }), CATALOG).ok).toBe(false)
-    expect(coerceBoard(raw({ layouts: { lg: { cols: 1, cells: [{ key: 'stopTx', widget: F1 }] } } }), CATALOG).ok).toBe(false)
-    expect(coerceBoard(raw({ settings: { dock: { hidden: true } } }), CATALOG).ok).toBe(false)
+  it('in any tier’s layout, and anywhere in a stack', () => {
+    expect(coerceBoard(raw({ layouts: { lg: { cols: 1, cells: [{ widget: F1 }] }, xs: { cols: 1, cells: [{ widget: 'ptt' }] } } }), CATALOG)).toEqual({ ok: false, reason: 'names-tx-control' })
+    const stack = { x: 0, y: 0, w: 1, h: 1, items: [{ widget: F1 }, { widget: F2 }, { widget: 'send' }] }
+    expect(coerceBoard(raw({ layouts: { lg: { cols: 1, cells: [stack] } } }), CATALOG)).toEqual({ ok: false, reason: 'names-tx-control' })
+  })
+
+  it('a NAME that is such a word is dropped and reported, and the board still loads: a label does not cost a board', () => {
+    const res = coerceBoard(raw({ layouts: { lg: { cols: 2, cells: [{ key: 'stopTx', widget: F1, x: 0 }, { key: 'mine', widget: F2, x: 1 }] } }, settings: { dock: { hidden: true }, mine: { rows: 3 }, stopTx: { rows: 9 } } }), CATALOG)
+    const board = ok(res)
+    expect(cellsOf(board).map((i) => [i.key, i.widget])).toEqual([[F1, F1], ['mine', F2]])
+    expect(board.settings, 'and nothing stored under the dropped name comes with it').toEqual({ mine: { rows: 3 } })
+    expect(res.ok && res.droppedKeys).toEqual(['dock', 'stopTx'])
+    expectBoard(board)
   })
 
   it('it is a refusal, not a repair: the board’s other widgets are not loaded either', () => {
@@ -218,8 +292,9 @@ describe('THE STOP LINE: a board that names a transmit control is refused whole'
     expect(coerceBoard(naming('ptt'), forged)).toEqual({ ok: false, reason: 'names-tx-control' })
   })
 
-  it('no id any cockpit vocabulary has today, and no shared pane, is refused by the word list (control)', () => {
-    const today = [...ALL_PANEL_VOCABULARIES.flatMap((v) => [...v.panelIds]), ...SHARED_PANES.map((p) => p.id)]
+  it('no id any cockpit vocabulary has today, no shared pane and no frame is refused by the word list, the strip’s and the dock’s own words included (control)', () => {
+    const today = [...ALL_PANEL_VOCABULARIES.flatMap((v) => [...v.panelIds]), ...SHARED_PANES.map((p) => p.id), ...FRAME_IDS, ...CATALOG.ids]
+    expect(today.length).toBeGreaterThan(100)
     expect(today.filter(namesTxControl)).toEqual([])
   })
 })
@@ -316,14 +391,18 @@ describe('400 generated hostile records: the gate never throws, and whatever it 
     const r = next()
     if (depth > 3 || r < 0.35) return pool[Math.floor(next() * pool.length)]
     if (r < 0.55) return Array.from({ length: Math.floor(next() * 5) }, () => junk(next, depth + 1))
-    const keys = ['v', 'id', 'name', 'frame', 'layouts', 'settings', 'lg', 'xs', 'xl', 'cols', 'cells', 'widget', 'key', 'x', 'y', 'w', 'h', 'colWeights', 'rowWeights']
+    const keys = ['v', 'id', 'name', 'frame', 'layouts', 'settings', 'lg', 'xs', 'xl', 'cols', 'cells', 'items', 'widget', 'key', 'weight', 'x', 'y', 'w', 'h', 'colWeights', 'rowWeights']
     return Object.fromEntries(Array.from({ length: 1 + Math.floor(next() * 7) }, () => [keys[Math.floor(next() * keys.length)], junk(next, depth + 1)]))
   }
   /** A mostly well-formed record with junk spliced in, so the gate's later stages are reached too. */
   function nearBoard(next: () => number): unknown {
-    const cells = Array.from({ length: Math.floor(next() * 10) }, () => ({
+    const item = () => ({
       key: next() < 0.2 ? junk(next, 3) : undefined,
       widget: next() < 0.75 ? CATALOG.ids[Math.floor(next() * CATALOG.ids.length)] : junk(next, 3),
+      weight: next() < 0.2 ? junk(next, 3) : undefined,
+    })
+    const cells = Array.from({ length: Math.floor(next() * 10) }, () => ({
+      items: next() < 0.9 ? Array.from({ length: Math.floor(next() * 4) }, item) : junk(next, 2),
       x: next() < 0.8 ? Math.round((next() - 0.3) * 30) : junk(next, 3),
       y: next() < 0.8 ? Math.round((next() - 0.3) * 30) : junk(next, 3),
       w: next() < 0.8 ? Math.round((next() - 0.3) * 30) : junk(next, 3),
@@ -360,7 +439,7 @@ describe('400 generated hostile records: the gate never throws, and whatever it 
 describe('one board as a file: importing is the same gate', () => {
   it('an exported board imports as the same board', () => {
     const board = ok(coerceBoard(raw({ settings: { a: { filter: 'needed' } } }), CATALOG))
-    expect(importBoard(exportBoard(board), CATALOG)).toEqual({ ok: true, board, dropped: [] })
+    expect(importBoard(exportBoard(board), CATALOG)).toEqual({ ok: true, board, dropped: [], droppedKeys: [] })
   })
 
   it('an exported board carries placements and settings and nothing else', () => {

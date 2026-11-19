@@ -73,4 +73,21 @@ export function isOperatingFrame(id: FrameId): id is OperatingFrameId {
 
 /** Every word that names a part of a frame's transmit chrome. A widget id that normalises to one
  *  (lower-case letters only) is refused: see boardSchema `namesTxControl`. */
-export const FRAME_TX_WORDS = ['dock', 'txdock', 'strip', 'txstrip', 'transmitstrip', 'txcluster', 'holdtx', 'txoff', 'txon'] as const
+export const FRAME_TX_WORDS = [
+  'dock',
+  'txdock',
+  'strip',
+  'txstrip',
+  'transmitstrip',
+  'txcluster',
+  'holdtx',
+  'txoff',
+  'txon',
+  // What the strip and the dock hold, by the words on them.
+  'tx',
+  'transmit',
+  'send',
+  'macro',
+  'macros',
+  'atu',
+] as const

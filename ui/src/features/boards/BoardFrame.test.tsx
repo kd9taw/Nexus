@@ -2,12 +2,12 @@
 import { useEffect } from 'react'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
-import { BoardCanvas, BoardPane, type BoardCellContext } from './BoardCanvas'
+import { BoardCanvas, BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame } from './BoardFrame'
-import { MAX_CELLS } from './boardGrid'
+import { MAX_ITEMS } from './boardGrid'
 import { coerceBoard, type Board } from './boardSchema'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
-import { CATALOG, FILL_IDS, STRIP_IDS, rng } from './boards.testkit'
+import { CATALOG, FILL_IDS, STRIP_IDS, rng, stacked } from './boards.testkit'
 
 // THE FRAME AND THE CANVAS, RENDERED. What is asserted is structure and wiring: which boxes exist,
 // whose children they are, what a widget is handed. Geometry (nothing clipped, Stop TX's rectangle)
@@ -23,14 +23,14 @@ const [F1, F2, F3, F4] = FILL_IDS
 const [S1] = STRIP_IDS
 
 function board(frame: string, cells: Array<Record<string, unknown>>, cols = 4, over: Record<string, unknown> = {}): Board {
-  const res = coerceBoard({ v: 1, id: 'b', name: 'Test board', frame, layouts: { lg: { cols, cells } }, ...over }, CATALOG)
+  const res = coerceBoard(stacked({ v: 1, id: 'b', name: 'Test board', frame, layouts: { lg: { cols, cells } }, ...over }), CATALOG)
   if (!res.ok) throw new Error(res.reason)
   return res.board
 }
 
-const renderWidget = ({ cell }: BoardCellContext) => (
-  <BoardPane cell={cell} title={`pane ${cell.key}`}>
-    <p>{cell.widget}</p>
+const renderWidget = ({ item }: BoardItemContext) => (
+  <BoardPane item={item} title={`pane ${item.key}`}>
+    <p>{item.widget}</p>
   </BoardPane>
 )
 
@@ -88,6 +88,14 @@ describe('an operating frame: radio, scope, transmit strip, canvas, dock, in tha
     }
   })
 
+  it('the frame is the section’s <main>: the element the strips and the panels menu address as the box that scrolls', () => {
+    const { container } = renderOperating('rtty', board('rtty', [{ widget: F1, x: 0, y: 0 }]))
+    expect(frameEl(container).tagName).toBe('MAIN')
+    for (const id of ['strip', 'dock']) expect(screen.getByTestId(id).closest('main')).toBe(frameEl(container))
+    expect(canvasEl(container).closest('main')).toBe(frameEl(container))
+    expect(container.querySelectorAll('main').length).toBe(1)
+  })
+
   it('the frame names itself and its kind, from the frame table', () => {
     const { container } = renderOperating('phone', board('phone', []))
     expect(frameEl(container).getAttribute('data-frame')).toBe('phone')
@@ -118,7 +126,7 @@ describe('THE STOP LINE: whatever the board, Stop TX is outside the canvas and a
     const cells = CATALOG.ids.map((widget, i) => ({ widget, x: i % 6, y: Math.floor(i / 6), w: 1, h: 3 }))
     const { container } = renderOperating('ft', board('ft', cells, 6))
     expect(canvasEl(container).children.length).toBeGreaterThan(30)
-    expect(canvasEl(container).children.length).toBeLessThanOrEqual(MAX_CELLS)
+    expect(canvasEl(container).querySelectorAll('.board-widget').length).toBeLessThanOrEqual(MAX_ITEMS)
     expectStopLine(container)
   })
 
@@ -133,14 +141,15 @@ describe('THE STOP LINE: whatever the board, Stop TX is outside the canvas and a
       // The canvas holds cells and nothing else, and each cell exactly one widget frame.
       for (const child of [...canvasEl(container).children]) {
         expect(child.className).toBe('board-cell')
-        expect([...child.children].map((c) => c.className)).toEqual(['board-widget'])
+        expect(child.children.length).toBeGreaterThan(0)
+        for (const w of [...child.children]) expect(w.className).toBe('board-widget')
       }
       unmount()
     }
   })
 
   it('a board handed in raw that names a transmit control draws nothing: the canvas runs the gate itself', () => {
-    const forged = { v: 1, id: 'b', name: 'forged', frame: 'ft', layouts: { lg: { cols: 2, cells: [{ key: 'a', widget: F1, x: 0, y: 0, w: 1, h: 1 }, { key: 'stopTx', widget: 'stopTx', x: 1, y: 0, w: 1, h: 1 }] } } } as unknown as Board
+    const forged = { v: 1, id: 'b', name: 'forged', frame: 'ft', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'a', widget: F1 }, { key: 'x', widget: 'stopTx' }] }] } } } as unknown as Board
     const { container } = renderOperating('ft', forged)
     expect(canvasEl(container).children.length).toBe(0)
     expectStopLine(container)
@@ -196,7 +205,8 @@ describe('the canvas: cells, widget frames and the two roles', () => {
     const { container } = render(<BoardCanvas frame="free" board={two()} catalog={CATALOG} renderWidget={renderWidget} />)
     const strip = container.querySelector(`[data-widget="${S1}"]`) as HTMLElement
     const feed = container.querySelector(`[data-widget="${F1}"]`) as HTMLElement
-    expect(strip.style.flex).toBe('0 0 auto')
+    // The one strip of a cell of strips: its own height and its cell's spare, never under its content.
+    expect(strip.style.flex).toBe('1 0 auto')
     expect(strip.getAttribute('data-fit')).toBe('content')
     expect(feed.style.flex).toContain('1 1 0')
     expect(feed.getAttribute('data-fit')).toBe('fill')
@@ -224,18 +234,71 @@ describe('the canvas: cells, widget frames and the two roles', () => {
   })
 
   it('a widget is handed its cell and its own settings, never a size', () => {
-    const seen: BoardCellContext[] = []
+    const seen: BoardItemContext[] = []
     render(<BoardCanvas frame="free" board={two()} catalog={CATALOG} renderWidget={(ctx) => (seen.push(ctx), null)} />)
-    const feed = seen.find((c) => c.cell.key === F1)!
+    const feed = seen.find((c) => c.item.key === F1)!
     expect(feed.settings).toEqual({ filter: 'needed' })
-    expect(Object.keys(feed).sort()).toEqual(['cell', 'settings'])
-    expect(Object.keys(feed.cell).sort()).toEqual(['h', 'key', 'rigid', 'role', 'w', 'widget', 'x', 'y'])
+    expect(Object.keys(feed).sort()).toEqual(['cell', 'item', 'settings'])
+    expect(Object.keys(feed.item).sort()).toEqual(['floor', 'key', 'role', 'stretch', 'weight', 'widget'])
+    expect(Object.keys(feed.cell).sort()).toEqual(['h', 'items', 'key', 'rigid', 'role', 'w', 'x', 'y'])
   })
 
   it('a widget the catalogue lacks is never rendered, even from a board handed in raw', () => {
-    const raw = { v: 1, id: 'b', name: '', frame: 'free', layouts: { lg: { cols: 2, cells: [{ key: 'ghost', widget: 'noSuchWidget', x: 0, y: 0, w: 1, h: 1 }, { key: F1, widget: F1, x: 1, y: 0, w: 1, h: 1 }] } } } as unknown as Board
+    const raw = { v: 1, id: 'b', name: '', frame: 'free', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'ghost', widget: 'noSuchWidget' }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ key: F1, widget: F1 }] }] } } } as unknown as Board
     const { container } = render(<BoardCanvas frame="free" board={raw} catalog={CATALOG} renderWidget={renderWidget} />)
     expect([...container.querySelectorAll<HTMLElement>('.board-cell')].map((c) => c.dataset.cell)).toEqual([F1])
+  })
+})
+
+describe('a cell is a stack: one widget frame per widget, each in its own role', () => {
+  const stack = () => {
+    const res = coerceBoard({ v: 1, id: 'b', name: 'Stacks', frame: 'ft', layouts: { lg: { cols: 2, cells: [
+      { x: 0, y: 0, w: 1, h: 1, items: [{ widget: S1 }, { widget: F1, weight: 3 }, { widget: 'rxfreq' }] },
+      { x: 1, y: 0, w: 1, h: 1, items: [{ widget: F2 }] },
+    ] } } }, CATALOG)
+    if (!res.ok) throw new Error(res.reason)
+    return res.board
+  }
+
+  it('the widgets of a stack are the cell’s children, in order, and the canvas is still cells only', () => {
+    const { container } = render(<BoardCanvas frame="ft" board={stack()} catalog={CATALOG} renderWidget={renderWidget} />)
+    const cells = [...canvasEl(container).children] as HTMLElement[]
+    expect(cells.map((c) => c.className)).toEqual(['board-cell', 'board-cell'])
+    expect([...cells[0].children].map((w) => [w.className, (w as HTMLElement).dataset.item])).toEqual([['board-widget', S1], ['board-widget', F1], ['board-widget', 'rxfreq']])
+    expect(canvasEl(container).style.getPropertyValue('--board-rows'), 'one sharing row: the strip is the stack’s business').toBe('minmax(max(calc(var(--board-row-min, 0px) + 8em), var(--board-row-min, 0px)), 1fr)')
+  })
+
+  it('in a stack with feeds a strip is its own height, and each feed grows by its weight over its own floor', () => {
+    const { container } = render(<BoardCanvas frame="ft" board={stack()} catalog={CATALOG} renderWidget={renderWidget} />)
+    const w = (id: string) => container.querySelector(`[data-item="${id}"]`) as HTMLElement
+    expect(w(S1).style.flex).toBe('0 0 auto')
+    expect(w(F1).style.flex).toContain('3 1 0')
+    expect(w(F1).style.getPropertyValue('--board-item-min')).toBe('var(--board-row-min, 0px)')
+    expect(w('rxfreq').style.flex).toContain('1 1 0')
+    expect(w('rxfreq').style.getPropertyValue('--board-item-min')).toBe('8em')
+    // The floor is read through the pane frame's own named-knob spelling, over the canvas's reset stock floor.
+    expect(w('rxfreq').style.minHeight).toBe('max(var(--cockpit-fill-min, 0px), var(--board-item-min, 0px))')
+    expect(w(S1).style.minHeight).toBe('')
+  })
+
+  it('the pane inside fills its widget frame: a feed grows into it, a strip stretches to it and never under its content', () => {
+    render(<BoardCanvas frame="ft" board={stack()} catalog={CATALOG} renderWidget={renderWidget} />)
+    expect(screen.getByLabelText(`pane ${S1}`).style.flex).toBe('1 0 auto')
+    expect(screen.getByLabelText(`pane ${F1}`).style.flex).toContain('1 1 0')
+  })
+})
+
+describe('whether a board ships in code is said by its host, never read off its id', () => {
+  const named = (id: string) => ({ ...board('free', [{ widget: F1, x: 0, y: 0 }]), id }) as Board
+
+  it('a board whose id merely looks like a factory one is held to a stored id', () => {
+    const { container } = render(<BoardCanvas frame="free" board={named('factory:ft-roster')} catalog={CATALOG} renderWidget={renderWidget} />)
+    expect(canvasEl(container).getAttribute('data-board')).toBe('board')
+  })
+
+  it('a board its host says is a factory board keeps its factory id', () => {
+    const { container } = render(<BoardFrame frame="free" factory board={named('factory:ft-roster')} catalog={CATALOG} renderWidget={renderWidget} />)
+    expect(canvasEl(container).getAttribute('data-board')).toBe('factory:ft-roster')
   })
 })
 
@@ -264,7 +327,7 @@ describe('reflow: the window narrows, the boxes move, and nothing is remounted',
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => (cb(0), 0))
     vi.stubGlobal('cancelAnimationFrame', () => {})
     const b = board('free', [{ widget: F1, x: 0, y: 0 }, { widget: F2, x: 1, y: 0 }, { widget: F3, x: 2, y: 0 }, { widget: F4, x: 3, y: 0 }])
-    const { container } = render(<BoardCanvas frame="free" board={b} catalog={CATALOG} renderWidget={({ cell }) => <Probe id={cell.key} />} />)
+    const { container } = render(<BoardCanvas frame="free" board={b} catalog={CATALOG} renderWidget={({ item }) => <Probe id={item.key} />} />)
     const canvas = canvasEl(container)
     expect(canvas.getAttribute('data-board-cols')).toBe('4')
     const boxes = [...canvas.querySelectorAll('.board-cell')]

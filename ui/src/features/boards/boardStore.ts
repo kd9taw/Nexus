@@ -8,7 +8,7 @@
 //   · EVERYTHING READ IS COERCED (features/boards/boardSchema `coerceBoard`): a board with widgets
 //     this build lacks loses those widgets, one that names a transmit control is not loaded at all,
 //     junk reads as "no boards". A board filed under a frame other than its own is dropped.
-//   · WHAT THIS BUILD CANNOT READ IS KEPT, NOT ERASED. A board of a version with no reader here is
+//   · WHAT A NEWER BUILD WROTE IS KEPT, NOT ERASED. A board of a version above this build's is
 //     carried through every save untouched, and a whole record written by a newer build is never
 //     overwritten: a downgrade and an upgrade back lose nothing.
 //   · NO WINDOW SIZE IS STORED, SO NONE GOES STALE. A layout is whole tracks and weights; what a
@@ -17,7 +17,7 @@
 //   · Factory boards are code. They are never written here; the record only remembers that one is
 //     the frame's current board, by its `factory:` id.
 import { surfaceGet, surfaceSet } from '../windowScope'
-import { coerceBoard, isFactoryBoardId, type Board, type BoardCatalog } from './boardSchema'
+import { BOARD_SCHEMA_VERSION, coerceBoard, isFactoryBoardId, type Board, type BoardCatalog } from './boardSchema'
 import { FRAME_IDS, type FrameId } from './frames'
 
 /** One record for every frame, per window. */
@@ -55,6 +55,10 @@ function isNewer(raw: unknown): boolean {
   return isObject(raw) && typeof raw.v === 'number' && raw.v > BOARD_STORE_VERSION
 }
 
+function isNewerBoard(raw: unknown): boolean {
+  return isObject(raw) && typeof raw.v === 'number' && Number.isInteger(raw.v) && raw.v > BOARD_SCHEMA_VERSION
+}
+
 /** A valid store from any input (see the header). */
 export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): BoardStore {
   const out = emptyBoardStore()
@@ -71,7 +75,9 @@ export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): BoardStor
     for (const item of stored) {
       const res = coerceBoard(item, catalog)
       if (!res.ok) {
-        if (res.reason === 'version' && kept.length < MAX_KEPT && JSON.stringify(item).length <= MAX_KEPT_CHARS) kept.push(item)
+        // Carried only where a NEWER build wrote it: a whole-number version above this build's. Anything
+        // else this build cannot read (no version, an older one, a fraction) has no reader coming.
+        if (res.reason === 'version' && isNewerBoard(item) && kept.length < MAX_KEPT && JSON.stringify(item).length <= MAX_KEPT_CHARS) kept.push(item)
         continue
       }
       if (res.board.frame !== frame || ids.has(res.board.id) || boards.length >= MAX_BOARDS_PER_FRAME) continue
