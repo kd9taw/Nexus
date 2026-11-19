@@ -11,6 +11,10 @@
 //   · WHAT A NEWER BUILD WROTE IS KEPT, NOT ERASED. A board of a version above this build's is
 //     carried through every save untouched, and a whole record written by a newer build is never
 //     overwritten: a downgrade and an upgrade back lose nothing.
+//   · WHAT A LOAD DID NOT KEEP IS HANDED BACK, PER FRAME (`lost`): the widgets and names the gate
+//     dropped from the boards it loaded, and how many stored boards it did not load at all. The
+//     record on disk still holds them until the next save, so a caller can say so, or keep the
+//     old record, before that save makes the loss permanent.
 //   · NO WINDOW SIZE IS STORED, SO NONE GOES STALE. A layout is whole tracks and weights; what a
 //     given window can show of it is worked out when it is drawn (boardGrid `resolveLayout`) and
 //     never written back, so a board arranged on a wide window comes back whole on one.
@@ -59,16 +63,32 @@ function isNewerBoard(raw: unknown): boolean {
   return isObject(raw) && typeof raw.v === 'number' && Number.isInteger(raw.v) && raw.v > BOARD_SCHEMA_VERSION
 }
 
-/** A valid store from any input (see the header). */
-export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): BoardStore {
+/** What a read did not keep of one frame's stored boards. */
+export interface FrameLoss {
+  /** Widget ids dropped from boards that loaded (boardSchema `CoercedBoard.dropped`). */
+  dropped: string[]
+  /** Names not kept as written in boards that loaded (`CoercedBoard.droppedKeys`). */
+  droppedKeys: string[]
+  /** Stored boards that did not load and are not carried: refused by the gate, filed under
+   *  another frame, a second board with one id, or past the frame's cap. */
+  boards: number
+}
+export type BoardStoreLoss = Partial<Record<FrameId, FrameLoss>>
+
+/** A valid store from any input, and what was lost in making it (see the header). */
+export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): { store: BoardStore; lost: BoardStoreLoss } {
   const out = emptyBoardStore()
-  if (!isObject(raw) || raw.v !== BOARD_STORE_VERSION || !isObject(raw.frames)) return out
+  const lost: BoardStoreLoss = {}
+  if (!isObject(raw) || raw.v !== BOARD_STORE_VERSION || !isObject(raw.frames)) return { store: out, lost }
   for (const frame of FRAME_IDS) {
     const src = raw.frames[frame]
     if (!isObject(src)) continue
     const boards: Board[] = []
     const kept: unknown[] = []
     const ids = new Set<string>()
+    const dropped = new Set<string>()
+    const droppedKeys = new Set<string>()
+    let notLoaded = 0
     // The boards, then what an earlier build could not read and carried: a carried board this build
     // CAN read is a board again, which is how one written by a newer build comes back after the upgrade.
     const stored = [...(Array.isArray(src.boards) ? src.boards.slice(0, MAX_BOARDS_PER_FRAME * 4) : []), ...(Array.isArray(src.kept) ? src.kept.slice(0, MAX_KEPT) : [])]
@@ -78,18 +98,26 @@ export function coerceBoardStore(raw: unknown, catalog: BoardCatalog): BoardStor
         // Carried only where a NEWER build wrote it: a whole-number version above this build's. Anything
         // else this build cannot read (no version, an older one, a fraction) has no reader coming.
         if (res.reason === 'version' && isNewerBoard(item) && kept.length < MAX_KEPT && JSON.stringify(item).length <= MAX_KEPT_CHARS) kept.push(item)
+        else notLoaded++
         continue
       }
-      if (res.board.frame !== frame || ids.has(res.board.id) || boards.length >= MAX_BOARDS_PER_FRAME) continue
+      if (res.board.frame !== frame || ids.has(res.board.id) || boards.length >= MAX_BOARDS_PER_FRAME) {
+        notLoaded++
+        continue
+      }
       ids.add(res.board.id)
       boards.push(res.board)
+      for (const d of res.dropped) dropped.add(d)
+      for (const k of res.droppedKeys) droppedKeys.add(k)
     }
+    notLoaded += Math.max(0, (Array.isArray(src.boards) ? src.boards.length : 0) - MAX_BOARDS_PER_FRAME * 4)
+    if (dropped.size > 0 || droppedKeys.size > 0 || notLoaded > 0) lost[frame] = { dropped: [...dropped].sort(), droppedKeys: [...droppedKeys].sort(), boards: notLoaded }
     const entry: FrameBoards = { boards }
     if (typeof src.active === 'string' && (ids.has(src.active) || isFactoryBoardId(src.active))) entry.active = src.active
     if (kept.length > 0) entry.kept = kept
     if (boards.length > 0 || entry.active != null || entry.kept) out.frames[frame] = entry
   }
-  return out
+  return { store: out, lost }
 }
 
 function readRaw(): unknown {
@@ -103,10 +131,11 @@ function readRaw(): unknown {
 }
 
 /** This window's boards. `newer`: the record on disk is a newer build's, so nothing is read from
- *  it and `saveBoardStore` will not replace it. */
-export function loadBoardStore(catalog: BoardCatalog): { store: BoardStore; newer: boolean } {
+ *  it and `saveBoardStore` will not replace it. `lost`: what the read did not keep, per frame; the
+ *  record on disk still has it until the next `saveBoardStore`. */
+export function loadBoardStore(catalog: BoardCatalog): { store: BoardStore; newer: boolean; lost: BoardStoreLoss } {
   const raw = readRaw()
-  return { store: coerceBoardStore(raw, catalog), newer: isNewer(raw) }
+  return { ...coerceBoardStore(raw, catalog), newer: isNewer(raw) }
 }
 
 /** Write this window's boards. Returns false, having written nothing, where the record on disk is a
