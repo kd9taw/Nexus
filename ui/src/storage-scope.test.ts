@@ -293,6 +293,9 @@ const SHARED = [
   // The built-in theme (Settings ▸ Appearance ▸ Theme; useSkin.ts): part of the theme, the same
   // class, so a pop-out paints the theme the window that opened it paints.
   'nexus-skin',
+  // The decode highlighting list (Settings ▸ Appearance ▸ Colours; features/signalHighlights.ts): a
+  // preference about this screen and the eyes in front of it, like the colour roles, so every window agrees.
+  'nexus-signal-highlights',
   'nexus-motion',
   'nexus-ui-scale-cap',
   // The answer to the one-time scaled-display prompt (useScale.ts): about the station's screen

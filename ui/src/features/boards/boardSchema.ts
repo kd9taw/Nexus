@@ -23,6 +23,16 @@
 //     move or hide them.
 //   · ONE KEY IS ONE WIDGET on a board, in every tier: a key that names another widget in another
 //     tier's layout is renumbered, so settings and React keys never cross widgets.
+//   · NOTHING IS LOST SILENTLY. Whatever the gate does not keep as it was written is named in its
+//     answer: `dropped` (widgets: unknown, not allowed in the frame, or a second copy of one that
+//     stands once) and `droppedKeys` (names: a key that was a transmit control's word or not a key
+//     at all, a key that named two widgets, settings filed under no widget). Where a widget is
+//     only RENAMED (its key was such a word, or no key), its settings move to its new key.
+//   · VERSION 1 CHANGED SHAPE ONCE WITHOUT A BUMP: a cell was one widget (`{key, widget, x, y, w,
+//     h}`) and is now a stack (`{x, y, w, h, items: [{key, widget, weight?}]}`). That is acceptable
+//     only because version 1 had never shipped: no record of the flat shape exists outside a test.
+//     From the first build that writes a board for an operator, any change of shape is a new
+//     version with a step in `MIGRATIONS`.
 //   · A VERSION THIS BUILD CANNOT READ IS REFUSED AND LEFT ALONE. A board written by a newer build
 //     (or by a version with no migration here) is not guessed at, and the store that held it keeps
 //     the record byte for byte (features/boards/boardStore).
@@ -86,6 +96,12 @@ export function boardCatalog(specs: readonly BoardWidgetSpec[]): BoardCatalog {
     if (byId.has(s.id)) throw new Error(`board catalogue: "${s.id}" is listed twice`)
     if (s.transmits === 'starts' && (s.frames === 'any' || s.frames.length === 0 || s.frames.some((f) => FRAMES[f].kind !== 'operating'))) {
       throw new Error(`board catalogue: "${s.id}" starts a transmission, so it must list the operating frames it belongs to`)
+    }
+    for (const dim of ['minWidthEm', 'minHeightEm', 'usefulWidthEm'] as const) {
+      const v = s[dim]
+      if (v !== undefined && !(typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+        throw new Error(`board catalogue: "${s.id}" has ${dim} ${String(v)}; it must be a finite number above 0, or left out`)
+      }
     }
     byId.set(s.id, s)
   }
@@ -158,10 +174,14 @@ export type CoercedBoard =
   | {
       ok: true
       board: Board
-      /** Widget ids that were dropped: unknown, or not allowed in the frame. */
+      /** Widget ids that were dropped: unknown, not allowed in the frame, or a second copy of a
+       *  widget that stands once on a board. */
       dropped: string[]
-      /** Names that were dropped for being a transmit control's word: a widget's key (the widget
-       *  stands under its own id instead) or a settings key. For the caller to log or show. */
+      /** Names that were not kept as written: a widget's key that was a transmit control's word or
+       *  not a key at all (the widget stands under its own id, and its settings moved with it); a
+       *  key already naming another widget, in this layout or in a narrower tier's (the later one
+       *  was renamed; the settings stay with the first); a settings key that names no widget on
+       *  the board. For the caller to log or show. */
       droppedKeys: string[]
     }
   | { ok: false; reason: BoardRefusal }
@@ -226,6 +246,9 @@ interface ReadState {
   droppedKeys: Set<string>
   /** The widget each key names, over every tier: one key is one widget on a board. */
   widgetOf: Map<string, string>
+  /** A key that could not be kept, and the key its widget stands under instead: where that
+   *  widget's settings are looked for. Only where the old name had one owner. */
+  renamed: Map<string, string>
 }
 
 function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: ReadState): BoardLayout | null {
@@ -246,18 +269,30 @@ function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: R
         st.dropped.add(it.widget.slice(0, 64))
         continue
       }
-      if (seen.has(spec.id) && !spec.multiple) continue
-      // An item's key is its own, or its widget's id. A key that is a transmit control's word is
-      // not kept. A key already taken in this layout, or naming another widget in another tier,
-      // is numbered from the widget's id.
+      if (seen.has(spec.id) && !spec.multiple) {
+        st.dropped.add(spec.id)
+        continue
+      }
+      // An item's key is its own, or its widget's id. A key that is a transmit control's word, or
+      // not a key at all, is not kept: the widget stands under its own id and its settings follow
+      // it. A key already taken in this layout, or naming another widget in another tier, is
+      // numbered from the widget's id, and the settings stay with the key's first owner.
       let key = spec.id
-      if (typeof it.key === 'string' && CELL_KEY.test(it.key)) {
-        if (namesTxControl(it.key)) st.droppedKeys.add(it.key)
-        else key = it.key
+      let was: string | null = null
+      if (typeof it.key === 'string') {
+        if (CELL_KEY.test(it.key) && !namesTxControl(it.key)) key = it.key
+        else {
+          st.droppedKeys.add(it.key.slice(0, 64))
+          if (it.key.length <= 64) was = it.key
+        }
       }
       const taken = (k: string) => keys.has(k) || (st.widgetOf.has(k) && st.widgetOf.get(k) !== spec.id)
-      if (taken(key)) key = spec.id
+      if (taken(key)) {
+        if (key === it.key) st.droppedKeys.add(key)
+        key = spec.id
+      }
       for (let n = 2; taken(key); n++) key = `${spec.id}-${n}`
+      if (was != null && !st.renamed.has(was)) st.renamed.set(was, key)
       keys.add(key)
       st.widgetOf.set(key, spec.id)
       seen.add(spec.id)
@@ -295,7 +330,7 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
   if (!isFrameId(raw.frame)) return { ok: false, reason: 'frame' }
   if (widgetsNamedIn(raw).some(namesTxControl)) return { ok: false, reason: 'names-tx-control' }
   const frame = raw.frame
-  const st: ReadState = { dropped: new Set(), droppedKeys: new Set(), widgetOf: new Map() }
+  const st: ReadState = { dropped: new Set(), droppedKeys: new Set(), widgetOf: new Map(), renamed: new Map() }
   const layouts: Partial<Record<BoardTier, BoardLayout>> = {}
   if (isObject(raw.layouts)) {
     for (const tier of BOARD_TIERS) {
@@ -314,16 +349,24 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
     layouts,
   }
   if (isObject(raw.settings)) {
-    for (const k of Object.keys(raw.settings).slice(0, MAX_ITEMS * 4)) if (k.length <= 64 && namesTxControl(k)) st.droppedKeys.add(k)
+    const src = raw.settings
+    const own = (k: string) => (Object.prototype.hasOwnProperty.call(src, k) && isObject(src[k]) ? (src[k] as Record<string, unknown>) : null)
     const keys = new Set(Object.values(layouts).flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.key))))
+    // A renamed widget's settings, by the key it stands under now.
+    const movedTo = new Map<string, string>()
+    for (const [was, now] of st.renamed) if (!movedTo.has(now) && own(was)) movedTo.set(now, was)
+    const used = new Set<string>()
     const settings: Record<string, BoardSettings> = {}
     for (const key of [...keys].sort()) {
-      const s = raw.settings[key]
-      if (!isObject(s)) continue
-      const clean = cleanSettings(s, 0)
+      const from = own(key) ? key : movedTo.get(key)
+      if (from == null) continue
+      used.add(from)
+      const clean = cleanSettings(own(from)!, 0)
       if (Object.keys(clean).length > 0 && JSON.stringify(clean).length <= SETTINGS_MAX_BYTES) settings[key] = clean
     }
     if (Object.keys(settings).length > 0) board.settings = settings
+    // Settings filed under a name that is no widget's on this board.
+    for (const k of Object.keys(src).slice(0, MAX_ITEMS * 4)) if (!keys.has(k) && !used.has(k)) st.droppedKeys.add(k.slice(0, 64))
   }
   return { ok: true, board, dropped: [...st.dropped].sort(), droppedKeys: [...st.droppedKeys].sort() }
 }

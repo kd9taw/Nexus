@@ -64,6 +64,31 @@ export const UHD_200 = at(3840, 2160, 200) //    1920×1080 at ratio 2
 /** The representative set: the floor, a mid laptop, 1080p, 1440p and 4K at 200 %. */
 export const CORE = [FLOOR, MID, FHD, QHD, UHD_200]
 
+// THE REDESIGN'S SCREENS (the UI redesign spec, "Screens and sizes"). A layout is drawn and accepted at 1366×768,
+// 1920×1080 and 3440×1440, and verified at 4K at 150 % maximised and at 3840×2160; the probe matrix gains the
+// ultra-wides 3440×1440, 3840×1600 and 5120×2160 and 4K at 150 % maximised. They are NOT in MATRIX: MATRIX is the
+// operator's supported-screen ruling above, and the probes that sweep it whole (header, topbarnow, txmeterspane)
+// would each grow by a third. The probes that measure the redesign's own promises (the space budget, the
+// no-analog-in-digital rule, the 4K performance case) take their windows from `SPEC` below.
+export const UWQHD = at(3440, 1440, 100) //      the ultra-wide the layouts are drawn at
+export const UW1600 = at(3840, 1600, 100) //     a 38" ultra-wide
+export const UW5K = at(5120, 2160, 100) //       a 5K2K ultra-wide, where the xxxl tier begins
+/** 4K at 150 %, MAXIMISED: the 2560×1440 CSS window less the taskbar and title bar, as the spec measures it. */
+export const UHD_150_MAX = Object.freeze({ w: 2560, h: 1392, scale: 1.5, name: '3840×2160 @150 % maximised' })
+
+/** The spec's screens, smallest first: the three the layouts are drawn at, the two they are verified at, and the
+ *  two other ultra-wides. Each carries the column of the space budget it is held to (`budget`: the spec's
+ *  1366×768, 1920×1080, or "3440×1440 and 4K" column). */
+export const SPEC = Object.freeze([
+  { size: LAPTOP, budget: 'laptop' },
+  { size: FHD, budget: 'fhd' },
+  { size: UHD_150_MAX, budget: 'wide' },
+  { size: UWQHD, budget: 'wide' },
+  { size: UW1600, budget: 'wide' },
+  { size: UHD, budget: 'wide' },
+  { size: UW5K, budget: 'wide' },
+].map(Object.freeze))
+
 /** A window OFF the matrix, at the OS's 100 %: a pop-out's floor, a window dragged below its screen (the xs layout
  *  lives only there), a super-wide. Named so a reader sees it is deliberate, never a supported screen. */
 export function offMatrix(w, h) {

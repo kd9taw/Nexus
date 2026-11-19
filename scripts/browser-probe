@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|boardsafety
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -345,6 +345,23 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen WITHOUT scrolling (the step buttons are pinned); a planted
                         overflow, and at the floor the buttons un-pinned, are controls that
                         must be caught (ui/probe/contestsetup-probe.mjs; it builds nothing)
+  --desktop space       the space budget: every section of the real app at the redesign spec's screens
+                        (probe/sizes.mjs SPEC), content / chrome / unallocated share of the window,
+                        the chrome above and below the content, each chrome strip's height and every
+                        pane column's blank tail, held to ui/src/space-budget.json (today's measured
+                        floor, or the spec's budget once a screen is marked enforced); a forced strip
+                        break in FT and a content-height pane at CW's column foot must be caught
+                        (ui/probe/space-probe.mjs; SPACE_RECORD=1 rewrites the floors)
+  --desktop analog      no needle, dial or segment face in any digital cockpit as shipped: every
+                        digital route with every meter on the air, Dark and Light, at the SPEC and
+                        CORE screens; the large TX Meters pane of FT and SSTV ticked on keeps its
+                        faces inside it; a needle planted in FT's strip must be caught
+                        (ui/probe/analog-probe.mjs)
+  --desktop perf        two live canvases (FT's waterfall and the RF scope pane) at 3840×2160 and 4K at 150 %
+                        maximised: the main thread's busy time in units of the machine's own speed,
+                        held to ui/probe/perf-baseline.json × its factor; frame intervals and long
+                        tasks printed only; planted per-frame work must be caught
+                        (ui/probe/perf-probe.mjs; PERF_RECORD=1, PERF_REPORT_ONLY=1)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -377,17 +394,20 @@ USAGE
 # new probe, or when the shards drift apart again, re-cut the columns from the CI log's
 # "browser-probe: <name> passed in <n> s" lines rather than slotting it in by guess: one probe
 # added mid-list moves every probe after it to another shard.
-# RE-CUT 2026-11-19, when boardsafety grew to about 340 s: the columns below are four shards of ten, each
-# shard's slowest first, from ONE local run of every probe on the build box (scripts/gates --job
-# desktop-probes; boardsafety from its own run), seconds: stopvisible 516, toastcorner 419, digishell 397,
-# topbar 349, boardsafety 340, alarmcell 262, header 229, sstvlayout 217, txmeterspane 211, waterfalls 146,
-# journeys 107, opchip 102, laptopfit 91, stopabove 88, topbarnow 86, recallcard 85, logbook 83, menustop
-# 78, txmeters 63, overflow 61, the rest 8-53. That deals 1129-1130 s to each shard. Local times, not CI's:
-# the branch this was cut on had no CI run to read; re-cut from the CI log when it has one.
-DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety opchip txmeterspane
-  waterfalls journeys logbook recallcard stopabove laptopfit txmeters overflow menustop topbarnow
-  radiosetup ftline rttyfit firstrun besttimes atu logwaiting profiles contestlog contestsetup
-  radioswitch clublog activation aprsmap contactcard spots jtty rotor callcard voicenote)
+# RE-CUT 2026-11-19, when boardsafety grew to about 340 s and space, analog and perf had joined: the columns
+# below are four shards (11, 11, 11 and 10 probes), each shard's slowest first, interleaved so that index % 4
+# hands shard n its own column back. Seconds, from ONE local run of every probe on the build box (scripts/gates
+# --job desktop-probes; boardsafety from its own run; space, analog and perf as their probe's author recorded
+# them): stopvisible 516, toastcorner 419, digishell 397, topbar 349, boardsafety 340, alarmcell 262, header
+# 229, sstvlayout 217, txmeterspane 211, waterfalls 146, journeys 107, opchip 102, laptopfit 91, stopabove 88,
+# topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
+# 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
+# to read; re-cut from the CI log when it has one.
+DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
+  waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
+  radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
+  ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
+  callcard rotor jtty)
 
 SCENARIO='stream'
 SHARD=''
@@ -510,6 +530,9 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
   [ "$DESKTOP" = overflow ] && exec node "$ROOT/ui/probe/overflow-probe.mjs"
+  [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
+  [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
+  [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi

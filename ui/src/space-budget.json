@@ -1,0 +1,2251 @@
+{
+  "tolerancePts": 1.5,
+  "chromeSlackPx": 8,
+  "tailSlackPx": 16,
+  "budget": {
+    "digital": {
+      "laptop": 62,
+      "fhd": 72,
+      "wide": 82
+    },
+    "voice": {
+      "laptop": 56,
+      "fhd": 66,
+      "wide": 78
+    },
+    "other": {
+      "laptop": 82,
+      "fhd": 87,
+      "wide": 90
+    },
+    "unallocMax": 2
+  },
+  "screens": {
+    "operate": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 55.9,
+          "unalloc": 1,
+          "top": 179,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 16,
+            ".mode-nav": 701,
+            ".cockpit-header": 95,
+            ".cockpit-qso": 117
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 68,
+          "unalloc": 2.2,
+          "top": 179,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 78,
+            ".now-bar": 19,
+            ".mode-nav": 1002,
+            ".cockpit-header": 81,
+            ".cockpit-qso": 106
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 78.8,
+          "unalloc": 2.2,
+          "top": 192,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 1305,
+            ".cockpit-header": 85,
+            ".cockpit-qso": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 82.4,
+          "unalloc": 1.5,
+          "top": 153,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 1353,
+            ".cockpit-header": 46,
+            ".cockpit-qso": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 84.2,
+          "unalloc": 1.4,
+          "top": 153,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 1513,
+            ".cockpit-header": 46,
+            ".cockpit-qso": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 87.6,
+          "unalloc": 1.1,
+          "top": 153,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 2073,
+            ".cockpit-header": 46,
+            ".cockpit-qso": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 88.1,
+          "unalloc": 1.1,
+          "top": 153,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 2073,
+            ".cockpit-header": 46,
+            ".cockpit-qso": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "chat": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 64.1,
+          "unalloc": 7.5,
+          "top": 229,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 16,
+            ".mode-nav": 701,
+            ".cockpit-header": 66,
+            ".cockpit-txstrip": 35
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 71.9,
+          "unalloc": 8.8,
+          "top": 235,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 78,
+            ".now-bar": 19,
+            ".mode-nav": 1002,
+            ".cockpit-header": 46,
+            ".cockpit-txstrip": 40
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 77.5,
+          "unalloc": 6.3,
+          "top": 248,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 1305,
+            ".cockpit-header": 46,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 78.6,
+          "unalloc": 6.4,
+          "top": 248,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 1353,
+            ".cockpit-header": 46,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 80.7,
+          "unalloc": 5.8,
+          "top": 248,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 1513,
+            ".cockpit-header": 46,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 85.2,
+          "unalloc": 4.2,
+          "top": 248,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 2073,
+            ".cockpit-header": 46,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 85.9,
+          "unalloc": 4,
+          "top": 248,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 28,
+            ".mode-nav": 2073,
+            ".cockpit-header": 46,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "rtty": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 55.2,
+          "unalloc": 9.6,
+          "top": 134,
+          "bottom": 102,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 37,
+            ".cockpit-txstrip": 35,
+            ".cockpit-txdock": 79
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 62.1,
+          "unalloc": 9.6,
+          "top": 163,
+          "bottom": 119,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 91
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 67.2,
+          "unalloc": 9.6,
+          "top": 197,
+          "bottom": 131,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 103
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 70.3,
+          "unalloc": 7.2,
+          "top": 197,
+          "bottom": 131,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 103
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 73.1,
+          "unalloc": 6.7,
+          "top": 197,
+          "bottom": 131,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 103
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 78,
+          "unalloc": 6.8,
+          "top": 197,
+          "bottom": 131,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 103
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 79,
+          "unalloc": 6.3,
+          "top": 197,
+          "bottom": 131,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 103
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "psk": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 55.5,
+          "unalloc": 7.4,
+          "top": 160,
+          "bottom": 117,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 37,
+            ".cockpit-txstrip": 35,
+            ".cockpit-txdock": 93
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 61.1,
+          "unalloc": 9.2,
+          "top": 188,
+          "bottom": 137,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 109
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 66.8,
+          "unalloc": 8.3,
+          "top": 197,
+          "bottom": 153,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 125
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 69.7,
+          "unalloc": 6.2,
+          "top": 197,
+          "bottom": 153,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 125
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 72.7,
+          "unalloc": 5.6,
+          "top": 197,
+          "bottom": 153,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 125
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 78.2,
+          "unalloc": 5.5,
+          "top": 197,
+          "bottom": 153,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 125
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 78.8,
+          "unalloc": 5.3,
+          "top": 197,
+          "bottom": 153,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 125
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "jtty": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 49.7,
+          "unalloc": 7.4,
+          "top": 160,
+          "bottom": 168,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 37,
+            ".cockpit-txstrip": 35,
+            ".cockpit-txdock": 144
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 59.5,
+          "unalloc": 9.4,
+          "top": 188,
+          "bottom": 153,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 125
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 66.1,
+          "unalloc": 7.9,
+          "top": 197,
+          "bottom": 169,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 141
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 68.5,
+          "unalloc": 6.4,
+          "top": 197,
+          "bottom": 169,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 141
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 71.5,
+          "unalloc": 5.9,
+          "top": 197,
+          "bottom": 169,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 141
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 77.6,
+          "unalloc": 5.4,
+          "top": 197,
+          "bottom": 169,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 141
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 78.4,
+          "unalloc": 5,
+          "top": 197,
+          "bottom": 169,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 141
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "js8": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 55.9,
+          "unalloc": 7,
+          "top": 186,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 64,
+            ".cockpit-txstrip": 35,
+            ".cockpit-txdock": 62
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 64.2,
+          "unalloc": 9.6,
+          "top": 188,
+          "bottom": 98,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 70
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 70.4,
+          "unalloc": 7.5,
+          "top": 197,
+          "bottom": 110,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 82
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 72.3,
+          "unalloc": 6.4,
+          "top": 197,
+          "bottom": 110,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 82
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 75,
+          "unalloc": 5.7,
+          "top": 197,
+          "bottom": 110,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 82
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 80.4,
+          "unalloc": 5.1,
+          "top": 197,
+          "bottom": 110,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 82
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 81.2,
+          "unalloc": 4.7,
+          "top": 197,
+          "bottom": 110,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 82
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "sstv": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 53.2,
+          "unalloc": 18.4,
+          "top": 194,
+          "bottom": 54,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 70,
+            ".cockpit-txstrip": 35
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 61.1,
+          "unalloc": 18.9,
+          "top": 189,
+          "bottom": 75,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 69,
+          "unalloc": 14.9,
+          "top": 198,
+          "bottom": 75,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 70.8,
+          "unalloc": 14.3,
+          "top": 198,
+          "bottom": 75,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 74.1,
+          "unalloc": 11.9,
+          "top": 198,
+          "bottom": 75,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 79.7,
+          "unalloc": 9.4,
+          "top": 198,
+          "bottom": 75,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 80.3,
+          "unalloc": 9.3,
+          "top": 198,
+          "bottom": 75,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "aprs": {
+      "kind": "digital",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 48.9,
+          "unalloc": 32.5,
+          "top": 201,
+          "bottom": 11,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-txstrip": 35
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 58.2,
+          "unalloc": 27.4,
+          "top": 204,
+          "bottom": 13,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-txstrip": 40
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 66.3,
+          "unalloc": 21.4,
+          "top": 217,
+          "bottom": 13,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 71.3,
+          "unalloc": 17.5,
+          "top": 217,
+          "bottom": 13,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 74,
+          "unalloc": 15.9,
+          "top": 217,
+          "bottom": 13,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 77.1,
+          "unalloc": 14.8,
+          "top": 217,
+          "bottom": 13,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 80.2,
+          "unalloc": 12.2,
+          "top": 217,
+          "bottom": 13,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-txstrip": 44
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "phone": {
+      "kind": "voice",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 51.8,
+          "unalloc": 15,
+          "top": 224,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 65,
+            ".cockpit-txstrip": 35,
+            ".cockpit-txdock": 42
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 45.2,
+          "unalloc": 30,
+          "top": 231,
+          "bottom": 77,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 49
+          },
+          "tails": 2,
+          "tailPx": 602
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 40.7,
+          "unalloc": 38.9,
+          "top": 240,
+          "bottom": 85,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 57
+          },
+          "tails": 2,
+          "tailPx": 1091
+        },
+        "3440×1440": {
+          "content": 38.5,
+          "unalloc": 41.7,
+          "top": 240,
+          "bottom": 85,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 57
+          },
+          "tails": 2,
+          "tailPx": 1163
+        },
+        "3840×1600": {
+          "content": 37.7,
+          "unalloc": 44.5,
+          "top": 240,
+          "bottom": 85,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 57
+          },
+          "tails": 2,
+          "tailPx": 1403
+        },
+        "3840×2160": {
+          "content": 37.4,
+          "unalloc": 49.2,
+          "top": 240,
+          "bottom": 85,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 57
+          },
+          "tails": 2,
+          "tailPx": 2243
+        },
+        "5120×2160": {
+          "content": 35.6,
+          "unalloc": 51.4,
+          "top": 240,
+          "bottom": 85,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 57
+          },
+          "tails": 2,
+          "tailPx": 2243
+        }
+      },
+      "unclassified": false
+    },
+    "cw": {
+      "kind": "voice",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 50.3,
+          "unalloc": 11.7,
+          "top": 214,
+          "bottom": 53,
+          "strips": {
+            ".topbar": 59,
+            ".now-bar": 16,
+            ".mode-nav": 709,
+            ".cockpit-header": 70,
+            ".cockpit-txstrip": 35,
+            ".cockpit-txdock": 71
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 55,
+          "unalloc": 18.1,
+          "top": 214,
+          "bottom": 108,
+          "strips": {
+            ".topbar": 69,
+            ".now-bar": 19,
+            ".mode-nav": 1011,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 80
+          },
+          "tails": 1,
+          "tailPx": 266
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 57.3,
+          "unalloc": 20,
+          "top": 223,
+          "bottom": 120,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1314,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 92
+          },
+          "tails": 1,
+          "tailPx": 494
+        },
+        "3440×1440": {
+          "content": 57.8,
+          "unalloc": 20.3,
+          "top": 223,
+          "bottom": 120,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1362,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 92
+          },
+          "tails": 1,
+          "tailPx": 545
+        },
+        "3840×1600": {
+          "content": 59.2,
+          "unalloc": 21,
+          "top": 223,
+          "bottom": 120,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 1522,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 92
+          },
+          "tails": 1,
+          "tailPx": 665
+        },
+        "3840×2160": {
+          "content": 62.7,
+          "unalloc": 22.5,
+          "top": 223,
+          "bottom": 120,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 92
+          },
+          "tails": 1,
+          "tailPx": 1085
+        },
+        "5120×2160": {
+          "content": 62.5,
+          "unalloc": 23.1,
+          "top": 223,
+          "bottom": 120,
+          "strips": {
+            ".topbar": 50,
+            ".now-bar": 28,
+            ".mode-nav": 2082,
+            ".cockpit-header": 44,
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 92
+          },
+          "tails": 1,
+          "tailPx": 1085
+        }
+      },
+      "unclassified": false
+    },
+    "connect": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 43.1,
+          "unalloc": 47.1,
+          "top": 117,
+          "bottom": 20,
+          "strips": {
+            ".now-bar": 24,
+            ".mode-nav": 744
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 35.2,
+          "unalloc": 57.4,
+          "top": 138,
+          "bottom": 24,
+          "strips": {
+            ".now-bar": 28,
+            ".mode-nav": 1052
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 27.7,
+          "unalloc": 66.7,
+          "top": 138,
+          "bottom": 24,
+          "strips": {
+            ".now-bar": 28,
+            ".mode-nav": 1364
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 20.7,
+          "unalloc": 74.6,
+          "top": 138,
+          "bottom": 24,
+          "strips": {
+            ".now-bar": 28,
+            ".mode-nav": 1412
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 18.8,
+          "unalloc": 77,
+          "top": 138,
+          "bottom": 24,
+          "strips": {
+            ".now-bar": 28,
+            ".mode-nav": 1572
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 19.3,
+          "unalloc": 77,
+          "top": 138,
+          "bottom": 24,
+          "strips": {
+            ".now-bar": 28,
+            ".mode-nav": 2132
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 14.5,
+          "unalloc": 82.4,
+          "top": 138,
+          "bottom": 24,
+          "strips": {
+            ".now-bar": 28,
+            ".mode-nav": 2132
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "needed": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 79.4,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 87.6,
+          "unalloc": 0,
+          "top": 86,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 89.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 90.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 91.8,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 93.4,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 93.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "spots": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 79.4,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 87.6,
+          "unalloc": 0,
+          "top": 86,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 89.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 90.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 91.8,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 93.4,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 93.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "dxped": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 79.4,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 87.6,
+          "unalloc": 0,
+          "top": 86,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 89.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 90.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 91.8,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 93.4,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 93.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "logbook": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 78.4,
+          "unalloc": 1,
+          "top": 127,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 85.5,
+          "unalloc": 2.2,
+          "top": 98,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 88.2,
+          "unalloc": 1.7,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 89.4,
+          "unalloc": 1.5,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 90.5,
+          "unalloc": 1.4,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 92.2,
+          "unalloc": 1.1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 92.9,
+          "unalloc": 1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "stats": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 79.4,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 87.6,
+          "unalloc": 0,
+          "top": 86,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 89.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 90.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 91.8,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 93.4,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 93.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "fieldDay": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 78.4,
+          "unalloc": 1,
+          "top": 127,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 85.5,
+          "unalloc": 2.2,
+          "top": 98,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 88.2,
+          "unalloc": 1.7,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 89.4,
+          "unalloc": 1.5,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 90.5,
+          "unalloc": 1.4,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 92.2,
+          "unalloc": 1.1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 92.9,
+          "unalloc": 1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "pota": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 57.8,
+          "unalloc": 21.6,
+          "top": 127,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 52.3,
+          "unalloc": 35.3,
+          "top": 98,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 39.9,
+          "unalloc": 50,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 29.8,
+          "unalloc": 61.1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 26.9,
+          "unalloc": 64.9,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 27.5,
+          "unalloc": 65.9,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 20.6,
+          "unalloc": 73.3,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "memories": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 79.4,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 87.6,
+          "unalloc": 0,
+          "top": 86,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 89.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 90.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 91.8,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 93.4,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 93.9,
+          "unalloc": 0,
+          "top": 95,
+          "bottom": 0,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "program": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 78.4,
+          "unalloc": 1,
+          "top": 127,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 85.5,
+          "unalloc": 2.2,
+          "top": 98,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 88.2,
+          "unalloc": 1.7,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 89.4,
+          "unalloc": 1.5,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 90.5,
+          "unalloc": 1.4,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 92.2,
+          "unalloc": 1.1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 92.9,
+          "unalloc": 1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "settings": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 78.4,
+          "unalloc": 1,
+          "top": 127,
+          "bottom": 10,
+          "strips": {
+            ".topbar": 117,
+            ".now-bar": 16,
+            ".mode-nav": 651
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 85.5,
+          "unalloc": 2.2,
+          "top": 98,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 86,
+            ".now-bar": 19,
+            ".mode-nav": 994
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 88.2,
+          "unalloc": 1.7,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1297
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 89.4,
+          "unalloc": 1.5,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1345
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 90.5,
+          "unalloc": 1.4,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 1505
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 92.2,
+          "unalloc": 1.1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 92.9,
+          "unalloc": 1,
+          "top": 107,
+          "bottom": 12,
+          "strips": {
+            ".topbar": 67,
+            ".now-bar": 28,
+            ".mode-nav": 2065
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    }
+  }
+}

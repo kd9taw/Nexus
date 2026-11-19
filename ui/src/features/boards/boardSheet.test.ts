@@ -124,7 +124,7 @@ describe('THE FRAME is a bounded column whose own scrolling is the deficit valve
 
   it('it clears what is parked when it scrolls to a focus, with the shells’ own measurements', () => {
     expect(of('board-frame', 'scroll-padding-top')).toBe('var(--cockpit-txstrip-h, 0px)')
-    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txdock-keep-h, var(--cockpit-ftstrip-park-h, 0px))')
+    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)))')
   })
 
   it('…the same two paddings, arm for arm, as the cockpit shells’ own rule in styles.css: FT’s parked line is cleared too', () => {
@@ -133,7 +133,10 @@ describe('THE FRAME is a bounded column whose own scrolling is the deficit valve
     expect(shells.length).toBeGreaterThan(0)
     for (const r of shells) {
       const b = decls(r.body)
-      expect(winner(b, 'scroll-padding-bottom'), r.selector).toBe(of('board-frame', 'scroll-padding-bottom'))
+      // …plus, in FT's arm, the dock the parked line stands above in a frame (a shell's FT has no dock).
+      const frame = of('board-frame', 'scroll-padding-bottom')!
+      expect(frame).toContain(' + var(--board-dock-clear, 0px)')
+      expect(winner(b, 'scroll-padding-bottom'), r.selector).toBe(frame.replace('calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))', 'var(--cockpit-ftstrip-park-h, 0px)'))
       expect(winner(b, 'scroll-padding-top'), r.selector).toBe(of('board-frame', 'scroll-padding-top'))
     }
   })
@@ -142,6 +145,51 @@ describe('THE FRAME is a bounded column whose own scrolling is the deficit valve
     expect(of('board-frame', 'overflow-y', broken('board-frame', 'overflow-y: auto', 'overflow-y: hidden'))).not.toBe('auto')
     // …and a shorthand written after the longhand wins, as it does in a browser.
     expect(of('board-frame', 'overflow-y', broken('board-frame', 'scroll-padding-top', 'overflow: hidden;\n  scroll-padding-top'))).toBe('hidden')
+  })
+})
+
+/** A value as it computes INSIDE a board frame: a `var(--board-…, fallback)` the frame's rule sets reads that; one it
+ *  does not set (the measured ones, written inline) reads `measured[name]`, or its fallback. */
+function inFrame(value: string | null, measured: Record<string, string> = {}, css = SHEET): string {
+  return (value ?? '').replace(/var\((--board-[a-z-]+), ([^()]+)\)/g, (_m, name: string, fallback: string) => of('board-frame', name, css) ?? measured[name] ?? fallback)
+}
+/** The same value outside any board frame: every such variable is unset. */
+const outside = (value: string | null) => (value ?? '').replace(/var\(--board-[a-z-]+, ([^()]+)\)/g, '$1')
+
+describe('FT’S STRIP PARKS ABOVE THE FRAME’S DOCK, and outranks it only where the two must meet', () => {
+  it('its sticky offset includes the dock’s height the frame measures: the parked line stands above the dock', () => {
+    const bottom = of('cockpit-ftstrip', 'bottom')
+    expect(inFrame(bottom, { '--board-dock-h': '83px' })).toBe('calc(83px - var(--cockpit-ftstrip-rest, 0px))')
+    expect(of('cockpit-ftstrip', 'position')).toBe('sticky')
+  })
+
+  it('with room for both it keeps the dock’s level: the dock, later in the frame, hides the rest of the strip under the line', () => {
+    expect(Number(inFrame(of('cockpit-ftstrip', 'z-index')))).toBe(Number(of('cockpit-txdock', 'z-index')))
+  })
+
+  it('on a frame too short for both, the level the frame writes puts it over the dock, and over a dock lifted for its macro editor', () => {
+    const strip = Number(inFrame(of('cockpit-ftstrip', 'z-index'), { '--board-ftstrip-z': '6' }))
+    expect(strip).toBeGreaterThan(Number(of('cockpit-txdock', 'z-index')))
+    expect(strip).toBeGreaterThan(Number(of('cockpit-txdock-editing', 'z-index')))
+  })
+
+  it('outside a frame both compute to what they always were: the foot of the scrollport, at the dock’s level', () => {
+    expect(outside(of('cockpit-ftstrip', 'bottom'))).toBe('calc(0px - var(--cockpit-ftstrip-rest, 0px))')
+    expect(Number(outside(of('cockpit-ftstrip', 'z-index')))).toBe(Number(of('cockpit-txdock', 'z-index')))
+  })
+
+  it('a focus clears the parked line AND the dock under it: the frame’s scroll padding adds the dock’s rendered height', () => {
+    const pad = inFrame(of('board-frame', 'scroll-padding-bottom'), { '--board-dock-clear': '146px' })
+    expect(pad).toBe('var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + 146px))')
+  })
+
+  it('the frame’s rule sets none of the three inputs: they are measured, and written inline by the frame, per window', () => {
+    for (const name of ['--board-ftstrip-z', '--board-dock-h', '--board-dock-clear']) expect(of('board-frame', name), name).toBeNull()
+  })
+
+  it('the guard bites: an offset without the dock does not carry it (control)', () => {
+    const offset = broken('cockpit-ftstrip', 'calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px))', 'calc(-1 * var(--cockpit-ftstrip-rest, 0px))')
+    expect(inFrame(of('cockpit-ftstrip', 'bottom', offset), { '--board-dock-h': '83px' })).not.toContain('83px')
   })
 })
 
@@ -164,7 +212,7 @@ describe('THE CANVAS can never overlap the transmit strip or the dock', () => {
 
   it('every surface that holds a stop control stacks above it', () => {
     for (const surface of ['cockpit-txstrip', 'cockpit-txdock', 'cockpit-ftstrip']) {
-      const z = Number(of(surface, 'z-index'))
+      const z = Number(inFrame(of(surface, 'z-index')))
       expect(z, `.${surface} z-index`).toBeGreaterThan(Number(of('board-canvas', 'z-index')))
     }
   })

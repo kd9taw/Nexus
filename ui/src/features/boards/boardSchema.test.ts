@@ -197,6 +197,72 @@ describe('one key is one widget on a board, in every tier', () => {
   })
 })
 
+describe('nothing is lost silently: what was not kept as written is named, and a renamed widget keeps its settings', () => {
+  const one = (cells: unknown[], settings?: unknown, layouts?: unknown) => coerceBoard(raw({ layouts: layouts ?? { lg: { cols: 4, cells } }, settings }), CATALOG)
+  const stack = (items: unknown[], x = 0) => ({ x, y: 0, w: 1, h: 1, items })
+
+  it('a key that is not a key falls back to the widget’s id, is reported, and its settings move', () => {
+    const res = one([stack([{ key: 'my key!', widget: F1 }, { key: '', widget: F2 }])], { 'my key!': { rows: 4 } })
+    expect(cellsOf(ok(res)).map((i) => i.key)).toEqual([F1, F2])
+    expect(ok(res).settings).toEqual({ [F1]: { rows: 4 } })
+    expect(res.ok && res.droppedKeys).toEqual(['', 'my key!'])
+    expectBoard(ok(res))
+  })
+
+  it('settings already filed under the new key win over the old name’s', () => {
+    const res = one([stack([{ key: 'ptt', widget: F1 }])], { ptt: { rows: 1 }, [F1]: { rows: 2 } })
+    expect(ok(res).settings).toEqual({ [F1]: { rows: 2 } })
+    expect(res.ok && res.droppedKeys, 'the old name’s settings were not used, so it is named as lost too').toEqual(['ptt'])
+  })
+
+  it('a second copy of a widget that stands once is reported as dropped', () => {
+    const res = one([stack([{ widget: F1 }, { key: 'again', widget: F1 }])])
+    expect(cellsOf(ok(res)).length).toBe(1)
+    expect(res.ok && res.dropped).toEqual([F1])
+  })
+
+  it('a key that names two widgets in one layout: the second is renamed and the key reported; the settings stay with the first', () => {
+    const res = one([stack([{ key: 'same', widget: F1 }, { key: 'same', widget: F2 }])], { same: { rows: 7 } })
+    expect(cellsOf(ok(res)).map((i) => [i.key, i.widget])).toEqual([['same', F1], [F2, F2]])
+    expect(ok(res).settings).toEqual({ same: { rows: 7 } })
+    expect(res.ok && res.droppedKeys).toEqual(['same'])
+  })
+
+  it('a key that names another widget in a wider tier: settled by tier order (narrowest first), and reported', () => {
+    const res = one([], { a: { rows: 5 } }, { xs: { cols: 1, cells: [stack([{ key: 'a', widget: F1 }])] }, lg: { cols: 1, cells: [stack([{ key: 'a', widget: F2 }])] } })
+    expect(layoutItems(ok(res).layouts.lg!)).toEqual([{ key: F2, widget: F2 }])
+    expect(ok(res).settings).toEqual({ a: { rows: 5 } })
+    expect(res.ok && res.droppedKeys).toEqual(['a'])
+  })
+
+  it('settings filed under no widget on the board are reported', () => {
+    const res = one([stack([{ widget: F1 }])], { ghost: { x: 1 }, other: 'not an object', [F1]: { rows: 1 } })
+    expect(ok(res).settings).toEqual({ [F1]: { rows: 1 } })
+    expect(res.ok && res.droppedKeys).toEqual(['ghost', 'other'])
+  })
+
+  it('a board that was read once reports nothing the second time: the reports are of changes, and there are none left', () => {
+    const first = one([stack([{ key: 'ptt', widget: F1 }, { widget: F1 }, { widget: 'noSuch' }])], { ptt: { rows: 1 }, ghost: {} })
+    expect(coerceBoard(JSON.parse(JSON.stringify(ok(first))), CATALOG)).toEqual({ ok: true, board: ok(first), dropped: [], droppedKeys: [] })
+  })
+})
+
+describe('a catalogue entry’s sizes are checked when the catalogue is built', () => {
+  const entry = (over: Record<string, unknown>) => [{ id: 'feedA', role: 'fill' as const, frames: 'any' as const, transmits: 'never' as const, ...over }]
+
+  it.each([0, -3, Number.NaN, Number.POSITIVE_INFINITY, '12', null])('minWidthEm, minHeightEm or usefulWidthEm of %s is a build error that names the widget and the field', (bad) => {
+    for (const dim of ['minWidthEm', 'minHeightEm', 'usefulWidthEm']) {
+      expect(() => boardCatalog(entry({ [dim]: bad })), dim).toThrow(new RegExp(`"feedA" has ${dim} .*finite number above 0`))
+    }
+  })
+
+  it('a finite size above 0, or none, builds', () => {
+    expect(boardCatalog(entry({ minWidthEm: 12.5, minHeightEm: 8, usefulWidthEm: 40 })).ids).toEqual(['feedA'])
+    expect(boardCatalog(entry({})).ids).toEqual(['feedA'])
+    expect(boardCatalog(entry({ minWidthEm: undefined })).ids).toEqual(['feedA'])
+  })
+})
+
 describe('sizes are clamped', () => {
   it.each([
     ['negative', { x: -40, y: -40, w: -40, h: -40 }],
@@ -265,8 +331,8 @@ describe('THE STOP LINE: a board that names a transmit control is refused whole'
     const res = coerceBoard(raw({ layouts: { lg: { cols: 2, cells: [{ key: 'stopTx', widget: F1, x: 0 }, { key: 'mine', widget: F2, x: 1 }] } }, settings: { dock: { hidden: true }, mine: { rows: 3 }, stopTx: { rows: 9 } } }), CATALOG)
     const board = ok(res)
     expect(cellsOf(board).map((i) => [i.key, i.widget])).toEqual([[F1, F1], ['mine', F2]])
-    expect(board.settings, 'and nothing stored under the dropped name comes with it').toEqual({ mine: { rows: 3 } })
-    expect(res.ok && res.droppedKeys).toEqual(['dock', 'stopTx'])
+    expect(board.settings, 'the widget’s settings move to the key it stands under now').toEqual({ [F1]: { rows: 9 }, mine: { rows: 3 } })
+    expect(res.ok && res.droppedKeys, 'the renamed key, and the settings key that names no widget').toEqual(['dock', 'stopTx'])
     expectBoard(board)
   })
 
