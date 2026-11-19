@@ -16,13 +16,18 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { RAW_BEGIN, RAW_END, findLiterals, rawTokenOf, rawValueOf } from '../ui/src/tokens/colourLiterals.mjs'
+import { RAW_BEGIN, RAW_END, SCOPED_ROOTS, findLiterals, isStandalone, rawTokenOf, rawValueOf, remedyFor, sheetsUnder } from '../ui/src/tokens/colourLiterals.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** The sheet that declares the raw tokens; every app sheet loads after it (main.tsx, lan/main.tsx). */
 const HOME = join(ROOT, 'ui/src/styles.css')
-/** The sheets converted. cockpit-panes.css loads after styles.css in every entry point that loads it. */
-const SHEETS = [HOME, join(ROOT, 'ui/src/cockpit-panes.css')]
+/** The sheets: every stylesheet under ui/src, the same set the "no literal colour" test scans. A sheet
+ *  the app loads beside styles.css is converted (its raw tokens are declared in styles.css's block). A
+ *  sheet the hosted Remote pages load WITHOUT styles.css is never converted, because a raw token would
+ *  not exist there: a literal in one stops the run with the remedy, like a colour this cannot read. */
+const SRC = join(ROOT, 'ui/src')
+const ALL = sheetsUnder(SRC)
+const SHEETS = ALL.filter((rel) => !isStandalone(rel)).map((rel) => join(SRC, rel))
 /** Where the generated block goes the first time: directly after the sheet's first `:root` rule. */
 const FIRST_ROOT = /^:root \{\n[\s\S]*?\n\}\n/m
 
@@ -46,10 +51,16 @@ const texts = new Map(SHEETS.map((f) => [f, readFileSync(f, 'utf8')]))
 const problems = []
 const converted = []
 
+for (const rel of ALL.filter(isStandalone)) {
+  for (const lit of findLiterals(readFileSync(join(SRC, rel), 'utf8'), { scopedRoots: SCOPED_ROOTS[rel] ?? [] }))
+    problems.push(`ui/src/${rel}:${lit.line}  ${lit.selector} { ${lit.prop} }  "${lit.text}": ${remedyFor(rel)}`)
+}
+
 for (const [file, css] of texts) {
   let out = ''
   let at = 0
-  for (const lit of findLiterals(css)) {
+  const rel = relative(SRC, file).replace(/\\/g, '/')
+  for (const lit of findLiterals(css, { scopedRoots: SCOPED_ROOTS[rel] ?? [] })) {
     const name = rawTokenOf(lit.text)
     if (!name) {
       problems.push(`${relative(ROOT, file)}:${lit.line}  ${lit.selector} { ${lit.prop} }  "${lit.text}" is not a colour this script can read exactly`)

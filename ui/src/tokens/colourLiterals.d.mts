@@ -24,3 +24,9 @@ export declare function rawTokenOf(text: string): string | null
 export declare function rawValueOf(name: string): string | null
 export declare const RAW_BEGIN: string
 export declare const RAW_END: string
+export declare const ROOT_ATTRS: readonly string[]
+export declare const SCOPED_ROOTS: Readonly<Record<string, readonly string[]>>
+export declare const STANDALONE_PREFIXES: readonly string[]
+export declare function isStandalone(rel: string): boolean
+export declare function remedyFor(rel: string): string
+export declare function sheetsUnder(dir: string): string[]
