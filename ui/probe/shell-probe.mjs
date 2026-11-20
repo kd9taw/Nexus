@@ -29,7 +29,7 @@
 //      line above that, never lower and never further left. Below md the timing is not drawn there.
 //   6. AN AREA'S QUICK LIST COVERS NO TRANSMIT CONTROL AND MOVES NOTHING. On the Logbook and the Contest screen (the
 //      row's four transmit buttons) and on FT, CW, RTTY and SSTV (a cockpit's own stops), at every matrix and spec
-//      screen at the app's fit, at the floor and the laptop pinned at 100 %, and in a 700 px window (xs): a real
+//      screen at the app's fit, and pinned at 100 % at the floor, the laptop and a 700 px window (xs): a real
 //      pointer resting on each area with more than one section opens its list, wholly inside the window, with the
 //      keyboard's focus where it was; the list lies over none of TX On/Off, Tune, Stop TX and Hold Tx; every stop
 //      control on screen is where it was and is the topmost thing over its whole face (itself, or its mirror in the
@@ -465,8 +465,9 @@ try {
             await sleep(260)
             const m = await app.settle(page, MENUS, 12, 60)
             opened.push([a.id, m])
+            // The pointer leaves: the list closes after its grace (asked for until it has, for up to 2 s on a loaded box).
             await moveTo(page, 2, s.h - 2)
-            await sleep(420)
+            for (let i = 0; i < 20; i++) { await sleep(100); if (!(await page.evaluate(`!!document.querySelector('.shell-area-menu')`))) break }
           }
           out.push([s, { rest, opened, after: await page.evaluate(MENUS) }])
         }
@@ -477,7 +478,7 @@ try {
     }
     const VIEWS = ['logbook', 'fieldDay', 'operate', 'cw', 'rtty', 'sstv']
     const XS = offMatrix(700, 800)
-    const jobs = VIEWS.flatMap((v) => [['fit', {}, [...EVERY_SIZE, XS]], ['100 %', PIN, [FLOOR, LAPTOP]]].map(([name, st, sizes]) => async () => [v, name, await lists(v, sizes, st)]))
+    const jobs = VIEWS.flatMap((v) => [['fit', {}, EVERY_SIZE], ['100 %', PIN, [XS, FLOOR, LAPTOP]]].map(([name, st, sizes]) => async () => [v, name, await lists(v, sizes, st)]))
     let rows = 0, mirrored = 0
     const tiers = new Set()
     for (const [view, scale, res] of await pool(jobs, 4)) {
@@ -496,6 +497,7 @@ try {
         if (r.after?.list) red(`${at}: a list is still open after the pointer left`)
       }
     }
+    if (!tiers.has('xs') || !tiers.has('sm')) red(`the lists were opened at ${[...tiers].sort().join(' ')} only: the narrow windows, where the row's transmit buttons are nearest, were not reached`)
     console.log(`shell-probe: MENUS ${rows} lists opened by a resting pointer over ${VIEWS.length} screens (${[...tiers].sort().join(' ')}); a stop control stood under a list and was mirrored above it ${mirrored} time(s)`)
 
     // The keyboard: ↓ on a focused area opens its list with focus on a section; Esc closes it, focus back on the area.
