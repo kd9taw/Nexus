@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -329,10 +329,16 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         Stop TX is on screen, topmost and at the right end on the eleven screens
                         without a cockpit; the slot timing is on those screens from md up, in the
                         line or behind its button, and Stop TX stands where it does with no timing
-                        drawn; each area's quick list, opened by a resting pointer at every matrix
-                        screen, lies over no transmit button and leaves every stop control on top
-                        and in place; with seven planted controls that must be caught
+                        drawn; with six planted controls that must be caught
                         (ui/probe/shell-probe.mjs)
+  --desktop areamenu    the areas' quick lists in the real app: a real pointer resting on each area
+                        opens its list at every matrix and spec screen (the Logbook and CW) and at
+                        the representative and the narrowest windows (Contest, FT, SSTV); the list
+                        is inside the window, over none of TX On/Off, Tune, Stop TX and Hold Tx,
+                        every stop control stays on top and in place, the bars do not change size,
+                        focus does not move; the keyboard opens and closes it; a list forced over
+                        the transmit buttons with no stop layer must be caught (control)
+                        (ui/probe/areamenu-probe.mjs)
   --desktop journeys    the first-run journeys in the real app, at the CORE screens in the
                         dark and light themes: About you with both questions, "Two or more"
                         opening the radio setup once the second radio is saved, "Experienced"
@@ -418,12 +424,13 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe) is APPENDED, so no probe before it changed shard; fold it into the next re-cut.
+# `shell` (the redesign's shell probe) and `areamenu` (its quick lists) are APPENDED, so no probe before them changed
+# shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell)
+  callcard rotor jtty shell areamenu)
 
 SCENARIO='stream'
 SHARD=''
@@ -550,6 +557,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
   [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
