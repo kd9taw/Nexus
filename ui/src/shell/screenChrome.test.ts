@@ -10,7 +10,9 @@
 //     dropdowns for frequencies are still showing FT8 frequencies under satellite": the bar's control
 //     is fed the FT8 watering holes, so it offered 14.074 beside a bird on 435 MHz. Phone, CW, RTTY,
 //     SSTV and APRS each own their frequency surface the same way; so does Satellites.
-//   · THE FT-ONLY FURNITURE (mode tier, Tx cycle, slot clock, Sync, DT) is on Operate and Tempo alone.
+//   · THE MODE TIER, THE Tx CYCLE AND THE SLOT TIMING (slot clock, Sync, DT) are in the row wherever
+//     the top bar drew them: whole on Operate and Tempo, and compact on the screens with the four
+//     transmit buttons.
 import { describe, it, expect } from 'vitest'
 import { sectionFeatures, type View } from '../features/registry'
 import { ALARM_CELL_VIEWS } from '../features/alarmCellViews'
@@ -54,11 +56,11 @@ describe('the chrome, screen by screen', () => {
     expect(chromeFor('connect').txCluster).toBe(false)
   })
 
-  it('the FT-only furniture rides the row on Operate and Tempo alone', () => {
+  it('the FT screens, whose row carries the mode tier, the Tx cycle and the slot timing whole, are Operate and Tempo alone', () => {
     expect(where((v) => chromeFor(v).ft)).toEqual(['chat', 'operate'])
   })
 
-  it('the mode tier and the Tx cycle are in the row wherever the top bar drew them: the FT screens and the screens with the four buttons', () => {
+  it('the mode tier, the Tx cycle and the slot timing are in the row wherever the top bar drew them: the FT screens and the screens with the four buttons', () => {
     expect(where((v) => chromeFor(v).tierTools)).toEqual(where((v) => chromeFor(v).ft || chromeFor(v).txCluster))
     for (const v of ['phone', 'cw', 'sstv', 'sats', 'connect'] as View[]) expect(chromeFor(v).tierTools, v).toBe(false)
     expect(chromeFor('logbook').tierTools).toBe(true)

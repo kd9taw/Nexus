@@ -47,4 +47,13 @@ describe('neededWidth', () => {
     // Four items on the line: three gaps. A nav counted as one empty box would have read 112 + 2 gaps.
     expect(neededWidth(b)).toBe(12 + 60 + 50 + 70 + 40 + 3 * 4)
   })
+
+  it('counts a line of its own things (the second row’s sections and tools) as what they need on one line, not as the box it was drawn in', () => {
+    // Drawn 300 px wide (it grew into the row's free room); its three buttons need 150 and two 3 px gaps.
+    const nav = el('nav', 300, 'padding: 0 2px; column-gap: 3px')
+    nav.setAttribute('data-fit-content', '')
+    nav.append(el('button', 50), el('button', 70), el('button', 30), el('button', 90, 'display: none'), el('div', 200, 'position: absolute'))
+    const b = bar(el('span', 60), nav, el('span', 40))
+    expect(neededWidth(b)).toBe(12 + 60 + (4 + 150 + 2 * 3) + 40 + 2 * 4)
+  })
 })

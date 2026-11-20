@@ -561,11 +561,99 @@
   align-items: center;
   gap: var(--space-1);
 }
+/* The slot timing folded behind its button (the screens with no cockpit, where the row's line cannot
+   hold it beside the transmit buttons): the button's face is the clock chip, and the panel hangs
+   under the row from the button's right edge, over the screen, so nothing below it moves. A stop
+   control it covers is mirrored above it by the stop layer, as under every overlay. */
+.shell-timing {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.shell-timing-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 9px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--pill-bg, transparent);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.shell-timing-btn:hover,
+.shell-timing-btn[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+}
+.shell-timing-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: max-content;
+  max-width: min(44em, calc(var(--vw-eff, 100vw) - 20px));
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius-sm));
+  box-shadow: var(--shadow);
+}
+/* The row's tightest level: the button's face is the chip's dot alone (its words are clipped, and are
+   still the button's name), and the tools' spacing gives back at least the room the button takes, so
+   the row is no wider than it is with no slot timing in it. The transmit buttons, their spacing and
+   the row's right edge are not touched. */
+.shell-row[data-fit='3'] {
+  column-gap: 4px;
+  padding-left: 6px;
+}
+.shell-row[data-fit='3'] .shell-tools {
+  column-gap: 4px;
+}
+.shell-row[data-fit='3'] .shell-tools .tier-btn {
+  padding: 0 7px;
+}
+.shell-row[data-fit='3'] .shell-tools .theme-chip {
+  padding-left: calc(var(--space-2) - 2px);
+  padding-right: calc(var(--space-2) - 2px);
+}
+.shell-row[data-fit='3'] .shell-timing-btn {
+  padding: 0 5px;
+}
+.shell-row[data-fit='3'] .shell-timing-btn > .timesync {
+  min-width: 0;
+  max-width: 8px;
+  overflow: hidden;
+}
+.shell-timing-btn > .timesync > .dot {
+  flex: none;
+}
+/* The slot timing off the FT screens is drawn from md up, as the top bar drew it: at the small size
+   the row there keeps its lines for the sections and the transmit buttons. Operate and Tempo
+   (`.shell-row--ft`) keep it at every size. */
+[data-viewport='sm'] .shell-row:not(.shell-row--ft) :is(.slot-clock, .clock-stack, .timesync, .clock-repair, .dt-readout, .shell-timing),
+[data-viewport='xs'] .shell-row:not(.shell-row--ft) :is(.slot-clock, .clock-stack, .timesync, .clock-repair, .dt-readout, .shell-timing) {
+  display: none;
+}
 /* Where the row is tight (md and narrower) the area's own word gives its room to the tools: the area
    is already the lit button in the bar above. */
 [data-viewport='xs'] .shell-row-label,
 [data-viewport='sm'] .shell-row-label,
 [data-viewport='md'] .shell-row-label {
+  display: none;
+}
+/* …and wherever the row's line is full (its fit level, shell/useBarFit): the word is the first thing
+   to leave it, before the slot timing folds. */
+.shell-row[data-fit='1'] .shell-row-label,
+.shell-row[data-fit='2'] .shell-row-label,
+.shell-row[data-fit='3'] .shell-row-label {
   display: none;
 }
 

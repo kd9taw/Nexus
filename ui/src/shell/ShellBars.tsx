@@ -4,8 +4,8 @@
 //   global bar   brand · call/grid · the eight areas · status lane · TX lamp · dial+mode · CAT ·
 //                the NOW chips · mode badge · UTC
 //   second row   the area's sections · screen tools (Help, Field, the RX level, the mode tier and the
-//                Tx cycle where the top bar had them, and on the FT screens the slot timing) · on the
-//                screens with no cockpit, the four transmit buttons at the right end
+//                Tx cycle and the slot timing where the top bar had them) · on the screens with
+//                no cockpit, the four transmit buttons at the right end
 //
 // What this module guarantees:
 //   · WHICH SCREEN GETS WHAT IS ONE TABLE (screenChrome.ts `chromeFor`), not a prop per screen threaded
@@ -58,7 +58,8 @@ import { useShellChrome, type ShellChrome } from '../features/selfFed/shell'
 import { AreaNav, ModeBadge, SectionNav } from './ShellNav'
 import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
-import { FIT, useBarFit } from './useBarFit'
+import { FIT, ROW_FIT, ROW_FIT_MAX, useBarFit } from './useBarFit'
+import { useViewportClass, viewportAtLeast } from '../useViewport'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -521,6 +522,84 @@ function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }
   )
 }
 
+/** THE SLOT TIMING: the countdown to the next slot, the clock chip (Repair clock beside it when the
+ *  clock check found a fault Windows can fix) and DT. The top bar's own, in its order. */
+function SlotTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
+  const countdown = (radio.nextSlotMs / 1000).toFixed(1)
+  return (
+    <>
+      <div className="slot-clock" title={t('topbar.slotClock.title')}>
+        <span className="slot-count">{countdown}s</span>
+        <span className="slot-label">{t('topbar.slotClock.label')}</span>
+      </div>
+      {radio.clockRepairAvailable ? (
+        <span className="clock-stack">
+          <ClockChip radio={radio} />
+          <ClockRepair radio={radio} keyed={isOnAir(radio) || radio.tuning} />
+        </span>
+      ) : (
+        <ClockChip radio={radio} />
+      )}
+      <span className={`dt-readout${Math.abs(dtSec) > 0.5 ? ' bad' : ''}`} title={t('topbar.dt.title')}>
+        {dtLabel(dtSec)}
+      </span>
+    </>
+  )
+}
+
+/** The slot timing where the row's line cannot hold it beside the transmit buttons (the screens with
+ *  no cockpit, a narrow window or long words): it folds behind one button, as the NOW chips fold
+ *  behind theirs. The button's face is the clock chip itself, so what the clock check says is still
+ *  read from the row (on the tightest line, the chip's dot alone: the sheet clips the words, and the
+ *  button keeps them as its name); it opens the whole of the timing in a panel under the row, each part exactly as
+ *  it is in the line. Esc or a press outside closes it and the keyboard goes back to the button. */
+function FoldedTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      button.current?.focus({ preventScroll: true })
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onDown)
+    }
+  }, [open])
+  return (
+    <div className="shell-timing" ref={wrap}>
+      <button
+        ref={button}
+        type="button"
+        className="shell-timing-btn"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <ClockChip radio={radio} />
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      {open && (
+        // A dialog to the stop layer, as the NOW panel is: a stop control it covers gets its mirror
+        // above it. Not modal: the page behind stays live.
+        <div id={panelId} className="shell-timing-panel" role="dialog" aria-label={t('frame.timing.title')}>
+          <SlotTiming radio={radio} dtSec={dtSec} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** THE GLOBAL BAR. */
 export function GlobalBar() {
   const c = useShellChrome()
@@ -828,21 +907,28 @@ function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: Sh
  *  "what moved" guide from Help. */
 export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () => void }) {
   const c = useShellChrome()
-  if (!c) return null
-  const screen = chromeFor(c.view)
+  const row = useRef<HTMLDivElement>(null)
+  // THE ROW'S FIT LEVEL, on the screens with no cockpit from md up (below md the slot timing is not
+  // drawn there): where its line cannot hold the sections, the tools and the four transmit buttons,
+  // the area's word leaves it, then the slot timing folds behind its button, and then the button and
+  // the tools tighten until the row needs no more width than it does without the timing (useBarFit). So the timing never pushes the
+  // transmit buttons onto another line. Measured before paint, as the bar's levels are, and taken
+  // again when the words, the screen or the size class change. The FT screens keep the timing whole.
+  const screen = c ? chromeFor(c.view) : null
+  const vc = useViewportClass()
+  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, screen?.txCluster && viewportAtLeast(vc, 'md') ? ROW_FIT_MAX : 0)
+  if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c
-  const onAir = isOnAir(radio)
-  const countdown = (radio.nextSlotMs / 1000).toFixed(1)
   const area = areaById(areaOf(c.view))
   return (
-    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`}>
+    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={fit}>
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>
       <SectionNav />
 
-      <div className="shell-tools" role="group" aria-label={t('frame.tools.aria')}>
+      <div className="shell-tools" data-fit-content="" role="group" aria-label={t('frame.tools.aria')}>
         {/* Help is in the group every screen with a row has, so the guide is one click away there. */}
         <Menu
           trigger={
@@ -878,25 +964,10 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
             <TxCycle radio={radio} tx={tx} compact={!screen.ft} />
           </>
         )}
-        {screen.ft && (
-          <>
-            <div className="slot-clock" title={t('topbar.slotClock.title')}>
-              <span className="slot-count">{countdown}s</span>
-              <span className="slot-label">{t('topbar.slotClock.label')}</span>
-            </div>
-            {radio.clockRepairAvailable ? (
-              <span className="clock-stack">
-                <ClockChip radio={radio} />
-                <ClockRepair radio={radio} keyed={onAir || radio.tuning} />
-              </span>
-            ) : (
-              <ClockChip radio={radio} />
-            )}
-            <span className={`dt-readout${Math.abs(link.dtSec) > 0.5 ? ' bad' : ''}`} title={t('topbar.dt.title')}>
-              {dtLabel(link.dtSec)}
-            </span>
-          </>
-        )}
+        {/* The slot timing (the countdown, Sync with Repair clock beside it, DT): on the FT screens, and
+            on the screens with no cockpit from md up, where the top bar drew it too. There it gives
+            way before the transmit buttons would be pushed off the line: it folds behind its button. */}
+        {screen.tierTools && (fit >= ROW_FIT.fold ? <FoldedTiming radio={radio} dtSec={link.dtSec} /> : <SlotTiming radio={radio} dtSec={link.dtSec} />)}
 
         {/* Live-polled meter (100 ms, lock-free backend) — the meter's own title carries the
             live dB readout, so the wrapper title stays static. While receive audio plays here, the

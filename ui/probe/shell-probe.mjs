@@ -18,13 +18,23 @@
 //      its whole face, at least 32 px tall, one of the row's four in their order, the row's last item and at its
 //      right end, enabled; and at one size it stands at the same place on all eleven wherever the row is one line.
 //      (That it does not move with the radio's state or a status message is topbarnow's and topbar's.)
+//   5. THE SLOT TIMING IS ON THE ELEVEN SCREENS, AND NEVER MOVES THEIR TRANSMIT BUTTONS. From md up the countdown, the
+//      clock chip (with Repair clock when it is offered) and DT are in the second row, in the line or behind the one
+//      button the row folds them into; the button opens all of it inside the window. In each of the nine languages,
+//      with Repair clock offered, narrowing a window from 1700 to 1100 px a step at a time (pinned at 100 %) and at the
+//      laptop's fit, 1920×1080 and 3440×1440: within a size class the row's level never falls as the window narrows;
+//      below its tightest level the row is one line; and at every width Stop TX stands where it stands in the
+//      same window with no slot timing drawn (the twin: the timing hidden and the row's spacing at stock), or on a
+//      line above that, never lower and never further left. Below md the timing is not drawn there.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
 //   · the bar made wider than a 1366 px window by a planted block (promise 2 must see a second line);
-//   · the second row cut to one clipped line packed to the left at the floor (promise 4 must lose Stop TX).
+//   · the second row cut to one clipped line packed to the left at the floor (promise 4 must lose Stop TX);
+//   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
+//     out of a wide row (promise 5 must name it missing).
 //
-// SHELL_ONLY=nav|languages|order|stop narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
+// SHELL_ONLY=nav|languages|order|stop|timing narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
 // exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { FHD, FLOOR, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
@@ -195,7 +205,154 @@ try {
     if (!caught) { console.error('shell-probe: CONTROL FAILED — with the row clipped Stop TX still read as on screen; promise 4 cannot fail'); code = code || 1 }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the three controls are caught`)
+  // ── 5. the slot timing on the eleven screens ───────────────────────────────────────────────────────────────────
+  if (want('timing')) {
+    /** The row's timing and its Stop TX, as drawn. Null before the app has published this window's size. */
+    const TIMING = `(() => {
+      const d = document.documentElement, row = document.querySelector('.shell-row')
+      const z = parseFloat(getComputedStyle(d).getPropertyValue('--ui-zoom')) || 1
+      const vwE = parseFloat(d.style.getPropertyValue('--vw-eff'))
+      if (!row || !d.getAttribute('data-viewport') || !Number.isFinite(vwE) || Math.abs(vwE * z - innerWidth) > 1) return null
+      const r1 = (v) => Math.round(v * 10) / 10
+      const drawn = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+      const inside = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 }
+      const onTop = (e) => { const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t != null && (t === e || e.contains(t)) }
+      const lines = (el) => new Set([...el.children].filter(drawn).map((e) => { const r = e.getBoundingClientRect(); return Math.round((r.top + r.height / 2) / (10 * z)) })).size
+      const tools = row.querySelector('.shell-tools'), stop = row.querySelector('.op-controls [data-stop-control="stop-tx"]'), q = stop?.getBoundingClientRect()
+      const part = (root, sel) => { const e = root?.querySelector(sel); return drawn(e) && inside(e) && onTop(e) }
+      const parts = (root) => ({ slot: part(root, '.slot-clock'), chip: part(root, '.timesync'), dt: part(root, '.dt-readout'), repair: part(root, '.clock-repair-btn'), note: part(root, '.clock-repair-note') })
+      const panel = row.querySelector('.shell-timing-panel')
+      return { vp: d.getAttribute('data-viewport'), level: Number(row.dataset.fit), rowLines: lines(row), toolLines: lines(tools), rowH: r1(row.getBoundingClientRect().height / z),
+        stop: q ? [q.left, q.top].map(r1) : null, inline: parts(tools.querySelector(':scope > .shell-timing') ? null : tools), button: part(tools, ':scope > .shell-timing > .shell-timing-btn'),
+        panel: panel ? parts(panel) : null, focusOnButton: document.activeElement === tools.querySelector('.shell-timing-btn'),
+        pageSideways: Math.max(0, document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth) }
+    })()`
+    /** The twin: the same row with no slot timing drawn, and the spacing the row's tightest level changes put back
+     *  to the sheet's stock values (shell.css `.shell-row`, `.shell-tools`, `.tier-btn`, `.theme-chip`). */
+    const TWIN = '.shell-row :is(.slot-clock,.clock-stack,.timesync,.dt-readout,.shell-timing){display:none!important}' +
+      '.shell-row[data-fit]{column-gap:8px!important;padding-left:10px!important}.shell-row[data-fit] .shell-tools{column-gap:8px!important}' +
+      '.shell-row[data-fit] .shell-tools .tier-btn{padding:0 9px!important}.shell-row[data-fit] .shell-tools .theme-chip{padding-left:var(--space-2)!important;padding-right:var(--space-2)!important}'
+    const REPAIR = { 'probe.radio': JSON.stringify({ clockRepairAvailable: true }) }
+    const widths = []
+    for (let w = 1700; w >= 1100; w -= 40) widths.push(offMatrix(w, 800))
+    /** One page on `view`, read at each of `sizes` (a real resize each time), with `css` planted first. */
+    const read = async (view, sizes, storage, css = null) => {
+      const page = await app.openPage(view, sizes[0], storage)
+      const out = []
+      try {
+        if (!(await app.settle(page, TIMING))) return sizes.map((s) => [s, null])
+        if (css) await style(page, css)
+        for (const s of sizes) {
+          await page.resize(s)
+          const m = await app.settle(page, TIMING)
+          out.push([s, m && (await page.activeView()) !== view ? null : m])
+        }
+      } finally {
+        await page.close()
+      }
+      return out
+    }
+    /** What is wrong with one reading against its twin, as words. */
+    const timingFaults = (m, twin, repair) => {
+      const out = []
+      const want = ['slot', 'chip', 'dt', ...(repair ? ['repair', 'note'] : [])]
+      if (m.level < 2) { const gone = want.filter((k) => !m.inline[k]); if (gone.length) out.push(`not in the line: ${gone.join(', ')}`) }
+      else if (!m.button) out.push(`level ${m.level} and the timing's button is not on screen`)
+      if (m.level < 3 && (m.rowLines !== 1 || m.toolLines !== 1)) out.push(`level ${m.level} and the row is ${m.rowLines} line(s), its tools ${m.toolLines}`)
+      if (m.pageSideways > 0) out.push(`the page scrolls sideways by ${m.pageSideways} px`)
+      if (!m.stop || !twin.stop) out.push('no Stop TX in the row')
+      else {
+        if (Math.abs(m.stop[0] - twin.stop[0]) > 0.6) out.push(`Stop TX is at x ${m.stop[0]}, ${twin.stop[0]} with no timing`)
+        if (m.stop[1] > twin.stop[1] + 0.6) out.push(`Stop TX is at y ${m.stop[1]}, pushed down from ${twin.stop[1]} with no timing`)
+      }
+      if (m.rowH > twin.rowH + 0.6) out.push(`the row is ${m.rowH} px tall, ${twin.rowH} with no timing`)
+      return out
+    }
+    // In every language with Repair clock offered (the widest timing): the Logbook, a Hunt screen (the longest
+    // sections) and Settings (no sections at all). All eleven in English without it.
+    const CASES = [...LOCALES.flatMap((loc) => ['logbook', 'needed', 'settings'].map((v) => [loc, v, true])), ...ROW_STOP.map((v) => ['en', v, false])]
+    const SIZES = [...widths, LAPTOP, FHD, UWQHD]
+    const jobs = CASES.map(([loc, view, repair]) => async () => {
+      const st = { 'nexus.locale': loc, ...(repair ? REPAIR : {}) }
+      // The sweep is pinned at 100 %; the three screens after it are at the app's own fit.
+      const tip = [...(await read(view, widths, { ...st, ...PIN })), ...(await read(view, [LAPTOP, FHD, UWQHD], st))]
+      const twin = [...(await read(view, widths, { ...st, ...PIN }, TWIN)), ...(await read(view, [LAPTOP, FHD, UWQHD], st, TWIN))]
+      return [loc, view, repair, tip, twin]
+    })
+    let rows = 0
+    const reached = new Set()
+    for (const [loc, view, repair, tip, twin] of await pool(jobs, 4)) {
+      // A size class is its own run: the area's word is drawn from lg up, so the row's needs change at the class's edge.
+      let last = -1, lastVp = null
+      const steps = []
+      SIZES.forEach((s, i) => {
+        const at = `${loc} ${view}${repair ? ', Repair clock offered,' : ''} at ${s.name}`
+        const m = tip[i][1], t = twin[i][1]
+        if (!m || !t) { never(`${at}: never drew`); return }
+        rows++
+        reached.add(m.level)
+        if (i < widths.length) {
+          if (m.vp !== lastVp) { last = -1; lastVp = m.vp }
+          if (m.level < last) red(`${at}: the row's level fell from ${last} to ${m.level} as the window narrowed`)
+          if (m.level !== last) steps.push(`${m.level} from ${s.w} (${m.vp})`)
+          last = Math.max(last, m.level)
+        }
+        const faults = timingFaults(m, t, repair)
+        if (faults.length) red(`${at} [${m.vp}, level ${m.level}]: ${faults.join('; ')}`)
+      })
+      console.log(`shell-probe: TIMING ${loc} ${view}${repair ? ' +repair' : ''}, 1700 → 1100 px: level ${steps.join(', ')}`)
+    }
+    console.log(`shell-probe: TIMING ${rows} rows over ${CASES.length} cases × ${SIZES.length} sizes; levels reached: ${[...reached].sort().join(', ')}`)
+    if (![0, 1, 2, 3].every((l) => reached.has(l))) red(`the sweep reached only level(s) ${[...reached].sort().join(', ')} of 0, 1, 2, 3 — it did not exercise the fold`)
+
+    // The button opens all of it inside the window, at the tightest level, in every language; Esc gives the
+    // keyboard back to the button.
+    for (const [loc, res] of await pool(LOCALES.map((loc) => async () => {
+      const page = await app.openPage('needed', offMatrix(1100, 800), { 'nexus.locale': loc, ...REPAIR, ...PIN })
+      try {
+        const m = await app.settle(page, TIMING)
+        if (!m || !m.button) return [loc, { closed: m }]
+        await page.evaluate(`document.querySelector('.shell-timing-btn').click()`)
+        await sleep(150)
+        const open = await page.evaluate(TIMING)
+        await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+        await sleep(150)
+        return [loc, { closed: m, open, after: await page.evaluate(TIMING) }]
+      } finally {
+        await page.close()
+      }
+    }), 4)) {
+      const at = `${loc} needed at 1100 px, the timing's panel`
+      if (!res.closed) { never(`${at}: never drew`); continue }
+      if (!res.open) { red(`${at}: level ${res.closed.level} and no button to open`); continue }
+      const gone = res.open.panel ? Object.entries(res.open.panel).filter(([, ok]) => !ok).map(([k]) => k) : ['the panel']
+      if (gone.length) red(`${at}: not on screen and on top in the open panel: ${gone.join(', ')}`)
+      if (res.open.stop.join() !== res.closed.stop.join()) red(`${at}: Stop TX moved from ${res.closed.stop} to ${res.open.stop} when the panel opened`)
+      if (res.after.panel || !res.after.focusOnButton) red(`${at}: after Esc the panel is ${res.after.panel ? 'still open' : 'closed'} and the keyboard is ${res.after.focusOnButton ? '' : 'not '}on the button`)
+    }
+
+    // Below md the timing is not drawn on these screens (the top bar dropped it there too). Pinned at 100 %, so
+    // the floor is the small size it is on a real screen (at the harness's fit it is zoomed out to md).
+    const [[, small]] = await read('logbook', [FLOOR], { ...REPAIR, ...PIN })
+    if (!small || !['sm', 'xs'].includes(small.vp)) never(`logbook at the floor: ${small ? `drew at ${small.vp}, not below md` : 'never drew'}`)
+    else if (small.button || Object.values(small.inline).some(Boolean)) red(`logbook at the floor [${small.vp}]: slot timing is drawn below md`)
+
+    // CONTROL: the timing's button made 30em wide on a full row.
+    const full = [offMatrix(1100, 800)]
+    const [[, wide]] = await read('needed', full, { ...REPAIR, ...PIN }, '.shell-timing-btn{min-width:30em!important}')
+    const [[, wideTwin]] = await read('needed', full, { ...REPAIR, ...PIN }, TWIN)
+    const pushed = wide && wideTwin ? timingFaults(wide, wideTwin, true) : []
+    console.log(`shell-probe: CONTROL the timing's button 30em wide at 1100 px: ${pushed.join('; ') || 'nothing wrong read'}`)
+    if (!pushed.some((f) => f.includes('pushed down') || f.includes('px tall'))) { console.error('shell-probe: CONTROL FAILED — a 30em button on a full row did not read as pushing Stop TX; promise 5 cannot fail'); code = code || 1 }
+    // CONTROL: DT taken out of a wide row.
+    const [[, noDt]] = await read('logbook', [FHD], REPAIR, '.shell-row .dt-readout{display:none!important}')
+    const [[, noDtTwin]] = await read('logbook', [FHD], REPAIR, TWIN)
+    const missed = noDt && noDtTwin ? timingFaults(noDt, noDtTwin, true) : []
+    console.log(`shell-probe: CONTROL DT hidden at ${FHD.name}: ${missed.join('; ') || 'nothing wrong read'}`)
+    if (!missed.some((f) => f.includes('not in the line: dt'))) { console.error('shell-probe: CONTROL FAILED — a row without DT read as whole; promise 5 cannot fail'); code = code || 1 }
+  }
+
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the five controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

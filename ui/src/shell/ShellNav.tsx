@@ -440,7 +440,7 @@ export function SectionNav() {
   const clubBoardOn = c.fdActive && c.onClubBoard != null
   return (
     <TooltipProvider>
-      <nav className="shell-sections" aria-label={t('frame.sections.aria', { area: areaLabel(area) })}>
+      <nav className="shell-sections" data-fit-content="" aria-label={t('frame.sections.aria', { area: areaLabel(area) })}>
         {sections.filter(isOn).map((view) => {
           const { label, title } = sectionWords(view, c.contest)
           const active = view === c.view

@@ -324,7 +324,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         Japanese or Chinese; a full bar gives way in its order (version, feed chips,
                         every chip, the dial's Hz, spacing) as a window narrows; the second row's
                         Stop TX is on screen, topmost and at the right end on the eleven screens
-                        without a cockpit; with three planted controls that must be caught
+                        without a cockpit; the slot timing is on those screens from md up, in the
+                        line or behind its button, and Stop TX stands where it does with no timing
+                        drawn; with five planted controls that must be caught
                         (ui/probe/shell-probe.mjs)
   --desktop journeys    the first-run journeys in the real app, at the CORE screens in the
                         dark and light themes: About you with both questions, "Two or more"

@@ -3,10 +3,11 @@
 // THE SHELL'S BARS AT EVERY SIZE CLASS — COMPUTED, never presence-matched.
 //
 // What is in the two bars is decided by the screen (ShellBars `chromeFor`), not by the window's size:
-// off the FT screens the FT-only items (the mode tier, the Tx cycle, the slot countdown, Sync and DT)
-// are not drawn at any size, and the screens with no cockpit carry the four transmit buttons at the
-// right end of the second row. The only thing a size class changes is on the FT screens at sm and xs:
-// the eleven pills fold into one mode button and the Tx cycle loses its small captions. That fold is
+// the screens with no cockpit carry the four transmit buttons at the right end of the second row,
+// with the mode tier's one button, the Tx cycle and the slot timing (the countdown, Sync and DT) in
+// its tools. A size class changes two things, both at sm and xs: on the FT screens the eleven pills
+// fold into one mode button and the Tx cycle loses its small captions, and on the screens with no
+// cockpit the slot timing is not drawn. Both are
 // CSS keyed on `[data-viewport]`, which jsdom never applies, so this file applies it: it reads the
 // sheets the bars render under (styles.css, cockpit-panes.css, shell/shell.css, in import order),
 // renders the REAL bars as App draws them on the Contest screen, Operate and Tempo, and computes at
@@ -358,9 +359,21 @@ describe('the shell’s bars at every size class', () => {
     }
   })
 
-  it('the screens without FT draw none of the FT-only items, and keep everything else at every size', () => {
+  it('the screens without FT keep the slot timing from md up and drop it at sm and xs, and keep everything else at every size', () => {
     const { container } = bar('fieldDay')
-    expect(q(container, '.slot-clock, .timesync, .clock-repair, .dt-readout')).toEqual([])
+    // The slot timing the top bar drew here: in the tools, and off the screen at the small size only,
+    // as the top bar had it.
+    const timing = [
+      one(container, '.shell-tools > .slot-clock'),
+      one(container, '.shell-tools > .clock-stack'),
+      one(container, '.shell-tools > .clock-stack > .timesync'),
+      one(container, '.shell-tools > .clock-stack > .clock-repair'),
+      one(container, '.shell-tools > .dt-readout'),
+    ]
+    for (const vp of VIEWPORTS) {
+      document.documentElement.dataset.viewport = vp
+      for (const el of timing) expect(hidden(el), `${vp}: ${el.className}`).toBe(SMALL.has(vp))
+    }
     // The mode tier and the Tx cycle the top bar drew here are kept, compact: the one menu button and
     // never the eleven pills, and the cycle's three buttons with their captions for the ear only.
     expect(q(container, '.shell-tools > .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn)')).toEqual([])

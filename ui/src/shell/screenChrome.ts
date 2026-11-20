@@ -9,11 +9,14 @@ import { areaById, areaOf } from './areas'
 export interface ScreenChrome {
   /** The second row is drawn. Conditions has none: its own board row stands there. */
   row: boolean
-  /** Operate and Tempo: the mode tier, the Tx cycle, the slot clock, Sync and DT ride the row. */
+  /** Operate and Tempo: the mode tier, the Tx cycle and the slot timing ride the row whole, at
+   *  every size. */
   ft: boolean
-  /** The mode tier's menu and the Tx cycle are in the row: the FT screens, and every screen whose
-   *  row carries the transmit buttons. The top bar drew both on those screens, and a control the
-   *  operator had on a screen stays on it until its removal has the maintainer's yes. */
+  /** The mode tier's menu, the Tx cycle and the slot timing (the slot clock, Sync with Repair clock,
+   *  DT) are in the row: the FT screens, and every screen whose row carries the transmit buttons.
+   *  The top bar drew them all on those screens, and a control the operator had on a screen stays
+   *  on it until its removal has the maintainer's yes. Off the FT screens the tier and the cycle
+   *  are compact, and the slot timing is drawn from md up, as the top bar drew it. */
   tierTools: boolean
   /** The bar's dial is the frequency CONTROL (band menu, editable readout). Off where the screen
    *  has its own frequency authority, and there the bar shows the dial as text. */

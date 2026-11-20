@@ -22,45 +22,69 @@
 //     chip's words, the language), not on every render: the status lane and anything else marked
 //     `data-fit-floor` count as their floor, so a message arriving never changes the level.
 //   · WHERE NOTHING IS MEASURABLE (jsdom, a hidden window) the level is 0: every item is in the DOM.
+//
+// THE SECOND ROW IS FITTED BY THE SAME RULE, on the screens whose row carries the four transmit
+// buttons (ShellBars `SectionRow`), so the slot timing never pushes those buttons onto another line:
+//   0  the slot timing (the countdown, the clock chip with Repair clock, DT) is in the line
+//   1  the area's own word at the row's left end is gone (it is drawn from lg up, and the area is
+//      already the lit button in the bar above)
+//   2  the slot timing is behind one button whose face is the clock chip
+//   3  the button's face is the chip's dot alone and the tools' spacing is tightened, so the row
+//      needs no more width than it does with no slot timing in it
+// Past that the row wraps exactly where it would with no slot timing at all.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** The level from which each thing gives way (see the header). */
 export const FIT = { noVersion: 1, foldRest: 2, foldAll: 3, shortDial: 4, tight: 5, noBrand: 6 } as const
 export const FIT_MAX = FIT.noBrand
+/** The second row's levels (see the header). */
+export const ROW_FIT = { noLabel: 1, fold: 2, tight: 3 } as const
+export const ROW_FIT_MAX = ROW_FIT.tight
 
 /** The width the bar's children need on one line, in the bar's own layout px: each child at its
  *  drawn width (a `data-fit-floor` child at its minimum, which is all it insists on), their margins,
- *  the gaps between them and the bar's padding. */
+ *  the gaps between them and the bar's padding. A `data-fit-content` child is a line of its own
+ *  things that grows or wraps in the room it is given (the second row's sections and tools): it
+ *  counts as what those need on one line, by the same sum, not as the box it was drawn in. */
 export function neededWidth(bar: HTMLElement): number {
-  const style = getComputedStyle(bar)
-  const px = (v: string) => parseFloat(v) || 0
   // Under the app's zoom a rect is in visual px and `clientWidth` in layout px: one ratio converts.
   const rect = bar.getBoundingClientRect().width
   const scale = rect > 0 && bar.offsetWidth > 0 ? rect / bar.offsetWidth : 1
-  let sum = px(style.paddingLeft) + px(style.paddingRight)
-  let n = 0
-  const count = (els: Element[]) => {
-    for (const el of els as HTMLElement[]) {
-      const s = getComputedStyle(el)
-      if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue
-      // A child with no box of its own (the areas' nav on the narrowest window) stands in the bar's
-      // line as its children do: each of them is an item of the line.
-      if (s.display === 'contents') {
-        count(Array.from(el.children))
-        continue
+  const px = (v: string) => parseFloat(v) || 0
+  const line = (box: HTMLElement): number => {
+    const style = getComputedStyle(box)
+    let sum = px(style.paddingLeft) + px(style.paddingRight)
+    let n = 0
+    const count = (els: Element[]) => {
+      for (const el of els as HTMLElement[]) {
+        const s = getComputedStyle(el)
+        if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue
+        // A child with no box of its own (the areas' nav on the narrowest window) stands in the bar's
+        // line as its children do: each of them is an item of the line.
+        if (s.display === 'contents') {
+          count(Array.from(el.children))
+          continue
+        }
+        const own = el.hasAttribute('data-fit-floor')
+          ? px(s.minWidth)
+          : el.hasAttribute('data-fit-content')
+            ? line(el)
+            : el.getBoundingClientRect().width / scale
+        sum += own + px(s.marginLeft) + px(s.marginRight)
+        n++
       }
-      const own = el.hasAttribute('data-fit-floor') ? px(s.minWidth) : el.getBoundingClientRect().width / scale
-      sum += own + px(s.marginLeft) + px(s.marginRight)
-      n++
     }
+    count(Array.from(box.children))
+    return sum + px(style.columnGap) * Math.max(0, n - 1)
   }
-  count(Array.from(bar.children))
-  return sum + px(style.columnGap) * Math.max(0, n - 1)
+  return line(bar)
 }
 
 /** The bar's fit level (see the header). `words` is anything whose change re-words the bar (the
- *  language): the fit is taken again from level 0 when it changes. */
-export function useBarFit(bar: RefObject<HTMLElement>, words: string): number {
+ *  language): the fit is taken again from level 0 when it changes. `max` is the last level there is:
+ *  the global bar's six, or the one level of the second row (ShellBars `SectionRow`), which is fitted
+ *  by the same rule. */
+export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: number = FIT_MAX): number {
   const [fit, setFit] = useState({ level: 0, pass: 0 })
   // What the last settled fit measured: the bar's width and what its content needed at that level.
   const settled = useRef('')
@@ -78,12 +102,15 @@ export function useBarFit(bar: RefObject<HTMLElement>, words: string): number {
   useLayoutEffect(() => {
     const el = bar.current
     if (!el) return
-    if (fit.level < FIT_MAX && neededWidth(el) > el.clientWidth + 0.5) {
+    // A line full to within half a px counts as not fitting: the browser breaks a line the moment its
+    // things exceed it by any fraction, and `clientWidth` is the line's room rounded to a whole px.
+    // Where nothing is measurable the line has no room to compare against, and the level stays.
+    if (fit.level < max && el.clientWidth > 0 && neededWidth(el) > el.clientWidth - 0.5) {
       setFit((f) => ({ ...f, level: f.level + 1 }))
       return
     }
     settled.current = signature(el)
-  }, [bar, fit])
+  }, [bar, fit, max])
 
   // The bar or one of its children changed size: if that changed what was measured, fit again.
   const observer = useRef<ResizeObserver | null>(null)

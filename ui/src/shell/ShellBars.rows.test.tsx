@@ -77,9 +77,9 @@ describe('the shell’s two bars', () => {
     const row = container.querySelector('.shell-row')!
     expect(order(row)).toEqual(['shell-row-label', 'shell-sections', 'shell-tools', 'op-controls'])
     expect([...row.querySelectorAll('.op-controls > button')].map((b) => b.textContent)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
-    // No slot timing off the FT screens. The mode tier and the Tx cycle the top bar drew here are
-    // kept in the tools, the tier as its one menu button.
-    expect(row.querySelector('.slot-clock, .timesync, .dt-readout')).toBeNull()
+    // What the top bar drew here is kept in the tools: the mode tier as its one menu button, the Tx
+    // cycle, and the slot timing in the top bar's order, in front of the RX level.
+    expect([...row.querySelector('.shell-tools')!.children].map((c) => c.className.split(' ')[0]).slice(-4)).toEqual(['slot-clock', 'timesync', 'dt-readout', 'rx-level'])
     expect(row.querySelectorAll('.shell-tools > .tier-toggle:not(.tx-period) > .tier-btn')).toHaveLength(1)
     expect(row.querySelectorAll('.shell-tools > .tx-period > .tier-btn')).toHaveLength(3)
   })
