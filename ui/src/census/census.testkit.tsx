@@ -40,11 +40,18 @@
 //     dot row marks, read whole and walked, so every step a Next or a step dot reaches is covered); a
 //     tab or disclosure (`› tab:`, `› open:`, read by what it added, and walked); or controls added in
 //     place (`› after:`, read only). Each state is read once, and a dialog two routes open is walked
-//     once per job. A wizard's empty boxes are typed from the fixture (CENSUS_FIELD_INPUT) where its
-//     Next needs them. Not pressed: the controls that put a dialog away (Close, Cancel, Done, …), and
-//     the controls that would key the transmitter in the real app (TX_DENY: the walk stops before
-//     them); the api's keying guard (census.api.ts KEYING_CALLS) fails the job if a press inside a
-//     dialog reaches a call that keys, so a new one is found, never pressed silently.
+//     once per job; two dialogs that share a title but show different controls are both walked. A
+//     wizard's empty boxes are typed from the fixture (CENSUS_FIELD_INPUT) where its Next needs them.
+//     Not pressed: a control whose name is exactly one that puts a dialog away (Close, Cancel, Done,
+//     No, Not now, ×). What the walk could not reach again (a route that no longer replays, a control
+//     not found after one) is listed in the manifest's notes by the generator.
+//   · Transmit: the census never presses a control that would key the transmitter, anywhere. A
+//     control whose name, title or id says transmit in words is refused before the press (the
+//     transmit rule, TRANSMIT_WORDS), and is read, never pressed. Every api command is classed in
+//     census.commands.ts; the mock throws on a transmit command, and the job fails, named, if one is
+//     reached at any point (a press with an innocent name, a mount, a gesture, typing). Commands that
+//     drive hardware or reach outward are pressed only against the mock, which every shard proves
+//     answers every export before its first press.
 //   · Gestures: a surface no control opens is opened by its gesture (GESTURES: the Logbook's contact
 //     card, a double-click on a row) and walked like a dialog.
 //   · Not walked: pop-out windows and right-click context menus. A press that moves to another
@@ -65,7 +72,7 @@ import { join } from 'node:path'
 import { expect, vi } from 'vitest'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
-import { keyingGuard } from './census.api'
+import { CENSUS_MOCK, transmitGuard } from './census.api'
 import { CENSUS_FIELD_INPUT, CENSUS_NOW, selectCensusFixture } from './census.fixtures'
 import { compareCensus, readLedger } from './census.ledger'
 import { SECTIONS, entryKey, fixtureOf, normalise, readManifest, sortEntries, type Entry, type Job } from './census.plan'
@@ -156,7 +163,27 @@ const settle = async (rounds = 2) => {
       await vi.advanceTimersByTimeAsync(50)
     })
     vi.setSystemTime(CENSUS_NOW)
+    checkTransmit()
   }
+}
+
+/** What the census is doing now (the job, and the press, mount, gesture or typing in hand), so a
+ *  transmit command reached at any point is named with what reached it. */
+let jobNow = ''
+let doing = ''
+
+/** Fails the job if a transmit command was reached since the last check (census.api.ts records each
+ *  call and throws). Checked after every settle, so a call made at any point (a mount, a press, a
+ *  route replayed to a dialog, a gesture, typing a wizard's boxes) fails the job, named; the record
+ *  is never emptied without this check. */
+function checkTransmit(): void {
+  const g = transmitGuard()
+  if (!g.calls.length) return
+  const calls = [...new Set(g.calls)].join(', ')
+  g.calls.length = 0
+  throw new Error(
+    `census: ${jobNow} — ${doing} reached ${calls}, a transmit command (census.commands.ts). The census never presses a control that keys the transmitter: name the control in TRANSMIT_CONTROLS (census.testkit.tsx) so it is refused before the press, or find what else called it.`,
+  )
 }
 
 /** Stubs for what jsdom lacks, and the fixed clock. Call once per file, before the first mount. */
@@ -207,6 +234,7 @@ async function mount(job: Job, fresh = false): Promise<void> {
   localStorage.setItem('nexus.locale', 'en')
   for (const [k, v] of Object.entries(f.storage)) localStorage.setItem(k, v)
   window.location.hash = `#${job.section}`
+  doing = `mounting ${job.section}`
   // Every job starts from freshly imported app modules, so a module's own state (the memories store,
   // the durable-storage cache, a feed's last answer) cannot carry from one job to the next and make a
   // job's census depend on which jobs ran before it in its shard. A remount within the job keeps them.
@@ -241,17 +269,104 @@ function clickable(el: Element): boolean {
   if (el.closest('.mode-nav') && el.matches('.mode-btn')) return false
   if (el.matches('input, select, textarea, [contenteditable="true"], a[href]')) return false
   if (el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled) return false
+  if (transmitRefusal(el)) return false
   return true
 }
 
-async function press(el: Element): Promise<void> {
-  await act(async () => {
-    if (el.getAttribute('aria-haspopup') === 'menu' && el.hasAttribute('data-state')) {
-      fireEvent.pointerDown(el, { button: 0, ctrlKey: false, pointerType: 'mouse' })
-    } else {
-      fireEvent.click(el)
-    }
-  })
+/**
+ * THE TRANSMIT RULE: the census never presses a control whose press would key the transmitter. A
+ * control whose accessible name, title or id says so in words is refused BEFORE the press, wherever it
+ * is (the screen at rest, a menu, a dialog): it is read, never pressed. The rule goes by words, not
+ * by a list of known controls, so a keying control added later is refused the day it is added. A
+ * control with innocent words whose press reaches a transmit command anyway fails the job, named
+ * (census.api.ts's mock throws and records it; `checkTransmit`), so it is found, never pressed
+ * silently, and then named in TRANSMIT_CONTROLS.
+ */
+const TRANSMIT_WORDS = /\b(?:tx|ptt|tun(?:e|es|ing)|send(?:s|ing)?|cq|key(?:s|ed|ing)?|transmit(?:s|ting)?|beacons?|heartbeats?|live|sign[\s-]?off)\b/i
+/** Controls the words refuse that cannot key the transmitter, each with why. An exception that is
+ *  wrong is caught all the same: its press reaches a transmit command and the job fails. */
+const TRANSMIT_EXCEPTIONS: readonly { name: RegExp; why: string }[] = [
+  // Stopping, and looking: these end a transmission or change only what the screen shows.
+  { name: /^Stop TX$/, why: 'stops a transmission (haltTx)' },
+  { name: /^(?:Show|Hide)\b|^hiding this stops a voice message/, why: 'shows or hides a pane, a meter or a filter' },
+  { name: /^Drag, or use the arrow keys, to resize\b|^Tx messages height$/, why: 'resizes a pane' },
+  { name: /^Sort by\b|^Shift-click to add this column as the next sort key$/, why: 'sorts a list' },
+  { name: /^Show\/hide the colour \+ type key$/, why: 'shows the colour legend' },
+  { name: /\(live-confirmed\)$|^Globe, need-colored, live openings$|^Chase this expedition\b/, why: 'a DXpedition card, the globe or an alert: selects or watches, never works' },
+  { name: /^Heartbeat menu$|^Edit keys$|^Edit the F\d+ macro\b/, why: 'opens a menu or an editor; its items are under the rule themselves' },
+  { name: /^Open the contest logger\b|^Contest mode is on\b|^Opens QO-100 on the Satellites screen\b/, why: 'opens a window or another screen' },
+  // Tuning the receiver: a QSY, a frequency digit, the scope, a memory or a channel (hardware, no key).
+  { name: /^Tune (?:up|down) \d|^Tune to \d+\.\d+$|^Re-tune$|^Scroll a digit to tune it\b|^Scope: /, why: 'moves the dial (hardware), keys nothing' },
+  { name: /^(?:Tight|HiDef|Fast) — /, why: "sets the scope's resolution" },
+  // Settings of the transmit path that key nothing when changed.
+  { name: /^tx (?:1st|2nd)\b|^Hold Tx$|^Auto-cycle \(FT8-style\)|^Skip Tx1\b|^Enter Sends Message$/i, why: 'sets which slot or message a later transmission uses (outward), keys nothing' },
+  { name: /^TX \d+ kHz (?:lower|higher)$|^(?:Tx→Rx|Rx→Tx)$|^Work split\b/, why: 'moves the TX or RX offset or sets split (hardware), keys nothing' },
+  { name: /^Transmit at (?:Slow|Normal|Fast|JS8 40|JS8 60)\b/, why: "sets JS8's transmit speed (js8SetSpeed), keys nothing" },
+  { name: /^SSB transmit bandwidth\b|^Speech Compressor\b|^CW speed match\b/, why: 'a rig or keyer setting (hardware), keys nothing' },
+  { name: /^(?:Q65|MSK144|JT65|FT2|FST4) — /, why: 'picks an operating mode (setMode); a beacon mode (WSPR, FST4W) stays refused' },
+  { name: /— click to change who is at the key$/, why: 'picks the operator at the key (Field Day seat), keys nothing' },
+  // Receiving: arming a decoder or probing a port, each says it never transmits.
+  { name: /^RX armed —|^Arm — auto-decode\b|^Armed automatically when you opened APRS\b|^Start decoding now\b|^Auto — arm the RTTY auto-sequencer\b|^Probe each USB port\b/, why: 'arms a receiver or probes ports; its own words say it never transmits' },
+  // Names that hold a transmit word as data: a contest, a column, a wizard step, a logbook service.
+  { name: /^CQ World-Wide\b|^CQ zone$|^\d\dLicense class/, why: 'a contest, a field or a wizard step named with CQ or transmit' },
+  { name: /^Cards to send\b/, why: "opens the paper QSL cards' queue" },
+  { name: /^Send this QSO with .+ to |^Push .+ to HRDLog\.net\b|^Fetch your online QRZ Logbook\b/, why: 'uploads to or fetches from a logbook service (outward); nothing goes on the air' },
+]
+/** Controls whose words do not say so but whose press keys the transmitter, each with the command
+ *  it reaches. */
+const TRANSMIT_CONTROLS: readonly { name: RegExp; why: string }[] = [
+  { name: /^F\d{1,2}(?!\(empty\))(?=\S)/, why: "is an F-key macro, which sends its message (sendCw and each mode's send); an empty one opens its editor" },
+  { name: /^(?:▶\s*)?Work\b(?! split)/, why: 'works the station or spot (callStation, workSpot)' },
+  { name: /^Hunt\b/, why: 'works the activator (workSpot)' },
+  { name: /, needed\b/, why: 'is a needed spot, which a press works (workSpot)' },
+  { name: /^⇄ Roam\b/, why: 'turns on coordinated QSY, announced on the air (qsySetEnabled)' },
+  { name: /^QRZ\?$/, why: 'broadcasts QRZ? on frequency (broadcast)' },
+]
+
+/** Controls the rule knows by where they are, not by their words (a macro's text, a memory's name,
+ *  a bare "Enable"), each with the command its press reaches. */
+const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
+  { selector: '.quick-replies', why: 'is a one-tap reply chip, which sends its text (sendMessage, broadcast)' },
+  { selector: '.mem-chip, .mv-row-main, .mv-row-tune', why: "recalls a memory, which works it on its screen (workSpot arms Phone's and CW's Enable TX)" },
+  { selector: '.roam-enable button, .roam-controls button:first-child', why: 'turns on coordinated QSY or announces a move, on the air (qsySetEnabled, qsyMoveNow)' },
+]
+
+/** Why the transmit rule refuses `el`, or null. Exported for its own test. */
+export function transmitRefusal(el: Element): string | null {
+  const name = clean(computeAccessibleName(el))
+  const place = TRANSMIT_PLACES.find((p) => el.closest(p.selector))
+  if (place) return `${JSON.stringify(name)} ${place.why}`
+  const title = el.getAttribute('title') ?? ''
+  const named = TRANSMIT_CONTROLS.find((c) => c.name.test(name) || c.name.test(title))
+  if (named) return `${JSON.stringify(name)} ${named.why}`
+  // An exception names the control by its accessible name or its title (a tooltip often carries the
+  // words the rule reads).
+  if (TRANSMIT_EXCEPTIONS.some((x) => x.name.test(name) || x.name.test(title))) return null
+  for (const text of [name, title, el.id]) {
+    const m = TRANSMIT_WORDS.exec(text)
+    if (m) return `${JSON.stringify(text)} says ${JSON.stringify(m[0])}`
+  }
+  return null
+}
+
+async function press(el: Element, where = ''): Promise<void> {
+  const name = clean(computeAccessibleName(el))
+  const refused = transmitRefusal(el)
+  if (refused) throw new Error(`census: the walk was about to press ${JSON.stringify(name)}${where ? ` in ${where}` : ''}, which the transmit rule refuses (${refused})`)
+  doing = `pressing ${JSON.stringify(name)}${where ? ` in ${where}` : ''}`
+  try {
+    await act(async () => {
+      if (el.getAttribute('aria-haspopup') === 'menu' && el.hasAttribute('data-state')) {
+        fireEvent.pointerDown(el, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+      } else {
+        fireEvent.click(el)
+      }
+    })
+  } catch (e) {
+    // The mock throws when a transmit command is reached; the record names the press.
+    checkTransmit()
+    throw e
+  }
   await settle()
 }
 
@@ -259,12 +374,13 @@ async function press(el: Element): Promise<void> {
 async function closeSurfaces(): Promise<void> {
   for (let i = 0; i < 3 && document.querySelector(SURFACE); i++) {
     const s = [...document.querySelectorAll(SURFACE)].pop()!
+    doing = 'pressing Escape to put a surface away'
     await act(async () => {
       fireEvent.keyDown(document.activeElement ?? s, { key: 'Escape' })
     })
     await settle()
     if (!s.isConnected) continue
-    const close = controls(s).find((c) => /^(close|cancel|✕|×|done|no|not now|dismiss)\b/i.test(clean(computeAccessibleName(c))))
+    const close = controls(s).find((c) => DISMISS.test(clean(computeAccessibleName(c))))
     if (close) await press(close)
   }
 }
@@ -368,24 +484,25 @@ type Hop = { ref: Ref; within: 'body' | 'surface' } | { gesture: Gesture }
  *  disclosures inside a dialog do not add a level. */
 const DIALOG_DEPTH = 2
 
-/** The controls that put a surface away (pressing them shows nothing to read), as closeSurfaces knows
- *  them. */
-const DISMISS = /^(close|cancel|✕|×|done|no|not now|dismiss)\b/i
+/** The controls that put a surface away, pressing them shows nothing to read: a name that is exactly a
+ *  close or cancel action (Close, Cancel, Done, No, Not now, ×, ✕). Anything longer ("Close contest",
+ *  "No, keep it") may do more and is pressed like any other control, under the transmit rule. */
+const DISMISS = /^(?:close|cancel|done|no|not now|×|✕)$/i
 
-/**
- * The controls inside a dialog that key the transmitter in the real app: the walk stops before them
- * and never presses one, whatever the mock would answer. Each is a (surface, control) pair, both
- * accessible names. The api guard (census.api.ts KEYING_CALLS) fails a job whose walk reaches a keying
- * call any other way, so a new keying control is found and added here, never pressed silently.
- */
-const TX_DENY: readonly { surface: RegExp; control: RegExp }[] = [
-  // Prove TX's consent prompt: its confirm keys a 2 s tune carrier (SetupHealth's ProveTxButton).
-  { surface: /^Prove the transmit path\?$/, control: /^Prove TX$/ },
-]
-const keysInReality = (surface: string, el: Element) => {
-  const name = clean(computeAccessibleName(el))
-  return TX_DENY.some((d) => d.surface.test(surface) && d.control.test(name))
-}
+/** A surface's contents without its data: the roles and names of its controls, each once, leaving out
+ *  the rows of a list (a row's name is its data: the contact card drawn for another contact lists other
+ *  contacts). Two dialogs that share a title but differ in this are two surfaces, and each is walked. */
+const contentSig = (root: Element) =>
+  [
+    ...new Set(
+      controls(root)
+        .map((el) => describe(el))
+        .filter((d) => d.role !== 'row')
+        .map((d) => `${d.role}|${d.name}`),
+    ),
+  ]
+    .sort()
+    .join('\n')
 
 /** An element's text with its pieces kept apart (`02` `Your radio` reads "02 Your radio", where
  *  textContent runs them together; jsdom has no innerText). */
@@ -414,8 +531,13 @@ function stepOf(root: Element): string | null {
  * (surfaces closed, a tab or disclosure pressed again) and, if its controls still differ from the
  * screen at rest, remounted.
  */
-export async function censusJob(job: Job): Promise<Entry[]> {
+export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: string[] }> {
   const out = new Map<string, Entry>()
+  jobNow = `${job.section} in the ${job.fixture} fixture`
+  // What the walk meant to press or replay and could not find again: listed in the manifest's notes by
+  // the generator, so a regeneration that walks less than the last one leaves a trace.
+  const gaps: string[] = []
+  const gap = (state: string, what: string) => gaps.push(`${job.section} · ${state}: ${what}`)
   // Whether the DOM's structure or text changed since the last press: a press that changed neither
   // left the screen as it was, and the comparison is skipped.
   let dirty = false
@@ -453,7 +575,7 @@ export async function censusJob(job: Job): Promise<Entry[]> {
     const prior = controls()
     const section = document.title
     dirty = false
-    await press(el)
+    await press(el, prefix ?? undefined)
     crashed(JSON.stringify(name))
     // A press that took the operator to another section (Hunt, Work this contest in CW, Open in
     // Settings) added that section's screen, which is that section's own job: nothing to read here.
@@ -501,25 +623,36 @@ export async function censusJob(job: Job): Promise<Entry[]> {
       let root: Element = r.roots ? r.roots[0] : document.body
       const inScope = controls(root)
       const all = refsOf(inScope)
-      const items = firstOfEach(r.els).map((el) => all[inScope.indexOf(el)])
+      const pick = firstOfEach(r.els)
+      const items = pick.map((el) => all[inScope.indexOf(el)])
+      const names = pick.map((el) => normalise(clean(computeAccessibleName(el))))
       // The surface is re-opened only when the next item cannot be found on screen any more (a menu
       // closes on a choice; a press moved away). Otherwise the items are pressed one after another,
       // the screen as the last press left it: a toggle's new state does not hide its neighbours.
       const reopen = async (): Promise<boolean> => {
         await restore()
         const trigger = find(ref)
-        const again = trigger ? await pressAndRead(trigger, null) : null
+        const again = trigger && clickable(trigger) ? await pressAndRead(trigger, null) : null
         if (!again) return false
         root = again.roots ? again.roots[0] : document.body
         return true
       }
-      for (const item of items) {
+      for (const [i, item] of items.entries()) {
         let it = root.isConnected ? find(item, root) : null
         if (!it) {
-          if (!(await reopen())) break
+          if (!(await reopen())) {
+            gap(state, `could not be opened again; ${items.length - i} item(s) not pressed, from ${JSON.stringify(names[i])}`)
+            break
+          }
           it = find(item, root)
-          if (!it) continue
+          if (!it) {
+            gap(state, `${JSON.stringify(names[i])} not found again`)
+            continue
+          }
         }
+        // Found again by its signature, its name may now say transmit (a label that changed with the
+        // screen): the rule is checked at every press, not only when the item was picked.
+        if (!clickable(it)) continue
         const opened = await pressAndRead(it, state, true)
         if (opened?.kind === 'dialog') {
           const at = `${state} › dialog: ${opened.label}`
@@ -533,7 +666,9 @@ export async function censusJob(job: Job): Promise<Entry[]> {
 
   // ── inside dialogs ─────────────────────────────────────────────────────────────────────────────
   for (const g of GESTURES) if (g.section === job.section) dialogs.set(`${job.fixture} › dialog: (${g.name})`, [{ gesture: g }])
-  const guard = keyingGuard()
+
+  /** A surface by its title and contents without their data. */
+  const surfaceKey = (root: Element) => `${normalise(clean(computeAccessibleName(root)))}\n${contentSig(root)}`
 
   /** The topmost open surface: the one a press inside a dialog acts on. */
   const topSurface = (): Element | null => [...document.querySelectorAll(SURFACE)].filter(shown).pop() ?? null
@@ -547,14 +682,15 @@ export async function censusJob(job: Job): Promise<Entry[]> {
       if ('gesture' in hop) {
         const el = document.querySelector(hop.gesture.selector)
         if (!el) return false
+        doing = `opening a dialog by its gesture (${hop.gesture.name})`
         await act(async () => {
           fireEvent.doubleClick(el)
         })
         await settle()
       } else {
         const el = find(hop.ref, hop.within === 'surface' ? (topSurface() ?? document.body) : document.body)
-        if (!el) return false
-        await press(el)
+        if (!el || !clickable(el)) return false
+        await press(el, `a route to a dialog (${route.length} presses)`)
       }
       crashed(`a route to a dialog (${route.length} presses)`)
       if (document.title !== section) return false
@@ -573,6 +709,7 @@ export async function censusJob(job: Job): Promise<Entry[]> {
         (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value === '' && clean(computeAccessibleName(el)) in CENSUS_FIELD_INPUT,
     )
     if (!boxes.length) return
+    doing = `typing into ${boxes.map((el) => JSON.stringify(clean(computeAccessibleName(el)))).join(', ')}`
     await act(async () => {
       for (const el of boxes) fireEvent.change(el, { target: { value: CENSUS_FIELD_INPUT[clean(computeAccessibleName(el))] } })
     })
@@ -585,47 +722,52 @@ export async function censusJob(job: Job): Promise<Entry[]> {
    * wizard (`› step:`, the dialog with a heading it did not have; the whole step is read and walked),
    * a tab or disclosure (`› tab:`, `› open:`, walked), or controls added in place (`› after:`, read
    * only). `base` is the dialog's own state: a step or tab is a state of the dialog, whichever step it
-   * was reached from. Each state is read and walked once, by the first route that reaches it.
+   * was reached from. Each state is read and walked once, by the first route that reaches it; a dialog
+   * opened in the same state with the same title but other controls is a second dialog, walked too,
+   * its controls counted in that state. `chain` holds the surfaces this one was opened from and the
+   * pages it has shown (title and contents without their data).
    */
-  const walkSurface = async (route: Hop[], state: string, base: string, depth: number, seen: Set<string>, outer: readonly string[] = []): Promise<void> => {
+  const walkSurface = async (route: Hop[], state: string, base: string, depth: number, seen: Set<string>, chain: Set<string>): Promise<void> => {
     let root = topSurface()
     if (!root) return
     const surfaceName = clean(computeAccessibleName(root))
+    chain.add(surfaceKey(root))
     // The page a dialog opens on is the dialog's own state, never one of its steps.
     const first = state === base ? stepOf(root) : null
     if (first) seen.add(`${base} › step: ${first}`)
     const inScope = controls(root)
     const refs = refsOf(inScope)
-    const items = firstOfEach(inScope)
-      .filter((el) => !DISMISS.test(clean(computeAccessibleName(el))) && !keysInReality(surfaceName, el))
-      .map((el) => refs[inScope.indexOf(el)])
+    const pick = firstOfEach(inScope).filter((el) => !DISMISS.test(clean(computeAccessibleName(el))))
+    const items = pick.map((el) => refs[inScope.indexOf(el)])
+    const names = pick.map((el) => normalise(clean(computeAccessibleName(el))) || describe(el).role)
     // Whether the screen still shows this surface as the last press left it; a press that opened,
     // stepped or switched to something else leaves it stale, and the next item replays the route.
     let stale = false
-    for (const item of items) {
+    for (const [i, item] of items.entries()) {
       let it = !stale && root.isConnected && topSurface() === root ? find(item, root) : null
       if (!it) {
-        if (!(await replay(route))) return
+        if (!(await replay(route))) {
+          gap(state, `its route could not be replayed; ${items.length - i} control(s) not pressed, from ${JSON.stringify(names[i])}`)
+          return
+        }
         root = topSurface()!
         it = find(item, root)
         stale = false
-        if (!it || !clickable(it)) continue
+        if (!it || !clickable(it)) {
+          gap(state, `${JSON.stringify(names[i])} ${it ? 'could not be pressed' : 'was not found'} after its route was replayed`)
+          continue
+        }
       }
+      if (!clickable(it)) continue
       const name = normalise(clean(computeAccessibleName(it))) || describe(it).role
       const kind = getRole(it) === 'tab' && it.getAttribute('aria-selected') !== 'true' ? 'tab' : it.getAttribute('aria-expanded') === 'false' ? 'open' : 'press'
       const before = new Set(document.querySelectorAll(SURFACE))
       const prior = controls()
       const page = stepOf(root)
       const section = document.title
-      guard.calls.length = 0
       dirty = false
-      await press(it)
+      await press(it, state)
       crashed(`${JSON.stringify(name)} in ${state}`)
-      if (guard.calls.length) {
-        throw new Error(
-          `census: pressing ${JSON.stringify(name)} in ${job.section} · ${state} reached ${guard.calls.join(', ')}, a call that keys the transmitter in the real app. Add the control to TX_DENY (census.testkit.tsx) so the walk stops before it.`,
-        )
-      }
       if (document.title !== section) {
         stale = true
         continue
@@ -636,25 +778,22 @@ export async function censusJob(job: Job): Promise<Entry[]> {
       const title = root.isConnected ? clean(computeAccessibleName(root)) : surfaceName
       const retitled = !added.length && normalise(title) !== normalise(surfaceName)
       const opened = retitled ? [root] : added
-      // Names compared without their data. A surface named as this one or one it was opened from is
-      // not a new dialog: the contact card drawn again for another contact, the builder's Back to the
-      // wizard. Nothing new to read.
-      const known = [surfaceName, ...outer].map(normalise)
-      if (opened.length && known.includes(normalise(clean(computeAccessibleName(opened[0]))))) {
-        stale = true
-        continue
-      }
       const hop: Hop = { ref: item, within: 'surface' }
       if (opened.length) {
         stale = true
+        // This surface, or one it was opened from, again: the same title and the same controls without
+        // their data (the contact card drawn again for another contact, the builder's Back to the
+        // wizard's page). Nothing new to read.
+        const key = surfaceKey(opened[0])
+        if (chain.has(key)) continue
         const role = opened[0].getAttribute('role') ?? 'dialog'
         const label = normalise(clean(computeAccessibleName(opened[0]))) || name
         const sub = `${state} › ${role === 'menu' ? 'menu' : 'dialog'}: ${label}`
-        if (seen.has(sub)) continue
-        seen.add(sub)
+        if (seen.has(`${sub}\n${key}`)) continue
+        seen.add(`${sub}\n${key}`)
         const els = opened.flatMap((s) => controls(s))
         if (els.length) tally(job.section, sub, els, out)
-        if (depth < DIALOG_DEPTH) await walkSurface([...route, hop], sub, sub, depth + 1, seen, [...outer, surfaceName])
+        if (depth < DIALOG_DEPTH) await walkSurface([...route, hop], sub, sub, depth + 1, seen, new Set(chain))
         continue
       }
       if (!root.isConnected || !dirty) {
@@ -663,7 +802,10 @@ export async function censusJob(job: Job): Promise<Entry[]> {
       }
       const now = stepOf(root)
       const stepped = now !== null && now !== page
-      if (stepped) await fillBoxes()
+      if (stepped) {
+        chain.add(surfaceKey(root))
+        await fillBoxes()
+      }
       const tabbed = kind === 'tab' && it.isConnected && it.getAttribute('aria-selected') === 'true'
       const shownMore = kind === 'open' && it.isConnected && it.getAttribute('aria-expanded') === 'true'
       if (stepped || tabbed || shownMore) {
@@ -675,7 +817,7 @@ export async function censusJob(job: Job): Promise<Entry[]> {
         // tab or disclosure, like one on the screen at rest, by what it added.
         const els = stepped ? controls(root) : newControls(prior).filter((el) => root!.contains(el))
         if (els.length) tally(job.section, sub, els, out)
-        await walkSurface([...route, hop], sub, base, depth, seen, outer)
+        await walkSurface([...route, hop], sub, base, depth, seen, chain)
         continue
       }
       const els = newControls(prior).filter((el) => root!.contains(el))
@@ -683,33 +825,31 @@ export async function censusJob(job: Job): Promise<Entry[]> {
     }
   }
 
-  guard.armed = true
-  try {
-    // A dialog two routes open (Set up Nexus from Settings' App tab and its Radio tab) is walked once
-    // per job, under the first route's state: its insides are the same dialog's either way.
-    const walked = new Set<string>()
-    for (const [state, route] of dialogs) {
-      const own = state.slice(state.lastIndexOf(' › dialog: '))
-      if (walked.has(own)) continue
-      walked.add(own)
-      await mount(job, true)
-      touched = false
-      if (!(await replay(route))) continue
-      const top = topSurface()!
-      let at = state
-      if ('gesture' in route[0]) {
-        // A surface no control opens: it was not read above, so it is read here.
-        at = `${job.fixture} › dialog: ${normalise(clean(computeAccessibleName(top))) || route[0].gesture.name}`
-        tally(job.section, at, controls(top), out)
-      }
-      await walkSurface(route, at, at, 1, new Set([at]))
+  // A dialog two routes open (Set up Nexus from Settings' App tab and its Radio tab) is walked once
+  // per job, under the first route's state: its insides are the same dialog's either way. Two dialogs
+  // that share a title but show different controls are two dialogs, and each is walked.
+  const walked = new Set<string>()
+  for (const [state, route] of dialogs) {
+    await mount(job, true)
+    touched = false
+    if (!(await replay(route))) {
+      gap(state, 'its route could not be replayed; not walked')
+      continue
     }
-  } finally {
-    guard.armed = false
+    const top = topSurface()!
+    if (walked.has(surfaceKey(top))) continue
+    walked.add(surfaceKey(top))
+    let at = state
+    if ('gesture' in route[0]) {
+      // A surface no control opens: it was not read above, so it is read here.
+      at = `${job.fixture} › dialog: ${normalise(clean(computeAccessibleName(top))) || route[0].gesture.name}`
+      tally(job.section, at, controls(top), out)
+    }
+    await walkSurface(route, at, at, 1, new Set([at]), new Set())
   }
   watch.disconnect()
   cleanup()
-  return sortEntries([...out.values()])
+  return { entries: sortEntries([...out.values()]), gaps }
 }
 
 // ── the contract ─────────────────────────────────────────────────────────────────────────────────
@@ -720,14 +860,30 @@ const OUT_DIR = process.env.NEXUS_CENSUS_OUT
  *  the census itself changes how it reads the UI (census.ledger.ts says when). */
 const REBASE = OUT_DIR != null && /^drops:\d+$/.test(process.env.NEXUS_CENSUS_REBASE ?? '')
 
+/** The census presses controls whose commands drive hardware or reach outward only because the api the
+ *  app imports answers every command from the fixture: checked here, export by export, before the
+ *  first press (census.commands.test.ts proves the mock itself reaches no backend). */
+async function proveApiMocked(): Promise<void> {
+  const api = (await import('../api')) as Record<string, unknown>
+  const real = Object.keys(api).filter((k) => typeof api[k] === 'function' && !/^class\b/.test(Function.prototype.toString.call(api[k])))
+  const unmocked = real.filter((k) => !(api[k] as Record<symbol, unknown>)[CENSUS_MOCK])
+  expect(unmocked, 'api exports this shard did not replace with census.api.ts (its vi.mock is missing or changed)').toEqual([])
+}
+
 /** Run one shard: hold its entries to the manifest through the ledger (census.ledger.ts states the
  *  contract). In generate mode the same check runs first, and the shard writes the entries the
  *  manifest is to hold only if the UI meets it, so a regeneration can add a control, never lose one.
  *  In a rebase the losses are printed and counted instead of failed (the generator refuses the
  *  rebase unless its count is exact); every other failure still fails. */
 export async function runShard(shard: number, jobs: Job[]): Promise<void> {
+  await proveApiMocked()
   const got: Entry[] = []
-  for (const job of jobs) got.push(...(await censusJob(job)))
+  const gaps: string[] = []
+  for (const job of jobs) {
+    const r = await censusJob(job)
+    got.push(...r.entries)
+    gaps.push(...r.gaps)
+  }
   const mine = new Set(jobs.map((j) => `${j.section}|${j.fixture}`))
   const manifest = readManifest().entries
   const want = manifest.filter((e) => mine.has(`${e.section}|${fixtureOf(e.state)}`))
@@ -740,6 +896,6 @@ export async function runShard(shard: number, jobs: Job[]): Promise<void> {
   expect(failures.join('\n'), 'the UI does not meet ui/census/manifest.json and ui/census/ledger.json').toBe('')
   if (OUT_DIR) {
     mkdirSync(OUT_DIR, { recursive: true })
-    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify({ entries: v.manifest, lost: v.lost, jobs: [...mine] }))
+    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify({ entries: v.manifest, lost: v.lost, jobs: [...mine], gaps }))
   }
 }

@@ -71,12 +71,17 @@ try {
   const FIELDS = ['section', 'state', 'role', 'name', 'shortcut']
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
   entries.sort((a, b) => FIELDS.reduce((c, f) => c || cmp(a[f], b[f]), 0) || a.count - b.count)
-  // The notes are prose kept in the manifest itself; a regeneration keeps them as they are.
-  const notes = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).notes : []
+  // The notes are prose kept in the manifest itself; a regeneration keeps them as they are, except the
+  // walk's gaps, which it rewrites: each route the walk could not replay and each control it could not
+  // find again, one note each, so a regeneration that walks less than the last leaves a trace in the diff.
+  const GAP = 'Walk gap (rewritten by each regeneration): '
+  const kept = (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).notes : []).filter((n) => !n.startsWith(GAP))
+  const gaps = [...new Set(written.flatMap((w) => w.gaps ?? []))].sort()
+  const notes = [...kept, ...gaps.map((g) => GAP + g)]
   const head = JSON.stringify({ version: 1, notes }, null, 2).replace(/\n}$/, '')
   const body = entries.map((e) => '    ' + JSON.stringify(e)).join(',\n')
   writeFileSync(path, `${head},\n  "entries": [\n${body}\n  ]\n}\n`)
-  console.log(`census: wrote ${entries.length} entries from ${parts.length} shards to census/manifest.json`)
+  console.log(`census: wrote ${entries.length} entries and ${gaps.length} walk gap(s) from ${parts.length} shards to census/manifest.json`)
 } finally {
   rmSync(out, { recursive: true, force: true })
 }
