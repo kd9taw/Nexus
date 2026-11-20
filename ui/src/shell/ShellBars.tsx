@@ -507,7 +507,7 @@ function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }
         title={t('frame.now.title')}
         onClick={() => setOpen((o) => !o)}
       >
-        {t('nowbar.label')}
+        <span className="shell-now-word">{t('nowbar.label')}</span>
         <ChevronDown size={12} aria-hidden="true" />
       </button>
       {open && (

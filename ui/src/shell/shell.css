@@ -345,6 +345,36 @@
   border-bottom: 0;
 }
 
+/* ── the bar on the narrowest window (xs) ────────────────────────────────────────────────────── */
+/* xs is a window dragged smaller than any supported screen (about 510 to 770 px wide). Nothing leaves
+   the bar there either, but every px of its height is the cockpit's, so it is drawn at its most
+   compact: the areas on one line beside the callsign (tighter buttons, the readability floor's 12 px,
+   no gear), and the lamp, the dial, CAT, Now, the badge and the clock on the next. The clock keeps its
+   digits and drops its "UTC" tag (its tooltip says it), the Now button keeps its arrow and its name for
+   a screen reader and drops its word, and the operator's cell keeps a smaller floor. */
+[data-viewport='xs'] .shell-bar {
+  --shell-area-pad: 5px;
+}
+[data-viewport='xs'] .shell-area {
+  min-height: 28px;
+  font-size: calc(12px * var(--text-scale));
+}
+[data-viewport='xs'] .shell-area > svg,
+[data-viewport='xs'] .shell-bar > .utc-clock .utc-label {
+  display: none;
+}
+[data-viewport='xs'] .shell-now-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-viewport='xs'] .shell-bar > .topbar-opchip {
+  min-width: 4.5em;
+}
+
 /* ── the second row ────────────────────────────────────────────────────────────────────────────── */
 .shell-row {
   flex: 0 0 auto;
