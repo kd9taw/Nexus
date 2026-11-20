@@ -388,6 +388,14 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
   Object.assign(f.answers, {
     askLog: async (q: unknown) => answerAs(q as LogQuestion, LOG),
     readRotator: answer(135),
+    // The contest wizard's rules check, as the station answers it: for the contest the answers so far
+    // name (the saved one, else Field Day), sending Field Day's class and section. With the boxes
+    // filled (CENSUS_FIELD_INPUT) the wizard can be walked to its last step.
+    previewFdRuleset: async (patch: unknown) => {
+      const event = ((patch as { fdEvent?: string }).fdEvent ?? String(settings.fdEvent ?? '')).trim() || 'arrlfd'
+      const fd = event === 'arrlfd' || event === 'wfd'
+      return { ...structuredClone(fieldDay.ruleset), event, sentSettings: fd ? ['fd_class', 'fd_section'] : [], enteredSlots: [], problem: '' }
+    },
     resolveEntity: answer('United States'),
     qrzLookup: async (call: unknown) => ({ call, name: 'Pat Doe', qth: 'Springfield', grid: 'EM69vu', state: 'IN', nickname: null, country: 'United States', dxcc: 291, cqZone: 4, ituZone: 8, image: null }),
     getAwards: answer(insights.awards),
@@ -452,6 +460,14 @@ function satpass(): Fixture {
 function transmitting(): Fixture {
   const radio = { ...CAPABLE_RADIO, transmitting: true, txEnabled: true, rigKeyed: true, txSwr: 1.2, txAlc: 0.3, txPoW: 50 }
   return capable({ ...CAPABLE_SNAPSHOT, radio } as unknown as AppSnapshot)
+}
+
+/** What the census types into a dialog's empty box, by the box's accessible name, when the walk
+ *  inside dialogs reaches it (census.testkit.tsx): the valid answers a wizard needs before its Next
+ *  lets it on. Field Day's exchange: a class and an ARRL section. */
+export const CENSUS_FIELD_INPUT: Readonly<Record<string, string>> = {
+  'FD Class': '1D',
+  'ARRL Section': 'EMA',
 }
 
 let fixtures: Record<FixtureId, Fixture> | null = null

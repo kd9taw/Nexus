@@ -42,8 +42,41 @@ export function allJobs(): Job[] {
 }
 /** The census runs in shards (one test file each) so vitest spreads it across workers. */
 export const SHARDS = 10
+
+/** Each job's cost in seconds, as one census run measured it (ten shards at once on a loaded machine).
+ *  It decides only which shard runs a job, never what a job reads, so a stale figure costs balance,
+ *  not correctness; a job it does not list (a new section) counts as JOB_COST_UNKNOWN. Re-measure
+ *  when the slowest shard drifts well past the others. */
+const JOB_COST: Readonly<Record<string, number>> = {
+  'settings|capable': 230, 'logbook|capable': 202, 'operate|capable': 155, 'operate|contest': 103,
+  'fieldDay|contest': 98, 'cw|transmitting': 92, 'cw|capable': 84, 'operate|transmitting': 80,
+  'cw|contest': 76, 'connect|capable': 74, 'cw|bare': 67, 'operate|bare': 65, 'phone|transmitting': 60,
+  'rtty|capable': 59, 'fieldDay|capable': 56, 'phone|capable': 54, 'rtty|contest': 51,
+  'phone|contest': 51, 'psk|capable': 49, 'rtty|bare': 47, 'psk|bare': 40, 'phone|bare': 40,
+  'js8|capable': 37, 'js8|bare': 35, 'spots|capable': 29, 'memories|capable': 29, 'chat|capable': 28,
+  'program|capable': 27, 'needed|capable': 26, 'sats|satpass': 24, 'pota|activation': 24,
+  'pota|capable': 21, 'chat|bare': 21, 'sstv|capable': 20, 'jtty|bare': 17, 'jtty|capable': 16,
+  'awards|capable': 15, 'aprs|bare': 15, 'sstv|bare': 13, 'stats|capable': 11, 'dxped|capable': 11,
+  'aprs|capable': 11, 'sats|capable': 8,
+}
+const JOB_COST_UNKNOWN = 30
+
+/** The jobs of one shard: every job, dearest first, goes to the shard with the least cost so far (the
+ *  lowest-numbered on a tie), so the shards finish close together. Fixed by the plan and JOB_COST, so
+ *  every run splits the jobs the same way. */
 export function shardJobs(shard: number): Job[] {
-  return allJobs().filter((_, i) => i % SHARDS === shard)
+  const jobs = allJobs()
+  const cost = (j: Job) => JOB_COST[`${j.section}|${j.fixture}`] ?? JOB_COST_UNKNOWN
+  const order = jobs.map((j, i) => ({ j, i })).sort((a, b) => cost(b.j) - cost(a.j) || a.i - b.i)
+  const load = new Array<number>(SHARDS).fill(0)
+  const mine: { j: Job; i: number }[] = []
+  for (const o of order) {
+    const s = load.indexOf(Math.min(...load))
+    load[s] += cost(o.j)
+    if (s === shard) mine.push(o)
+  }
+  // Within a shard, the plan's own order.
+  return mine.sort((a, b) => a.i - b.i).map((o) => o.j)
 }
 
 // ── names without data ───────────────────────────────────────────────────────────────────────────
