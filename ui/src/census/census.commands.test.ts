@@ -29,7 +29,7 @@ describe('census.commands.ts', () => {
 
   it('classes as transmit every command that keys, arms keying or sends text on the air', () => {
     // The seven keying commands the first guard missed, and the ones that put text or a signal on the air.
-    for (const k of ['setTxEnabled', 'js8HeartbeatNow', 'jttyLiveStart', 'jttySignOff', 'rttyType', 'pskType', 'armStreamMic', 'setPtt', 'setTune', 'atuTune', 'sendCw', 'broadcast', 'qsoFreetext'])
+    for (const k of ['setTxEnabled', 'js8HeartbeatNow', 'jttyLiveStart', 'jttySignOff', 'rttyType', 'pskType', 'armStreamMic', 'setPtt', 'setTune', 'atuTune', 'sendCw', 'broadcast', 'qsoFreetext', 'setRigFunc'])
       expect(COMMAND_CLASS[k], k).toBe('transmit')
   })
 })
@@ -67,6 +67,20 @@ describe('the census api (census.api.ts)', () => {
     expect(transmit.length).toBeGreaterThan(0)
     for (const k of transmit) expect(() => (api[k] as () => unknown)(), k).toThrow(/a transmit command/)
     expect(transmitGuard().calls).toEqual(transmit)
+    transmitGuard().calls.length = 0
+  })
+
+  it('answers a transmit command only where the call cannot key: VOX on throws, VOX off and other rig functions are answered', async () => {
+    selectCensusFixture('capable', SECTIONS)
+    const api = censusApi(actual) as Record<string, (...a: unknown[]) => unknown>
+    expect(() => api.setRigFunc('vox', true)).toThrow(/setRigFunc was called; it is a transmit command/)
+    expect(transmitGuard().calls).toEqual(['setRigFunc'])
+    transmitGuard().calls.length = 0
+    await api.setRigFunc('vox', false)
+    await api.setRigFunc('nb', true)
+    await api.setPtt(false)
+    expect(() => api.setPtt(true)).toThrow(/a transmit command/)
+    expect(transmitGuard().calls).toEqual(['setPtt'])
     transmitGuard().calls.length = 0
   })
 

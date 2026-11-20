@@ -64,6 +64,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setBeacon: 'transmit', // turns the beacon on
   setChatCq: 'transmit', // starts a chat CQ run
   setPtt: 'transmit', // keys the rig
+  setRigFunc: 'transmit', // its 'vox' turns on voice-operated keying: the rig keys on audio by itself
   setTune: 'transmit', // keys a tune carrier
   setTxEnabled: 'transmit', // enables transmit
   sstvSend: 'transmit', // transmits a picture
@@ -121,7 +122,6 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setRadioEnabled: 'hardware',
   setRfGain: 'hardware',
   setRfPower: 'hardware',
-  setRigFunc: 'hardware',
   setRit: 'hardware',
   setRxGain: 'hardware',
   setSatTransponder: 'hardware',

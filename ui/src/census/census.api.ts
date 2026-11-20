@@ -163,9 +163,22 @@ export const transmitGuard = (): TransmitGuard => {
  *  this mock, export by export, before it presses anything. */
 export const CENSUS_MOCK: unique symbol = Symbol.for('nexus.census.mock')
 
-/** The transmit commands whose first argument switches keying on or off: called with `false` they only
- *  turn it off, and are answered. */
-const OFF_SWITCHES: ReadonlySet<string> = new Set(['setPtt', 'setTune', 'setTxEnabled', 'setBeacon', 'rttySetLatched', 'pskSetLatched', 'qsySetEnabled'])
+/** The transmit commands a call can reach without keying, and the calls that cannot key, which are
+ *  answered: a switch called with `false` only turns keying off (PTT released, a carrier or latch
+ *  dropped, TX disabled, as a band change or an unmount does for safety); a rig function other than
+ *  VOX is receive-side or a level (NB, NR, a notch, the compressor, the monitor), and VOX turned off
+ *  stops the rig keying on audio. Every other call of these commands throws, as any transmit call. */
+const offSwitch = (args: unknown[]) => args[0] === false
+const KEYS_NOTHING: Readonly<Record<string, (args: unknown[]) => boolean>> = {
+  setPtt: offSwitch,
+  setTune: offSwitch,
+  setTxEnabled: offSwitch,
+  setBeacon: offSwitch,
+  rttySetLatched: offSwitch,
+  pskSetLatched: offSwitch,
+  qsySetEnabled: offSwitch,
+  setRigFunc: ([func, on]) => (typeof func === 'string' && func !== 'vox') || on === false,
+}
 
 /** A class the api exports (an error type) is not a command: it is passed through as it is, so the
  *  app's `instanceof` checks and `new` keep working. */
@@ -192,9 +205,7 @@ export function censusApi(actual: Record<string, unknown>): Record<string, unkno
     const cls = Object.prototype.hasOwnProperty.call(COMMAND_CLASS, k) ? COMMAND_CLASS[k] : undefined
     const answers = cls === 'hardware' || cls === 'outward' || cls === 'read'
     const fn = (...args: unknown[]) => {
-      // Turning keying OFF is not a transmit: a switch's `false` (PTT released, a carrier or latch
-      // dropped, TX disabled, as a band change or an unmount does for safety) is answered.
-      if (!answers && !(OFF_SWITCHES.has(k) && args[0] === false)) {
+      if (!answers && !KEYS_NOTHING[k]?.(args)) {
         transmitGuard().calls.push(k)
         throw new Error(`census: ${k} was called; it is ${cls ? 'a transmit command' : 'not in census.commands.ts'} and the census never answers one`)
       }
