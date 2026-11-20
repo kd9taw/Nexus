@@ -451,9 +451,12 @@ describe('the second row at md and lg: one menu button for the eleven tiers on t
       const { container } = bar(name)
       const folded = container.querySelector('.tier-menu-folded')
       if (name === 'fieldDay') {
-        // Off the FT screens the mode tier and the Tx cycle are not in the chrome at any size; the
-        // row's four transmit buttons are, at every size.
-        expect(container.querySelector('.tier-toggle, .tx-period'), `${name} ${vp}`).toBeNull()
+        // Off the FT screens the mode tier is the one button at every size, never the pills, and
+        // the Tx cycle is its three buttons; the row's four transmit buttons are there at every size.
+        expect(pills(container), `${name} ${vp}: no pills`).toEqual([])
+        expect(folded, `${name} ${vp}: the one mode button`).not.toBeNull()
+        expect(folded!.getAttribute('aria-haspopup')).toBe('menu')
+        expect(container.querySelectorAll('.tx-period > .tier-btn'), `${name} ${vp}`).toHaveLength(3)
         const cluster = container.querySelector('.shell-row > .op-controls')!
         expect([...cluster.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
         cleanup()
