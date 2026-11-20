@@ -21,7 +21,7 @@
 //      (That it does not move with the radio's state or a status message is topbarnow's and topbar's.)
 //   5. THE SLOT TIMING IS ON THE ELEVEN SCREENS, AND NEVER MOVES THEIR TRANSMIT BUTTONS. From md up the countdown, the
 //      clock chip (with Repair clock when it is offered) and DT are in the second row, in the line or behind the one
-//      button the row folds them into; the button opens all of it inside the window. In each of the nine languages,
+//      button the row folds them into; the button opens all of it inside the window, over none of the transmit buttons. In each of the nine languages,
 //      with Repair clock offered, narrowing a window from 1700 to 1100 px a step at a time (pinned at 100 %) and at the
 //      laptop's fit, 1920×1080 and 3440×1440: within a size class the row's level never falls as the window narrows;
 //      below its tightest level the row is one line; and at every width Stop TX stands where it stands in the
@@ -251,7 +251,11 @@ try {
       const panel = row.querySelector('.shell-timing-panel')
       return { vp: d.getAttribute('data-viewport'), level: Number(row.dataset.fit), rowLines: lines(row), toolLines: lines(tools), rowH: r1(row.getBoundingClientRect().height / z),
         stop: q ? [q.left, q.top].map(r1) : null, inline: parts(tools.querySelector(':scope > .shell-timing') ? null : tools), button: part(tools, ':scope > .shell-timing > .shell-timing-btn'),
-        panel: panel ? parts(panel) : null, focusOnButton: document.activeElement === tools.querySelector('.shell-timing-btn'),
+        panel: panel ? parts(panel) : null,
+        // The open panel against the four transmit buttons: it may lie over none of them.
+        panelOverTx: (() => { const tx = row.querySelector('.op-controls'); if (!panel || !tx) return false
+          const a = panel.getBoundingClientRect(), b = tx.getBoundingClientRect(); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top })(),
+        focusOnButton: document.activeElement === tools.querySelector('.shell-timing-btn'),
         pageSideways: Math.max(0, document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth) }
     })()`
     /** The twin: the same row with no slot timing drawn, and the spacing the row's tightest level changes put back
@@ -354,6 +358,7 @@ try {
       if (!res.open) { red(`${at}: level ${res.closed.level} and no button to open`); continue }
       const gone = res.open.panel ? Object.entries(res.open.panel).filter(([, ok]) => !ok).map(([k]) => k) : ['the panel']
       if (gone.length) red(`${at}: not on screen and on top in the open panel: ${gone.join(', ')}`)
+      if (res.open.panelOverTx) red(`${at}: the open panel lies over the row's transmit buttons`)
       if (res.open.stop.join() !== res.closed.stop.join()) red(`${at}: Stop TX moved from ${res.closed.stop} to ${res.open.stop} when the panel opened`)
       if (res.after.panel || !res.after.focusOnButton) red(`${at}: after Esc the panel is ${res.after.panel ? 'still open' : 'closed'} and the keyboard is ${res.after.focusOnButton ? '' : 'not '}on the button`)
     }

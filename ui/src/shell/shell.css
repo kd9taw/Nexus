@@ -563,10 +563,14 @@
 }
 /* The slot timing folded behind its button (the screens with no cockpit, where the row's line cannot
    hold it beside the transmit buttons): the button's face is the clock chip, and the panel hangs
-   under the row from the button's right edge, over the screen, so nothing below it moves. A stop
-   control it covers is mirrored above it by the stop layer, as under every overlay. */
-.shell-timing {
+   under the ROW, at its right end, over the screen, so nothing below it moves. Under the row and
+   not under the button: where the row has wrapped, the transmit buttons are on the line below the
+   button, and the panel must never lie over them. A stop control of the screen that it covers is
+   mirrored above it by the stop layer, as under every overlay. */
+.shell-row {
   position: relative;
+}
+.shell-timing {
   display: inline-flex;
   align-items: center;
 }
@@ -590,8 +594,8 @@
 }
 .shell-timing-panel {
   position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  top: calc(100% + 4px);
+  right: 10px;
   z-index: 60;
   box-sizing: border-box;
   display: flex;
@@ -599,7 +603,7 @@
   align-items: center;
   gap: 4px 10px;
   width: max-content;
-  max-width: min(44em, calc(var(--vw-eff, 100vw) - 20px));
+  max-width: min(60em, calc(var(--vw-eff, 100vw) - 20px));
   padding: var(--space-2) var(--space-3);
   background: var(--panel);
   border: var(--hairline, 1px) solid var(--border);
