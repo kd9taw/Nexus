@@ -58,6 +58,12 @@ describe('the chrome, screen by screen', () => {
     expect(where((v) => chromeFor(v).ft)).toEqual(['chat', 'operate'])
   })
 
+  it('the mode tier and the Tx cycle are in the row wherever the top bar drew them: the FT screens and the screens with the four buttons', () => {
+    expect(where((v) => chromeFor(v).tierTools)).toEqual(where((v) => chromeFor(v).ft || chromeFor(v).txCluster))
+    for (const v of ['phone', 'cw', 'sstv', 'sats', 'connect'] as View[]) expect(chromeFor(v).tierTools, v).toBe(false)
+    expect(chromeFor('logbook').tierTools).toBe(true)
+  })
+
   it('the bar’s dial is the frequency CONTROL only where no screen surface owns the frequency', () => {
     const owns = where((v) => !chromeFor(v).dialControl)
     // Every cockpit has its own; Satellites has the bird's; Conditions has no radio control.

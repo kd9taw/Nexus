@@ -11,6 +11,10 @@ export interface ScreenChrome {
   row: boolean
   /** Operate and Tempo: the mode tier, the Tx cycle, the slot clock, Sync and DT ride the row. */
   ft: boolean
+  /** The mode tier's menu and the Tx cycle are in the row: the FT screens, and every screen whose
+   *  row carries the transmit buttons. The top bar drew both on those screens, and a control the
+   *  operator had on a screen stays on it until its removal has the maintainer's yes. */
+  tierTools: boolean
   /** The bar's dial is the frequency CONTROL (band menu, editable readout). Off where the screen
    *  has its own frequency authority, and there the bar shows the dial as text. */
   dialControl: boolean
@@ -40,14 +44,17 @@ export const COCKPITS: ReadonlySet<View> = new Set<View>(['operate', 'chat', 'ph
 export function chromeFor(view: View): ScreenChrome {
   const cockpit = COCKPITS.has(view)
   const row = !areaById(areaOf(view)).noRow
+  const ft = view === 'operate' || view === 'chat'
+  const txCluster = row && !cockpit && view !== 'sats'
   return {
     row,
-    ft: view === 'operate' || view === 'chat',
+    ft,
+    tierTools: ft || txCluster,
     // Satellites: the transponder cards and the passband strip ARE the frequency authority there (a
     // band menu offering 14.074 beside a bird on 435 MHz was an operator report). Conditions: no
     // radio control.
     dialControl: !cockpit && view !== 'sats' && view !== 'connect',
-    txCluster: row && !cockpit && view !== 'sats',
+    txCluster,
     alarmCell: ALARM_CELL_VIEWS.has(view),
   }
 }

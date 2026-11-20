@@ -3,9 +3,9 @@
 //
 //   global bar   brand · call/grid · the eight areas · status lane · TX lamp · dial+mode · CAT ·
 //                the NOW chips · mode badge · UTC
-//   second row   the area's sections · screen tools (Help, Field, the RX level, and on the FT screens
-//                the mode tier, the Tx cycle and slot timing) · on the screens with no cockpit, the
-//                four transmit buttons at the right end
+//   second row   the area's sections · screen tools (Help, Field, the RX level, the mode tier and the
+//                Tx cycle where the top bar had them, and on the FT screens the slot timing) · on the
+//                screens with no cockpit, the four transmit buttons at the right end
 //
 // What this module guarantees:
 //   · WHICH SCREEN GETS WHAT IS ONE TABLE (screenChrome.ts `chromeFor`), not a prop per screen threaded
@@ -649,11 +649,12 @@ export function GlobalBar() {
 
 /** The eleven tier pills (xl and up) or the one menu button that stands for them (md and lg, and the
  *  FT screens at the small size). Each menu item keeps its pill's tooltip, the receive-only ones say
- *  so, and the keyboard reaches all eleven. */
-function TierGroup({ tier, onTierChange }: { tier: Tier; onTierChange: (t: Tier) => void }) {
+ *  so, and the keyboard reaches all eleven. `menuOnly` (the screens that are not FT's): the menu
+ *  button at every size, never the pills, so the row there is one line beside the transmit buttons. */
+function TierGroup({ tier, onTierChange, menuOnly = false }: { tier: Tier; onTierChange: (t: Tier) => void; menuOnly?: boolean }) {
   // md and lg (features/compactChrome): the eleven tier pills are one menu button. xl and wider keep
   // the pills, which fit there.
-  const { fold } = useCompactChrome()
+  const fold = useCompactChrome().fold || menuOnly
   const currentPill = TIER_PILLS.find((p) => p.tier === tier)
   const modeButton = (
     <button
@@ -698,10 +699,11 @@ function TierGroup({ tier, onTierChange }: { tier: Tier; onTierChange: (t: Tier)
   )
 }
 
-/** THE Tx CYCLE (Auto / Tx 1st / Tx 2nd), on the FT screens. The buttons, their order, their handlers
- *  and what they set are the top bar's, untouched. */
-function TxCycle({ radio, tx }: { radio: RadioStatus; tx: ShellTx }) {
-  const { fold } = useCompactChrome()
+/** THE Tx CYCLE (Auto / Tx 1st / Tx 2nd), on the FT screens and beside the transmit buttons of the
+ *  screens with no cockpit. The buttons, their order, their handlers and what they set are the top
+ *  bar's, untouched. `compact` takes the small captions off the screen at every size, as md and lg do. */
+function TxCycle({ radio, tx, compact = false }: { radio: RadioStatus; tx: ShellTx; compact?: boolean }) {
+  const fold = useCompactChrome().fold || compact
   // THE SMALL CAPTIONS ("cycle", "even", "odd"), presentation only: at md and lg they are kept for
   // the ear and taken off the screen (`.sr-only`), so the three buttons are their big words alone and
   // each keeps its whole accessible name and tooltip.
@@ -868,10 +870,16 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
           </button>
         )}
 
+        {/* The mode tier and the Tx cycle: whole on the FT screens, and in their compact form on the
+            screens with no cockpit, where the top bar drew them too. */}
+        {screen.tierTools && (
+          <>
+            <TierGroup tier={c.tier} onTierChange={c.onTierChange} menuOnly={!screen.ft} />
+            <TxCycle radio={radio} tx={tx} compact={!screen.ft} />
+          </>
+        )}
         {screen.ft && (
           <>
-            <TierGroup tier={c.tier} onTierChange={c.onTierChange} />
-            <TxCycle radio={radio} tx={tx} />
             <div className="slot-clock" title={t('topbar.slotClock.title')}>
               <span className="slot-count">{countdown}s</span>
               <span className="slot-label">{t('topbar.slotClock.label')}</span>

@@ -360,8 +360,15 @@ describe('the shell’s bars at every size class', () => {
 
   it('the screens without FT draw none of the FT-only items, and keep everything else at every size', () => {
     const { container } = bar('fieldDay')
-    expect(q(container, '.tier-toggle, .tx-period, .slot-clock, .timesync, .clock-repair, .dt-readout, .tier-menu-btn')).toEqual([])
+    expect(q(container, '.slot-clock, .timesync, .clock-repair, .dt-readout')).toEqual([])
+    // The mode tier and the Tx cycle the top bar drew here are kept, compact: the one menu button and
+    // never the eleven pills, and the cycle's three buttons with their captions for the ear only.
+    expect(q(container, '.shell-tools > .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn)')).toEqual([])
+    expect(q(container, '.shell-tools > .tx-period > .tier-btn')).toHaveLength(3)
+    expect(q(container, '.shell-tools > .tx-period small:not(.sr-only)')).toEqual([])
     const kept = {
+      mode: one(container, '.shell-tools > .tier-toggle:not(.tx-period) > .tier-menu-btn'),
+      ...Object.fromEntries(q(container, '.shell-tools > .tx-period > .tier-btn').map((b, i) => [`cycle ${i}`, b])),
       brand: one(container, 'header.shell-bar > .shell-brand'),
       call: one(container, 'header.shell-bar > .mycall'),
       dial: one(container, 'header.shell-bar > .shell-dial'),

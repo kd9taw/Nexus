@@ -77,8 +77,11 @@ describe('the shell’s two bars', () => {
     const row = container.querySelector('.shell-row')!
     expect(order(row)).toEqual(['shell-row-label', 'shell-sections', 'shell-tools', 'op-controls'])
     expect([...row.querySelectorAll('.op-controls > button')].map((b) => b.textContent)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
-    // No FT furniture off the FT screens.
-    expect(row.querySelector('.tier-toggle, .slot-clock, .timesync, .dt-readout')).toBeNull()
+    // No slot timing off the FT screens. The mode tier and the Tx cycle the top bar drew here are
+    // kept in the tools, the tier as its one menu button.
+    expect(row.querySelector('.slot-clock, .timesync, .dt-readout')).toBeNull()
+    expect(row.querySelectorAll('.shell-tools > .tier-toggle:not(.tx-period) > .tier-btn')).toHaveLength(1)
+    expect(row.querySelectorAll('.shell-tools > .tx-period > .tier-btn')).toHaveLength(3)
   })
 
   it('the second row on the FT screens: the mode tier, the Tx cycle and slot timing ride the tools; no transmit buttons (the cockpit has its own)', () => {
