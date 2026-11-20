@@ -18,10 +18,10 @@
 //   · A crashed section never passes as a census: the run fails, naming the section and fixture.
 //   · The same tree gives the same manifest: every timer is fake, the clock is fixed (CENSUS_NOW),
 //     every fixture is data, the walk goes in document order, and entries are sorted on every field.
-//   · A failure says what kind it is: MISSING is a control the operator lost (put it back; regenerate
-//     only for an agreed removal), NEW and COUNT CHANGED and STATE RENAMED are regenerated. Exact
-//     equality is this step's contract; from step 1 the check becomes "every entry present, or mapped
-//     by a ledger row".
+//   · The UI is held to the manifest through the moves ledger (ui/census/ledger.json; census.ledger.ts
+//     states the contract and how to add a row): every entry present with at least its count, or
+//     mapped by a ledger row whose targets are. MISSING is a control the operator lost and fails until
+//     it is put back or given a row; NEW controls and raised counts are reported and regenerated.
 //
 // What it walks, and what it cuts (said again in the manifest's own `notes`):
 //   · Every control on the screen at rest is pressed once, except section switches, fields and links.
@@ -37,7 +37,10 @@
 //     probes own geometry.
 //   · Shortcuts: only what `aria-keyshortcuts` declares. The app keeps no keybinding table (the
 //     user guide's shortcut table is prose, not bound to code), so the keys themselves are covered by
-//     the redesign's keyboard pass over the guide's table (steps 2 and 3), not by this census.
+//     the redesign's keyboard pass over the guide's table (the redesign's later steps), not by this census.
+//   · A name that is only a whole number and its unit (125%, 12 dB) is kept as the control's own label
+//     (census.plan.ts `normalise`), so where a fixture supplies such a label (the rig's ATT steps), editing
+//     the fixture renames those entries: regenerate them with the fixture change.
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { computeAccessibleName, getRole } from 'dom-accessibility-api'
 import { writeFileSync, mkdirSync } from 'node:fs'
@@ -46,6 +49,7 @@ import { expect, vi } from 'vitest'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
 import { CENSUS_NOW, selectCensusFixture } from './census.fixtures'
+import { compareCensus, readLedger } from './census.ledger'
 import { SECTIONS, entryKey, fixtureOf, normalise, readManifest, sortEntries, type Entry, type Job } from './census.plan'
 
 // ── reading the controls ─────────────────────────────────────────────────────────────────────────
@@ -439,74 +443,30 @@ export async function censusJob(job: Job): Promise<Entry[]> {
 
 /** Where the generator collects each shard's entries (set by census/generate.mjs). */
 const OUT_DIR = process.env.NEXUS_CENSUS_OUT
+/** A regeneration from scratch (NEXUS_CENSUS_REBASE=drops:<n>, checked by the generator): only when
+ *  the census itself changes how it reads the UI (census.ledger.ts says when). */
+const REBASE = OUT_DIR != null && /^drops:\d+$/.test(process.env.NEXUS_CENSUS_REBASE ?? '')
 
-/** A state that is entirely missing while another state of the same section is entirely new, with the
- *  same controls in it: one rename of the trigger or surface that names the state, reported as one
- *  line instead of one MISSING and one NEW line per control. */
-function statesRenamed(missing: Entry[], added: Entry[], want: Entry[], got: Entry[]) {
-  const group = (es: Entry[]) => {
-    const m = new Map<string, Entry[]>()
-    for (const e of es) m.set(`${e.section}\u241f${e.state}`, [...(m.get(`${e.section}\u241f${e.state}`) ?? []), e])
-    return m
-  }
-  const body = (es: Entry[]) => es.map((e) => `${e.role}|${e.name}|${e.shortcut}|${e.count}`).sort().join('\n')
-  const wantStates = group(want)
-  const gotStates = group(got)
-  const gone = [...group(missing)].filter(([k, es]) => wantStates.get(k)!.length === es.length)
-  const fresh = [...group(added)].filter(([k, es]) => gotStates.get(k)!.length === es.length)
-  const out: { section: string; from: string; to: string; entries: number }[] = []
-  const used = new Set<string>()
-  for (const [k, es] of gone) {
-    const match = fresh.find(([k2, es2]) => !used.has(k2) && es2[0].section === es[0].section && body(es2) === body(es))
-    if (!match) continue
-    used.add(match[0])
-    out.push({ section: es[0].section, from: k.split('\u241f')[1], to: match[0].split('\u241f')[1], entries: es.length })
-  }
-  return out
-}
-
-/** Run one shard: in generate mode write its entries; otherwise match them to the manifest exactly.
- *  Exact equality is this step's contract; from the redesign's step 1 the check becomes "every entry
- *  present, or mapped by a ledger row" (moved, renamed, merged, folded; a removal only with a recorded
- *  yes), keyed by `entryKey`. */
+/** Run one shard: hold its entries to the manifest through the ledger (census.ledger.ts states the
+ *  contract). In generate mode the same check runs first, and the shard writes the entries the
+ *  manifest is to hold only if the UI meets it, so a regeneration can add a control, never lose one.
+ *  In a rebase the losses are printed and counted instead of failed (the generator refuses the
+ *  rebase unless its count is exact); every other failure still fails. */
 export async function runShard(shard: number, jobs: Job[]): Promise<void> {
   const got: Entry[] = []
   for (const job of jobs) got.push(...(await censusJob(job)))
+  const mine = new Set(jobs.map((j) => `${j.section}|${j.fixture}`))
+  const manifest = readManifest().entries
+  const want = manifest.filter((e) => mine.has(`${e.section}|${fixtureOf(e.state)}`))
+  // The census fakes the clock; an approval's date is bounded by the real one.
+  const today = new Date(vi.getRealSystemTime()).toISOString().slice(0, 10)
+  const v = compareCensus(want, got, manifest, readLedger(manifest, today), mine, { rebase: REBASE })
+  if (v.notices.length) console.log(`census shard ${shard}:\n${v.notices.join('\n')}`)
+  if (REBASE && v.lost) console.log(`census shard ${shard}: this rebase drops or lowers ${v.lost} manifest entr${v.lost === 1 ? 'y' : 'ies'}:\n${v.losses.join('\n')}`)
+  const failures = REBASE ? v.problems : [...v.losses, ...v.problems]
+  expect(failures.join('\n'), 'the UI does not meet ui/census/manifest.json and ui/census/ledger.json').toBe('')
   if (OUT_DIR) {
     mkdirSync(OUT_DIR, { recursive: true })
-    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify(got))
-    return
+    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify({ entries: v.manifest, lost: v.lost, jobs: [...mine] }))
   }
-  const mine = new Set(jobs.map((j) => `${j.section}|${j.fixture}`))
-  const want = readManifest().entries.filter((e) => mine.has(`${e.section}|${fixtureOf(e.state)}`))
-  const have = new Map(got.map((e) => [entryKey(e), e]))
-  const wantMap = new Map(want.map((e) => [entryKey(e), e]))
-  const show = (e: Entry) => `  ${e.section} · ${e.state} · ${e.role} "${e.name}"${e.shortcut ? ` [${e.shortcut}]` : ''} ×${e.count}`
-  let missing = want.filter((e) => !have.has(entryKey(e)))
-  let added = got.filter((e) => !wantMap.has(entryKey(e)))
-  const recount = got.filter((e) => wantMap.has(entryKey(e)) && wantMap.get(entryKey(e))!.count !== e.count)
-  const renamed = statesRenamed(missing, added, want, got)
-  for (const r of renamed) {
-    missing = missing.filter((e) => !(e.section === r.section && e.state === r.from))
-    added = added.filter((e) => !(e.section === r.section && e.state === r.to))
-  }
-  const problems: string[] = []
-  if (missing.length)
-    problems.push(
-      `MISSING — in the manifest, not in the UI (${missing.length}). A control the operator has lost: put it back,`,
-      `or, only if its removal is intended and agreed, regenerate the manifest with the change.`,
-      ...missing.map(show),
-    )
-  if (renamed.length)
-    problems.push(
-      `STATE RENAMED — the same controls, under a renamed trigger or surface (${renamed.length}); regenerate:`,
-      ...renamed.map((r) => `  ${r.section} · "${r.from}" → "${r.to}" (${r.entries} entries)`),
-    )
-  if (added.length) problems.push(`NEW — in the UI, not in the manifest (${added.length}); regenerate with \`npm run census\`:`, ...added.map(show))
-  if (recount.length)
-    problems.push(
-      `COUNT CHANGED (${recount.length}); a lower count is a control lost from a row or a route, a higher one is new; regenerate when intended:`,
-      ...recount.map((e) => `${show(e)} (manifest ×${wantMap.get(entryKey(e))!.count})`),
-    )
-  expect(problems.join('\n'), 'the UI no longer matches ui/census/manifest.json').toBe('')
 }
