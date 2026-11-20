@@ -3,17 +3,17 @@
 // THE REPORT (a 1.25 beta tester): on Phone the ⋯ group (memories, the rotator, split, REC) opened off the window's
 // left edge. It was always right-aligned to its button, and when the header wraps (the Dashboard rail on at 1080p,
 // or a narrower lg/md window) ⋯ is the first thing on the header's second line, about 145 px in, so its 616 px group
-// started at −441 px, the rest under the mode bar. CW draws the same group. Now it opens on the side with room,
+// started at −441 px, the rest under the left rail the app had then. CW draws the same group. Now it opens on the side with room,
 // rightward first (components/HeaderOverflow `placeOverflow`, cockpit-panes.css `.ch-overflow-start`).
 //
 // The probe serves the REAL app with src/api.ts swapped for probe/waterfalls-api.ts, opens Phone and CW with fresh
-// storage, the rail off and on, at 1920×1080 (the reported screen), 1536×864 and 1440×900 (a narrow lg, and md, where
-// the header wraps without the rail too), 1920×1200 and 2560×1440 at 125 % (a wide lg), clicks ⋯ and asserts:
+// storage, the Dashboard rail off and on, at 1920×1080 (the reported screen), 1536×864 and 1440×900 (a narrow lg, and
+// md, where the header wraps without the Dashboard rail too), 1920×1200 and 2560×1440 at 125 % (a wide lg), and at the
+// ultra-wides 3440×1440 and 5120×2160 (xxl and xxxl, the widest cockpits there are), clicks ⋯ and asserts:
 //   1. the open group lies inside the cockpit (`main`) and inside the window, to a px;
-//   2. it is the topmost thing at its four inner corners and its centre (nothing, the mode bar included, paints
-//      over it).
+//   2. it is the topmost thing at its four inner corners and its centre (nothing paints over it).
 // THE CONTROL, run every time: the group's old shape (right-aligned to the button, whatever the room) planted at
-// 1920×1080 with the rail on, on Phone. It must go red there; if it does not, the check cannot fail and the probe
+// 1920×1080 with the Dashboard rail on, on Phone. It must go red there; if it does not, the check cannot fail and the probe
 // says so instead of passing.
 //
 // exit: 0 held everywhere · 1 a red, or a control that could not fail · 2 a screen never drew its ⋯
@@ -23,13 +23,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FHD_125, MID, WUXGA, at, metrics } from './sizes.mjs'
+import { FHD, FHD_125, MID, UW5K, UWQHD, WUXGA, at, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_API = join(UI, 'probe', '__overflow-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const SIZES = [FHD, FHD_125, MID, WUXGA, at(2560, 1440, 125)]
+const SIZES = [FHD, FHD_125, MID, WUXGA, at(2560, 1440, 125), UWQHD, UW5K]
 const SCREENS = ['phone', 'cw']
 // Every operating screen on, as an operator who uses them has it (a fresh install's profile leaves some off, and
 // the app then moves away from one it was opened on).
@@ -100,7 +100,7 @@ async function measure(size, screen, railOn, plant) {
       for (let i = 0; i < tries; i++) { if (await ev(`!!(${VISIBLE_BTN})`)) return true; await sleep(250) }
       return false
     }
-    // The header settles (fonts, the rail's width, the size class) before the click, and ⋯ must still be there.
+    // The header settles (fonts, the Dashboard rail's width, the size class) before the click, and ⋯ must still be there.
     const vp = () => ev(`JSON.stringify({ vp: document.documentElement.getAttribute('data-viewport'), hash: location.hash,
       btns: [...document.querySelectorAll('.ch-overflow-btn')].map((e) => ({ main: !!e.closest('main'), hidden: !!e.closest('[hidden]'), w: Math.round(e.getBoundingClientRect().width) })),
       heads: document.querySelectorAll(".cockpit-header").length, text: (document.querySelector("main") || document.body).innerText.slice(0, 400) })`)
@@ -122,7 +122,7 @@ try {
     for (const screen of SCREENS) {
       for (const railOn of [false, true]) {
         const r = await measure(size, screen, railOn, null)
-        const where = `${screen} ${size.name} (${size.w}×${size.h} CSS) rail ${railOn ? 'on' : 'off'}`
+        const where = `${screen} ${size.name} (${size.w}×${size.h} CSS) Dashboard rail ${railOn ? 'on' : 'off'}`
         if (r.error) {
           console.error(`overflow-probe: ${where}: ${r.error}`)
           code = Math.max(code, 2)
@@ -136,12 +136,12 @@ try {
   }
   const c = await measure(FHD, 'phone', true, OLD_SHAPE)
   if (c.error || (c.inside && c.topmost)) {
-    console.error(`overflow-probe: CONTROL FAILED — the old right-aligned shape held at 1920×1080 with the rail (${JSON.stringify(c)}); the check cannot fail`)
+    console.error(`overflow-probe: CONTROL FAILED — the old right-aligned shape held at 1920×1080 with the Dashboard rail (${JSON.stringify(c)}); the check cannot fail`)
     code = Math.max(code, 1)
   } else {
-    console.log(`overflow-probe: control caught — the old shape at 1920×1080 with the rail opens ${c.l}…${c.r}`)
+    console.log(`overflow-probe: control caught — the old shape at 1920×1080 with the Dashboard rail opens ${c.l}…${c.r}`)
   }
-  if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, rail off and on, 1440 to 2048 wide')
+  if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, Dashboard rail off and on, 1440 to 5120 wide')
   process.exitCode = code
 } finally {
   await browser.stop()
