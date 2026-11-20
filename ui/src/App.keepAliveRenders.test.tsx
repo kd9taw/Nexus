@@ -206,7 +206,7 @@ const send = async (s: AppSnapshot) => {
 const snapOf = (c: string) => last[c].snap as AppSnapshot
 /** Press a section's button in the side nav, by its label. */
 const go = async (label: string) => {
-    // Outside `act`: a section in another area takes two presses, and the first must land (the row
+  // Outside `act`: a section in another area takes two presses, and the first must land (the row
   // must show the area's sections) before the second is aimed.
   pressNav(label)
   await act(async () => {})
