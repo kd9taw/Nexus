@@ -137,7 +137,11 @@ describe('space-budget.json', () => {
       const dropped = Object.entries(was.screens).filter(([v, s]) => s.enforce && !screens[v]?.enforce && !enforceDropped(v)).map(([v]) => v)
       expect(dropped, `screens enforced in ${label} and not now`).toEqual([])
     }
-  })
+    // THE BUDGET: this test reads the file out of git once per commit that touched it since the base and
+    // parses each (2.4 s alone with five versions), so its time grows with the branch and with the box's
+    // load: it passed the default 5 s alone and ran past it in a full-suite run. 20 s is room for both; a
+    // run that hangs still fails.
+  }, 20_000)
 
   it('the ratchet check can fail: a hand-lowered floor is caught, and the same value listed as a lowering is not', () => {
     const was = JSON.parse(JSON.stringify(doc)) as BudgetDoc
