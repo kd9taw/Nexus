@@ -4,6 +4,7 @@
 // checks that the file they read is one the generator could have written, so a hand edit or a stale
 // plan cannot hide a control from them.
 import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { readLedger } from './census.ledger'
@@ -31,6 +32,16 @@ describe('ui/census/manifest.json', () => {
     const seen = new Set(manifest.entries.map((e) => `${e.section}|${fixtureOf(e.state)}`))
     expect([...seen].filter((j) => !jobs.has(j)), 'entries for a job the census no longer runs').toEqual([])
     expect([...jobs].filter((j) => !seen.has(j)), 'jobs with no entries — regenerate with `npm run census`').toEqual([])
+  })
+
+  it('keeps every job the last commit\'s manifest has: a job leaves only by an agreed rebase, never with the plan', () => {
+    // Checked against the committed manifest, not this one: a section dropped from the feature registry
+    // (or a fixture's plan cut) and a manifest regenerated without it agree with each other, and every
+    // control of that job would leave unseen. A rebase that drops a job on purpose passes once committed.
+    const committed = JSON.parse(execFileSync('git', ['show', 'HEAD:./census/manifest.json'], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 64 << 20 })) as typeof manifest
+    const jobOf = (e: { section: string; state: string }) => `${e.section}|${fixtureOf(e.state)}`
+    const now = new Set(manifest.entries.map(jobOf))
+    expect([...new Set(committed.entries.map(jobOf))].filter((j) => !now.has(j)), 'jobs the committed manifest has and this one lost').toEqual([])
   })
 
   it('has a valid ledger: known kinds, a recorded yes on every removal, no stale or duplicate row', () => {

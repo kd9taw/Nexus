@@ -5,10 +5,13 @@
 // sorts and writes the manifest. Each shard first holds the UI to the current manifest and the ledger
 // (ui/census/ledger.json) and writes only if the UI meets them: a regeneration adds new controls and
 // raised counts and keeps every entry a ledger row maps, but never drops a control the operator lost.
-// `NEXUS_CENSUS_REBASE=1 npm run census` writes exactly what the UI shows instead, for a change in how
-// the census reads the UI (src/census/census.ledger.ts says when). The
-// same tree always writes the same bytes, in the layout census.testkit.tsx's formatManifest gives
-// (the census.manifest test fails if the two ever disagree).
+// The manifest is written whole or not at all: a vitest filter (--shard, -t, a file) is refused before
+// anything runs, and the write is refused unless every shard file wrote its part in this run. A job the
+// current manifest holds that no shard ran (a section gone from the feature registry, a fixture's plan
+// cut) loses every control it had: its entries count as lost, refused outside a rebase.
+// `NEXUS_CENSUS_REBASE=drops:<n> npm run census` regenerates from scratch for a change in how the census
+// reads the UI (src/census/census.ledger.ts says when): the entries it drops or lowers are printed by
+// the shards, and the write is refused unless <n> is exactly their number. The
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,10 +19,25 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const out = mkdtempSync(join(tmpdir(), 'nexus-census-'))
+let out = null
+const refuse = (why) => {
+  if (out) rmSync(out, { recursive: true, force: true })
+  console.error(`census: ${why}; the manifest is unchanged`)
+  process.exit(2)
+}
+// Only worker counts go to vitest (`npm run census -- --maxWorkers=4`): anything else could run part of
+// the shards, and a manifest written from part of them loses every control of the rest.
+const args = process.argv.slice(2)
+const filters = args.filter((a) => !/^--(max|min)Workers=\d+%?$/.test(a))
+if (filters.length) refuse(`refusing vitest argument(s) ${filters.join(' ')}: only --maxWorkers=<n> and --minWorkers=<n> are passed on (a filter such as --shard, -t or a file name would write part of the manifest)`)
+const rebaseFlag = process.env.NEXUS_CENSUS_REBASE
+const rebase = rebaseFlag === undefined ? null : /^drops:(\d+)$/.exec(rebaseFlag)
+if (rebaseFlag !== undefined && !rebase)
+  refuse(`NEXUS_CENSUS_REBASE=${rebaseFlag} is not drops:<n>; a rebase names exactly how many manifest entries it drops or lowers (run it with drops:0 to have the shards list them)`)
+const shardFiles = readdirSync(join(UI, 'src', 'census')).filter((f) => /^census\.shard\d+\.test\.tsx$/.test(f))
+out = mkdtempSync(join(tmpdir(), 'nexus-census-'))
 try {
-  // Extra arguments go to vitest (`npm run census -- --maxWorkers=4`).
-  const run = spawnSync('npx', ['vitest', 'run', 'src/census/census.shard', ...process.argv.slice(2)], {
+  const run = spawnSync('npx', ['vitest', 'run', 'src/census/census.shard', ...args], {
     cwd: UI,
     stdio: 'inherit',
     env: { ...process.env, NEXUS_CENSUS_OUT: out },
@@ -29,12 +47,31 @@ try {
     process.exit(run.status ?? 1)
   }
   const parts = readdirSync(out).filter((f) => /^shard-\d+\.json$/.test(f))
-  const entries = parts.flatMap((f) => JSON.parse(readFileSync(join(out, f), 'utf8')))
+  const unwritten = shardFiles.map((f) => f.replace(/^census\.shard(\d+)\.test\.tsx$/, 'shard-$1.json')).filter((f) => !parts.includes(f))
+  if (unwritten.length || parts.length !== shardFiles.length)
+    refuse(`only ${parts.length} of the ${shardFiles.length} census shards wrote their part (missing: ${unwritten.join(', ') || 'none'})`)
+  const written = parts.map((f) => JSON.parse(readFileSync(join(out, f), 'utf8')))
+  // The current manifest's entries whose job no shard ran this time: every control of that job is lost.
+  const path = join(UI, 'census', 'manifest.json')
+  const ran = new Set(written.flatMap((w) => w.jobs))
+  const before = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).entries : []
+  const jobOf = (e) => `${e.section}|${e.state.split(' › ')[0]}`
+  const gone = before.filter((e) => !ran.has(jobOf(e)))
+  if (gone.length) {
+    const jobs = [...new Set(gone.map(jobOf))]
+    console.error(`census: ${gone.length} manifest entr${gone.length === 1 ? 'y belongs' : 'ies belong'} to job(s) no census shard runs any more (${jobs.join(', ')}); every control of those jobs is lost:`)
+    for (const e of gone) console.error(`  ${e.section} · ${e.state} · ${e.role} "${e.name}"${e.shortcut ? ` [${e.shortcut}]` : ''} ×${e.count}`)
+    if (!rebase) refuse('a job left the census; put its section or fixture plan back, or drop it only by an agreed rebase that counts these entries')
+  }
+  const lost = written.reduce((n, w) => n + w.lost, 0) + gone.length
+  if (rebase && lost !== Number(rebase[1]))
+    refuse(`this rebase drops or lowers ${lost} manifest entr${lost === 1 ? 'y' : 'ies'} (each listed above), not ${rebase[1]}; once each is agreed, run it again with NEXUS_CENSUS_REBASE=drops:${lost}`)
+  if (!rebase && lost) refuse(`the shards report ${lost} lost entries outside a rebase`)
+  const entries = written.flatMap((w) => w.entries)
   const FIELDS = ['section', 'state', 'role', 'name', 'shortcut']
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
   entries.sort((a, b) => FIELDS.reduce((c, f) => c || cmp(a[f], b[f]), 0) || a.count - b.count)
   // The notes are prose kept in the manifest itself; a regeneration keeps them as they are.
-  const path = join(UI, 'census', 'manifest.json')
   const notes = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).notes : []
   const head = JSON.stringify({ version: 1, notes }, null, 2).replace(/\n}$/, '')
   const body = entries.map((e) => '    ' + JSON.stringify(e)).join(',\n')
