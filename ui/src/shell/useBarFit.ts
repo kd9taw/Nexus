@@ -45,7 +45,8 @@ export const ROW_FIT_MAX = ROW_FIT.tight
  *  drawn width (a `data-fit-floor` child at its minimum, which is all it insists on), their margins,
  *  the gaps between them and the bar's padding. A `data-fit-content` child is a line of its own
  *  things that grows or wraps in the room it is given (the second row's sections and tools): it
- *  counts as what those need on one line, by the same sum, not as the box it was drawn in. */
+ *  counts as what those need on one line, by the same sum and a px over, not as the box it was
+ *  drawn in. */
 export function neededWidth(bar: HTMLElement): number {
   // Under the app's zoom a rect is in visual px and `clientWidth` in layout px: one ratio converts.
   const rect = bar.getBoundingClientRect().width
@@ -65,10 +66,14 @@ export function neededWidth(bar: HTMLElement): number {
           count(Array.from(el.children))
           continue
         }
+        // A content line is counted a px over. The half px the fit allows is for a line whose grower
+        // was drawn into the free room, where a fit reads as exactly full; a line asked what it needs
+        // has no such grower, and the browser breaks it the moment its things exceed it by any
+        // fraction, so there a line full to within a px counts as not fitting.
         const own = el.hasAttribute('data-fit-floor')
           ? px(s.minWidth)
           : el.hasAttribute('data-fit-content')
-            ? line(el)
+            ? line(el) + 1
             : el.getBoundingClientRect().width / scale
         sum += own + px(s.marginLeft) + px(s.marginRight)
         n++
@@ -102,10 +107,7 @@ export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: numbe
   useLayoutEffect(() => {
     const el = bar.current
     if (!el) return
-    // A line full to within half a px counts as not fitting: the browser breaks a line the moment its
-    // things exceed it by any fraction, and `clientWidth` is the line's room rounded to a whole px.
-    // Where nothing is measurable the line has no room to compare against, and the level stays.
-    if (fit.level < max && el.clientWidth > 0 && neededWidth(el) > el.clientWidth - 0.5) {
+    if (fit.level < max && neededWidth(el) > el.clientWidth + 0.5) {
       setFit((f) => ({ ...f, level: f.level + 1 }))
       return
     }
