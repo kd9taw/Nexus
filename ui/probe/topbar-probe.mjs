@@ -14,8 +14,7 @@
 // cell, which TxAlarmBanner.test.tsx holds); nothing in either bar runs past the window's edge. It names the
 // sizes where the message's flag was cut.
 //
-// THE CONTROLS, run every time: the same page with the lane's old sizing put back (its own text width, no
-// growing). There the chrome must come back taller on the FT screen at the size whose bar had the LEAST room
+// THE CONTROLS, run every time: the same page with a lane whose message takes a line of the bar's flow. There the chrome must come back taller on the FT screen at the size whose bar had the LEAST room
 // left, and on the Logbook the row's Stop TX must move at some size; if either does not, the check cannot
 // fail and the probe says so instead of passing.
 //
@@ -53,8 +52,10 @@ const NO_CELL_SIZES = [
 // The flag check's own control: a lane squeezed below its flag must read as cut (the floor itself is
 // cockpit-panes.test.ts's: it is always held off the operating screens, so no size here can test it by removal).
 const NO_FLOOR = '.status-lane{max-width:20px!important;min-width:0!important}'
-// The old lane: its own text width, and (as before 2026-11-08) no box at all while it is empty.
-const OLD_LANE = '.status-lane{width:auto!important;flex:0 0 auto!important;margin:0!important}.status-lane:not(:has(.status-chip)){display:none!important}'
+// The control's lane: one whose message takes room in the bar's flow (a whole line of it), where the real one
+// takes only the line's free room. (A lane merely sized by its text no longer shows it: the bar's fit folds
+// its optional items to make that room, and the line holds.)
+const OLD_LANE = '.status-lane:has(.status-chip){width:100%!important;flex:0 0 100%!important;margin:0!important}'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
@@ -184,18 +185,18 @@ try {
     code = code || 1
   } else console.log(`topbar-probe: CONTROL no-cell: a lane squeezed below its flag reads as cut at ${cutWithout} size(s)`)
   if (stopMovedLast === 0) {
-    console.error('topbar-probe: CONTROL FAILED — with the lane at its own text width no size moved the row’s Stop TX; the check cannot fail')
+    console.error('topbar-probe: CONTROL FAILED — with a message taking a line of the bar no size moved the row’s Stop TX; the check cannot fail')
     code = code || 1
-  } else console.log(`topbar-probe: CONTROL no-cell: a lane sized by its text (the old rule) moves the row’s Stop TX at ${stopMovedLast} of ${stopRows} size(s); as built it moves at none`)
+  } else console.log(`topbar-probe: CONTROL no-cell: a lane whose message takes a line of the bar moves the row’s Stop TX at ${stopMovedLast} of ${stopRows} size(s); as built it moves at none`)
   const s = tightest?.s ?? SIZES[0]
   const off = await measure(s, 'operate', false, OLD_LANE)
   const on = await measure(s, 'operate', true, OLD_LANE)
-  console.log(`topbar-probe: CONTROL operate at ${s.name} ${Math.round(s.z * 100)}% (the least room on the bar, ${tightest?.free}px), the lane's old sizing: without ${off?.h}px, with ${on?.h}px ${JSON.stringify(on?.groups)}`)
+  console.log(`topbar-probe: CONTROL operate at ${s.name} ${Math.round(s.z * 100)}% (the least room on the bar, ${tightest?.free}px), a lane whose message takes a line: without ${off?.h}px, with ${on?.h}px ${JSON.stringify(on?.groups)}`)
   if (!off || !on || on.h === off.h) {
-    console.error('topbar-probe: CONTROL FAILED — with the old sizing the message did not make the bar taller; the check cannot fail')
+    console.error('topbar-probe: CONTROL FAILED — with a message taking a line the chrome was no taller; the check cannot fail')
     code = code || 1
   }
-  if (code === 0) console.log(`topbar-probe: PASS — a status message leaves the bar's height and every group's line alone at every size, on the FT screen and on CW, at ${SIZES.map((x) => `${x.name} → ${Math.round(x.z * 100)}%`).join(', ')}; the old sizing wraps the bar (control); on a screen with no alarm cell a critical item's flag is on screen at every size, and taking its floor off cuts it (control). Flag cut (the item is shown by Stop TX): ${tookLine.length ? tookLine.join('; ') : 'none'}`)
+  if (code === 0) console.log(`topbar-probe: PASS — a status message leaves the bar's height and every group's line alone at every size, on the FT screen and on CW, at ${SIZES.map((x) => `${x.name} → ${Math.round(x.z * 100)}%`).join(', ')}; a message that takes a line makes the chrome taller (control); on a screen with no alarm cell a critical item's flag is on screen at every size, and taking its floor off cuts it (control). Flag cut (the item is shown by Stop TX): ${tookLine.length ? tookLine.join('; ') : 'none'}`)
   process.exitCode = code
 } finally {
   await browser.stop()

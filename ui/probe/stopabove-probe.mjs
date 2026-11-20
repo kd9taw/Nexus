@@ -156,7 +156,16 @@ async function run([win], [overlay, isOpen], control) {
       await click(at)
     }
     if (overlay === 'nowpanel') {
-      const at = await evaluate(`(() => { const b = document.querySelector('.shell-bar .shell-now-btn'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+      // The bar settles its fit a frame or two after it draws (and again when the fonts land): the button is
+      // read until it stands still, so the click lands on it.
+      const where = `(() => { const b = document.querySelector('.shell-bar .shell-now-btn'); if (!b) return null; const q = b.getBoundingClientRect(); return [Math.round(q.left + q.width / 2), Math.round(q.top + q.height / 2)] })()`
+      let at = await evaluate(where)
+      for (let i = 0; i < 20; i++) {
+        await sleep(200)
+        const again = await evaluate(where)
+        if (JSON.stringify(again) === JSON.stringify(at)) break
+        at = again
+      }
       // A bar wide enough to hold every chip has no Now button, and so no panel to open.
       if (!at) return { vp, skipped: 'the NOW chips are not folded at this size' }
       await click(at)
