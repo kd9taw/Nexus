@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "notes": [
+    "The census ledger: every control the redesign moved, renamed, merged, folded behind a click or removed, keyed by its manifest entry (section, state, role, name, shortcut). src/census/census.ledger.ts says how to add a row, what each kind means and how counts are kept; a removal or a merge needs the maintainer's recorded yes in \"approved\": {\"by\": \"maintainer\", \"on\": \"YYYY-MM-DD\", \"where\": \"<in words>\"}, never a personal name."
+  ],
+  "rows": []
+}

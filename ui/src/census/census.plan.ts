@@ -57,8 +57,15 @@ export function shardJobs(shard: number): Job[] {
  * CQ+73). Two controls that differ only by their data
  * (Tune up 100 Hz, Tune up 1000 Hz) become one entry with a count of two. Callsigns come from the
  * fixtures' own list rather than a pattern, because a pattern also takes an F-key caption (F1CQ).
+ *
+ * A name that is nothing but a whole number and its unit (a UI scale "125%", a span "500 Hz", an ATT
+ * step "12 dB") is the control's own label, not data beside it, and is kept as it is: normalised, the
+ * three options of a picker read as one entry ×3, and swapping one option for another (110% for 125%)
+ * would pass on the count. A measured decimal standing alone (a frequency readout "14.074MHz") is
+ * still data and is still normalised.
  */
 export function normalise(s: string): string {
+  if (OWN_NUMBER_LABEL.test(s)) return s
   return s
     .replace(CALL_RE, '<call>')
     .replace(/\b[A-R]{2}\d{2}(?:[A-Xa-x]{2}(?:\d{2})?)?\b/g, '<grid>')
@@ -69,6 +76,7 @@ export function normalise(s: string): string {
     .replace(/\((\d+)\)/g, '(<n>)')
     .replace(/(?<!Alt|Ctrl|Shift|Cmd|Meta|CQ)([+\-−])\d+(?![\w.])/g, '$1<n>')
 }
+const OWN_NUMBER_LABEL = /^[+\-−]?\d+\s?(?:Hz|kHz|MHz|GHz|dB|dBm|km|mi|degrees|hertz|wpm|WPM|ms|s|min|W|px|°|%)$/
 const CALL_RE = new RegExp(`(?<![A-Z0-9])(?:${[...FIXTURE_CALLS].sort((a, b) => b.length - a.length).join('|')})(?![0-9])`, 'g')
 
 // ── the manifest ─────────────────────────────────────────────────────────────────────────────────
