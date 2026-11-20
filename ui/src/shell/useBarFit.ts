@@ -4,13 +4,14 @@
 // line cannot hold them, they give way in a fixed order, one level at a time:
 //   0  everything
 //   1  the version text is gone
-//   2  the NOW chips keep their three verdicts (band, getting out, need); the feeds, the propagation
-//      source and the dashboard rail's switch fold behind a "Now" button
+//   2  the NOW chips keep their three verdicts (band, getting out, need); the feeds and the
+//      propagation source fold behind a "Now" button, and the Dashboard switch becomes its icon
 //   3  every NOW chip is behind the "Now" button
 //   4  the dial readout is shortened
 //   5  the bar's spacing is tightened
 //   6  the brand word is gone (the last thing that is not a reading or a control)
-// The callsign, the areas, the TX lamp, CAT and UTC are never part of it. If level 6 still does not
+// The callsign, the areas, the TX lamp, CAT, UTC and the Dashboard switch are never part of it: the
+// switch stays in the line at every level, as its icon from level 2. If level 6 still does not
 // fit (a small window, a long language, two radios and a second clock), the bar wraps onto another
 // line: it is never cut and never scrolls.
 //

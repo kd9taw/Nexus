@@ -2,7 +2,7 @@
 // lives under. They replace the top bar and the left rail; what each held is here, or in the row.
 //
 //   global bar   brand · call/grid · the eight areas · status lane · TX lamp · dial+mode · CAT ·
-//                the NOW chips · mode badge · UTC
+//                the NOW chips · the Dashboard switch (beside a cockpit) · mode badge · UTC
 //   second row   the area's sections · screen tools (Help, Field, the RX level, the mode tier and the
 //                Tx cycle and the slot timing where the top bar had them) · on the screens with
 //                no cockpit, the four transmit buttons at the right end
@@ -16,8 +16,9 @@
 //   · THE BAR NEVER SCROLLS AND NEVER CLIPS. When its line is full, things leave in a fixed order
 //     (useBarFit): the version, then the NOW chips fold behind a "Now" button (the feeds first, then
 //     the three verdicts), then the dial readout shortens, then the spacing tightens, then the brand
-//     word goes. The callsign, the areas, the TX lamp, CAT and UTC never
-//     leave. Below that the bar wraps onto another line; it is never cut.
+//     word goes. The callsign, the areas, the TX lamp, CAT, UTC and the Dashboard switch never
+//     leave (the switch becomes its icon alone where the chips fold). Below that the bar wraps onto
+//     another line; it is never cut.
 //   · NOTHING STATE-DEPENDENT CHANGES THE BAR'S OR THE ROW'S HEIGHT: the status lane and the operator
 //     chip take only free room (cockpit-panes.css), and the row's groups keep their widths.
 //
@@ -42,7 +43,7 @@ import { StatusLane } from '../components/StatusLane'
 import { LiveLevelMeter } from '../components/LiveMeters'
 import { RadioSwitcher } from '../components/RadioSwitcher'
 import { stationProfileName } from '../components/StationProfiles'
-import { NowBar } from '../components/NowBar'
+import { DashboardSwitch, NowBar } from '../components/NowBar'
 import { appVersion, repairClock } from '../api'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
@@ -486,6 +487,8 @@ function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }
   const chips = (show: 'all' | 'verdicts' | 'rest') => (
     <NowBar
       {...c.now}
+      // The Dashboard switch is the bar's own, beside these chips: it never folds with them.
+      rail={undefined}
       needsAvailable
       onNavigate={(v) => {
         setOpen(false)
@@ -718,6 +721,12 @@ export function GlobalBar() {
       </span>
 
       <NowChips c={c} fold={fit >= FIT.foldAll ? 'all' : fit >= FIT.foldRest ? 'rest' : 'none'} />
+
+      {/* THE DASHBOARD SWITCH NEVER LEAVES THE BAR (the maintainer: the dashboard is a critical feature).
+          Where the NOW chips fold it stays in the line and becomes its icon alone; the same button,
+          name, tooltip and press. Drawn where App hands it over: beside an operating cockpit, in a
+          window that can show the rail. */}
+      {c.now.rail && <DashboardSwitch rail={c.now.rail} compact={fit >= FIT.foldRest} className="shell-dash" />}
 
       <ModeBadge />
 

@@ -14,7 +14,7 @@ import { VIEWPORT_TIERS } from '../useViewport'
 
 beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'shell/shell.css']))
 
-const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'shell-opslot topbar-opchip', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'mode-current', 'utc-clock']
+const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'shell-opslot topbar-opchip', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'nb-chip nb-rail shell-dash', 'mode-current', 'utc-clock']
 
 /** The two bars as the components build them, on a screen with the four transmit buttons. */
 function mount(viewport: string, fit = 0) {
@@ -124,8 +124,8 @@ describe('what fits is decided in one place: the bar’s children are rigid, the
     expect(css(bar, '--chrome-bar-gap')).toBe('10px')
   })
 
-  it('no fit level, and no size class, hides the callsign, an area, the TX lamp, CAT or the clock', () => {
-    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock']
+  it('no fit level, and no size class, hides the callsign, an area, the TX lamp, CAT, the clock or the Dashboard switch', () => {
+    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock', '.shell-dash']
     for (const vp of VIEWPORT_TIERS)
       for (const fit of [0, 1, 2, 3, 4, 5, 6]) {
         const { q } = mount(vp, fit)

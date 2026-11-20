@@ -10,6 +10,7 @@
 //   · how many lines do the bar and the row take, how tall are they (in the app's own px), and what is the bar's fit
 //     level (shell/useBarFit)?
 //   · are the things that never leave the bar on screen: the callsign, the TX lamp, CAT, the clock?
+//   · the Dashboard switch (drawn beside a cockpit): is it the bar's own, in the bar's line, on screen and on top?
 // Null before the app has published this window's size (a layout it never paints).
 export const NAV = `(() => {
   const d = document.documentElement
@@ -61,5 +62,13 @@ export const NAV = `(() => {
     has: { brand: !!bar.querySelector('.shell-brand'), version: !!bar.querySelector('.app-version'), nowButton: !!bar.querySelector('.shell-now-btn'), chipsInline, hz: !!bar.querySelector('.shell-dial-hz'), dialControl: !!bar.querySelector('.shell-dial .freq-control') },
     caps: [...areas, ...sections, ...(row ? row.querySelectorAll('.shell-row-label') : [])].filter((e) => { const cs = getComputedStyle(e); return cs.fontVariantCaps !== 'normal' }).map(label),
     stop: stopBox,
+    // The Dashboard switch, wherever the page holds one: the bar's own child, or (a fault) among the NOW chips.
+    dash: (() => { const all = [...document.querySelectorAll('.nb-rail')].filter((e) => !e.closest('[hidden]'))
+      const e = all[0]
+      if (!e) return { count: 0 }
+      const q = e.getBoundingClientRect(), b = bar.getBoundingClientRect()
+      return { count: all.length, inBar: e.parentElement === bar, inNow: !!e.closest('.shell-now'), inside: inside(e), onTop: drawn(e) && onTop(e), disabled: e.disabled,
+        inLine: q.top >= b.top - 0.5 && q.bottom <= b.bottom + 0.5, h: r1(q.height / z), w: r1(q.width / z), icon: !!e.querySelector('svg') && drawn(e.querySelector('svg')),
+        word: !!e.querySelector('.nb-k'), name: e.getAttribute('aria-label'), pressed: e.getAttribute('aria-pressed'), x: r1(q.left + q.width / 2), y: r1(q.top + q.height / 2) } })(),
   }
 })()`

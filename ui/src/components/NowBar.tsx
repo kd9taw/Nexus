@@ -314,20 +314,28 @@ export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, o
         </>
       )}
 
-      {show !== 'verdicts' && rail && (
-        // The bar's last chip, so it sits over the column it opens. A toggle, not a status: it says
-        // whether the rail is on, and the press is the whole of it.
-        <button
-          type="button"
-          className="nb-chip nb-rail"
-          aria-pressed={rail.on}
-          onClick={rail.onToggle}
-          title={rail.on ? t('nowbar.rail.on.title') : t('nowbar.rail.off.title')}
-        >
-          <PanelRight size={13} aria-hidden="true" />
-          <span className="nb-k">{t('dashRail.title')}</span>
-        </button>
-      )}
+      {/* The bar's last chip, so it sits over the column it opens. */}
+      {show !== 'verdicts' && rail && <DashboardSwitch rail={rail} />}
     </div>
+  )
+}
+
+/** THE DASHBOARD RAIL'S SWITCH. A toggle, not a status: it says whether the rail is on, and the press
+ *  is the whole of it. The shell's global bar draws it as a thing of its own, outside the NOW chips,
+ *  because it never folds away with them; `compact` is its tight form there, the icon alone. Its name
+ *  is the same either way ("Dashboard"), and its tooltip says what the press will do. */
+export function DashboardSwitch({ rail, compact = false, className = '' }: { rail: { on: boolean; onToggle: () => void }; compact?: boolean; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={`nb-chip nb-rail${compact ? ' nb-rail-compact' : ''}${className ? ` ${className}` : ''}`}
+      aria-pressed={rail.on}
+      aria-label={t('dashRail.title')}
+      onClick={rail.onToggle}
+      title={rail.on ? t('nowbar.rail.on.title') : t('nowbar.rail.off.title')}
+    >
+      <PanelRight size={13} aria-hidden="true" />
+      {!compact && <span className="nb-k">{t('dashRail.title')}</span>}
+    </button>
   )
 }

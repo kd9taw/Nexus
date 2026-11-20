@@ -5,7 +5,11 @@
 //      screen the redesign is drawn and verified at (SPEC), at the app's own fit and pinned at 100 %, every area
 //      and every section of the area on screen is wholly inside the window and the topmost thing where it is
 //      drawn; neither bar scrolls or clips; the page does not scroll sideways; nothing in the bars runs past the
-//      window's edge; the callsign, the TX lamp, CAT and the clock are on screen.
+//      window's edge; the callsign, the TX lamp, CAT and the clock are on screen. THE DASHBOARD SWITCH NEVER LEAVES
+//      THE BAR: beside a cockpit, in every window that shows the rail (lg and up), it is in the bar's line as the
+//      bar's own (never among the NOW chips), on screen, on top and enabled, with its word while the chips are in the
+//      line and as its icon alone once they fold; one real click flips it in either form. (Promise 2 holds the same
+//      in each of the nine languages.)
 //   2. THE BAR IS ONE LINE AT 1366 px IN EVERY LANGUAGE. In each of the nine languages, on a cockpit (the dial as
 //      text) and on the Logbook (the frequency control, the bar's widest shape), at 1366 px wide exactly (the
 //      laptop screen pinned at 100 %), at the laptop's own fit, at 1920×1080 and at 3440×1440: the bar is one line,
@@ -30,6 +34,8 @@
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
+//   · the Dashboard switch put back among the NOW chips and folded away (promise 1 must say it is not the bar's own
+//     and not on screen);
 //   · the bar made wider than a 1366 px window by a planted block (promise 2 must see a second line);
 //   · the second row cut to one clipped line packed to the left at the floor (promise 4 must lose Stop TX);
 //   · TX On/Off with no floor under its two words (promise 4 must see its edge move with the latch);
@@ -89,27 +95,83 @@ function navFaults(m) {
   if (m.scrolled > 0) out.push('the page is scrolled')
   if (m.pastEdge > 0) out.push(`the bars run ${m.pastEdge} px past the window`)
   if (m.mustMissing.length) out.push(`off screen: ${m.mustMissing.join(', ')}`)
+  out.push(...dashFaults(m))
   return out
 }
+
+/** The Dashboard switch never leaves the bar: what is wrong with the one the page holds, as words. `must`: the
+ *  screen is a cockpit in a window that shows the rail (lg and up), where App always hands the switch over. */
+function dashFaults(m, must = false) {
+  const d = m.dash
+  if (!d || d.count === 0) return must ? ['no Dashboard switch in the bar'] : []
+  const out = []
+  if (d.count !== 1) out.push(`${d.count} Dashboard switches on the page`)
+  if (d.inNow || !d.inBar) out.push('the Dashboard switch is among the NOW chips, not the bar\'s own')
+  if (!d.inside || !d.onTop) out.push(`the Dashboard switch is ${d.inside ? 'covered' : 'not on screen'}`)
+  if (!d.inLine) out.push('the Dashboard switch is outside the bar\'s line')
+  if (d.disabled) out.push('the Dashboard switch is disabled')
+  if (!d.icon) out.push('the Dashboard switch draws no icon')
+  if (d.h < 23.5 || d.w < 23.5) out.push(`the Dashboard switch is ${d.w} × ${d.h} px`)
+  if (!d.name) out.push('the Dashboard switch has no name')
+  // Its word is drawn while the chips are in the line, and it is its icon alone once they fold.
+  if (d.word !== (m.fit < 2)) out.push(`at fit ${m.fit} the Dashboard switch ${d.word ? 'draws its word' : 'is its icon alone'}`)
+  return out
+}
+const WIDE = ['lg', 'xl', 'xxl', 'xxxl']
+const COCKPIT_VIEWS = ['operate', 'cw']
 
 try {
   // ── 1. navigation never scrolls ────────────────────────────────────────────────────────────────────────────────
   if (want('nav')) {
     const VIEWS = ['operate', 'cw', 'logbook', 'needed', 'connect', 'settings']
     const jobs = VIEWS.flatMap((v) => [['fit', {}], ['100 %', PIN]].map(([name, st]) => async () => [v, name, await sweep(v, EVERY_SIZE, st)]))
-    let rows = 0
+    let rows = 0, dashRows = 0
     for (const [view, scale, res] of await pool(jobs, 4)) {
       for (const [s, m] of res) {
         const at = `${view} at ${s.name} (${s.w}×${s.h}), ${scale}`
         if (!m || m.wrongView !== undefined) { never(`${at}: ${m ? `the app showed ${m.wrongView}` : 'the bar never drew'}`); continue }
         rows++
         const faults = navFaults(m)
+        if (COCKPIT_VIEWS.includes(view) && WIDE.includes(m.vp) && m.dash.count === 0) faults.push('no Dashboard switch in the bar')
+        if (m.dash.count) dashRows++
         if (faults.length) red(`${at} [${m.vp}, zoom ${m.zoom}, fit ${m.fit}]: ${faults.join('; ')}`)
       }
       const tiers = [...new Set(res.map(([, m]) => m?.vp).filter(Boolean))].join(' ')
       console.log(`shell-probe: NAV ${view}, ${scale}: ${res.length} sizes (${tiers})`)
     }
-    console.log(`shell-probe: NAV ${rows} rows over ${EVERY_SIZE.length} sizes × ${VIEWS.length} screens × 2 scales`)
+    console.log(`shell-probe: NAV ${rows} rows over ${EVERY_SIZE.length} sizes × ${VIEWS.length} screens × 2 scales; the Dashboard switch stood in the bar's line in ${dashRows} of them`)
+    if (dashRows === 0) red('no row drew a Dashboard switch: the check on it did not run')
+    // The switch is pressed where it is drawn: one real click flips it, as its icon alone on a full bar too.
+    for (const [name, size, st] of [['its word', UWQHD, {}], ['its icon alone', LAPTOP, {}]]) {
+      const page = await app.openPage('cw', size, st)
+      try {
+        const m = await app.settle(page, NAV)
+        if (!m || !m.dash.count) { red(`cw at ${size.name}: no Dashboard switch to press`); continue }
+        await page.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: m.dash.x, y: m.dash.y, button: 'left', clickCount: 1 })
+        await page.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m.dash.x, y: m.dash.y, button: 'left', clickCount: 1 })
+        await sleep(400)
+        const after = await app.settle(page, NAV)
+        console.log(`shell-probe: NAV the Dashboard switch at ${size.name} (fit ${m.fit}, ${m.dash.word ? 'its word' : 'its icon alone'}): pressed ${m.dash.pressed} → ${after?.dash.pressed}`)
+        if (!after || after.dash.pressed === m.dash.pressed) red(`cw at ${size.name}: a click on the Dashboard switch (${name}) changed nothing`)
+        else for (const f of dashFaults(after, true)) red(`cw at ${size.name}, after the press: ${f}`)
+      } finally {
+        await page.close()
+      }
+    }
+    // CONTROL: the Dashboard switch put back among the NOW chips and folded away with them.
+    {
+      const page = await app.openPage('cw', FHD, {})
+      try {
+        await app.settle(page, NAV)
+        await page.evaluate(`(() => { const d = document.querySelector('.shell-bar > .nb-rail'), now = document.querySelector('.shell-now'); if (d && now) { now.appendChild(d); d.style.display = 'none' } return 1 })()`)
+        const m = await page.evaluate(NAV)
+        const f = m ? dashFaults(m, true) : []
+        console.log(`shell-probe: CONTROL the Dashboard switch folded in among the NOW chips at ${FHD.name}: ${f.join('; ') || 'nothing wrong read'}`)
+        if (!f.some((x) => x.includes('among the NOW chips')) || !f.some((x) => x.includes('not on screen'))) { console.error('shell-probe: CONTROL FAILED — a Dashboard switch folded in among the NOW chips read as the bar\'s own and on screen; the check cannot fail'); code = code || 1 }
+      } finally {
+        await page.close()
+      }
+    }
     // CONTROL: the areas in a box that scrolls sideways.
     const [[, c]] = await sweep('logbook', [FHD], PIN, '.shell-areas{flex-wrap:nowrap!important;overflow-x:auto!important;max-width:9em!important}')
     const caught = c && navFaults(c).length > 0
@@ -128,6 +190,7 @@ try {
       if (!m || m.wrongView !== undefined) { never(`${at}: never drew`); continue }
       ;(levels[`${view} at ${name}`] ??= []).push(`${loc} ${m.fit}`)
       for (const f of navFaults(m)) red(`${at}: ${f}`)
+      if (COCKPIT_VIEWS.includes(view) && WIDE.includes(m.vp) && m.dash.count === 0) red(`${at} [${m.vp}]: no Dashboard switch in the bar`)
       if (m.barLines !== 1 || Math.abs(m.barH - 44) > 0.6) red(`${at}: the bar is ${m.barLines} line(s), ${m.barH} px (fit ${m.fit}, effective ${m.effW} px)`)
       if (m.rowLines !== 1 || Math.abs(m.rowH - 34) > 0.6) red(`${at}: the second row is ${m.rowLines} line(s), ${m.rowH} px (effective ${m.effW} px)`)
       if (['ja', 'zh', 'zh-hant'].includes(loc) && m.caps.length) red(`${at}: set in small caps: ${m.caps.join(', ')}`)
@@ -384,7 +447,7 @@ try {
     if (!missed.some((f) => f.includes('not in the line: dt'))) { console.error('shell-probe: CONTROL FAILED — a row without DT read as whole; promise 5 cannot fail'); code = code || 1 }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the six controls are caught`)
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; the seven controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

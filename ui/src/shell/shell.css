@@ -12,7 +12,7 @@
       lane and the operator chip, whose rules (cockpit-panes.css) give them only the bar's free room.
       Which optional things are on the line is the fit level (shell/useBarFit), published as
       `data-fit` on the bar; this sheet only draws a level. No rule here hides the callsign, an area,
-      the TX lamp, CAT or the clock at any level or size.
+      the TX lamp, CAT, the clock or the Dashboard switch at any level or size.
 
    3. WHEN A LINE CANNOT HOLD ITS THINGS IT WRAPS, at any size (a narrow window, long words): the bar
       and the row are `flex-wrap: wrap`, and the areas and the sections wrap inside their own navs
@@ -432,6 +432,21 @@
   padding: 0;
   background: transparent;
   border-bottom: 0;
+}
+
+/* THE DASHBOARD SWITCH, in the bar's line and never in the Now panel: rigid like the things that never
+   leave, 28 px like the bar's other controls. Its tight form is the icon alone in a square cell. */
+.shell-bar > .shell-dash {
+  flex: none;
+  box-sizing: border-box;
+  min-height: 28px;
+  white-space: nowrap;
+}
+.shell-bar > .shell-dash.nb-rail-compact {
+  justify-content: center;
+  min-width: 28px;
+  padding-left: 6px;
+  padding-right: 6px;
 }
 
 /* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */
