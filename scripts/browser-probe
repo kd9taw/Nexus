@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -217,7 +217,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         real click on Stop TX stops once, closes the menu and leaves the keyboard
                         on Stop TX, with the modal menu's pointer lock planted as the control
                         that must swallow the click (ui/probe/menustop-probe.mjs; it builds nothing)
-  --desktop topbar      the top bar on the FT screen and on CW at the common full-screen sizes
+  --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
                         asserting the message changes neither the bar's height nor the line any
                         group sits on, shows its flag, and nothing runs past the window, with a
@@ -311,13 +311,21 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         walk on screen, and Settings folded for a new operator with Show all
                         opening it, with a planted overflow in an answer and in the walk that
                         must be caught (ui/probe/firstrun-probe.mjs)
-  --desktop laptopfit   the left rail and the first-run wizard in the real app over the supported
-                        laptop-to-4K screens at 100-200 % scaling: every rail section reachable and,
-                        where some sit below the rail's edge, the "N more" cue on screen bringing
-                        them into view; the wizard's Next/Finish and step dots on screen on every
-                        step in English, German and Russian, with no scrolling; with the cue taken
-                        away and the step buttons put back in the flow as controls that must be
+  --desktop laptopfit   the navigation and the first-run wizard in the real app over the supported
+                        laptop-to-4K screens at 100-200 % scaling: every area and every section of
+                        the area on screen in view at rest, with nothing scrolling or clipped; the
+                        wizard's Next/Finish and step dots on screen on every step in English,
+                        German and Russian, with no scrolling; with the areas put in a sideways
+                        scroller and the step buttons put back in the flow as controls that must be
                         caught (ui/probe/laptopfit-probe.mjs)
+  --desktop shell       the global bar and its second row in the real app: navigation never scrolls
+                        at any matrix or spec screen (at the fit and at 100 %); the bar and the row
+                        are one line at 1366 px in all nine languages, with no small caps in
+                        Japanese or Chinese; a full bar gives way in its order (version, feed chips,
+                        every chip, the dial's Hz, spacing) as a window narrows; the second row's
+                        Stop TX is on screen, topmost and at the right end on the eleven screens
+                        without a cockpit; with three planted controls that must be caught
+                        (ui/probe/shell-probe.mjs)
   --desktop journeys    the first-run journeys in the real app, at the CORE screens in the
                         dark and light themes: About you with both questions, "Two or more"
                         opening the radio setup once the second radio is saved, "Experienced"
@@ -403,11 +411,12 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
+# `shell` (the redesign's shell probe) is APPENDED, so no probe before it changed shard; fold it into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty)
+  callcard rotor jtty shell)
 
 SCENARIO='stream'
 SHARD=''
@@ -533,6 +542,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
   [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
   [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
+  [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi

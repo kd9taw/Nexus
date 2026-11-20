@@ -102,10 +102,10 @@ const OPCHIP_VIEWS = [['FT', 'operate', ['100', 'auto']], ['Field Day', 'fieldDa
 const OPCHIP_CALL = 'N0CALL/P'
 const OPCHIP_OLD = '.topbar-opchip{flex:none!important;min-width:auto!important;max-width:none!important}'
 const OPCHIP_NARROW = '.topbar-opchip{min-width:0!important;max-width:2em!important}'
-const stopBox = `(() => { const t = document.querySelector('.topbar'); if (!t) return null
+const stopBox = `(() => { const t = document.querySelector('.shell-bar'), row = document.querySelector('.shell-row'); if (!t) return null
   const stops = [...document.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].filter((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
-    .map((b) => { const q = b.getBoundingClientRect(); return (b.closest('.topbar') ? 'bar' : 'strip') + '@' + Math.round(q.left * 10) / 10 + ',' + Math.round(q.top * 10) / 10 })
-  const c = [...document.querySelectorAll('.topbar .op-chip')].find((e) => e.getBoundingClientRect().width > 0)
+    .map((b) => { const q = b.getBoundingClientRect(); return (b.closest('.shell-row') ? 'bar' : 'strip') + '@' + Math.round(q.left * 10) / 10 + ',' + Math.round(q.top * 10) / 10 })
+  const c = [...document.querySelectorAll('.shell-bar .op-chip')].find((e) => e.getBoundingClientRect().width > 0)
   // How much of the chip's words (or its call) is on screen: the text's own extent, against every clipping box from its
   // node up to the chip. Class-free, so it reads any version of the chip.
   const seen = (want) => { if (!c) return null; const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let n
@@ -114,7 +114,9 @@ const stopBox = `(() => { const t = document.querySelector('.topbar'); if (!t) r
       let right = innerWidth, left = 0; for (let e = n.parentElement; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.overflowX !== 'visible') { const b = e.getBoundingClientRect(); right = Math.min(right, b.right); left = Math.max(left, b.left) } if (e === c) break }
       return Math.round(Math.max(0, Math.min(q.right, right) - Math.max(q.left, left)) / q.width * 100) / 100 }
     return null }
-  return { stops, bar: Math.round(t.getBoundingClientRect().height * 10) / 10, chip: c ? c.textContent : null,
+  // Where each item of the two bars stands (its top and height), so a red says which one moved a line.
+  const lay = [...t.children, ...(row ? row.children : [])].filter((e) => e.getBoundingClientRect().width > 0 || e.classList.contains('status-lane')).map((e) => { const q = e.getBoundingClientRect(); return e.className.toString().split(' ')[0] + '@' + Math.round(q.top) + '+' + Math.round(q.height) }).join(' ')
+  return { lay, stops, bar: Math.round((t.getBoundingClientRect().height + (row ? row.getBoundingClientRect().height : 0)) * 10) / 10, chip: c ? c.textContent : null,
     w: c ? Math.round(c.getBoundingClientRect().width * 10) / 10 : null, call: seen(${JSON.stringify(OPCHIP_CALL)}), words: c ? seen(c.textContent.trim()) ?? seen(c.lastElementChild?.textContent ?? '') : null } })()`
 /** Contest mode off; on with nobody at the key yet ("Set operator"); on with an operator set ("OP <call>"). */
 const OPCHIP_STATES = { off: { fdActive: false, fdOperator: '' }, set: { fdActive: true, fdOperator: '' }, op: { fdActive: true, fdOperator: OPCHIP_CALL } }
@@ -147,7 +149,7 @@ let opchipControl = null, opchipReadControl = null
       console.log(`operator chip: ${at}: off ${JSON.stringify(off)} on ${JSON.stringify(on)}`)
       let red = null
       if (!off?.stops.length || !on?.stops.length || !on.chip) red = `${at}: never measured, or the chip never came (off ${JSON.stringify(off)}, on ${JSON.stringify(on)})`
-      else if (JSON.stringify(on.stops) !== JSON.stringify(off.stops)) red = `${at}: Stop TX moved ${JSON.stringify(off.stops)} → ${JSON.stringify(on.stops)} when contest mode put the operator chip up (bar ${off.bar} → ${on.bar} px)`
+      else if (JSON.stringify(on.stops) !== JSON.stringify(off.stops)) red = `${at}: Stop TX moved ${JSON.stringify(off.stops)} → ${JSON.stringify(on.stops)} when contest mode put the operator chip up (bar ${off.bar} → ${on.bar} px; ${off.lay} → ${on.lay})`
       else if (state === 'op' && !(on.call >= 0.99)) red = `${at}: the operator's call is not whole on the chip (${Math.round((on.call ?? 0) * 100)} % of it shows, the chip ${on.w} px)`
       else if (state === 'set' && !(on.words >= 0.5)) red = `${at}: under half of the chip's words show (${Math.round((on.words ?? 0) * 100)} %, the chip ${on.w} px)`
       if (red) { opchipReds.push(red); console.log('RED ' + red) }

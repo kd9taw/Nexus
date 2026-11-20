@@ -52,12 +52,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, LAPTOP, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { CORE, FHD, LAPTOP, QHD, UHD_200, UW5K, UWQHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** [window (probe/sizes.mjs), the size class it must come out as]. 700×800 is below any supported screen — the xs
  *  layout lives only in a window dragged that small (no supported screen reaches xs at the app's 100 %). */
-const SIZES = [[offMatrix(700, 800), 'xs'], [QHD, 'xl']]
+const SIZES = [[offMatrix(700, 800), 'xs'], [QHD, 'xl'], [UWQHD, 'xxl'], [UW5K, 'xxxl']]
 // STOPABOVE_LOCALE=it runs every case with the page in that language (`&lang=` on each page).
 const LANG_Q = process.env.STOPABOVE_LOCALE ? `lang=${process.env.STOPABOVE_LOCALE}&` : ''
 /** [overlay, how to tell it is open]. */
@@ -68,9 +68,11 @@ const OVERLAYS = [
   ['radiopicker', `document.querySelector('.radio-picker-overlay') != null`],
   ['scrim', `document.querySelector('.logconfirm-backdrop .logconfirm') != null`],
   ['bandmenu', `document.querySelector('[role="menu"]') != null`],
+  // The global bar's folded NOW chips, opened from its Now button: a panel under the bar, over the row.
+  ['nowpanel', `document.querySelector('.shell-now-panel') != null`],
 ]
 const NO_LAYER = '.stop-layer { display: none !important }'
-const STOP = '.topbar .op-btn.stop'
+const STOP = '.shell-row .op-btn.stop'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const BOX = `(() => {
@@ -149,8 +151,14 @@ async function run([win], [overlay, isOpen], control) {
     if (!(await until(`document.documentElement.getAttribute('data-viewport') && ${BOX}`))) return { error: 'the page never drew Stop TX' }
     const vp = await evaluate(`document.documentElement.getAttribute('data-viewport')`)
     if (overlay === 'bandmenu') {
-      const at = await evaluate(`(() => { const b = document.querySelector('.topbar button.freq-channel'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+      const at = await evaluate(`(() => { const b = document.querySelector('.shell-bar button.freq-channel'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
       if (!at) return { vp, error: 'no band pill' }
+      await click(at)
+    }
+    if (overlay === 'nowpanel') {
+      const at = await evaluate(`(() => { const b = document.querySelector('.shell-bar .shell-now-btn'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+      // A bar wide enough to hold every chip has no Now button, and so no panel to open.
+      if (!at) return { vp, skipped: 'the NOW chips are not folded at this size' }
       await click(at)
     }
     if (!(await until(isOpen, 30))) return { vp, error: 'the overlay never opened' }
@@ -557,11 +565,13 @@ try {
       code = code || 1
     }
   }
+  const skippedNow = []
   for (const size of SIZES) {
     for (const ov of OVERLAYS) {
       const tag = `${size[0].name} ${ov[0]}`
       const r = await run(size, ov, false)
       console.log(`stopabove-probe: ${tag}: ${JSON.stringify(r)}`)
+      if (r.skipped) { skippedNow.push(size[0].name); continue }
       if (r.error) {
         console.error(`stopabove-probe: at ${tag} ${r.error}`)
         code = r.error === 'the page never drew Stop TX' ? 2 : code || 1
@@ -578,7 +588,7 @@ try {
       // mirror: the click is Stop TX's own, and the menu closes and lets it through (MenuParts.tsx), as it should.
       if (r.mirror && !r.stillOpen) red.push('the overlay closed')
       if (r.mirror && r.focusAfter !== r.focusBefore) red.push(`the keyboard moved: ${r.focusBefore} → ${r.focusAfter}`)
-      if (!r.mirror && ov[0] !== 'bandmenu') red.push('no mirror under an overlay that covers the window')
+      if (!r.mirror && ov[0] !== 'bandmenu' && ov[0] !== 'nowpanel') red.push('no mirror under an overlay that covers the window')
       if (r.mirror) {
         if (r.tapHalts !== 1) red.push(`one tap on the mirror stopped ${r.tapHalts} times, not once`)
         if (r.mirrorExposed !== 0) red.push(`${r.mirrorExposed} node(s) of the mirror are exposed to screen readers`)
@@ -599,6 +609,10 @@ try {
         code = code || 1
       }
     }
+  }
+  if (skippedNow.length === SIZES.length) {
+    console.error('stopabove-probe: the NOW panel was opened at no size (the chips never folded): its case did not run')
+    code = code || 1
   }
   if (ran === 0) {
     console.error('stopabove-probe: no case ran')

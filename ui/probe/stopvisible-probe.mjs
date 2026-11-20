@@ -178,7 +178,7 @@ const MEASURE = `(() => {
       const t = document.elementFromPoint(x, y)
       if (!(t === b || b.contains(t))) { covered++; by ??= name(t) }
     }
-    return { where: b.closest('.cockpit-qso') ? 'strip' : b.closest('.cockpit-txstrip') ? 'strip' : b.closest('.topbar, header') ? 'bar' : 'other',
+    return { where: b.closest('.cockpit-qso') ? 'strip' : b.closest('.cockpit-txstrip') ? 'strip' : b.closest('.shell-row, .shell-bar, header') ? 'bar' : 'other',
       box: [q.left, q.top, q.width, q.height].map((v) => Math.round(v)), inside, covered, by, ok: inside && covered === 0 }
   })
   lift.remove()
