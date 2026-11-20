@@ -668,7 +668,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   for (const g of GESTURES) if (g.section === job.section) dialogs.set(`${job.fixture} › dialog: (${g.name})`, [{ gesture: g }])
 
   /** A surface by its title and contents without their data. */
-  const surfaceKey = (root: Element) => `${normalise(clean(computeAccessibleName(root)))}\n${contentSig(root)}`
+  const dialogKey = (root: Element) => `${normalise(clean(computeAccessibleName(root)))}\n${contentSig(root)}`
 
   /** The topmost open surface: the one a press inside a dialog acts on. */
   const topSurface = (): Element | null => [...document.querySelectorAll(SURFACE)].filter(shown).pop() ?? null
@@ -731,7 +731,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     let root = topSurface()
     if (!root) return
     const surfaceName = clean(computeAccessibleName(root))
-    chain.add(surfaceKey(root))
+    chain.add(dialogKey(root))
     // The page a dialog opens on is the dialog's own state, never one of its steps.
     const first = state === base ? stepOf(root) : null
     if (first) seen.add(`${base} › step: ${first}`)
@@ -784,7 +784,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
         // This surface, or one it was opened from, again: the same title and the same controls without
         // their data (the contact card drawn again for another contact, the builder's Back to the
         // wizard's page). Nothing new to read.
-        const key = surfaceKey(opened[0])
+        const key = dialogKey(opened[0])
         if (chain.has(key)) continue
         const role = opened[0].getAttribute('role') ?? 'dialog'
         const label = normalise(clean(computeAccessibleName(opened[0]))) || name
@@ -803,7 +803,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
       const now = stepOf(root)
       const stepped = now !== null && now !== page
       if (stepped) {
-        chain.add(surfaceKey(root))
+        chain.add(dialogKey(root))
         await fillBoxes()
       }
       const tabbed = kind === 'tab' && it.isConnected && it.getAttribute('aria-selected') === 'true'
@@ -837,8 +837,8 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
       continue
     }
     const top = topSurface()!
-    if (walked.has(surfaceKey(top))) continue
-    walked.add(surfaceKey(top))
+    if (walked.has(dialogKey(top))) continue
+    walked.add(dialogKey(top))
     let at = state
     if ('gesture' in route[0]) {
       // A surface no control opens: it was not read above, so it is read here.
