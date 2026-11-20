@@ -107,7 +107,9 @@ export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: numbe
   useLayoutEffect(() => {
     const el = bar.current
     if (!el) return
-    if (fit.level < max && neededWidth(el) > el.clientWidth + 0.5) {
+    // Where nothing is measurable (jsdom, a hidden window) the line has no width to compare with, and
+    // the level stays: padding and the px a content line is counted over are not a measurement.
+    if (fit.level < max && el.clientWidth > 0 && neededWidth(el) > el.clientWidth + 0.5) {
       setFit((f) => ({ ...f, level: f.level + 1 }))
       return
     }

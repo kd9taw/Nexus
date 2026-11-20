@@ -84,6 +84,21 @@ describe('the shell’s two bars', () => {
     expect(row.querySelectorAll('.shell-tools > .tx-period > .tier-btn')).toHaveLength(3)
   })
 
+  it('where nothing is measurable the row is not fitted: the slot timing stays in the line at md and up', () => {
+    // jsdom lays nothing out. A fit taken from its zero widths would fold the timing behind its button
+    // in every test and in the control census, which would then read a button no window draws there.
+    document.documentElement.dataset.viewport = 'lg'
+    try {
+      const { container } = renderBar({ view: 'logbook' })
+      const row = container.querySelector('.shell-row') as HTMLElement
+      expect(row.dataset.fit).toBe('0')
+      expect(row.querySelector('.shell-timing-btn')).toBeNull()
+      expect(row.querySelector('.shell-tools > .slot-clock')).not.toBeNull()
+    } finally {
+      delete document.documentElement.dataset.viewport
+    }
+  })
+
   it('the second row on the FT screens: the mode tier, the Tx cycle and slot timing ride the tools; no transmit buttons (the cockpit has its own)', () => {
     const { container } = renderBar({ view: 'operate' })
     const row = container.querySelector('.shell-row')!
