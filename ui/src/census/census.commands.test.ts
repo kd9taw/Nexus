@@ -122,13 +122,22 @@ describe('the transmit rule (census.testkit.tsx)', () => {
     expect(transmitRefusal(button('F2Call'))).not.toBeNull()
   })
 
-  it('lets the Hunt AREA of the global bar through, and still refuses every other Hunt button', () => {
+  /** A button built as the shell builds an area's: in the areas' nav, with the area's id and its word. */
+  const areaButton = (id: string, word: string, attrs: Record<string, string> = {}) => {
     const areas = document.createElement('nav')
     areas.className = 'shell-areas'
-    const area = button('Hunt', { class: 'shell-area' })
-    areas.append(area)
+    const b = button('', { class: 'shell-area', 'data-area': id, ...attrs })
+    const label = document.createElement('span')
+    label.className = 'shell-area-label'
+    label.textContent = word
+    b.append(label)
+    areas.append(b)
     document.body.append(areas)
-    expect(transmitRefusal(area)).toBeNull()
+    return b
+  }
+
+  it('lets the Hunt AREA of the global bar through, and still refuses every other Hunt button', () => {
+    expect(transmitRefusal(areaButton('hunt', 'Hunt'))).toBeNull()
     // The same word anywhere else works an activator: a button on a screen, a section button of the
     // row, a button merely inside an area button's neighbourhood.
     expect(transmitRefusal(button('Hunt'))).not.toBeNull()
@@ -139,5 +148,29 @@ describe('the transmit rule (census.testkit.tsx)', () => {
     inRow.append(tx)
     document.body.append(inRow)
     expect(transmitRefusal(tx)).not.toBeNull()
+  })
+
+  it('lets an area off the name rule only, and only a real area: a transmit word in the areas’ place is refused', () => {
+    // Every real area, by its id and its own word, is let through.
+    for (const [id, word] of [['operate', 'Operate'], ['hunt', 'Hunt'], ['log', 'Log'], ['events', 'Events'], ['station', 'Station']])
+      expect(transmitRefusal(areaButton(id, word)), word).toBeNull()
+    // A button standing where the areas stand that says a transmit word is refused by the word,
+    // whether it carries no area id, a made-up one or a real one.
+    for (const word of ['Tune', 'TX On', 'PTT', 'Send CQ'])
+      for (const id of ['', 'tune', 'hunt']) expect(transmitRefusal(areaButton(id, word)), `${word} as ${id || 'no area'}`).toMatch(/says/)
+    // A real area's id on a button that is not drawn with that area's word is not an area: Hunt is
+    // then the Hunt button the name rule refuses.
+    expect(transmitRefusal(areaButton('log', 'Hunt'))).toMatch(/works the activator/)
+    expect(transmitRefusal(areaButton('', 'Hunt'))).toMatch(/works the activator/)
+    // A real area whose accessible name or tooltip carries a transmit word is still read by the words.
+    expect(transmitRefusal(areaButton('hunt', 'Hunt', { 'aria-label': 'Tune the rig' }))).toMatch(/says/)
+    expect(transmitRefusal(areaButton('hunt', 'Hunt', { title: 'Hunt — keys the transmitter (PTT)' }))).toMatch(/says/)
+    // And a place the rule knows by where it is keeps its hold on an area inside it.
+    const chips = document.createElement('div')
+    chips.className = 'quick-replies'
+    const nested = areaButton('hunt', 'Hunt')
+    chips.append(nested.parentElement!)
+    document.body.append(chips)
+    expect(transmitRefusal(nested)).toMatch(/one-tap reply/)
   })
 })

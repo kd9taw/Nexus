@@ -76,6 +76,7 @@ import { join } from 'node:path'
 import { expect, vi } from 'vitest'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
+import { AREAS, areaLabel } from '../shell/areas'
 import { CENSUS_MOCK, transmitGuard } from './census.api'
 import { CENSUS_FIELD_INPUT, CENSUS_NOW, selectCensusFixture } from './census.fixtures'
 import { compareCensus, readLedger } from './census.ledger'
@@ -336,21 +337,28 @@ const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
   { selector: '.roam-enable button, .roam-controls button:first-child', why: 'turns on coordinated QSY or announces a move, on the air (qsySetEnabled, qsyMoveNow)' },
 ]
 
-/** The one place whose controls the rule does not read by their words: the areas of the global bar. */
-const TRANSMIT_FREE_PLACE = '.shell-areas > .shell-area'
+/** Whether `el` is one of the shell's own area buttons: in the global bar's nav, carrying a real
+ *  area's id, and drawn with exactly that area's word. Anything else standing in that place is not
+ *  one, whatever it is marked as. */
+function isShellArea(el: Element): boolean {
+  if (!el.matches('.shell-areas > .shell-area')) return false
+  const area = AREAS.find((a) => a.id === el.getAttribute('data-area'))
+  return area !== undefined && clean(el.querySelector(':scope > .shell-area-label')?.textContent ?? '') === areaLabel(area)
+}
 
 /** Why the transmit rule refuses `el`, or null. Exported for its own test. */
 export function transmitRefusal(el: Element): string | null {
-  // An area of the shell's global bar is a section switch whatever its word is (the Hunt area shares
-  // its name with the Hunt buttons that work an activator): it opens a section of its area and
-  // nothing else. Named by where it is, and wrong only loudly: a press that reached a transmit
-  // command would fail the job, as any exception's does.
-  if (el.matches(TRANSMIT_FREE_PLACE)) return null
   const name = clean(computeAccessibleName(el))
   const place = TRANSMIT_PLACES.find((p) => el.closest(p.selector))
   if (place) return `${JSON.stringify(name)} ${place.why}`
   const title = el.getAttribute('title') ?? ''
-  const named = TRANSMIT_CONTROLS.find((c) => c.name.test(name) || c.name.test(title))
+  // The controls named for what their press works (Work, Hunt, a needed spot): an area button of the
+  // shell's global bar is not one of them, though the Hunt area shares the Hunt buttons' word. It is
+  // a section switch and opens a section of its area. That is all the area buttons are let off: the
+  // places above and the transmit words below read them as they read every control, so a button in
+  // the areas' place that says Tune, TX or PTT is refused. And it is wrong only loudly: a press that
+  // reached a transmit command would fail the job, as any exception's does.
+  const named = isShellArea(el) ? undefined : TRANSMIT_CONTROLS.find((c) => c.name.test(name) || c.name.test(title))
   if (named) return `${JSON.stringify(name)} ${named.why}`
   // An exception names the control by its accessible name or its title (a tooltip often carries the
   // words the rule reads).
