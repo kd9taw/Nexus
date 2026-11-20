@@ -9,8 +9,11 @@
 //   · A manifest entry neither in the UI nor mapped is MISSING: a control the operator has lost. Put it
 //     back, or add a ledger row. Regenerating the manifest does not hide it: `npm run census` refuses to
 //     drop it and leaves the manifest unchanged.
+//   · Every job the shard runs has entries in the manifest: a job with none was cut from the manifest
+//     (a partial regeneration), and every control it shows would otherwise pass as NEW.
 //   · A control in the UI that the manifest does not list, and that no row points at, is NEW: allowed,
 //     reported on every run, and written into the manifest by the next `npm run census`.
+//   · Every agreed removal and merge is listed on every run, so none is forgotten.
 //
 // HOW TO ADD A ROW (the shell builder's workflow). When a census shard fails with MISSING or COUNT SHORT
 // because you moved a control on purpose, copy the failing entry's five fields (section, state, role,
@@ -26,31 +29,37 @@
 //
 // `shortcut` may be left out when it is empty. Every `to` entry names a key as the census reads it in
 // the new UI (run the shard: the NEW list prints them) and all of a row's `to` entries belong to one
-// census job (one section in one fixture). The kinds:
-//   · moved — the same control, somewhere else (another surface, another place, the same name). The
-//     `to` entries together must hold at least the `from` entry's count, on top of anything else the
-//     manifest or another row needs of them.
-//   · renamed — the same control under a new name or role; counted like moved.
-//   · folded — the same control, now behind a click (a menu, a disclosure, a fold): `to` is its key on
-//     the surface that click opens; counted like moved.
-//   · merged — several controls became one: one row per old control, all pointing at the same `to`.
-//     Each `to` entry must be present with at least the largest count merged into it (two rows of
-//     three chips merged into one row of three need three), on top of what moved/renamed/folded rows
-//     add to it; it need not hold the sum.
-//   · removed — the control is gone. `to` is null, and the row must carry `approved`: a string that
-//     records the maintainer's yes (who, when, where it was given). A removal without it fails, and so
-//     does any removal the maintainer has not agreed to: the field records a yes, it never stands in
-//     for one.
-// The ledger is checked when it is read: an unknown kind, a removal without `approved`, a row whose
-// `from` is not in the manifest (stale: the manifest no longer lists that control, or the key was
-// mistyped), two rows with the same `from`, or a `to` outside the census's jobs fails every shard and
-// the manifest's own test.
+// census job (one section in one fixture). The kinds, and what the ledger checks of each:
+//   · moved — the same control somewhere else: role, name and shortcut unchanged, only the section or
+//     state differs. The `to` entries together must hold at least the `from` entry's count, on top of
+//     anything else the manifest or another row needs of them.
+//   · folded — the same control, now behind a click (a menu, a disclosure, a fold): role, name and
+//     shortcut unchanged, and `to`'s state is deeper than `from`'s (more ` › ` steps). Counted like moved.
+//   · renamed — the same control under a new name, role or shortcut (the only kind that may change
+//     them, and it must change at least one). Counted like moved.
+//   · merged — several controls became one: one row per old control, at least two rows pointing at the
+//     same `to`, which is a new key (merging into a control that keeps its own key is the removal of
+//     the absorbed one). The `to` must hold at least the largest count merged into it. A merge loses
+//     controls, so like a removal it needs the maintainer's yes in `approved`.
+//   · removed — the control is gone. `to` is null, and the row carries `approved`. A removal is of the
+//     whole entry: if the control is still on screen with a lower count, the run fails (a partial loss
+//     is its own decision, not this one).
+// `approved` records the maintainer's yes and never stands in for one:
+//     "approved": { "by": "maintainer", "on": "2026-11-19", "where": "the shell review, in session" }
+// `by` is always the word "maintainer" (the ledger is committed: no personal names), `on` is the date
+// of the yes (YYYY-MM-DD), `where` says in words where it was given.
+// The ledger is checked when it is read: an unknown kind, a kind's change it does not allow, a missing
+// or malformed `approved`, a merge with one source, a row whose `from` is not in the manifest (stale:
+// the manifest no longer lists that control, or the key was mistyped), two rows with the same `from`, or
+// a `to` outside the census's jobs fails every shard and the manifest's own test.
 //
 // The manifest keeps mapped entries: `npm run census` writes every entry a row maps (and every entry a
-// row points at) exactly as it was, so a row's `from` never goes stale by regenerating. Only a change in
-// how the census itself reads the UI (its normalising, its walk) is regenerated from scratch, with
-// NEXUS_CENSUS_REBASE=1, which writes exactly what the UI shows and ignores the ledger; re-key or drop
-// the rows it strands in the same commit.
+// row points at) exactly as it was, so a row's `from` never goes stale by regenerating. A change in how
+// the census itself reads the UI (its normalising, its walk) is regenerated with
+// NEXUS_CENSUS_REBASE=drops:<n>: the same check runs and still keeps every mapped entry, but the
+// entries the new reading no longer finds are dropped instead of refused, each printed, and the run is
+// refused unless <n> is exactly how many it drops or lowers. A row the new reading strands (its target
+// now reads differently) still fails: re-key it in the same commit, never drop it.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { allJobs, entryKey, fixtureOf, type Entry } from './census.plan'
@@ -61,18 +70,27 @@ export const KINDS = ['moved', 'renamed', 'merged', 'folded', 'removed'] as cons
 export type Kind = (typeof KINDS)[number]
 /** A manifest entry's identity: the fields `entryKey` joins. */
 export type Key = Omit<Entry, 'count'>
+/** The maintainer's recorded yes to a removal or a merge. */
+export interface Approval {
+  by: 'maintainer'
+  /** YYYY-MM-DD */
+  on: string
+  /** Where the yes was given, in words. */
+  where: string
+}
 export interface Row {
   from: Key
   kind: Kind
   /** Where it went; null for a removal. */
   to: Key[] | null
   note: string
-  /** For a removal only: the maintainer's recorded yes. */
-  approved?: string
+  /** For a removal or a merge: the maintainer's recorded yes. */
+  approved?: Approval
 }
 
 const KEY_FIELDS = ['section', 'state', 'role', 'name'] as const
 const jobOf = (k: Key) => `${k.section}|${fixtureOf(k.state)}`
+const depth = (state: string) => state.split(' › ').length
 export const showKey = (k: Key) => `${k.section} · ${k.state} · ${k.role} "${k.name}"${k.shortcut ? ` [${k.shortcut}]` : ''}`
 
 /** A key as the ledger file writes it, or the reason it is not one. */
@@ -86,10 +104,23 @@ function readKey(raw: unknown): Key | string {
   return { section: o.section as string, state: o.state as string, role: o.role as string, name: o.name as string, shortcut: (o.shortcut as string | undefined) ?? '' }
 }
 
+/** An `approved` field as the ledger file writes it, or the reason it is not one. */
+function readApproval(raw: unknown): Approval | string {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'it must be { "by": "maintainer", "on": "YYYY-MM-DD", "where": "<in words>" }'
+  const o = raw as Record<string, unknown>
+  if (o.by !== 'maintainer') return '"by" must be "maintainer" (no personal names: the ledger is committed)'
+  const on = typeof o.on === 'string' ? o.on : ''
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(on) ? new Date(`${on}T00:00:00Z`) : null
+  if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== on) return '"on" must be the date of the yes, YYYY-MM-DD'
+  if (typeof o.where !== 'string' || !o.where.trim()) return '"where" must say where the yes was given, in words'
+  return { by: 'maintainer', on, where: o.where }
+}
+
 /**
- * The ledger's rows, checked against the manifest: throws naming every bad row (unknown kind, removal
- * without `approved`, stale `from`, duplicate `from`, a `to` outside the census's jobs or spread over
- * two of them).
+ * The ledger's rows, checked against the manifest: throws naming every bad row (unknown kind, a change
+ * its kind does not allow, a removal or merge without a well-formed `approved`, a merge with one source
+ * or into a control that keeps its key, stale `from`, duplicate `from`, a `to` outside the census's jobs
+ * or spread over two of them).
  */
 export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
   const errors: string[] = []
@@ -111,14 +142,20 @@ export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
       bad = true
       errors.push(`${where}: ${why}`)
     }
-    if (!KINDS.includes(o.kind as Kind)) fail(`unknown kind ${JSON.stringify(o.kind)}; the kinds are ${KINDS.join(', ')}`)
+    const kind = o.kind as Kind
+    if (!KINDS.includes(kind)) fail(`unknown kind ${JSON.stringify(o.kind)}; the kinds are ${KINDS.join(', ')}`)
     if (typeof o.note !== 'string' || !o.note.trim()) fail('no "note" saying why, in words')
     if (!inManifest.has(entryKey(from))) fail('stale: "from" is not in ui/census/manifest.json (the manifest no longer lists it, or the key is mistyped)')
     if (seen.has(entryKey(from))) fail('a second row for the same "from"; one control has one row')
     seen.add(entryKey(from))
+    let approved: Approval | undefined
+    if (kind === 'removed' || kind === 'merged') {
+      const a = readApproval(o.approved)
+      if (typeof a === 'string') fail(`a ${kind === 'removed' ? 'removal' : 'merge'} needs "approved", the maintainer's recorded yes: ${a}`)
+      else approved = a
+    } else if (o.approved !== undefined) fail(`"approved" belongs only on a removal or a merge; a ${kind} row needs none`)
     let to: Key[] | null = null
-    if (o.kind === 'removed') {
-      if (typeof o.approved !== 'string' || !o.approved.trim()) fail('a removal needs "approved": the maintainer\'s recorded yes')
+    if (kind === 'removed') {
       if (o.to !== null) fail('a removal has "to": null')
     } else if (!Array.isArray(o.to) || !o.to.length) {
       fail('"to" must list the key(s) the control went to')
@@ -129,11 +166,26 @@ export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
       for (const k of to) {
         if (!jobs.has(jobOf(k))) fail(`"to" ${showKey(k)} is in no census job (section ${k.section}, fixture ${fixtureOf(k.state)})`)
         if (entryKey(k) === entryKey(from)) fail('"to" is the "from" itself')
+        const same = k.role === from.role && k.name === from.name && k.shortcut === from.shortcut
+        if ((kind === 'moved' || kind === 'folded') && !same)
+          fail(`a ${kind} control keeps its role, name and shortcut; "to" ${showKey(k)} changes them (that is "renamed")`)
+        if (kind === 'folded' && depth(k.state) <= depth(from.state))
+          fail(`a folded control goes behind a click: "to" ${showKey(k)} must be in a deeper state than "${from.state}"`)
+        if (kind === 'renamed' && same) fail(`"to" ${showKey(k)} has the same role, name and shortcut; that is "moved"`)
+        if (kind === 'merged' && inManifest.has(entryKey(k)))
+          fail(`"to" ${showKey(k)} is a control the manifest already lists; one merged into a control that keeps its key is a removal of the absorbed control`)
       }
       if (new Set(to.map(jobOf)).size > 1) fail('"to" spans two census jobs; write one row per job the control went to')
     }
-    if (!bad) rows.push({ from, kind: o.kind as Kind, to, note: o.note as string, ...(o.approved !== undefined ? { approved: o.approved as string } : {}) })
+    if (!bad) rows.push({ from, kind, to, note: o.note as string, ...(approved ? { approved } : {}) })
   })
+  // A merge makes one control of several: every merged target needs at least two sources.
+  const sources = new Map<string, number>()
+  for (const r of rows) if (r.kind === 'merged') for (const k of r.to!) sources.set(entryKey(k), (sources.get(entryKey(k)) ?? 0) + 1)
+  for (const r of rows)
+    if (r.kind === 'merged')
+      for (const k of r.to!)
+        if (sources.get(entryKey(k))! < 2) errors.push(`merged row (${showKey(r.from)}): only one control merges into ${showKey(k)}; one control into one is "renamed" or "moved"`)
   if (errors.length) throw new Error(`census ledger (ui/census/ledger.json) is invalid:\n${errors.map((e) => `  ${e}`).join('\n')}`)
   return rows
 }
@@ -145,11 +197,16 @@ export function readLedger(manifest: Entry[]): Row[] {
 // ── the comparison ───────────────────────────────────────────────────────────────────────────────
 
 export interface Verdict {
-  /** Failures: each line names the control and what to do. Empty when the UI meets the contract. */
+  /** Failures, rebase or not: rows that do not hold, jobs the manifest has no entries for. */
   problems: string[]
-  /** Reported, never failed: new controls, raised counts, rows whose old control is still on screen. */
+  /** Unmapped manifest entries the UI lost or holds fewer of, as report lines. A failure, except in
+   *  a rebase, which drops or lowers them and counts them. */
+  losses: string[]
+  /** How many manifest entries `losses` names. */
+  lost: number
+  /** Reported, never failed: new controls, raised counts, agreed removals and merges. */
   notices: string[]
-  /** This shard's entries as `npm run census` writes them (meaningful only when `problems` is empty). */
+  /** This shard's entries as `npm run census` writes them (meaningful only when the run passes). */
   manifest: Entry[]
 }
 
@@ -183,8 +240,9 @@ function statesRenamed(missing: Entry[], added: Entry[], want: Entry[], got: Ent
  *   manifest — the whole manifest (a row may map a control into this shard's jobs from another's)
  *   rows     — the validated ledger
  *   mine     — this shard's jobs, as `section|fixture`
+ *   rebase   — a regeneration from scratch: a job with no entries is a new job, not a cut one
  */
-export function compareCensus(want: Entry[], got: Entry[], manifest: Entry[], rows: Row[], mine: Set<string>): Verdict {
+export function compareCensus(want: Entry[], got: Entry[], manifest: Entry[], rows: Row[], mine: Set<string>, { rebase = false } = {}): Verdict {
   const supply = new Map(got.map((e) => [entryKey(e), e.count]))
   const wantMap = new Map(want.map((e) => [entryKey(e), e]))
   const countOf = new Map(manifest.map((e) => [entryKey(e), e.count]))
@@ -214,6 +272,7 @@ export function compareCensus(want: Entry[], got: Entry[], manifest: Entry[], ro
 
   const show = (k: string, n: number) => `  ${showKey(keyOf.get(k)!)} ×${n}`
   const missing: Entry[] = []
+  const lowered: string[] = []
   const short: string[] = []
   const lostTargets: string[] = []
   const left = new Map(supply)
@@ -231,7 +290,10 @@ export function compareCensus(want: Entry[], got: Entry[], manifest: Entry[], ro
       ...(merged.has(k) ? [`merged ×${merged.get(k)}`] : []),
       ...(onto.get(k)?.rows ?? []).map((r) => `${r.kind} from ${showKey(r.from)} ×${countOf.get(entryKey(r.from))}`),
     ]
-    short.push(`${show(k, have)}, needs ×${need} (${parts.join(' + ')})`)
+    const line = `${show(k, have)}, needs ×${need} (${parts.join(' + ')})`
+    // Only an unmapped entry that no row adds to is a plain loss; a shortfall a row shares is the row's.
+    if (parts.length === 1 && own.has(k)) lowered.push(line)
+    else short.push(line)
   }
   for (const r of into)
     for (const t of r.to!) if (!supply.get(entryKey(t))) lostTargets.push(`  ${r.kind} ${showKey(r.from)} → ${showKey(t)} (not in the UI)`)
@@ -246,34 +308,62 @@ export function compareCensus(want: Entry[], got: Entry[], manifest: Entry[], ro
     }
     if (n > 0 && r.to!.every((t) => supply.get(entryKey(t)))) short.push(`  ${r.kind} ${showKey(r.from)} → ${r.to!.map(showKey).join(' + ')}: ×${n} of ×${countOf.get(entryKey(r.from))} not found`)
   }
+  // A removal is of the whole entry: still on screen with fewer is a partial loss nobody agreed to.
+  const partial = rows.filter((r) => r.kind === 'removed' && wantMap.has(entryKey(r.from)) && (supply.get(entryKey(r.from)) ?? 0) > 0 && supply.get(entryKey(r.from))! < wantMap.get(entryKey(r.from))!.count)
 
   const added = got.filter((e) => !wantMap.has(entryKey(e)) && !targeted.has(entryKey(e)))
-  const problems: string[] = []
-  if (missing.length) {
+  const losses: string[] = []
+  if (missing.length || lowered.length) {
     const renamed = statesRenamed(missing, added, want, got)
-    problems.push(
-      `MISSING — in the manifest, not in the UI, and no ledger row maps it (${missing.length}). A control the operator has`,
-      `lost: put it back, or record where it went with a row in ui/census/ledger.json (a removal only with the`,
-      `maintainer's recorded yes). Regenerating the manifest does not remove it.`,
+    losses.push(
+      `MISSING — in the manifest, not in the UI or with fewer than it lists, and no ledger row maps it (${missing.length + lowered.length}).`,
+      `A control the operator has lost: put it back, or record where it went with a row in ui/census/ledger.json`,
+      `(a removal only with the maintainer's recorded yes). Regenerating the manifest does not remove it.`,
       ...missing.map((e) => show(entryKey(e), e.count)),
+      ...lowered,
       ...renamed.map((r) => `  (hint: ${r.section} · "${r.from}" reads as renamed to "${r.to}"; its ${r.entries} entries each need a "renamed" row)`),
     )
   }
+  const problems: string[] = []
+  const empty = [...mine].filter((j) => !want.some((e) => `${e.section}|${fixtureOf(e.state)}` === j))
+  if (empty.length && !rebase)
+    problems.push(
+      `NO MANIFEST ENTRIES for ${empty.length} job(s) this shard runs: the manifest was cut (a partial regeneration) or the job is new.`,
+      `Restore ui/census/manifest.json from git; a new job enters by a rebase (src/census/census.ledger.ts says how).`,
+      ...empty.map((j) => `  ${j.replace('|', ' in the ')} fixture`),
+    )
   if (lostTargets.length) problems.push(`LEDGER TARGET MISSING — a row points at a control the UI does not have (${lostTargets.length}):`, ...lostTargets)
   if (short.length)
-    problems.push(`COUNT SHORT — present, but fewer than the manifest and the ledger account for: a control lost from a row or a route (${short.length}):`, ...short)
+    problems.push(`COUNT SHORT — fewer than the manifest and the ledger account for together: a control lost from a row or a route (${short.length}):`, ...short)
+  if (partial.length)
+    problems.push(
+      `PARTIAL REMOVAL — a removed control is still on screen with fewer than the manifest lists (${partial.length}); the removal covers the whole entry,`,
+      `so what is left needs a row of its own and what went needs its own yes:`,
+      ...partial.map((r) => `${show(entryKey(r.from), supply.get(entryKey(r.from))!)} (manifest ×${wantMap.get(entryKey(r.from))!.count})`),
+    )
 
   const notices: string[] = []
   if (added.length) notices.push(`NEW — in the UI, not in the manifest (${added.length}); \`npm run census\` adds them:`, ...added.map((e) => show(entryKey(e), e.count)))
   const more = want.filter((e) => own.has(entryKey(e)) && !targeted.has(entryKey(e)) && (supply.get(entryKey(e)) ?? 0) > e.count)
   if (more.length) notices.push(`COUNT RAISED (${more.length}); \`npm run census\` records the new counts:`, ...more.map((e) => `${show(entryKey(e), supply.get(entryKey(e))!)} (manifest ×${e.count})`))
-  const still = rows.filter((r) => wantMap.has(entryKey(r.from)) && supply.has(entryKey(r.from)))
+  const agreed = rows.filter((r) => (r.kind === 'removed' && wantMap.has(entryKey(r.from))) || (r.kind === 'merged' && into.includes(r)))
+  if (agreed.length)
+    notices.push(
+      `AGREED REMOVALS AND MERGES (${agreed.length}):`,
+      ...agreed.map((r) => `  ${r.kind} ${showKey(r.from)}${r.to ? ` → ${r.to.map(showKey).join(' + ')}` : ''} — yes from the maintainer on ${r.approved!.on} (${r.approved!.where})`),
+    )
+  const still = rows.filter((r) => wantMap.has(entryKey(r.from)) && supply.has(entryKey(r.from)) && !partial.includes(r))
   if (still.length) notices.push(`MAPPED BUT STILL SHOWN — a ledger row maps these, yet the UI still has them (${still.length}):`, ...still.map((r) => `  ${r.kind} ${showKey(r.from)}`))
 
   // The manifest `npm run census` writes: entries a row maps or points at stay as they were (the row
-  // keeps its anchor and its counts), every other entry takes the UI's count, and new controls join.
+  // keeps its anchor and its counts), every other entry takes the UI's count (a lost one is dropped,
+  // which only a rebase lets through), and new controls join.
   const next: Entry[] = []
-  for (const e of want) next.push(mapped.has(entryKey(e)) || targeted.has(entryKey(e)) ? e : { ...e, count: supply.get(entryKey(e)) ?? e.count })
+  for (const e of want) {
+    const k = entryKey(e)
+    if (mapped.has(k) || targeted.has(k)) next.push(e)
+    else if (supply.has(k)) next.push({ ...e, count: supply.get(k)! })
+  }
   next.push(...added)
-  return { problems, notices, manifest: next }
+  return { problems, losses, lost: missing.length + lowered.length, notices, manifest: next }
 }

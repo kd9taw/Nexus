@@ -37,7 +37,10 @@
 //     probes own geometry.
 //   · Shortcuts: only what `aria-keyshortcuts` declares. The app keeps no keybinding table (the
 //     user guide's shortcut table is prose, not bound to code), so the keys themselves are covered by
-//     the redesign's keyboard pass over the guide's table (steps 2 and 3), not by this census.
+//     the redesign's keyboard pass over the guide's table (the redesign's later steps), not by this census.
+//   · A name that is only a whole number and its unit (125%, 12 dB) is kept as the control's own label
+//     (census.plan.ts `normalise`), so where a fixture supplies such a label (the rig's ATT steps), editing
+//     the fixture renames those entries: regenerate them with the fixture change.
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { computeAccessibleName, getRole } from 'dom-accessibility-api'
 import { writeFileSync, mkdirSync } from 'node:fs'
@@ -440,30 +443,28 @@ export async function censusJob(job: Job): Promise<Entry[]> {
 
 /** Where the generator collects each shard's entries (set by census/generate.mjs). */
 const OUT_DIR = process.env.NEXUS_CENSUS_OUT
-/** Set for a regeneration from scratch: only when the census itself changes how it reads the UI
- *  (census.ledger.ts says when). */
-const REBASE = process.env.NEXUS_CENSUS_REBASE === '1'
+/** A regeneration from scratch (NEXUS_CENSUS_REBASE=drops:<n>, checked by the generator): only when
+ *  the census itself changes how it reads the UI (census.ledger.ts says when). */
+const REBASE = OUT_DIR != null && /^drops:\d+$/.test(process.env.NEXUS_CENSUS_REBASE ?? '')
 
 /** Run one shard: hold its entries to the manifest through the ledger (census.ledger.ts states the
  *  contract). In generate mode the same check runs first, and the shard writes the entries the
- *  manifest is to hold only if the UI meets it, so a regeneration can add a control, never lose one;
- *  with NEXUS_CENSUS_REBASE=1 it writes exactly what the UI shows. */
+ *  manifest is to hold only if the UI meets it, so a regeneration can add a control, never lose one.
+ *  In a rebase the losses are printed and counted instead of failed (the generator refuses the
+ *  rebase unless its count is exact); every other failure still fails. */
 export async function runShard(shard: number, jobs: Job[]): Promise<void> {
   const got: Entry[] = []
   for (const job of jobs) got.push(...(await censusJob(job)))
-  if (OUT_DIR && REBASE) {
-    mkdirSync(OUT_DIR, { recursive: true })
-    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify(got))
-    return
-  }
   const mine = new Set(jobs.map((j) => `${j.section}|${j.fixture}`))
   const manifest = readManifest().entries
   const want = manifest.filter((e) => mine.has(`${e.section}|${fixtureOf(e.state)}`))
-  const v = compareCensus(want, got, manifest, readLedger(manifest), mine)
+  const v = compareCensus(want, got, manifest, readLedger(manifest), mine, { rebase: REBASE })
   if (v.notices.length) console.log(`census shard ${shard}:\n${v.notices.join('\n')}`)
-  expect(v.problems.join('\n'), 'the UI does not meet ui/census/manifest.json and ui/census/ledger.json').toBe('')
+  if (REBASE && v.lost) console.log(`census shard ${shard}: this rebase drops or lowers ${v.lost} manifest entr${v.lost === 1 ? 'y' : 'ies'}:\n${v.losses.join('\n')}`)
+  const failures = REBASE ? v.problems : [...v.losses, ...v.problems]
+  expect(failures.join('\n'), 'the UI does not meet ui/census/manifest.json and ui/census/ledger.json').toBe('')
   if (OUT_DIR) {
     mkdirSync(OUT_DIR, { recursive: true })
-    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify(v.manifest))
+    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify({ entries: v.manifest, lost: v.lost }))
   }
 }
