@@ -8,13 +8,17 @@
 //
 // The probe serves the REAL app with src/api.ts swapped for probe/waterfalls-api.ts, opens Phone and CW with fresh
 // storage, the Dashboard rail off and on, at 1920×1080 (the reported screen), 1536×864 and 1440×900 (a narrow lg, and
-// md, where the header wraps without the Dashboard rail too), 1920×1200 and 2560×1440 at 125 % (a wide lg), and at the
-// ultra-wides 3440×1440 and 5120×2160 (xxl and xxxl, the widest cockpits there are), clicks ⋯ and asserts:
+// md, where the header wraps without the Dashboard rail too), 1920×1200 and 2560×1440 at 125 % (a wide lg), clicks ⋯
+// and asserts:
 //   1. the open group lies inside the cockpit (`main`) and inside the window, to a px;
 //   2. it is the topmost thing at its four inner corners and its centre (nothing paints over it).
+// ⋯ exists at md and lg only (features/compactChrome): from xl up the cockpits draw the same controls in the header's
+// own line. So at the ultra-wides 3440×1440 and 5120×2160 (xxl and xxxl) the probe asserts that instead:
+//   3. no ⋯ is drawn, and split, REC and the memories (each where the cockpit draws it) stand in the header, inside
+//      the cockpit and the window, each the topmost thing at its centre.
 // THE CONTROL, run every time: the group's old shape (right-aligned to the button, whatever the room) planted at
 // 1920×1080 with the Dashboard rail on, on Phone. It must go red there; if it does not, the check cannot fail and the probe
-// says so instead of passing.
+// says so instead of passing. And for check 3: split pushed out past the window's right edge at 3440×1440 on Phone.
 //
 // exit: 0 held everywhere · 1 a red, or a control that could not fail · 2 a screen never drew its ⋯
 import { createServer } from 'vite'
@@ -77,6 +81,25 @@ const MEASURE = `(() => {
     inside: q.left >= bound.l - 1 && q.right <= bound.r + 1, hits, topmost: Object.values(hits).every((h) => h === 'panel') }
 })()`
 
+/** The controls ⋯ holds at md and lg, where the cockpit draws them in the header's own line (xl and up). */
+const INLINE_MEMBERS = { split: '.ph-split', rec: '.ph-rec', memories: '.mem-strip' }
+/** Whether the header has drawn them inline: a size class above lg, and split (always drawn) on screen. */
+const INLINE_DRAWN = `(() => { const vp = document.documentElement?.getAttribute('data-viewport')
+  return !!vp && !['xs', 'sm', 'md', 'lg'].includes(vp) && [...document.querySelectorAll('main .cockpit-header .ph-split')].some((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0) })()`
+/** Each inline member against its cockpit and the window, and whether it is the topmost thing at its centre. */
+const MEASURE_INLINE = `((members) => {
+  const out = { inline: true, vp: document.documentElement.getAttribute('data-viewport'), more: !!(${VISIBLE_BTN}), members: [] }
+  for (const [name, sel] of Object.entries(members)) {
+    const e = [...document.querySelectorAll('main .cockpit-header ' + sel)].find((x) => x.closest('[hidden]') == null && x.getBoundingClientRect().width > 0)
+    if (!e) continue
+    const q = e.getBoundingClientRect(), m = e.closest('main').getBoundingClientRect()
+    const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+    out.members.push({ name, l: Math.round(q.left), r: Math.round(q.right), inside: q.left >= Math.max(0, m.left) - 1 && q.right <= Math.min(innerWidth, m.right) + 1 && q.top >= -1 && q.bottom <= innerHeight + 1,
+      topmost: !!t && (t === e || e.contains(t)) })
+  }
+  return out
+})(${JSON.stringify(INLINE_MEMBERS)})`
+
 async function measure(size, screen, railOn, plant) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -96,15 +119,21 @@ async function measure(size, screen, railOn, plant) {
     const ls = { 'nexus.workspace': 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', ...(railOn ? { 'nexus.dashrail.sections': JSON.stringify({ [screen]: true }) } : {}) }
     await ev(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
     await go(`${origin}/#${screen}`)
-    const drawn = async (tries) => {
-      for (let i = 0; i < tries; i++) { if (await ev(`!!(${VISIBLE_BTN})`)) return true; await sleep(250) }
+    const drawn = async (tries, what = `!!(${VISIBLE_BTN})`) => {
+      for (let i = 0; i < tries; i++) { if (await ev(what)) return true; await sleep(250) }
       return false
     }
     // The header settles (fonts, the Dashboard rail's width, the size class) before the click, and ⋯ must still be there.
     const vp = () => ev(`JSON.stringify({ vp: document.documentElement.getAttribute('data-viewport'), hash: location.hash,
       btns: [...document.querySelectorAll('.ch-overflow-btn')].map((e) => ({ main: !!e.closest('main'), hidden: !!e.closest('[hidden]'), w: Math.round(e.getBoundingClientRect().width) })),
       heads: document.querySelectorAll(".cockpit-header").length, text: (document.querySelector("main") || document.body).innerText.slice(0, 400) })`)
-    if (!(await drawn(120))) return { error: `no ⋯ drawn (viewport ${await vp()})` }
+    // Above lg there is no ⋯: the header draws the group's controls in its own line, and those are measured.
+    if (await drawn(120, `!!(${VISIBLE_BTN}) || ${INLINE_DRAWN}`) && (await ev(INLINE_DRAWN))) {
+      await sleep(1200)
+      if (plant) await ev(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}; document.head.appendChild(s); return 1 })()`)
+      return await ev(MEASURE_INLINE)
+    }
+    if (!(await drawn(1))) return { error: `no ⋯ drawn (viewport ${await vp()})` }
     await sleep(1200)
     if (!(await drawn(20))) return { error: `⋯ went away as the page settled (viewport ${await vp()})` }
     if (plant) await ev(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}; document.head.appendChild(s); return 1 })()`)
@@ -128,6 +157,13 @@ try {
           code = Math.max(code, 2)
           continue
         }
+        if (r.inline) {
+          const bad = [...(r.more ? ['a ⋯ is drawn'] : []), ...(r.members.some((m) => m.name === 'split') ? [] : ['no split control in the header']),
+            ...r.members.filter((m) => !m.inside || !m.topmost).map((m) => `${m.name} at ${m.l}…${m.r} is ${m.inside ? '' : 'outside the cockpit or the window'}${m.inside || m.topmost ? '' : ' and '}${m.topmost ? '' : 'covered'}`)]
+          console.log(`overflow-probe: ${bad.length ? 'RED' : 'ok '} ${where} [${r.vp}]: no ⋯, in the header's line: ${r.members.map((m) => `${m.name} ${m.l}…${m.r}`).join(', ')}${bad.length ? ` — ${bad.join('; ')}` : ''}`)
+          if (bad.length) code = Math.max(code, 1)
+          continue
+        }
         const ok = r.inside && r.topmost
         console.log(`overflow-probe: ${ok ? 'ok ' : 'RED'} ${where}: ⋯ at ${r.btnL}, opens ${r.side}, ${r.l}…${r.r} in ${r.bound.l}…${r.bound.r}${ok ? '' : ` — inside ${r.inside}, topmost ${JSON.stringify(r.hits)}`}`)
         if (!ok) code = Math.max(code, 1)
@@ -141,7 +177,16 @@ try {
   } else {
     console.log(`overflow-probe: control caught — the old shape at 1920×1080 with the Dashboard rail opens ${c.l}…${c.r}`)
   }
-  if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, Dashboard rail off and on, 1440 to 5120 wide')
+  // CONTROL for the inline check: split pushed out past the window's right edge.
+  const ci = await measure(UWQHD, 'phone', false, 'main .cockpit-header .ph-split { position: relative !important; left: 4000px !important }')
+  const split = ci.inline ? ci.members.find((m) => m.name === 'split') : null
+  if (!split || split.inside) {
+    console.error(`overflow-probe: CONTROL FAILED — split pushed 4000 px to the right at 3440×1440 still read as inside (${JSON.stringify(ci)}); the inline check cannot fail`)
+    code = Math.max(code, 1)
+  } else {
+    console.log(`overflow-probe: control caught — split pushed out at 3440×1440 reads ${split.l}…${split.r}, outside`)
+  }
+  if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, Dashboard rail off and on, 1440 to 2048 wide; at 3440 and 5120 wide, where there is no ⋯, its controls stand in the header inside the cockpit and on top')
   process.exitCode = code
 } finally {
   await browser.stop()
