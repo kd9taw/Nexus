@@ -17,6 +17,7 @@
 //   4. STOP TX IN THE SECOND ROW, on the eleven screens with no cockpit: wholly on screen and the topmost thing over
 //      its whole face, at least 32 px tall, one of the row's four in their order, the row's last item and at its
 //      right end, enabled; and at one size it stands at the same place on all eleven wherever the row is one line.
+//      TX On/Off, the first of the four, is one box with either word, so the latch never moves its left edge.
 //      (That it does not move with the radio's state or a status message is topbarnow's and topbar's.)
 //   5. THE SLOT TIMING IS ON THE ELEVEN SCREENS, AND NEVER MOVES THEIR TRANSMIT BUTTONS. From md up the countdown, the
 //      clock chip (with Repair clock when it is offered) and DT are in the second row, in the line or behind the one
@@ -31,6 +32,7 @@
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
 //   · the bar made wider than a 1366 px window by a planted block (promise 2 must see a second line);
 //   · the second row cut to one clipped line packed to the left at the floor (promise 4 must lose Stop TX);
+//   · TX On/Off with no floor under its two words (promise 4 must see its edge move with the latch);
 //   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
 //     out of a wide row (promise 5 must name it missing).
 //
@@ -198,6 +200,31 @@ try {
       console.log(`shell-probe: STOP at ${size}: ${JSON.stringify(first[1])} on ${list.length} one-line screen(s)`)
       for (const [view, b] of moved) red(`${view} at ${size}: Stop TX at ${JSON.stringify(b)}, on ${first[0]} at ${JSON.stringify(first[1])}`)
     }
+    // TX On/Off is one button with two words: its box is the same with either, so the latch never moves its edge.
+    const LATCH = `(() => { const b = document.querySelector('.shell-row .op-controls > button'); if (!b || !document.documentElement.getAttribute('data-viewport')) return null
+      const r = b.getBoundingClientRect(); return { word: b.textContent.trim(), left: Math.round(r.left * 100) / 100, width: Math.round(r.width * 100) / 100 } })()`
+    const latch = async (on, css = null) => {
+      const page = await app.openPage('logbook', FHD, { ...PIN, 'probe.radio': JSON.stringify({ txEnabled: on }) })
+      try {
+        if (!(await app.settle(page, LATCH))) return null
+        if (css) await style(page, css)
+        return await app.settle(page, LATCH)
+      } finally {
+        await page.close()
+      }
+    }
+    const [off, on] = [await latch(false), await latch(true)]
+    if (!off || !on) never('logbook, TX On/Off: never drew')
+    else if (off.word !== 'TX Off' || on.word !== 'TX On') never(`logbook, TX On/Off: the button read ${JSON.stringify(off.word)} and ${JSON.stringify(on.word)}`)
+    else {
+      console.log(`shell-probe: STOP TX On/Off at ${FHD.name}: left ${off.left} px, ${off.width} px wide as TX Off; left ${on.left} px, ${on.width} px wide as TX On`)
+      if (Math.abs(off.left - on.left) > 0.05 || Math.abs(off.width - on.width) > 0.05) red(`logbook at ${FHD.name}: TX On/Off is at ${off.left} px, ${off.width} px wide as TX Off and at ${on.left} px, ${on.width} px wide as TX On`)
+    }
+    // CONTROL: the button with no floor.
+    const NO_FLOOR = '.shell-tx .op-btn.monitor{min-width:0!important}'
+    const [offBare, onBare] = [await latch(false, NO_FLOOR), await latch(true, NO_FLOOR)]
+    console.log(`shell-probe: CONTROL TX On/Off with no floor: ${offBare && onBare ? `${offBare.width} px as TX Off, ${onBare.width} px as TX On` : 'never drew'}`)
+    if (!offBare || !onBare || Math.abs(offBare.left - onBare.left) <= 0.05) { console.error('shell-probe: CONTROL FAILED — with no floor the two words still stood in one box; the latch check cannot fail'); code = code || 1 }
     // CONTROL: the row cut to one clipped line at the floor.
     const [[, c]] = await sweep('settings', [FLOOR], PIN, '.shell-row{flex-wrap:nowrap!important;justify-content:flex-start!important;overflow:hidden!important}.shell-row>*{flex:none!important}.shell-sections{min-width:60em!important}')
     const caught = c && (!c.stop || !c.stop.inside || c.stop.covered > 0)
@@ -352,7 +379,7 @@ try {
     if (!missed.some((f) => f.includes('not in the line: dt'))) { console.error('shell-probe: CONTROL FAILED — a row without DT read as whole; promise 5 cannot fail'); code = code || 1 }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the five controls are caught`)
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the six controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

@@ -673,10 +673,14 @@
   border-radius: var(--radius-pill, 999px);
   white-space: nowrap;
 }
-/* TX On and TX Off are one button with two words: it keeps the wider word's box, so the latch
-   changing never moves Tune, Stop TX or Hold Tx. */
+/* TX On and TX Off are one button with two words, and the four stand at the row's right end, so a
+   wider word would move this button's own left edge (Tune, Stop TX and Hold Tx are to its right and
+   never move for it). Its floor holds the wider word, TX Off: 3.5em of text at the stock font, with
+   the button's 24 px of padding and its two hairlines beside it, so the box is the same with either
+   word at every text size. The two words are the same in all nine languages until the transmit
+   controls are translated; that batch re-measures this floor. */
 .shell-tx .op-btn.monitor {
-  min-width: 5.2em;
+  min-width: calc(3.7em + 26px);
 }
 
 /* ── the side stage ────────────────────────────────────────────────────────────────────────────── */

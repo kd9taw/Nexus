@@ -164,8 +164,11 @@ describe('⛔ the row’s four transmit buttons: last, at the right end, 32 px, 
   })
 
   it('TX On and TX Off are one button with a floor for its wider word, so the latch never moves Stop TX', () => {
+    // The floor is the wider word's text plus the button's own padding and hairlines, so it holds at
+    // every text size; that the box really is the same with either word is real Chrome's to hold
+    // (scripts/browser-probe --desktop shell).
     const { tx } = mount('md')
-    expect(css(tx.querySelector('.op-btn.monitor')!, 'min-width')).toBe('5.2em')
+    expect(css(tx.querySelector('.op-btn.monitor')!, 'min-width')).toBe('calc(3.7em + 26px)')
   })
 })
 
