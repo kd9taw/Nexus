@@ -69,11 +69,37 @@ function declaredInterfaces(): Map<string, [string, string][]> {
   return out
 }
 
+/** The required fields of an inline object type's body, split on `;` or `,` outside brackets. */
+function inlineFields(body: string): [string, string][] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]
+    if ('{<(['.includes(c)) depth++
+    else if ('}>)]'.includes(c) && body[i - 1] !== '=') {
+      // A union of object types (`{ a } | { b }`) is not one object: no fields.
+      if (--depth < 0) return []
+    } else if ((c === ';' || c === ',' || c === '\n') && depth === 0) {
+      parts.push(body.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(body.slice(start))
+  const out: [string, string][] = []
+  for (const p of parts) {
+    const f = p.trim().match(/^(\w+)\s*:\s*([\s\S]+)$/)
+    if (f) out.push([f[1], f[2].trim()])
+  }
+  return out
+}
+
 /**
  * The value a declared type defaults to: the fixture's snapshot for the station's state, a keyboard
  * mode's fixture state for its state, `[]` for a list, `null` for a nullable, the zero of a
- * primitive, the first member of a string union, and for a declared interface an object holding
- * each required field's own default (two levels deep). Anything else is `{}`.
+ * primitive, the first member of a string union, and for a declared interface or an object type
+ * written inline an object holding each required field's own default (two levels deep). Anything
+ * else is `{}`.
  */
 function defaultOf(type: string, interfaces: Map<string, [string, string][]>, depth = 0): unknown {
   const t = type.replace(/import\('\.\/types'\)\./g, '').trim()
@@ -91,6 +117,14 @@ function defaultOf(type: string, interfaces: Map<string, [string, string][]>, de
   if (literal) return literal[1]
   if (/^\(.*\)\s*=>/.test(t)) return () => {}
   if (/^Record</.test(t)) return {}
+  // An object type written inline (`{ blank: number; offers: LogGridOffer[] }`): its required fields,
+  // as for a declared interface.
+  if (/^\{[\s\S]*\}$/.test(t)) {
+    if (depth > 2) return {}
+    const obj: Record<string, unknown> = {}
+    for (const [name, ft] of inlineFields(t.slice(1, -1))) obj[name] = defaultOf(ft, interfaces, depth + 1)
+    return obj
+  }
   const fields = interfaces.get(t)
   if (!fields || depth > 2) return {}
   const obj: Record<string, unknown> = {}
@@ -99,6 +133,63 @@ function defaultOf(type: string, interfaces: Map<string, [string, string][]>, de
     else obj[name] = defaultOf(ft, interfaces, depth + 1)
   }
   return obj
+}
+
+/**
+ * The api functions that key the transmitter, or send something that keys it, in the real app. The
+ * walk inside dialogs (census.testkit.tsx) must never reach one: it does not press the controls that
+ * would (its TX_DENY), and if a press reaches one anyway the call is recorded here and the job fails,
+ * naming the control. The answer is still the mock's, so nothing is ever keyed either way. The screen
+ * at rest is outside this guard: its PTT, Tune and send controls are pressed against the mock, as they
+ * always were.
+ */
+export const KEYING_CALLS: ReadonlySet<string> = new Set([
+  'aprsSendBeacon',
+  'aprsSendMessage',
+  'atuTune',
+  'callCq',
+  'callStation',
+  'holdPttLock',
+  'js8AnswerReply',
+  'js8CallCq',
+  'js8CqRepeat',
+  'js8Send',
+  'js8SendCommand',
+  'jttyFkey',
+  'jttySend',
+  'overrideNextTx',
+  'playVoiceMessage',
+  'pskSend',
+  'qsoResend',
+  'resendChat',
+  'resumeChatCq',
+  'rttyAutoAnswer',
+  'rttyAutoCq',
+  'rttySend',
+  'sendCw',
+  'sendCwArmed',
+  'sendMessage',
+  'setBeacon',
+  'setChatCq',
+  'setPtt',
+  'setTune',
+  'sstvSend',
+  'startCq',
+  'startRunning',
+  'startSearchAndPounce',
+  'workSpot',
+  'workSpotRecall',
+])
+
+/** Shared with census.testkit.tsx through globalThis (each job re-imports the app's modules, so a
+ *  module-level flag would not be the one the mock reads): while `armed`, a keying call is recorded. */
+export interface KeyingGuard {
+  armed: boolean
+  calls: string[]
+}
+export const keyingGuard = (): KeyingGuard => {
+  const g = globalThis as { __censusKeyingGuard?: KeyingGuard }
+  return (g.__censusKeyingGuard ??= { armed: false, calls: [] })
 }
 
 export function censusApi(actual: Record<string, unknown>): Record<string, unknown> {
@@ -117,7 +208,9 @@ export function censusApi(actual: Record<string, unknown>): Record<string, unkno
     // The boot answers' station state is theirs, not the fixture's: a snapshot answer is always the
     // fixture's own.
     const shared = type === 'Promise<AppSnapshot>' ? undefined : (boot[k] as ((...a: unknown[]) => unknown) | undefined)
+    const keys = KEYING_CALLS.has(k)
     out[k] = (...args: unknown[]) => {
+      if (keys && keyingGuard().armed) keyingGuard().calls.push(k)
       const own = censusFixture().answers[k]
       if (own) return own(...args)
       if (shared) return shared(...args)

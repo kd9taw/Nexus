@@ -12,9 +12,11 @@
 //   · `state` is the fixture, then the surface the control lives on: `capable` for the screen at
 //     rest, `capable › menu: Help`, `capable › dialog: Spot a callsign`, `capable › tab: Audio`,
 //     `capable › open: More controls` (a disclosure), `capable › after: Edit <call>` (what a press
-//     added in place), and one level down, `capable › tab: App › dialog: Reset all settings?`. A
-//     surface reached by two routes is one state whose counts add up, so a control one route drops
-//     changes the count.
+//     added in place), and one level down, `capable › tab: App › dialog: Reset all settings?`. Inside
+//     a dialog the same words go on, with `› step:` for a wizard's page: `capable › tab: Radio ›
+//     dialog: Set up Nexus › step: 2 Your rig › dialog: Prove the transmit path?`. A surface reached
+//     by two routes is one state whose counts add up, so a control one route drops changes the count
+//     (inside dialogs, the first route only: see below).
 //   · A crashed section never passes as a census: the run fails, naming the section and fixture.
 //   · The same tree gives the same manifest: every timer is fake, the clock is fixed (CENSUS_NOW),
 //     every fixture is data, the walk goes in document order, and entries are sorted on every field.
@@ -28,8 +30,23 @@
 //     A control that repeats by name (each row's Edit, ⋯, card button) is pressed on its first row
 //     only, so a list costs what one row costs.
 //   · One level below: every control a menu, disclosure, tab or in-place change shows is pressed, and
-//     the surface it opens is read; what it changes in place is not. A control inside a dialog is not
-//     pressed, and nothing below the second level is.
+//     the surface it opens is read; what it changes in place is not. Nothing else below the second
+//     level is, except inside dialogs.
+//   · Inside dialogs, after the job's own walk (so nothing pressed in one can change what that walk
+//     read): each dialog it opened is opened again on a fresh mount, by the first route that reached
+//     it, and its controls are pressed in turn. What a press does is read: a dialog or menu it opens
+//     over this one, or a dialog this one turns into (`› dialog:`, `› menu:`, walked in turn, two
+//     dialogs deep: a third is read, not walked); another page of a wizard (`› step:`, the step its
+//     dot row marks, read whole and walked, so every step a Next or a step dot reaches is covered); a
+//     tab or disclosure (`› tab:`, `› open:`, read by what it added, and walked); or controls added in
+//     place (`› after:`, read only). Each state is read once, and a dialog two routes open is walked
+//     once per job. A wizard's empty boxes are typed from the fixture (CENSUS_FIELD_INPUT) where its
+//     Next needs them. Not pressed: the controls that put a dialog away (Close, Cancel, Done, …), and
+//     the controls that would key the transmitter in the real app (TX_DENY: the walk stops before
+//     them); the api's keying guard (census.api.ts KEYING_CALLS) fails the job if a press inside a
+//     dialog reaches a call that keys, so a new one is found, never pressed silently.
+//   · Gestures: a surface no control opens is opened by its gesture (GESTURES: the Logbook's contact
+//     card, a double-click on a row) and walked like a dialog.
 //   · Not walked: pop-out windows and right-click context menus. A press that moves to another
 //     section is not read (that section is its own job).
 //   · CSS: vitest loads no stylesheet, so a control a stylesheet hides at a window size (a fold, a
@@ -45,7 +62,8 @@ import { join } from 'node:path'
 import { expect, vi } from 'vitest'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
-import { CENSUS_NOW, selectCensusFixture } from './census.fixtures'
+import { keyingGuard } from './census.api'
+import { CENSUS_FIELD_INPUT, CENSUS_NOW, selectCensusFixture } from './census.fixtures'
 import { compareCensus, readLedger } from './census.ledger'
 import { SECTIONS, entryKey, fixtureOf, normalise, readManifest, sortEntries, type Entry, type Job } from './census.plan'
 
@@ -160,6 +178,7 @@ export function installCensusEnvironment(): void {
       removeListener() {},
     }) as unknown as MediaQueryList) as typeof window.matchMedia
   Element.prototype.scrollIntoView = () => {}
+  Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo
   window.open = (() => null) as typeof window.open
   // jsdom has no 2D context and says so on stderr for every canvas; it answers null either way.
   HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext
@@ -190,6 +209,12 @@ async function mount(job: Job, fresh = false): Promise<void> {
   // job's census depend on which jobs ran before it in its shard. A remount within the job keeps them.
   if (fresh || !App) {
     vi.resetModules()
+    // The toast module is the one the shards mock, and a mocked module outlives the reset: a toast a
+    // previous job raised would still be up when this one mounts. Put every one away first.
+    const toast = await import('../toast')
+    let left: readonly { id: number }[] = []
+    toast.subscribeToasts((l) => (left = l))()
+    for (const { id } of left) toast.dismissToast(id)
     App = (await import('../App')).default
   }
   render(<App />)
@@ -322,6 +347,63 @@ const FRAME = '.topbar, .now-bar, .nowbar, .mode-nav'
  *  nothing (stated in the manifest's notes). */
 const FRAME_DESCENT = new Set(['operate|capable', 'logbook|capable'])
 
+/** A surface that opens from a gesture on something that is not a control (no button to press). */
+interface Gesture {
+  section: string
+  selector: string
+  name: string
+}
+/** The Logbook's contact card opens on a double-click on a row (or Enter on it), never from a button. */
+const GESTURES: readonly Gesture[] = [{ section: 'logbook', selector: '.logbook-row:not(.head):not(.placeholder)', name: 'double-click a row' }]
+
+/** One press on the way from the screen at rest to a surface: a control found again by its Ref, on the
+ *  whole screen or in the topmost open surface, or a gesture. */
+type Hop = { ref: Ref; within: 'body' | 'surface' } | { gesture: Gesture }
+
+/** How deep the walk goes inside dialogs: the controls of a dialog are pressed, and of a dialog (or
+ *  menu) one of them opens; a dialog opened from that one is read, not walked. Steps, tabs and
+ *  disclosures inside a dialog do not add a level. */
+const DIALOG_DEPTH = 2
+
+/** The controls that put a surface away (pressing them shows nothing to read), as closeSurfaces knows
+ *  them. */
+const DISMISS = /^(close|cancel|✕|×|done|no|not now|dismiss)\b/i
+
+/**
+ * The controls inside a dialog that key the transmitter in the real app: the walk stops before them
+ * and never presses one, whatever the mock would answer. Each is a (surface, control) pair, both
+ * accessible names. The api guard (census.api.ts KEYING_CALLS) fails a job whose walk reaches a keying
+ * call any other way, so a new keying control is found and added here, never pressed silently.
+ */
+const TX_DENY: readonly { surface: RegExp; control: RegExp }[] = [
+  // Prove TX's consent prompt: its confirm keys a 2 s tune carrier (SetupHealth's ProveTxButton).
+  { surface: /^Prove the transmit path\?$/, control: /^Prove TX$/ },
+]
+const keysInReality = (surface: string, el: Element) => {
+  const name = clean(computeAccessibleName(el))
+  return TX_DENY.some((d) => d.surface.test(surface) && d.control.test(name))
+}
+
+/** An element's text with its pieces kept apart (`02` `Your radio` reads "02 Your radio", where
+ *  textContent runs them together; jsdom has no innerText). */
+const textOf = (el: Element) => {
+  const parts: string[] = []
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) parts.push(n.nodeValue ?? '')
+  return clean(parts.join(' '))
+}
+
+/** The page a dialog is on: the step its step list marks current (`aria-current="step"`, else the
+ *  app's wizard dot row, `.wizard-dot.cur`), else its first heading other than its own title. A press
+ *  that changes it moved the dialog to another step. Null for a dialog with neither. */
+function stepOf(root: Element): string | null {
+  const cur = root.querySelector('[aria-current="step"]') ?? root.querySelector('.wizard-dot.cur')
+  if (cur && shown(cur)) return normalise(textOf(cur))
+  const title = clean(computeAccessibleName(root))
+  const h = [...root.querySelectorAll('h1, h2, h3')].filter(shown).map((el) => clean(el.textContent ?? '')).find((s) => s && s !== title)
+  return h ? normalise(h) : null
+}
+
 /**
  * One job: mount, read the screen at rest, then press each control once in document order and read
  * what the press opened or added. A menu's items are pressed in turn as well (the menu re-opened
@@ -391,6 +473,12 @@ export async function censusJob(job: Job): Promise<Entry[]> {
       return true
     })
 
+  // Every dialog the walk above opened, by its state, with the presses that reach it from the screen at
+  // rest (the first route that did): walked after the job's own walk, so nothing pressed inside a
+  // dialog can change what the walk above reads.
+  const dialogs = new Map<string, Hop[]>()
+  const frameWalked = FRAME_DESCENT.has(`${job.section}|${job.fixture}`)
+
   const restRefs = refsOf(rest)
   touched = false
   for (const ref of firstOfEach(rest).map((el) => restRefs[rest.indexOf(el)])) {
@@ -398,7 +486,11 @@ export async function censusJob(job: Job): Promise<Entry[]> {
     if (!el || !clickable(el)) continue
     const inFrame = el.closest(FRAME) != null
     const r = await pressAndRead(el, job.fixture)
-    if (r && r.kind !== 'dialog' && r.els.length && (!inFrame || FRAME_DESCENT.has(`${job.section}|${job.fixture}`))) {
+    if (r?.kind === 'dialog' && (!inFrame || frameWalked)) {
+      const state = `${job.fixture} › dialog: ${r.label}`
+      if (!dialogs.has(state)) dialogs.set(state, [{ ref, within: 'body' }])
+    }
+    if (r && r.kind !== 'dialog' && r.els.length && (!inFrame || frameWalked)) {
       // One level down: each control the menu, disclosure, tab or in-place change showed is pressed
       // in turn, so a dialog it opens (Reset all in a Settings tab, Getting started in Help, what
       // FT's Classic layout's Tx buttons do) is read too; what an item changes in place is not.
@@ -425,11 +517,192 @@ export async function censusJob(job: Job): Promise<Entry[]> {
           it = find(item, root)
           if (!it) continue
         }
-        await pressAndRead(it, state, true)
+        const opened = await pressAndRead(it, state, true)
+        if (opened?.kind === 'dialog') {
+          const at = `${state} › dialog: ${opened.label}`
+          if (!dialogs.has(at)) dialogs.set(at, [{ ref, within: 'body' }, { ref: item, within: r.roots ? 'surface' : 'body' }])
+        }
         await closeSurfaces()
       }
     }
     await restore()
+  }
+
+  // ── inside dialogs ─────────────────────────────────────────────────────────────────────────────
+  for (const g of GESTURES) if (g.section === job.section) dialogs.set(`${job.fixture} › dialog: (${g.name})`, [{ gesture: g }])
+  const guard = keyingGuard()
+
+  /** The topmost open surface: the one a press inside a dialog acts on. */
+  const topSurface = (): Element | null => [...document.querySelectorAll(SURFACE)].filter(shown).pop() ?? null
+
+  /** From the screen at rest, press `route` again to reach the surface it ends on. False if a hop is
+   *  not on screen any more, or a hop moved to another section. */
+  const replay = async (route: Hop[]): Promise<boolean> => {
+    await restore()
+    for (const hop of route) {
+      const section = document.title
+      if ('gesture' in hop) {
+        const el = document.querySelector(hop.gesture.selector)
+        if (!el) return false
+        await act(async () => {
+          fireEvent.doubleClick(el)
+        })
+        await settle()
+      } else {
+        const el = find(hop.ref, hop.within === 'surface' ? (topSurface() ?? document.body) : document.body)
+        if (!el) return false
+        await press(el)
+      }
+      crashed(`a route to a dialog (${route.length} presses)`)
+      if (document.title !== section) return false
+      await fillBoxes()
+    }
+    return topSurface() != null
+  }
+
+  /** Type the fixture's answer (CENSUS_FIELD_INPUT) into each empty box of the topmost surface that
+   *  has one, so a wizard's Next lets the walk on as it would for an operator who filled it in. */
+  const fillBoxes = async (): Promise<void> => {
+    const top = topSurface()
+    if (!top) return
+    const boxes = controls(top).filter(
+      (el): el is HTMLInputElement | HTMLTextAreaElement =>
+        (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value === '' && clean(computeAccessibleName(el)) in CENSUS_FIELD_INPUT,
+    )
+    if (!boxes.length) return
+    await act(async () => {
+      for (const el of boxes) fireEvent.change(el, { target: { value: CENSUS_FIELD_INPUT[clean(computeAccessibleName(el))] } })
+    })
+    await settle()
+  }
+
+  /**
+   * Press each control of the surface `route` ends on, in document order, and read what each press
+   * opens: a dialog or menu (`› dialog:`, walked in turn while under DIALOG_DEPTH), another step of a
+   * wizard (`› step:`, the dialog with a heading it did not have; the whole step is read and walked),
+   * a tab or disclosure (`› tab:`, `› open:`, walked), or controls added in place (`› after:`, read
+   * only). `base` is the dialog's own state: a step or tab is a state of the dialog, whichever step it
+   * was reached from. Each state is read and walked once, by the first route that reaches it.
+   */
+  const walkSurface = async (route: Hop[], state: string, base: string, depth: number, seen: Set<string>, outer: readonly string[] = []): Promise<void> => {
+    let root = topSurface()
+    if (!root) return
+    const surfaceName = clean(computeAccessibleName(root))
+    // The page a dialog opens on is the dialog's own state, never one of its steps.
+    const first = state === base ? stepOf(root) : null
+    if (first) seen.add(`${base} › step: ${first}`)
+    const inScope = controls(root)
+    const refs = refsOf(inScope)
+    const items = firstOfEach(inScope)
+      .filter((el) => !DISMISS.test(clean(computeAccessibleName(el))) && !keysInReality(surfaceName, el))
+      .map((el) => refs[inScope.indexOf(el)])
+    // Whether the screen still shows this surface as the last press left it; a press that opened,
+    // stepped or switched to something else leaves it stale, and the next item replays the route.
+    let stale = false
+    for (const item of items) {
+      let it = !stale && root.isConnected && topSurface() === root ? find(item, root) : null
+      if (!it) {
+        if (!(await replay(route))) return
+        root = topSurface()!
+        it = find(item, root)
+        stale = false
+        if (!it || !clickable(it)) continue
+      }
+      const name = normalise(clean(computeAccessibleName(it))) || describe(it).role
+      const kind = getRole(it) === 'tab' && it.getAttribute('aria-selected') !== 'true' ? 'tab' : it.getAttribute('aria-expanded') === 'false' ? 'open' : 'press'
+      const before = new Set(document.querySelectorAll(SURFACE))
+      const prior = controls()
+      const page = stepOf(root)
+      const section = document.title
+      guard.calls.length = 0
+      dirty = false
+      await press(it)
+      crashed(`${JSON.stringify(name)} in ${state}`)
+      if (guard.calls.length) {
+        throw new Error(
+          `census: pressing ${JSON.stringify(name)} in ${job.section} · ${state} reached ${guard.calls.join(', ')}, a call that keys the transmitter in the real app. Add the control to TX_DENY (census.testkit.tsx) so the walk stops before it.`,
+        )
+      }
+      if (document.title !== section) {
+        stale = true
+        continue
+      }
+      // A dialog opened over this one, or this one turned into another dialog in place (its title
+      // changed: the contest wizard's Build your own contest replaces the wizard's contents).
+      const added = [...document.querySelectorAll(SURFACE)].filter((s) => !before.has(s) && shown(s))
+      const title = root.isConnected ? clean(computeAccessibleName(root)) : surfaceName
+      const retitled = !added.length && normalise(title) !== normalise(surfaceName)
+      const opened = retitled ? [root] : added
+      // Names compared without their data. A surface named as this one or one it was opened from is
+      // not a new dialog: the contact card drawn again for another contact, the builder's Back to the
+      // wizard. Nothing new to read.
+      const known = [surfaceName, ...outer].map(normalise)
+      if (opened.length && known.includes(normalise(clean(computeAccessibleName(opened[0]))))) {
+        stale = true
+        continue
+      }
+      const hop: Hop = { ref: item, within: 'surface' }
+      if (opened.length) {
+        stale = true
+        const role = opened[0].getAttribute('role') ?? 'dialog'
+        const label = normalise(clean(computeAccessibleName(opened[0]))) || name
+        const sub = `${state} › ${role === 'menu' ? 'menu' : 'dialog'}: ${label}`
+        if (seen.has(sub)) continue
+        seen.add(sub)
+        const els = opened.flatMap((s) => controls(s))
+        if (els.length) tally(job.section, sub, els, out)
+        if (depth < DIALOG_DEPTH) await walkSurface([...route, hop], sub, sub, depth + 1, seen, [...outer, surfaceName])
+        continue
+      }
+      if (!root.isConnected || !dirty) {
+        stale ||= !root.isConnected
+        continue
+      }
+      const now = stepOf(root)
+      const stepped = now !== null && now !== page
+      if (stepped) await fillBoxes()
+      const tabbed = kind === 'tab' && it.isConnected && it.getAttribute('aria-selected') === 'true'
+      const shownMore = kind === 'open' && it.isConnected && it.getAttribute('aria-expanded') === 'true'
+      if (stepped || tabbed || shownMore) {
+        stale = true
+        const sub = stepped ? `${base} › step: ${now}` : `${base} › ${tabbed ? 'tab' : 'open'}: ${name}`
+        if (seen.has(sub)) continue
+        seen.add(sub)
+        // A wizard's step is read whole (its Back, Next and step list are the step's controls too); a
+        // tab or disclosure, like one on the screen at rest, by what it added.
+        const els = stepped ? controls(root) : newControls(prior).filter((el) => root!.contains(el))
+        if (els.length) tally(job.section, sub, els, out)
+        await walkSurface([...route, hop], sub, base, depth, seen, outer)
+        continue
+      }
+      const els = newControls(prior).filter((el) => root!.contains(el))
+      if (els.length) tally(job.section, `${state} › after: ${name}`, els, out)
+    }
+  }
+
+  guard.armed = true
+  try {
+    // A dialog two routes open (Set up Nexus from Settings' App tab and its Radio tab) is walked once
+    // per job, under the first route's state: its insides are the same dialog's either way.
+    const walked = new Set<string>()
+    for (const [state, route] of dialogs) {
+      const own = state.slice(state.lastIndexOf(' › dialog: '))
+      if (walked.has(own)) continue
+      walked.add(own)
+      await mount(job, true)
+      touched = false
+      if (!(await replay(route))) continue
+      const top = topSurface()!
+      let at = state
+      if ('gesture' in route[0]) {
+        // A surface no control opens: it was not read above, so it is read here.
+        at = `${job.fixture} › dialog: ${normalise(clean(computeAccessibleName(top))) || route[0].gesture.name}`
+        tally(job.section, at, controls(top), out)
+      }
+      await walkSurface(route, at, at, 1, new Set([at]))
+    }
+  } finally {
+    guard.armed = false
   }
   watch.disconnect()
   cleanup()
