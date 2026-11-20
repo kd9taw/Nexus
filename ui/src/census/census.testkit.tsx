@@ -12,7 +12,9 @@
 //   · `state` is the fixture, then the surface the control lives on: `capable` for the screen at
 //     rest, `capable › menu: Help`, `capable › dialog: Spot a callsign`, `capable › tab: Audio`,
 //     `capable › open: More controls` (a disclosure), `capable › after: Edit <call>` (what a press
-//     added in place), and one level down, `capable › tab: App › dialog: Reset all settings?`. A
+//     added in place), `capable › area: Log` (the section buttons the shell's second row shows once
+//     that area of the global bar is pressed: the sections of the other areas are one press away on
+//     every screen), and one level down, `capable › tab: App › dialog: Reset all settings?`. A
 //     surface reached by two routes is one state whose counts add up, so a control one route drops
 //     changes the count.
 //   · A crashed section never passes as a census: the run fails, naming the section and fixture.
@@ -31,7 +33,9 @@
 //     the surface it opens is read; what it changes in place is not. A control inside a dialog is not
 //     pressed, and nothing below the second level is.
 //   · Not walked: pop-out windows and right-click context menus. A press that moves to another
-//     section is not read (that section is its own job).
+//     section is not read (that section is its own job), with one exception: an area of the global
+//     bar opens a section of that area, and the section buttons its row then shows are read as that
+//     area's state, so every section's button is held to be one area press from every screen.
 //   · CSS: vitest loads no stylesheet, so a control a stylesheet hides at a window size (a fold, a
 //     `[data-viewport]` rule) is listed as present. The census is the DOM's contract; the desktop
 //     probes own geometry.
@@ -213,7 +217,8 @@ const restSig = () => controls().map(sig).join('\n')
 
 /** Elements whose click the walk does not try: section switches (each is its own job) and fields. */
 function clickable(el: Element): boolean {
-  if (el.closest('.mode-nav') && el.matches('.mode-btn')) return false
+  // A section's own button, and an area of one screen (which is that screen's button).
+  if (el.matches('.shell-sections .shell-section, .shell-areas .shell-area[aria-label]')) return false
   if (el.matches('input, select, textarea, [contenteditable="true"], a[href]')) return false
   if (el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled) return false
   return true
@@ -317,8 +322,11 @@ function refsOf(els: Element[]): Ref[] {
 }
 const find = (ref: Ref, root: ParentNode = document.body) => controls(root).filter((el) => sig(el) === ref.s)[ref.n] ?? null
 
-/** The app frame around every section: the top bar, the NOW bar and the section rail. */
-const FRAME = '.topbar, .now-bar, .nowbar, .mode-nav'
+/** The app frame around every section: the shell's global bar and its second row. */
+const FRAME = '.shell-bar, .shell-row'
+/** An area of the global bar, and the row of section buttons the area it opens shows. */
+const AREA = '.shell-areas .shell-area'
+const AREA_SECTIONS = '.shell-sections'
 /** The jobs that walk the frame's surfaces one level down: FT for the frame a cockpit wears, Logbook
  *  for the one every other section wears. Elsewhere the frame's surfaces are read at the first level
  *  only; walking them again in every section of every fixture would double the census's cost and add
@@ -374,8 +382,13 @@ export async function censusJob(job: Job): Promise<Entry[]> {
     await press(el)
     crashed(JSON.stringify(name))
     // A press that took the operator to another section (Hunt, Work this contest in CW, Open in
-    // Settings) added that section's screen, which is that section's own job: nothing to read here.
-    if (document.title !== section) return null
+    // Settings) added that section's screen, which is that section's own job: nothing to read here,
+    // except behind an area of the global bar, whose row of section buttons is that area's state.
+    if (document.title !== section) {
+      const row = el.matches(AREA) ? document.querySelector(AREA_SECTIONS) : null
+      if (row && prefix !== null) tally(job.section, `${prefix} › area: ${name}`, controls(row), out)
+      return null
+    }
     const r = pressResult(before, el, name, kind)
     const els = r.roots ? r.roots.flatMap((root) => controls(root)) : dirty && !surfacesOnly ? newControls(prior) : []
     if (els.length && prefix !== null) tally(job.section, `${prefix} › ${r.kind}: ${r.label}`, els, out)
