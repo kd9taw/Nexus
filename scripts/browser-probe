@@ -269,8 +269,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         window and is topmost at its corners and centre. At 3440×1440 and 5120×2160,
                         where the header draws those controls in its own line and there is no ⋯, they
                         stand inside the cockpit and on top. Its old right-aligned shape at 1920×1080
-                        with the Dashboard rail, and split pushed off an ultra-wide, must be caught
-                        (controls) (ui/probe/overflow-probe.mjs; it builds nothing)
+                        with the Dashboard rail, and split pushed off an ultra-wide or put under an
+                        overlay, must be caught (controls) (ui/probe/overflow-probe.mjs; it builds nothing)
   --desktop boardsafety generated boards in every operating frame (the empty board, the fullest and seeded
                         ones, from the real widget registry) at the floor (780×438) and 1920×1080: nothing
                         clipped, the canvas never over the transmit strip or the dock, Stop TX in the same

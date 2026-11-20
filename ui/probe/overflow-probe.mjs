@@ -14,11 +14,14 @@
 //   2. it is the topmost thing at its four inner corners and its centre (nothing paints over it).
 // ⋯ exists at md and lg only (features/compactChrome): from xl up the cockpits draw the same controls in the header's
 // own line. So at the ultra-wides 3440×1440 and 5120×2160 (xxl and xxxl) the probe asserts that instead:
-//   3. no ⋯ is drawn, and split, REC and the memories (each where the cockpit draws it) stand in the header, inside
-//      the cockpit and the window, each the topmost thing at its centre.
+//   3. no ⋯ is drawn, and the controls ⋯ would hold stand in the header, inside the cockpit and the window, each the
+//      topmost thing at its centre. SPLIT IS REQUIRED: both cockpits draw it always, so a header without it is a red.
+//      REC and the memories are OPTIONAL: a cockpit draws them only when it has them (a recorder, a memory to
+//      recall), so each is held to the same check where it is drawn and is not a red where it is not.
 // THE CONTROL, run every time: the group's old shape (right-aligned to the button, whatever the room) planted at
 // 1920×1080 with the Dashboard rail on, on Phone. It must go red there; if it does not, the check cannot fail and the probe
-// says so instead of passing. And for check 3: split pushed out past the window's right edge at 3440×1440 on Phone.
+// says so instead of passing. And for check 3, at 3440×1440 on Phone: split pushed out past the window's right edge
+// (it must read as outside), and split left in place under a planted overlay (it must read as covered).
 //
 // exit: 0 held everywhere · 1 a red, or a control that could not fail · 2 a screen never drew its ⋯
 import { createServer } from 'vite'
@@ -185,6 +188,15 @@ try {
     code = Math.max(code, 1)
   } else {
     console.log(`overflow-probe: control caught — split pushed out at 3440×1440 reads ${split.l}…${split.r}, outside`)
+  }
+  // CONTROL for the inline check's "topmost": the whole window under an overlay that is not split's own.
+  const cc = await measure(UWQHD, 'phone', false, '.shell-bar::after { content: ""; position: fixed; inset: 0; z-index: 2147483647 }')
+  const under = cc.inline ? cc.members.find((m) => m.name === 'split') : null
+  if (!under || under.topmost || !under.inside) {
+    console.error(`overflow-probe: CONTROL FAILED — split under a planted overlay at 3440×1440 still read as on top (${JSON.stringify(cc)}); the covered check cannot fail`)
+    code = Math.max(code, 1)
+  } else {
+    console.log(`overflow-probe: control caught — split under a planted overlay at 3440×1440 reads inside and covered`)
   }
   if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, Dashboard rail off and on, 1440 to 2048 wide; at 3440 and 5120 wide, where there is no ⋯, its controls stand in the header inside the cockpit and on top')
   process.exitCode = code
