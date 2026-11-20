@@ -150,15 +150,10 @@ async function run([win], [overlay, isOpen], control) {
     await call('Page.navigate', { url: `${origin}/probe/stopabove.html?${LANG_Q}overlay=${overlay}` })
     if (!(await until(`document.documentElement.getAttribute('data-viewport') && ${BOX}`))) return { error: 'the page never drew Stop TX' }
     const vp = await evaluate(`document.documentElement.getAttribute('data-viewport')`)
-    if (overlay === 'bandmenu') {
-      const at = await evaluate(`(() => { const b = document.querySelector('.shell-bar button.freq-channel'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
-      if (!at) return { vp, error: 'no band pill' }
-      await click(at)
-    }
-    if (overlay === 'nowpanel') {
-      // The bar settles its fit a frame or two after it draws (and again when the fonts land): the button is
-      // read until it stands still, so the click lands on it.
-      const where = `(() => { const b = document.querySelector('.shell-bar .shell-now-btn'); if (!b) return null; const q = b.getBoundingClientRect(); return [Math.round(q.left + q.width / 2), Math.round(q.top + q.height / 2)] })()`
+    // The bar settles its fit a frame or two after it draws (and again when the fonts land): a button of the bar
+    // is read until it stands still, so the click lands on it.
+    const standing = async (sel) => {
+      const where = `(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return null; const q = b.getBoundingClientRect(); return [Math.round(q.left + q.width / 2), Math.round(q.top + q.height / 2)] })()`
       let at = await evaluate(where)
       for (let i = 0; i < 20; i++) {
         await sleep(200)
@@ -166,6 +161,15 @@ async function run([win], [overlay, isOpen], control) {
         if (JSON.stringify(again) === JSON.stringify(at)) break
         at = again
       }
+      return at
+    }
+    if (overlay === 'bandmenu') {
+      const at = await standing('.shell-bar button.freq-channel')
+      if (!at) return { vp, error: 'no band pill' }
+      await click(at)
+    }
+    if (overlay === 'nowpanel') {
+      const at = await standing('.shell-bar .shell-now-btn')
       // A bar wide enough to hold every chip has no Now button, and so no panel to open.
       if (!at) return { vp, skipped: 'the NOW chips are not folded at this size' }
       await click(at)
