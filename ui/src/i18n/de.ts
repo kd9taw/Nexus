@@ -10799,6 +10799,7 @@ export const DE: PartialCatalog = {
   "frame.areas.aria": "Bereiche",
   "frame.clubBoard.off": "Club-Bandtafel — Contest-Modus einschalten (der Schalter auf dem Contest-Bildschirm), um sie zu öffnen",
   "frame.sections.aria": "Abschnitte von {{area}}",
+  "frame.areaMenu.last": "zuletzt geöffnet",
   "frame.networks.soon": "Netzwerke — die Bildschirme kommen in einer späteren Version",
   "frame.now.title": "Jetzt — das Band, wer dich hört, was du brauchst und die Live-Feeds",
   "frame.dial.title": "Dial-Frequenz und Betriebsart",

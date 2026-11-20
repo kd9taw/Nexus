@@ -693,6 +693,35 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     await restore()
   }
 
+  // ── the areas' quick lists ─────────────────────────────────────────────────────────────────────
+  // An area of the global bar with more than one section opens a list of them (shell/AreaMenu). The
+  // list is READ, never pressed: each item is a section switch, which is its own job, and its press
+  // is the section button's. It is opened the keyboard's way (↓ on the area), which presses nothing,
+  // and closed with Esc; the walk refuses to go on if a transmit command was reached either way.
+  for (const area of [...document.querySelectorAll(`${AREA}[aria-haspopup="menu"]`)]) {
+    const name = normalise(clean(computeAccessibleName(area))) || describe(area).role
+    doing = `opening the list of the ${JSON.stringify(name)} area with the down arrow`
+    await act(async () => {
+      fireEvent.keyDown(area, { key: 'ArrowDown' })
+    })
+    await settle()
+    checkTransmit()
+    const list = document.querySelector('.shell-area-menu[role="menu"]')
+    if (!list) {
+      gap(`${job.fixture} › menu: ${name}`, 'the list did not open')
+      continue
+    }
+    tally(job.section, `${job.fixture} › menu: ${name}`, controls(list), out)
+    doing = `closing the list of the ${JSON.stringify(name)} area with Escape`
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement && list.contains(document.activeElement) ? document.activeElement : area, { key: 'Escape' })
+    })
+    await settle()
+    checkTransmit()
+    if (document.querySelector('.shell-area-menu')) throw new Error(`census: the list of the ${JSON.stringify(name)} area stayed open after Escape in ${jobNow}`)
+  }
+  await restore()
+
   // ── inside dialogs ─────────────────────────────────────────────────────────────────────────────
   for (const g of GESTURES) if (g.section === job.section) dialogs.set(`${job.fixture} › dialog: (${g.name})`, [{ gesture: g }])
 

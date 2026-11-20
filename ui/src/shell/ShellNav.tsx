@@ -8,6 +8,9 @@
 //     (`openSection`): the same two handlers, each with the argument the rail gave it.
 //   · AN AREA BUTTON OPENS A SECTION THE SAME WAY: the one the area was left on (areas.ts
 //     `sectionToOpen`), through `openSection`. Pressing the area already on screen does nothing.
+//   · AN AREA WITH MORE THAN ONE SECTION ON ALSO OPENS A LIST OF THEM (AreaMenu.tsx: the pointer
+//     resting on it, ↓, or a long press), so every section is one move from every screen. The list
+//     is made here from what the row is made from, so the two cannot differ.
 //   · EVERY SECTION SWITCHED ON IS ONE PRESS FROM ITS AREA, AND ITS AREA IS ALWAYS IN THE BAR. An
 //     area with no section switched on is not drawn; Networks, which has no screen in this build, is
 //     drawn disabled and says why.
@@ -42,7 +45,7 @@ import {
   MessagesSquare,
   Captions,
 } from 'lucide-react'
-import { Fragment, useEffect, useState, type ButtonHTMLAttributes } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes } from 'react'
 import { Tooltip, TooltipProvider } from '../components/ui/Tooltip'
 import { t, type MessageKey } from '../i18n'
 import { type FeatureId, type View } from '../features/registry'
@@ -66,6 +69,7 @@ import {
   type ShellOrder,
 } from './areas'
 import { useLastSections } from './shellPrefs'
+import { AreaMenu, useAreaMenus } from './AreaMenu'
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Every button's
 // TOOLTIP is prose and lives in the catalog. Its LABEL is prose only where the section is
@@ -380,9 +384,14 @@ export function AreaNav() {
     areas.map((a) => a.id),
     (next) => writeOrder({ ...saved, areas: next }),
   )
+  const menus = useAreaMenus()
+  const menuId = useId()
+  const buttons = useRef(new Map<AreaId, HTMLButtonElement>())
   if (!c) return null
   const isOn = (v: View) => c.enabled[v as FeatureId] !== false
   const here = areaOf(c.view)
+  const openArea = menus.open ? areas.find((a) => a.id === menus.open!.area) : undefined
+  const openItems = openArea ? orderedSections(openArea, saved).filter(isOn) : []
   return (
     <TooltipProvider>
       <nav className="shell-areas" aria-label={t('frame.areas.aria')}>
@@ -395,31 +404,72 @@ export function AreaNav() {
           const label = areaLabel(area)
           // An area of one screen IS that screen's button, so it keeps the name the rail gave it.
           const single = area.sections.length === 1 ? sectionWords(area.sections[0], c.contest).title : undefined
-          const title = reserved
-            ? t('frame.networks.soon')
-            : (single ?? `${label} — ${orderedSections(area, saved).filter(isOn).map((v) => sectionWords(v).label).join(' · ')}`)
-          return (
+          const on = orderedSections(area, saved).filter(isOn)
+          // More than one section to choose from: the area opens their list (AreaMenu.tsx).
+          const hasMenu = on.length > 1
+          const title = reserved ? t('frame.networks.soon') : (single ?? `${label} — ${on.map((v) => sectionWords(v).label).join(' · ')}`)
+          const dragProps = drag.props(area.id)
+          const isOpen = menus.open?.area === area.id
+          const button = (
+            <button
+              key={area.id}
+              type="button"
+              {...dragProps}
+              {...(hasMenu ? menus.trigger(area.id) : {})}
+              // A drag is not a rest: the list is put away as the drag begins.
+              onDragStart={(e) => {
+                menus.close()
+                dragProps.onDragStart?.(e)
+              }}
+              ref={(el) => {
+                if (el) buttons.current.set(area.id, el)
+                else buttons.current.delete(area.id)
+              }}
+              className={`shell-area${active ? ' active' : ''}${reserved ? ' reserved' : ''}${drag.cls(area.id)}`}
+              data-area={area.id}
+              aria-current={active ? 'page' : undefined}
+              aria-label={single}
+              aria-haspopup={hasMenu ? 'menu' : undefined}
+              aria-expanded={isOpen || undefined}
+              aria-controls={isOpen ? menuId : undefined}
+              // Greyed in place: it keeps its name and its place, takes the keyboard, and says why.
+              aria-disabled={reserved || undefined}
+              title={reserved ? title : undefined}
+              onClick={() => {
+                // The tap that ends a long press opened the list; it is not a press on the area.
+                if (hasMenu && menus.takeClick()) return
+                menus.close()
+                if (!active && target) openSection(c, target)
+              }}
+            >
+              {area.id === 'settings' && <Settings size={14} strokeWidth={1.75} aria-hidden="true" />}
+              <span className="shell-area-label">{label}</span>
+            </button>
+          )
+          // An area with a list needs no tooltip naming its sections: the list is them.
+          return hasMenu ? (
+            button
+          ) : (
             <Tooltip key={area.id} content={title}>
-              <button
-                type="button"
-                {...drag.props(area.id)}
-                className={`shell-area${active ? ' active' : ''}${reserved ? ' reserved' : ''}${drag.cls(area.id)}`}
-                data-area={area.id}
-                aria-current={active ? 'page' : undefined}
-                aria-label={single}
-                // Greyed in place: it keeps its name and its place, takes the keyboard, and says why.
-                aria-disabled={reserved || undefined}
-                title={reserved ? title : undefined}
-                onClick={() => {
-                  if (!active && target) openSection(c, target)
-                }}
-              >
-                {area.id === 'settings' && <Settings size={14} strokeWidth={1.75} aria-hidden="true" />}
-                <span className="shell-area-label">{label}</span>
-              </button>
+              {button}
             </Tooltip>
           )
         })}
+        {menus.open && openArea && openItems.length > 1 && (
+          <AreaMenu
+            id={menuId}
+            label={t('frame.sections.aria', { area: areaLabel(openArea) })}
+            items={openItems.map((view) => ({ view, ...sectionWords(view, c.contest) }))}
+            current={c.view}
+            last={sectionToOpen(openArea, saved, last, isOn)}
+            how={menus.open.how}
+            anchor={buttons.current.get(openArea.id) ?? null}
+            onGo={(view) => openSection(c, view)}
+            onClose={menus.close}
+            onPointerEnter={menus.keep}
+            onPointerLeave={menus.leave}
+          />
+        )}
       </nav>
     </TooltipProvider>
   )

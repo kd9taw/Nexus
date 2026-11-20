@@ -10765,6 +10765,7 @@ export const ZH_HANT: PartialCatalog = {
   "frame.areas.aria": "區域",
   "frame.clubBoard.off": "俱樂部波段看板 — 開啟競賽模式(競賽畫面上的開關)後可用",
   "frame.sections.aria": "{{area}}的分區",
+  "frame.areaMenu.last": "上次開啟",
   "frame.networks.soon": "網路 — 其畫面將在後續版本提供",
   "frame.now.title": "目前 — 波段、誰能聽到你、你還需要什麼以及即時資料來源",
   "frame.dial.title": "錶盤頻率和模式",

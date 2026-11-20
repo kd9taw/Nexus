@@ -16323,6 +16323,7 @@ export const EN = {
   'frame.areas.aria': 'Areas',
   'frame.clubBoard.off': 'Club band board — turn contest mode on (the switch on the Contest screen) to open it',
   'frame.sections.aria': '{{area}} sections',
+  'frame.areaMenu.last': 'last opened',
   'frame.networks.soon': 'Networks — its screens arrive in a later version',
   'frame.now.title': 'Now — the band, who hears you, what you need and the live feeds',
   'frame.dial.title': 'Dial frequency and mode',

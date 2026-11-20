@@ -10771,6 +10771,7 @@ export const IT: PartialCatalog = {
   "frame.areas.aria": "Aree",
   "frame.clubBoard.off": "Tabellone bande del club — attiva la modalità contest (l’interruttore nella schermata Contest) per aprirlo",
   "frame.sections.aria": "Sezioni di {{area}}",
+  "frame.areaMenu.last": "ultimo aperto",
   "frame.networks.soon": "Reti — le sue schermate arrivano in una versione successiva",
   "frame.now.title": "Adesso — la banda, chi ti sente, cosa ti serve e i feed dal vivo",
   "frame.dial.title": "Frequenza del dial e modo",

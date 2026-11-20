@@ -10792,6 +10792,7 @@ export const JA: PartialCatalog = {
   "frame.areas.aria": "エリア",
   "frame.clubBoard.off": "クラブのバンドボード — 開くにはコンテストモードをオンにします(コンテスト画面のスイッチ)",
   "frame.sections.aria": "{{area}} のセクション",
+  "frame.areaMenu.last": "前回開いた画面",
   "frame.networks.soon": "ネットワーク — 画面は今後のバージョンで追加されます",
   "frame.now.title": "NOW — バンドの状態、あなたを聞いている局、必要なもの、ライブフィード",
   "frame.dial.title": "ダイヤル周波数とモード",

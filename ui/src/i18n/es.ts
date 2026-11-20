@@ -10809,6 +10809,7 @@ export const ES: PartialCatalog = {
   "frame.areas.aria": "Áreas",
   "frame.clubBoard.off": "Tablero de bandas del club — activa el modo concurso (el interruptor de la pantalla Concurso) para abrirlo",
   "frame.sections.aria": "Secciones de {{area}}",
+  "frame.areaMenu.last": "último abierto",
   "frame.networks.soon": "Redes — sus pantallas llegan en una versión posterior",
   "frame.now.title": "Ahora — la banda, quién te escucha, lo que necesitas y las fuentes en vivo",
   "frame.dial.title": "Frecuencia del dial y modo",

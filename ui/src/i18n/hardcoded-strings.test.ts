@@ -594,6 +594,7 @@ const MIGRATED = [
   'shell/areas.ts',
   'shell/AppShell.tsx',
   'shell/SideStage.tsx',
+  'shell/AreaMenu.tsx',
   'shell/WhatMoved.tsx',
   'shell/whatMoved.ts',
   'components/NowBar.tsx',

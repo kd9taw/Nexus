@@ -185,6 +185,63 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+/* ── the areas' quick lists (shell/AreaMenu) ────────────────────────────────────────────────────── */
+/* One list at a time, the nav's last child and out of the bar's line (absolute: the bar's fit never
+   counts it, and nothing in the bar moves when it opens). The component places it: under the bar at
+   its area, and never over the row's transmit buttons. Past six sections it is two columns. */
+.shell-area-menu {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  z-index: 60;
+  box-sizing: border-box;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(9em, max-content);
+  gap: 1px 4px;
+  width: max-content;
+  max-width: calc(var(--vw-eff, 100vw) - 8px);
+  padding: 4px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius-sm));
+  box-shadow: var(--shadow);
+}
+.shell-area-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill, 6px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shell-area-item:hover,
+.shell-area-item:focus-visible {
+  background: var(--pill-bg, var(--bg-elev-2));
+  color: var(--text);
+}
+.shell-area-item.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 2px 0 0 var(--accent));
+}
+.shell-area-item-mark {
+  margin-left: auto;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
 /* ── the lamp, the dial, CAT, the badge, the clock ─────────────────────────────────────────────── */
 .shell-bar > .txrx-indicator {
   box-sizing: border-box;
