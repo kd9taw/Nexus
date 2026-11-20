@@ -5,7 +5,8 @@
 //   0  everything
 //   1  the version text is gone
 //   2  the NOW chips keep their three verdicts (band, getting out, need); the feeds and the
-//      propagation source fold behind a "Now" button, and the Dashboard switch becomes its icon
+//      propagation source fold behind the Now button (an arrow: its word gives its room to the
+//      Dashboard switch), and the Dashboard switch becomes its icon
 //   3  every NOW chip is behind the "Now" button
 //   4  the dial readout is shortened
 //   5  the bar's spacing is tightened

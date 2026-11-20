@@ -434,6 +434,19 @@
   border-bottom: 0;
 }
 
+/* THE ROOM THE DASHBOARD SWITCH KEEPS IS GIVEN BACK BY THE NOW BUTTON. The switch used to fold away with
+   the chips and now stays as its icon, about 38 px of a line that was already full. So the button the
+   chips fold behind draws its arrow alone and keeps its word for a screen reader (its name and tooltip
+   are whole), as it already did on the narrowest window: the word was 36 px and more in every language
+   that spells it out, and no bar reaches a tighter level because the switch stayed. */
+.shell-bar .shell-now-folded .shell-now-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* THE DASHBOARD SWITCH, in the bar's line and never in the Now panel: rigid like the things that never
    leave, 28 px like the bar's other controls. Its tight form is the icon alone in a square cell. */
 .shell-bar > .shell-dash {
@@ -462,8 +475,8 @@
      the callsign, the clock and one wrapped button each alone on a line of its own. The order on
      screen is still the document's, and each nav is still a landmark with its name.
    · The areas are drawn tighter (the readability floor's 12 px, no gear), the clock keeps its digits
-     and drops its "UTC" tag (its tooltip says it), the Now button keeps its arrow and its name for a
-     screen reader and drops its word, and the operator's cell keeps a smaller floor.
+     and drops its "UTC" tag (its tooltip says it), and the operator's cell keeps a smaller floor. (The Now
+     button is its arrow alone at every size: see the Dashboard switch.)
    · The row still packs its tools and its transmit buttons to the right: an empty grower stands after
      the last section (the nav's own `::after`, a flex item of the row like its buttons), so the line
      the sections end on gives its free room there, and a line the tools or the transmit buttons take
@@ -495,14 +508,6 @@
 [data-viewport='xs'] .shell-area > svg,
 [data-viewport='xs'] .shell-bar > .utc-clock .utc-label {
   display: none;
-}
-[data-viewport='xs'] .shell-now-word {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 [data-viewport='xs'] .shell-bar > .topbar-opchip {
   min-width: 4.5em;

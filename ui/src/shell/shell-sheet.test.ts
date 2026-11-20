@@ -137,6 +137,34 @@ describe('what fits is decided in one place: the bar’s children are rigid, the
   })
 })
 
+describe('the room the Dashboard switch keeps', () => {
+  it('the Now button draws its arrow alone at every size class: its word is clipped out of the line and kept for a screen reader', () => {
+    for (const vp of VIEWPORT_TIERS) {
+      mount(vp, 3)
+      const now = document.querySelector('.shell-now')!
+      now.className = 'shell-now shell-now-folded'
+      now.innerHTML = '<button class="shell-now-btn"><span class="shell-now-word">NOW</span></button>'
+      const word = now.querySelector('.shell-now-word')!
+      expect(css(word, 'position'), vp).toBe('absolute')
+      expect(css(word, 'width'), vp).toBe('1px')
+      expect(css(word, 'clip-path'), vp).toBe('inset(50%)')
+      // Clipped, never removed: `display: none` would take the word from a screen reader too.
+      expect(css(word, 'display'), vp).not.toBe('none')
+      expect(css(word, 'visibility'), vp).toBeNull()
+    }
+  })
+
+  it('the switch is rigid and 28 px, and its icon form is a square cell', () => {
+    const { q } = mount('lg', 3)
+    const dash = q('.shell-dash')
+    // Rigid either way it is written: it neither grows into the bar's free room nor gives any up.
+    expect(['none', '0 0 auto']).toContain(css(dash, 'flex'))
+    expect(pxOf(dash, 'min-height')).toBe(28)
+    dash.className += ' nb-rail-compact'
+    expect(pxOf(dash, 'min-width')).toBe(28)
+  })
+})
+
 describe('⛔ the row’s four transmit buttons: last, at the right end, 32 px, at every size class', () => {
   it.each(VIEWPORT_TIERS)('[data-viewport=%s]', (vp) => {
     const { row, tx } = mount(vp)
