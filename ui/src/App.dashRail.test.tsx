@@ -60,7 +60,8 @@ async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
 
 const railEl = () => document.querySelector<HTMLElement>('.dash-rail')
 const shellMarked = () => document.querySelector('.shell')?.hasAttribute('data-dash-rail') ?? false
-const nowSwitch = () => within(document.querySelector<HTMLElement>('.now-bar')!).queryByRole('button', { name: 'Dashboard' })
+// The Dashboard switch is the global bar's own, beside the NOW chips (it never folds away with them).
+const nowSwitch = () => within(document.querySelector<HTMLElement>('header.shell-bar')!).queryByRole('button', { name: 'Dashboard' })
 /** The visible cockpit's ⊞ Panels menu, opened. Hidden keep-alive cockpits are out of the a11y tree. */
 function openPanels(): HTMLElement {
   const buttons = screen.getAllByRole('button', { name: /^⊞ Panels/ }).filter((b) => !railEl()?.contains(b))
