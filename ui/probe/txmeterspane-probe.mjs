@@ -9,7 +9,12 @@
 // pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768 at
 // 100–175 % to 4K at 200 %, the app's own scale left to fit itself), and asserts:
 //   1. THE DIAL IS HALF: each face's scale arc on screen is 50 % ± 5 points (± 10 % of the half) of 1.24.0's on the
-//      same page (BEFORE), in width and in height.
+//      same page (BEFORE), in width and in height. WHERE 1.24.0'S OWN FACE WAS SQUEEZED, the upper bound is half of
+//      its unsqueezed face on that page: a dial is drawn to its face's width, and on FT at the floor (1366×768 at
+//      150 % and 175 %) 1.24.0's face stood in a column the navigation rail had narrowed (64.8 px where Phone, CW and
+//      SSTV drew 80.7 on the same page). The shell has no rail, the column is wider, and the face is no longer
+//      squeezed, so "half of what it was" there is half of the unsqueezed face (the widest 1.24.0 drew on that page,
+//      on any screen). The lower bound is unchanged, and so is every page 1.24.0 did not squeeze.
 //   2. THE READOUT IS NO SMALLER: the name's and the value's glyph boxes are at least 1.24.0's high, each whole inside
 //      its face and clear of the other and of the dial, and in view once the pane is scrolled to wherever 1.24.0's were.
 //   3. THE PANE TAKES ROOM ONLY FROM ITSELF: the pane is shorter than in 1.24.0; and against the SAME tree with the
@@ -386,10 +391,13 @@ const BARE = `(() => {
  *  the pane hidden (`bare`); empty when nothing is. */
 function faults(tag, m, before, bare, view = null) {
   const f = []
+  const page = tag.slice(tag.indexOf(' ') + 1)
   for (const face of m.faces) {
     for (const [dim, k, i] of [['wide', 'w', 0], ['high', 'h', 1]]) {
       const ratio = face.arc[k] / before.arc[i]
-      if (Math.abs(ratio - 0.5) > 0.05) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${before.arc[i]}`)
+      // 1.24.0's face on this page where nothing squeezed it: the widest it drew there, on any screen.
+      const free = Math.max(before.arc[i], ...VIEWS.map(([name]) => BEFORE[`${name} ${page}`]?.arc[i] ?? 0))
+      if (ratio < 0.45 || face.arc[k] > 0.55 * free) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${before.arc[i]}${free > before.arc[i] ? ` (${((face.arc[k] / free) * 100).toFixed(0)} % of its unsqueezed ${free})` : ''}`)
     }
     if (face.value.h < before.value - 0.5) f.push(`${face.key}'s value is ${face.value.h} px high, under 1.24.0's ${before.value}`)
     if (face.label.h < before.label - 0.5) f.push(`${face.key}'s name is ${face.label.h} px high, under 1.24.0's ${before.label}`)
@@ -459,6 +467,15 @@ try {
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL 1.24.0's dial drawn back: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => s.includes('dial is'))) red("CONTROL FAILED: 1.24.0's dial drawn back was not seen; the check cannot fail")
+  }
+  if (!PRINT && !ONLY) {
+    // THE SAME CONTROL ON THE PAGE WHOSE UPPER BOUND IS THE UNSQUEEZED FACE (FT at the floor): 1.24.0's dial drawn back
+    // there must fail check 1 too, or the wider bound would have made the page unable to fail.
+    const tag = 'FT8 1366×768 @175 %'
+    const m = await measure('operate', 'operate', [780, 438, 1.75], '.txmeters-pane-dial { transform: none !important }')
+    const caught = m ? faults(tag, m, BEFORE[tag]) : []
+    console.log(`txmeterspane-probe: CONTROL 1.24.0's dial drawn back on FT at the floor: caught ${JSON.stringify(caught.filter((s) => s.includes('dial is')))}`)
+    if (!caught.some((s) => s.includes('dial is'))) red("CONTROL FAILED: 1.24.0's dial drawn back on FT at the floor was not seen; the check cannot fail there")
   }
   if (!PRINT && !ONLY) {
     // CHECK 3'S CONTROL: 150 px stolen from Phone's log by the pane's page alone (a planted margin under the log, which
