@@ -458,13 +458,15 @@ export async function runShard(shard: number, jobs: Job[]): Promise<void> {
   const mine = new Set(jobs.map((j) => `${j.section}|${j.fixture}`))
   const manifest = readManifest().entries
   const want = manifest.filter((e) => mine.has(`${e.section}|${fixtureOf(e.state)}`))
-  const v = compareCensus(want, got, manifest, readLedger(manifest), mine, { rebase: REBASE })
+  // The census fakes the clock; an approval's date is bounded by the real one.
+  const today = new Date(vi.getRealSystemTime()).toISOString().slice(0, 10)
+  const v = compareCensus(want, got, manifest, readLedger(manifest, today), mine, { rebase: REBASE })
   if (v.notices.length) console.log(`census shard ${shard}:\n${v.notices.join('\n')}`)
   if (REBASE && v.lost) console.log(`census shard ${shard}: this rebase drops or lowers ${v.lost} manifest entr${v.lost === 1 ? 'y' : 'ies'}:\n${v.losses.join('\n')}`)
   const failures = REBASE ? v.problems : [...v.losses, ...v.problems]
   expect(failures.join('\n'), 'the UI does not meet ui/census/manifest.json and ui/census/ledger.json').toBe('')
   if (OUT_DIR) {
     mkdirSync(OUT_DIR, { recursive: true })
-    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify({ entries: v.manifest, lost: v.lost }))
+    writeFileSync(join(OUT_DIR, `shard-${shard}.json`), JSON.stringify({ entries: v.manifest, lost: v.lost, jobs: [...mine] }))
   }
 }

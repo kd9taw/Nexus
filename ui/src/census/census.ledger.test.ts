@@ -73,6 +73,12 @@ describe('the census contract (compareCensus)', () => {
     expect(verdict(want, [entry('Mode', 2)], rows).fails).toMatch(/COUNT SHORT[\s\S]*"Mode" ×2, needs ×3/)
   })
 
+  it('lists every rename on every run', () => {
+    const v = verdict(BASE, [entry('Stop TX'), entry('Tune'), entry('Bands', 3)], [row(key('Band chip'), 'renamed', [key('Bands')])])
+    expect(v.fails).toBe('')
+    expect(v.notices.join('\n')).toMatch(/RENAMED \(1\):\n {2}operate · capable · button "Band chip" → operate · capable · button "Bands"/)
+  })
+
   it('checks a control spread over two places against their combined count', () => {
     const rows = [row(key('Band chip'), 'moved', [key('Band chip', 'capable › menu: Bands'), key('Band chip', 'capable › open: More')])]
     const two = (a: number, b: number) => [entry('Stop TX'), entry('Tune'), entry('Band chip', a, 'capable › menu: Bands'), entry('Band chip', b, 'capable › open: More')]
@@ -171,6 +177,19 @@ describe('the ledger file (validateLedger)', () => {
     expect(check(row(key('Tune'), 'folded', [key('Tune up', 'capable › menu: More')]))).toThrow(/a folded control keeps its role/)
     expect(check(row(key('Tune'), 'renamed', [key('Tune', 'bare')]))).toThrow(/that is "moved"/)
     expect(check(row(key('Tune'), 'moved', [key('Tune', 'bare')], { approved: YES }))).toThrow(/"approved" belongs only on a removal or a merge/)
+  })
+
+  it('fails a "to" that is another row\'s "from": a lost control cannot hide under a removal\'s yes', () => {
+    const removed = row(key('Stop TX'), 'removed', null, { approved: YES })
+    expect(check(removed, row(key('Tune'), 'renamed', [key('Stop TX')]))).toThrow(/its "to" operate · capable · button "Stop TX" is the "from" of a removed row/)
+    expect(check(row(key('Stop TX'), 'moved', [key('Stop TX', 'bare')]), row(key('Tune'), 'renamed', [key('Stop TX')]))).toThrow(/is the "from" of a moved row/)
+  })
+
+  it('fails an approval dated later than today', () => {
+    const later = (on: string, today: string) => () => validateLedger({ rows: [row(key('Tune'), 'removed', null, { approved: { ...YES, on } })] }, BASE, today)
+    expect(later('2026-11-20', '2026-11-19')).toThrow(/later than today \(2026-11-19\)/)
+    expect(later('2026-11-19', '2026-11-19')).not.toThrow()
+    expect(check(row(key('Tune'), 'removed', null, { approved: { ...YES, on: '2999-01-01' } }))).toThrow(/later than today/)
   })
 
   it('fails a stale row: its "from" is not in the manifest', () => {

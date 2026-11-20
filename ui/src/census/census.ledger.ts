@@ -13,7 +13,7 @@
 //     (a partial regeneration), and every control it shows would otherwise pass as NEW.
 //   · A control in the UI that the manifest does not list, and that no row points at, is NEW: allowed,
 //     reported on every run, and written into the manifest by the next `npm run census`.
-//   · Every agreed removal and merge is listed on every run, so none is forgotten.
+//   · Every agreed removal, merge and rename is listed on every run, so none is forgotten.
 //
 // HOW TO ADD A ROW (the shell builder's workflow). When a census shard fails with MISSING or COUNT SHORT
 // because you moved a control on purpose, copy the failing entry's five fields (section, state, role,
@@ -47,11 +47,11 @@
 // `approved` records the maintainer's yes and never stands in for one:
 //     "approved": { "by": "maintainer", "on": "2026-11-19", "where": "the shell review, in session" }
 // `by` is always the word "maintainer" (the ledger is committed: no personal names), `on` is the date
-// of the yes (YYYY-MM-DD), `where` says in words where it was given.
+// of the yes (YYYY-MM-DD, never later than today), `where` says in words where it was given.
 // The ledger is checked when it is read: an unknown kind, a kind's change it does not allow, a missing
 // or malformed `approved`, a merge with one source, a row whose `from` is not in the manifest (stale:
-// the manifest no longer lists that control, or the key was mistyped), two rows with the same `from`, or
-// a `to` outside the census's jobs fails every shard and the manifest's own test.
+// the manifest no longer lists that control, or the key was mistyped), two rows with the same `from`, a
+// `to` that is another row's `from`, or a `to` outside the census's jobs fails every shard and the manifest's own test.
 //
 // The manifest keeps mapped entries: `npm run census` writes every entry a row maps (and every entry a
 // row points at) exactly as it was, so a row's `from` never goes stale by regenerating. A change in how
@@ -105,13 +105,14 @@ function readKey(raw: unknown): Key | string {
 }
 
 /** An `approved` field as the ledger file writes it, or the reason it is not one. */
-function readApproval(raw: unknown): Approval | string {
+function readApproval(raw: unknown, today: string): Approval | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'it must be { "by": "maintainer", "on": "YYYY-MM-DD", "where": "<in words>" }'
   const o = raw as Record<string, unknown>
   if (o.by !== 'maintainer') return '"by" must be "maintainer" (no personal names: the ledger is committed)'
   const on = typeof o.on === 'string' ? o.on : ''
   const date = /^\d{4}-\d{2}-\d{2}$/.test(on) ? new Date(`${on}T00:00:00Z`) : null
   if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== on) return '"on" must be the date of the yes, YYYY-MM-DD'
+  if (on > today) return `"on" ${on} is later than today (${today}); a yes is recorded once it is given`
   if (typeof o.where !== 'string' || !o.where.trim()) return '"where" must say where the yes was given, in words'
   return { by: 'maintainer', on, where: o.where }
 }
@@ -120,9 +121,10 @@ function readApproval(raw: unknown): Approval | string {
  * The ledger's rows, checked against the manifest: throws naming every bad row (unknown kind, a change
  * its kind does not allow, a removal or merge without a well-formed `approved`, a merge with one source
  * or into a control that keeps its key, stale `from`, duplicate `from`, a `to` outside the census's jobs
- * or spread over two of them).
+ * or spread over two of them, a `to` that is another row's `from`). `today` (YYYY-MM-DD, the real date)
+ * bounds `approved.on`.
  */
-export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
+export function validateLedger(raw: unknown, manifest: Entry[], today = new Date().toISOString().slice(0, 10)): Row[] {
   const errors: string[] = []
   const rows: Row[] = []
   const list = raw && typeof raw === 'object' ? (raw as { rows?: unknown }).rows : undefined
@@ -150,7 +152,7 @@ export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
     seen.add(entryKey(from))
     let approved: Approval | undefined
     if (kind === 'removed' || kind === 'merged') {
-      const a = readApproval(o.approved)
+      const a = readApproval(o.approved, today)
       if (typeof a === 'string') fail(`a ${kind === 'removed' ? 'removal' : 'merge'} needs "approved", the maintainer's recorded yes: ${a}`)
       else approved = a
     } else if (o.approved !== undefined) fail(`"approved" belongs only on a removal or a merge; a ${kind} row needs none`)
@@ -179,6 +181,14 @@ export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
     }
     if (!bad) rows.push({ from, kind, to, note: o.note as string, ...(approved ? { approved } : {}) })
   })
+  // A control a row maps away cannot also be where another row's control went: the second control's
+  // loss would hide under the first row (a removal's yes would cover a control nobody agreed to lose).
+  const froms = new Map(rows.map((r) => [entryKey(r.from), r]))
+  for (const r of rows)
+    for (const k of r.to ?? []) {
+      const other = froms.get(entryKey(k))
+      if (other) errors.push(`${r.kind} row (${showKey(r.from)}): its "to" ${showKey(k)} is the "from" of a ${other.kind} row; point it at where that control is now`)
+    }
   // A merge makes one control of several: every merged target needs at least two sources.
   const sources = new Map<string, number>()
   for (const r of rows) if (r.kind === 'merged') for (const k of r.to!) sources.set(entryKey(k), (sources.get(entryKey(k)) ?? 0) + 1)
@@ -190,8 +200,8 @@ export function validateLedger(raw: unknown, manifest: Entry[]): Row[] {
   return rows
 }
 
-export function readLedger(manifest: Entry[]): Row[] {
-  return validateLedger(JSON.parse(readFileSync(LEDGER_PATH, 'utf8')), manifest)
+export function readLedger(manifest: Entry[], today?: string): Row[] {
+  return validateLedger(JSON.parse(readFileSync(LEDGER_PATH, 'utf8')), manifest, today)
 }
 
 // ── the comparison ───────────────────────────────────────────────────────────────────────────────
@@ -352,6 +362,8 @@ export function compareCensus(want: Entry[], got: Entry[], manifest: Entry[], ro
       `AGREED REMOVALS AND MERGES (${agreed.length}):`,
       ...agreed.map((r) => `  ${r.kind} ${showKey(r.from)}${r.to ? ` → ${r.to.map(showKey).join(' + ')}` : ''} — yes from the maintainer on ${r.approved!.on} (${r.approved!.where})`),
     )
+  const renames = into.filter((r) => r.kind === 'renamed')
+  if (renames.length) notices.push(`RENAMED (${renames.length}):`, ...renames.map((r) => `  ${showKey(r.from)} → ${r.to!.map(showKey).join(' + ')}`))
   const still = rows.filter((r) => wantMap.has(entryKey(r.from)) && supply.has(entryKey(r.from)) && !partial.includes(r))
   if (still.length) notices.push(`MAPPED BUT STILL SHOWN — a ledger row maps these, yet the UI still has them (${still.length}):`, ...still.map((r) => `  ${r.kind} ${showKey(r.from)}`))
 
