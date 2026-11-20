@@ -9,12 +9,12 @@
 // pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768 at
 // 100–175 % to 4K at 200 %, the app's own scale left to fit itself), and asserts:
 //   1. THE DIAL IS HALF: each face's scale arc on screen is 50 % ± 5 points (± 10 % of the half) of 1.24.0's on the
-//      same page (BEFORE), in width and in height. WHERE 1.24.0'S OWN FACE WAS SQUEEZED, the upper bound is half of
-//      its unsqueezed face on that page: a dial is drawn to its face's width, and on FT at the floor (1366×768 at
-//      150 % and 175 %) 1.24.0's face stood in a column the navigation rail had narrowed (64.8 px where Phone, CW and
-//      SSTV drew 80.7 on the same page). The shell has no rail, the column is wider, and the face is no longer
-//      squeezed, so "half of what it was" there is half of the unsqueezed face (the widest 1.24.0 drew on that page,
-//      on any screen). The lower bound is unchanged, and so is every page 1.24.0 did not squeeze.
+//      same page (BEFORE), in width and in height. ON THE ONE PAGE WHERE 1.24.0'S OWN FACE WAS SQUEEZED (UNSQUEEZED,
+//      FT at 1366×768 and 175 %), the upper bound is half of its unsqueezed face: a dial is drawn to its face's
+//      width, and there 1.24.0's face stood in a column the navigation rail had narrowed (64.8 px, where FT itself
+//      drew 80.7 at 125 % on the same screen, as Phone, CW and SSTV did on that very page). The shell has no rail,
+//      the column is wider and the face is no longer squeezed, so "half of what it was" there is at most half of
+//      80.7. The lower bound there, and both bounds on every other page, are 1.24.0's own as before.
 //   2. THE READOUT IS NO SMALLER: the name's and the value's glyph boxes are at least 1.24.0's high, each whole inside
 //      its face and clear of the other and of the dial, and in view once the pane is scrolled to wherever 1.24.0's were.
 //   3. THE PANE TAKES ROOM ONLY FROM ITSELF: the pane is shorter than in 1.24.0; and against the SAME tree with the
@@ -66,6 +66,10 @@ const PAGES = [
 ].map(([sw, sh, pct]) => { const s = at(sw, sh, pct); return [`${sw}×${sh} @${pct} %`, s.w, s.h, s.scale] })
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
 /** [name, hash, panel view]. */
+// The one page where 1.24.0 drew its face squeezed by the navigation rail, and the face it drew unsqueezed (check
+// 1 says why this is the upper bound there). A page is added here only with the same evidence: 1.24.0's own
+// larger face for the same pane on the same screen.
+const UNSQUEEZED = { 'FT8 1366×768 @175 %': [80.7, 14.7] }
 const VIEWS = [
   ['FT8', 'operate', 'operate'],
   ['Phone', 'phone', 'phone'],
@@ -391,12 +395,11 @@ const BARE = `(() => {
  *  the pane hidden (`bare`); empty when nothing is. */
 function faults(tag, m, before, bare, view = null) {
   const f = []
-  const page = tag.slice(tag.indexOf(' ') + 1)
   for (const face of m.faces) {
     for (const [dim, k, i] of [['wide', 'w', 0], ['high', 'h', 1]]) {
       const ratio = face.arc[k] / before.arc[i]
-      // 1.24.0's face on this page where nothing squeezed it: the widest it drew there, on any screen.
-      const free = Math.max(before.arc[i], ...VIEWS.map(([name]) => BEFORE[`${name} ${page}`]?.arc[i] ?? 0))
+      // 1.24.0's face on this page with nothing squeezing it: its own, except on the page UNSQUEEZED names.
+      const free = UNSQUEEZED[tag]?.[i] ?? before.arc[i]
       if (ratio < 0.45 || face.arc[k] > 0.55 * free) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${before.arc[i]}${free > before.arc[i] ? ` (${((face.arc[k] / free) * 100).toFixed(0)} % of its unsqueezed ${free})` : ''}`)
     }
     if (face.value.h < before.value - 0.5) f.push(`${face.key}'s value is ${face.value.h} px high, under 1.24.0's ${before.value}`)
