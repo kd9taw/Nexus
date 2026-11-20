@@ -599,7 +599,7 @@ describe('every theme clears every floor, in every mode and inside a well', () =
 
 describe('lettering on a role-colour fill', () => {
   it('finds the known fills (the discovery cannot silently empty out)', () => {
-    expect(FILLS.map((f) => f.selector)).toEqual(expect.arrayContaining(['.band-chip.active', '.theme-chip.active', '.bubble.mine', '.decode-tag.me']))
+    expect(FILLS.map((f) => f.selector)).toEqual(expect.arrayContaining(['.cq-btn', '.send-btn', '.bubble.mine', '.decode-tag.me']))
   })
   it.each(SKINS.filter((s) => s.id !== 'bright').map((s) => [s.id, s] as const))('%s keeps it at least as readable as the standard theme', (_n, s) => {
     expect(fillProblems(RULES, s.id, s.base)).toEqual([])
@@ -610,7 +610,7 @@ describe('lettering on a role-colour fill', () => {
   // 4.25:1 as they always did, where the standard Light now reads 5.72:1, so it is held to exactly what
   // it shipped with: no fill may join this list and none on it may read lower.
   it('bright keeps exactly the readability it shipped with as the standard Light, fill for fill', () => {
-    const cutOuts = ['.ba-view-btn.active', '.cq-btn', '.tuning-vfo button.active', '.mv-pack-add:hover', '.mv-empty-packs:hover']
+    const cutOuts = ['.cq-btn', '.mv-pack-add:hover', '.mv-empty-packs:hover']
     const shipped = (mode: string, ink: string, fill: string, ratio: string, standard: string) =>
       cutOuts.map((f) => `${f} ${mode} skin=bright: ink ${ink} on ${fill} = ${ratio}:1, the standard theme ${standard}:1`)
     expect(fillProblems(RULES, 'bright', 'light')).toEqual([

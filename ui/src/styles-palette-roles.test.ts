@@ -504,7 +504,7 @@ describe('lettering on a role-colour fill', () => {
   const FILLS = fillsIn(RULES)
   it('finds the known fills (the discovery cannot silently empty out)', () => {
     expect(FILLS.map((f) => f.selector)).toEqual(
-      expect.arrayContaining(['.band-chip.active', '.theme-chip.active', '.bubble.mine', '.decode-tag.me', '.cockpit-txarm.armed', '.opening-new']),
+      expect.arrayContaining(['.cq-btn', '.send-btn', '.bubble.mine', '.decode-tag.me', '.cockpit-txarm.armed', '.opening-new']),
     )
   })
   it('stays readable under every preset combination, in every mode', () => {
