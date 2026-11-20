@@ -59,5 +59,6 @@ export const FINISH_TOKENS = [
  *    --sel-bg      the fill: one step lighter than a resting control, never the accent
  *    --sel-ink     the lettering: the full-strength ink
  *    --sel-border  the border's colour, on a control that has a border (its weight never changes)
- *    --sel-mark    the mark, a box-shadow: the accent as a 2px inset underline, so it costs no height */
+ *    --sel-mark    the mark, a box-shadow: the accent as a 2px inset underline (3px under High contrast),
+ *                  so it costs no height */
 export const SELECTION_TOKENS = ['--sel-bg', '--sel-ink', '--sel-border', '--sel-mark'] as const

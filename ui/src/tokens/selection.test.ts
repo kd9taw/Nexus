@@ -158,12 +158,20 @@ function winnerProblems(rules: Rule[]): string[] {
 
 describe('the selection', () => {
   it('is declared by the generated block alone, once on the page and once in a well', () => {
-    const declaring = RULES.filter((r) => r.decls.some((d) => SEL.includes(d.prop)))
-    expect(declaring.map((r) => r.selector).sort()).toEqual(['.well', ':root'])
-    for (const r of declaring) expect(r.decls.map((d) => d.prop).sort()).toEqual([...SEL].sort())
     const at = RAW.indexOf(SELECTION_BEGIN)
+    const end = RAW.indexOf(SELECTION_END)
     expect(at).toBeGreaterThan(-1)
-    expect(RAW.indexOf(SELECTION_END)).toBeGreaterThan(at)
+    expect(end).toBeGreaterThan(at)
+    const inBlock = parseRules(blank(RAW.slice(at, end)))
+    const declaring = RULES.filter((r) => r.decls.some((d) => SEL.includes(d.prop)))
+    // All four on the page and in a well; High contrast re-declares the mark alone, a pixel heavier.
+    expect(declaring.map((r) => `${r.selector} { ${r.decls.map((d) => d.prop).join(' ')} }`)).toEqual([
+      ':root { --sel-bg --sel-ink --sel-border --sel-mark }',
+      '.well { --sel-bg --sel-ink --sel-border --sel-mark }',
+      "[data-contrast='high'] { --sel-mark }",
+      "[data-contrast='high'] .well { --sel-mark }",
+    ])
+    expect(inBlock.map((r) => r.selector)).toEqual(declaring.map((r) => r.selector))
   })
 
   it('the sheet is as the converter leaves it (run node scripts/selection-finish.mjs after a merge)', () => {

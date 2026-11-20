@@ -24,6 +24,11 @@ export const SELECTION_BLOCK = `${SELECTION_BEGIN}
   --sel-border: var(--pill-sel-border, var(--border));
   --sel-mark: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
 }
+/* High contrast draws the mark a pixel heavier (still a shadow: no box grows). */
+[data-contrast='high'],
+[data-contrast='high'] .well {
+  --sel-mark: var(--pill-sel-mark, inset 0 -3px 0 var(--accent));
+}
 ${SELECTION_END}
 `
 
