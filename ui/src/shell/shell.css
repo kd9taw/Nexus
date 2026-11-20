@@ -15,7 +15,8 @@
       the TX lamp, CAT or the clock at any level or size.
 
    3. WHEN A LINE CANNOT HOLD ITS THINGS IT WRAPS, at any size (a narrow window, long words): the bar
-      and the row are `flex-wrap: wrap`, and the areas and the sections wrap inside their own navs.
+      and the row are `flex-wrap: wrap`, and the areas and the sections wrap inside their own navs
+      (at xs their buttons wrap in the bar's and the row's own lines, see "the narrowest window").
       Navigation is never reached by scrolling.
 
    4. NOTHING HERE REACHES A TRANSMIT CONTROL'S PRESENCE. The row's four transmit buttons
@@ -345,15 +346,44 @@
   border-bottom: 0;
 }
 
-/* ── the bar on the narrowest window (xs) ────────────────────────────────────────────────────── */
-/* xs is a window dragged smaller than any supported screen (about 510 to 770 px wide). Nothing leaves
-   the bar there either, but every px of its height is the cockpit's, so it is drawn at its most
-   compact: the areas on one line beside the callsign (tighter buttons, the readability floor's 12 px,
-   no gear), and the lamp, the dial, CAT, Now, the badge and the clock on the next. The clock keeps its
-   digits and drops its "UTC" tag (its tooltip says it), the Now button keeps its arrow and its name for
-   a screen reader and drops its word, and the operator's cell keeps a smaller floor. */
+/* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */
+/* xs is a window dragged smaller than any supported screen (about 510 to 770 px wide; under the app's
+   175 % it is laid out under 460). Nothing leaves the bars there either, but every px of their height
+   is the cockpit's (on SSTV at 800×520 and 175 % in Russian the bars took 225 px of 297, and the
+   screen's own Stop was pushed out of sight), so they are drawn at their most compact:
+
+   · ONE FLOW PER BAR. The areas' nav and the sections' nav make no box of their own (`display:
+     contents`), so their buttons wrap in the bar's and the row's own lines: the callsign shares its
+     line with the first areas, the last area shares its line with the lamp and the dial, and the last
+     section shares its line with the row's tools. A nav that kept its box took whole lines, and left
+     the callsign, the clock and one wrapped button each alone on a line of its own. The order on
+     screen is still the document's, and each nav is still a landmark with its name.
+   · The areas are drawn tighter (the readability floor's 12 px, no gear), the clock keeps its digits
+     and drops its "UTC" tag (its tooltip says it), the Now button keeps its arrow and its name for a
+     screen reader and drops its word, and the operator's cell keeps a smaller floor.
+   · The row still packs its tools and its transmit buttons to the right: an empty grower stands after
+     the last section (the nav's own `::after`, a flex item of the row like its buttons), so the line
+     the sections end on gives its free room there, and a line the tools or the transmit buttons take
+     alone packs right as at every size. */
 [data-viewport='xs'] .shell-bar {
   --shell-area-pad: 5px;
+  --chrome-bar-gap: 4px;
+}
+[data-viewport='xs'] .shell-areas,
+[data-viewport='xs'] .shell-sections {
+  display: contents;
+}
+[data-viewport='xs'] .shell-sections::after {
+  content: '';
+  flex: 1 1 0;
+}
+[data-viewport='xs'] .shell-row {
+  column-gap: 3px;
+}
+/* The tools keep the room the row's wider gap gave them on both sides, as padding: a margin on them or
+   on the transmit buttons could split a line's free room and take the buttons off the right end. */
+[data-viewport='xs'] .shell-tools {
+  padding: 0 5px;
 }
 [data-viewport='xs'] .shell-area {
   min-height: 28px;

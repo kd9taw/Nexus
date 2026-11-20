@@ -67,6 +67,26 @@ describe('two bars: 44 and 34 px, never a fixed height, never a scroller, never 
   })
 })
 
+describe('the narrowest window: one flow per bar', () => {
+  it('at xs the navs make no box, so their buttons wrap in the bar’s and the row’s own lines; at every other size they keep it', () => {
+    for (const vp of VIEWPORT_TIERS) {
+      const { q } = mount(vp, 6)
+      for (const sel of ['.shell-areas', '.shell-sections'])
+        if (vp === 'xs') expect(css(q(sel), 'display'), `${vp} ${sel}`).toBe('contents')
+        else expect(css(q(sel), 'display'), `${vp} ${sel}`).toBe('flex')
+    }
+  })
+
+  it('at xs the buttons themselves stay drawn, 28 px tall and 12 px text', () => {
+    const { q } = mount('xs', 6)
+    for (const sel of ['.shell-area', '.shell-section']) {
+      expect(css(q(sel), 'display'), sel).not.toBe('none')
+      expect(pxOf(q(sel), 'min-height'), sel).toBeGreaterThanOrEqual(28)
+    }
+    atToken('--text-scale', '1', () => expect(pxOf(q('.shell-area'), 'font-size')).toBeGreaterThanOrEqual(12))
+  })
+})
+
 describe('what fits is decided in one place: the bar’s children are rigid, the lane and the chip take only free room', () => {
   it('every child of the bar but the status lane keeps its own width', () => {
     const { bar } = mount('md')

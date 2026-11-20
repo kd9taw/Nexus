@@ -39,13 +39,22 @@ export function neededWidth(bar: HTMLElement): number {
   const scale = rect > 0 && bar.offsetWidth > 0 ? rect / bar.offsetWidth : 1
   let sum = px(style.paddingLeft) + px(style.paddingRight)
   let n = 0
-  for (const el of Array.from(bar.children) as HTMLElement[]) {
-    const s = getComputedStyle(el)
-    if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue
-    const own = el.hasAttribute('data-fit-floor') ? px(s.minWidth) : el.getBoundingClientRect().width / scale
-    sum += own + px(s.marginLeft) + px(s.marginRight)
-    n++
+  const count = (els: Element[]) => {
+    for (const el of els as HTMLElement[]) {
+      const s = getComputedStyle(el)
+      if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue
+      // A child with no box of its own (the areas' nav on the narrowest window) stands in the bar's
+      // line as its children do: each of them is an item of the line.
+      if (s.display === 'contents') {
+        count(Array.from(el.children))
+        continue
+      }
+      const own = el.hasAttribute('data-fit-floor') ? px(s.minWidth) : el.getBoundingClientRect().width / scale
+      sum += own + px(s.marginLeft) + px(s.marginRight)
+      n++
+    }
   }
+  count(Array.from(bar.children))
   return sum + px(style.columnGap) * Math.max(0, n - 1)
 }
 
