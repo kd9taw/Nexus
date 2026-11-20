@@ -121,4 +121,23 @@ describe('the transmit rule (census.testkit.tsx)', () => {
     expect(transmitRefusal(button('Evening net', { class: 'mem-chip' }))).not.toBeNull()
     expect(transmitRefusal(button('F2Call'))).not.toBeNull()
   })
+
+  it('lets the Hunt AREA of the global bar through, and still refuses every other Hunt button', () => {
+    const areas = document.createElement('nav')
+    areas.className = 'shell-areas'
+    const area = button('Hunt', { class: 'shell-area' })
+    areas.append(area)
+    document.body.append(areas)
+    expect(transmitRefusal(area)).toBeNull()
+    // The same word anywhere else works an activator: a button on a screen, a section button of the
+    // row, a button merely inside an area button's neighbourhood.
+    expect(transmitRefusal(button('Hunt'))).not.toBeNull()
+    expect(transmitRefusal(button('Hunt', { class: 'shell-section' }))).not.toBeNull()
+    const inRow = document.createElement('nav')
+    inRow.className = 'shell-sections'
+    const tx = button('Hunt K-1234', { class: 'shell-area' })
+    inRow.append(tx)
+    document.body.append(inRow)
+    expect(transmitRefusal(tx)).not.toBeNull()
+  })
 })

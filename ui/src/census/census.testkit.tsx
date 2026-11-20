@@ -336,8 +336,16 @@ const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
   { selector: '.roam-enable button, .roam-controls button:first-child', why: 'turns on coordinated QSY or announces a move, on the air (qsySetEnabled, qsyMoveNow)' },
 ]
 
+/** The one place whose controls the rule does not read by their words: the areas of the global bar. */
+const TRANSMIT_FREE_PLACE = '.shell-areas > .shell-area'
+
 /** Why the transmit rule refuses `el`, or null. Exported for its own test. */
 export function transmitRefusal(el: Element): string | null {
+  // An area of the shell's global bar is a section switch whatever its word is (the Hunt area shares
+  // its name with the Hunt buttons that work an activator): it opens a section of its area and
+  // nothing else. Named by where it is, and wrong only loudly: a press that reached a transmit
+  // command would fail the job, as any exception's does.
+  if (el.matches(TRANSMIT_FREE_PLACE)) return null
   const name = clean(computeAccessibleName(el))
   const place = TRANSMIT_PLACES.find((p) => el.closest(p.selector))
   if (place) return `${JSON.stringify(name)} ${place.why}`
