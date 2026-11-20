@@ -9,7 +9,7 @@
 // on the Tempo view rather than the divider alone. The window is 1920 px and the UI scale pinned to
 // 100 %, so the numbers are plain: the stations rail runs 220–768 px (≤ 40 %), the waterfall rail
 // 260–1152 px (≤ 60 %), both start at their defaults (346 / 422), and the two together share
-// 1920 − 160 − 360 = 1400 px, so the conversation between them never drops below 360 (L1-1).
+// 1920 − 72 − 360 = 1488 px, so the conversation between them never drops below 360 (L1-1).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import type { AppSnapshot } from './types'
@@ -152,7 +152,7 @@ describe('the Tempo rail dividers answer the keyboard (PaneSeam)', () => {
     expect(sep('right').getAttribute('aria-label')).toBe('band activity panel width')
     // Each ceiling is its own share of the window or the room beside the other rail, whichever is less.
     expect(aria(sep('left'))).toEqual(['346', '220', '768'])
-    expect(aria(sep('right'))).toEqual(['422', '260', '1054'])
+    expect(aria(sep('right'))).toEqual(['422', '260', '1142'])
   })
 
   it('the arrow that points AWAY from a rail widens it — and the step is committed at once', async () => {
@@ -183,9 +183,9 @@ describe('the Tempo rail dividers answer the keyboard (PaneSeam)', () => {
     await mountTempo()
     fireEvent.keyDown(sep('left'), { key: 'End' })
     fireEvent.keyDown(sep('right'), { key: 'End' })
-    // 768 + 632 = 1400: the conversation keeps exactly its 360 px.
-    expect([rail('left'), rail('right')]).toEqual(['768px', '632px'])
-    expect(sep('right').getAttribute('aria-valuemax'), 'the ceiling it announces is the room it has').toBe('632')
+    // 768 + 720 = 1488: the conversation keeps exactly its 360 px.
+    expect([rail('left'), rail('right')]).toEqual(['768px', '720px'])
+    expect(sep('right').getAttribute('aria-valuemax'), 'the ceiling it announces is the room it has').toBe('720')
     // …and the stations rail moving back gives the waterfall rail its room again.
     fireEvent.keyDown(sep('left'), { key: 'Home' })
     expect(sep('right').getAttribute('aria-valuemax')).toBe('1152')
@@ -197,7 +197,7 @@ describe('the Tempo rail dividers answer the keyboard (PaneSeam)', () => {
     fireEvent.keyDown(sep('right'), { key: 'End' })
     fireEvent.keyDown(sep('left'), { key: 'Backspace' })
     expect(rail('left'), 'the stations rail is back at its default').toBe('346px')
-    expect(rail('right'), 'resetting one rail moved the other').toBe('632px')
+    expect(rail('right'), 'resetting one rail moved the other').toBe('720px')
     fireEvent.doubleClick(sep('right'))
     expect(rail('right')).toBe('422px')
     expect(rail('left')).toBe('346px')

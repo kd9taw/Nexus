@@ -10807,6 +10807,7 @@ export const FR: PartialCatalog = {
   "frame.area.station": "Station",
   "frame.area.networks": "Réseaux",
   "frame.areas.aria": "Zones",
+  "frame.clubBoard.off": "Tableau des bandes du club — activez le mode concours (l’interrupteur de l’écran Concours) pour l’ouvrir",
   "frame.sections.aria": "Sections de {{area}}",
   "frame.networks.soon": "Réseaux — ses écrans arrivent dans une version ultérieure",
   "frame.now.title": "Actuel — la bande, qui vous entend, ce qu’il vous manque et les flux en direct",

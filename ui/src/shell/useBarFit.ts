@@ -4,10 +4,13 @@
 // line cannot hold them, they give way in a fixed order, one level at a time:
 //   0  everything
 //   1  the version text is gone
-//   2  the NOW chips are folded into one "Now" button
-//   3  the dial readout is shortened
-//   4  the bar's spacing is tightened (nothing more leaves)
-// The callsign, the areas, the TX lamp, CAT and UTC are never part of it. If level 4 still does not
+//   2  the NOW chips keep their three verdicts (band, getting out, need); the feeds, the propagation
+//      source and the dashboard rail's switch fold behind a "Now" button
+//   3  every NOW chip is behind the "Now" button
+//   4  the dial readout is shortened
+//   5  the bar's spacing is tightened
+//   6  the brand word is gone (the last thing that is not a reading or a control)
+// The callsign, the areas, the TX lamp, CAT and UTC are never part of it. If level 6 still does not
 // fit (a small window, a long language, two radios and a second clock), the bar wraps onto another
 // line: it is never cut and never scrolls.
 //
@@ -21,7 +24,9 @@
 //   · WHERE NOTHING IS MEASURABLE (jsdom, a hidden window) the level is 0: every item is in the DOM.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
-export const FIT_MAX = 4
+/** The level from which each thing gives way (see the header). */
+export const FIT = { noVersion: 1, foldRest: 2, foldAll: 3, shortDial: 4, tight: 5, noBrand: 6 } as const
+export const FIT_MAX = FIT.noBrand
 
 /** The width the bar's children need on one line, in the bar's own layout px: each child at its
  *  drawn width (a `data-fit-floor` child at its minimum, which is all it insists on), their margins,

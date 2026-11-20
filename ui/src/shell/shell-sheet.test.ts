@@ -14,7 +14,7 @@ import { VIEWPORT_TIERS } from '../useViewport'
 
 beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'shell/shell.css']))
 
-const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'mode-current', 'utc-clock']
+const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'shell-opslot topbar-opchip', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'mode-current', 'utc-clock']
 
 /** The two bars as the components build them, on a screen with the four transmit buttons. */
 function mount(viewport: string, fit = 0) {
@@ -72,7 +72,8 @@ describe('what fits is decided in one place: the bar’s children are rigid, the
     const { bar } = mount('md')
     for (const el of bar.children) {
       const cls = el.className.split(' ')[0]
-      if (cls === 'status-lane') continue
+      // The lane and the operator's cell take the bar's free room only (their rules are cockpit-panes.css's).
+      if (cls === 'status-lane' || cls === 'shell-opslot') continue
       if (cls === 'shell-areas') {
         // The areas may shrink only to wrap their own buttons (alone on a line narrower than them).
         expect(css(el, 'flex')).toBe('0 1 auto')
@@ -84,7 +85,7 @@ describe('what fits is decided in one place: the bar’s children are rigid, the
   })
 
   it('the status lane is zero wide to the bar’s line: the bar’s gap and the lane’s margin are one property, at the stock level and the tight one', () => {
-    for (const [fit, gap] of [[0, 10], [3, 10], [4, 6]] as const) {
+    for (const [fit, gap] of [[0, 10], [4, 10], [5, 6], [6, 6]] as const) {
       const { bar, q } = mount('md', fit)
       const lane = q('.status-lane')
       const declared = css(bar, '--chrome-bar-gap')
@@ -104,9 +105,9 @@ describe('what fits is decided in one place: the bar’s children are rigid, the
   })
 
   it('no fit level, and no size class, hides the callsign, an area, the TX lamp, CAT or the clock', () => {
-    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock', '.shell-brand']
+    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock']
     for (const vp of VIEWPORT_TIERS)
-      for (const fit of [0, 1, 2, 3, 4]) {
+      for (const fit of [0, 1, 2, 3, 4, 5, 6]) {
         const { q } = mount(vp, fit)
         for (const sel of NEVER) {
           expect(css(q(sel), 'display'), `${vp} fit ${fit}: ${sel}`).not.toBe('none')
@@ -128,14 +129,18 @@ describe('⛔ the row’s four transmit buttons: last, at the right end, 32 px, 
       expect(css(b, 'display'), `${b.textContent}`).not.toBe('none')
       expect(css(b, 'visibility'), `${b.textContent}`).toBeNull()
     }
-    // The tools before it carry the row's free room, so the four keep the right end.
-    expect(css(document.querySelector('.shell-tools')!, 'margin-left')).toBe('auto')
-  })
-
-  it('with no tools before them the four still take the right end', () => {
-    const { row, tx } = mount('md')
-    row.querySelector('.shell-tools')!.remove()
-    expect(css(tx, 'margin-left')).toBe('auto')
+    // Every line of the row packs to the right, and the sections are its one grower: on the sections'
+    // line or on a line of their own, the four stand at the right end.
+    expect(css(row, 'justify-content')).toBe('flex-end')
+    expect(css(document.querySelector('.shell-sections')!, 'flex')).toBe('1 1 auto')
+    for (const sel of ['.shell-tools', '.shell-tx'])
+      expect(css(document.querySelector(sel)!, 'margin-left'), `${sel}: no margin that would split the free room`).toBeNull()
+    // The tools never grow; narrower than themselves they wrap inside, to the right, and are never cut.
+    const tools = document.querySelector('.shell-tools')!
+    expect(css(tools, 'flex')).toBe('0 1 auto')
+    expect(css(tools, 'flex-wrap')).toBe('wrap')
+    expect(css(tools, 'justify-content')).toBe('flex-end')
+    expect(css(tools, 'overflow')).toBeNull()
   })
 
   it('TX On and TX Off are one button with a floor for its wider word, so the latch never moves Stop TX', () => {

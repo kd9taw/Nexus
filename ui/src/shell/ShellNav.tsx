@@ -437,6 +437,7 @@ export function SectionNav() {
   })
   if (!c || !area) return null
   const isOn = (v: View) => c.enabled[v as FeatureId] !== false
+  const clubBoardOn = c.fdActive && c.onClubBoard != null
   return (
     <TooltipProvider>
       <nav className="shell-sections" aria-label={t('frame.sections.aria', { area: areaLabel(area) })}>
@@ -460,17 +461,23 @@ export function SectionNav() {
               </Tooltip>
               {/* The club band board, straight to its own window. It rides WITH the Contest
                   section (including through a drag-reorder) because that is the only place an
-                  operator looks for it, and it is gated on the Field Day master switch, never on
-                  club sync: gated on sync, an operator who had not already turned sync on had no
-                  way to learn the board was there. */}
-              {view === 'fieldDay' && c.fdActive && (
-                <Tooltip content={t('nav.fdClub.title')}>
+                  operator looks for it, and it follows the Field Day master switch, never club
+                  sync: gated on sync, an operator who had not already turned sync on had no way to
+                  learn the board was there.
+                  GREYED IN PLACE with the master switch off, never absent: it keeps its place in
+                  the row and says what turns it on. A button that came and went with the switch
+                  re-flowed the row on a narrow window, and the row's Stop TX moved a line while
+                  the operator was on the very screen that holds the switch. */}
+              {view === 'fieldDay' && (
+                <Tooltip content={clubBoardOn ? t('nav.fdClub.title') : t('frame.clubBoard.off')}>
                   <button
                     type="button"
-                    className="shell-section shell-section-window"
-                    aria-label={t('nav.fdClub.title')}
-                    disabled={!c.onClubBoard}
-                    onClick={c.onClubBoard}
+                    className={`shell-section shell-section-window${clubBoardOn ? '' : ' unavailable'}`}
+                    aria-label={clubBoardOn ? t('nav.fdClub.title') : t('frame.clubBoard.off')}
+                    aria-disabled={!clubBoardOn || undefined}
+                    onClick={() => {
+                      if (clubBoardOn) c.onClubBoard?.()
+                    }}
                   >
                     <Users size={14} strokeWidth={1.75} aria-hidden="true" />
                     {t('nav.fdClub.label')}

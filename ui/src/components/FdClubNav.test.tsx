@@ -59,7 +59,7 @@ describe('the club band board has its own way in', () => {
     cleanup()
   })
 
-  it('the Field Day master switch hides it, like every other Field Day surface', () => {
+  it('with the Contest section switched off in Features it goes with the section', () => {
     renderNav({ fieldDay: false })
     expect(screen.queryByRole('button', { name: /club band board/i })).toBeNull()
     // POSITIVE CONTROL: the query above matches something when FD is on, so the
@@ -97,7 +97,29 @@ describe('the club band board has its own way in', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Contest' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /club band board/i })).toBeNull()
+    // GREYED IN PLACE, never absent: it keeps its place after Contest, says what turns it on, and a
+    // press opens nothing. (A button that came and went with the switch re-flowed the row.)
+    const off = screen.getByRole('button', { name: /club band board/i })
+    expect(off.getAttribute('aria-disabled')).toBe('true')
+    expect(off.getAttribute('aria-label')).toMatch(/turn contest mode on/i)
+    expect(off.previousElementSibling!.getAttribute('aria-label')).toBe('Contest')
+    cleanup()
+  })
+
+  it('greyed, a press opens no window; with the switch on the same button in the same place does', () => {
+    const open = vi.fn()
+    const at = () => [...document.querySelectorAll('.shell-sections button')].findIndex((b) => /club band board/i.test(b.getAttribute('aria-label') ?? ''))
+    const draw = (clubBoard: boolean) =>
+      render(<ModeNav view="pota" mode="chat" enabled={{ fieldDay: true } as Record<FeatureId, boolean>} onSelect={vi.fn()} tier="FT8" onDigitalMode={vi.fn()} onClubBoard={open} clubBoard={clubBoard} />)
+    draw(false)
+    const offAt = at()
+    fireEvent.click(screen.getByRole('button', { name: /club band board/i }))
+    expect(open).not.toHaveBeenCalled()
+    cleanup()
+    draw(true)
+    expect(at(), 'the same place in the row').toBe(offAt)
+    fireEvent.click(screen.getByRole('button', { name: /club band board/i }))
+    expect(open).toHaveBeenCalledTimes(1)
     cleanup()
   })
 

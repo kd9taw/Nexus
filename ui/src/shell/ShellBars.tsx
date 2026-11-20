@@ -14,8 +14,9 @@
 //   · THE FOUR TRANSMIT BUTTONS ARE THE TOP BAR'S FOUR, MOVED: the same elements, names, tooltips,
 //     order and handlers (`ShellTx`, props from App, never the slice), the same `data-stop-control`.
 //   · THE BAR NEVER SCROLLS AND NEVER CLIPS. When its line is full, things leave in a fixed order
-//     (useBarFit): the version, then the NOW chips fold into one "Now" button, then the dial readout
-//     shortens, then the spacing tightens. The callsign, the areas, the TX lamp, CAT and UTC never
+//     (useBarFit): the version, then the NOW chips fold behind a "Now" button (the feeds first, then
+//     the three verdicts), then the dial readout shortens, then the spacing tightens, then the brand
+//     word goes. The callsign, the areas, the TX lamp, CAT and UTC never
 //     leave. Below that the bar wraps onto another line; it is never cut.
 //   · NOTHING STATE-DEPENDENT CHANGES THE BAR'S OR THE ROW'S HEIGHT: the status lane and the operator
 //     chip take only free room (cockpit-panes.css), and the row's groups keep their widths.
@@ -57,7 +58,7 @@ import { useShellChrome, type ShellChrome } from '../features/selfFed/shell'
 import { AreaNav, ModeBadge, SectionNav } from './ShellNav'
 import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
-import { useBarFit } from './useBarFit'
+import { FIT, useBarFit } from './useBarFit'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -397,13 +398,17 @@ function StationCall({ c }: { c: ShellChrome }) {
 /** WHO IS AT THE KEY (multi-op). Shown when an operator is set, and whenever contest mode is on even
  *  before one is: that is the station where seats get swapped, from every screen. In the bar's free
  *  room, in front of the status lane: it counts only a small floor toward the bar's line and takes
- *  the room the lane would have, up to its text (cockpit-panes.css `.topbar-opchip`), so it coming up
- *  never adds a line to the bar. Where that room is short "OP" gives way first so the call stays
- *  whole, then the words end in an ellipsis; the tooltip and the accessible name keep the whole. */
+ *  the room the lane would have, up to its text (cockpit-panes.css `.topbar-opchip`). Where that room
+ *  is short "OP" gives way first so the call stays whole, then the words end in an ellipsis; the
+ *  tooltip and the accessible name keep the whole.
+ *
+ *  ITS CELL IS RESERVED. With no chip to show, an empty cell of the same floor stands in its place, so
+ *  the bar's line (and, where the bar wraps, every line of it) breaks the same with the chip and
+ *  without: contest mode coming on can never add a line to the bar and move a Stop TX under it. */
 function OperatorChip({ c }: { c: ShellChrome }) {
   const { operator, operatorRoster, onSetOperator, fdActive } = c
   const set = operator != null && operator.trim() !== ''
-  if (!fdActive && !set) return null
+  if (!fdActive && !set) return <span className="shell-opslot topbar-opchip" data-fit-floor="" aria-hidden="true" />
   return (
     <Menu
       trigger={
@@ -447,10 +452,11 @@ function OperatorChip({ c }: { c: ShellChrome }) {
   )
 }
 
-/** The NOW chips: in the bar's line while they fit, behind one "Now" button when the line is full.
- *  The button opens them in a panel under the bar; Esc or a press outside closes it and the keyboard
- *  goes back to the button. Every chip is in the panel exactly as it is in the line. */
-function NowChips({ c, folded }: { c: ShellChrome; folded: boolean }) {
+/** The NOW chips: in the bar's line while they fit. When the line is full they fold in two steps
+ *  (`fold`): first everything but the three verdicts goes behind a "Now" button, then the verdicts
+ *  too. The button opens what is folded in a panel under the bar; Esc or a press outside closes it and
+ *  the keyboard goes back to the button. Every chip is in the panel exactly as it is in the line. */
+function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -474,9 +480,9 @@ function NowChips({ c, folded }: { c: ShellChrome; folded: boolean }) {
   }, [open])
   // Unfolded again (the window grew): the panel has nothing left to hold.
   useEffect(() => {
-    if (!folded) setOpen(false)
-  }, [folded])
-  const chips = (
+    if (fold === 'none') setOpen(false)
+  }, [fold])
+  const chips = (show: 'all' | 'verdicts' | 'rest') => (
     <NowBar
       {...c.now}
       needsAvailable
@@ -485,11 +491,13 @@ function NowChips({ c, folded }: { c: ShellChrome; folded: boolean }) {
         c.onSelect(v)
       }}
       inBar
+      show={show}
     />
   )
-  if (!folded) return <div className="shell-now">{chips}</div>
+  if (fold === 'none') return <div className="shell-now">{chips('all')}</div>
   return (
     <div className="shell-now shell-now-folded" ref={wrap}>
+      {fold === 'rest' && chips('verdicts')}
       <button
         ref={button}
         type="button"
@@ -503,8 +511,10 @@ function NowChips({ c, folded }: { c: ShellChrome; folded: boolean }) {
         <ChevronDown size={12} aria-hidden="true" />
       </button>
       {open && (
-        <div id={panelId} className="shell-now-panel">
-          {chips}
+        // A dialog to the stop layer (components/StopLayer): a stop control this panel covers gets its
+        // mirror above it, as under every overlay. Not modal: the page behind stays live.
+        <div id={panelId} className="shell-now-panel" role="dialog" aria-label={t('frame.now.title')}>
+          {chips(fold === 'rest' ? 'rest' : 'all')}
         </div>
       )}
     </div>
@@ -539,11 +549,13 @@ export function GlobalBar() {
   const catOk = radio.catOk
   return (
     <header className="shell-bar" ref={bar} data-fit={fit}>
-      <span className="shell-brand">
-        <span className="logo">{NEXUS}</span>
-        {/* The first thing to leave a full line. */}
-        {version && fit < 1 && <span className="app-version">v{version}</span>}
-      </span>
+      {/* The brand: its version is the first thing to leave a full line, its word the last. */}
+      {fit < FIT.noBrand && (
+        <span className="shell-brand">
+          <span className="logo">{NEXUS}</span>
+          {version && fit < FIT.noVersion && <span className="app-version">v{version}</span>}
+        </span>
+      )}
       <StationCall c={c} />
       {c.radios && c.radios.length > 1 && (
         <RadioSwitcher
@@ -596,7 +608,7 @@ export function GlobalBar() {
           <span className="shell-dial-text">
             {dial.khz}
             {/* The Hz are what "the dial readout shortens" drops. */}
-            {fit < 3 && <span className="shell-dial-hz">{dial.hz}</span>}
+            {fit < FIT.shortDial && <span className="shell-dial-hz">{dial.hz}</span>}
             <span className="shell-dial-mode">{dialMode}</span>
           </span>
         )}
@@ -625,7 +637,7 @@ export function GlobalBar() {
         {catOk === true ? CAT_OK : catOk === false ? CAT_BAD : CAT_NA}
       </span>
 
-      <NowChips c={c} folded={fit >= 2} />
+      <NowChips c={c} fold={fit >= FIT.foldAll ? 'all' : fit >= FIT.foldRest ? 'rest' : 'none'} />
 
       <ModeBadge />
 

@@ -10761,6 +10761,7 @@ export const ZH: PartialCatalog = {
   "frame.area.station": "电台",
   "frame.area.networks": "网络",
   "frame.areas.aria": "区域",
+  "frame.clubBoard.off": "俱乐部波段看板 — 打开竞赛模式(竞赛界面上的开关)后可用",
   "frame.sections.aria": "{{area}}的分区",
   "frame.networks.soon": "网络 — 其界面将在后续版本提供",
   "frame.now.title": "当前 — 波段、谁能听到你、你还需要什么以及实时数据源",

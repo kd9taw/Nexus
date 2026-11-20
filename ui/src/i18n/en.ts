@@ -16321,6 +16321,7 @@ export const EN = {
   'frame.area.station': 'Station',
   'frame.area.networks': 'Networks',
   'frame.areas.aria': 'Areas',
+  'frame.clubBoard.off': 'Club band board — turn contest mode on (the switch on the Contest screen) to open it',
   'frame.sections.aria': '{{area}} sections',
   'frame.networks.soon': 'Networks — its screens arrive in a later version',
   'frame.now.title': 'Now — the band, who hears you, what you need and the live feeds',

@@ -47,11 +47,21 @@
   background: var(--bg);
   border-bottom: var(--hairline, 1px) solid var(--border);
 }
-/* The last fit level: the spacing tightens; nothing more leaves. */
-.shell-bar[data-fit='4'] {
+/* The tight levels: the spacing tightens (and at the last one the brand word is not drawn). */
+.shell-bar[data-fit='5'],
+.shell-bar[data-fit='6'] {
   --chrome-bar-gap: 6px;
   --shell-area-pad: 7px;
   padding: 0 6px;
+}
+/* …and the two ornaments that are not words go: the gear beside "Settings", and the clock's larger size. */
+.shell-bar[data-fit='5'] .shell-area > svg,
+.shell-bar[data-fit='6'] .shell-area > svg {
+  display: none;
+}
+.shell-bar[data-fit='5'] > .utc-clock .utc-time,
+.shell-bar[data-fit='6'] > .utc-clock .utc-time {
+  font-size: calc(15px * var(--text-scale));
 }
 .shell-bar > .shell-brand,
 .shell-bar > .mycall,
@@ -91,6 +101,25 @@
 .shell-bar > .mycall .mygrid {
   font-size: calc(12px * var(--text-scale));
   letter-spacing: 0.08em;
+}
+
+/* The operator chip in the bar, and the empty cell that stands in its place while there is no operator to
+   show (`.shell-opslot`): the same floor either way (cockpit-panes.css `.topbar-opchip`, in the chip's own
+   type size), and never taller than the bar's line. So the chip coming up (contest mode on, an operator
+   set) changes neither where the bar's line breaks nor how tall it is. */
+.shell-bar > .topbar-opchip {
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  /* A little over the 6.5em it has outside the bar: here its cell is reserved, so the floor is all it may
+     get on a full line, and the longest "Set operator" (French) must show over half its words in it. */
+  min-width: 7.5em;
+}
+.shell-opslot {
+  font-size: calc(11px * var(--text-scale));
+  visibility: hidden;
 }
 
 /* ── the areas ─────────────────────────────────────────────────────────────────────────────────── */
@@ -189,19 +218,33 @@
   padding: 1px 6px;
   border-radius: var(--radius-pill, 999px);
 }
-.shell-dial .readout.hero {
+/* The readout at the bar's scale: the cockpits' hero digits are for a cockpit. */
+.shell-dial .readout.hero .readout-val {
   font-size: calc(15px * var(--text-scale));
 }
-/* "The dial readout shortens": the band tag repeats the band the channel button names. */
-.shell-bar[data-fit='3'] .shell-dial .freq-band-tag,
-.shell-bar[data-fit='4'] .shell-dial .freq-band-tag,
-.shell-bar[data-fit='3'] .shell-dial .band-picker-dot,
-.shell-bar[data-fit='4'] .shell-dial .band-picker-dot {
+/* Typing a frequency: the field at the readout's own size, so the bar keeps its height. */
+.shell-dial .readout-input {
+  font-size: calc(15px * var(--text-scale));
+}
+/* "The dial readout shortens": the band tag repeats the band the channel button names, the unit is
+   understood, and the channel button keeps its band (its menu and tooltip keep the whole of it). */
+.shell-bar[data-fit='4'] .shell-dial .readout-unit,
+.shell-bar[data-fit='5'] .shell-dial .readout-unit,
+.shell-bar[data-fit='6'] .shell-dial .readout-unit {
   display: none;
 }
-.shell-bar[data-fit='3'] .shell-dial .freq-channel,
-.shell-bar[data-fit='4'] .shell-dial .freq-channel {
-  max-width: 6.5em;
+.shell-bar[data-fit='4'] .shell-dial .freq-band-tag,
+.shell-bar[data-fit='5'] .shell-dial .freq-band-tag,
+.shell-bar[data-fit='6'] .shell-dial .freq-band-tag,
+.shell-bar[data-fit='4'] .shell-dial .band-picker-dot,
+.shell-bar[data-fit='5'] .shell-dial .band-picker-dot,
+.shell-bar[data-fit='6'] .shell-dial .band-picker-dot {
+  display: none;
+}
+.shell-bar[data-fit='4'] .shell-dial .freq-channel,
+.shell-bar[data-fit='5'] .shell-dial .freq-channel,
+.shell-bar[data-fit='6'] .shell-dial .freq-channel {
+  max-width: 6em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -246,6 +289,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
 }
 /* In the line: one row of chips, no label of their own (the bar is the frame). */
 .shell-now > .now-bar {
@@ -307,6 +351,9 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  /* Every line of the row packs to the RIGHT: the sections take a line's free room (below), so on a line
+     of their own the tools and the transmit buttons still stand at the right end. */
+  justify-content: flex-end;
   column-gap: 8px;
   row-gap: 2px;
   box-sizing: border-box;
@@ -329,7 +376,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 3px;
-  flex: 0 1 auto;
+  /* The row's one grower: it takes the free room of its line, its buttons packed to the left. */
+  flex: 1 1 auto;
   min-width: 0;
 }
 .shell-section {
@@ -337,9 +385,14 @@
   padding: 0 8px;
   font-size: calc(12.5px * var(--text-scale));
 }
-.shell-section:disabled {
+/* Greyed in place (the Club Board with contest mode off): it keeps its place and its name, and says why. */
+.shell-section.unavailable {
   opacity: 0.5;
   cursor: default;
+}
+.shell-section.unavailable:hover {
+  background: transparent;
+  color: var(--text-dim);
 }
 .shell-order-reset {
   display: inline-flex;
@@ -357,13 +410,16 @@
   color: var(--text);
 }
 
-/* The screen's tools, then the transmit buttons: the row's right end. */
+/* The screen's tools, then the transmit buttons: the row's right end. Rigid on a line they fit; on a
+   window narrower than the tools themselves (the FT screens' on a small window) they take a line of
+   their own and wrap inside it, packed to the right, so none is ever off the window's edge. */
 .shell-tools {
-  margin-left: auto;
-  flex: none;
+  flex: 0 1 auto;
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
 }
 .shell-row .theme-chip {
@@ -379,6 +435,24 @@
 .shell-row .clock-repair-note {
   font-size: calc(12px * var(--text-scale));
   white-space: nowrap;
+}
+/* THE ROW'S WIDTH DOES NOT FOLLOW THE RADIO'S STATE: the cells whose words change with it (Sync, DT, the
+   Tx cycle's Auto button, the mode button) keep a floor wide enough for their usual words, so a state
+   coming or going does not re-flow the row. */
+.shell-row .timesync {
+  box-sizing: border-box;
+  min-width: 8.5em;
+}
+.shell-row .dt-readout {
+  display: inline-block;
+  min-width: 8ch;
+}
+.shell-row .tx-period > .tier-btn:first-child {
+  min-width: 5.5em;
+}
+.shell-row .tier-menu-btn {
+  min-width: 5.5em;
+  justify-content: center;
 }
 /* The FT screens' groups at the row's height: no pill round the group, 28 px buttons. */
 .shell-row .tier-toggle {
@@ -436,17 +510,13 @@
 }
 
 /* ⛔ THE ROW'S TRANSMIT BUTTONS (contract 4): the last item, at the right end, 32 px tall, never
-   hidden or shrunk. With no tools group before them they still take the right end. */
+   hidden or shrunk. On whichever line of the row they stand, that line packs to the right. */
 .shell-tx {
   flex: none;
   gap: 4px;
   padding: 0;
   border: 0;
   background: transparent;
-}
-.shell-row > .shell-tx:first-child,
-.shell-row > .shell-sections + .shell-tx {
-  margin-left: auto;
 }
 .shell-tx .op-btn {
   box-sizing: border-box;

@@ -324,7 +324,8 @@ describe('the switch is one click away, with the mode off', () => {
     // Entering would start a session the master switch does not know about.
     expect(setMode.mock.calls.some((c) => c[0] === 'fieldday-sp')).toBe(false)
     // What the mode reveals still follows the mode.
-    expect(clubBoard()).toBeNull()
+    // Greyed in place with the mode off: there, and it opens nothing.
+    expect(clubBoard()?.getAttribute('aria-disabled')).toBe('true')
   })
 
   it('CONTROL: with the mode on, opening it from FT8 enters the contest in S&P as it always has, never calling CQ, and the Club Board shows', async () => {
@@ -335,7 +336,7 @@ describe('the switch is one click away, with the mode off', () => {
     await waitFor(() => expect(engine.current).toEqual({ spec: 'fieldday-sp', queue: [], dxcall: null }), WAIT)
     expect(setMode.mock.calls.map((c) => c[0])).toEqual(['fieldday-sp'])
     await waitFor(() => expect(roleButton('S&P').getAttribute('aria-pressed')).toBe('true'), WAIT)
-    expect(clubBoard()).not.toBeNull()
+    expect(clubBoard()?.getAttribute('aria-disabled')).not.toBe('true')
   })
 })
 
@@ -411,7 +412,8 @@ describe('Settings and the screen agree, both ways, and across a restart', () =>
     })
     await waitFor(() => expect(station.current.fdActive).toBe(true), WAIT)
     // App re-read the settings: the rail now shows what the mode reveals.
-    await waitFor(() => expect(clubBoard()).not.toBeNull(), WAIT)
+    await waitFor(() => expect(clubBoard()?.getAttribute('aria-disabled')).not.toBe('true'), WAIT)
+    expect(clubBoard()).not.toBeNull()
     const inSettings = await openSettingsContesting()
     expect(inSettings.textContent).toBe('Stop contest…')
     // A restart: a new App reads the backend's settings, the file a launch reads.
