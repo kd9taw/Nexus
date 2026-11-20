@@ -24,6 +24,11 @@ interface Props {
   showReadout?: boolean
   /** Render the USB/FM mode toggle (default). Off for FT8/FT4, whose "mode" is the tier. */
   showModeToggle?: boolean
+  /** The channel button is one segment of the capsule (the shell's global bar), not a box inside it:
+   *  it draws no border ring and no glow of its own. The band's colour stays on its lettering, on the
+   *  dot, and on the line that divides the segment from the readout (the sheet draws that line and
+   *  takes its colour from here). The same button, menu and handler. */
+  flush?: boolean
   onSet: (dialMhz: number, band: string, mode: string) => void
 }
 
@@ -68,6 +73,7 @@ export function FrequencyControl({
   variant = 'compact',
   showReadout = true,
   showModeToggle = true,
+  flush = false,
   onSet,
 }: Props) {
   const active = useMemo(
@@ -121,7 +127,7 @@ export function FrequencyControl({
               channel: active ? channelText(active) : t('freq.channel.custom', { band: band || '—' }),
             })}
             triggerLabel={active ? channelText(active) : t('freq.channel.custom', { band: band || '—' })}
-            triggerStyle={{ color: bandChipInk(bandKey), borderColor: col, boxShadow: `0 0 0 1px ${col}55, 0 0 10px ${col}33` }}
+            triggerStyle={flush ? { color: bandChipInk(bandKey), borderColor: col } : { color: bandChipInk(bandKey), borderColor: col, boxShadow: `0 0 0 1px ${col}55, 0 0 10px ${col}33` }}
             items={grouped.flatMap((g) =>
               g.items.map((c) => ({
                 value: chanKey(c),

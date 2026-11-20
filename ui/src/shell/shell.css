@@ -219,6 +219,37 @@
   padding: 1px 6px;
   border-radius: var(--radius-pill, 999px);
 }
+/* THE CAPSULE IS ONE SHAPE. The channel button is a segment of it, not a box inside it: no border
+   ring, no corners of its own, the capsule's full height, and one hairline (in the band's colour,
+   which the button carries) dividing it from the readout. The capsule's round end is the only curve
+   at that end. The keyboard's focus is drawn inside the segment, round like the capsule. */
+.shell-dial .freq-control.compact {
+  align-items: stretch;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.shell-dial .freq-control.compact > * {
+  align-self: center;
+}
+.shell-dial .freq-control.compact > .freq-channel-wrap {
+  align-self: stretch;
+  justify-content: center;
+}
+.shell-dial .freq-channel {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 28px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-right: var(--hairline, 1px) solid;
+  border-radius: 0;
+  background: transparent;
+}
+.shell-dial .freq-channel:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: -2px;
+  border-radius: var(--radius-pill, 999px);
+}
 /* The readout at the bar's scale: the cockpits' hero digits are for a cockpit. */
 .shell-dial .readout.hero .readout-val {
   font-size: calc(15px * var(--text-scale));

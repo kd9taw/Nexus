@@ -681,6 +681,7 @@ export function GlobalBar() {
             mode={radio.sideband}
             variant="compact"
             showModeToggle={false}
+            flush
             onSet={c.onSetFrequency}
           />
         ) : (
