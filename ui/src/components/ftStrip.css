@@ -87,6 +87,9 @@
 /* FREE TEXT: the box flexes between 90 and 220 px; Send (and Log, where the strip still has it) fixed. */
 .cockpit-ftstrip .ftstrip-free {
   flex: 0 1 auto;
+  /* Never narrower than its box's floor and its buttons: shrunk past them, Send and Log were drawn over the period
+     cell (1920×1080, measured). A line too long for its width clips at its end instead. */
+  min-width: min-content;
 }
 .cockpit-ftstrip .ftstrip-free > input {
   flex: 0 1 220px;

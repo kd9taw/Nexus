@@ -79,6 +79,7 @@ describe('no cell’s width depends on state', () => {
     const input = at('xl', 2500).querySelector('.ftstrip-free > input')!
     expect(css(input, 'flex')).toBe('0 1 220px')
     expect(css(input, 'min-width')).toBe('90px')
+    expect(css(input.parentElement!, 'min-width'), 'the cell never shrinks under its box and buttons').toBe('min-content')
   })
   it('a control whose label changes holds every face in one grid cell, the unseen ones kept but hidden', () => {
     const c = at('xl', 2500)
