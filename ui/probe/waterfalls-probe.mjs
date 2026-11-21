@@ -286,7 +286,7 @@ async function measure(hash, size, extra = {}, before = null) {
 const DIVIDERS = `(() => {
   const vis = (el) => el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
   const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1
-  // A STRIP's divider (a waterfall's or a scope's height). A divider between two panes carries `.seam` and is another
+  // A STRIP's divider (a waterfall's or a scope's height). A divider between two panes carries the seam class and is another
   // kind: it maps the pointer's place in the pair, so it steps to the pointer on a grab by design.
   return [...document.querySelectorAll('main .pane-splitter.horizontal[role="separator"]:not(.seam)')].filter(vis).filter((e) => e.getAttribute('aria-valuenow') != null).map((e, i) => {
     const r = e.getBoundingClientRect(), n = (a) => Number(e.getAttribute(a))
