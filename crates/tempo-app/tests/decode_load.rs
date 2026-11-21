@@ -249,3 +249,28 @@ fn the_measurement_changes_no_decode() {
         }
     }
 }
+
+#[test]
+fn a_full_pass_dispatched_at_the_boundary_is_marked_deferred_and_nothing_else_changes() {
+    let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let e = station(Tier::Ft8, DecoderStyle::Jtdx, JtdxPreset::Keen);
+    let frame = vec![0.0f32; e.active_capture_samples()];
+    let normal = run_decode_job(e.build_decode_job(frame.clone(), 1, DecodePass::Boundary))
+        .measured()
+        .expect("measured");
+    let deferred = run_decode_job(
+        e.build_decode_job(frame, 1, DecodePass::Boundary)
+            .deferred(),
+    )
+    .measured()
+    .expect("measured");
+    assert!(!normal.spec.deferred && deferred.spec.deferred);
+    assert_eq!(
+        tempo_app::decode_load::PassSpec {
+            deferred: false,
+            ..deferred.spec
+        },
+        normal.spec,
+        "only the mark differs"
+    );
+}

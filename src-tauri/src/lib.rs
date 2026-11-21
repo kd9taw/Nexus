@@ -8540,6 +8540,15 @@ fn diag_log_location() -> String {
     diag_log_path().to_string_lossy().into_owned()
 }
 
+/// The decoder readout's webview probe: the window's own readings around a decode pass, as
+/// (milliseconds since the Unix epoch, ms late or long), for the diagnostic log only
+/// (`tempo_app::screen_probe::note_webview`). Bounded, so a misbehaving page cannot flood it.
+#[tauri::command]
+fn webview_probe(readings: Vec<(f64, f64)>) {
+    let n = readings.len().min(64);
+    tempo_app::screen_probe::note_webview(&readings[..n]);
+}
+
 /// Reveal `nexus-diag.log` in the operator's file manager.
 ///
 /// Mirrors `reveal_all_txt`, including its fallback: if the file is somehow absent, open the
@@ -55079,6 +55088,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         clear_winlink_password,
         diag_log_location,
         reveal_diag_log,
+        webview_probe,
         recordings_location,
         sstv_delete_image,
         sstv_delete_images,

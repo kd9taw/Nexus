@@ -12,6 +12,7 @@
 //! and reads [`AppState::snapshot`] out; here those edges are exercised by unit
 //! tests over synthetic decodes.
 
+pub mod adaptive;
 pub mod alltxt;
 pub mod bandplan;
 pub mod call_history;

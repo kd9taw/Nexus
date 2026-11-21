@@ -36,6 +36,12 @@
 //!    system's busy cores, logged as **free cores** (the computer's logical cores less busy ones).
 //!    Linux and Windows; elsewhere `free=unknown`.
 //!
+//! 4. **The webview's JavaScript thread**, from the window itself ([`note_webview`]): a 100 ms
+//!    timer's lateness and each long task, timed around the pass by the slot clock and sent in
+//!    batches, so a reading lands in its segment by its own moment, late or not. It sees what the
+//!    native probes cannot: the decode list and the waterfall starving the page's script. Absent
+//!    while the window is hidden (`webview=not-probed`).
+//!
 //! Window `Moved` / `Resized` events ([`note_window_event`]) are counted per segment, so a drag
 //! test's log says which segment the operator was dragging in.
 //!
@@ -151,6 +157,8 @@ pub enum Kind {
     Wake,
     /// Busy cores (the system's, ours included).
     Busy,
+    /// The webview's JavaScript thread: a 100 ms timer's lateness, or a long task's length, ms.
+    Webview,
 }
 
 /// One reading, at its moment, in its segment.
@@ -184,6 +192,8 @@ pub struct Timeline {
     pub overrun: bool,
     pub main_probed: bool,
     pub cpu_probed: bool,
+    /// The webview reported in.
+    pub webview_probed: bool,
 }
 
 impl Timeline {
@@ -204,17 +214,25 @@ impl Timeline {
             overrun: false,
             main_probed: false,
             cpu_probed: false,
+            webview_probed: false,
         }
     }
 
     /// The segment `now` falls in; `None` between HANDBACK and BASE, and after BASE.
     fn seg_at(&self, now: Instant, t: &Timing) -> Option<Seg> {
-        let Some(done) = self.done else {
-            return Some(if self.boundary.is_some_and(|b| now >= b) {
-                Seg::PassB
-            } else {
-                Seg::PassA
-            });
+        if now < self.started {
+            return None;
+        }
+        // Before the worker was done (a moment in the past, for a reading that arrives late).
+        let done = match self.done {
+            Some(d) if now >= d => d,
+            _ => {
+                return Some(if self.boundary.is_some_and(|b| now >= b) {
+                    Seg::PassB
+                } else {
+                    Seg::PassA
+                })
+            }
         };
         match (self.base_from, self.base_until) {
             (Some(from), Some(until)) if now >= from => return (now < until).then_some(Seg::Base),
@@ -275,6 +293,7 @@ pub struct PassReport {
     pub main: Option<Reduced>,
     pub wake: Reduced,
     pub busy: Option<Reduced>,
+    pub webview: Option<Reduced>,
     pub drags: [u32; 5],
     /// BASE could not be trusted: why.
     pub contaminated: Option<&'static str>,
@@ -575,6 +594,25 @@ impl Probe {
         self.wake.notify_all();
     }
 
+    /// The webview's readings at their own moments ([`note_webview`]).
+    pub fn webview(&self, readings: &[(Instant, f64)]) {
+        let mut st = self.lock();
+        let Some(tl) = st.tl.as_mut() else {
+            return;
+        };
+        for &(at, value) in readings {
+            if let Some(seg) = tl.seg_at(at, &self.timing) {
+                tl.webview_probed = true;
+                tl.samples.push(Sample {
+                    at,
+                    seg,
+                    kind: Kind::Webview,
+                    value,
+                });
+            }
+        }
+    }
+
     /// A window was moved or resized.
     pub fn window_event(&self) {
         if !self.following.load(Ordering::Relaxed) {
@@ -625,6 +663,7 @@ impl Probe {
         let main = tl.main_probed.then(|| reduce(&tl, Kind::Main));
         let wake = reduce(&tl, Kind::Wake);
         let busy = tl.cpu_probed.then(|| reduce(&tl, Kind::Busy));
+        let webview = tl.webview_probed.then(|| reduce(&tl, Kind::Webview));
         let pre_busy = busy.and_then(|b| b.segs[Seg::Pre.idx()]).map(|(_, m)| m);
         let base_busy = busy.and_then(|b| b.segs[Seg::Base.idx()]).map(|(_, m)| m);
         let contaminated = if tl.overrun {
@@ -664,6 +703,7 @@ impl Probe {
             main,
             wake,
             busy,
+            webview,
             drags: tl.drags,
             contaminated,
             baseline_main,
@@ -901,6 +941,33 @@ pub fn note_window_event() {
     }
 }
 
+/// The webview's readings, as (milliseconds since the Unix epoch, ms late or long), batched: a
+/// 100 ms timer's lateness and each long task. Placed by their own moments into the pass being
+/// followed; any outside it are dropped.
+pub fn note_webview(readings: &[(f64, f64)]) {
+    let Some(p) = GLOBAL_IF_STARTED.get() else {
+        return;
+    };
+    let (now_i, now_ms) = (
+        std::time::Instant::now(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64() * 1000.0),
+    );
+    let at = |epoch_ms: f64| {
+        let ago = now_ms - epoch_ms;
+        (ago.is_finite() && (0.0..60_000.0).contains(&ago))
+            .then(|| now_i.checked_sub(Duration::from_secs_f64(ago / 1000.0)))
+            .flatten()
+    };
+    let placed: Vec<(Instant, f64)> = readings
+        .iter()
+        .filter(|(_, v)| v.is_finite() && *v >= 0.0)
+        .filter_map(|&(e, v)| at(e).map(|i| (i, v)))
+        .collect();
+    p.webview(&placed);
+}
+
 /// The radio loop dropped a period.
 pub fn note_dropped() {
     DROPPED.fetch_add(1, Ordering::Relaxed);
@@ -1064,7 +1131,15 @@ fn probe_fields(name: &str, r: &Reduced, free_of: Option<u32>) -> String {
 pub fn pass_line(r: &PassReport) -> String {
     let m = &r.measure;
     let mut f = vec![
-        format!("kind=full {}", ran(m)),
+        format!(
+            "kind=full path={} {}",
+            if m.spec.deferred {
+                "deferred"
+            } else {
+                "normal"
+            },
+            ran(m)
+        ),
         format!("threads={} cores={}", m.spec.threads, r.cores),
         format!(
             "took_ms={} budget_ms={} late={} decodes={}",
@@ -1094,6 +1169,10 @@ pub fn pass_line(r: &PassReport) -> String {
     match &r.busy {
         Some(b) => f.push(probe_fields("free", b, Some(r.cores))),
         None => f.push("free=unknown".into()),
+    }
+    match &r.webview {
+        Some(w) => f.push(probe_fields("webview", w, None)),
+        None => f.push("webview=not-probed".into()),
     }
     f.push(format!(
         "base={} baseline_main={} baseline_wake={} class_main={} class_wake={}",

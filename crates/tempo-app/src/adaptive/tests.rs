@@ -1,0 +1,781 @@
+//! The controller against a simulated machine: no decoder, no clock, no sleeps. The plant's time
+//! model is the bench's (Keen about 2.4 s on one thread, about 0.8 s on eight, a fifth serial),
+//! with a fixed-seed jitter.
+
+use super::*;
+
+/// A deterministic jitter source (a 64-bit LCG): no new dependency, the same sequence every run.
+struct Lcg(u64);
+impl Lcg {
+    fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+}
+
+/// How much work each rung does, against Keen's.
+fn work(r: Rung) -> f64 {
+    match r {
+        Rung::Light => 0.25,
+        Rung::Easy => 0.5,
+        Rung::Deeper => 0.75,
+        Rung::Keen => 1.0,
+        Rung::Ludicrous => 1.35,
+    }
+}
+
+const BUDGET: f64 = 2_100.0;
+
+/// A simulated computer and band, pass by pass.
+struct Sim {
+    cores: u32,
+    cores_free: CoresFree,
+    /// Keen on one thread, ms, on a normal band.
+    keen_1t: f64,
+    /// Cores busy with other programs at pass `p`.
+    other: Box<dyn Fn(u64) -> f64>,
+    /// How full the band is at pass `p` (1 = normal).
+    band: Box<dyn Fn(u64) -> f64>,
+    /// This window's share at pass `p` (`None` alone).
+    share: Box<dyn Fn(u64) -> Option<u32>>,
+    /// Whether the screen probes can see (`false`: the window is hidden).
+    screen_known: bool,
+    /// The operator handled a window before pass `p`.
+    handled: Box<dyn Fn(u64) -> bool>,
+    rng: Lcg,
+}
+
+impl Sim {
+    fn new(cores: u32, keen_1t: f64) -> Self {
+        Sim {
+            cores,
+            cores_free: CoresFree::Automatic,
+            keen_1t,
+            other: Box::new(|_| 0.0),
+            band: Box::new(|_| 1.0),
+            share: Box::new(|_| None),
+            screen_known: true,
+            handled: Box::new(|_| false),
+            rng: Lcg(0x5eed),
+        }
+    }
+
+    fn limits(&self, p: u64) -> Limits {
+        Limits {
+            cores: self.cores,
+            cores_free: self.cores_free,
+            share: (self.share)(p),
+        }
+    }
+
+    /// One pass on `plan` at pass `p`: what the decoder and the probes would report.
+    fn pass(&mut self, plan: PassPlan, p: u64) -> Observation {
+        let free = (f64::from(self.cores) - (self.other)(p)).max(0.0);
+        let n = plan.threads;
+        let eff = (f64::from(n)).min(free.floor().max(1.0)) as u32;
+        let mut took = rescale(
+            self.keen_1t * work(plan.rung) * (self.band)(p),
+            1,
+            eff.max(1),
+        );
+        // A barrier-synchronised decode with more threads than free cores waits on the starved one.
+        let over = f64::from(n) - free;
+        if over > 0.0 {
+            took *= 1.0 + 0.5 * over;
+        }
+        took *= 0.97 + 0.06 * self.rng.next();
+        let margin = free - f64::from(n);
+        let screen = if !self.screen_known {
+            Screen::Unknown
+        } else if margin < 0.5 {
+            Screen::Stuttering
+        } else if margin < 1.5 {
+            Screen::Strained
+        } else {
+            Screen::Clear
+        };
+        Observation {
+            rung: Some(plan.rung),
+            threads: n,
+            took_ms: took,
+            budget_ms: BUDGET,
+            stopped: took > BUDGET,
+            screen,
+            free_before: Some(free),
+            free_tail_min: Some(margin),
+            efficiency: Some(if over > 0.0 { 0.4 } else { 0.9 }),
+            ..Observation::default()
+        }
+    }
+}
+
+/// One pass of the loop.
+#[derive(Debug, Clone, Copy)]
+struct Trace {
+    plan: PassPlan,
+    obs: Observation,
+    reason: Option<Reason>,
+    after: (Rung, u32),
+}
+
+fn run(sim: &mut Sim, passes: u64) -> (AdaptiveState, Vec<Trace>) {
+    let mut st = AdaptiveState::default();
+    let mut trace = Vec::new();
+    for p in 0..passes {
+        let limits = sim.limits(p);
+        let pre = PrePass {
+            free_before: Some(f64::from(sim.cores) - (sim.other)(p)),
+            window_handled: (sim.handled)(p),
+            deferred: false,
+        };
+        let plan = plan(&st, &limits, &pre);
+        let obs = sim.pass(plan, p);
+        let reason = step(&mut st, &obs, &limits);
+        trace.push(Trace {
+            plan,
+            obs,
+            reason,
+            after: (st.rung, st.threads),
+        });
+    }
+    (st, trace)
+}
+
+fn changes(trace: &[Trace]) -> usize {
+    trace.iter().filter(|t| t.reason.is_some()).count()
+}
+
+fn first_at(trace: &[Trace], rung: Rung) -> Option<usize> {
+    trace.iter().position(|t| t.after.0 == rung)
+}
+
+// ---- the ladder and the budgets ------------------------------------------------------------
+
+#[test]
+fn the_rungs_are_the_presets_knobs_exactly() {
+    let p = |x: JtdxPreset| x.knobs(&JtdxCustom::default());
+    assert_eq!(Rung::Easy.knobs(1), p(JtdxPreset::Easy));
+    assert_eq!(
+        Rung::Keen.knobs(6),
+        JtdxCustom {
+            threads: 6,
+            ..p(JtdxPreset::Keen)
+        }
+    );
+    assert_eq!(
+        Rung::Ludicrous.knobs(12),
+        p(JtdxPreset::Ludicrous),
+        "the top rung is the Ludicrous preset, SWL and all"
+    );
+    let d = Rung::Deeper.knobs(2);
+    assert_eq!((d.cycles, d.sensitivity, d.swl), (3, 2, false));
+    let l = Rung::Light.knobs(1);
+    assert_eq!((l.cycles, l.sensitivity, l.swl), (1, 1, false));
+    for r in Rung::ALL {
+        let k = r.knobs(4);
+        assert_eq!(
+            (k.rx_freq_sensitivity, k.wide_dx_search, k.cand_thin),
+            (3, true, 100)
+        );
+        assert_eq!(k.swl, r == Rung::Ludicrous, "{r:?}: SWL only at the top");
+    }
+}
+
+#[test]
+fn the_cost_table_is_pinned() {
+    let t: Vec<f64> = Rung::ALL.iter().map(|r| r.cost_up()).collect();
+    assert_eq!(t, vec![1.6, 1.5, 1.3, 1.35, 1.0]);
+}
+
+#[test]
+fn the_budgets_follow_the_cores_and_the_operators_choice() {
+    let b = |c, f| budgets(c, f, 0);
+    // Automatic: room 3 on 4, 7 on 8, 10 on 12, 12 on 16+; base is WSJT-X's table.
+    assert_eq!(
+        (
+            b(4, CoresFree::Automatic).room,
+            b(4, CoresFree::Automatic).base
+        ),
+        (3, 3)
+    );
+    assert_eq!(
+        (
+            b(8, CoresFree::Automatic).room,
+            b(8, CoresFree::Automatic).base
+        ),
+        (7, 6)
+    );
+    assert_eq!(
+        (
+            b(12, CoresFree::Automatic).room,
+            b(12, CoresFree::Automatic).base
+        ),
+        (10, 9)
+    );
+    assert_eq!(
+        (
+            b(32, CoresFree::Automatic).room,
+            b(32, CoresFree::Automatic).base
+        ),
+        (12, 12)
+    );
+    // The operator's choice is a floor on what is kept free.
+    assert_eq!(b(8, CoresFree::Four).ceiling, 4);
+    assert_eq!(b(16, CoresFree::Half).ceiling, 8);
+    assert_eq!(b(4, CoresFree::Four).ceiling, 1, "never under one thread");
+    assert_eq!(b(1, CoresFree::Automatic).ceiling, 1);
+    assert_eq!(
+        b(0, CoresFree::Automatic).ceiling,
+        1,
+        "core count unknown: 1"
+    );
+    // The learned reserve adds to it.
+    assert_eq!(budgets(8, CoresFree::Automatic, 2).ceiling, 5);
+    // Never the last core.
+    for c in 2..64 {
+        assert!(b(c, CoresFree::Automatic).ceiling < c);
+    }
+}
+
+#[test]
+fn the_free_cap_leaves_a_core_and_never_reaches_zero() {
+    assert_eq!(free_cap(Some(6.0)), Some(5));
+    assert_eq!(free_cap(Some(6.9)), Some(5));
+    assert_eq!(free_cap(Some(0.3)), Some(1));
+    assert_eq!(free_cap(Some(f64::NAN)), None);
+    assert_eq!(free_cap(None), None);
+}
+
+#[test]
+fn zones_have_their_edges() {
+    assert_eq!(zone(0.45), Zone::Spare);
+    assert_eq!(zone(0.4501), Zone::Comfortable);
+    assert_eq!(zone(0.75), Zone::Comfortable);
+    assert_eq!(zone(0.7501), Zone::Tight);
+    assert_eq!(zone(1.0), Zone::Tight);
+    assert_eq!(zone(1.0001), Zone::CutShort);
+    assert_eq!(zone(f64::NAN), Zone::CutShort);
+}
+
+// ---- fleet shares --------------------------------------------------------------------------
+
+fn claim(id: u32, adaptive: bool, threads: u32) -> Claim {
+    Claim {
+        radio_id: id,
+        adaptive,
+        threads,
+        heavy: false,
+        in_qso: false,
+    }
+}
+
+#[test]
+fn shares_are_equal_spare_to_a_qso_then_the_lowest_id() {
+    let mut c = vec![claim(3, true, 0), claim(1, true, 0), claim(2, true, 0)];
+    let s = shares(10, &c);
+    assert_eq!(s.values().sum::<u32>(), 10);
+    assert_eq!(
+        (s[&1], s[&2], s[&3]),
+        (4, 3, 3),
+        "the spare thread to the lowest id"
+    );
+    c[0].in_qso = true; // radio 3 is in a QSO
+    let s = shares(10, &c);
+    assert_eq!(
+        (s[&1], s[&2], s[&3]),
+        (3, 3, 4),
+        "the spare thread to the window in a QSO"
+    );
+    // Any order the claims arrive in: the same answer.
+    let mut r = c.clone();
+    r.reverse();
+    assert_eq!(shares(10, &r), shares(10, &c));
+}
+
+#[test]
+fn manual_windows_keep_theirs_heavy_decoders_take_one_and_everyone_gets_one() {
+    let c = vec![
+        claim(1, true, 0),
+        claim(2, false, 6),
+        Claim {
+            heavy: true,
+            ..claim(3, false, 0)
+        },
+        claim(4, true, 0),
+    ];
+    let s = shares(9, &c);
+    assert_eq!(
+        (s[&1], s[&4]),
+        (1, 1),
+        "9 - 6 manual - 1 heavy = 2, one each"
+    );
+    assert!(!s.contains_key(&2), "manual windows are not shared");
+    // Over-committed: still at least one each.
+    let s = shares(
+        2,
+        &[claim(1, true, 0), claim(2, false, 12), claim(3, true, 0)],
+    );
+    assert_eq!((s[&1], s[&3]), (1, 1));
+    assert!(shares(8, &[claim(1, false, 4)]).is_empty());
+}
+
+#[test]
+fn solo_is_this_window_alone() {
+    let s = shares(12, &Solo { radio_id: 7 }.decode_claims());
+    assert_eq!(s[&7], 12);
+}
+
+// ---- scenarios -----------------------------------------------------------------------------
+
+#[test]
+fn a_two_core_laptop_stays_at_easy_on_one_thread() {
+    let (st, trace) = run(&mut Sim::new(2, 2_400.0), 200);
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
+    assert_eq!(changes(&trace), 0, "nothing to do: no changes at all");
+}
+
+#[test]
+fn a_fast_machine_climbs_to_keen_and_then_ludicrous() {
+    // Keen about 0.7 s on its settled threads: a fast machine on a quiet band.
+    let (st, trace) = run(&mut Sim::new(16, 2_000.0), 200);
+    let keen = first_at(&trace, Rung::Keen).expect("reaches Keen");
+    let lud = first_at(&trace, Rung::Ludicrous).expect("reaches Ludicrous");
+    assert!(keen <= 16, "Keen at pass {keen}");
+    assert!(lud <= 40, "Ludicrous at pass {lud}");
+    assert!(trace.iter().all(|t| t.obs.took_ms <= BUDGET), "never late");
+    assert_eq!(st.rung, Rung::Ludicrous);
+    assert!(st.threads <= budgets(16, CoresFree::Automatic, 0).room);
+    assert!(trace[lud].plan.threads <= 12);
+}
+
+#[test]
+fn keen_at_a_second_on_every_thread_never_enters_ludicrous() {
+    // Keen on its whole base budget takes about a second: Ludicrous would not fit with margin.
+    let (st, trace) = run(&mut Sim::new(8, 4_200.0), 300);
+    assert!(first_at(&trace, Rung::Ludicrous).is_none());
+    assert!(st.rung <= Rung::Keen);
+    assert!(
+        trace
+            .iter()
+            .skip(60)
+            .all(|t| t.obs.took_ms <= BUDGET * 0.75),
+        "settles comfortable"
+    );
+}
+
+#[test]
+fn cores_kept_free_is_never_used() {
+    for (cores, choice, most) in [
+        (8, CoresFree::Four, 4),
+        (16, CoresFree::Half, 8),
+        (4, CoresFree::Four, 1),
+    ] {
+        let mut sim = Sim::new(cores, 1_500.0);
+        sim.cores_free = choice;
+        let (_, trace) = run(&mut sim, 300);
+        let used = trace.iter().map(|t| t.plan.threads).max().unwrap();
+        assert!(used <= most, "{cores} cores, {choice:?}: used {used}");
+        assert!(trace.iter().all(|t| t.plan.threads >= 1));
+    }
+}
+
+#[test]
+fn a_band_that_fills_steps_down_within_one_pass() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.band = Box::new(|p| if p >= 150 { 3.0 } else { 1.0 });
+    let (_, trace) = run(&mut sim, 220);
+    let first_tight = trace
+        .iter()
+        .skip(150)
+        .position(|t| t.obs.took_ms > 0.75 * BUDGET)
+        .map(|i| i + 150)
+        .expect("the fuller band is felt");
+    let t = &trace[first_tight];
+    assert!(t.reason.is_some(), "steps down on that very pass: {t:?}");
+    let cut_short = trace.iter().skip(150).filter(|t| t.obs.stopped).count();
+    assert!(cut_short <= 1, "at most one cut short: {cut_short}");
+    assert!(
+        trace
+            .iter()
+            .skip(170)
+            .all(|t| t.obs.took_ms <= 0.75 * BUDGET),
+        "settles again"
+    );
+}
+
+#[test]
+fn a_stutter_at_ludicrous_halves_threads_keeps_a_core_and_closes_ludicrous() {
+    let mut st = AdaptiveState {
+        rung: Rung::Ludicrous,
+        threads: 12,
+        ..AdaptiveState::default()
+    };
+    st.pass = 100;
+    let limits = Limits {
+        cores: 16,
+        cores_free: CoresFree::Automatic,
+        share: None,
+    };
+    let obs = Observation {
+        rung: Some(Rung::Ludicrous),
+        threads: 12,
+        took_ms: 700.0,
+        budget_ms: BUDGET,
+        screen: Screen::Stuttering,
+        ..Observation::default()
+    };
+    assert_eq!(step(&mut st, &obs, &limits), Some(Reason::ScreenStuttered));
+    assert_eq!(st.threads, 6, "halved the same pass");
+    assert_eq!(st.learned_reserve, 1);
+    assert_eq!(st.rung, Rung::Keen, "Ludicrous is left");
+    assert!(st.ludicrous_closed_until >= st.pass + 80);
+    assert!(st.no_add_until >= st.pass + 40);
+}
+
+#[test]
+fn a_strained_pass_sheds_one_thread_and_keeps_the_depth() {
+    let mut st = AdaptiveState {
+        rung: Rung::Keen,
+        threads: 6,
+        ..AdaptiveState::default()
+    };
+    let obs = Observation {
+        rung: Some(Rung::Keen),
+        threads: 6,
+        took_ms: 800.0,
+        budget_ms: BUDGET,
+        screen: Screen::Strained,
+        ..Observation::default()
+    };
+    let limits = Limits {
+        cores: 16,
+        cores_free: CoresFree::Automatic,
+        share: None,
+    };
+    assert_eq!(step(&mut st, &obs, &limits), Some(Reason::ScreenStrained));
+    assert_eq!((st.rung, st.threads), (Rung::Keen, 5));
+}
+
+#[test]
+fn a_stutter_in_the_last_cycle_pulls_the_gate_in_rather_than_halving() {
+    let mut st = AdaptiveState {
+        rung: Rung::Keen,
+        threads: 8,
+        ..AdaptiveState::default()
+    };
+    let obs = Observation {
+        rung: Some(Rung::Keen),
+        threads: 8,
+        took_ms: 1_200.0, // halving would make it Tight
+        budget_ms: BUDGET,
+        screen: Screen::Stuttering,
+        peak_in_last_cycle: Some(true),
+        ..Observation::default()
+    };
+    let limits = Limits {
+        cores: 16,
+        cores_free: CoresFree::Automatic,
+        share: None,
+    };
+    step(&mut st, &obs, &limits);
+    assert_eq!(st.threads, 7, "one thread, not half");
+    assert!((st.gate_pull - 0.15).abs() < 1e-9);
+}
+
+#[test]
+fn a_window_dragged_across_a_pass_start_halves_that_pass_only() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.handled = Box::new(|p| p == 120);
+    let (_, trace) = run(&mut sim, 140);
+    let before = trace[119].after;
+    assert_eq!(trace[120].plan.threads, (before.1 / 2).max(1));
+    assert_eq!(
+        trace[121].plan.threads,
+        trace[120].after.1.min(trace[121].plan.threads)
+    );
+    assert_eq!(trace[120].plan.rung, before.0, "depth unchanged");
+}
+
+#[test]
+fn a_busy_machine_caps_threads_at_the_free_cores_less_one() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.other = Box::new(|_| 10.0);
+    let (_, trace) = run(&mut sim, 200);
+    assert!(
+        trace.iter().all(|t| t.plan.threads <= 5),
+        "6 free cores: at most 5"
+    );
+}
+
+#[test]
+fn a_compile_that_comes_and_goes_sheds_threads_then_recovers() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.other = Box::new(|p| if (100..140).contains(&p) { 12.0 } else { 0.0 });
+    let (_, trace) = run(&mut sim, 260);
+    assert!(trace.iter().skip(101).take(39).all(|t| t.plan.threads <= 3));
+    let before = trace[99].after.0;
+    let during: Vec<Rung> = trace.iter().skip(101).take(39).map(|t| t.after.0).collect();
+    assert!(during.iter().all(|r| *r >= Rung::Easy), "{during:?}");
+    assert!(
+        trace[259].after.0 >= before.min(Rung::Keen),
+        "recovers after it leaves"
+    );
+}
+
+#[test]
+fn a_hidden_window_never_enters_ludicrous() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.screen_known = false;
+    let (_, trace) = run(&mut sim, 300);
+    assert!(first_at(&trace, Rung::Ludicrous).is_none());
+    assert!(
+        first_at(&trace, Rung::Keen).is_some(),
+        "holds and climbs below it"
+    );
+}
+
+#[test]
+fn windows_opening_clamp_threads_the_same_pass() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.share = Box::new(|p| match p {
+        0..=99 => None,
+        100..=159 => Some(4),
+        _ => None,
+    });
+    let (_, trace) = run(&mut sim, 220);
+    assert!(trace[100].plan.threads <= 4, "the same pass");
+    assert!(trace.iter().skip(100).take(60).all(|t| t.plan.threads <= 4));
+}
+
+#[test]
+fn a_pi_class_machine_drops_to_light() {
+    // Easy on one thread takes 3 s: Easy itself cannot finish.
+    let (st, trace) = run(&mut Sim::new(4, 12_000.0), 40);
+    assert_eq!(st.rung, Rung::Light);
+    assert!(trace.iter().any(|t| t.reason == Some(Reason::AtFloor)));
+}
+
+#[test]
+fn three_cut_short_passes_above_easy_fall_back_to_easy_and_hold() {
+    let mut st = AdaptiveState {
+        rung: Rung::Keen,
+        threads: 6,
+        ..AdaptiveState::default()
+    };
+    // The steps down are taken, but the decoder keeps running Keen (a broken wiring): fall back.
+    let limits = Limits {
+        cores: 16,
+        cores_free: CoresFree::Automatic,
+        share: None,
+    };
+    let mut last = None;
+    for _ in 0..3 {
+        last = step(
+            &mut st,
+            &Observation {
+                rung: Some(Rung::Keen),
+                threads: 6,
+                took_ms: 3_000.0,
+                budget_ms: BUDGET,
+                ..Observation::default()
+            },
+            &limits,
+        );
+    }
+    assert_eq!(last, Some(Reason::FellBackToEasy));
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
+    assert_eq!(st.fallback_until, st.pass + 40);
+}
+
+#[test]
+fn a_deferred_path_pass_runs_at_easy_and_is_not_counted() {
+    let st = AdaptiveState {
+        rung: Rung::Keen,
+        threads: 6,
+        ..AdaptiveState::default()
+    };
+    let limits = Limits {
+        cores: 16,
+        cores_free: CoresFree::Automatic,
+        share: None,
+    };
+    let p = plan(
+        &st,
+        &limits,
+        &PrePass {
+            deferred: true,
+            ..PrePass::default()
+        },
+    );
+    assert_eq!(
+        (p.rung, p.threads),
+        (Rung::Easy, 6),
+        "Easy on the settled threads"
+    );
+    let mut after = st.clone();
+    let r = step(
+        &mut after,
+        &Observation {
+            deferred: true,
+            took_ms: 1_400.0,
+            budget_ms: 1_500.0,
+            ..Observation::default()
+        },
+        &limits,
+    );
+    assert_eq!((r, after), (None, st), "not counted toward anything");
+}
+
+#[test]
+fn ft4_steps_on_its_own_times_and_reaches_its_top_rung() {
+    let mut f = Ft4State::default();
+    assert_eq!(
+        f.rung,
+        Ft4Rung::Depth3,
+        "starts where every preset runs today"
+    );
+    for _ in 0..4 {
+        ft4_step(&mut f, 300.0);
+    }
+    assert_eq!(f.rung, Ft4Rung::Depth3Swl);
+    assert_eq!(f.rung.knobs(), (3, true));
+    // A Pi-class FT4: steps down on FT4's own times only.
+    let mut f = Ft4State::default();
+    assert_eq!(ft4_step(&mut f, 1_200.0), Some(Ft4Rung::Depth2));
+    assert_eq!(ft4_step(&mut f, 1_300.0), Some(Ft4Rung::Depth1));
+    assert_eq!(ft4_step(&mut f, 1_500.0), None, "the floor");
+}
+
+#[test]
+fn context_changes_keep_the_rung_and_a_clock_jump_starts_over() {
+    let mut st = AdaptiveState {
+        rung: Rung::Keen,
+        threads: 6,
+        ..AdaptiveState::default()
+    };
+    st.holds[Rung::Ludicrous.idx()].until = 1_000;
+    st.context_changed();
+    assert_eq!((st.rung, st.threads), (Rung::Keen, 6));
+    assert!(!st.on_hold(Rung::Ludicrous));
+    st.clock_jumped();
+    assert_eq!(st, AdaptiveState::default());
+}
+
+// ---- properties (seeded) -------------------------------------------------------------------
+
+#[test]
+fn step_is_total_and_the_invariants_hold_for_any_observation() {
+    let mut rng = Lcg(42);
+    let weird = [0.0, -1.0, f64::NAN, f64::INFINITY, 1e12, 1e-9];
+    for case in 0..2_000u64 {
+        let cores = 1 + (rng.next() * 64.0) as u32;
+        let choice = [
+            CoresFree::Automatic,
+            CoresFree::Two,
+            CoresFree::Four,
+            CoresFree::Half,
+        ][(rng.next() * 4.0) as usize];
+        let limits = Limits {
+            cores,
+            cores_free: choice,
+            share: (rng.next() < 0.3).then(|| (rng.next() * 8.0) as u32),
+        };
+        let mut st = AdaptiveState::default();
+        for _ in 0..60 {
+            let pick = |r: &mut Lcg, scale: f64| {
+                if r.next() < 0.1 {
+                    weird[(r.next() * weird.len() as f64) as usize]
+                } else {
+                    r.next() * scale
+                }
+            };
+            let obs = Observation {
+                rung: Some(Rung::ALL[(rng.next() * 5.0) as usize]),
+                threads: (rng.next() * 16.0) as u32,
+                took_ms: pick(&mut rng, 3_000.0),
+                budget_ms: pick(&mut rng, 2_500.0),
+                stopped: rng.next() < 0.05,
+                cycle_skipped: rng.next() < 0.1,
+                screen: [
+                    Screen::Clear,
+                    Screen::Strained,
+                    Screen::Stuttering,
+                    Screen::Unknown,
+                ][(rng.next() * 4.0) as usize],
+                peak_in_last_cycle: (rng.next() < 0.5).then(|| rng.next() < 0.5),
+                free_before: (rng.next() < 0.8).then(|| pick(&mut rng, f64::from(cores))),
+                free_tail_min: (rng.next() < 0.8).then(|| pick(&mut rng, f64::from(cores))),
+                efficiency: (rng.next() < 0.5).then(|| pick(&mut rng, 1.0)),
+                deferred: rng.next() < 0.05,
+            };
+            let reason = step(&mut st, &obs, &limits);
+            let b = budgets(cores, choice, st.learned_reserve);
+            let pre = PrePass {
+                free_before: obs.free_before,
+                window_handled: rng.next() < 0.1,
+                deferred: rng.next() < 0.05,
+            };
+            let p = plan(&st, &limits, &pre);
+            assert!(p.threads >= 1, "case {case}");
+            assert!(
+                p.threads <= b.ceiling.max(1),
+                "case {case}: {p:?} over {b:?}"
+            );
+            if cores > 1 {
+                assert!(p.threads < cores, "case {case}: the last core is taken");
+            }
+            if let Some(s) = limits.share {
+                assert!(p.threads <= s.max(1), "case {case}: over the share");
+            }
+            if let Some(c) = free_cap(pre.free_before) {
+                assert!(p.threads <= c, "case {case}: over the free cap");
+            }
+            if p.rung == Rung::Ludicrous {
+                assert!(st.clear_streak >= 20 || reason != Some(Reason::WentLudicrous));
+            }
+            if obs.stopped && !obs.deferred {
+                assert_ne!(reason, Some(Reason::WentDeeper), "case {case}");
+                assert_ne!(reason, Some(Reason::WentLudicrous), "case {case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_stationary_load_settles_with_a_bounded_number_of_changes() {
+    for (cores, keen) in [
+        (2, 2_400.0),
+        (4, 2_400.0),
+        (8, 2_400.0),
+        (16, 2_000.0),
+        (32, 1_500.0),
+    ] {
+        let (_, trace) = run(&mut Sim::new(cores, keen), 400);
+        let n = changes(&trace);
+        assert!(n <= 40, "{cores} cores: {n} changes in 400 passes");
+        let late = trace
+            .iter()
+            .skip(100)
+            .filter(|t| t.obs.took_ms > 0.75 * BUDGET)
+            .count();
+        assert!(late <= 4, "{cores} cores: {late} tight passes once settled");
+    }
+}
+
+#[test]
+fn a_tight_or_cut_short_pass_is_never_followed_by_a_step_up() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.band = Box::new(|p| if p % 37 < 3 { 3.5 } else { 1.0 });
+    let (_, trace) = run(&mut sim, 400);
+    for t in &trace {
+        if t.obs.took_ms > 0.75 * BUDGET || t.obs.stopped {
+            assert!(
+                !matches!(t.reason, Some(Reason::WentDeeper | Reason::WentLudicrous)),
+                "{t:?}"
+            );
+        }
+    }
+}

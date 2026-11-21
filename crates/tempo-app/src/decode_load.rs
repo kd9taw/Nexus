@@ -69,6 +69,9 @@ pub struct PassSpec {
     pub threads: u32,
     /// The most the pass may take: FT8's full pass only.
     pub budget: Option<Duration>,
+    /// Dispatched at the period boundary rather than at its own moment (the first period, or
+    /// after a busy worker): the TX decision waits behind this pass ([`crate::engine::DecodeJob::deferred`]).
+    pub deferred: bool,
 }
 
 impl PassSpec {
@@ -208,6 +211,7 @@ mod tests {
             chosen: preset.unwrap_or_default(),
             threads,
             budget: Some(crate::engine::JTDX_FULL_PASS_BUDGET),
+            deferred: false,
         }
     }
 

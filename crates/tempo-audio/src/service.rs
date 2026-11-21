@@ -18412,7 +18412,11 @@ impl RadioLoop {
                         let _ = self
                             .key_boundary_tx(&mut eng, rig, backend, now, slot, false, None, lead);
                     }
-                    let job = eng.build_decode_job(frame, slot, DecodePass::Boundary);
+                    // Marked for the decoder readout's log only (`path=deferred`): the TX decision
+                    // waits behind this pass. Nothing about the job changes.
+                    let job = eng
+                        .build_decode_job(frame, slot, DecodePass::Boundary)
+                        .deferred();
                     self.decode.dispatch(WorkerJob::Slot(Box::new(job)));
                     self.decode_in_flight = true;
                     // TX decision (when not already keyed above) deferred until this

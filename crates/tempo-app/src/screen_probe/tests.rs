@@ -15,6 +15,7 @@ fn spec() -> PassSpec {
         chosen: JtdxPreset::Keen,
         threads: 6,
         budget: Some(crate::engine::JTDX_FULL_PASS_BUDGET),
+        deferred: false,
     }
 }
 
@@ -248,6 +249,10 @@ fn the_segments_follow_the_events_and_a_stall_after_t0_lands_in_pass_b() {
     assert_eq!(r.class_main, ScreenClass::Stuttering, "{r:?}");
     assert_eq!(r.drags[Seg::Handback.idx()], 1);
     let line = pass_line(&r);
+    assert!(
+        line.starts_with("kind=full path=normal tier=FT8 "),
+        "{line}"
+    );
     assert!(!line.contains("pass_b=none"), "{line}");
     assert!(
         line.contains("keyed=1 found_before_t0=1 found_after_t0=2"),
@@ -483,4 +488,39 @@ fn other_load_rising_in_base_contaminates_it() {
     assert_eq!(r.contaminated, Some("other-load"), "{busy:?}");
     assert_eq!(r.baseline_wake, None, "not used as a baseline");
     assert!(pass_line(&r).contains("base=contaminated:other-load"));
+}
+
+#[test]
+fn webview_readings_land_in_their_own_segments_even_when_they_arrive_late() {
+    let (p, rx) = probe(None);
+    let t = p.pass_started();
+    let start = Instant::now();
+    std::thread::sleep(ms(60));
+    p.boundary(true);
+    std::thread::sleep(ms(60));
+    t.finish(measure(120));
+    p.folded();
+    // The webview's batch arrives after the worker is done: a reading from PASS-A, a 180 ms long
+    // task in PASS-B, and one from before the pass (dropped).
+    p.webview(&[
+        (start + ms(20), 4.0),
+        (start + ms(90), 180.0),
+        (start.checked_sub(ms(500)).unwrap(), 999.0),
+    ]);
+    let r = full(&rx);
+    let w = r.webview.expect("the webview reported in");
+    assert_eq!(w.segs[Seg::PassA.idx()], Some((4.0, 4.0)));
+    assert_eq!(w.segs[Seg::PassB.idx()], Some((180.0, 180.0)));
+    assert_eq!(w.peak.map(|p| (p.0, p.1)), Some((180.0, Seg::PassB)));
+    let line = pass_line(&r);
+    assert!(line.contains("webview.pass_b=180.0/180.0"), "{line}");
+}
+
+#[test]
+fn without_webview_readings_the_line_says_so() {
+    let (p, rx) = probe(None);
+    let t = p.pass_started();
+    t.finish(measure(10));
+    p.folded();
+    assert!(pass_line(&full(&rx)).contains("webview=not-probed"));
 }

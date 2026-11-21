@@ -676,6 +676,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("upload_backlog",                 RefusedHere, "Asked only before a login is saved, and credentials are set at the shack only."),
     ("upload_lotw_report",             RunsAtShack, "Signs and uploads at the shack, with its own TQSL."),
     ("use_single_radio",               RefusedHere, "The shack's launch picker, a choice made as the station starts."),
+    ("webview_probe",                  RunsHere,    "Times this computer's own window for its decoder screen probe; logs only."),
     ("winlink_connect",                RunsAtShack, "A CMS session from the shack with its stored password; a typed one is refused."),
     ("winlink_disconnect",             RunsAtShack, "Ends the shack's Winlink session; not a transmit stop."),
     ("winlink_mailbox_list",           RunsAtShack, "The shack's Winlink mailbox."),

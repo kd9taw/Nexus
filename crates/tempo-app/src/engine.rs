@@ -2646,6 +2646,16 @@ impl DecodeJob {
         self.pass
     }
 
+    /// This full pass was dispatched at the period boundary, not at its own moment (the first
+    /// period, or after a busy worker), so the TX decision waits behind it: the "deferred" path.
+    /// Marked for the diagnostic log (`path=deferred`); nothing decides anything from it yet.
+    pub fn deferred(mut self) -> Self {
+        if let Some(m) = self.measure.as_mut() {
+            m.deferred = true;
+        }
+        self
+    }
+
     /// This job unmeasured: no readout measurement, no screen probes. How a test proves the
     /// measurement changes nothing about the decode.
     #[cfg(any(test, feature = "test-util"))]
@@ -35134,6 +35144,7 @@ contact yourself."
             chosen: self.settings.jtdx_preset,
             threads,
             budget,
+            deferred: false,
         })
     }
 
