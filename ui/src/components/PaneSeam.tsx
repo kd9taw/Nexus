@@ -433,7 +433,12 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
   // release, and the browser reported a ResizeObserver loop for each frame. Set as a drag begins, cleared
   // as it ends (release, cancel, or the divider going away); the release then commits into the box as it
   // is, which is the re-fit.
+  // A RESIZE SKIPPED UNDER A PRESS IS NOT LOST. A press can end with no commit (a release that never
+  // moved, or a cancel): a neighbour that resized while it was held (a header gaining or losing a line)
+  // is re-fitted as the press ends, or the strip keeps the stale fit and Stop TX below it stands off
+  // until some later resize. A cancel restores by re-fitting too: a drag never changes the preference.
   const dragging = useRef(false)
+  const missed = useRef(false)
 
   // Before first paint, and on every resize of the container: a window resize, a zoom change, and
   // a kept-alive host shown again (it mounted at 0×0, where nothing could be clamped).
@@ -457,9 +462,9 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     // the box its default is a share of (`defaultOf`).
     const watched = new Set<Element>()
     const ro = new ResizeObserver(() => {
-      if (dragging.current) return
       watch(container())
-      fitRef.current()
+      if (dragging.current) missed.current = true
+      else fitRef.current()
     })
     function watch(e: Element | null) {
       if (e && !watched.has(e)) {
@@ -532,21 +537,19 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
         // size that is its rendered size, so the first paint lands exactly where it stood.
         const start = current(b)
         const p0 = axis === 'y' ? e.clientY : e.clientX
-        const was = painted.current
         dragging.current = true
+        missed.current = false
         return {
           at: (ev) => clampIn(b, start + ((after ? -1 : 1) * ((axis === 'y' ? ev.clientY : ev.clientX) - p0)) / b.z),
           paint: (px) => write(b, px),
           done: () => {
             dragging.current = false
+            if (missed.current) {
+              missed.current = false
+              fitRef.current()
+            }
           },
-          restore: () => {
-            if (was == null) {
-              b.host.style.removeProperty(varName)
-              mark(false)
-            } else b.host.style.setProperty(varName, `${was}%`)
-            painted.current = was
-          },
+          restore: () => fitRef.current(),
         }
       }}
     />

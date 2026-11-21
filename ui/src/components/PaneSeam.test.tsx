@@ -936,6 +936,43 @@ describe('a STRIP divider whose parent has no box, or whose DEFAULT is a share o
     }
   })
 
+  it.each(['pointerup', 'pointercancel'])('a resize skipped during a press that ends with NO commit is replayed (%s: a release with no move, or a cancel)', (end) => {
+    // FT's shape: a box-less wrapper between the shell and the strip, so the header is a watched
+    // neighbour. The header loses a line while the divider is held; the press ends without a commit,
+    // and the strip must take the room it gave back (the stored 40 %, 400 px of the 1000 px shell, no
+    // longer held to 300 by the header), or Stop TX below it stands off by that much until some later
+    // resize.
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const wrap = document.createElement('div')
+    wrap.style.display = 'contents'
+    const strip = document.createElement('section')
+    wrap.append(strip, document.createElement('div'))
+    shell.append(header, wrap)
+    document.body.appendChild(shell)
+    const h = { head: 400 }
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(wrap, () => ({ height: 0 }))
+    rectOf(header, () => ({ height: h.head }))
+    rectOf(strip, () => {
+      const v = wrap.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, 1000 - h.head - 300) }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    expect(sep.getAttribute('aria-valuenow')).toBe('300')
+    fireEvent.pointerDown(sep, { clientY: 500, pointerId: 1, button: 0 })
+    if (end === 'pointercancel') act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 520 })))
+    h.head = 300
+    resized(header)
+    act(() => void window.dispatchEvent(new MouseEvent(end, { clientY: 500 })))
+    expect(wrap.style.getPropertyValue('--h'), `painted after ${end}`).toBe('40%')
+    expect(sep.getAttribute('aria-valuenow'), `announced after ${end}`).toBe('400')
+    expect(localStorage.getItem('nexus.split.test.h'), `${end} stored nothing`).toBe('40')
+  })
+
   it('a NEW defaultOf function on every render does not rebuild its observer (a kept-alive cockpit re-renders all the time)', () => {
     const { shell, strip } = nest({ shell: 1000, stage: 800 })
     const view = render(seam(strip, () => shell))
