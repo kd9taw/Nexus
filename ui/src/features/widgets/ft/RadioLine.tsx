@@ -1,0 +1,385 @@
+// FT'S RADIO LINE — the widget at the top of FT's head: BAND · TIER · DIAL · step ◀ ▶ · SPLIT · [spring] ·
+// DECODE TOOLS (depth, Rx Hz, Tx Hz, Decode) · STATION TOOLS (● Rec, Hound, the receive source, Spot). The
+// FT cockpit header's own controls, the same components with the same handlers, laid out as one line from
+// md and two below (cockpit-panes.css has no rule for it: it is a content widget, its own height).
+//
+// WHAT IT GUARANTEES
+//   · ITS HEIGHT DEPENDS ON THE FRAME'S WIDTH CLASS ALONE. Stop TX stands right under the head, so nothing
+//     here comes and goes with the radio or a contact: every group is always drawn (Split and the dial
+//     disabled without CAT, as in the header), the MSK144 period has a reserved place in the tier group,
+//     and the rows are a function of the frame's width class (`data-rows`).
+//   · ONE HOME PER TOOL (toolHomes): the decode and station tools stand in the line, the waterfall's title
+//     bar, the shell's second row or the line's More ▾, never two of those at once.
+//   · NOTHING HERE KEYS OR STOPS A TRANSMISSION. The tier, the dial, the step, Split, the decode tools,
+//     Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
+//     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged.
+//   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import * as RM from '@radix-ui/react-dropdown-menu'
+import { ChevronDown } from 'lucide-react'
+import { t } from '../../../i18n'
+import { isRxOnly, type AppSnapshot, type Settings, type Tier } from '../../../types'
+import { bandLabelForMhz } from '../../../band'
+import { getSettings, redecode, setDecodeDepth, setMsk144Period, setSettings, startQsoRecording, stopQsoRecording } from '../../../api'
+import { pushToast } from '../../../toast'
+import { CockpitDial } from '../../../components/CockpitHeader'
+import { FrequencyControl } from '../../../components/FrequencyControl'
+import { TuningStrip } from '../../../components/TuningStrip'
+import { SplitControl } from '../../../components/SplitControl'
+import { DfField, DF_RX, DF_TX } from '../../../components/DfField'
+import { Menu } from '../../../components/ui/Menu'
+import { MenuContent, MenuRoot } from '../../../components/ui/MenuParts'
+import { IS_MAC, FN_KEY_HINT } from '../../../platform'
+import { TIER_PILLS, pillSmall, tierTitle } from '../../tierPills'
+import { surfaceGet, surfaceSet } from '../../windowScope'
+import { useFtDecodes, useFtLine, useFtRadio, useFtWaterfall } from '../../selfFed/ft'
+import { useFrameInfo } from '../../boards/BoardFrame'
+import type { BoardTier } from '../../boards/boardGrid'
+import { useShellSlot } from '../../../shell/shellSlots'
+import type { CockpitWidgetProps } from '../cockpitWidgets'
+import { useFtFrame } from './ftFrame'
+import { toolHomes, type ToolHomes } from './toolHomes'
+// Its own sheet, loaded with it wherever it is drawn (the app, a pop-out, a probe page).
+import './radioLine.css'
+
+/** The three FT tiers that are always pills, in their order, and the slot length FT8's pill carries. */
+export const FT_PILL_TIERS: readonly Tier[] = ['FT8', 'FT4', 'FT2']
+/** The other modes the line offers under More modes ▾, in the top bar's order. */
+export const OTHER_TIERS: readonly Tier[] = ['WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W']
+/** The last other mode the operator used, per window: pinned as a fourth pill once there is one. */
+const LAST_OTHER_KEY = 'nexus.ft.lastOtherTier'
+/** The slot length on FT8's pill: a token, like the tier names. */
+const FT8_SLOT = '15s'
+
+/** Rows of the line by the frame's width class: two below md, one from md. */
+export function radioLineRows(tier: BoardTier | null): 1 | 2 {
+  return tier === 'md' || tier === 'lg' || tier === 'xl' || tier === 'xxl' || tier === 'xxxl' ? 1 : 2
+}
+
+/** The pinned fourth pill: the stored last other mode, while it is still one of the others. */
+export function lastOtherTier(): Tier | null {
+  const v = surfaceGet(LAST_OTHER_KEY)
+  return v != null && (OTHER_TIERS as readonly string[]).includes(v) ? (v as Tier) : null
+}
+
+const pill = (tier: Tier) => TIER_PILLS.find((p) => p.tier === tier)!
+
+/** THE TIER GROUP: FT8 · FT4 · FT2, the last other mode used, More modes ▾, and MSK144's period in its
+ *  reserved place. Selection is the calm look (`.tier-btn.active`). */
+export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: Tier; periodSecs: number; onTierChange?: (t: Tier) => void; onSnap?: (s: AppSnapshot) => void }) {
+  const [pinned, setPinned] = useState<Tier | null>(lastOtherTier)
+  const choose = (next: Tier) => {
+    if ((OTHER_TIERS as readonly string[]).includes(next)) {
+      surfaceSet(LAST_OTHER_KEY, next)
+      setPinned(next)
+    }
+    onTierChange?.(next)
+  }
+  const pills = [...FT_PILL_TIERS, ...(pinned ? [pinned] : [])]
+  return (
+    <div className="shell-group tier-toggle rl-tiers" role="group" aria-label={t('topbar.tier.aria')}>
+      {pills.map((tr) => {
+        const p = pill(tr)
+        const small = tr === 'FT8' ? FT8_SLOT : pillSmall(p)
+        return (
+          <button
+            key={tr}
+            type="button"
+            className={`tier-btn${tier === tr ? ' active' : ''}${isRxOnly(tr) ? ' rx-only' : ''}`}
+            aria-pressed={tier === tr}
+            onClick={() => choose(tr)}
+            title={tierTitle(p)}
+          >
+            {p.name}
+            {small ? <small>{small}</small> : null}
+          </button>
+        )
+      })}
+      <Menu
+        trigger={
+          <button type="button" className="tier-btn rl-more-modes" title={t('radioLine.moreModes.title')}>
+            {t('radioLine.moreModes.label')}
+            <ChevronDown size={12} aria-hidden="true" />
+          </button>
+        }
+        items={OTHER_TIERS.map((tr) => {
+          const p = pill(tr)
+          return { label: p.name, icon: pillSmall(p) ? <small>{pillSmall(p)}</small> : undefined, title: tierTitle(p), onSelect: () => choose(tr) }
+        })}
+      />
+      {/* MSK144's T/R period: its place is always kept, so the dial never moves when the tier changes. */}
+      <span className="rl-period-slot">
+        {tier === 'MSK144' && (
+          <select
+            className="cockpit-mode cm-trperiod"
+            aria-label={t('operate.header.msk144Period.aria')}
+            title={t('operate.header.msk144Period.title')}
+            value={String(periodSecs || 15)}
+            onChange={(e) => {
+              void setMsk144Period(Number(e.target.value)).then((s) => onSnap?.(s))
+            }}
+          >
+            {[5, 10, 15, 30].map((p) => (
+              <option key={p} value={p}>{`${p}s`}</option>
+            ))}
+          </select>
+        )}
+      </span>
+    </div>
+  )
+}
+
+/** The tuning step, per cockpit, as the FT header kept it. */
+function useTuneStep(): [number, (n: number) => void] {
+  const [step, setStep] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem('nexus.operate.tuneStep'))
+      return Number.isFinite(v) && v > 0 ? v : 100
+    } catch {
+      return 100
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('nexus.operate.tuneStep', String(step))
+    } catch {
+      /* ignore */
+    }
+  }, [step])
+  return [step, setStep]
+}
+
+/** Hound: the one-click DXpedition role, the setting Settings edits, as the FT header drew it. */
+const HOUND_LABEL = 'Hound'
+const isHound = (op: Settings['specialOp'] | undefined) => op === 'hound' || op === 'superhound'
+/** The receive sources, named as the backend names them. */
+const SOURCE_NATIVE = 'Native'
+const SOURCE_COMPANION = 'Companion'
+const DEFAULT_COMPANION_ADDR = '127.0.0.1:2237'
+
+/** THE DECODE TOOLS: depth, the Rx and Tx offsets, Decode. Exported for the waterfall's title bar. */
+export function DecodeTools() {
+  const radio = useFtRadio()
+  const frame = useFtFrame()
+  if (!radio) return null
+  const tune = frame.onTune
+  return (
+    <div className="rl-decode" role="group" aria-label={t('radioLine.decodeTools.aria')}>
+      <div className="cockpit-decode-depth" role="group" aria-label={t('operate.header.decodeDepth.aria')} title={t('operate.header.decodeDepth.title')}>
+        {([
+          [1, t('operate.header.decodeDepth.fast')],
+          [2, t('operate.header.decodeDepth.norm')],
+          [3, t('operate.header.decodeDepth.deep')],
+        ] as [number, string][]).map(([d, label]) => (
+          <button
+            key={d}
+            type="button"
+            className={`cockpit-depth-chip${radio.decodeDepth === d ? ' active' : ''}`}
+            aria-pressed={radio.decodeDepth === d}
+            onClick={() => {
+              void setDecodeDepth(d)
+                .then((s) => frame.onSnap?.(s))
+                .catch(() => {})
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
+        <DfField key="rx" label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} />
+        <DfField key="tx" label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />
+      </div>
+      <button
+        type="button"
+        className="cockpit-decode-btn"
+        onClick={() => {
+          redecode()
+            .then((s) => frame.onSnap?.(s))
+            .catch(() => {})
+        }}
+        title={IS_MAC ? t('operate.header.decode.title.mac', { hint: FN_KEY_HINT }) : t('operate.header.decode.title')}
+      >
+        {t('operate.header.decode.label')}
+      </button>
+    </div>
+  )
+}
+
+/** THE STATION TOOLS: ● Rec, Hound, the receive source, Spot. */
+function StationTools() {
+  const radio = useFtRadio()
+  const line = useFtLine()
+  const frame = useFtFrame()
+  const [recBusy, setRecBusy] = useState(false)
+  const [specialOp, setSpecialOp] = useState<NonNullable<Settings['specialOp']>>('none')
+  useEffect(() => {
+    let alive = true
+    getSettings()
+      .then((s) => {
+        if (alive) setSpecialOp(s?.specialOp ?? 'none')
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  if (!radio) return null
+  const recording = radio.qsoRecording
+  const toggleRecord = () => {
+    if (recBusy) return
+    setRecBusy(true)
+    ;(recording ? stopQsoRecording : startQsoRecording)()
+      .then((s) => frame.onSnap?.(s))
+      .catch(() => pushToast(recording ? t('operate.header.record.stopFailed') : t('operate.header.record.startFailed'), 'error'))
+      .finally(() => setRecBusy(false))
+  }
+  const hound = (val: NonNullable<Settings['specialOp']>) => {
+    if (val === specialOp) return
+    setSpecialOp(val)
+    getSettings()
+      .then((s) => setSettings({ ...s, specialOp: val }))
+      .then((s) => frame.onSnap?.(s))
+      .catch(() => {})
+  }
+  const addr = line?.companionAddr || DEFAULT_COMPANION_ADDR
+  const source = radio.source
+  return (
+    <div className="rl-station" role="group" aria-label={t('radioLine.stationTools.aria')}>
+      <button
+        type="button"
+        className={`ph-rec${recording ? ' on' : ''}`}
+        onClick={toggleRecord}
+        disabled={recBusy}
+        aria-label={recording ? t('operate.header.record.stop.aria') : t('operate.header.record.start.aria')}
+        title={recording ? t('operate.header.record.stop.title') : t('operate.header.record.start.title')}
+      >
+        {recording ? '■' : '●'}
+      </button>
+      <button
+        type="button"
+        className={`cockpit-specialop-btn${isHound(specialOp) ? ' active' : ''}`}
+        aria-pressed={isHound(specialOp)}
+        onClick={() => hound(isHound(specialOp) ? 'none' : 'hound')}
+        title={t('operate.dxped.hound.title')}
+      >
+        {HOUND_LABEL}
+      </button>
+      <div
+        className="cockpit-source"
+        role="group"
+        aria-label={t('operate.header.source.aria')}
+        title={
+          source === 'companion'
+            ? t('operate.header.source.title.listening', { active: radio.sourceLabel || SOURCE_NATIVE, addr })
+            : t('operate.header.source.title', { active: radio.sourceLabel || SOURCE_NATIVE, addr })
+        }
+      >
+        <button type="button" className={`cs-opt${source === 'native' ? ' active' : ''}`} aria-pressed={source === 'native'} onClick={() => frame.onSourceChange?.('native')} title={t('operate.header.source.native.title')}>
+          ◉ {SOURCE_NATIVE}
+        </button>
+        <button type="button" className={`cs-opt${source === 'companion' ? ' active' : ''}`} aria-pressed={source === 'companion'} onClick={() => frame.onSourceChange?.('companion')} title={t('operate.header.source.companion.title', { addr })}>
+          ⇄ {SOURCE_COMPANION}
+        </button>
+      </div>
+      <button type="button" className="cockpit-popout icon" onClick={() => frame.onSpot?.(frame.dxCall || '')} aria-label={t('operate.header.spot.aria')} title={t('operate.header.spot.title')}>
+        📢
+      </button>
+    </div>
+  )
+}
+
+/** More ▾: the tool groups whose home is the line's menu at this width (the app's non-modal menu). */
+function MoreMenu({ children }: { children: ReactNode }) {
+  return (
+    <MenuRoot>
+      <RM.Trigger asChild>
+        <button type="button" className="theme-chip rl-more" title={t('radioLine.more.title')}>
+          {t('radioLine.more.label')}
+          <ChevronDown size={12} aria-hidden="true" />
+        </button>
+      </RM.Trigger>
+      <RM.Portal>
+        <MenuContent className="ui-menu rl-more-menu" sideOffset={4} align="end" collisionPadding={8}>
+          {children}
+        </MenuContent>
+      </RM.Portal>
+    </MenuRoot>
+  )
+}
+
+/** The radio line widget (see the header). */
+export function RadioLineWidget(_: CockpitWidgetProps) {
+  const radio = useFtRadio()
+  const wf = useFtWaterfall()
+  const line = useFtLine()
+  const frame = useFtFrame()
+  const info = useFrameInfo()
+  const decodes = useFtDecodes()
+  const [tuneStep, setTuneStep] = useTuneStep()
+  // The shell's slot is held only at md, the one width class whose station tools stand there.
+  const slot = useShellSlot('modeTools', info.tier === 'md')
+  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available)
+  if (!radio || !wf || !line) return null
+  const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
+  const rows = radioLineRows(info.tier)
+  const more = [homes.decode === 'more' ? <DecodeTools key="d" /> : null, homes.station === 'more' ? <StationTools key="s" /> : null].filter(Boolean)
+  const band = (
+    <div className="rl-band">
+      <FrequencyControl
+        channels={line.bandPlan}
+        dialMhz={radio.dialMhz}
+        band={radio.band}
+        mode={radio.sideband}
+        variant="compact"
+        showReadout={false}
+        showModeToggle={false}
+        onSet={(mhz, b, mode) => frame.onSetFrequency?.(mhz, b, mode)}
+      />
+    </div>
+  )
+  const tiers = <FtTierGroup tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
+  const dial = (
+    <div className="rl-dial">
+      <CockpitDial radio={radio} onSnap={frame.onSnap} onCommitDial={commitDial} digitTune wheelSensitivity={line.wheelSensitivity} />
+    </div>
+  )
+  const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} />
+  const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
+  const moreMenu = more.length > 0 ? <MoreMenu>{more}</MoreMenu> : null
+  return (
+    <div className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
+      {rows === 1 ? (
+        <div className="rl-row">
+          {band}
+          {tiers}
+          {dial}
+          {step}
+          {split}
+          <span className="rl-spring" />
+          {homes.decode === 'line' && <DecodeTools />}
+          {homes.station === 'line' && <StationTools />}
+          {moreMenu}
+        </div>
+      ) : (
+        // Two rows (below md): the band, the dial and the step pair; then More ▾ FIRST, so the tools it holds
+        // are reachable however narrow the row, then the tier group and Split.
+        <>
+          <div className="rl-row">
+            {band}
+            {dial}
+            {step}
+          </div>
+          <div className="rl-row">
+            {moreMenu}
+            {tiers}
+            {split}
+            {homes.decode === 'line' && <DecodeTools />}
+          </div>
+        </>
+      )}
+      {homes.station === 'shell' && slot.el ? createPortal(<StationTools />, slot.el) : null}
+    </div>
+  )
+}

@@ -46,8 +46,8 @@ afterEach(() => {
 const html = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
 
 describe('every FT widget renders alone, from the stores', () => {
-  it('the ten are registered, each a cockpit widget with its component', () => {
-    expect(FT_IDS).toEqual(['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
+  it('the eleven are registered, each a cockpit widget with its component', () => {
+    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
     for (const id of FT_IDS) expect(widgetById(id)?.source, id).toBe('cockpit')
   })
 
@@ -127,7 +127,7 @@ describe('every FT widget renders alone, from the stores', () => {
 })
 
 describe('no FT widget draws a stop control', () => {
-  it('sweeps all ten over a live station: no control named for a stop, and the sweep reads controls', async () => {
+  it('sweeps all eleven over a live station: no control named for a stop, and the sweep reads controls', async () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     const found: string[] = []
     let controls = 0

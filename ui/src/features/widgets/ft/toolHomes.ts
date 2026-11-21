@@ -1,0 +1,32 @@
+// WHERE THE RADIO LINE'S TOOLS STAND — one home per tool group, decided by a pure function of the frame's
+// width class, what the board holds and whether the shell offers its slot. Never by measuring content, so a
+// tool cannot move because a label grew or a state changed: only a width class, a board edit or the window
+// moving the frame between screens moves it.
+//
+//   · DECODE TOOLS (decode depth, the Rx and Tx offsets, Decode): in the radio line from lg; narrower, in
+//     the waterfall's title bar where the board holds a waterfall; else in the radio line's More ▾.
+//   · STATION TOOLS (● Rec, Hound, the signal source, Spot): in the radio line from lg; at md, in the
+//     shell's second row when this frame is the window's main screen (the shell has its slot to offer);
+//     else in the radio line's More ▾.
+// A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
+import type { BoardTier } from '../../boards/boardGrid'
+
+export type DecodeToolsHome = 'line' | 'waterfall' | 'more'
+export type StationToolsHome = 'line' | 'shell' | 'more'
+
+export interface ToolHomes {
+  decode: DecodeToolsHome
+  station: StationToolsHome
+}
+
+const WIDE: ReadonlySet<BoardTier> = new Set<BoardTier>(['lg', 'xl', 'xxl', 'xxxl'])
+
+/** The homes of the radio line's two tool groups (see the header). An unknown width class is the
+ *  narrowest reading: nothing is placed on a line that may not hold it. */
+export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlySet<string>, hasShellSlot: boolean): ToolHomes {
+  const wide = frameTier != null && WIDE.has(frameTier)
+  return {
+    decode: wide ? 'line' : widgetsOnBoard.has('waterfall') ? 'waterfall' : 'more',
+    station: wide ? 'line' : frameTier === 'md' && hasShellSlot ? 'shell' : 'more',
+  }
+}

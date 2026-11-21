@@ -41,6 +41,9 @@ import { useFtDecodes, useFtLog, useFtNeeds, useFtQso, useFtRadio, useFtRoster, 
 import { selectStation, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
+import { useFrameInfo } from '../../boards/BoardFrame'
+import { toolHomes } from './toolHomes'
+import { DecodeTools } from './RadioLine'
 import type { QsoStatus } from '../../../types'
 
 // ── The decode windows' rolling histories, one pair per window ─────────────────────────────────────
@@ -292,6 +295,10 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
   const wf = useFtWaterfall()
   const frame = useFtFrame()
   const [calls, setCalls] = useState(() => surfaceGet(WF_CALLS_KEY) !== '0')
+  // The radio line's decode tools stand in this title bar where the line has no room for them (toolHomes);
+  // a board with no radio line has none to give.
+  const info = useFrameInfo()
+  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false).decode === 'waterfall'
   const overlay = useMemo(
     () => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband) : null),
     [d, radio],
@@ -334,6 +341,8 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
       tagLanes={WF_CALL_LANES}
       onTag={tune ? (hz) => tune(Math.round(hz), 'rx') : undefined}
       headerExtra={
+        <>
+        {decodeHere && <DecodeTools />}
         <button
           type="button"
           className={`wf-popout wf-calls${calls ? ' on' : ''}`}
@@ -347,6 +356,7 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
         >
           {t('waterfall.tags.toggle.label')}
         </button>
+        </>
       }
       txBlanks
     />

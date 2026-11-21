@@ -34,7 +34,7 @@
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.
-import { useLayoutEffect, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, type ReactElement, type ReactNode } from 'react'
 import { BoardCanvas, BoardHead, type BoardItemContext } from './BoardCanvas'
 import type { Board, BoardCatalog } from './boardSchema'
 import type { BoardTier, ResolvedItem } from './boardGrid'
@@ -64,6 +64,23 @@ export type BoardFrameProps =
       onHeadFill?: (tier: BoardTier, em: number | null) => void
     })
   | (CanvasProps & { frame: 'free'; strip?: never; dock?: never; onHeadFill?: never })
+
+/** What a widget may know of the frame it stands in: the frame's own width class and the widgets its
+ *  board holds (in either region, at any width class). Outside a frame: no class, no widgets. */
+export interface FrameInfo {
+  tier: BoardTier | null
+  widgets: ReadonlySet<string>
+}
+const NO_FRAME: FrameInfo = Object.freeze({ tier: null, widgets: new Set<string>() })
+const FrameCtx = createContext<FrameInfo>(NO_FRAME)
+
+/** A frame's info for what stands in it: BoardFrame provides it; a test host or a pop-out may too. */
+export const FrameInfoProvider = FrameCtx.Provider
+
+/** The frame this widget stands in (see `FrameInfo`). */
+export function useFrameInfo(): FrameInfo {
+  return useContext(FrameCtx)
+}
 
 /** The extra room, in em, a frame must have over its strip, dock and canvas floor to keep its dock. */
 export const FOLD_SLACK_EM = 6
@@ -103,22 +120,29 @@ export function BoardFrame(props: BoardFrameProps) {
     ro.observe(frame)
     return () => ro.disconnect()
   }, [ref, operating, tier])
+  const board = props.board
+  const info = useMemo<FrameInfo>(() => {
+    const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
+    return { tier, widgets: new Set(ids) }
+  }, [board, tier])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
   const canvas = <BoardCanvas {...region} />
   if (props.frame === 'free') {
     return (
       <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>
-        {canvas}
+        <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
       </main>
     )
   }
   return (
     <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>
       {/* Keyed by the board: a board with a head after one without measures its own head from the start. */}
-      <BoardHead key={props.board.id} {...region} onHeadFill={props.onHeadFill} />
-      {props.strip}
-      {canvas}
-      {props.dock}
+      <FrameCtx.Provider value={info}>
+        <BoardHead key={props.board.id} {...region} onHeadFill={props.onHeadFill} />
+        {props.strip}
+        {canvas}
+        {props.dock}
+      </FrameCtx.Provider>
     </main>
   )
 }

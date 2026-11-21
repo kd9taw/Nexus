@@ -484,7 +484,11 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
 
   /** The portal FT's Band Activity leaves open (see the expectation below): its Hide calls menu, the popper
    *  and its focus guard, by the chip that opens it. Any other portal, or this one from another opener, is a red. */
-  const FT_FILTER_MENU_PORTALS = [`bandActivity: div.- under "${t('hideCalls.chip.label').slice(0, 20)}"`, `bandActivity: span.- under "${t('hideCalls.chip.label').slice(0, 20)}"`].sort()
+  const FT_FILTER_MENU_PORTALS = [
+    ...[t('hideCalls.chip.label')].flatMap((n) => [`bandActivity: div.- under "${n.slice(0, 20)}"`, `bandActivity: span.- under "${n.slice(0, 20)}"`]),
+    // FT's radio line: its More modes ▾ and its More ▾, the same non-modal menu.
+    ...[t('radioLine.moreModes.label'), t('radioLine.more.label')].flatMap((n) => [`radioLine: div.- under "${n.slice(0, 20)}"`, `radioLine: span.- under "${n.slice(0, 20)}"`]),
+  ].sort()
 
   it('no widget, opened every way it opens, draws a transmit or stop control anywhere in the document', async () => {
     const found = new Set<string>()
@@ -532,10 +536,10 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     expect(opened.length, 'no press opened anything: the sweep read only what the registry sweep reads').toBeGreaterThan(3)
     expect(opened.some((o) => o.startsWith('spotsBoard')) && opened.some((o) => o.startsWith('neededBoard')) && opened.some((o) => o.startsWith('pota'))).toBe(true)
     expect([...found]).toEqual([])
-    // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The one listed:
-    // FT Band Activity's Hide calls filter menu (a Radix menu with its focus guard), opened through the app's one
-    // non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and in Chrome the menustop probe and the
-    // stop layer that stands Stop TX above every overlay). It is FT's today, in the FT cockpit.
+    // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:
+    // FT Band Activity's Hide calls filter menu and the radio line's two menus (each a Radix menu with its focus
+    // guard), opened through the app's one non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and
+    // in Chrome the menustop probe and the stop layer that stands Stop TX above every overlay).
     expect([...portals].sort()).toEqual(FT_FILTER_MENU_PORTALS)
   })
 

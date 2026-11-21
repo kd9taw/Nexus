@@ -192,69 +192,8 @@ export function CockpitHeader({
   const powerValue = power?.value
   const radio = snap.radio
   const catOk = radio.catOk === true
-  const dial = radio.dialMhz
-  const readoutRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
   usePopoverLift(headRef, pinned)
-
-  // Wheel tuning over the readout (Phone/CW hunting) AND per-digit tuning, on ONE listener.
-  //
-  // WHY ONE. The digit hit regions render inside `.ch-readout`, the element this listener is on,
-  // so a handler of their own would see every event twice — and with two optimistic targets and
-  // two coalescers the two writes race, latest wins, and the digit's move is the one silently
-  // discarded (measured). Here the digit under the pointer only chooses the STEP for that event,
-  // so there is still one accumulator, one target and one flush: double-handling is
-  // unrepresentable rather than guarded, and the selected step keeps driving everything it drives
-  // today (the nudge buttons, the scope wheel, and the non-digit parts of the readout).
-  //
-  // Disabled while CAT is down or the transmitter is up — never move the VFO under a live over.
-  //
-  // ⚠️ `radio.txBusyReason` IS THE GATE, and `transmitting`/`tuning` are kept only as a
-  // belt-and-braces for a snapshot too old to carry it. Those two flags alone were the bug
-  // (2026-08-05): they reimplement `Engine::tx_owner()` and know 2 of its 7 owners, because
-  // `transmitting` is written ONLY by the FT slot-TX path. A held mic key, the voice keyer, CW,
-  // RTTY and SSTV all read as "transmitter free" through them. The soundcard modes happen to be
-  // caught downstream by `tx_until_ms`; manual PTT is DELIBERATELY not (`tempo_audio::service`:
-  // "a section/mode change must always reach the rig"), so this gate was the only thing there
-  // and it was open. One notch on the 1 MHz digit then moves the VFO under a keyed
-  // transmitter — and if it carries across a band edge, halts the over and re-commands mode too.
-  //
-  // Do NOT re-derive this from flags. Ask the arbiter; it ships the reason with the answer.
-  const tuneBy = useWheelTune(readoutRef, {
-    dialMhz: dial,
-    sideband: radio.sideband || 'USB',
-    enabled:
-      (wheelTune || digitTune) &&
-      catOk &&
-      !radio.txBusyReason &&
-      !radio.transmitting &&
-      !radio.rigKeyed && // radio-side keying (mic/straight key, #57) — same live-over rule
-      !radio.tuning,
-    stepHz: wheelStepHz,
-    sensitivity: wheelSensitivity,
-    resolveStepHz: digitTune
-      ? (t) => {
-          const dec = (t as Element | null)?.closest?.('[data-decade]')?.getAttribute('data-decade')
-          // A digit: exactly its decade, so `target += 10**n` gives VFO carry for free.
-          if (dec != null) return 10 ** Number(dec)
-          // Not a digit (the '.', the MHz unit, the band chip, the wrapper's own padding): the
-          // selected step where the operator already has it, and DECLINE otherwise so the
-          // cockpits without uniform wheel-tune keep their page scroll everywhere but the digits.
-          return wheelTune ? wheelStepHz : null
-        }
-      : undefined,
-    // The operator accepted VFO carry past a band edge ON THE CONDITION that the edge is visible.
-    // Stopping in silence was right for a 100 Hz creep and wrong for a 1 MHz digit notch, which
-    // reaches the edge on the first click — so say where the dial parked, and NAME THE EDGE:
-    // "stopped at 7.3000" alone leaves the operator guessing which wall they met. `info`, not
-    // `error`: nothing was refused, and an error toast is routed to the assertive live region
-    // (i.e. spoken), which would announce a supported destination as a failure.
-    onEdge: (mhz) => {
-      const said = edgeMessage(dial, mhz)
-      if (said) pushToast(said, 'info', 3000)
-    },
-    onSnap,
-  })
 
   // ON AIR is the ARBITER's answer, not the FT slot flag: `transmitting` is written only
   // by the slot/beacon TX path, so a voice over, CW sending, the tune carrier, a held mic
@@ -351,43 +290,7 @@ export function CockpitHeader({
       <div className="ch-freq">
         {/* The VFO display is a well (styles.css DISPLAY WELLS): dark in both themes. Only the
             readout — the band control, Tune and ATU beside it are controls and stay on the frame. */}
-        <div
-          className="ch-readout well"
-          ref={readoutRef}
-          title={
-            // The red readout's reason when the data MODE is the whole licence lock; every other
-            // lock keeps the red readout alone, as before.
-            radio.dataModeRefusal
-              ? dataModeLockTitle(radio.dataModeRefusal)
-              : digitTune
-                ? t('cockpit.header.readout.digitTune.title')
-                : wheelTune
-                  ? t('cockpit.header.readout.wheelTune.title')
-                  : undefined
-          }
-        >
-          <FrequencyReadout
-            dialMhz={dial}
-            size="hero"
-            editable={onCommitDial != null}
-            disabled={!catOk}
-            // TX-red means "you must not key here", so it is the LICENCE's answer, not the UI
-            // band table's. Derived from `!bandLabelForMhz(dial)` it alarm-coloured the readout
-            // for a whole off-band session — and receiving off the ham bands (WWV, shortwave,
-            // CB, marine, the gaps between band edges) is a supported use case, operator ruling
-            // 2026-08-13. `radio.txAllowed` is the backend's privileges answer for this dial AND
-            // mode: it knows the non-US `Open` class, and the no-privilege gaps INSIDE a band
-            // that a frequency table cannot see (a General on 14.010 read as fine before).
-            txBlocked={!radio.txAllowed}
-            onCommit={onCommitDial}
-            digitTune={digitTune}
-            onTuneHz={tuneBy}
-            // THE optimistic dial, and the only readout in the app that gets one: the main dial of
-            // a remote cockpit. Passed explicitly rather than read from the context inside the
-            // readout, because every other readout in the tree (the top bar, Settings, the memory
-            // rows) must keep showing the station's own number and nothing else.
-          />
-        </div>
+        <CockpitDial radio={radio} onSnap={onSnap} onCommitDial={onCommitDial} wheelTune={wheelTune} digitTune={digitTune} wheelStepHz={wheelStepHz} wheelSensitivity={wheelSensitivity} />
         {frequencyExtras && <div className="ch-freq-extras">{frequencyExtras}</div>}
         <div className="ch-band">{bandControl}</div>
       </div>
@@ -400,6 +303,130 @@ export function CockpitHeader({
           keeps them flush right on whichever line they land. With no mode controls passed they
           stay the header item they always were. */}
       {children != null ? <div className="ch-mode-extras">{children}{actionsBox}</div> : actionsBox}
+    </div>
+  )
+}
+
+/**
+ * THE MAIN DIAL — the hero readout every cockpit header draws, with its wheel and per-digit tuning, as one
+ * component so FT's radio line (features/widgets/ft/RadioLine) draws the same dial with the same gates.
+ * Moved out of the header unchanged: the same element, the same title, the same one listener.
+ */
+export function CockpitDial({
+  radio,
+  onSnap,
+  onCommitDial,
+  wheelTune = false,
+  digitTune = false,
+  wheelStepHz = 100,
+  wheelSensitivity,
+}: {
+  radio: AppSnapshot['radio']
+  onSnap?: (s: AppSnapshot) => void
+  onCommitDial?: (mhz: number) => void
+  wheelTune?: boolean
+  digitTune?: boolean
+  wheelStepHz?: number
+  wheelSensitivity?: number
+}) {
+  const catOk = radio.catOk === true
+  const dial = radio.dialMhz
+  const readoutRef = useRef<HTMLDivElement>(null)
+  // Wheel tuning over the readout (Phone/CW hunting) AND per-digit tuning, on ONE listener.
+  //
+  // WHY ONE. The digit hit regions render inside `.ch-readout`, the element this listener is on,
+  // so a handler of their own would see every event twice — and with two optimistic targets and
+  // two coalescers the two writes race, latest wins, and the digit's move is the one silently
+  // discarded (measured). Here the digit under the pointer only chooses the STEP for that event,
+  // so there is still one accumulator, one target and one flush: double-handling is
+  // unrepresentable rather than guarded, and the selected step keeps driving everything it drives
+  // today (the nudge buttons, the scope wheel, and the non-digit parts of the readout).
+  //
+  // Disabled while CAT is down or the transmitter is up — never move the VFO under a live over.
+  //
+  // ⚠️ `radio.txBusyReason` IS THE GATE, and `transmitting`/`tuning` are kept only as a
+  // belt-and-braces for a snapshot too old to carry it. Those two flags alone were the bug
+  // (2026-08-05): they reimplement `Engine::tx_owner()` and know 2 of its 7 owners, because
+  // `transmitting` is written ONLY by the FT slot-TX path. A held mic key, the voice keyer, CW,
+  // RTTY and SSTV all read as "transmitter free" through them. The soundcard modes happen to be
+  // caught downstream by `tx_until_ms`; manual PTT is DELIBERATELY not (`tempo_audio::service`:
+  // "a section/mode change must always reach the rig"), so this gate was the only thing there
+  // and it was open. One notch on the 1 MHz digit then moves the VFO under a keyed
+  // transmitter — and if it carries across a band edge, halts the over and re-commands mode too.
+  //
+  // Do NOT re-derive this from flags. Ask the arbiter; it ships the reason with the answer.
+  const tuneBy = useWheelTune(readoutRef, {
+    dialMhz: dial,
+    sideband: radio.sideband || 'USB',
+    enabled:
+      (wheelTune || digitTune) &&
+      catOk &&
+      !radio.txBusyReason &&
+      !radio.transmitting &&
+      !radio.rigKeyed && // radio-side keying (mic/straight key, #57) — same live-over rule
+      !radio.tuning,
+    stepHz: wheelStepHz,
+    sensitivity: wheelSensitivity,
+    resolveStepHz: digitTune
+      ? (t) => {
+          const dec = (t as Element | null)?.closest?.('[data-decade]')?.getAttribute('data-decade')
+          // A digit: exactly its decade, so `target += 10**n` gives VFO carry for free.
+          if (dec != null) return 10 ** Number(dec)
+          // Not a digit (the '.', the MHz unit, the band chip, the wrapper's own padding): the
+          // selected step where the operator already has it, and DECLINE otherwise so the
+          // cockpits without uniform wheel-tune keep their page scroll everywhere but the digits.
+          return wheelTune ? wheelStepHz : null
+        }
+      : undefined,
+    // The operator accepted VFO carry past a band edge ON THE CONDITION that the edge is visible.
+    // Stopping in silence was right for a 100 Hz creep and wrong for a 1 MHz digit notch, which
+    // reaches the edge on the first click — so say where the dial parked, and NAME THE EDGE:
+    // "stopped at 7.3000" alone leaves the operator guessing which wall they met. `info`, not
+    // `error`: nothing was refused, and an error toast is routed to the assertive live region
+    // (i.e. spoken), which would announce a supported destination as a failure.
+    onEdge: (mhz) => {
+      const said = edgeMessage(dial, mhz)
+      if (said) pushToast(said, 'info', 3000)
+    },
+    onSnap,
+  })
+  return (
+    <div
+      className="ch-readout well"
+      ref={readoutRef}
+      title={
+        // The red readout's reason when the data MODE is the whole licence lock; every other
+        // lock keeps the red readout alone, as before.
+        radio.dataModeRefusal
+          ? dataModeLockTitle(radio.dataModeRefusal)
+          : digitTune
+            ? t('cockpit.header.readout.digitTune.title')
+            : wheelTune
+              ? t('cockpit.header.readout.wheelTune.title')
+              : undefined
+      }
+    >
+      <FrequencyReadout
+        dialMhz={dial}
+        size="hero"
+        editable={onCommitDial != null}
+        disabled={!catOk}
+        // TX-red means "you must not key here", so it is the LICENCE's answer, not the UI
+        // band table's. Derived from `!bandLabelForMhz(dial)` it alarm-coloured the readout
+        // for a whole off-band session — and receiving off the ham bands (WWV, shortwave,
+        // CB, marine, the gaps between band edges) is a supported use case, operator ruling
+        // 2026-08-13. `radio.txAllowed` is the backend's privileges answer for this dial AND
+        // mode: it knows the non-US `Open` class, and the no-privilege gaps INSIDE a band
+        // that a frequency table cannot see (a General on 14.010 read as fine before).
+        txBlocked={!radio.txAllowed}
+        onCommit={onCommitDial}
+        digitTune={digitTune}
+        onTuneHz={tuneBy}
+        // THE optimistic dial, and the only readout in the app that gets one: the main dial of
+        // a remote cockpit. Passed explicitly rather than read from the context inside the
+        // readout, because every other readout in the tree (the top bar, Settings, the memory
+        // rows) must keep showing the station's own number and nothing else.
+      />
     </div>
   )
 }

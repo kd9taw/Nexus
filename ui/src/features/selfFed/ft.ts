@@ -18,6 +18,8 @@
 //   · `waterfall` — what the waterfall is drawn against beyond the radio: the tier, the marker width,
 //     the theme. Its FRAMES are not a slice: the waterfall fetches its own rows (api `getSpectrumRow`)
 //     wherever it stands, so nothing of them passes through App.
+//   · `line` — what the radio line draws its band and dial against beyond the radio: the band plan, the
+//     companion's listen address (the source group's tooltip), the wheel's sensitivity.
 //   · `log` — what the callsign card, the stats and the recent contacts read beside the roster and the
 //     radio: the log tick, the contest (its log and its switch), worked-before's mode match, the hunt
 //     and the activation.
@@ -30,7 +32,7 @@
 //
 // Nothing reads these yet: the FT cockpit keeps reading its props, unchanged.
 import type { NeedBandScopes } from '../needs'
-import type { AppSnapshot, DecodeRow, LateDecodes, NeedAlert, NeedTag, QsoStatus, RadioStatus, Station, Tier } from '../../types'
+import type { AppSnapshot, BandChannel, DecodeRow, LateDecodes, NeedAlert, NeedTag, QsoStatus, RadioStatus, Station, Tier } from '../../types'
 import { sliceStore } from './sliceStore'
 
 export interface FtDecodeFeed {
@@ -82,6 +84,12 @@ export interface FtLogFeed {
   activation?: AppSnapshot['activation']
 }
 
+export interface FtLineFeed {
+  bandPlan: BandChannel[]
+  companionAddr?: string
+  wheelSensitivity: number
+}
+
 export interface FtSlices {
   decodes: FtDecodeFeed
   roster: FtRosterFeed
@@ -90,6 +98,7 @@ export interface FtSlices {
   needs: FtNeeds
   waterfall: FtWaterfallFeed
   log: FtLogFeed
+  line: FtLineFeed
 }
 
 /** The FT slices from what App holds: the snapshot, the tier on the air, the needs it built, and the
@@ -100,6 +109,7 @@ export function ftSlicesFrom(
   needs: FtNeeds,
   waterfall: { markerWidthHz?: number | null; theme: string },
   fdActive: boolean,
+  line: FtLineFeed = { bandPlan: [], wheelSensitivity: 1 },
 ): FtSlices {
   const r = snap.radio
   return {
@@ -138,6 +148,7 @@ export function ftSlicesFrom(
       ...(snap.hunt !== undefined ? { hunt: snap.hunt } : {}),
       ...(snap.activation !== undefined ? { activation: snap.activation } : {}),
     },
+    line,
   }
 }
 
@@ -148,6 +159,7 @@ const radio = sliceStore<RadioStatus>()
 const needs = sliceStore<FtNeeds>()
 const waterfall = sliceStore<FtWaterfallFeed>()
 const log = sliceStore<FtLogFeed>()
+const line = sliceStore<FtLineFeed>()
 
 /** App, during its render, where it has built the values (see sliceStore `stage`). */
 export function stageFtSlices(s: FtSlices | undefined): void {
@@ -158,6 +170,7 @@ export function stageFtSlices(s: FtSlices | undefined): void {
   needs.stage(s?.needs)
   waterfall.stage(s?.waterfall)
   log.stage(s?.log)
+  line.stage(s?.line)
 }
 
 /** Outside a render (a test host, a probe page): the slices, readers told at once. */
@@ -169,6 +182,7 @@ export function publishFtSlices(s: FtSlices | undefined): void {
   needs.publish(s?.needs)
   waterfall.publish(s?.waterfall)
   log.publish(s?.log)
+  line.publish(s?.line)
 }
 
 /** The decode windows' feed. Undefined before App stages it. */
@@ -204,4 +218,9 @@ export function useFtWaterfall(): FtWaterfallFeed | undefined {
 /** The log tick, the contest, the hunt and the activation. */
 export function useFtLog(): FtLogFeed | undefined {
   return log.use()
+}
+
+/** What the radio line draws its band and dial against. */
+export function useFtLine(): FtLineFeed | undefined {
+  return line.use()
 }

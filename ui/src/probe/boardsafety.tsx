@@ -132,6 +132,7 @@ publishFtSlices({
   needs: { needByCall: new Map([['K1CW', 'NewBand']]), needAlertsByCall: new Map([['K1CW', [NEED]]]) },
   waterfall: { tier: 'FT8', markerWidthHz: null, theme: 'dark' },
   log: { fieldDay: null, fdActive: false },
+  line: { bandPlan: [], wheelSensitivity: 1 },
 })
 
 /** The section's dock key and stop, by the names its cockpit draws (as boards.safety.test.tsx). */
@@ -198,6 +199,16 @@ const withHead = (b: Board): Board => ({ ...b, head: { lg: { cols: 1, cells: [{ 
 
 const st = (x: number, y: number, ...widgets: string[]) => ({ x, y, w: 1, h: 1, items: widgets.map((widget) => ({ widget })) })
 function board(name: string): Board {
+  // `ftline`: FT's own head (the radio line over the waterfall) over the Roster board's feeds, for a look at
+  // the head as it will stand. Not one of the probe's swept boards.
+  if (name === 'ftline' && frame === 'ft') {
+    return gated({ v: 1, id: name, name, frame,
+      head: { lg: { cols: 1, cells: [st(0, 0, 'radioLine'), st(0, 1, 'waterfall')] } },
+      layouts: {
+        md: { cols: 2, colWeights: [1.2, 1], cells: [st(0, 0, 'callRoster'), st(1, 0, 'bandActivity', 'rxfreq')] },
+        lg: { cols: 3, colWeights: [1.2, 1, 0.5], cells: [st(0, 0, 'callRoster'), st(1, 0, 'bandActivity', 'rxfreq'), st(2, 0, 'recall', 'stats')] },
+      } }, catalog)
+  }
   return withHead(boardOf(name))
 }
 function boardOf(name: string): Board {
@@ -229,6 +240,8 @@ function boardOf(name: string): Board {
 const renderWidget = ({ item }: BoardItemContext) =>
   item.widget === 'probeRadio' ? (
     <div className="radio-line" style={{ height: tall ? 640 : 36 }}>radio line</div>
+  ) : item.widget === 'radioLine' ? (
+    <WidgetView id="radioLine" instance={`probe.${frame}.${item.key}`} />
   ) : item.widget === 'probeScope' ? (
     <div className="scope" style={{ height: 120 }}>scope</div>
   ) : (

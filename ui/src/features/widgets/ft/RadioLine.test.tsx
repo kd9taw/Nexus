@@ -1,0 +1,190 @@
+// @vitest-environment jsdom
+//
+// FT'S RADIO LINE (features/widgets/ft/RadioLine), the shell's slot (shell/shellSlots) and the tool homes in
+// use (toolHomes): the line's rows are the frame's width class alone; each tool group stands in one home; the
+// tier group pins the last other mode and keeps MSK144's period place; the handlers are the frame's; nothing
+// in it comes and goes with the radio's state; the shell's row is untouched until the line holds its slot.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+
+vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
+
+import { FtTierGroup, OTHER_TIERS, RadioLineWidget, radioLineRows } from './RadioLine'
+import { WaterfallWidget } from './FtWidgets'
+import { FtFrameProvider, type FtFrameActions } from './ftFrame'
+import { FrameInfoProvider, type FrameInfo } from '../../boards/BoardFrame'
+import { ShellSlotHost } from '../../../shell/shellSlots'
+import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.testkit'
+import { publishFtSlices } from '../../selfFed/ft'
+import { BOARD_TIERS, type BoardTier } from '../../boards/boardGrid'
+import { t } from '../../../i18n'
+
+beforeEach(() => {
+  localStorage.clear()
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement['getContext']
+  resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+})
+afterEach(() => {
+  cleanup()
+  resetWidgetStores(null)
+})
+
+const ON_BOARD = new Set(['radioLine', 'waterfall', 'callRoster'])
+function line(tier: BoardTier | null, actions: Partial<FtFrameActions> = {}, widgets: ReadonlySet<string> = ON_BOARD, shell = false) {
+  const info: FrameInfo = { tier, widgets }
+  return render(
+    <>
+      {shell && <ShellSlotHost name="modeTools" className="shell-group mode-tools" />}
+      <FrameInfoProvider value={info}>
+        <FtFrameProvider actions={{ onCall: () => {}, ...actions }}>
+          <RadioLineWidget instance="t" />
+        </FtFrameProvider>
+      </FrameInfoProvider>
+    </>,
+  )
+}
+const lineEl = () => document.querySelector<HTMLElement>('.radio-line')!
+const groups = () => [...lineEl().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'))
+const DECODE = () => t('radioLine.decodeTools.aria')
+const STATION = () => t('radioLine.stationTools.aria')
+
+describe('rows by the frame’s width class alone', () => {
+  it('two below md, one from md', () => {
+    expect(BOARD_TIERS.map(radioLineRows)).toEqual([2, 2, 1, 1, 1, 1, 1])
+    expect(radioLineRows(null)).toBe(2)
+    for (const tier of BOARD_TIERS) {
+      line(tier)
+      expect(lineEl().getAttribute('data-rows'), tier).toBe(String(radioLineRows(tier)))
+      expect(lineEl().querySelectorAll(':scope > .rl-row').length, tier).toBe(radioLineRows(tier))
+      cleanup()
+    }
+  })
+})
+
+describe('one home per tool group', () => {
+  it('from lg both groups stand in the line and there is no More', () => {
+    line('lg')
+    expect(groups()).toContain(DECODE())
+    expect(groups()).toContain(STATION())
+    expect(screen.queryByRole('button', { name: t('radioLine.more.label') })).toBeNull()
+  })
+
+  it('at md with a waterfall: decode tools in the waterfall’s title bar, station tools in the shell’s row when it offers its slot', () => {
+    line('md', {}, ON_BOARD, true)
+    expect(groups()).not.toContain(DECODE())
+    expect(groups()).not.toContain(STATION())
+    const slot = document.querySelector('[data-shell-slot="modeTools"]')!
+    expect(slot, 'the line did not take the shell’s slot').not.toBeNull()
+    expect(within(slot as HTMLElement).getByRole('group', { name: STATION() })).toBeTruthy()
+    cleanup()
+    // The waterfall draws the decode tools in its title bar, because the line stands on the board.
+    render(
+      <FrameInfoProvider value={{ tier: 'md', widgets: ON_BOARD }}>
+        <WaterfallWidget instance="w" />
+      </FrameInfoProvider>,
+    )
+    expect(screen.getAllByRole('group', { name: DECODE() }).length).toBe(1)
+    cleanup()
+    // CONTROL: a board with no radio line has no decode tools to give the waterfall.
+    render(
+      <FrameInfoProvider value={{ tier: 'md', widgets: new Set(['waterfall']) }}>
+        <WaterfallWidget instance="w" />
+      </FrameInfoProvider>,
+    )
+    expect(screen.queryByRole('group', { name: DECODE() })).toBeNull()
+  })
+
+  it('at md with no shell slot (a pop-out) and no waterfall, both groups are in More ▾, and nowhere else', () => {
+    line('md', {}, new Set(['radioLine']), false)
+    expect(groups()).not.toContain(DECODE())
+    expect(groups()).not.toContain(STATION())
+    expect(document.querySelector('[data-shell-slot]')).toBeNull()
+    expect(screen.getByRole('button', { name: t('radioLine.more.label') })).toBeTruthy()
+  })
+})
+
+describe('the shell’s slot', () => {
+  it('draws nothing until a line holds it, and goes when the line goes', () => {
+    const { container, unmount } = render(<ShellSlotHost name="modeTools" className="shell-group mode-tools" />)
+    expect(container.innerHTML).toBe('')
+    unmount()
+    const r = line('md', {}, ON_BOARD, true)
+    expect(document.querySelector('[data-shell-slot="modeTools"]')).not.toBeNull()
+    r.rerender(
+      <>
+        <ShellSlotHost name="modeTools" className="shell-group mode-tools" />
+      </>,
+    )
+    expect(document.querySelector('[data-shell-slot="modeTools"]')).toBeNull()
+  })
+
+  it('a line that does not need it (lg) never takes it', () => {
+    line('lg', {}, ON_BOARD, true)
+    expect(document.querySelector('[data-shell-slot]')).toBeNull()
+  })
+})
+
+describe('the tier group', () => {
+  it('FT8 · FT4 · FT2, More modes with the six others; choosing one pins it and calls the frame’s handler once', () => {
+    const onTierChange = vi.fn()
+    render(<FtTierGroup tier="FT8" periodSecs={15} onTierChange={onTierChange} />)
+    const pills = () => screen.getAllByRole('button', { pressed: undefined }).filter((b) => b.classList.contains('tier-btn') && !b.classList.contains('rl-more-modes')).map((b) => b.firstChild?.textContent)
+    expect(pills()).toEqual(['FT8', 'FT4', 'FT2'])
+    expect(screen.getByRole('button', { name: /^FT8/ }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'FT4' }))
+    expect(onTierChange).toHaveBeenLastCalledWith('FT4')
+    expect(OTHER_TIERS).toEqual(['WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W'])
+    cleanup()
+    // A pinned other mode, as a fourth pill, read back per window.
+    localStorage.setItem('nexus.ft.lastOtherTier', 'Q65')
+    render(<FtTierGroup tier="Q65" periodSecs={15} onTierChange={onTierChange} />)
+    expect(pills()).toEqual(['FT8', 'FT4', 'FT2', 'Q65'])
+    cleanup()
+    localStorage.setItem('nexus.ft.lastOtherTier', 'FT8')
+    render(<FtTierGroup tier="FT8" periodSecs={15} />)
+    expect(pills(), 'a stored value that is not another mode pins nothing').toEqual(['FT8', 'FT4', 'FT2'])
+  })
+
+  it('MSK144’s period has its place whatever the tier, and its control only on MSK144', () => {
+    const { rerender, container } = render(<FtTierGroup tier="FT8" periodSecs={15} />)
+    expect(container.querySelector('.rl-period-slot')).not.toBeNull()
+    expect(container.querySelector('.rl-period-slot select')).toBeNull()
+    rerender(<FtTierGroup tier="MSK144" periodSecs={15} />)
+    expect(container.querySelector('.rl-period-slot select')).not.toBeNull()
+  })
+})
+
+describe('the handlers are the frame’s, and nothing comes and goes with the radio', () => {
+  it('a tier pill and the source buttons call the frame’s handlers', () => {
+    const onTierChange = vi.fn()
+    const onSourceChange = vi.fn()
+    line('lg', { onTierChange, onSourceChange })
+    fireEvent.click(within(lineEl()).getByRole('button', { name: 'FT4' }))
+    expect(onTierChange).toHaveBeenCalledWith('FT4')
+    fireEvent.click(within(lineEl()).getByRole('button', { name: /Companion/ }))
+    expect(onSourceChange).toHaveBeenCalledWith('companion')
+  })
+
+  it('the same groups and controls with CAT down, transmitting, or on MSK144', () => {
+    const shape = () => [...lineEl().querySelectorAll('[role="group"], button, select, input')].map((e) => e.tagName + (e.getAttribute('role') ?? '')).length
+    line('lg')
+    const base = groups()
+    const n = shape()
+    for (const radio of [{ catOk: false }, { transmitting: true, txBusyReason: 'slot' }, { tuning: true }]) {
+      act(() => publishFtSlices({ ...FULL_FT, radio: { ...FULL_FT.radio, ...radio } as typeof FULL_FT.radio }))
+      expect(groups(), JSON.stringify(radio)).toEqual(base)
+      expect(shape(), JSON.stringify(radio)).toBe(n)
+    }
+  })
+
+  it('outside a frame it draws with no width class: two rows, tools in More, nothing that moves the rig', () => {
+    render(<RadioLineWidget instance="x" />)
+    expect(lineEl().getAttribute('data-rows')).toBe('2')
+    fireEvent.click(within(lineEl()).getByRole('button', { name: 'FT4' }))
+  })
+})

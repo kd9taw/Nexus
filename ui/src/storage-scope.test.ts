@@ -50,6 +50,9 @@ export const PER_SURFACE = [
   // Which tab each tabbed cell of a board shows (features/boards/boardTabs): UI state of THIS window, never
   // the board's, like the Awards view's tab below.
   'nexus.boards.tabs',
+  // FT's radio line: the last other mode used, pinned as a fourth pill (features/widgets/ft/RadioLine) — what
+  // THIS window was last switched to, like its tabs.
+  'nexus.ft.lastOtherTier',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',

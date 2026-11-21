@@ -11,10 +11,13 @@
 //     transmission (`transmits: 'starts'`) can start one only where the FT frame put it, never on a free
 //     board, in a side stage or in a test host. The board gate already keeps such widgets out of those
 //     places; this makes the same rule hold even for a widget drawn by hand.
+//   · THE RADIO LINE'S HANDLERS MOVE THE RIG AT MOST (the tier, the dial, the receive source, a snapshot
+//     applied); none keys a transmitter.
 //   · NOTHING HERE STOPS A TRANSMISSION OR ARMS ONE. There is no Stop TX, no TX enable, no Tune, no Tx row:
 //     those are the frame's own strip and dock. Working a station is the one sender here, and it is
 //     App's handler unchanged.
 import { createContext, useContext, type ReactNode } from 'react'
+import type { AppSnapshot, SourceKind, Tier } from '../../../types'
 
 export interface FtFrameActions {
   /** Work a decoded station (a double-click): App's handler, unchanged. THE ONE SENDER. */
@@ -34,6 +37,15 @@ export interface FtFrameActions {
   onOpenLogbook?: (call: string, id?: string | null) => void
   /** Whether the frame is the view on screen: a hidden one pauses its waterfall and asks the log less. */
   active?: boolean
+  // ── the radio line's: each moves the rig at most, and keys nothing ──────────────────────────────
+  /** Change the mode tier. */
+  onTierChange?: (t: Tier) => void
+  /** Move the dial (band, dial and mode as the band plan has them). */
+  onSetFrequency?: (dialMhz: number, band: string, mode: string) => void
+  /** Switch the receive source (the native engine or the companion over UDP). */
+  onSourceChange?: (k: SourceKind) => void
+  /** Apply a snapshot a radio-line call returned. */
+  onSnap?: (s: AppSnapshot) => void
 }
 
 const INERT: FtFrameActions = Object.freeze({ onCall: () => {} })

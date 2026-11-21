@@ -18,6 +18,8 @@
 // transmitting to describe a licence-class filter, and are reached only with those boards' filters opened.
 import { t } from '../../i18n'
 import { MOD_LABEL } from '../../platform'
+import { TIER_PILLS, tierTitle } from '../tierPills'
+import { DF_TX } from '../../components/DfField'
 import { T } from '../../i18n/T'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactElement } from 'react'
@@ -79,6 +81,34 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
   { widget: 'waterfall', text: () => t('waterfall.canvas.title', { mod: MOD_LABEL }), why: 'click-to-tune’s title: it moves the RX or TX audio offset' },
 ]
 
+/** FT'S RADIO LINE (features/widgets/ft/RadioLine) is the FT header's frequency controls as a widget: its
+ *  words name transmitting and tuning to say what each FREQUENCY control does, and none of them keys a
+ *  transmitter or stops one. Each is one exact catalogue string, matched against a control's title, its
+ *  aria-label or its accessible name, on the radio line only:
+ *    · each mode pill's tooltip (what the mode does on the air: "Transmit and receive", "Transmits on a
+ *      schedule"): a pill changes the tier;
+ *    · the dial's per-digit tuning title, and the step pair's "Tune up / down N Hz" (the VFO, at the two
+ *      steps the strip offers, its step and ten times it): they move the dial;
+ *    · Split's titles ("TX off your RX frequency", "TX N kHz lower / higher"): they set the split offset;
+ *    · the Tx offset field's name: it sets the audio offset the next over is sent on.
+ *  Read in the catalogue's words, so a reworded string is a red here, never a silent pass. */
+export const ALLOWED_RADIO_LINE: () => readonly string[] = () => {
+  const steps = [100, 1000]
+  return [
+    ...TIER_PILLS.map(tierTitle),
+    t('freq.readout.title.digitTune'),
+    ...steps.flatMap((hz) => [t('cockpit.tuning.down.aria', { hz }), t('cockpit.tuning.up.aria', { hz }), t('cockpit.tuning.down.title', { hz }), t('cockpit.tuning.up.title', { hz })]),
+    t('phone.split.off.title'),
+    t('phone.split.lower.title', { step: 1 }),
+    t('phone.split.higher.title', { step: 1 }),
+    t('operate.header.df.aria', { label: DF_TX }),
+    t('operate.header.df.title', { label: DF_TX }),
+  ]
+}
+
+/** The radio line's decode tools' own words (the Tx offset field), where they stand in the waterfall's title bar. */
+export const ALLOWED_DECODE_TOOLS: () => readonly string[] = () => [t('operate.header.df.aria', { label: DF_TX }), t('operate.header.df.title', { label: DF_TX })]
+
 /** The same, for a control's CONTENT rather than its title: a disclosure whose words describe a stop in
  *  order to say the control is not one. Each exactly one catalogue text on one widget. */
 export const ALLOWED_CONTENT: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
@@ -108,6 +138,9 @@ export function txControls(widget: string, root: Element): string[] {
       if (widget === ANTENNA_STOP.widget && str === name && ANTENNA_STOP.name.test(str)) continue
       if (str === el.getAttribute('title') && ALLOWED_WORDS.some((a) => a.widget === widget && a.text() === str)) continue
       if (str === el.textContent?.trim() && ALLOWED_CONTENT.some((a) => a.widget === widget && a.text() === str)) continue
+      if (widget === 'radioLine' && (str === el.getAttribute('title') || str === el.getAttribute('aria-label') || str === name) && ALLOWED_RADIO_LINE().includes(str)) continue
+      // The waterfall's title bar holds the radio line's decode tools where the line has no room (toolHomes).
+      if (widget === 'waterfall' && (str === el.getAttribute('title') || str === el.getAttribute('aria-label') || str === name) && ALLOWED_DECODE_TOOLS().includes(str)) continue
       out.push(`${widget}: ${str}`)
     }
   }
