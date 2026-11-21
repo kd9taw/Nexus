@@ -5,9 +5,9 @@
 // and nothing here imports a test runner: the probe page bundles it.
 //
 // WHAT IT GUARANTEES
-//   · THE CATALOGUE IS THE REAL WIDGET REGISTRY (features/widgets/registry), each entry with its own
-//     role and transmit class, standing in every frame its class allows. A board here can hold only
-//     what a board in the app could.
+//   · THE CATALOGUE IS THE REAL WIDGET REGISTRY'S (features/widgets/registry `WIDGET_CATALOG`), each
+//     entry with its own role, transmit class and frames. A board here can hold only what a board in
+//     the app could.
 //   · EVERY BOARD IS VALID AND IN THE STACK FORMAT: cells hold ordered stacks of widgets, and each
 //     board passes the one gate (boardSchema `coerceBoard`) with nothing dropped; `frameBoards`
 //     throws otherwise, so a generator bug is a red, never a quietly thinner sweep.
@@ -16,19 +16,19 @@
 //   · THE TWO ENDS ARE ALWAYS SWEPT: the empty board and the fullest one (every widget the frame
 //     may host, in stacks, at two tiers; filled to the item limit once a widget may stand twice).
 // The jsdom half sweeps seeds 1-6 per frame, the Chrome half seeds 1-3 (each file's header says so).
-import { WIDGETS, type WidgetEntry } from '../widgets/registry'
+import { WIDGET_CATALOG, type WidgetEntry } from '../widgets/registry'
 import { BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, normalizeLayout, type BoardCell, type BoardTier } from './boardGrid'
-import { boardCatalog, coerceBoard, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
+import { coerceBoard, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
 import type { FrameId } from './frames'
 import { rng } from './boards.testkit'
 
-/** A registry entry as the board engine reads it: its own id, role and transmit class, any frame. */
+/** A planted entry as the board engine reads it: its own id, role and transmit class, any frame. */
 export function specOf(w: Pick<WidgetEntry, 'id' | 'role' | 'transmits'>): BoardWidgetSpec {
   return { id: w.id, role: w.role, frames: 'any', transmits: w.transmits }
 }
 
 /** The board catalogue of the real registry. */
-export const REGISTRY_CATALOG: BoardCatalog = boardCatalog(WIDGETS.map(specOf))
+export const REGISTRY_CATALOG: BoardCatalog = WIDGET_CATALOG
 
 /** The widgets a frame may host, in the registry's order. */
 export function widgetsFor(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): string[] {

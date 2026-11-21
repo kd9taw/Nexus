@@ -21,6 +21,10 @@
 // widget has. The frame carries no size of its own (no class beyond the box's, no style): where it
 // stands and how big it is are the board's.
 //
+// A COCKPIT WIDGET (features/widgets/cockpitWidgets) is drawn by its own component in the same frame and
+// body, handed its instance and nothing else: it reads its data from the self-fed stores, so it draws
+// whether or not App lends anything.
+//
 // Nothing renders this yet: today's screens are unchanged.
 import { useMemo, useState, type CSSProperties } from 'react'
 import { BoxBody } from '../../components/panes/BoxBody'
@@ -51,11 +55,12 @@ export function WidgetView({ id, instance }: { id: string; instance: string }) {
     () => ({ selectedCall: station, onSelectCall: selectStation, focusBand: band, toggleFocusBand: toggleBand, intent }),
     [station, band, intent],
   )
-  if (!entry || !lent) return null
+  // A box draws over what App lends; a cockpit widget is self-fed and needs nothing lent.
+  if (!entry || (entry.source === 'box' && !lent)) return null
   return (
     <section className="pane-frame" data-slot={instance} data-widget={entry.id}>
       <div className="pane-body" style={textScale === 1 ? undefined : ({ '--box-text-scale': textScale } as CSSProperties)}>
-        <BoxBody pane={entry.pane} source={lent} selection={selection} instance={instance} />
+        {entry.source === 'box' ? <BoxBody pane={entry.pane} source={lent!} selection={selection} instance={instance} /> : <entry.component instance={instance} />}
       </div>
     </section>
   )
