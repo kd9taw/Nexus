@@ -202,9 +202,10 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
   }
 }
 
-/** The strip's form: `fitForm` on the widths as drawn, re-decided on every render and on every resize of the strip;
- *  the width class's guess (`stripForm`) until the strip is first measured. A strip that cannot be measured keeps the
- *  form it had. */
+/** The strip's form: `fitForm` on the widths as drawn, re-decided on every render and on every resize of the strip OR
+ *  OF ANY CELL IT MEASURES (the rotator strip fills in from its own poll and re-renders only itself, so its cell grows
+ *  with no render of the strip); the width class's guess (`stripForm`) until the strip is first measured. A strip that
+ *  cannot be measured keeps the form it had. */
 function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean, rotor: boolean): StripForm {
   const [live, setLive] = useState<StripForm | null>(null)
   const decide = useCallback(() => {
@@ -215,13 +216,28 @@ function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, mete
     setLive((cur) => (cur === form ? cur : form))
   }, [ref, meters, rotor])
   useLayoutEffect(decide)
+  // One observer for the strip's life; what it watches is set again after every render, since a form change moves the
+  // cells to other lines (new elements).
+  const observer = useRef<ResizeObserver | null>(null)
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => decideRef.current())
+    observer.current = ro
+    return () => {
+      ro.disconnect()
+      observer.current = null
+    }
+  }, [])
+  const decideRef = useRef(decide)
+  decideRef.current = decide
   useLayoutEffect(() => {
     const strip = ref.current
-    if (!strip || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(decide)
-    observer.observe(strip)
-    return () => observer.disconnect()
-  }, [ref, decide])
+    const ro = observer.current
+    if (!strip || !ro) return
+    ro.disconnect()
+    ro.observe(strip)
+    for (const cell of strip.querySelectorAll(':scope > .ftstrip-line > [data-cell]')) ro.observe(cell)
+  })
   return live ?? guess
 }
 

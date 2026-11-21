@@ -359,3 +359,33 @@ describe('the meters cell', () => {
     expect(at('xs', 700, true)).toBe(false)
   })
 })
+
+// THE FIT HEARS EVERY CELL IT MEASURES. The rotator strip fills in from its own poll and re-renders only itself, so a fit
+// re-run only on the strip's renders and on its own box's resizes never saw the rotor's width: the one-line form was kept
+// with the rotor cell cut and its Stop rotation out of reach (ftline at 1366×768 at the app's 65 %, every language).
+describe('the strip’s fit re-runs when any measured cell resizes', () => {
+  it('the cells the form is decided from, the rotor’s among them, are watched as well as the strip', () => {
+    const watched: Element[] = []
+    const prior = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      observe(el: Element) {
+        watched.push(el)
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    try {
+      const n = vi.fn()
+      const { container } = render(
+        <FrameInfoProvider value={{ tier: 'lg', width: 1900, widgets: new Set() }}>
+          <OperateQsoStrip qso={null} radio={BASE_RADIO} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onSetTxEnabled={n} onSetTune={n}
+            onHaltTx={n} onSetHoldTxFreq={n} telemetry={<i />} rotor={<span>rotor</span>} />
+        </FrameInfoProvider>,
+      )
+      expect(watched).toContain(container.querySelector('.cockpit-ftstrip'))
+      for (const id of ['arm', 'role', 'free', 'period', 'meters', 'rotor']) expect(watched, id).toContain(container.querySelector(`[data-cell="${id}"]`))
+    } finally {
+      globalThis.ResizeObserver = prior
+    }
+  })
+})
