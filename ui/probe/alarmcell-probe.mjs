@@ -29,7 +29,7 @@
 // AT LARGER TEXT (Settings ▸ Text size, 1.25) too, both layouts, every one of those pages: the TX state's word ("▲
 // TRANSMITTING") on Stop TX's line wrapped to a line of its own on the first transmit at 1366×768 with the app at 175 %,
 // and Stop TX moved 41.8 px (2026-11-13); the word now stands in the contact's box, so it is held to the same.
-// THE CONTACT CONTROLS: FT's state cell made content-width and put before the ARM cell on its line at 1920×1080 100 %
+// THE CONTACT CONTROLS: FT's state cell made content-width and put before the ARM cell on its line at 2560×1440 100 %
 // (the one-line strip, where the state shares Stop TX's line): the contact's words must then move Stop TX; and a cell
 // pushed past the strip's end must read as cut.
 //
@@ -102,8 +102,10 @@ const CONTACT_PAGES = [
 ]
 /** The state cell of a content width, before the ARM cell: what the fixed cells and the ARM-first order prevent. */
 const CONTACT_LOOSE = '.cockpit-ftstrip [data-cell=state]{order:-1!important;width:auto!important}.cockpit-ftstrip .ftstrip-state-words{flex:none!important}'
-/** The page the contact controls run on: the one-line strip, where the state shares Stop TX's line. */
-const CONTACT_CONTROL_PAGE = 4
+/** The page the contact controls run on: the one-line strip, where the state shares Stop TX's line. 2560×1440, not
+ *  1920×1080: there the rotor's held width (OperateQsoStrip useStripForm) gives it a line of its own below two lines,
+ *  and the state no longer shares Stop TX's line, so loose words could not move it. */
+const CONTACT_CONTROL_PAGE = 5
 /** The cells control: one cell pushed past the strip's end. */
 const CONTACT_CLIPPED = '.cockpit-ftstrip [data-cell=period]{margin-inline-start:4000px!important}'
 
