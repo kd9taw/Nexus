@@ -15,18 +15,20 @@
 //! is untouched, no thread count, depth, priority or pass moment depends on anything in this
 //! module. The screen probes that run beside a pass ([`crate::screen_probe`]) only watch and log.
 //!
-//! # The budgets
+//! # The budget
 //!
-//! A pass's budget is the latest it can finish and still be useful, per tier:
+//! FT8's full pass has one: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s after the 14.40 s
+//! start, the CPU guard's own number (a reply keyed then still lands inside the ±2.5 s every FT8
+//! decoder searches). "Headroom" grades the typical pass (the median of the last [`WINDOW`])
+//! against it in the zones the adaptive spec fixes: up to 45 % is room to spare, up to 75 %
+//! comfortable, up to 100 % tight, past it running late. FT4 and FT2 have no budget yet (their
+//! numbers are for a later step to settle), so their readout is the time alone.
 //!
-//! - FT8: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s after the 14.40 s start, the CPU guard's
-//!   own number (a reply keyed then still lands inside the ±2.5 s every FT8 decoder searches).
-//! - FT4: 1.4 s, to finish before the 7.5 s boundary from the 6.048 s start (7.5 − 6.048 = 1.45 s).
-//! - FT2: 1.15 s, the room its 2.6 s pass has in a 3.75 s period.
+//! # The early pass
 //!
-//! "Headroom" grades the typical pass (the median of the last [`WINDOW`]) against the budget in the
-//! zones the adaptive spec fixes: up to 45 % is room to spare, up to 75 % comfortable, up to 100 %
-//! tight, past it running late.
+//! FT8's early pass (11.808 s, the standard decoder, stopping itself by 13.4 s) is timed too, as a
+//! record of its own ([`PassKind::Early`]) for the diagnostic log. It is not a full pass and never
+//! reaches the readout.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -37,18 +39,22 @@ use crate::settings::JtdxPreset;
 /// How many recent passes the readout's typical time is the median of.
 pub const WINDOW: usize = 8;
 
-/// FT4's full-pass budget: finish before the 7.5 s boundary from the 6.048 s start.
-pub const FT4_BUDGET: Duration = Duration::from_millis(1_400);
-
-/// FT2's complete-signal pass budget: the 2.6 s pass in a 3.75 s period.
-pub const FT2_BUDGET: Duration = Duration::from_millis(1_150);
-
 /// How long a dropped period keeps the readout's headroom word in the warning tone.
 pub const DROPPED_RECENT: Duration = Duration::from_secs(10 * 60);
+
+/// Which pass is measured: the one that decides the period, or FT8's early pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassKind {
+    /// FT8's and FT4's full pass, FT2's complete-signal pass.
+    Full,
+    /// FT8's early pass at 11.808 s: logged as its own record, never shown.
+    Early,
+}
 
 /// What a measured pass ran, fixed when its job is built ([`crate::engine::Engine::build_decode_job`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PassSpec {
+    pub kind: PassKind,
     pub tier: Tier,
     /// The JTDX-style preset the pass ran (the guard's step-down applied), `None` for the standard
     /// decoder.
@@ -59,18 +65,14 @@ pub struct PassSpec {
     /// The decoder threads the pass runs on: the JTDX-style FT8 decoder's resolved count, 1 for
     /// every other decoder (single-threaded).
     pub threads: u32,
-    pub budget: Duration,
+    /// The most the pass may take: FT8's full pass only.
+    pub budget: Option<Duration>,
 }
 
 impl PassSpec {
-    /// The budget a tier's full pass is graded against; `None` for a tier with no measured pass.
+    /// The budget a tier's full pass is graded against: FT8's only, for now.
     pub fn budget_for(tier: Tier) -> Option<Duration> {
-        match tier {
-            Tier::Ft8 => Some(crate::engine::JTDX_FULL_PASS_BUDGET),
-            Tier::Ft4 => Some(FT4_BUDGET),
-            Tier::Ft2 => Some(FT2_BUDGET),
-            _ => None,
-        }
+        (tier == Tier::Ft8).then_some(crate::engine::JTDX_FULL_PASS_BUDGET)
     }
 }
 
@@ -79,12 +81,14 @@ impl PassSpec {
 pub struct PassMeasure {
     pub spec: PassSpec,
     pub took: Duration,
+    /// How many decodes the pass returned.
+    pub decodes: u32,
 }
 
 impl PassMeasure {
-    /// Whether the pass ran past its budget.
+    /// Whether the pass ran past its budget (never, without one).
     pub fn late(&self) -> bool {
-        self.took > self.spec.budget
+        self.spec.budget.is_some_and(|b| self.took > b)
     }
 }
 
@@ -137,8 +141,11 @@ impl LoadTracker {
         }
     }
 
-    /// A pass finished (a stale one too: it was as slow).
+    /// A pass finished (a stale one too: it was as slow). An early pass is not shown.
     pub fn record(&mut self, m: PassMeasure) {
+        if m.spec.kind != PassKind::Full {
+            return;
+        }
         self.enter(m.spec.tier);
         if self.recent.len() == WINDOW {
             self.recent.pop_front();
@@ -175,9 +182,9 @@ impl LoadTracker {
             cores: logical_cores(),
             median_ms: ms(median),
             last_ms: ms(last.took),
-            budget_ms: ms(last.spec.budget),
+            budget_ms: last.spec.budget.map(ms),
             passes: self.recent.len() as u32,
-            headroom: headroom(median, last.spec.budget),
+            headroom: last.spec.budget.map(|b| headroom(median, b)),
             late_count: self.late,
             dropped_count: self.dropped,
             dropped_recently: self
@@ -193,11 +200,12 @@ mod tests {
 
     fn ft8(preset: Option<JtdxPreset>, threads: u32) -> PassSpec {
         PassSpec {
+            kind: PassKind::Full,
             tier: Tier::Ft8,
             preset,
             chosen: preset.unwrap_or_default(),
             threads,
-            budget: crate::engine::JTDX_FULL_PASS_BUDGET,
+            budget: Some(crate::engine::JTDX_FULL_PASS_BUDGET),
         }
     }
 
@@ -205,6 +213,7 @@ mod tests {
         PassMeasure {
             spec,
             took: Duration::from_millis(ms),
+            decodes: 0,
         }
     }
 
@@ -249,8 +258,8 @@ mod tests {
         assert_eq!(r.passes, 8);
         assert_eq!(r.median_ms, 1_100, "upper median of 700..1300 and 3000");
         assert_eq!(r.last_ms, 3_000);
-        assert_eq!(r.budget_ms, 2_100);
-        assert_eq!(r.headroom, DecodeHeadroom::Comfortable);
+        assert_eq!(r.budget_ms, Some(2_100));
+        assert_eq!(r.headroom, Some(DecodeHeadroom::Comfortable));
         assert_eq!(
             r.late_count, 3,
             "both 5 s passes and the 3 s one ran past 2.1 s"
@@ -304,26 +313,43 @@ mod tests {
         t.record(pass(
             PassSpec {
                 tier: Tier::Ft4,
-                budget: FT4_BUDGET,
+                budget: None,
                 ..ft8(Some(JtdxPreset::Keen), 1)
             },
             300,
         ));
         let r = t.readout(Tier::Ft4, Instant::now()).unwrap();
         assert_eq!((r.passes, r.late_count, r.dropped_count), (1, 0, 0));
-        assert_eq!(r.headroom, DecodeHeadroom::RoomToSpare);
+        assert_eq!(
+            (r.budget_ms, r.headroom),
+            (None, None),
+            "FT4 has no budget yet: time only"
+        );
         assert!(t.readout(Tier::Ft8, Instant::now()).is_none());
     }
 
     #[test]
-    fn only_the_three_ft_tiers_have_a_budget() {
+    fn only_ft8_has_a_budget_for_now() {
         assert_eq!(
             PassSpec::budget_for(Tier::Ft8),
             Some(Duration::from_millis(2_100))
         );
-        assert_eq!(PassSpec::budget_for(Tier::Ft4), Some(FT4_BUDGET));
-        assert_eq!(PassSpec::budget_for(Tier::Ft2), Some(FT2_BUDGET));
-        assert_eq!(PassSpec::budget_for(Tier::Js8), None);
-        assert_eq!(PassSpec::budget_for(Tier::Q65), None);
+        for t in [Tier::Ft4, Tier::Ft2, Tier::Js8, Tier::Q65] {
+            assert_eq!(PassSpec::budget_for(t), None, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn an_early_pass_never_reaches_the_readout() {
+        let mut t = LoadTracker::default();
+        t.record(pass(
+            PassSpec {
+                kind: PassKind::Early,
+                preset: None,
+                ..ft8(None, 1)
+            },
+            900,
+        ));
+        assert!(t.readout(Tier::Ft8, Instant::now()).is_none());
     }
 }

@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use tempo_app::decode_load::PassKind;
 use tempo_app::dto::{DecodeHeadroom, Tier};
 use tempo_app::engine::{run_decode_job, DecodePass, Engine, JTDX_FULL_PASS_BUDGET};
 use tempo_app::settings::{DecoderStyle, JtdxPreset, Settings};
@@ -54,14 +55,15 @@ fn an_ft8_full_pass_is_measured_with_what_it_ran() {
         modes::jtdx::threads_for(0) as u32,
         "Keen's automatic count, as the decoder resolves it"
     );
-    assert_eq!(m.spec.budget, JTDX_FULL_PASS_BUDGET);
+    assert_eq!(m.spec.budget, Some(JTDX_FULL_PASS_BUDGET));
+    assert_eq!(m.spec.kind, PassKind::Full);
     let _ = e.apply_decode_result(result);
     let r = e.snapshot().decode_load.expect("shown after one pass");
-    assert_eq!((r.tier, r.passes, r.budget_ms), (Tier::Ft8, 1, 2_100));
+    assert_eq!((r.tier, r.passes, r.budget_ms), (Tier::Ft8, 1, Some(2_100)));
     assert_eq!(r.preset, Some(JtdxPreset::Keen));
     assert_eq!(
         r.headroom,
-        DecodeHeadroom::RoomToSpare,
+        Some(DecodeHeadroom::RoomToSpare),
         "a silent period is quick"
     );
     assert!(r.cores >= 1 && r.threads >= 1);
@@ -71,23 +73,28 @@ fn an_ft8_full_pass_is_measured_with_what_it_ran() {
 fn only_the_full_passes_are_measured() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let frame = |e: &Engine| vec![0.0f32; e.active_capture_samples()];
-    let e = station(Tier::Ft8, DecoderStyle::Jtdx, JtdxPreset::Easy);
-    for pass in [
-        DecodePass::Early,
-        DecodePass::Residual,
-        DecodePass::Redecode,
-    ] {
+    let mut e = station(Tier::Ft8, DecoderStyle::Jtdx, JtdxPreset::Easy);
+    // FT8's early pass is its own record (the standard decoder, one thread), never shown.
+    let early = run_decode_job(e.build_decode_job(frame(&e), 1, DecodePass::Early));
+    let m = early.measured().expect("the early pass is timed");
+    assert_eq!(
+        (m.spec.kind, m.spec.preset, m.spec.threads, m.spec.budget),
+        (PassKind::Early, None, 1, None)
+    );
+    let _ = e.apply_decode_result(early);
+    assert!(e.snapshot().decode_load.is_none(), "never on the readout");
+    for pass in [DecodePass::Residual, DecodePass::Redecode] {
         let r = run_decode_job(e.build_decode_job(frame(&e), 1, pass));
         assert!(r.measured().is_none(), "FT8 {pass:?} is not measured");
     }
-    // FT4's full pass: single-threaded, its own budget.
+    // FT4's full pass: single-threaded, no budget yet.
     let e = station(Tier::Ft4, DecoderStyle::Jtdx, JtdxPreset::Ludicrous);
     let m = run_decode_job(e.build_decode_job(frame(&e), 1, DecodePass::Boundary))
         .measured()
         .expect("FT4's full pass is measured");
     assert_eq!(
-        (m.spec.threads, m.spec.budget),
-        (1, Duration::from_millis(1_400))
+        (m.spec.kind, m.spec.threads, m.spec.budget),
+        (PassKind::Full, 1, None)
     );
     // FT2's complete-signal pass is its early one at 2.6 s.
     let e = station(Tier::Ft2, DecoderStyle::Jtdx, JtdxPreset::Easy);
@@ -96,7 +103,7 @@ fn only_the_full_passes_are_measured() {
         .expect("FT2's 2.6 s pass is measured");
     assert_eq!(
         (m.spec.preset, m.spec.threads, m.spec.budget),
-        (None, 1, Duration::from_millis(1_150))
+        (None, 1, None)
     );
     // Not the modes without a budget.
     let e = station(Tier::Q65, DecoderStyle::Jtdx, JtdxPreset::Easy);
@@ -126,7 +133,7 @@ fn slow_passes_read_as_running_late_and_the_guard_is_unchanged() {
     // The guard stepped down exactly as it does without the readout.
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Keen);
     let r = e.snapshot().decode_load.expect("shown");
-    assert_eq!(r.headroom, DecodeHeadroom::RunningLate);
+    assert_eq!(r.headroom, Some(DecodeHeadroom::RunningLate));
     assert_eq!((r.late_count, r.last_ms, r.median_ms), (1, 3_000, 3_000));
     assert_eq!(
         r.preset,

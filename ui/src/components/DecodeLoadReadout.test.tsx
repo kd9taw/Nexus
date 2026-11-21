@@ -79,8 +79,25 @@ describe('Settings ▸ Digital ▸ Decoder: the decoding readout', () => {
   })
 
   it('says the budget it is measured against', () => {
-    render(<DecodeLoadReadout load={load({ tier: 'FT4', budgetMs: 1400 })} />)
-    expect(screen.getByText(/against the 1\.4 s a reply can wait/)).toBeTruthy()
+    render(<DecodeLoadReadout load={load()} />)
+    expect(screen.getByText(/against the 2\.1 s a reply can wait/)).toBeTruthy()
+  })
+
+  it('shows FT4 and FT2 with the time alone: they have no budget yet', () => {
+    const { container } = render(
+      <DecodeLoadReadout load={load({ tier: 'FT4', preset: 'easy', threads: 1, medianMs: 310, budgetMs: undefined, headroom: undefined })} />,
+    )
+    expect(line()).toBe('Easy (manual) · 1 of 16 cores · 0.3 s')
+    expect(container.querySelector('[data-headroom]')).toBeNull()
+    expect(screen.queryByText(/a reply can wait/)).toBeNull()
+  })
+
+  it('still colours nothing but a skip count for FT4 with a recent dropped period', () => {
+    const { container } = render(
+      <DecodeLoadReadout load={load({ tier: 'FT4', budgetMs: undefined, headroom: undefined, droppedCount: 1, droppedRecently: true })} />,
+    )
+    expect(line()).toBe('Keen (manual) · 6 of 16 cores · 0.9 s · 1 period skipped')
+    expect(container.querySelectorAll('.settings-warn').length).toBe(0)
   })
 
   it('sits in the decoder fields when there is a measurement, and is absent before one', () => {

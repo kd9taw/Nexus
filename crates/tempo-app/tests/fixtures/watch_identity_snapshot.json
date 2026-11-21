@@ -14,11 +14,9 @@
   "clearTick": null,
   "conversations": [],
   "decodeLoad": {
-    "budgetMs": 1400,
     "cores": null,
     "droppedCount": 0,
     "droppedRecently": false,
-    "headroom": null,
     "lastMs": null,
     "lateCount": null,
     "medianMs": null,

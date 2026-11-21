@@ -2781,10 +2781,16 @@ struct JobSink<'a> {
     live_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// Whether the result is shown should the epoch move: it carries what it was heard on.
     shown_late: bool,
+    /// This is a full pass the screen probes follow: each streamed decode is counted there
+    /// ([`crate::screen_probe`]), before or after the period boundary.
+    probed: bool,
 }
 
 impl modes::DecodeSink for JobSink<'_> {
     fn found(&mut self, d: &modes::Decode) {
+        if self.probed {
+            crate::screen_probe::for_pass().decode_found();
+        }
         self.progress.found(StreamedDecode {
             decode: d.clone(),
             pass: self.pass,
@@ -3102,6 +3108,8 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         rescue_give_up_at,
         live_epoch,
         shown_late: heard_on.is_some(),
+        probed: measure.is_some_and(|m| m.kind == crate::decode_load::PassKind::Full)
+            && matches!(branch, DecodeBranch::Native),
     };
     // Hold the decoder lock across the ENTIRE decode: this is the single lock that
     // serializes the a7 table, the packjt77 hash table and the FT1 IR-HARQ buffers
@@ -3180,9 +3188,20 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
     // The CPU guard's measurement: the JTDX-style full pass, start to finish.
     let jtdx_preset = jtdx_preset.filter(|_| jtdx.is_some() && pass == DecodePass::Boundary);
     // The readout's measurement, and the screen probes beside it ([`crate::screen_probe`]): they
-    // only watch. Native passes only: a companion's decodes arrive over UDP.
+    // only watch. Native passes only: a companion's decodes arrive over UDP. A full pass opens the
+    // probes' PASS-A; FT8's early pass only arms their CPU sampler, so the full pass's PRE is
+    // already being sampled.
     let measure = measure.filter(|_| matches!(branch, DecodeBranch::Native));
-    let probe = measure.map(|_| crate::screen_probe::global().pass_started());
+    let probe = match measure.map(|m| m.kind) {
+        Some(crate::decode_load::PassKind::Full) => {
+            Some(crate::screen_probe::for_pass().pass_started())
+        }
+        Some(crate::decode_load::PassKind::Early) => {
+            crate::screen_probe::for_pass().early_started();
+            None
+        }
+        None => None,
+    };
     let started = std::time::Instant::now();
     let decodes = match ctx {
         // Single radio: the process-global modem statics ARE this chain's state.
@@ -3208,9 +3227,15 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
     };
     let took = started.elapsed();
     let jtdx_took = jtdx_preset.map(|p| (took, p));
-    let measured = measure.map(|spec| crate::decode_load::PassMeasure { spec, took });
-    if let (Some(token), Some(m)) = (probe, measured) {
-        token.finish(m);
+    let measured = measure.map(|spec| crate::decode_load::PassMeasure {
+        spec,
+        took,
+        decodes: u32::try_from(decodes.len()).unwrap_or(u32::MAX),
+    });
+    match (probe, measured) {
+        (Some(token), Some(m)) => token.finish(m),
+        (None, Some(m)) => crate::screen_probe::for_pass().early_done(m),
+        _ => {}
     }
     // What the companion source received besides decodes, taken before a decoder swapped in below
     // drops the source holding it.
@@ -35042,6 +35067,7 @@ contact yourself."
     pub fn note_dropped_decode(&mut self) {
         self.decode_load
             .note_dropped(self.app.tier(), std::time::Instant::now());
+        crate::screen_probe::note_dropped();
     }
 
     /// The CPU guard. A JTDX-style full pass that took longer than [`JTDX_FULL_PASS_BUDGET`]
@@ -35076,17 +35102,21 @@ contact yourself."
     /// FT8's and FT4's full pass, and FT2's one complete-signal pass (its early pass at 2.6 s).
     /// `jtdx` says the JTDX-style decoder runs it. Measuring changes nothing about the pass.
     fn pass_spec(&self, pass: DecodePass, jtdx: bool) -> Option<crate::decode_load::PassSpec> {
+        use crate::decode_load::PassKind;
         let tier = self.app.tier();
-        let full = match tier {
-            Tier::Ft8 | Tier::Ft4 => pass == DecodePass::Boundary,
-            Tier::Ft2 => pass == DecodePass::Early,
-            _ => false,
+        let kind = match (tier, pass) {
+            (Tier::Ft8 | Tier::Ft4, DecodePass::Boundary) | (Tier::Ft2, DecodePass::Early) => {
+                PassKind::Full
+            }
+            // FT8's early pass: the standard decoder on one thread, whichever decoder is chosen.
+            (Tier::Ft8, DecodePass::Early) => PassKind::Early,
+            _ => return None,
         };
-        if !full {
-            return None;
-        }
-        let budget = crate::decode_load::PassSpec::budget_for(tier)?;
-        let preset = jtdx.then(|| self.jtdx_preset_running());
+        let budget = match kind {
+            PassKind::Full => crate::decode_load::PassSpec::budget_for(tier),
+            PassKind::Early => None,
+        };
+        let preset = (jtdx && kind == PassKind::Full).then(|| self.jtdx_preset_running());
         // Only the JTDX-style FT8 decoder is multithreaded; its count is the one it resolves
         // (WSJT-X's table for automatic, an explicit count capped at the logical cores).
         let threads = match preset {
@@ -35096,6 +35126,7 @@ contact yourself."
             _ => 1,
         };
         Some(crate::decode_load::PassSpec {
+            kind,
             tier,
             preset,
             chosen: self.settings.jtdx_preset,
@@ -35360,6 +35391,18 @@ contact yourself."
         if let Some(m) = result.measured {
             self.decode_load.record(m);
         }
+        let probed = result
+            .measured
+            .is_some_and(|m| m.spec.kind == crate::decode_load::PassKind::Full);
+        let applied = self.apply_decode_result_inner(result);
+        // The screen probes' HANDBACK runs on from the fold.
+        if probed {
+            crate::screen_probe::for_pass().folded();
+        }
+        applied
+    }
+
+    fn apply_decode_result_inner(&mut self, result: DecodeResult) -> DecodeApplied {
         if result.epoch != self.decode_epoch {
             // Built in a decode context that no longer exists (tier/source/band
             // switch since dispatch) — its slot indices / AP context are meaningless.

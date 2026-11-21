@@ -5380,14 +5380,17 @@ pub struct DecodeLoad {
     /// The decoder threads the last pass ran on, and the computer's logical cores.
     pub threads: u32,
     pub cores: u32,
-    /// The typical pass (the median of the last few) and the last one, and the budget,
-    /// milliseconds.
+    /// The typical pass (the median of the last few) and the last one, milliseconds.
     pub median_ms: u32,
     pub last_ms: u32,
-    pub budget_ms: u32,
+    /// The budget, and the typical pass's headroom against it: FT8 only (FT4 and FT2 have no
+    /// budget yet, and show the time alone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_ms: Option<u32>,
     /// How many passes the median is of.
     pub passes: u32,
-    pub headroom: DecodeHeadroom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headroom: Option<DecodeHeadroom>,
     /// Passes over budget, and periods dropped (the worker still busy at the boundary), since this
     /// mode began.
     pub late_count: u32,

@@ -18548,6 +18548,10 @@ impl RadioLoop {
             // air, and its boundary decode must land stale, not populate the new
             // band's roster (#103).
             eng.begin_slot_capture();
+            // The decoder readout's screen probes split the full pass at this moment, from this
+            // slot clock, and note whether this window is transmitting after its TX decision.
+            // An observation only.
+            tempo_app::screen_probe::note_boundary(self.tx_until_ms.is_some());
         }
         drop(eng); // release before the PSK flush re-locks the engine
 

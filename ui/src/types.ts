@@ -5314,12 +5314,13 @@ export interface DecodeLoad {
   /** Decoder threads the last pass ran on, and the computer's logical cores. */
   threads: number
   cores: number
-  /** The typical pass (median of the last few), the last one, and the budget, ms. */
+  /** The typical pass (median of the last few) and the last one, ms. */
   medianMs: number
   lastMs: number
-  budgetMs: number
+  /** The budget and the headroom against it: FT8 only (FT4 and FT2 show the time alone). */
+  budgetMs?: number
   passes: number
-  headroom: DecodeHeadroom
+  headroom?: DecodeHeadroom
   /** Passes over budget and periods dropped since this mode began. */
   lateCount: number
   droppedCount: number

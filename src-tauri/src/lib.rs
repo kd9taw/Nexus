@@ -55847,6 +55847,14 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // The decoder readout's screen probes count window moves and resizes per segment of a
+            // decode pass, so a drag test's log says when the window was being handled.
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
+            ) {
+                tempo_app::screen_probe::note_window_event();
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 // Remember the band-map window's size+position so it reopens where it was.

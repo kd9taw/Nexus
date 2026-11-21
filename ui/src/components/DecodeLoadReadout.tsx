@@ -7,6 +7,7 @@
 // Four parts, always in this order: what ran (the preset, or the standard decoder), the threads it
 // ran on of the computer's logical cores, the typical time (the median of the last few passes), and
 // the headroom in words, never a percentage. A count of skipped periods joins when there is one.
+// Headroom needs a budget, and only FT8's full pass has one yet: FT4 and FT2 show the time alone.
 //
 // THE COLOUR RULE: colour only where it means something. Room to spare, comfortable and tight are
 // plain text in the hint tone (fine is the absence of colour; there is no green). Only "running
@@ -34,7 +35,7 @@ const HEADROOM: Record<DecodeHeadroom, () => string> = {
 const secs = (ms: number) => (ms / 1000).toFixed(1)
 
 /** The readout's parts, in order, and whether the headroom word takes the warning colour. */
-export function decodeLoadParts(load: DecodeLoad): { parts: string[]; headroom: string; warn: boolean } {
+export function decodeLoadParts(load: DecodeLoad): { parts: string[]; headroom?: string; warn: boolean } {
   const preset = load.preset && PRESET_NAME[load.preset]()
   const ran = !preset
     ? t('settings.digital.decodeLoad.standard')
@@ -48,7 +49,7 @@ export function decodeLoadParts(load: DecodeLoad): { parts: string[]; headroom: 
   ]
   return {
     parts,
-    headroom: HEADROOM[load.headroom](),
+    headroom: load.headroom && HEADROOM[load.headroom](),
     warn: load.headroom === 'runningLate' || !!load.droppedRecently,
   }
 }
@@ -60,10 +61,14 @@ export function DecodeLoadReadout({ load }: { load: DecodeLoad }) {
       <span className="settings-label">{t('settings.digital.decodeLoad.label')}</span>
       <span className="settings-hint" data-decode-load-line>
         {parts.join(' · ')}
-        {' · '}
-        <span data-headroom={load.headroom} className={warn ? 'settings-warn' : undefined}>
-          {headroom}
-        </span>
+        {headroom && (
+          <>
+            {' · '}
+            <span data-headroom={load.headroom} className={warn ? 'settings-warn' : undefined}>
+              {headroom}
+            </span>
+          </>
+        )}
         {load.droppedCount > 0 && (
           <>
             {' · '}
@@ -71,9 +76,11 @@ export function DecodeLoadReadout({ load }: { load: DecodeLoad }) {
           </>
         )}
       </span>
-      <span className="settings-hint">
-        {t('settings.digital.decodeLoad.hint', { budget: secs(load.budgetMs) })}
-      </span>
+      {load.budgetMs !== undefined && (
+        <span className="settings-hint">
+          {t('settings.digital.decodeLoad.hint', { budget: secs(load.budgetMs) })}
+        </span>
+      )}
     </div>
   )
 }
