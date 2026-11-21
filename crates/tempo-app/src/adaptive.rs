@@ -1152,8 +1152,15 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             };
             let easy_cap = cap(Rung::Easy, limits, st);
             let light_ms = rescale(worst(4), ran, 1);
-            let need =
-                (1..=easy_cap).find(|&n| rescale(light_ms * ratio, 1, n) <= 0.75 * budget)?;
+            // The fewest that keep Easy Comfortable; when none does, after a Tight or cut-short
+            // Light pass, Easy's whole base budget if Easy there is still faster than Light.
+            let need = (1..=easy_cap)
+                .find(|&n| rescale(light_ms * ratio, 1, n) <= 0.75 * budget)
+                .or_else(|| {
+                    (same.first().is_some_and(|p| p.zone >= Zone::Tight)
+                        && rescale(light_ms * ratio, 1, easy_cap) < worst(4))
+                    .then_some(easy_cap)
+                })?;
             // Not held, Light may still be left for an Easy predicted faster than Light's worst,
             // after a Tight or cut-short Light pass: the way out for a box already stuck there.
             let escape = same.first().is_some_and(|p| p.zone >= Zone::Tight)

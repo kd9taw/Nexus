@@ -1746,3 +1746,14 @@ fn a_box_already_stuck_at_light_slower_than_easy_escapes() {
     assert_eq!(st.rung, Rung::Easy);
     assert!(st.threads >= 4, "{}", st.threads);
 }
+
+#[test]
+fn a_box_with_no_fitting_count_still_leaves_light_for_a_faster_easy() {
+    // 12 cores keeping half free, Keen 14 s: no Easy thread count is predicted Comfortable, but
+    // Easy on its whole base budget (6) is faster than Light. A compile window, then normal load.
+    let mut sim = Sim::new(12, 14_000.0);
+    sim.cores_free = CoresFree::Half;
+    sim.other = Box::new(|p| if (100..160).contains(&p) { 10.0 } else { 0.0 });
+    let (st, trace) = run(&mut sim, 400);
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 6), "{:?}", trace.last());
+}
