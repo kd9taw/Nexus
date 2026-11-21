@@ -659,6 +659,16 @@
   bottom: calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px));
   z-index: var(--board-ftstrip-z, 4);
 }
+/* …AND LAST IN A FRAME THAT FOLDS ITS DOCK (`data-fold="on"`, written by the strip from the frame's FrameInfo.fold).
+   Folded, the dock's parts are the frame's flow after the canvas, and nothing of it is parked. Standing where the frame
+   draws it, before the canvas, the strip parks only while its own place is below the foot: scrolled down to the folded
+   dock, its place passed the top and Stop TX went with it (measured in Chrome at 780×438: off the window at the end of
+   the scroll; at 175 % for two thirds of it). So, folded, the strip is the frame's LAST flow item (`order`), as the
+   keyboard docks' keep row is: its place is always at or below the foot, its first line parks there at every scroll
+   position, and the rest of it comes into view at the end of the scroll. Unfolded, and outside a frame, nothing changes. */
+.cockpit-ftstrip[data-fold='on'] {
+  order: 1;
+}
 /* THE PINNED HEADER (SSTV, RTTY, PSK; CockpitHeader `pinned`). The header is the shell's first child
    and carries the mode, the dial, the band, ⊞ Panels, power and the CAT pill. In a shell whose
    deficit valve scrolls (a laptop at 150–175 %), an unpinned header scrolls out of the window with

@@ -107,3 +107,30 @@ describe('no cell’s width depends on state', () => {
     expect(css(hidden, 'grid-area')).toBe(css(shown, 'grid-area'))
   })
 })
+
+// IN A FRAME THAT FOLDS ITS DOCK, the dock's parts join the frame's flow after the canvas. A strip standing BEFORE the canvas
+// parks only at the foot, so scrolling down to the folded dock took Stop TX off the top of the window (ftdock probe, 780×438).
+// Folded, the strip is the frame's LAST flow item, as the keyboard docks' keep row is, so its first line parks at the foot at
+// every scroll position; unfolded, it keeps its place under the head.
+describe('in a frame that folds its dock, the strip is last in the frame’s flow', () => {
+  const strip = (fold: boolean) =>
+    render(
+      <FrameInfoProvider value={{ tier: 'sm', width: 780, widgets: new Set(), fold }}>
+        <OperateQsoStrip qso={null} radio={radio} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onSetTxEnabled={n} onSetTune={n} onHaltTx={n}
+          onSetHoldTxFreq={n} />
+      </FrameInfoProvider>,
+    ).container.querySelector('.cockpit-ftstrip')!
+  it('folded: after every part of the dock (order 1, theirs 0), still parked at the foot', () => {
+    const s = strip(true)
+    expect(css(s, 'order')).toBe('1')
+    expect(css(s, 'position')).toBe('sticky')
+  })
+  it('unfolded, and outside a frame: in its own place', () => {
+    expect(css(strip(false), 'order')).toBeNull()
+    cleanup()
+    const bare = render(
+      <OperateQsoStrip qso={null} radio={radio} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onSetTxEnabled={n} onSetTune={n} onHaltTx={n} onSetHoldTxFreq={n} />,
+    ).container.querySelector('.cockpit-ftstrip')!
+    expect(css(bare, 'order')).toBeNull()
+  })
+})

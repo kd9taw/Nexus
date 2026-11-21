@@ -563,6 +563,9 @@ export function OperateQsoStrip({
   const stripRef = useRef<HTMLElement>(null)
   useParkLine(stripRef)
   const { tier } = useStripWidth(stripRef)
+  // The frame folds its dock into the flow: the strip then stands last in the frame (cockpit-panes.css
+  // `.cockpit-ftstrip[data-fold='on']`), so its first line parks at the foot at every scroll position.
+  const { fold } = useFrameInfo()
   const meters = telemetry != null && !metersInDock
   const form = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
   const short = form !== 'wide' && form !== 'shared'
@@ -1026,7 +1029,7 @@ export function OperateQsoStrip({
 
   const lines = stripLines(form, meters, rotor != null)
   return (
-    <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form}>
+    <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form} data-fold={fold ? 'on' : undefined}>
       {lines.map((line, i) => (
         <div key={i} className="ftstrip-line">
           {line.map((c) => cells[c]())}
