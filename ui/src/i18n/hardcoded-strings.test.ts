@@ -665,6 +665,8 @@ const MIGRATED = [
   'components/DfField.tsx',
   // The Tx1–Tx6 message machine, moved out of OperateCockpit for FT's dock; its refusals moved with it.
   'components/useFtTxMachine.ts',
+  // FT's dock: the Tx1–Tx6 rows re-housed; their tokens as TxPanel's.
+  'components/FtDock.tsx',
   'components/OperateDecodes.tsx',
   'components/OperateRoster.tsx',
   'components/TxPanel.tsx',

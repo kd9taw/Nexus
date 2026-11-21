@@ -12876,6 +12876,14 @@ export const EN = {
   // The six rows are named `Tx 1`…`Tx 6` in the code — WSJT-X's own slot names, and the
   // tokens the Alt+N hints and this panel's own label point at.
   'operate.tx.aria': 'Standard messages (Tx1–Tx6)',
+  'operate.dock.aria': 'Transmit dock: keys, Tx1–Tx6 and the log',
+  'operate.dock.sent': 'Sent',
+  'operate.dock.rcvd': 'Rcvd',
+  'operate.dock.log': 'LOG',
+  'operate.dock.qrz.title': 'Open the DX station’s QRZ page',
+  'operate.dock.form.label': 'Form ▴',
+  'operate.dock.form.title': 'Open the full log form',
+  'operate.dock.form.none': 'The full log form opens from the Logbook here',
   'operate.tx.dxCall.label': 'DX Call',
   'operate.tx.dxCall.aria': 'DX callsign',
   'operate.tx.dxGrid.label': 'DX Grid',

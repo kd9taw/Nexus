@@ -14,7 +14,10 @@
 //   · WHETHER THE DOCK FOLDS (`data-fold="on"`), decided by size alone and re-read on every resize:
 //     the frame's width class is xs or sm, or the frame is shorter than the strip, the dock, the
 //     canvas's floor and 6em together (`dockFolds`). Neither the strip's height nor the dock's
-//     depends on state, so neither does the fold. Written on the frame; the dock reads it.
+//     depends on state, so neither does the fold. Written on the frame, and handed to what stands in it
+//     (`FrameInfo.fold`): FT's dock folds on it. A dock that folds into the flow has no box of its own,
+//     so while it is folded the fold is judged on the dock's height as it last stood unfolded (a
+//     folded dock measured at nothing would unfold, stand whole, and fold again on every resize).
 //   · AN OPERATING FRAME CANNOT BE DRAWN WITHOUT ITS TRANSMIT STRIP AND ITS DOCK: both are required
 //     props of every operating frame, and a free frame cannot be given either. They are the
 //     section's own components (the strip that holds Stop TX, the dock that holds the keys), drawn
@@ -34,7 +37,7 @@
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.
-import { createContext, useContext, useLayoutEffect, useMemo, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { BoardCanvas, BoardHead, type BoardItemContext } from './BoardCanvas'
 import type { Board, BoardCatalog } from './boardSchema'
 import type { BoardTier, ResolvedItem } from './boardGrid'
@@ -72,6 +75,8 @@ export interface FrameInfo {
   tier: BoardTier | null
   width?: number | null
   widgets: ReadonlySet<string>
+  /** The frame folds its dock into the flow (`data-fold`): absent outside a frame. */
+  fold?: boolean
 }
 const NO_FRAME: FrameInfo = Object.freeze({ tier: null, width: null, widgets: new Set<string>() })
 const FrameCtx = createContext<FrameInfo>(NO_FRAME)
@@ -100,6 +105,9 @@ export function BoardFrame(props: BoardFrameProps) {
   // Where the strip parks a line at the foot (FT's), it parks above the dock, never under it.
   useDockPark(ref, operating)
   const tier = win.width != null ? classifyViewport(win.width) : win.tier
+  const [fold, setFold] = useState(false)
+  // The dock's height as it last stood unfolded (layout px): what the fold is judged on while it is folded.
+  const unfoldedDockH = useRef(0)
   // The fold, by size alone: read again whenever the frame is resized (the width class comes in with it).
   useLayoutEffect(() => {
     const frame = ref.current
@@ -110,11 +118,14 @@ export function BoardFrame(props: BoardFrameProps) {
       const dock = frame.lastElementChild as HTMLElement | null
       const em = parseFloat(getComputedStyle(frame).fontSize) || 16
       const floor = canvas ? parseFloat(getComputedStyle(canvas).minHeight) || 0 : 0
+      if (!frame.hasAttribute('data-fold') && dock && dock.offsetHeight > 0) unfoldedDockH.current = dock.offsetHeight
+      const dockH = frame.hasAttribute('data-fold') ? unfoldedDockH.current : (dock?.offsetHeight ?? 0)
       const fold =
         frame.clientHeight > 0 &&
-        dockFolds({ tier, frameH: frame.clientHeight, stripH: strip?.offsetHeight ?? 0, dockH: dock?.offsetHeight ?? 0, canvasFloorPx: floor, emPx: em })
+        dockFolds({ tier, frameH: frame.clientHeight, stripH: strip?.offsetHeight ?? 0, dockH, canvasFloorPx: floor, emPx: em })
       if (fold) frame.setAttribute('data-fold', 'on')
       else frame.removeAttribute('data-fold')
+      setFold(fold)
     }
     apply()
     if (typeof ResizeObserver === 'undefined') return
@@ -125,8 +136,8 @@ export function BoardFrame(props: BoardFrameProps) {
   const board = props.board
   const info = useMemo<FrameInfo>(() => {
     const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
-    return { tier, width: win.width, widgets: new Set(ids) }
-  }, [board, tier, win.width])
+    return { tier, width: win.width, widgets: new Set(ids), fold }
+  }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
   const canvas = <BoardCanvas {...region} />
   if (props.frame === 'free') {
