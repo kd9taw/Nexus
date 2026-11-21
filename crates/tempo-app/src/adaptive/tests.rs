@@ -45,6 +45,8 @@ struct Sim {
     screen_known: bool,
     /// The operator handled a window before pass `p`.
     handled: Box<dyn Fn(u64) -> bool>,
+    /// The deepest rung allowed at pass `p`.
+    max_rung: Box<dyn Fn(u64) -> Rung>,
     rng: Lcg,
 }
 
@@ -59,6 +61,7 @@ impl Sim {
             share: Box::new(|_| None),
             screen_known: true,
             handled: Box::new(|_| false),
+            max_rung: Box::new(|_| Rung::Ludicrous),
             rng: Lcg(0x5eed),
         }
     }
@@ -68,6 +71,7 @@ impl Sim {
             cores: self.cores,
             cores_free: self.cores_free,
             share: (self.share)(p),
+            max_rung: (self.max_rung)(p),
         }
     }
 
@@ -418,6 +422,7 @@ fn a_stutter_at_ludicrous_halves_threads_keeps_a_core_and_closes_ludicrous() {
         cores: 16,
         cores_free: CoresFree::Automatic,
         share: None,
+        max_rung: Rung::Ludicrous,
     };
     let obs = Observation {
         rung: Some(Rung::Ludicrous),
@@ -454,6 +459,7 @@ fn a_strained_pass_sheds_one_thread_and_keeps_the_depth() {
         cores: 16,
         cores_free: CoresFree::Automatic,
         share: None,
+        max_rung: Rung::Ludicrous,
     };
     assert_eq!(step(&mut st, &obs, &limits), Some(Reason::ScreenStrained));
     assert_eq!((st.rung, st.threads), (Rung::Keen, 5));
@@ -479,6 +485,7 @@ fn a_stutter_in_the_last_cycle_pulls_the_gate_in_rather_than_halving() {
         cores: 16,
         cores_free: CoresFree::Automatic,
         share: None,
+        max_rung: Rung::Ludicrous,
     };
     step(&mut st, &obs, &limits);
     assert_eq!(st.threads, 7, "one thread, not half");
@@ -570,6 +577,7 @@ fn three_cut_short_passes_above_easy_fall_back_to_easy_and_hold() {
         cores: 16,
         cores_free: CoresFree::Automatic,
         share: None,
+        max_rung: Rung::Ludicrous,
     };
     let mut last = None;
     for _ in 0..3 {
@@ -601,6 +609,7 @@ fn a_deferred_path_pass_runs_at_easy_and_is_not_counted() {
         cores: 16,
         cores_free: CoresFree::Automatic,
         share: None,
+        max_rung: Rung::Ludicrous,
     };
     let p = plan(
         &st,
@@ -682,6 +691,7 @@ fn step_is_total_and_the_invariants_hold_for_any_observation() {
             cores,
             cores_free: choice,
             share: (rng.next() < 0.3).then(|| (rng.next() * 8.0) as u32),
+            max_rung: Rung::Ludicrous,
         };
         let mut st = AdaptiveState::default();
         for _ in 0..60 {
@@ -787,6 +797,7 @@ fn lim(cores: u32) -> Limits {
         cores,
         cores_free: CoresFree::Automatic,
         share: None,
+        max_rung: Rung::Ludicrous,
     }
 }
 
@@ -1125,9 +1136,8 @@ fn threads_buy_time_a_held_pass_adds_a_thread_toward_the_next_rung() {
 #[test]
 fn a_strained_easy_box_does_not_add_and_shed_every_pass() {
     // 3 cores, Keen 4.2 s on one thread: Easy is Tight, and every added thread strains the screen.
-    // Easy on its most threads stays Tight, so it drops to Light; Light returns when Easy is
-    // predicted Comfortable. Easy's hold (20 passes doubling to 160) bounds that bounce: at most
-    // two round trips in passes 200-400, never the every-pass add-and-shed loop.
+    // Easy on its most threads stays Tight, so it drops to Light; Light learns how much dearer
+    // Easy really is and which thread count strained the screen, so it does not bounce back.
     let (st, trace) = run(&mut Sim::new(3, 4_200.0), 400);
     let n = trace
         .iter()
@@ -1135,7 +1145,7 @@ fn a_strained_easy_box_does_not_add_and_shed_every_pass() {
         .filter(|t| t.reason.is_some())
         .count();
     assert!(
-        n <= 4,
+        n <= 2,
         "{n} changes in passes 200-400; ends {:?}",
         (st.rung, st.threads)
     );
@@ -1209,6 +1219,7 @@ fn a_smaller_ceiling_clamps_rather_than_faulting() {
         cores: 8,
         cores_free: CoresFree::Four,
         share: None,
+        max_rung: Rung::Ludicrous,
     };
     let r = feed(&mut st, 900.0, Screen::Clear, &l);
     assert_ne!(r, Some(Reason::FellBackToEasy));
@@ -1291,6 +1302,7 @@ fn a_deferred_pass_runs_on_no_more_than_easys_cap() {
         cores: 8,
         cores_free: CoresFree::Automatic,
         share: Some(3),
+        max_rung: Rung::Ludicrous,
     };
     let p = plan(
         &st,
@@ -1387,4 +1399,123 @@ fn after_a_load_spike_a_slow_box_does_not_stay_at_light() {
             (st.rung, st.threads)
         );
     }
+}
+
+// ---- review fixes, fourth round ---------------------------------------------------------------
+
+#[test]
+fn slow_boxes_settle_without_a_light_easy_bounce() {
+    // 1 to 4 cores at Keen 3.6 to 6.0 s: Easy is Tight, Light holds; the learned Light-to-Easy
+    // ratio keeps Light from trying Easy again and again.
+    for cores in 1..=4u32 {
+        for keen in [3_600.0, 4_200.0, 4_800.0, 6_000.0] {
+            let (_, trace) = run(&mut Sim::new(cores, keen), 800);
+            let n = trace
+                .iter()
+                .skip(400)
+                .filter(|t| t.reason.is_some())
+                .count();
+            assert!(
+                n <= 2,
+                "{cores} cores, keen {keen}: {n} changes in passes 400-800"
+            );
+        }
+    }
+    // The 3-core strained box is back to two changes at most.
+    let (_, trace) = run(&mut Sim::new(3, 4_200.0), 800);
+    let n = trace
+        .iter()
+        .skip(400)
+        .filter(|t| t.reason.is_some())
+        .count();
+    assert!(n <= 2, "3 cores strained: {n}");
+}
+
+#[test]
+fn light_learns_how_much_dearer_easy_really_is() {
+    let mut st = light();
+    // Light at 0.9 s on one thread on 2 cores: the table (1.6) says Easy fits.
+    let up =
+        (0..8).any(|_| feed(&mut st, 900.0, Screen::Clear, &lim(2)) == Some(Reason::WentDeeper));
+    assert!(up && st.rung == Rung::Easy);
+    // Easy really takes 2.2 s: Tight, a ratio of about 2.4, bounded to twice the table (3.2).
+    feed(&mut st, 2_000.0, Screen::Clear, &lim(2));
+    let r = st
+        .light_easy_ratio
+        .expect("learned from the first Easy pass");
+    assert!((2.0..=3.2).contains(&r), "{r}");
+}
+
+#[test]
+fn a_strained_light_does_not_step_up_when_easy_needs_more_threads() {
+    // Light at 1.1 s on 16 cores: Easy needs 2 threads, and the screen is strained.
+    let mut st = light();
+    for _ in 0..12 {
+        assert_ne!(
+            feed(&mut st, 1_100.0, Screen::Strained, &lim(16)),
+            Some(Reason::WentDeeper)
+        );
+    }
+    assert_eq!(st.rung, Rung::Light);
+}
+
+fn capped(cores: u32, max: Rung) -> Limits {
+    Limits {
+        max_rung: max,
+        ..lim(cores)
+    }
+}
+
+#[test]
+fn a_fast_box_with_easy_as_the_deepest_rung_never_goes_past_it_and_settles() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.max_rung = Box::new(|_| Rung::Easy);
+    let (st, trace) = run(&mut sim, 400);
+    assert!(trace
+        .iter()
+        .all(|t| t.plan.rung <= Rung::Easy && t.after.0 <= Rung::Easy));
+    assert_eq!(st.rung, Rung::Easy);
+    let n = trace
+        .iter()
+        .skip(200)
+        .filter(|t| t.reason.is_some())
+        .count();
+    assert!(n <= 2, "{n} changes in passes 200-400");
+}
+
+#[test]
+fn plan_runs_no_deeper_than_the_deepest_rung_allowed() {
+    // Ludicrous on 7 of 8 cores, with Easy the deepest allowed: Easy, on Easy's cap (6).
+    let mut st = keen(7);
+    st.rung = Rung::Ludicrous;
+    let p = plan(&st, &capped(8, Rung::Easy), &PrePass::default());
+    assert_eq!((p.rung, p.threads), (Rung::Easy, 6));
+    let p = plan(&keen(6), &capped(16, Rung::Deeper), &PrePass::default());
+    assert_eq!(p.rung, Rung::Deeper);
+}
+
+#[test]
+fn lowering_the_deepest_rung_mid_run_clamps_at_once_without_noise() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.max_rung = Box::new(|p| {
+        if p >= 200 {
+            Rung::Easy
+        } else {
+            Rung::Ludicrous
+        }
+    });
+    let (_, trace) = run(&mut sim, 300);
+    assert!(
+        trace[199].after.0 > Rung::Easy,
+        "premise: deeper than Easy before"
+    );
+    assert!(trace[200].plan.rung <= Rung::Easy, "the very next pass");
+    assert!(trace.iter().skip(200).all(|t| t.after.0 <= Rung::Easy));
+    let n = trace
+        .iter()
+        .skip(200)
+        .take(20)
+        .filter(|t| t.reason.is_some())
+        .count();
+    assert!(n <= 2, "{n} reasons in the 20 passes after");
 }

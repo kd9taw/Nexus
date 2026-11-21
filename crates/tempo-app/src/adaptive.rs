@@ -64,8 +64,14 @@
 //!    budget, or what the screen or a hold on adding allowed) was Tight or worse in 2 of the last
 //!    4 passes: then Light, on one thread. Light steps back up to Easy, once 4 passes have held
 //!    (at most Comfortable), on the fewest threads of Easy's base budget that keep Easy
-//!    predicted Comfortable; the screen counts only when that adds cores, and Easy's hold bounds
-//!    any bounce.
+//!    predicted Comfortable. The first try uses the table's ratio; the first Easy pass after it
+//!    teaches this session how much dearer Easy really is (bounded to half and twice the table),
+//!    and every later try uses that, with the step-up margin. The screen counts only when Easy
+//!    would add cores, and never on a thread count that strained it right after being added.
+//!
+//! **The deepest rung allowed** ([`Limits::max_rung`]) caps everything: a plan never runs deeper,
+//! nothing steps or adds toward a rung above it, and lowering it under the settled rung clamps at
+//! once, with no hold and no reason.
 //!
 //! **Hysteresis.** Down in one pass, up in four (eight into Ludicrous). A rung left within 8 passes
 //! of entering it is held for 20 passes, then 40, 80, capped at 160 (Ludicrous starts at 40).
@@ -83,7 +89,7 @@
 //! - Band busyness (the early pass's decode count): not an input yet, so a step up is not blocked
 //!   by a band that just filled, and Ludicrous's one extra Tight thread stands in for "the band
 //!   filled" with "the machine is not starved and the screen is clear".
-//! - The cost ratios are a pinned table, not yet refined by what each step did.
+//! - The cost ratios are a pinned table; only Light to Easy is refined by what the step did.
 //! - "This computer is busy with something else" is not recorded after 4 capped passes; the cap
 //!   itself applies every pass (`plan`).
 //! - Adding a thread because cycle 1 does not finish before the period boundary needs the cycle
@@ -374,6 +380,9 @@ pub struct Limits {
     pub cores_free: CoresFree,
     /// This window's share of the budget in force, from [`shares`]; `None` alone.
     pub share: Option<u32>,
+    /// The deepest rung allowed. Ludicrous allows them all; the step that wires the controller
+    /// passes Easy until the decoder can be stopped at its deadline.
+    pub max_rung: Rung,
 }
 
 /// Why the settled rung or threads changed.
@@ -449,6 +458,15 @@ pub struct AdaptiveState {
     /// screen (doubling each time, up to 320 passes).
     last_added_at: Option<u64>,
     add_backoff: u64,
+    /// How much dearer Easy is than Light on this computer and band, learned from the first Easy
+    /// pass after a step up from Light (bounded to half and twice the table's ratio).
+    pub light_easy_ratio: Option<f64>,
+    /// Light's worst time on one thread when it last stepped up, until Easy's first pass is seen.
+    light_before_easy: Option<f64>,
+    /// The fewest threads that strained the screen right after they were added: Light does not
+    /// step up to Easy on that many again this session (this computer's screen strained at that
+    /// count; retrying it every few minutes was a bounce of three changes each time).
+    strained_at: Option<u32>,
     since_reserve_change: u32,
     since_gate_change: u32,
     /// Ludicrous: the last thread added and the time before it, to see the curve flatten.
@@ -484,6 +502,9 @@ impl Default for AdaptiveState {
             d4_tight_used: false,
             last_added_at: None,
             add_backoff: 20,
+            light_easy_ratio: None,
+            light_before_easy: None,
+            strained_at: None,
             since_reserve_change: 0,
             since_gate_change: 0,
             last_add: None,
@@ -618,10 +639,11 @@ pub fn plan(state: &AdaptiveState, limits: &Limits, pre: &PrePass) -> PassPlan {
     if pre.window_handled {
         threads = (threads / 2).max(1);
     }
+    let rung = state.rung.min(limits.max_rung);
     let rung = if pre.deferred {
-        state.rung.min(Rung::Easy)
+        rung.min(Rung::Easy)
     } else {
-        state.rung
+        rung
     };
     // A deferred pass runs at Easy on no more than Easy's own cap (the room budget is Ludicrous's).
     let threads = threads.min(cap(rung, limits, state)).max(1);
@@ -680,6 +702,14 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
             && !matches!(obs.screen, Screen::Strained | Screen::Stuttering)
             && obs.threads.max(1) < cap(ran_rung, limits, state)),
     });
+    // The first Easy pass after a step up from Light: how much dearer Easy really is.
+    if let Some(light_ms) = state.light_before_easy.take() {
+        if ran_rung == Rung::Easy && took.is_finite() && light_ms > 0.0 {
+            let table = Rung::Light.cost_up();
+            let observed = rescale(took, obs.threads.max(1), 1) / light_ms;
+            state.light_easy_ratio = Some(observed.clamp(0.5 * table, 2.0 * table));
+        }
+    }
     // A thread added 5 passes ago that strained nothing: adding backs off less next time.
     if state
         .last_added_at
@@ -694,8 +724,8 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
     if obs.screen == Screen::Clear {
         state.since_reserve_change += 1;
         state.since_gate_change += 1;
-        if state.learned_reserve > 0 && state.since_reserve_change >= 240 {
-            state.learned_reserve -= 1;
+        if state.since_reserve_change >= 240 {
+            state.learned_reserve = state.learned_reserve.saturating_sub(1);
             state.since_reserve_change = 0;
         }
         if state.gate_pull > 0.0 && state.since_gate_change >= 20 {
@@ -726,6 +756,11 @@ fn decide(
     }
     let b = budgets(limits.cores, limits.cores_free, st.learned_reserve);
     st.threads = st.threads.min(b.ceiling);
+    // A deepest rung lowered under the settled one clamps at once: not a step down, no hold.
+    if st.rung > limits.max_rung {
+        st.enter(limits.max_rung);
+        st.threads = st.threads.min(cap(st.rung, limits, st));
+    }
     let start = (st.rung, st.threads, st.learned_reserve);
 
     // Failing safe: three passes in a row past the deadline above Easy.
@@ -863,6 +898,7 @@ fn decide(
                 .is_some_and(|a| st.pass.saturating_sub(a) <= 4);
             let hold = if after_add {
                 st.add_backoff = (st.add_backoff * 2).min(320);
+                st.strained_at = Some(st.strained_at.map_or(ran, |s| s.min(ran)));
                 st.add_backoff
             } else {
                 20
@@ -991,7 +1027,8 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             // Ludicrous needs the screen seen clear (a hidden window is not) and the cores free
             // known (unknown, D4 is not entered), and never runs on fewer threads than Keen did.
             let room = cap(Rung::Ludicrous, limits, st);
-            let reachable = st.clear_for_20()
+            let reachable = limits.max_rung >= Rung::Ludicrous
+                && st.clear_for_20()
                 && same.first().is_some_and(|p| p.free_known)
                 && !st.on_hold(Rung::Ludicrous)
                 && st.pass >= st.ludicrous_closed_until
@@ -1008,7 +1045,8 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             // Keen that is not yet Spare takes one more toward it.
             // Only toward a Ludicrous that can be reached: on a hidden window or with free cores
             // unknown, threads added here would only be taken back by thrift, for ever.
-            let reachable_soon = screen_clear(&same, 4)
+            let reachable_soon = limits.max_rung >= Rung::Ludicrous
+                && screen_clear(&same, 4)
                 && same.first().is_some_and(|p| p.free_known)
                 && !st.on_hold(Rung::Ludicrous)
                 && st.pass >= st.ludicrous_closed_until;
@@ -1022,7 +1060,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
         Rung::Light => {
             // Light steps up to Easy on the threads Easy needs: predicted from Light on one
             // thread, rescaled to the fewest of Easy's base budget that keep Easy Comfortable
-            // (Easy is the floor, so Comfortable is enough, without the step-up margin). The
+            // (Easy is the floor, so Comfortable is the target). The
             // prediction is the gate, not Spare: Light on one thread is rarely Spare on a slow
             // box, and must still find its way back once the spike that put it there has gone.
             // The screen matters only when Easy would add cores; Easy's hold bounds a bounce.
@@ -1031,14 +1069,28 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                     .iter()
                     .take(4)
                     .all(|p| p.zone <= Zone::Comfortable && !p.skipped);
-            if st.on_hold(Rung::Easy) || !held {
+            if st.on_hold(Rung::Easy) || !held || limits.max_rung < Rung::Easy {
                 return None;
             }
+            // The first try uses the table's ratio; every later one the ratio this session
+            // learned, with the step-up margin, so Light does not try an Easy it already found
+            // Tight, again and again.
+            let ratio = match st.light_easy_ratio {
+                Some(r) => r * 1.25,
+                None => Rung::Light.cost_up(),
+            };
             let easy_cap = cap(Rung::Easy, limits, st);
-            let need = (1..=easy_cap)
-                .find(|&n| rescale(worst(4) * Rung::Light.cost_up(), ran, n) <= 0.75 * budget)?;
-            if need > 1 && !screen_ok(4) {
+            let light_ms = rescale(worst(4), ran, 1);
+            let need =
+                (1..=easy_cap).find(|&n| rescale(light_ms * ratio, 1, n) <= 0.75 * budget)?;
+            // More than one thread adds cores: the screen must be clear for it, and not a count
+            // that strained it before. It counts as an add, so a strain right after backs off.
+            if need > 1 && (!screen_ok(4) || st.strained_at.is_some_and(|s| need >= s)) {
                 return None;
+            }
+            st.light_before_easy = Some(light_ms);
+            if need > 1 {
+                st.last_added_at = Some(st.pass);
             }
             st.enter(Rung::Easy);
             st.threads = need;
@@ -1046,7 +1098,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
         }
         r => {
             let next = r.up()?;
-            if st.on_hold(next) {
+            if st.on_hold(next) || next > limits.max_rung {
                 return None;
             }
             if eligible && screen_ok(if spare(4, 0.45) { 4 } else { 2 }) {
