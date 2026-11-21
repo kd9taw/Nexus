@@ -2,7 +2,8 @@
 //
 // THE PROMISE (shell/AreaMenu): AN AREA'S QUICK LIST COVERS NO TRANSMIT CONTROL AND MOVES NOTHING. On the Logbook (the
 // second row's four transmit buttons) and on CW (a cockpit's own stops) at every matrix and spec screen at the app's
-// fit; on the Contest screen, FT and SSTV at the representative screens; and on all five pinned at 100 % at the
+// fit; on the Contest screen, FT, SSTV and RTTY (its Esc stop and sequencer abort in the dock) at the representative
+// screens; and on all six pinned at 100 % at the
 // floor, the laptop and a 700 px window (xs): a real pointer resting on each area with more than one section opens
 // its list, wholly inside the window, with the keyboard's focus where it was; the list lies over none of TX On/Off,
 // Tune, Stop TX and Hold Tx and not over the global bar; every stop control on screen is where it was and is the
@@ -113,8 +114,8 @@ try {
     return out
   }
   // The Logbook (the row's four transmit buttons) and CW (a cockpit's own stops) at every screen; the Contest screen,
-  // FT and SSTV at the representative set. Every one of them also pinned at 100 % at the narrow windows.
-  const WHOLE = ['logbook', 'cw'], CORE_ONLY = ['fieldDay', 'operate', 'sstv']
+  // FT, SSTV and RTTY at the representative set. Every one of them also pinned at 100 % at the narrow windows.
+  const WHOLE = ['logbook', 'cw'], CORE_ONLY = ['fieldDay', 'operate', 'sstv', 'rtty']
   const VIEWS = [...WHOLE, ...CORE_ONLY]
   const XS = offMatrix(700, 800)
   const jobs = VIEWS.flatMap((v) => [['fit', {}, WHOLE.includes(v) ? EVERY_SIZE : CORE], ['100 %', PIN, [XS, FLOOR, LAPTOP]]].map(([name, st, sizes]) => async () => [v, name, await lists(v, sizes, st)]))
