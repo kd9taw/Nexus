@@ -663,6 +663,8 @@ const MIGRATED = [
   // The Rx/Tx Hz entry, moved out of OperateCockpit when JS8 took it too (#448); its Rx/Tx/Hz
   // tokens moved with it.
   'components/DfField.tsx',
+  // The Tx1–Tx6 message machine, moved out of OperateCockpit for FT's dock; its refusals moved with it.
+  'components/useFtTxMachine.ts',
   'components/OperateDecodes.tsx',
   'components/OperateRoster.tsx',
   'components/TxPanel.tsx',
