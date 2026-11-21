@@ -178,6 +178,15 @@
   --sel-ink: var(--pill-sel-ink, var(--text));
   --sel-border: var(--pill-sel-border, var(--border));
   --sel-mark: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+  /* The calm controls: an idle outline, a hover, the highlighted row's focus ring, a plain count. */
+  --ctl-border: var(--border);
+  --ctl-ink: var(--text);
+  --ctl-bg: var(--bg-elev-2);
+  --ctl-hover-bg: color-mix(in srgb, var(--text) 10%, var(--bg-elev-2));
+  --ctl-hover-border: var(--text-faint);
+  --ctl-ring: inset 0 0 0 1px var(--focus-ring);
+  --count-bg: var(--bg-elev-2);
+  --count-ink: var(--text-dim);
 }
 /* High contrast draws the mark a pixel heavier (still a shadow: no box grows). */
 [data-contrast='high'],
@@ -632,8 +641,9 @@ html {
   user-select: none;
 }
 .ui-menu-item[data-highlighted] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ctl-hover-bg);
+  color: var(--ctl-ink);
+  box-shadow: var(--ctl-ring);
 }
 .ui-menu-item[data-disabled] {
   color: var(--text-faint);
@@ -801,8 +811,10 @@ button.nb-chip:hover {
 /* The dashboard rail's switch (App passes it beside a cockpit, at lg and up): the bar's last chip,
    so it sits over the column it opens. Pressed is the rail on screen. */
 .nb-rail[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--text);
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 .nb-src {
   font-weight: 800;
@@ -1947,8 +1959,10 @@ button.nb-chip:hover {
   white-space: nowrap;
 }
 .log-filter-chip.active {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 /* Annual DX marathon card. */
 .panel.jy-marathon {
@@ -2398,8 +2412,10 @@ button.nb-chip:hover {
   border-color: var(--accent);
 }
 .globe3d-spin.active {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 /* ⭐ THE LAYERS PANEL — ONE PLACE ON BOTH MAP SURFACES: 2-D `.map-layers` (MapView) and 3-D
    `.globe3d-layers` (Globe3D), both framed by MapLayersPanel.tsx. An overlay pinned top-left of the
@@ -3506,9 +3522,9 @@ body.resizing-row {
   width: 100%;
   padding: 6px 10px;
   border-radius: 6px;
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
+  border: 1px solid var(--ctl-border);
+  background: var(--ctl-bg);
+  color: var(--ctl-ink);
   font-weight: 700;
   cursor: pointer;
 }
@@ -3529,9 +3545,9 @@ body.resizing-row {
   margin-left: 10px;
   font-size: 0.7rem;
   background: none;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--ctl-ink);
   padding: 1px var(--space-2);
   cursor: pointer;
 }
@@ -3659,8 +3675,10 @@ body.resizing-row {
   cursor: pointer;
 }
 .pd-mode.on {
-  border-color: var(--accent);
-  color: var(--text);
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 .pd-mode:disabled {
   cursor: default;
@@ -3874,7 +3892,7 @@ body.resizing-row {
 }
 .pd-map-now {
   padding: 0 var(--space-1);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -4114,7 +4132,7 @@ body.resizing-row {
 .getout-fresh {
   font-size: var(--fs-micro);
   background: none;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   border-radius: 999px;
   color: var(--text);
   padding: 0 var(--space-2);
@@ -4166,8 +4184,10 @@ body.resizing-row {
   background: var(--border-soft);
 }
 .getout-sort-opt.active {
-  border-color: var(--accent);
-  color: var(--text);
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 .getout-sort-opt:has(:focus-visible) {
   outline: 2px solid var(--accent);
@@ -7596,10 +7616,11 @@ body.resizing {
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 }
 .radio-pill.active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: var(--accent);
+  background: var(--sel-bg);
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
   cursor: default;
+  box-shadow: var(--sel-mark);
 }
 .radio-pill.tx {
   border-color: var(--tx);
@@ -8266,10 +8287,10 @@ select optgroup {
   padding: 1px var(--space-2);
   font-size: calc(11px * var(--text-scale));
   font-weight: 700;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--accent);
+  color: var(--ctl-ink);
   cursor: pointer;
 }
 .clock-repair-btn:hover:not(:disabled) {
@@ -8708,7 +8729,7 @@ select optgroup {
   align-self: center;
   border: 1px solid var(--border);
   background: var(--bg-elev-2);
-  color: var(--accent);
+  color: var(--ctl-ink);
   font-size: calc(11px * var(--text-scale));
   font-weight: 800;
   letter-spacing: 0.02em;
@@ -8718,9 +8739,9 @@ select optgroup {
   transition: var(--transition);
 }
 .station-work:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ctl-hover-bg);
+  border-color: var(--ctl-hover-border);
+  color: var(--ctl-ink);
 }
 .station-bearing {
   color: var(--text-faint);
@@ -9791,10 +9812,10 @@ select optgroup {
   display: block;
   margin: 0 0 var(--space-3);
   padding: 6px var(--space-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--accent);
+  color: var(--ctl-ink);
   font-weight: 700;
   font-size: calc(13px * var(--text-scale));
 }
@@ -16746,8 +16767,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-weight: 800;
   padding: 1px 5px;
   border-radius: 999px;
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--count-ink);
+  background: var(--count-bg);
 }
 .watchlist-kind-dxcc {
   background: var(--state-ok, var(--raw-2fbf71));
@@ -17340,7 +17361,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   transition: var(--transition);
 }
 .toggle.on {
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--sel-bg);
   border-color: var(--accent);
 }
 .toggle.on .toggle-knob {
@@ -17864,10 +17885,15 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text-faint);
   cursor: pointer;
 }
-.bandstrip-legend-toggle.on,
 .bandstrip-legend-toggle:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+.bandstrip-legend-toggle.on {
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 /* Small square activity-type badge (POTA park / SOTA summit / DXpedition) — shared by the
  * legend, band strip, and band map. Colour keyed to the program's --need-* palette entry. */
@@ -18676,8 +18702,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 .wf-seg > button.on {
   position: relative;
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 
 /* Always-on color legend: a thin LUT gradient = signal strength, with the live
@@ -19295,7 +19323,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   flex: 0 0 auto;
   border: 1px solid var(--border);
   background: var(--bg-elev-2);
-  color: var(--accent);
+  color: var(--ctl-ink);
   font-size: calc(10px * var(--text-scale));
   font-weight: 800;
   padding: var(--space-1) 9px;
@@ -19304,9 +19332,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   transition: var(--transition);
 }
 .decode-work:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ctl-hover-bg);
+  border-color: var(--ctl-hover-border);
+  color: var(--ctl-ink);
 }
 /* Secondary "QRZ" affordance next to Work — compact, muted, so it never competes
    with the primary Work/Call action but is there when you want to look a call up. */
@@ -20484,7 +20512,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   gap: 6px;
 }
 .theme-chip.roam-ch.active {
-  border-color: var(--accent);
+  border-color: var(--sel-border);
 }
 .roam-ch-tag {
   font-size: calc(9px * var(--text-scale));
@@ -21576,9 +21604,9 @@ body.pane-dragging {
   white-space: nowrap;
 }
 .cockpit-decode-btn:hover {
-  color: var(--accent-ink);
-  background: var(--accent);
-  border-color: var(--accent);
+  color: var(--ctl-ink);
+  background: var(--ctl-hover-bg);
+  border-color: var(--ctl-hover-border);
 }
 
 /* Tx6 directed-CQ: the wrapping column div occupies the middle grid column;
@@ -22405,7 +22433,7 @@ button.cq-skiptx1.on {
 .cockpit-layout-toggle {
   display: inline-flex;
   gap: 0;
-  border: var(--hairline, 1px) solid var(--seg-border, var(--accent));
+  border: var(--hairline, 1px) solid var(--seg-border, var(--ctl-border));
   border-radius: var(--radius-pill, var(--radius-sm));
   overflow: hidden;
 }
@@ -22419,7 +22447,7 @@ button.cq-skiptx1.on {
   letter-spacing: 0.02em;
 }
 .clt-opt + .clt-opt {
-  border-left: var(--hairline, 1px) solid var(--seg-border, var(--accent));
+  border-left: var(--hairline, 1px) solid var(--seg-border, var(--ctl-border));
 }
 .clt-opt:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -22438,7 +22466,7 @@ button.cq-skiptx1.on {
  */
 .cockpit-map-btn {
   padding: 5px 14px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   border-radius: var(--radius-sm);
   background: var(--bg-elev-2);
   color: var(--text);
@@ -22449,7 +22477,7 @@ button.cq-skiptx1.on {
   white-space: nowrap;
 }
 .cockpit-map-btn:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--ctl-hover-bg);
 }
 .cockpit-roster > * {
   flex: 1;
@@ -22509,8 +22537,8 @@ button.cq-skiptx1.on {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 800;
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--count-ink);
+  background: var(--count-bg);
   border-radius: 999px;
   padding: 1px 9px;
 }
@@ -23601,10 +23629,15 @@ button.cq-skiptx1.on {
   cursor: pointer;
   letter-spacing: 0.02em;
 }
-.np-filter-toggle:hover,
-.np-filter-toggle.active {
+.np-filter-toggle:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+.np-filter-toggle.active {
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 /* A filtered count badge alongside the main count. */
 .np-count-filtered {
@@ -23657,9 +23690,10 @@ button.cq-skiptx1.on {
   color: var(--text);
 }
 .np-chip.active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+  box-shadow: var(--sel-mark);
 }
 /* A chip that states a rule the board always applies (the Needed board's "Heard on my continent"):
    not a control, and never drawn like a lit toggle — a dashed outline with no fill, no pointer,
@@ -23719,8 +23753,8 @@ button.cq-skiptx1.on {
 .or-count {
   font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--count-ink);
+  background: var(--count-bg);
   border-radius: 999px;
   padding: 1px var(--space-2);
   font-weight: 800;
@@ -24132,7 +24166,7 @@ button.cq-skiptx1.on {
      tall, same place, same handlers, always visible. Shrinking is styling;
      hiding or relocating would break the dock law. */
   padding: 3px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   background: var(--bg-elev-2);
   color: var(--text);
   font-size: 0.78rem;
@@ -24142,7 +24176,7 @@ button.cq-skiptx1.on {
   white-space: nowrap;
 }
 .cq-role:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--ctl-hover-bg);
 }
 /* Call CQ is the primary action — give it the accent fill so it's easy to find. */
 /* Call CQ wears the TX red ONLY while a CQ run is actually in progress (.active). At idle it
@@ -26808,16 +26842,16 @@ h2.sats-best-tag {
   flex: 0 0 auto;
   font-size: var(--fs-micro);
   font-weight: 700;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--ctl-bg);
+  color: var(--ctl-ink);
+  border: 1px solid var(--ctl-border);
   border-radius: 999px;
   padding: 3px var(--space-2);
   cursor: pointer;
   white-space: nowrap;
 }
 .sat-work:hover {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--ctl-hover-bg);
 }
 /* Earn chips (Phase 2) — the need-chip vocabulary, inline after the why-line
    and in the Needed column. */
@@ -27739,8 +27773,8 @@ button.sat-chip:disabled {
   flex: 0 0 auto;
   font-size: var(--fs-micro);
   background: none;
-  color: var(--accent);
-  border: 1px solid var(--accent);
+  color: var(--ctl-ink);
+  border: 1px solid var(--ctl-border);
   border-radius: 999px;
   padding: 1px var(--space-2);
   cursor: pointer;
@@ -28431,8 +28465,10 @@ button.sat-chip:disabled {
   border-color: var(--alert-warning);
 }
 .wf-dss.on {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 /* Scroll-direction toggle — a worded button, so it must not be squeezed to an ellipsis in the
    narrow docked header (the header wraps instead; see .waterfall-wrap > .panel-header). */
@@ -28440,8 +28476,10 @@ button.sat-chip:disabled {
   white-space: nowrap;
 }
 .wf-flow.on {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 .wf-popout:hover {
   color: var(--text);
@@ -29961,9 +29999,9 @@ button.sat-chip:disabled {
   color: var(--accent);
 }
 .mv-row-tune {
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   background: transparent;
-  color: var(--accent);
+  color: var(--ctl-ink);
   border-radius: var(--radius-sm);
   padding: 2px 10px;
   font-size: 0.76rem;
@@ -29971,8 +30009,8 @@ button.sat-chip:disabled {
   cursor: pointer;
 }
 .mv-row-tune:hover {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ctl-hover-bg);
+  color: var(--ctl-ink);
 }
 
 /* the inline editor */
@@ -30217,7 +30255,7 @@ button.sat-chip:disabled {
   flex: none;
   max-height: calc(0.42 * var(--vh-eff, 100vh));
   overflow-y: auto;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   border-radius: var(--radius-sm);
   background: var(--bg-elev);
 }
@@ -30349,32 +30387,32 @@ button.sat-chip:disabled {
 }
 .mv-pack-add {
   flex: none;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   background: transparent;
-  color: var(--accent);
+  color: var(--ctl-ink);
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-3);
   cursor: pointer;
   font-size: 0.82rem;
 }
 .mv-pack-add:hover {
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--ctl-hover-bg);
+  color: var(--ctl-ink);
 }
 .mv-empty-packs {
   align-self: center;
   margin-top: var(--space-3);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--ctl-border);
   background: transparent;
-  color: var(--accent);
+  color: var(--ctl-ink);
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-4);
   cursor: pointer;
   font-size: 0.86rem;
 }
 .mv-empty-packs:hover {
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--ctl-hover-bg);
+  color: var(--ctl-ink);
 }
 .mv-net-alert {
   align-items: flex-start;
@@ -33321,8 +33359,10 @@ tr.sel .aprs-sym {
   cursor: pointer;
 }
 .cal-viewtabs button.on {
-  color: var(--text);
-  border-color: var(--accent);
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
 }
 
 /* Digest — the "what to chase" answer, stated rather than implied. */

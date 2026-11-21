@@ -62,3 +62,19 @@ export const FINISH_TOKENS = [
  *    --sel-mark    the mark, a box-shadow: the accent as a 2px inset underline (3px under High contrast),
  *                  so it costs no height */
 export const SELECTION_TOKENS = ['--sel-bg', '--sel-ink', '--sel-border', '--sel-mark'] as const
+
+/** THE CALM CONTROLS: what the accent used to decorate and no longer does. The accent says "this is
+ *  selected" and marks the keyboard focus; a signal colour says what it means (transmit, receive,
+ *  caution, a need); everything else about a control is drawn from these, in every palette. Declared by
+ *  the same generated block as the selection, and by nothing else.
+ *    --ctl-border        an idle button's outline: the plain line
+ *    --ctl-ink           an idle button's lettering
+ *    --ctl-bg            an idle button's fill, where it had a tint
+ *    --ctl-hover-bg      a hovered control, and the row a menu stands on: a step-lighter surface
+ *    --ctl-hover-border  a hovered control's outline
+ *    --ctl-ring          the focus ring drawn INSIDE the row a menu stands on (a box-shadow), so the
+ *                        keyboard's place in a menu is marked by the focus colour, not by a fill
+ *    --count-bg, --count-ink
+ *                        a plain count or a kind tag: how many rows there are, nothing that needs the
+ *                        operator (a count that does is a signal, and keeps its signal colour) */
+export const CALM_TOKENS = ['--ctl-border', '--ctl-ink', '--ctl-bg', '--ctl-hover-bg', '--ctl-hover-border', '--ctl-ring', '--count-bg', '--count-ink'] as const

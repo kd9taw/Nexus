@@ -17,6 +17,13 @@
 // that the selected rule already declares, and adds a box-shadow (the underline is an inset shadow,
 // never a border). It adds no border, no padding and no weight, so no box changes size.
 //
+// THE CALM CONTROLS. The accent means "this is selected" (and marks the keyboard focus), so it is not
+// spent on decoration: an idle button's outline is the plain line (`--ctl-border`), a hover is a
+// step-lighter surface (`--ctl-hover-bg`), a plain count is a quiet tag (`--count-bg`, `--count-ink`),
+// and the row a menu stands on is that surface with the focus ring drawn inside it (`--ctl-ring`).
+// tokens/finish.ts CALM_TOKENS; the same block declares them. A colour that MEANS something (a signal:
+// transmit, receive, caution, a need, an alert) is not decoration and is not in the list.
+//
 // WHAT IT NEVER TOUCHES. A transmit or stop control's state colours are signals, not selection: TX
 // On/Off, Tune, Stop TX, PTT, Abort, and Call CQ while a CQ run is in progress (which stays the TX
 // red; only its sibling S&P, a receive-side choice, takes the treatment). A pane's one primary action
@@ -31,7 +38,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { RAW_END } from '../ui/src/tokens/colourLiterals.mjs'
-import { SELECTED_RULES as RULES, SELECTION_BEGIN as BEGIN, SELECTION_BLOCK as BLOCK, SELECTION_END as END, SELECTION_PAINT as WANT } from '../ui/src/tokens/selection.mjs'
+import { CALM_RULES as CALM, SELECTED_RULES as RULES, SELECTION_BEGIN as BEGIN, SELECTION_BLOCK as BLOCK, SELECTION_END as END, SELECTION_PAINT as WANT, SPLIT_RULES as SPLITS } from '../ui/src/tokens/selection.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SHEET = join(ROOT, 'ui/src/styles.css')
@@ -60,10 +67,44 @@ if (at >= 0) {
   }
 }
 
-// 2. The rules: character edits, applied from the end of the sheet backwards so offsets hold.
+// 2. The splits: a rule that paints a hover and a selected state alike becomes two rules, so the
+//    selected one can take the treatment and the hover keeps its own. Text edits, then a re-parse.
+for (const sp of SPLITS) {
+  const rules = []
+  postcss.parse(css).walkRules((r) => {
+    if (r.parent.type === 'root') rules.push(r)
+  })
+  const has = (sel) => rules.filter((r) => norm(r.selector) === sel)
+  const joined = has(sp.from)
+  if (joined.length === 0 && has(sp.keep).length === 1 && has(sp.lift).length === 1) continue
+  if (joined.length !== 1) {
+    problems.push(`${sp.from}: ${joined.length} top-level rules to split (expected exactly 1)`)
+    continue
+  }
+  const rule = joined[0]
+  const from = rule.source.start.offset
+  const to = css.indexOf('}', from) + 1
+  const text = css.slice(from, to)
+  if (!text.startsWith(rule.selector) || !text.endsWith('}')) {
+    problems.push(`${sp.from}: cannot place the rule exactly`)
+    continue
+  }
+  const body = text.slice(rule.selector.length)
+  css = css.slice(0, from) + sp.keep + body + '\n' + sp.lift + body + css.slice(to)
+  done.push(`${sp.from} → ${sp.keep} and ${sp.lift}`)
+}
+
+// 3. The rules: character edits, applied from the end of the sheet backwards so offsets hold.
 const edits = []
 const root = postcss.parse(css)
-for (const want of RULES) {
+/** The value of `d` as it stands in the sheet: [start, end) of its characters, or null. */
+function valueSpan(d) {
+  const from = d.source.start.offset
+  const m = /^([\w-]+\s*:\s*)/.exec(css.slice(from))
+  if (!m || css.slice(from + m[0].length, from + m[0].length + d.value.length) !== d.value) return null
+  return [from + m[0].length, from + m[0].length + d.value.length]
+}
+for (const want of [...RULES, ...CALM]) {
   const found = []
   root.walkRules((r) => {
     const s = norm(r.selector)
@@ -79,27 +120,48 @@ for (const want of RULES) {
     edits.push({ from, to: from + rule.selector.length, text: want.as, what: `${want.sel} → ${want.as}` })
   }
   const decls = rule.nodes.filter((n) => n.type === 'decl')
-  let paints = false
+  const calm = want.swap || want.set || want.add
+  // What each declaration becomes (whole value), and what the rule gains.
+  const set = { ...(calm ? {} : WANT), ...(want.set ?? {}) }
+  const add = { ...(want.add ?? {}) }
+  if (!calm) {
+    const paints = decls.some((d) => d.prop.startsWith('background'))
+    if (want.fill && !paints) add.background = WANT.background
+    if (want.fill && !decls.some((d) => d.prop === 'color')) add.color = WANT.color
+    // The underline: only on a rule that paints the fill (a border-only override gets none).
+    if ((paints || want.fill) && want.mark !== false) add['box-shadow'] = WANT['box-shadow']
+    else delete set['box-shadow']
+  }
   for (const d of decls) {
-    const to = WANT[d.prop]
-    if (!to) continue
-    if (d.prop.startsWith('background')) paints = true
-    if (d.value === to) continue
-    const from = d.source.start.offset
-    const m = /^([\w-]+\s*:\s*)/.exec(css.slice(from))
-    if (!m || css.slice(from + m[0].length, from + m[0].length + d.value.length) !== d.value) {
+    if (want.only && !want.only.includes(d.prop)) continue
+    let to = set[d.prop]
+    const sw = want.swap?.[d.prop]
+    if (sw) {
+      if (d.value.includes(sw[0])) to = d.value.split(sw[0]).join(sw[1])
+      else if (d.value.includes(sw[1])) continue
+      else {
+        problems.push(`${want.sel} { ${d.prop}: ${d.value} }: neither "${sw[0]}" nor "${sw[1]}" is in it`)
+        continue
+      }
+    }
+    if (to === undefined || d.value === to) continue
+    const span = valueSpan(d)
+    if (!span) {
       problems.push(`${want.sel} { ${d.prop} }: cannot place the value exactly`)
       continue
     }
-    edits.push({ from: from + m[0].length, to: from + m[0].length + d.value.length, text: to, what: `${want.sel} { ${d.prop}: ${d.value} → ${to} }` })
+    edits.push({ from: span[0], to: span[1], text: to, what: `${want.sel} { ${d.prop}: ${d.value} → ${to} }` })
   }
-  // The underline: only on a rule that paints the fill (a border-only override gets none).
-  if (paints && !decls.some((d) => d.prop === 'box-shadow')) {
+  for (const prop of Object.keys(want.swap ?? {})) {
+    if (!decls.some((d) => d.prop === prop)) problems.push(`${want.sel}: no ${prop} declaration to change`)
+  }
+  const gains = Object.entries(add).filter(([prop]) => !decls.some((d) => d.prop === prop))
+  if (gains.length) {
     const last = decls[decls.length - 1]
     const semi = css.indexOf(';', last.source.start.offset)
     const indent = last.raws.before.replace(/^[\s\S]*\n/, '')
     if (semi < 0 || semi > rule.source.end.offset) problems.push(`${want.sel}: its last declaration has no semicolon`)
-    else edits.push({ from: semi + 1, to: semi + 1, text: `\n${indent}box-shadow: ${WANT['box-shadow']};`, what: `${want.sel} { + box-shadow: ${WANT['box-shadow']} }` })
+    else edits.push({ from: semi + 1, to: semi + 1, text: gains.map(([prop, v]) => `\n${indent}${prop}: ${v};`).join(''), what: `${want.sel} { + ${gains.map(([prop, v]) => `${prop}: ${v}`).join('; ')} }` })
   }
 }
 
@@ -107,18 +169,20 @@ if (problems.length) {
   console.error('selection-finish: nothing written.\n  ' + problems.join('\n  '))
   process.exit(2)
 }
+const applied = []
 for (const e of edits.sort((a, b) => b.from - a.from)) {
   css = css.slice(0, e.from) + e.text + css.slice(e.to)
-  done.push(e.what)
+  applied.push(e.what)
 }
+done.push(...applied.reverse())
 
 if (css === before) {
   console.log('selection-finish: nothing to do.')
 } else if (check) {
-  console.error(`selection-finish --check: a run would change ui/src/styles.css (${done.length} edits${at < 0 ? ', and the block' : ''}).`)
+  console.error(`selection-finish --check: a run would change ui/src/styles.css (${done.length} rule edits; the block is rewritten too if it differs).`)
   process.exit(1)
 } else {
   writeFileSync(SHEET, css)
-  for (const w of done.reverse()) console.log('  ' + w)
-  console.log(`selection-finish: ${done.length} edits written to ui/src/styles.css.`)
+  for (const w of done) console.log('  ' + w)
+  console.log(`selection-finish: ui/src/styles.css written (${done.length} rule edits; the block rewritten if it differed).`)
 }

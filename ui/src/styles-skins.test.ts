@@ -633,7 +633,7 @@ describe('lettering on a role-colour fill', () => {
   // 4.25:1 as they always did, where the standard Light now reads 5.72:1, so it is held to exactly what
   // it shipped with: no fill may join this list and none on it may read lower.
   it('bright keeps exactly the readability it shipped with as the standard Light, fill for fill', () => {
-    const cutOuts = ['.cq-btn', '.mv-pack-add:hover', '.mv-empty-packs:hover']
+    const cutOuts = ['.cq-btn']
     const shipped = (mode: string, ink: string, fill: string, ratio: string, standard: string) =>
       cutOuts.map((f) => `${f} ${mode} skin=bright: ink ${ink} on ${fill} = ${ratio}:1, the standard theme ${standard}:1`)
     expect(fillProblems(RULES, 'bright', 'light')).toEqual([

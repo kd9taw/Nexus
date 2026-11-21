@@ -5,7 +5,11 @@
 //   · `SELECTED_RULES` is every selected, active or pressed rule in styles.css that takes the finish's
 //     selection treatment (tokens/finish.ts SELECTION_TOKENS), by its exact selector. The converter
 //     edits these and nothing else; the guard computes the cascade winner on each;
-//   · `SELECTION_BLOCK` is the one block that declares the selection tokens, between its two fences;
+//   · `SPLIT_RULES` are the rules that painted a hover and a selected state alike: the converter makes
+//     two rules of each, so the selected one takes the treatment and the hover keeps its own;
+//   · `CALM_RULES` are the idle outlines, hovers, plain counts and the menu's highlighted row that
+//     painted the accent as decoration, and what each is re-pointed at (tokens/finish.ts CALM_TOKENS);
+//   · `SELECTION_BLOCK` is the one block that declares the selection and calm tokens, between its fences;
 //   · no transmit or stop control is in the list: TX On/Off, Tune, Stop TX, PTT, Abort, and Call CQ
 //     while a CQ run is in progress paint signal colours, which are not a selection.
 
@@ -23,6 +27,15 @@ export const SELECTION_BLOCK = `${SELECTION_BEGIN}
   --sel-ink: var(--pill-sel-ink, var(--text));
   --sel-border: var(--pill-sel-border, var(--border));
   --sel-mark: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+  /* The calm controls: an idle outline, a hover, the highlighted row's focus ring, a plain count. */
+  --ctl-border: var(--border);
+  --ctl-ink: var(--text);
+  --ctl-bg: var(--bg-elev-2);
+  --ctl-hover-bg: color-mix(in srgb, var(--text) 10%, var(--bg-elev-2));
+  --ctl-hover-border: var(--text-faint);
+  --ctl-ring: inset 0 0 0 1px var(--focus-ring);
+  --count-bg: var(--bg-elev-2);
+  --count-ink: var(--text-dim);
 }
 /* High contrast draws the mark a pixel heavier (still a shadow: no box grows). */
 [data-contrast='high'],
@@ -79,6 +92,78 @@ export const SELECTED_RULES = [
   { sel: '.map-chrome-btn.active' },
   { sel: '.ba-view-btn.active' },
   { sel: '.theme-card.active' },
+  // The "on" states that were an accent outline, accent lettering or an accent tint. `fill` gives the
+  // rule the fill and the lettering it did not declare.
+  { sel: '.log-filter-chip.active', fill: true },
+  { sel: '.globe3d-spin.active', fill: true },
+  { sel: '.pd-mode.on', fill: true },
+  { sel: '.getout-sort-opt.active', fill: true },
+  { sel: '.wf-seg > button.on', fill: true },
+  { sel: '.wf-dss.on', fill: true },
+  { sel: '.wf-flow.on', fill: true },
+  { sel: '.cal-viewtabs button.on', fill: true },
+  { sel: ".nb-rail[aria-pressed='true']", fill: true },
+  { sel: '.bandstrip-legend-toggle.on', fill: true },
+  { sel: '.np-filter-toggle.active', fill: true },
+  { sel: '.np-chip.active' },
+  { sel: '.radio-pill.active' },
+  { sel: '.theme-chip.roam-ch.active' },
+  // A switch that is on: the track's accent tint goes quiet. Its rim and its knob stay the accent (they
+  // are what says "on", with the knob's place), so it takes the fill alone and no underline.
+  { sel: '.toggle.on', only: ['background'], mark: false },
+]
+
+/** A rule that painted a hover and a selected state alike, and the two rules it becomes. */
+export const SPLIT_RULES = [
+  { from: '.bandstrip-legend-toggle.on, .bandstrip-legend-toggle:hover', keep: '.bandstrip-legend-toggle:hover', lift: '.bandstrip-legend-toggle.on' },
+  { from: '.np-filter-toggle:hover, .np-filter-toggle.active', keep: '.np-filter-toggle:hover', lift: '.np-filter-toggle.active' },
+]
+
+const ACCENT = 'var(--accent)'
+const LINE = { border: [ACCENT, 'var(--ctl-border)'] }
+const LINE_INK = { ...LINE, color: [ACCENT, 'var(--ctl-ink)'] }
+const HOVER = { background: 'var(--ctl-hover-bg)', color: 'var(--ctl-ink)', 'border-color': 'var(--ctl-hover-border)' }
+const COUNT = { background: 'var(--count-bg)', color: 'var(--count-ink)' }
+
+/** The accent as decoration, re-pointed: `swap` replaces one token inside a value, `set` replaces a
+ *  whole value the rule already declares, `add` gives the rule a declaration it lacks. */
+export const CALM_RULES = [
+  // Idle outlines: the plain line. Call CQ and S&P at rest, the layout switch's frame, the Map button.
+  { sel: '.cq-role', swap: LINE },
+  { sel: '.cq-role:hover', set: { background: 'var(--ctl-hover-bg)' } },
+  { sel: '.cockpit-layout-toggle', swap: LINE },
+  { sel: '.clt-opt + .clt-opt', swap: { 'border-left': [ACCENT, 'var(--ctl-border)'] } },
+  { sel: '.cockpit-map-btn', swap: LINE },
+  { sel: '.cockpit-map-btn:hover', set: { background: 'var(--ctl-hover-bg)' } },
+  { sel: '.getout-fresh', swap: LINE },
+  { sel: '.pd-map-now', swap: LINE },
+  { sel: '.mv-add', swap: LINE },
+  // Small outlined actions whose lettering was the accent too.
+  { sel: '.ba-clear', swap: LINE_INK },
+  { sel: '.clock-repair-btn', swap: LINE_INK },
+  { sel: '.park-review-skip', swap: LINE_INK },
+  { sel: '.sat-rail-fix', swap: LINE_INK },
+  { sel: '.mv-row-tune', swap: LINE_INK },
+  { sel: '.mv-pack-add', swap: LINE_INK },
+  { sel: '.mv-empty-packs', swap: LINE_INK },
+  { sel: '.connect-sel .cs-work, .connect-worknow .wn-work', swap: LINE_INK, set: { background: 'var(--ctl-bg)' } },
+  { sel: '.sat-work', swap: LINE_INK, set: { background: 'var(--ctl-bg)' } },
+  { sel: '.sat-work:hover', set: { background: 'var(--ctl-hover-bg)' } },
+  { sel: '.station-work', swap: { color: [ACCENT, 'var(--ctl-ink)'] } },
+  { sel: '.decode-work', swap: { color: [ACCENT, 'var(--ctl-ink)'] } },
+  // Hovers that filled with the accent: a step-lighter surface.
+  { sel: '.station-work:hover', set: HOVER },
+  { sel: '.decode-work:hover', set: HOVER },
+  { sel: '.cockpit-decode-btn:hover', set: HOVER },
+  { sel: '.mv-row-tune:hover', set: HOVER },
+  { sel: '.mv-pack-add:hover', set: HOVER },
+  { sel: '.mv-empty-packs:hover', set: HOVER },
+  // Plain counts and a kind tag: how many rows, not something that needs the operator.
+  { sel: '.or-count', set: COUNT },
+  { sel: '.np-count', set: COUNT },
+  { sel: '.watchlist-kind', set: COUNT },
+  // The row a menu stands on (pointer or keyboard): the hover surface with the focus ring inside it.
+  { sel: '.ui-menu-item[data-highlighted]', set: { background: 'var(--ctl-hover-bg)', color: 'var(--ctl-ink)' }, add: { 'box-shadow': 'var(--ctl-ring)' } },
 ]
 
 /** What each property of a selected rule is set to. The underline is added to a rule that paints the fill. */
