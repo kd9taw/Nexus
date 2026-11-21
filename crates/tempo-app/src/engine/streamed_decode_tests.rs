@@ -53,6 +53,7 @@ fn result(e: &Engine, messages: &[&str], pass: DecodePass, slot: u64) -> DecodeR
         failed: false,
         logged_adif: Vec::new(),
         jtdx_took: None,
+        measured: None,
     }
 }
 

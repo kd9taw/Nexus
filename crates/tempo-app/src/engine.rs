@@ -2566,6 +2566,9 @@ pub struct DecodeJob {
     jtdx: Option<modes::JtdxRequest>,
     /// The preset `jtdx` was resolved from, for the CPU guard.
     jtdx_preset: Option<crate::settings::JtdxPreset>,
+    /// This is a full pass whose cost is measured and shown ([`crate::decode_load`]), and what it
+    /// runs; `None` for every other pass. Read by nothing that decides anything.
+    measure: Option<crate::decode_load::PassSpec>,
     frame_time_ms: i64,
     /// Native branch: clear FT1 IR-HARQ buffers before decoding (HARQ disabled).
     harq_reset: bool,
@@ -2642,6 +2645,14 @@ impl DecodeJob {
     pub fn pass(&self) -> DecodePass {
         self.pass
     }
+
+    /// This job unmeasured: no readout measurement, no screen probes. How a test proves the
+    /// measurement changes nothing about the decode.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn without_measure(mut self) -> Self {
+        self.measure = None;
+        self
+    }
 }
 
 /// The worker's output for one [`DecodeJob`]: the decodes plus the round-tripped
@@ -2702,6 +2713,9 @@ pub struct DecodeResult {
     /// How long the JTDX-style decoder's full pass took, and the preset it ran, for the CPU
     /// guard ([`Engine::apply_decode_result`]); `None` for every other pass.
     jtdx_took: Option<(std::time::Duration, crate::settings::JtdxPreset)>,
+    /// A measured full pass's cost ([`DecodeJob::measure`]), for the readout; `None` for every
+    /// other pass and for a contained panic.
+    measured: Option<crate::decode_load::PassMeasure>,
 }
 
 /// One decode a running pass has just found, on its way to the engine before the pass ends
@@ -2808,6 +2822,21 @@ impl DecodeResult {
         self
     }
 
+    /// This result as if its measured full pass had taken `took` (the readout's input): how a
+    /// test injects a slow pass. A pass that is not measured stays so.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn with_pass_took(mut self, took: std::time::Duration) -> Self {
+        if let Some(m) = self.measured.as_mut() {
+            m.took = took;
+        }
+        self
+    }
+
+    /// A measured full pass's cost ([`crate::decode_load`]), `None` for every other pass.
+    pub fn measured(&self) -> Option<crate::decode_load::PassMeasure> {
+        self.measured
+    }
+
     /// The decodes this job produced, in decoder order.
     pub fn decodes(&self) -> &[modes::Decode] {
         &self.decodes
@@ -2910,6 +2939,7 @@ pub fn run_js8_multi_job(job: Js8MultiJob) -> Vec<DecodeResult> {
             failed: false,
             logged_adif: Vec::new(),
             jtdx_took: None,
+            measured: None,
         })
         .collect()
 }
@@ -3026,6 +3056,7 @@ pub fn run_decode_job_streaming(job: DecodeJob, progress: &mut dyn DecodeProgres
                 failed: true,
                 logged_adif: Vec::new(),
                 jtdx_took: None,
+                measured: None,
             }
         }
     }
@@ -3050,6 +3081,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         activity,
         jtdx,
         jtdx_preset,
+        measure,
         frame_time_ms,
         harq_reset,
         pass,
@@ -3147,6 +3179,10 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
     };
     // The CPU guard's measurement: the JTDX-style full pass, start to finish.
     let jtdx_preset = jtdx_preset.filter(|_| jtdx.is_some() && pass == DecodePass::Boundary);
+    // The readout's measurement, and the screen probes beside it ([`crate::screen_probe`]): they
+    // only watch. Native passes only: a companion's decodes arrive over UDP.
+    let measure = measure.filter(|_| matches!(branch, DecodeBranch::Native));
+    let probe = measure.map(|_| crate::screen_probe::global().pass_started());
     let started = std::time::Instant::now();
     let decodes = match ctx {
         // Single radio: the process-global modem statics ARE this chain's state.
@@ -3170,7 +3206,12 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         // and pre-existing in shape, but it must be closed before two chains transmit.
         Some(ctx) => ctx.lock().unwrap_or_else(|e| e.into_inner()).scoped(decode),
     };
-    let jtdx_took = jtdx_preset.map(|p| (started.elapsed(), p));
+    let took = started.elapsed();
+    let jtdx_took = jtdx_preset.map(|p| (took, p));
+    let measured = measure.map(|spec| crate::decode_load::PassMeasure { spec, took });
+    if let (Some(token), Some(m)) = (probe, measured) {
+        token.finish(m);
+    }
     // What the companion source received besides decodes, taken before a decoder swapped in below
     // drops the source holding it.
     let logged_adif = src.take_logged_adif();
@@ -3193,6 +3234,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         failed: false,
         logged_adif,
         jtdx_took,
+        measured,
     }
 }
 
@@ -4505,6 +4547,9 @@ pub struct Engine {
     /// ([`Engine::apply_decode_result`]), which also says which preset runs
     /// ([`Engine::jtdx_preset_running`]).
     ft8_step_down: Option<crate::dto::Ft8StepDown>,
+    /// What the current FT tier's full passes cost this computer ([`crate::decode_load`]): measured
+    /// and shown, never read by any decision.
+    decode_load: crate::decode_load::LoadTracker,
     /// The cockpit's DX Call and DX Grid boxes (WSJT-X's `hisCall`, `hisGrid`), as the operator
     /// last set them ([`Engine::set_dx_box`]), in a QSO or not. The JTDX-style decoder is given
     /// them ([`Engine::jtdx_request`]); the sequencer is not.
@@ -7948,6 +7993,7 @@ impl Engine {
             route_target: None,
             auto_radio_switch: None,
             ft8_step_down: None,
+            decode_load: crate::decode_load::LoadTracker::default(),
             dx_box: (String::new(), String::new()),
             last_logged_call: String::new(),
             decode_history: std::collections::VecDeque::new(),
@@ -33362,6 +33408,9 @@ contact yourself."
             !s.station_profiles.is_empty() && self.station_profile_switch_refusal().is_some();
         s.auto_radio_switch = self.auto_radio_switch.clone();
         s.ft8_step_down = self.ft8_step_down.clone();
+        s.decode_load = self
+            .decode_load
+            .readout(self.app.tier(), std::time::Instant::now());
         // No AI copy or status from an unassisted entry, however it was declared (`cw_decode`).
         let decoding = self.settings.cw_decoder_active();
         s.ai_cw = crate::dto::AiCwStatus {
@@ -34988,6 +35037,13 @@ contact yourself."
         }
     }
 
+    /// The radio loop dropped this period's decode: the worker was still busy at its boundary. For
+    /// the readout only ([`crate::decode_load`]); nothing decides anything from it.
+    pub fn note_dropped_decode(&mut self) {
+        self.decode_load
+            .note_dropped(self.app.tier(), std::time::Instant::now());
+    }
+
     /// The CPU guard. A JTDX-style full pass that took longer than [`JTDX_FULL_PASS_BUDGET`]
     /// steps the preset down one (Ludicrous to Keen, Keen and Custom to Easy), for the rest of
     /// the session or until the operator picks a preset, and says so (`ft8_step_down`). Easy is
@@ -35014,6 +35070,38 @@ contact yourself."
             decode_ms: took.as_millis().min(u128::from(u32::MAX)) as u32,
             budget_ms: JTDX_FULL_PASS_BUDGET.as_millis() as u32,
         });
+    }
+
+    /// What a pass runs, when it is one whose cost the readout measures ([`crate::decode_load`]):
+    /// FT8's and FT4's full pass, and FT2's one complete-signal pass (its early pass at 2.6 s).
+    /// `jtdx` says the JTDX-style decoder runs it. Measuring changes nothing about the pass.
+    fn pass_spec(&self, pass: DecodePass, jtdx: bool) -> Option<crate::decode_load::PassSpec> {
+        let tier = self.app.tier();
+        let full = match tier {
+            Tier::Ft8 | Tier::Ft4 => pass == DecodePass::Boundary,
+            Tier::Ft2 => pass == DecodePass::Early,
+            _ => false,
+        };
+        if !full {
+            return None;
+        }
+        let budget = crate::decode_load::PassSpec::budget_for(tier)?;
+        let preset = jtdx.then(|| self.jtdx_preset_running());
+        // Only the JTDX-style FT8 decoder is multithreaded; its count is the one it resolves
+        // (WSJT-X's table for automatic, an explicit count capped at the logical cores).
+        let threads = match preset {
+            Some(p) if tier == Tier::Ft8 => {
+                modes::jtdx::threads_for(p.knobs(&self.settings.jtdx_custom).threads).max(1) as u32
+            }
+            _ => 1,
+        };
+        Some(crate::decode_load::PassSpec {
+            tier,
+            preset,
+            chosen: self.settings.jtdx_preset,
+            threads,
+            budget,
+        })
     }
 
     fn special_activity(&self) -> bool {
@@ -35062,6 +35150,7 @@ contact yourself."
                 activity: false,
                 jtdx: None,
                 jtdx_preset: None,
+                measure: None,
                 frame_time_ms: 0,
                 harq_reset: false,
                 pass,
@@ -35094,6 +35183,7 @@ contact yourself."
                 activity: false,
                 jtdx: None,
                 jtdx_preset: None,
+                measure: None,
                 frame_time_ms: 0,
                 harq_reset: false,
                 pass,
@@ -35114,6 +35204,8 @@ contact yourself."
         // IR-HARQ off (or a non-FT1 mode): the worker clears buffered FT1 RV0 so
         // nothing cross-frame-combines (each frame decoded RV0-only).
         let harq_reset = !self.settings.harq_enabled;
+        let jtdx = self.jtdx_request();
+        let measure = self.pass_spec(pass, jtdx.is_some());
         // Monotonic ms timestamp for cross-frame IR-HARQ keying (FT1); only
         // differences (≤ 30 s) and the low 32 bits matter, so a slot-derived
         // counter at the active slot period suffices.
@@ -35223,11 +35315,12 @@ contact yourself."
             ap: self.settings.ap_decode,
             ap_cq_only: self.settings.ap_cq_only,
             activity: self.special_activity(),
-            jtdx: self.jtdx_request(),
+            jtdx,
             // The CPU guard measures FT8's full pass against FT8's budget. FT4's JTDX-style pass
             // (about 0.3 s against a 7.5 s period) follows the same preset, so a step-down FT8
             // made applies to it too, but never makes one itself.
             jtdx_preset: (self.app.tier() == Tier::Ft8).then(|| self.jtdx_preset_running()),
+            measure,
             frame_time_ms,
             harq_reset,
             pass,
@@ -35262,6 +35355,10 @@ contact yourself."
         // The CPU guard reads every JTDX-style full pass, a stale one too: it was as slow.
         if let Some((took, ran)) = result.jtdx_took {
             self.ft8_cpu_guard(took, ran);
+        }
+        // The readout records every measured pass, a stale one too, for the same reason.
+        if let Some(m) = result.measured {
+            self.decode_load.record(m);
         }
         if result.epoch != self.decode_epoch {
             // Built in a decode context that no longer exists (tier/source/band

@@ -44,6 +44,7 @@ fn full_pass(e: &mut Engine, message: &str, unchecked: bool, slot: u64) {
         failed: false,
         logged_adif: Vec::new(),
         jtdx_took: None,
+        measured: None,
     };
     let _ = e.apply_decode_result(result);
 }
@@ -278,6 +279,7 @@ fn pass_of(e: &mut Engine, lines: &[(&str, i32, bool)], slot: u64) {
         failed: false,
         logged_adif: Vec::new(),
         jtdx_took: None,
+        measured: None,
     };
     let _ = e.apply_decode_result(result);
 }
@@ -294,6 +296,7 @@ fn redecode_of(e: &mut Engine, lines: &[(&str, i32, bool)], slot: u64) -> usize 
         failed: false,
         logged_adif: Vec::new(),
         jtdx_took: None,
+        measured: None,
     })
 }
 

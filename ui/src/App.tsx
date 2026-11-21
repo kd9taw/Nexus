@@ -4043,6 +4043,7 @@ function App() {
             stationProfileLocked={snap.stationProfileLocked}
             activeStationProfile={snap.activeStationProfile}
             freedv={snap.freedv}
+            decodeLoad={snap.decodeLoad}
             activeRadioId={snap.activeRadioId}
             onProveTx={handleProveTx}
             scale={scale}

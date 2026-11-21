@@ -8,7 +8,8 @@
 // any knob makes the preset Custom. Keen and Ludicrous say, plainly, how many cores they may take
 // against how many this computer has.
 import { t } from '../i18n'
-import type { JtdxKnobs, JtdxPreset, Settings } from '../types'
+import type { DecodeLoad, JtdxKnobs, JtdxPreset, Settings } from '../types'
+import { DecodeLoadReadout } from './DecodeLoadReadout'
 
 /** ft8var's thread ceiling (WSJT-X `decoder.f90`: 1..12). */
 export const JTDX_MAX_THREADS = 12
@@ -47,9 +48,12 @@ export interface JtdxDecoderFieldsProps {
   locked: (key: keyof Settings) => boolean
   /** The computer's logical cores; tests pass their own. */
   cores?: number
+  /** What the current FT mode's full decode pass costs this computer (`snap.decodeLoad`), for the
+   *  read-only readout under the presets. Absent before a pass, from tests and the wizard. */
+  decodeLoad?: DecodeLoad | null
 }
 
-export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores }: JtdxDecoderFieldsProps) {
+export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, decodeLoad }: JtdxDecoderFieldsProps) {
   const style = form.ft8Decoder ?? 'jtdx'
   const ft4Style = form.ft4Decoder ?? 'jtdx'
   // The preset and its knobs apply while either mode's decoder is JTDX-style.
@@ -174,6 +178,8 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores }: J
           )}
         </div>
       )}
+
+      {decodeLoad && <DecodeLoadReadout load={decodeLoad} />}
 
       {anyJtdx && (
         <details className="settings-field" data-field="jtdx-advanced" open={preset === 'custom'}>

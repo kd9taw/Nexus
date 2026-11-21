@@ -55779,6 +55779,13 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }
             // The TV page's asset + RPC closures read this at call time (see TV_APP).
             let _ = TV_APP.set(app.handle().clone());
+            // The decoder readout's screen probe (`tempo_app::screen_probe`): during each measured
+            // decode pass, a no-op posted to this main thread every 50 ms and timed, because this
+            // is the thread that handles window move and resize. It only watches and logs.
+            let probe_app = app.handle().clone();
+            tempo_app::screen_probe::set_main_thread_poster(Box::new(move |f| {
+                probe_app.run_on_main_thread(f).is_ok()
+            }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
             // Probe the display's physical density HERE, on the main thread, where GDK is safe

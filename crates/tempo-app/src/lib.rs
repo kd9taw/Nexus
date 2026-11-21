@@ -21,6 +21,7 @@ pub mod club_firewall;
 pub mod clubclock;
 pub mod connect_web;
 pub mod custom_contests;
+pub mod decode_load;
 pub mod dto;
 pub mod dualrx;
 pub mod engine;
@@ -46,6 +47,7 @@ pub mod remote_control;
 pub mod remote_monitor;
 pub mod rig_modes;
 pub mod scp;
+pub mod screen_probe;
 pub mod serial_port;
 pub mod sstv_gallery;
 #[cfg(test)]
@@ -1045,6 +1047,7 @@ impl AppState {
             station_profile_locked: false,
             auto_radio_switch: None,
             ft8_step_down: None,
+            decode_load: None,
             b4_match_mode: false,
             link: self.link.clone(),
             chat_cq: String::new(), // Engine fills the run state in snapshot()
