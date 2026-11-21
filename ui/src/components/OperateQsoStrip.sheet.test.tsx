@@ -100,6 +100,26 @@ describe('no cell’s width depends on state', () => {
   // Alone on its line (the five-line form) the free-text cell is the line: where even that is too narrow for the box at
   // 220 px and its buttons (780×438 at the app's 175 %, in Russian), the BOX gives way down to its 90 px, never the
   // buttons. Elsewhere it shares a line and never shrinks under them.
+  // The PERIOD cell alone on its line (four and five lines) was wider than the line at 780×438, app 175 %, Russian, Larger
+  // text, and cut. There it may wrap its controls onto a second row; elsewhere it shares a line and never shrinks.
+  it('alone on its line, the period cell wraps its controls rather than run past the line’s end', () => {
+    for (const form of ['four', 'five']) {
+      const c = render(
+        <section className="cockpit-qso cockpit-ftstrip" data-strip-form={form}>
+          <div className="ftstrip-line">
+            <div className="ftstrip-cell ftstrip-period" />
+          </div>
+        </section>,
+      ).container
+      const cell = c.querySelector('.ftstrip-period')!
+      expect(css(cell, 'flex-wrap'), form).toBe('wrap')
+      expect(css(cell, 'min-width'), form).toBe('0px')
+      expect(css(cell, 'flex-shrink') ?? css(cell, 'flex'), form).toMatch(/^1$|^0 1 /)
+      cleanup()
+    }
+    const shared = at('lg', 1900).querySelector('.ftstrip-period')!
+    expect(css(shared, 'flex-wrap')).not.toBe('wrap')
+  })
   it('in the five-line form the cell may shrink, the box down to its floor, the buttons whole', () => {
     const c = render(
       <section className="cockpit-qso cockpit-ftstrip" data-strip-form="five">

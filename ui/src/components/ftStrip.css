@@ -183,6 +183,15 @@
   align-items: center;
   gap: var(--space-1);
 }
+/* …ALONE ON ITS LINE (four and five lines) it may wrap its controls onto a second row rather than run past the line's
+   end (780×438, app 175 %, Russian at Larger text: cut). Its faces are stacked, so what wraps is set by the language,
+   the text size and the window, never by state. Both forms that stand it alone, so the width the fit reads is the same
+   in either and neither form is chosen for the other's sake. */
+.cockpit-ftstrip[data-strip-form='four'] .ftstrip-period,
+.cockpit-ftstrip[data-strip-form='five'] .ftstrip-period {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
 /* NOTE: one height always, empty or full; it takes what its line leaves, from 12em. */
 .cockpit-ftstrip .ftstrip-note {
   position: relative;
