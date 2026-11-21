@@ -16,6 +16,7 @@ import {
   useFtQso,
   useFtRadio,
   useFtRoster,
+  useFtLog,
   useFtWaterfall,
   type FtNeeds,
 } from './ft'
@@ -39,7 +40,7 @@ describe('the slices are what App holds, field for field', () => {
       { recentDecodes: [DECODE], stations: [STATION], qso: QSO, clearTick: 4, rxFreqClearTick: 2, harqRescues: 7, highlights: [{ call: 'K1ABC', bg: '#000' }] },
       { slot: 41, rxOffsetHz: 1234, band: '20m' },
     )
-    const s = ftSlicesFrom(snap, 'FT4', NEEDS, WF)
+    const s = ftSlicesFrom(snap, 'FT4', NEEDS, WF, true)
     expect(s.decodes).toEqual({
       decodes: [DECODE],
       highlights: [{ call: 'K1ABC', bg: '#000' }],
@@ -59,15 +60,16 @@ describe('the slices are what App holds, field for field', () => {
     expect(s.radio).toBe(snap.radio)
     expect(s.needs).toBe(NEEDS)
     expect(s.waterfall).toEqual({ tier: 'FT4', markerWidthHz: 50, theme: 'dark' })
+    expect(s.log).toEqual({ logTick: snap.logTick, fieldDay: snap.fieldDay, fdActive: true, b4MatchMode: snap.b4MatchMode, hunt: snap.hunt, activation: snap.activation })
     // Absent ticks read as 0, no QSO as no working call.
-    const bare = ftSlicesFrom(snapWith({ qso: null, clearTick: undefined, rxFreqClearTick: undefined }), 'FT8', NEEDS, WF)
+    const bare = ftSlicesFrom(snapWith({ qso: null, clearTick: undefined, rxFreqClearTick: undefined }), 'FT8', NEEDS, WF, false)
     expect([bare.decodes.clearTick, bare.decodes.rxFreqClearTick, bare.roster.workingCall, bare.qso]).toEqual([0, 0, null, null])
   })
 })
 
 // ── Each reader, behind a host that never re-renders it: the hidden keep-alive cockpit's case. ─────────
 const renders: Record<string, number> = {}
-const hooks = { decodes: useFtDecodes, roster: useFtRoster, qso: useFtQso, radio: useFtRadio, needs: useFtNeeds, waterfall: useFtWaterfall }
+const hooks = { decodes: useFtDecodes, roster: useFtRoster, qso: useFtQso, radio: useFtRadio, needs: useFtNeeds, waterfall: useFtWaterfall, log: useFtLog }
 type Name = keyof typeof hooks
 const NAMES = Object.keys(hooks) as Name[]
 
@@ -82,7 +84,7 @@ const Reader = memo(
 
 function App({ snap, tier = 'FT8', needs = NEEDS }: { snap: AppSnapshot; tier?: 'FT8' | 'FT4'; needs?: FtNeeds }) {
   useCommitSlices()
-  stageFtSlices(ftSlicesFrom(snap, tier, needs, WF))
+  stageFtSlices(ftSlicesFrom(snap, tier, needs, WF, false))
   return (
     <>
       {NAMES.map((n) => (
@@ -148,7 +150,7 @@ describe('nothing is shimmed', () => {
       return null
     }
     render(<One />)
-    act(() => publishFtSlices(ftSlicesFrom(snapWith({ qso: QSO }), 'FT8', NEEDS, WF)))
+    act(() => publishFtSlices(ftSlicesFrom(snapWith({ qso: QSO }), 'FT8', NEEDS, WF, false)))
     expect(got).toBe('K1ABC')
   })
 })

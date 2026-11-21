@@ -18,6 +18,9 @@
 //   · `waterfall` — what the waterfall is drawn against beyond the radio: the tier, the marker width,
 //     the theme. Its FRAMES are not a slice: the waterfall fetches its own rows (api `getSpectrumRow`)
 //     wherever it stands, so nothing of them passes through App.
+//   · `log` — what the callsign card, the stats and the recent contacts read beside the roster and the
+//     radio: the log tick, the contest (its log and its switch), worked-before's mode match, the hunt
+//     and the activation.
 // Each slice is a small object built from the snapshot: a new object per App render is not a change
 // (the commit compares by value), so a hidden reader wakes only when its own slice changed.
 //
@@ -68,6 +71,17 @@ export interface FtWaterfallFeed {
   theme: string
 }
 
+export interface FtLogFeed {
+  /** Moves on every change to the log. */
+  logTick?: number
+  fieldDay: AppSnapshot['fieldDay']
+  /** Is the contest switch on (Settings)? The card's contest dupe is scoped to it. */
+  fdActive: boolean
+  b4MatchMode?: AppSnapshot['b4MatchMode']
+  hunt?: AppSnapshot['hunt']
+  activation?: AppSnapshot['activation']
+}
+
 export interface FtSlices {
   decodes: FtDecodeFeed
   roster: FtRosterFeed
@@ -75,6 +89,7 @@ export interface FtSlices {
   radio: RadioStatus
   needs: FtNeeds
   waterfall: FtWaterfallFeed
+  log: FtLogFeed
 }
 
 /** The FT slices from what App holds: the snapshot, the tier on the air, the needs it built, and the
@@ -84,6 +99,7 @@ export function ftSlicesFrom(
   tier: Tier,
   needs: FtNeeds,
   waterfall: { markerWidthHz?: number | null; theme: string },
+  fdActive: boolean,
 ): FtSlices {
   const r = snap.radio
   return {
@@ -114,6 +130,14 @@ export function ftSlicesFrom(
     radio: r,
     needs,
     waterfall: { tier, markerWidthHz: waterfall.markerWidthHz, theme: waterfall.theme },
+    log: {
+      ...(snap.logTick !== undefined ? { logTick: snap.logTick } : {}),
+      fieldDay: snap.fieldDay,
+      fdActive,
+      ...(snap.b4MatchMode !== undefined ? { b4MatchMode: snap.b4MatchMode } : {}),
+      ...(snap.hunt !== undefined ? { hunt: snap.hunt } : {}),
+      ...(snap.activation !== undefined ? { activation: snap.activation } : {}),
+    },
   }
 }
 
@@ -123,6 +147,7 @@ const qso = sliceStore<QsoStatus | null>()
 const radio = sliceStore<RadioStatus>()
 const needs = sliceStore<FtNeeds>()
 const waterfall = sliceStore<FtWaterfallFeed>()
+const log = sliceStore<FtLogFeed>()
 
 /** App, during its render, where it has built the values (see sliceStore `stage`). */
 export function stageFtSlices(s: FtSlices | undefined): void {
@@ -132,6 +157,7 @@ export function stageFtSlices(s: FtSlices | undefined): void {
   radio.stage(s?.radio)
   needs.stage(s?.needs)
   waterfall.stage(s?.waterfall)
+  log.stage(s?.log)
 }
 
 /** Outside a render (a test host, a probe page): the slices, readers told at once. */
@@ -142,6 +168,7 @@ export function publishFtSlices(s: FtSlices | undefined): void {
   radio.publish(s?.radio)
   needs.publish(s?.needs)
   waterfall.publish(s?.waterfall)
+  log.publish(s?.log)
 }
 
 /** The decode windows' feed. Undefined before App stages it. */
@@ -172,4 +199,9 @@ export function useFtNeeds(): FtNeeds | undefined {
 /** What the waterfall is drawn against. */
 export function useFtWaterfall(): FtWaterfallFeed | undefined {
   return waterfall.use()
+}
+
+/** The log tick, the contest, the hunt and the activation. */
+export function useFtLog(): FtLogFeed | undefined {
+  return log.use()
 }
