@@ -166,13 +166,25 @@ export function NoCreditChip({
   /** The mode the station is on (`stationMode`), as for the banned-mode line. */
   activeMode?: string
 }) {
-  if (!fdActive || !ruleset) return null
-  const banned = bannedMode(ruleset, activeMode)
-  if (!banned) return null
-  const words = t('fieldDay.advisory.noCredit', { mode: banned.mode })
+  const note = noCreditNote(fdActive, ruleset, activeMode)
+  if (!note) return null
+  const { words, title } = note
   return (
-    <span className="le-fd-nocredit" role="status" aria-label={words} title={banned.text}>
+    <span className="le-fd-nocredit" role="status" aria-label={words} title={title}>
       {words}
     </span>
   )
+}
+
+/** The no-credit chip's words and its full sentence, or null where the chip draws nothing: what FT's
+ *  transmit strip shows in its note cell. */
+export function noCreditNote(
+  fdActive: boolean,
+  ruleset: FdRulesetDto | null | undefined,
+  activeMode: string | undefined,
+): { words: string; title: string } | null {
+  if (!fdActive || !ruleset) return null
+  const banned = bannedMode(ruleset, activeMode)
+  if (!banned) return null
+  return { words: t('fieldDay.advisory.noCredit', { mode: banned.mode }), title: banned.text }
 }

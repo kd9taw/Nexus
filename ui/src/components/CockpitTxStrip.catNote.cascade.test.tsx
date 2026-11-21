@@ -3,9 +3,9 @@
 // THE WORDS FOR TRANSMIT LEFT OFF BY A CAT OUTAGE MOVE NOTHING ON THE STRIP. They once stood in the TX
 // state, which grew with them, and on FT mid-contact at 1024 or 900 px wide the strip wrapped and Send,
 // Log and the rest of the second row dropped 13-19 px. Now the state keeps its own words and the
-// reason rides in a cell whose line-breaking width is zero: FT's absorber (`.cq-spacer`, already a
-// zero-basis grower) and, on every other screen, a zero-basis cell whose gap is cancelled. These are
-// the computed cascade winners over the real sheets, for the rendered elements.
+// reason rides in a cell that cannot grow the strip: FT's note cell (one height, an ellipsis) and, on
+// every other screen, a zero-basis cell whose gap is cancelled. These are the computed cascade winners
+// over the real sheets, for the rendered elements.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import { OperateQsoStrip } from './OperateQsoStrip'
@@ -21,22 +21,23 @@ const radio = {
   catDetail: `14.0740 MHz CAT link unreachable (1/3) ${EN['settings.rigControl.catSilentTxOff']}`,
 } as unknown as RadioStatus
 
-beforeAll(() => loadSheets())
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'components/ftStrip.css']))
 afterEach(cleanup)
 
 const n = vi.fn()
 
 describe('the CAT words take no room the strip lays out by', () => {
-  it("FT's: they ride in the strip's one absorber, a zero-basis grower that cannot be held wide by its text", () => {
+  it("FT's: they ride in the note cell, one height always, its words ending in an ellipsis", () => {
     const { container } = render(
       <OperateQsoStrip qso={null} radio={radio} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onLog={n}
         onSetTxEnabled={n} onSetTune={n} onHaltTx={n} onSetHoldTxFreq={n} />,
     )
-    const words = container.querySelector('.cat-txoff-note')!
+    const cell = container.querySelector('.ftstrip-note')!
+    const words = cell.querySelector('.ftstrip-note-words')!
     expect(words.textContent).toBe('CAT lost: press TX On')
-    expect(container.querySelectorAll('.cq-spacer'), 'still exactly one absorber').toHaveLength(1)
-    expect(words.classList.contains('cq-spacer')).toBe(true)
-    expect(css(words, 'flex')).toBe('1 1 0%')
+    expect(cell.getAttribute('data-level')).toBe('caution')
+    expect(css(cell, 'flex')).toBe('1 1 0%')
+    expect(css(cell, 'height'), 'one height, words or none').toBe('calc(1.6em + 2px)')
     expect(css(words, 'min-width')).toBe('0px')
     expect(css(words, 'white-space')).toBe('nowrap')
     expect(css(words, 'overflow')).toBe('hidden')

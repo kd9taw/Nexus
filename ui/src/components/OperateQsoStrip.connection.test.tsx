@@ -52,14 +52,19 @@ function strip(radio: RadioStatus) {
 describe('the FT8/FT4 strip on a connection that transmits nothing', () => {
   it('names the connection, with its reason on hover', () => {
     strip(radioWith({ txAllowed: false, txRefusal: REFUSED }))
-    const state = screen.getByText('No TX on this connection')
+    // The TX state says it, and the note cell says it again with the reason on hover.
+    const state = document.querySelector('.cq-statecap')!
+    expect(state.textContent).toBe('No TX on this connection')
     expect(state.getAttribute('title')).toBe(REFUSED)
+    expect(document.querySelector('.ftstrip-note-words')!.getAttribute('title')).toBe(REFUSED)
     expect(screen.queryByText('▼ Receiving')).toBeNull()
   })
 
   it('names the connection with TX off as well', () => {
     strip(radioWith({ txEnabled: false, txAllowed: false, txRefusal: REFUSED }))
-    expect(screen.getByText('No TX on this connection').getAttribute('title')).toBe(REFUSED)
+    const state = document.querySelector('.cq-statecap')!
+    expect(state.textContent).toBe('No TX on this connection')
+    expect(state.getAttribute('title')).toBe(REFUSED)
     expect(screen.queryByText('■ TX off')).toBeNull()
   })
 

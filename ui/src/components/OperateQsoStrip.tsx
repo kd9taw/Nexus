@@ -10,23 +10,52 @@ import { FtStopControl } from './FtStopControl'
 //
 // The readings are all data: the sequencer state, the DX call, the report, the message on the
 // air, the rig's mode and filter width, and every count.
+//
+// FT'S TRANSMIT STRIP AS FIXED CELLS. What this module guarantees:
+//   · EVERY CELL HAS A WIDTH THAT DOES NOT DEPEND ON STATE. ARM (TX On/Off · Tune · ATU · Stop TX ·
+//     Hold Tx), ROLE (Call CQ | S&P), STATE (the TX state, the sequencer, the call, the report, the
+//     attempts, ↻ Resend at its right edge), MESSAGE (what goes out), FREE TEXT (the box flexes
+//     between two bounds, Send fixed), PERIOD (period · Skip Tx1 · the countdown), NOTE (one line,
+//     the highest of the alarms and notes) and METERS. A label that changes with state (TX On/Off,
+//     ATU/ATU ON, the period, the countdown) is drawn with every face it can show stacked in one
+//     grid cell, so the control is the widest face's width always (`Faces`). Overflow is an
+//     ellipsis inside a cell, never growth.
+//   · THE LINES ARE A FUNCTION OF THE FRAME'S WIDTH ALONE (`stripForm`): one line from md at T1 and
+//     wider (at lg the message and the note share one cell), two below T1 and at sm, three at xs.
+//     The lines are explicit rows that never wrap, so no state can add or remove one, and every cell
+//     is drawn in every state, so no state can change a line's height.
+//   · LINE 1 ALWAYS OPENS WITH THE ARM CELL, so nothing that changes with the contact stands before
+//     Stop TX, and ATU is always drawn (disabled, with its reason, where the radio reports no tuner),
+//     so Stop TX's left edge does not depend on the rig. Line 1 is the line that parks.
+//   · NOTHING HERE CHANGES WHAT IS SENT OR WHEN: every control keeps the handler it had.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { catSaysTxOff } from '../features/catDetail'
-import { requestWindowAttention } from '../api'
-import type { ModeRequest, QsoStatus, RadioStatus } from '../types'
+import { dismissTxAlarm, requestWindowAttention } from '../api'
+import type { AppSnapshot, ModeRequest, QsoStatus, RadioStatus, TxAlarm } from '../types'
 import { isOnAir } from '../types'
 import { modeMismatch } from '../shell/ShellBars'
-import { RadioTuneNote } from './RadioTuneNote'
+import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
 import { AtuSwitchOutMenu, useAtuSwitchOutMenu } from './AtuSwitchOutMenu'
 import { upperTyped } from '../typedInput'
 import { useTxMeterStyle } from '../txMeterStyle'
+import { alarmWords, useCriticalLane } from './TxAlarmBanner'
+import { withErrorToast } from '../toast'
+import { useFrameInfo } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
+import { classifyViewport, useViewportClass, useViewportSize } from '../useViewport'
+import './ftStrip.css'
 
 /** `TX` on the now-sending label and `AUTO-CQ` on the run pill are annunciator tokens, not
  *  words — `CQ` is a Q-code, and the word joiners keep the pill from breaking mid-token in a
- *  narrow strip. Named so the catalog guard can see they were a decision. */
+ *  narrow strip. Named so the catalog guard can see they were a decision. `RX` and `TX` are the
+ *  short state cell's annunciators, as on a rig's own display. */
 const TX_LABEL = 'TX'
 const AUTO_CQ_BADGE = 'AUTO⁠-⁠CQ'
+const RX_SHORT = 'RX'
+const TX_SHORT = 'TX'
+/** The note cell's count of what else is waiting, a token like the alarm cell's "+N". */
+const moreToken = (n: number) => `+${n}`
 
 /** Below this the rig's RX filter is too narrow for an FT8/FT4 window and decodes are being
  * thrown away wholesale — a CW or RTTY filter left in, or a SmartSDR slice narrowed at the
@@ -34,6 +63,187 @@ const AUTO_CQ_BADGE = 'AUTO⁠-⁠CQ'
  * perfectly good case and flagging it would nag every station on every band. 1 kHz is where the
  * loss stops being a matter of taste. */
 const NARROW_FILTER_HZ = 1000
+
+/** T1: the frame width (layout px) from which an md frame holds the strip on one line. Line 1 of
+ *  that form (ARM · ROLE · short STATE · FREE TEXT without Log QSO, which the dock carries · PERIOD ·
+ *  a 12em NOTE, with its gaps, the strip's padding and its box's) measured in all nine languages in
+ *  Chrome (`FTLINE_T1=1 node ui/probe/ftline-probe.mjs`), the widest plus 2 %: Russian, 1679 px. English
+ *  needs 1519 px, German 1575, French 1595. Above md's top (1600), so today every md frame draws two
+ *  lines; the constant holds the measurement, so narrower cells bring the one-line form back without
+ *  a code change. A step on the width alone, never on state. */
+export const STRIP_T1_PX = 1713
+
+/** The strip's arrangement: `wide` one line (xl and wider), `shared` one line with the message
+ *  and the note in one cell (lg), `one` one line without the message (md at T1 and wider), `two`
+ *  two lines (md below T1, sm), `three` three lines (xs). */
+export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'three'
+
+/** The form for a frame's width class and width. Pure: the width is all it reads. Before the
+ *  first measurement (no class) the strip is drawn in its widest form. */
+export function stripForm(tier: BoardTier | null, width: number | null | undefined): StripForm {
+  switch (tier) {
+    case 'xs':
+      return 'three'
+    case 'sm':
+      return 'two'
+    case 'md':
+      return width != null && width >= STRIP_T1_PX ? 'one' : 'two'
+    case 'lg':
+      return 'shared'
+    default:
+      return 'wide'
+  }
+}
+
+type CellId = 'arm' | 'role' | 'state' | 'msg' | 'free' | 'period' | 'note' | 'msgnote' | 'meters'
+
+/** The cells of each line, in order, per form. The meters ride the strip from lg; below that they
+ *  stand in the dock where the frame has one (`metersInDock`), and at the end of the last line
+ *  where it has none. */
+export function stripLines(form: StripForm, metersInDock: boolean): CellId[][] {
+  const tail: CellId[] = metersInDock ? [] : ['meters']
+  switch (form) {
+    case 'wide':
+      return [['arm', 'role', 'state', 'msg', 'free', 'period', 'note', 'meters']]
+    case 'shared':
+      return [['arm', 'role', 'state', 'msgnote', 'free', 'period', 'meters']]
+    case 'one':
+      return [['arm', 'role', 'state', 'free', 'period', 'note', ...tail]]
+    case 'two':
+      return [['arm', 'role', 'note'], ['state', 'free', 'period', ...tail]]
+    case 'three':
+      return [['arm', 'role'], ['note', 'state'], ['free', 'period', ...tail]]
+  }
+}
+
+/** The frame's width class and width, read for the strip. In a board frame, the frame's own
+ *  (`useFrameInfo`). Outside one (today's FT cockpit), the box the strip stands in, its nearest
+ *  `<main>`, measured and classified by the same function; the window's until it is measured. */
+function useStripWidth(ref: RefObject<HTMLElement | null>): { tier: BoardTier | null; width: number | null } {
+  const frame = useFrameInfo()
+  const winTier = useViewportClass()
+  const winSize = useViewportSize()
+  const [own, setOwn] = useState<number | null>(null)
+  const inFrame = frame.tier != null
+  useLayoutEffect(() => {
+    if (inFrame) return
+    const main = ref.current?.closest<HTMLElement>('main')
+    if (!main || typeof ResizeObserver === 'undefined') return
+    const read = () => {
+      const w = main.clientWidth
+      // A keep-alive host under [hidden] measures 0: keep the width it last had.
+      if (w >= 2) setOwn((cur) => (cur === w ? cur : w))
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(main)
+    return () => ro.disconnect()
+  }, [ref, inFrame])
+  if (inFrame) return { tier: frame.tier, width: frame.width ?? null }
+  if (own != null) return { tier: classifyViewport(own), width: own }
+  return { tier: winTier, width: winSize?.width ?? null }
+}
+
+/** Every face a control can show, stacked in one grid cell with only `shown` seen: the control is
+ *  its widest face's width in every state (ftStrip.css `.ftstrip-faces`). The faces not shown are
+ *  hidden from a screen reader, which hears the one shown. */
+function Faces({ faces, shown }: { faces: readonly string[]; shown: number }) {
+  return (
+    <span className="ftstrip-faces">
+      {faces.map((f, i) => (
+        <span key={i} className="ftstrip-face" data-shown={i === shown ? '' : undefined} aria-hidden={i === shown ? undefined : true}>
+          {f}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** One entry of the note cell. `level` is what its colour means: an alarm, a caution, or a note. */
+export interface StripNote {
+  key: string
+  level: 'alarm' | 'caution' | 'info'
+  /** The words, as read and announced; the full sentence on hover is `title`, else these. */
+  text: string
+  title?: string
+  /** What the cell draws in place of the words (a chip or a button that is the note). */
+  node?: ReactNode
+  /** The alarm the station can dismiss from the cell. */
+  alarmId?: number
+}
+
+/** THE NOTE CELL: one line, always drawn at one height, holding the highest-priority entry
+ *  (`notes` comes in priority order). With more than one, a "+N" opens the whole list under the
+ *  cell. Alarms are announced assertively, the rest politely. */
+function NoteCell({ notes, onSnap, className, cell }: { notes: StripNote[]; onSnap?: (s: AppSnapshot) => void; className: string; cell: CellId }) {
+  const [open, setOpen] = useState(false)
+  const cellRef = useRef<HTMLDivElement>(null)
+  const top = notes[0]
+  const more = notes.length - 1
+  useEffect(() => {
+    if (more < 1) setOpen(false)
+  }, [more])
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => {
+      if (!cellRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  const words = (n: StripNote) => n.node ?? n.text
+  const dismiss = (id: number) =>
+    void withErrorToast(() => dismissTxAlarm(id), t('cockpit.txAlarm.dismiss.failed')).then((s) => {
+      if (s) onSnap?.(s)
+    })
+  return (
+    <div ref={cellRef} data-cell={cell} className={className} data-level={top?.level} data-note={top?.key} role="group" aria-label={t('operate.strip.note.aria')}>
+      <span className="ftstrip-note-words" role={top?.level === 'alarm' ? 'alert' : 'status'} title={top ? (top.title ?? top.text) : undefined}>
+        {top && top.level === 'alarm' && <span aria-hidden="true">▲ </span>}
+        {top && words(top)}
+      </span>
+      {more > 0 && (
+        <button
+          type="button"
+          className="ftstrip-note-more"
+          aria-expanded={open}
+          aria-label={t('operate.strip.note.more', { count: notes.length })}
+          title={t('operate.strip.note.more', { count: notes.length })}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {moreToken(more)}
+        </button>
+      )}
+      {top?.alarmId != null && (
+        <button
+          type="button"
+          className="ftstrip-note-dismiss"
+          aria-label={t('common.dismiss')}
+          title={t('cockpit.txAlarm.dismiss.title')}
+          onClick={() => dismiss(top.alarmId!)}
+        >
+          ✕
+        </button>
+      )}
+      {open && more > 0 && (
+        <ul className="ftstrip-note-list">
+          {notes.map((n) => (
+            <li key={n.key} data-level={n.level} title={n.title ?? n.text}>
+              {words(n)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 interface Props {
   qso: QsoStatus | null
@@ -55,8 +265,9 @@ interface Props {
   onResend: () => void
   /** Send in-QSO free text (WSJT-X Tx5). */
   onFreetext: (text: string) => void
-  /** Log the active QSO now (inline "Log QSO" button). */
-  onLog: () => void
+  /** Log the active QSO now (inline "Log QSO" button). Absent where the frame's dock carries Log QSO:
+   *  the strip then draws none. */
+  onLog?: () => void
   /** How many finished contacts wait for Log QSO with Auto-log and the popup both off
    *  (`snap.logQsoWaiting`): counted on the Log button's corner, out of the layout, and Log
    *  stays live while any wait, with or without a station on screen. */
@@ -67,9 +278,9 @@ interface Props {
   onSetTxEnabled?: (on: boolean) => void
   onSetTune?: (on: boolean) => void
   /** Run the RADIO's own built-in ATU (Phone/CW/SSTV have carried this since #19; the FT
-   * cockpit missed it — operator report 2026-08-17). Button renders only when the rig
-   * reports a tuner (`radio.atu` non-null) — an ATU button on a radio with no ATU is
-   * worse than no button (CockpitHeader's rule, kept identical here). */
+   * cockpit missed it — operator report 2026-08-17). ALWAYS DRAWN: where the rig reports no tuner
+   * (`radio.atu` null) or the host passes no handler, it is disabled and says so, so Stop TX's left
+   * edge does not depend on the radio. */
   onAtuTune?: () => void
   /** Switch the radio's tuner OUT of line — "Switch tuner out" in the ATU button's menu (#344); a
    *  click always runs a tune-up. See `CockpitTxStrip`. */
@@ -93,11 +304,8 @@ interface Props {
    * to act on. The engine refuses these entry points with a message either way;
    * this stops the strip offering them. */
   beacon?: boolean
-  // ── Absorbed from the deleted .cockpit-status row (decode-first rebuild) ──
-  // All optional: hosts that pass none (tests, future surfaces) get the strip
-  // exactly as before. NOTE: the relocated period/Skip-Tx1 controls keep their
-  // pre-move enablement — they did NOT disable on rx-only tiers outside the
-  // strip, and relocation must not change behaviour.
+  // NOTE: the period/Skip-Tx1 controls keep their pre-move enablement — they did NOT
+  // disable on rx-only tiers outside the strip, and relocation must not change behaviour.
   /** Transmit-period control (TX AUTO / 1st / 2nd) — rendered when BOTH handlers
    *  and `radio` are present. */
   onSetTxEven?: (even: boolean) => void
@@ -107,28 +315,37 @@ interface Props {
   onSkipTx1?: (v: boolean) => void
   /** Live next-slot countdown (seconds). */
   nextSlotSec?: number
-  /** Active DXpedition badge (HOUND), rotor strip, and the fixed-width TX
-   *  telemetry cell — slotted nodes owned by the cockpit. */
+  /** The active DXpedition badge (HOUND): one of the note cell's notes. */
   specialOpBadge?: ReactNode
+  /** The rotor strip, where the host still draws it in the strip: after the period cell. */
   rotor?: ReactNode
+  /** The TX meters cell's content (Drive and the bars). Absent: no meters cell (the frame option off). */
   telemetry?: ReactNode
-  /** THE TRANSMITTER ALARM CELL (`TxAlarmBanner`), on the strip's second line after Log (2026-11-07):
-   *  always drawn at one minimum width, so an alarm or a critical lane item coming or going moves nothing.
-   *  OperateCockpit passes it (`snap.txAlarms` is not in `radio`); stop-line.test.tsx checks FT. */
-  alarm?: ReactNode
+  /** The frame's dock carries the meters below lg: the strip then draws them only at lg and wider. */
+  metersInDock?: boolean
+  /** The station's transmitter alarms (`snap.txAlarms`): the note cell's first entries, with the
+   *  status lane's critical items after them. */
+  alarms?: TxAlarm[]
+  /** Takes the snapshot an alarm's dismissal answers with. */
+  onSnap?: (s: AppSnapshot) => void
+  /** DXpeditions on the air now that announced SuperFox (no decoder here): a note. */
+  superFoxCalls?: string[]
+  /** The contest does not credit this mode (`noCreditNote`): a caution. */
+  noCredit?: { words: string; title: string } | null
+  /** The contest chip (opens the contest): the last of the notes. */
+  contestChip?: ReactNode
 }
 
 /** STOP TX IS ON SCREEN AS FT OPENS (`.cockpit-ftstrip`, cockpit-panes.css). The strip parks at the foot of the shell's
- *  scrollport where its own place is below it, but only its FIRST LINE: the TX cluster, Stop TX in it. Parked whole, a
- *  strip taller than the scrollport (300–400 px on a small window at 175 %, where the shell has 120–250) put its top,
- *  and Stop TX, above the window. So the rest of the strip under that line is written here as a placement input
- *  (`--cockpit-ftstrip-rest`, layout px; CSS cannot read where a child's line ends), and the strip parks that far past
- *  the scrollport's foot.
- *  · THE ALARM CELL'S LINE PARKS TOO, where the strip draws one (`.ch-txalarm`, the transmitter alarm, on the
- *    strip's second line) and the two lines fit the scrollport: a critical alarm stands with Stop TX, and a
- *    `scrollIntoView` of it is not spent on the sticky offset (the strip, and the cell with it, did not move). The cell
- *    has one height empty or full, so an alarm coming or going moves nothing. Where the two do not fit, only the first
- *    line parks: Stop TX must never be pushed above the window to make room for the words.
+ *  scrollport where its own place is below it, but only its FIRST LINE: the line that opens with the ARM cell, Stop TX
+ *  in it. Parked whole, a strip taller than the scrollport (300–400 px on a small window at 175 %, where the shell has
+ *  120–250) put its top, and Stop TX, above the window. So the rest of the strip under that line is written here as a
+ *  placement input (`--cockpit-ftstrip-rest`, layout px; CSS cannot read where a child's line ends), and the strip
+ *  parks that far past the scrollport's foot.
+ *  · THE NOTE CELL'S LINE PARKS TOO, where it is not the first (xs) and the lines down to it fit the scrollport: a
+ *    critical alarm stands with Stop TX, and a `scrollIntoView` of it is not spent on the sticky offset. The cell has
+ *    one height empty or full, so an alarm coming or going moves nothing. Where they do not fit, only the first line
+ *    parks: Stop TX must never be pushed above the window to make room for the words.
  *  · WHAT PARKS IS CLEARED BY A FOCUS: its rendered height goes on the shell (`--cockpit-ftstrip-park-h`, read by the
  *    shells' `scroll-padding-bottom`, styles.css `.layout.single`), so Tab never stops on a control behind the parked line
  *    (36 controls at 900×600 / 175 %, measured). RENDERED, for the TX strip's reason: Chrome applies `scroll-padding`
@@ -139,9 +356,9 @@ function useParkLine(ref: RefObject<HTMLElement | null>) {
     const strip = ref.current
     if (!strip) return
     const shell = strip.closest<HTMLElement>('main')
-    const line = strip.querySelector<HTMLElement>(':scope > .cq-txctl')
+    const line = strip.querySelector<HTMLElement>(':scope > .ftstrip-line')
     const q = strip.getBoundingClientRect()
-    if (!line || strip.offsetHeight === 0 || q.height === 0) {
+    if (!line || !line.querySelector(':scope > .cq-txctl') || strip.offsetHeight === 0 || q.height === 0) {
       strip.style.removeProperty('--cockpit-ftstrip-rest')
       shell?.style.removeProperty('--cockpit-ftstrip-park-h')
       return
@@ -156,16 +373,16 @@ function useParkLine(ref: RefObject<HTMLElement | null>) {
     const tail = (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0)
     const reachOf = (el: HTMLElement) => (el.getBoundingClientRect().bottom - q.top) / z + tail
     let reach = reachOf(line)
-    const alarm = strip.querySelector<HTMLElement>(':scope > .ch-txalarm')
-    if (alarm && shell && alarm.getBoundingClientRect().height > 0) {
+    const noteLine = strip.querySelector<HTMLElement>(':scope > .ftstrip-line > .ftstrip-note')?.parentElement ?? null
+    if (noteLine && noteLine !== line && shell && noteLine.getBoundingClientRect().height > 0) {
       const ss = getComputedStyle(shell)
       const room = shell.clientHeight - (parseFloat(ss.paddingTop) || 0) - (parseFloat(ss.paddingBottom) || 0)
-      const both = reachOf(alarm)
+      const both = reachOf(noteLine)
       if (both > reach && both <= room) reach = both
     }
     // EXACT, not rounded: the strip's own unrounded height (its rendered box over the zoom, not `offsetHeight`) less the
-    // reach. Rounded to a whole px, a line under Stop TX's that grew (the TX meters' first readings) moved the rounding
-    // error, and Stop TX with it: 0.8 px at 1366×768 at 175 % on the first transmit (measured in Chrome; 0.1 now).
+    // reach. Rounded to a whole px, a line under Stop TX's that grew moved the rounding error, and Stop TX with it:
+    // 0.8 px at 1366×768 at 175 % on the first transmit (measured in Chrome; 0.1 now).
     const px = `${Math.max(0, Math.round((q.height / z - reach) * 100) / 100)}px`
     if (strip.style.getPropertyValue('--cockpit-ftstrip-rest') !== px) strip.style.setProperty('--cockpit-ftstrip-rest', px)
     const park = `${Math.ceil(reach * z)}px`
@@ -195,16 +412,12 @@ function reportLabel(rx: number | null | undefined): string | null {
 }
 
 /**
- * The ONE always-visible operating strip of the Operate cockpit (~36 px one row
- * at xl; two stable rows below): the TX cluster (TX On / Tune / Stop TX / Hold Tx,
- * in the other screens' order) and Call CQ / S&P anchored FIRST so they never move
- * as a QSO runs, then the
- * live TX/RX + sequencer readout with the DX call, "Now sending" with Resend,
- * the compact Tx5 free-text field, the transmit-period + Skip Tx1 controls, the
- * next-slot countdown and the fixed-width TX telemetry cell — so you work a
- * station and watch it sequence WITHOUT leaving the waterfall. Merging the old
- * status row in here is ARRANGEMENT, not hiding: every control stays permanently
- * visible, and none of them has an id in any panel vocabulary.
+ * The ONE always-visible operating strip of the Operate cockpit: the ARM cell (TX On / Tune / ATU /
+ * Stop TX / Hold Tx, in the other screens' order) and Call CQ / S&P anchored FIRST so they never move
+ * as a QSO runs, then the state, the message going out, the free text, the transmit period, the
+ * note cell and the meters, in fixed cells on lines decided by the frame's width (see the module
+ * header). Every control stays permanently visible, and none of them has an id in any panel
+ * vocabulary.
  */
 export function OperateQsoStrip({
   qso,
@@ -225,7 +438,6 @@ export function OperateQsoStrip({
   onSetHoldTxFreq,
   rxOnly,
   beacon,
-  alarm,
   onSetTxEven,
   onSetTxCycleAuto,
   skipTx1,
@@ -234,10 +446,20 @@ export function OperateQsoStrip({
   specialOpBadge,
   rotor,
   telemetry,
+  metersInDock = false,
+  alarms,
+  onSnap,
+  superFoxCalls,
+  noCredit,
+  contestChip,
 }: Props) {
   const meterStyle = useTxMeterStyle()
   const stripRef = useRef<HTMLElement>(null)
   useParkLine(stripRef)
+  const { tier, width } = useStripWidth(stripRef)
+  const form = stripForm(tier, width)
+  const short = form === 'one' || form === 'two' || form === 'three'
+  const critical = useCriticalLane()
   // ⚠️ cqRunning, NOT qso.running. `running` is also true through a directed S&P call (the
   // engine's own comment at call_station_ctx says so) and nothing clears it after the QSO —
   // so this strip lit Call CQ solid through every S&P contact and forever after, and the
@@ -261,7 +483,9 @@ export function OperateQsoStrip({
   const noTx = rxOnly ?? false
   // ATU ON (#344): `CockpitTxStrip`'s rule — a click always tunes; the menu switches the tuner out.
   const atuMenu = useAtuSwitchOutMenu(radio?.atu === true && radio?.atuSwitchOut === true && !!onAtuBypass)
-  const atuTuneBlocked = noTx || !!radio?.atuStartTuneUnsupported
+  // No tuner reported (or no handler): the button is drawn, disabled, and says why.
+  const noAtu = radio?.atu == null || !onAtuTune
+  const atuTuneBlocked = noAtu || noTx || !!radio?.atuStartTuneUnsupported
   // WHY a mode cannot transmit / cannot run a QSO — prose about the MODE, shown on every
   // control it disables, so it moves with the strip rather than with the TX controls.
   const noTxWhy = t('operate.strip.rxOnly.why')
@@ -275,15 +499,14 @@ export function OperateQsoStrip({
   // (`observe_rig_mode` never overwrites the commanded sideband) and the steady-state mode push
   // only fires when the APP's own target changes — so a mode or filter changed at the radio, in
   // SmartSDR or on the front panel, simply stands, and in Operate it was invisible: App hides the
-  // TopBar readout group here, and the mismatch pill lives inside it. Every other cockpit that
-  // could show it does. 2026-08-17 Flex audit, wave-1 #54 (and wave-2 #64 for the filter half,
-  // which is shown NOWHERE in this cockpit today).
+  // TopBar readout group here, and the mismatch pill lives inside it. 2026-08-17 Flex audit,
+  // wave-1 #54 (and wave-2 #64 for the filter half). Now two of the note cell's cautions.
   //
   // Same verdict function as the TopBar — imported, not re-derived, so the two can never drift.
   const rigDiverged = radio ? modeMismatch(radio.rigMode, radio.sideband, radio.rigConfirmed) : null
-  // The strip's ON AIR wash and "▲ TRANSMITTING" read the arbiter the header's sign reads, never
-  // the FT slot flag alone: that said "▼ Receiving" through this cockpit's own Tune, a key held at
-  // the radio and an over another screen started. Paint only — no control here keys, enables or
+  // The strip's ON AIR wash and the TX state read the arbiter the header's sign reads, never the
+  // FT slot flag alone: that said "▼ Receiving" through this cockpit's own Tune, a key held at the
+  // radio and an over another screen started. Paint only — no control here keys, enables or
   // routes on it.
   const onAir = radio ? isOnAir(radio) : false
   const filterHz = radio?.filterWidthHz ?? null
@@ -308,21 +531,68 @@ export function OperateQsoStrip({
     setFree('')
   }
 
-  // A CAT outage turned transmit off: said in the TX state, after the controls (`catSaysTxOff`).
+  // A CAT outage turned transmit off: said in the note cell (`catSaysTxOff`).
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
-  return (
-    <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`}>
-      {/* POSITION-STABILITY ORDER (OperateQsoStrip.geometry.test): the two button
-          clusters render FIRST, so the six panic-adjacent controls are anchored at
-          the strip's start. Every state-variable readout member (state cap,
-          AUTO-CQ pill, sequencer state, DX call, report) renders AFTER them —
-          before the fix, Stop TX drifted ~270 px as a QSO populated and again on
-          every 15 s TX transition. The TX cluster comes first of the two, as it
-          opens every other screen's TX strip (CockpitTxStrip), so Tune sits right
-          after TX On/Off in the same spot on all eight screens (#287). */}
-      {radio && (
-        <div className="op-controls cq-txctl" role="group" aria-label={t('operate.strip.txControls.aria')}>
+  // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
+  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
+  // contest chip.
+  const notes: StripNote[] = []
+  for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
+  for (const i of critical) {
+    const whole = i.detail ? `${i.message} — ${i.detail}` : i.message
+    notes.push({ key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole })
+  }
+  if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
+  if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
+  if (radio && tuneNoteShown(radio)) notes.push({ key: 'tune', level: 'caution', text: '', node: <RadioTuneNote radio={radio} /> })
+  if (catOff && !onAir && !radio?.txRefusal) {
+    notes.push({
+      key: 'catoff',
+      level: 'caution',
+      text: catOff === 'lost' ? t('operate.strip.state.txOffCatLost') : t('operate.strip.state.txOffCatBack'),
+      title: catOff === 'lost' ? t('settings.rigControl.catSilentTxOff') : t('settings.rigControl.catBackTxOff'),
+    })
+  }
+  if (rigDiverged) {
+    notes.push({
+      key: 'rigmode',
+      level: 'caution',
+      text: t('operate.strip.rigDiverge.label', { mode: rigDiverged }),
+      title: t('operate.strip.rigDiverge.title', { rigMode: rigDiverged, mode: radio?.sideband ?? '' }),
+    })
+  }
+  if (narrowFilter) {
+    notes.push({
+      key: 'filter',
+      level: 'caution',
+      text: t('operate.strip.narrowFilter.label', { hz: filterHz }),
+      title: t('operate.strip.narrowFilter.title', { hz: filterHz }),
+    })
+  }
+  // SuperFox, said BEFORE the call: the DXpedition calendar knows which operations announced it, and this build has
+  // no SuperFox decoder, so the Fox never appears in the decode list and Hound cannot help. Only while such an
+  // operation is on the air: a standing notice is noise, not a warning.
+  if (superFoxCalls && superFoxCalls.length > 0) {
+    notes.push({
+      key: 'superfox',
+      level: 'info',
+      text: t('operate.dxped.superfox.note', { calls: superFoxCalls.join(', ') }),
+      title: t('operate.dxped.superfox.title'),
+    })
+  }
+  if (specialOpBadge) notes.push({ key: 'hound', level: 'info', text: t('operate.dxped.hound.title'), node: specialOpBadge })
+  if (noCredit) notes.push({ key: 'nocredit', level: 'caution', text: noCredit.words, title: noCredit.title })
+  if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
+
+  const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
+  const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3
+  const capClass = onAir ? 'tx' : radio?.txRefusal ? 'off' : radio?.txEnabled ? 'rx' : 'off'
+
+  const cells: Record<CellId, () => ReactNode> = {
+    arm: () =>
+      radio && (
+        <div key="arm" data-cell="arm" className="ftstrip-cell ftstrip-arm op-controls cq-txctl" role="group" aria-label={t('operate.strip.txControls.aria')}>
           {/* ⚠️ DEFERRED, all four of the controls below: TX On/Off's tooltip states the abort
               semantics, Tune and ATU key a carrier, and Stop TX is the one control in this
               cockpit that cuts an over in flight. They move in the transmit-path batch with
@@ -331,6 +601,8 @@ export function OperateQsoStrip({
             type="button"
             className={`op-btn monitor${radio.txEnabled ? ' on' : ''}`}
             aria-pressed={radio.txEnabled}
+            // The name is the face shown: both faces are in the content, to hold one width.
+            aria-label={radio.txEnabled ? 'TX On' : 'TX Off'}
             onClick={() => onSetTxEnabled?.(!radio.txEnabled)}
             disabled={noTx}
             title={
@@ -341,7 +613,7 @@ export function OperateQsoStrip({
                 : 'Transmit DISABLED — receive keeps decoding. Click to enable transmit (WSJT-X "Enable Tx").'
             }
           >
-            {radio.txEnabled ? 'TX On' : 'TX Off'}
+            <Faces faces={['TX On', 'TX Off']} shown={radio.txEnabled ? 0 : 1} />
           </button>
           <button
             type="button"
@@ -353,43 +625,41 @@ export function OperateQsoStrip({
           >
             Tune
           </button>
-          {/* ⭐ DISABLED, NOT HIDDEN, when this CAT path cannot START a tune — see the same
-              button in `CockpitHeader` for why (Hamlib's Icom and Kenwood backends clamp
-              `set_func TUNER 2` to "tuner in line"; `icom.c:7085`). */}
-          {onAtuTune && radio.atu != null && (
-            // ATU ON (#344) — `CockpitTxStrip`'s rule: a click always runs a tune-up; the menu
-            // (right-click / long press) switches the tuner out where that path can.
-            <button
-              type="button"
-              ref={atuMenu.buttonRef}
-              className={`op-btn atu${radio.atu ? ' on' : ''}`}
-              aria-pressed={radio.atu}
-              aria-haspopup={atuMenu.offered ? 'menu' : undefined}
-              onClick={atuMenu.click(atuTuneBlocked ? undefined : onAtuTune)}
-              disabled={!atuMenu.offered && atuTuneBlocked}
-              aria-disabled={atuMenu.offered && atuTuneBlocked ? true : undefined}
-              {...atuMenu.handlers}
-              title={`${
-                noTx
-                  ? noTxWhy
-                  : `${
-                      radio.atuStartTuneUnsupported
-                        ? "This CAT connection can't start the radio's tuner — press TUNER on the radio itself."
-                        : "Run the radio's built-in antenna tuner (it transmits its own carrier for a second or two)."
-                    } ${radio.atu ? 'The tuner is switched in.' : 'The tuner is currently bypassed.'}`
-              }${atuMenu.offered ? ' Right-click or long-press to switch it out.' : ''}`}
-            >
-              {radio.atu ? 'ATU ON' : 'ATU'}
-              {atuMenu.offered && onAtuBypass && (
-                <AtuSwitchOutMenu
-                  open={atuMenu.open}
-                  onOpenChange={atuMenu.setOpen}
-                  onSwitchOut={onAtuBypass}
-                  buttonRef={atuMenu.buttonRef}
-                />
-              )}
-            </button>
-          )}
+          {/* ⭐ ALWAYS DRAWN, so Stop TX's left edge never depends on the rig. DISABLED, NOT HIDDEN, when this CAT
+              path cannot START a tune — see the same button in `CockpitHeader` for why (Hamlib's Icom and Kenwood
+              backends clamp `set_func TUNER 2` to "tuner in line"; `icom.c:7085`) — and when the radio reports no
+              tuner at all. ATU ON (#344) — `CockpitTxStrip`'s rule: a click always runs a tune-up; the menu
+              (right-click / long press) switches the tuner out where that path can. */}
+          <button
+            type="button"
+            ref={atuMenu.buttonRef}
+            className={`op-btn atu${radio.atu ? ' on' : ''}`}
+            aria-pressed={radio.atu ?? false}
+            aria-label={radio.atu ? 'ATU ON' : 'ATU'}
+            aria-haspopup={atuMenu.offered ? 'menu' : undefined}
+            onClick={atuMenu.click(atuTuneBlocked ? undefined : onAtuTune)}
+            disabled={!atuMenu.offered && atuTuneBlocked}
+            aria-disabled={atuMenu.offered && atuTuneBlocked ? true : undefined}
+            {...atuMenu.handlers}
+            title={
+              noAtu
+                ? 'No tuner reported by this radio.'
+                : `${
+                    noTx
+                      ? noTxWhy
+                      : `${
+                          radio.atuStartTuneUnsupported
+                            ? "This CAT connection can't start the radio's tuner — press TUNER on the radio itself."
+                            : "Run the radio's built-in antenna tuner (it transmits its own carrier for a second or two)."
+                        } ${radio.atu ? 'The tuner is switched in.' : 'The tuner is currently bypassed.'}`
+                  }${atuMenu.offered ? ' Right-click or long-press to switch it out.' : ''}`
+            }
+          >
+            <Faces faces={['ATU', 'ATU ON']} shown={radio.atu ? 1 : 0} />
+            {atuMenu.offered && onAtuBypass && (
+              <AtuSwitchOutMenu open={atuMenu.open} onOpenChange={atuMenu.setOpen} onSwitchOut={onAtuBypass} buttonRef={atuMenu.buttonRef} />
+            )}
+          </button>
           <FtStopControl onHaltTx={onHaltTx} />
           <button
             type="button"
@@ -401,8 +671,9 @@ export function OperateQsoStrip({
             {t('operate.strip.holdTx.label')}
           </button>
         </div>
-      )}
-      <div className="cq-roles" role="group" aria-label={t('operate.strip.roles.aria')}>
+      ),
+    role: () => (
+      <div key="role" data-cell="role" className="ftstrip-cell ftstrip-role cq-roles" role="group" aria-label={t('operate.strip.roles.aria')}>
         <button
           type="button"
           className={`cq-role cq-call${running ? ' active' : ''}`}
@@ -424,110 +695,66 @@ export function OperateQsoStrip({
           {t('operate.strip.sandp.label')}
         </button>
       </div>
-      {/* THE CONTACT'S WORDS, ONE BOX (2026-11-12): the rig-mode and filter chips, the AUTO-CQ pill, the sequencer
-          state, the DX call and the report change with the contact. As loose members on Stop TX's line a narrow strip
-          (1366×768 at 150–175 %) wrapped them onto a line of their own when Auto-CQ came on and again when the call
-          and report filled in, and the strip, parked at the foot of the shell, grew upward and moved Stop TX 29–35 px
-          (1.24.0, measured in Chrome). Wherever the strip breaks, the box is that line, always there at one height
-          (styles.css `.cq-status`), so nothing the contact does changes the strip's height and every word stands
-          whole; on the one-row xl strip it is sized by its words, as they were. */}
-      <span className="cq-status">
-        {/* THE TX STATE OPENS THE BOX (2026-11-13). On Stop TX's line it was the one member whose width changes on
-            the air ("▼ Receiving" → "▲ TRANSMITTING"): at Larger text on 1366×768 with the app at 175 % the wider word
-            no longer fit there, took a line of its own on every transmit, and moved Stop TX 41.8 px (Chrome). In the
-            box it stands where every other word that changes stands, on the line kept for them.
-            A connection that transmits nothing says so, with its reason on hover, as the other
-            screens' TX strip does (`CockpitTxStrip`), rather than "Receiving" over a Call CQ that
-            cannot key. What is on the air is still shown first. */}
-        {radio && (
-          <span
-            // #482: the state rides on the caption itself, as on every other screen's strip
-            // (CockpitTxStrip): the strip's `rx` wash means "not on the air", TX off included, so
-            // painting the caption from it made "TX off" green here and white everywhere else.
-            className={`cq-statecap ${onAir ? 'tx' : radio.txRefusal ? 'off' : radio.txEnabled ? 'rx' : 'off'}`}
-            title={
-              !onAir && radio.txRefusal
-                ? radio.txRefusal
-                : !onAir && catOff === 'lost'
-                  ? t('settings.rigControl.catSilentTxOff')
-                  : !onAir && catOff === 'back'
-                    ? t('settings.rigControl.catBackTxOff')
-                    : undefined
-            }
-          >
-            {onAir
-              ? t('operate.strip.state.transmitting')
-              : radio.txRefusal
-                ? t('operate.strip.state.connectionNoTx')
-                : radio.txEnabled
-                  ? t('operate.strip.state.receiving')
-                  : t('operate.strip.state.txOff')}
-          </span>
-        )}
-        {/* The rig has been moved out from under us — stated in the strip that is already always
-            visible, styled as the Phone/TopBar mismatch chip (one visual vocabulary, no new pane,
-            no structural size of its own: see cockpit-panes.css's contract). */}
-        {rigDiverged && (
-          <span
-            className="cq-rigdiverge"
-            title={t('operate.strip.rigDiverge.title', {
-              rigMode: rigDiverged,
-              mode: radio?.sideband ?? '',
-            })}
-          >
-            {t('operate.strip.rigDiverge.label', { mode: rigDiverged })}
-          </span>
-        )}
-        {narrowFilter && (
-          <span
-            className="cq-rigdiverge"
-            title={t('operate.strip.narrowFilter.title', { hz: filterHz })}
-          >
-            {t('operate.strip.narrowFilter.label', { hz: filterHz })}
-          </span>
-        )}
-        {autoCq && (
-          <span
-            className="cq-autocq"
-            title={contestRun ? t('operate.strip.autoCq.contestTitle') : t('operate.strip.autoCq.title')}
-          >
-            <span className="cq-autocq-dot" aria-hidden="true" />
-            {AUTO_CQ_BADGE}
-          </span>
-        )}
-        {/* role=status: the sequencer state is THE QSO progress signal — a
-            screen reader hears "AwaitReport… RR73… Done" as the exchange runs. */}
-        <span
-          className={`cq-state${running ? ' running' : ''}${watchdogStopped ? ' watchdog' : ''}`}
-          role="status"
-          title={watchdogStopped ? t('operate.strip.state.watchdog.title') : state}
-        >
-          {watchdogStopped ? t('operate.strip.state.watchdog') : state}
+    ),
+    state: () => (
+      <div key="state" data-cell="state" className={`ftstrip-cell ftstrip-state${short ? ' short' : ''}`}>
+        {/* THE CONTACT'S WORDS, one box of a fixed width: everything here changes with the contact, and none of it
+            can move a neighbour. Overflow is an ellipsis. */}
+        <span className="ftstrip-state-words">
+          {radio && (
+            <span
+              // #482: the state rides on the caption itself, as on every other screen's strip (CockpitTxStrip).
+              className={`cq-statecap ${capClass}`}
+              title={
+                !onAir && radio.txRefusal
+                  ? radio.txRefusal
+                  : !onAir && catOff === 'lost'
+                    ? t('settings.rigControl.catSilentTxOff')
+                    : !onAir && catOff === 'back'
+                      ? t('settings.rigControl.catBackTxOff')
+                      : undefined
+              }
+            >
+              {short
+                ? onAir
+                  ? TX_SHORT
+                  : capClass === 'rx'
+                    ? RX_SHORT
+                    : t('operate.strip.stateShort.off')
+                : onAir
+                  ? t('operate.strip.state.transmitting')
+                  : radio.txRefusal
+                    ? t('operate.strip.state.connectionNoTx')
+                    : radio.txEnabled
+                      ? t('operate.strip.state.receiving')
+                      : t('operate.strip.state.txOff')}
+            </span>
+          )}
+          {!short && autoCq && (
+            <span className="cq-autocq" title={contestRun ? t('operate.strip.autoCq.contestTitle') : t('operate.strip.autoCq.title')}>
+              <span className="cq-autocq-dot" aria-hidden="true" />
+              {AUTO_CQ_BADGE}
+            </span>
+          )}
+          {/* role=status: the sequencer state is THE QSO progress signal — a
+              screen reader hears "AwaitReport… RR73… Done" as the exchange runs. */}
+          {!short && (
+            <span
+              className={`cq-state${running ? ' running' : ''}${watchdogStopped ? ' watchdog' : ''}`}
+              role="status"
+              title={watchdogStopped ? t('operate.strip.state.watchdog.title') : state}
+            >
+              {watchdogStopped ? t('operate.strip.state.watchdog') : state}
+            </span>
+          )}
+          {dxcall && <span className="cq-dx mono" title={dxcall}>{dxcall}</span>}
+          {rpt && <span className="cq-rpt" title={t('operate.strip.report.title')}>{rpt}</span>}
+          {!short && txCount > 1 && (
+            <span className="cq-attempts" title={t('operate.strip.attempts.title', { count: txCount })}>
+              ×{txCount}
+            </span>
+          )}
         </span>
-        {dxcall && <span className="cq-dx mono" title={dxcall}>{dxcall}</span>}
-        {rpt && <span className="cq-rpt" title={t('operate.strip.report.title')}>{rpt}</span>}
-      </span>
-
-      {/* Deliberate wrap point: below xl the strip breaks into a stable second row
-          HERE (buttons + state readout above; sending/free-text/period/telemetry
-          below) instead of a content-dependent wrap mid-QSO. lg includes the
-          1366x768 laptop (85 % auto-fit → effective 1607). */}
-      <span className="cq-break" aria-hidden="true" />
-
-      <div className={`cq-now${stalled ? ' stalled' : ''}`} role="status">
-        <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
-        <span className="cq-now-msg mono">
-          {noTx
-            ? t('operate.strip.now.rxOnly')
-            : isBeacon
-              ? t('operate.strip.now.beacon')
-              : (txNow ?? t('operate.strip.now.listening'))}
-        </span>
-        {txCount > 1 && (
-          <span className="cq-attempts" title={t('operate.strip.attempts.title', { count: txCount })}>
-            ×{txCount}
-          </span>
-        )}
         <button
           type="button"
           className="cq-resend"
@@ -539,9 +766,33 @@ export function OperateQsoStrip({
           ↻
         </button>
       </div>
-
+    ),
+    msg: () => (
+      <div key="msg" data-cell="msg" className={`ftstrip-cell ftstrip-msg cq-now${stalled ? ' stalled' : ''}`} role="status">
+        <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
+        <span className="cq-now-msg mono">
+          {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
+        </span>
+      </div>
+    ),
+    // AT lg THE MESSAGE AND THE NOTE SHARE ONE CELL (one fixed width): the message, until a note, a refusal or an
+    // alarm takes it over for as long as it lasts. The message stays lit in the dock's Tx row meanwhile.
+    msgnote: () =>
+      notes.length > 0 ? (
+        <NoteCell key="msgnote" cell="msgnote" notes={notes} onSnap={onSnap} className="ftstrip-cell ftstrip-note ftstrip-msgnote" />
+      ) : (
+        <div key="msgnote" data-cell="msgnote" className={`ftstrip-cell ftstrip-msg ftstrip-msgnote cq-now${stalled ? ' stalled' : ''}`} role="status">
+          <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
+          <span className="cq-now-msg mono">
+            {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
+          </span>
+        </div>
+      ),
+    free: () => (
       <form
-        className="cq-free"
+        key="free"
+        data-cell="free"
+        className="ftstrip-cell ftstrip-free cq-free"
         onSubmit={(e) => {
           e.preventDefault()
           sendFree()
@@ -555,118 +806,101 @@ export function OperateQsoStrip({
           aria-label={t('operate.strip.freetext.aria')}
           onChange={(e) => setFree(upperTyped(e.target))}
         />
-        <button
-          type="submit"
-          disabled={!free.trim() || noQso}
-          title={noQso ? noQsoWhy : t('operate.strip.send.title')}
-        >
+        <button type="submit" disabled={!free.trim() || noQso} title={noQso ? noQsoWhy : t('operate.strip.send.title')}>
           {t('operate.strip.send.label')}
         </button>
-        <button
-          type="button"
-          className="cq-log"
-          onClick={onLog}
-          // Log QSO logs the QSO sequencer's contact; the contest logs its own as it closes.
-          disabled={!qso?.dxcall && waiting === 0}
-          title={
-            waiting > 0
-              ? t('operate.strip.log.titleWaiting', { count: waiting })
-              : t('operate.strip.log.title')
-          }
-          aria-label={
-            waiting > 0 ? t('operate.strip.log.ariaWaiting', { count: waiting }) : undefined
-          }
-        >
-          {t('operate.strip.log.label')}
-        </button>
-        {/* On the button's corner and out of the flow, so a count never moves or wraps Log or
-            anything beside it. It takes no clicks (Log is under its edge), so it carries no
-            tooltip of its own: Log's says it. Hidden from a screen reader, which hears it in
-            Log's name and from the status below. */}
-        {waiting > 0 && (
-          <span className="cq-log-waiting" aria-hidden="true">
-            {waiting}
+        {onLog && (
+          <>
+            <button
+              type="button"
+              className="cq-log"
+              onClick={onLog}
+              // Log QSO logs the QSO sequencer's contact; the contest logs its own as it closes.
+              disabled={!qso?.dxcall && waiting === 0}
+              title={waiting > 0 ? t('operate.strip.log.titleWaiting', { count: waiting }) : t('operate.strip.log.title')}
+              aria-label={waiting > 0 ? t('operate.strip.log.ariaWaiting', { count: waiting }) : undefined}
+            >
+              {t('operate.strip.log.label')}
+            </button>
+            {/* On the button's corner and out of the flow, so a count never moves or wraps Log or
+                anything beside it. It takes no clicks (Log is under its edge), so it carries no
+                tooltip of its own: Log's says it. Hidden from a screen reader, which hears it in
+                Log's name and from the status below. */}
+            {waiting > 0 && (
+              <span className="cq-log-waiting" aria-hidden="true">
+                {waiting}
+              </span>
+            )}
+            {/* Always mounted, so the count's first appearance is announced (a live region added
+                with its text is often not), and politely, as a sentence rather than a bare number. */}
+            <span className="sr-only" role="status" aria-live="polite">
+              {waiting > 0 ? t('operate.strip.log.waiting', { count: waiting }) : ''}
+            </span>
+          </>
+        )}
+      </form>
+    ),
+    period: () => (
+      <div key="period" data-cell="period" className="ftstrip-cell ftstrip-period">
+        {radio && onSetTxEven && onSetTxCycleAuto && (
+          <button
+            type="button"
+            className={`cq-period${radio.txCycleAuto ? ' is-auto' : ''}`}
+            aria-label={periodFaces[periodShown]}
+            onClick={() => {
+              // Cycle: Auto → lock 1st → lock 2nd → Auto.
+              if (radio.txCycleAuto) onSetTxEven(true)
+              else if (radio.txEven) onSetTxEven(false)
+              else onSetTxCycleAuto(true)
+            }}
+            title={t('operate.strip.period.title')}
+          >
+            <Faces faces={periodFaces} shown={periodShown} />
+          </button>
+        )}
+        {onSkipTx1 && (
+          <button
+            type="button"
+            className={`cq-skiptx1${skipTx1 ? ' on' : ''}`}
+            aria-pressed={skipTx1 ?? false}
+            onClick={() => onSkipTx1(!skipTx1)}
+            title={t('operate.strip.skipTx1.title')}
+          >
+            {t('operate.strip.skipTx1.label')}
+          </button>
+        )}
+        {nextSlotSec != null && (
+          <span className="cq-next" title={t('operate.strip.nextSlot.title')}>
+            {/* Two digits reserved: the countdown never moves what follows it. */}
+            <Faces faces={[t('operate.strip.nextSlot.label', { secs: nextSlotSec }), t('operate.strip.nextSlot.label', { secs: 88 })]} shown={0} />
           </span>
         )}
-        {/* Always mounted, so the count's first appearance is announced (a live region added
-            with its text is often not), and politely, as a sentence rather than a bare number. */}
-        <span className="sr-only" role="status" aria-live="polite">
-          {waiting > 0 ? t('operate.strip.log.waiting', { count: waiting }) : ''}
-        </span>
-      </form>
-      {/* THE TRANSMITTER ALARM CELL (`TxAlarmBanner`): on the strip's second line, right after the next-over box, Free
-          text, Send and Log, in the room the line leaves (it grows beside the absorber), always drawn at one minimum
-          width. On the second line, a line the break always starts, so nothing on the first line can push it to a
-          line of its own: the first line's words change with the contact (the sequencer state, the DX call, the
-          report, the rig-mode chip), and a cell at its end was pushed off it and grew the strip, moving Stop TX.
-          Not the row's last cell either: where the strip is taller than the room the shell gives it (FT, ru, 900x600
-          pinned) its last line is below the fold, and a critical alarm shown only there was on screen nowhere. Not
-          FIRST on the line either: an empty cell there stood before the next-over box and took half the line's
-          free room, so the box started 600 px in on a wide window (1.24.0). */}
-      {alarm}
-
-      {/* The strip's one absorber. Why transmit is off after a CAT outage rides in it: it is already a
-          zero-basis grower, so the words can never wrap the strip or move a control (`.cq-catnote`). */}
-      {catOff && !onAir && !radio?.txRefusal ? (
-        <span
-          className="cq-spacer cq-catnote cat-txoff-note"
-          title={catOff === 'lost' ? t('settings.rigControl.catSilentTxOff') : t('settings.rigControl.catBackTxOff')}
+        {rotor}
+      </div>
+    ),
+    note: () => <NoteCell key="note" cell="note" notes={notes} onSnap={onSnap} className="ftstrip-cell ftstrip-note" />,
+    // `has-temps`: the radio or an amplifier reports a temperature, so the meters have a third row. Stable through a
+    // contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over.
+    meters: () =>
+      telemetry != null && (
+        <div
+          key="meters"
+          data-cell="meters"
+          className={`ftstrip-cell ftstrip-meters cq-telemetry${meterStyle === 'needle' ? ' needle' : ''}${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`}
         >
-          {catOff === 'lost' ? t('operate.strip.state.txOffCatLost') : t('operate.strip.state.txOffCatBack')}
-        </span>
-      ) : (
-        <span className="cq-spacer" />
-      )}
-      {/* Active DXpedition mode badge — prominent, next to the period controls. */}
-      {specialOpBadge}
-      {rotor}
-      {radio && onSetTxEven && onSetTxCycleAuto && (
-        <button
-          type="button"
-          className={`cq-period${radio.txCycleAuto ? ' is-auto' : ''}`}
-          onClick={() => {
-            // Cycle: Auto → lock 1st → lock 2nd → Auto.
-            if (radio.txCycleAuto) onSetTxEven(true)
-            else if (radio.txEven) onSetTxEven(false)
-            else onSetTxCycleAuto(true)
-          }}
-          title={t('operate.strip.period.title')}
-        >
-          {radio.txCycleAuto
-            ? radio.txEven
-              ? t('operate.strip.period.auto.first')
-              : t('operate.strip.period.auto.second')
-            : radio.txEven
-              ? t('operate.strip.period.first')
-              : t('operate.strip.period.second')}
-        </button>
-      )}
-      {onSkipTx1 && (
-        <button
-          type="button"
-          className={`cq-skiptx1${skipTx1 ? ' on' : ''}`}
-          aria-pressed={skipTx1 ?? false}
-          onClick={() => onSkipTx1(!skipTx1)}
-          title={t('operate.strip.skipTx1.title')}
-        >
-          {t('operate.strip.skipTx1.label')}
-        </button>
-      )}
-      {nextSlotSec != null && (
-        <span className="cq-next" title={t('operate.strip.nextSlot.title')}>
-          {t('operate.strip.nextSlot.label', { secs: nextSlotSec })}
-        </span>
-      )}
-      {/* `has-temps`: the radio or an amplifier reports a temperature, so the meters have a third row. Stable through a
-          contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over. */}
-      {telemetry != null && (
-        <div className={`cq-telemetry${meterStyle === 'needle' ? ' needle' : ''}${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`}>
           {telemetry}
         </div>
-      )}
-      {/* What the radio reports beside Tune while Tune is the Flex radio's own carrier: the last
-          child, on a line of its own, so it never moves the clusters or the readouts. */}
-      {radio && <RadioTuneNote radio={radio} />}
+      ),
+  }
+
+  const lines = stripLines(form, metersInDock)
+  return (
+    <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form}>
+      {lines.map((line, i) => (
+        <div key={i} className="ftstrip-line">
+          {line.map((c) => cells[c]())}
+        </div>
+      ))}
     </section>
   )
 }

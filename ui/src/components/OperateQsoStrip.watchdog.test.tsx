@@ -97,6 +97,7 @@ describe('OperateQsoStrip after the TX watchdog stops a call', () => {
     render(el(stopped))
     await Promise.resolve()
     expect(api.attention).toBe(0)
-    expect(screen.getByText('TX watchdog stopped the call')).toBeTruthy()
+    // The state says it, and the note cell (a caution) says it too.
+    expect(screen.getAllByText('TX watchdog stopped the call')).toHaveLength(2)
   })
 })

@@ -178,7 +178,7 @@ describe('the real transmit strip in a board frame: the frame is the shell it me
 describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands it the dock’s height', () => {
   const STRIP = { top: 400, height: 350 }
   const LINE_BOTTOM = 400 + 105
-  const park = () => Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'cq-txctl': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
+  const park = () => Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'ftstrip-line': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
   const dockH = () => frame().style.getPropertyValue('--board-dock-h')
   const clear = () => frame().style.getPropertyValue('--board-dock-clear')
   const level = () => frame().style.getPropertyValue('--board-ftstrip-z')
@@ -297,7 +297,7 @@ describe('FT’s real QSO strip in a board frame: its parked line’s height goe
     frameH = 1000
     const STRIP = { top: 400, height: 350 }
     const LINE_BOTTOM = 400 + 105
-    Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'cq-txctl': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
+    Object.assign(boxes, { 'cockpit-qso': box(STRIP.top, STRIP.height), 'ftstrip-line': box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4) })
     render(<FtFrame />)
     const qso = document.querySelector<HTMLElement>('.cockpit-qso')!
     expect(qso.parentElement).toBe(frame())

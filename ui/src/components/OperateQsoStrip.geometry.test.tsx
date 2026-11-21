@@ -1,157 +1,282 @@
 // @vitest-environment jsdom
 //
-// TX-cluster position stability (the panic-control rule): TX On / Tune / Stop
-// TX / Hold Tx / Call CQ / S&P must keep FIXED positions across every QSO/TX
-// state — a Stop TX that drifts as the DX call appears or the rig keys is a
-// mis-click on the one control that must never be missed. Measured before the
-// fix (real Chrome, the tree's sheet): Stop TX x = 376 idle → 648 with a DX
-// call → 688 while transmitting.
+// FT'S TRANSMIT STRIP: STOP TX IN THE SAME PLACE IN EVERY STATE, AS FAR AS jsdom CAN COMPUTE IT.
 //
-// jsdom computes no layout, so the pin is structural and split in two:
-// The TX cluster OPENS the strip, as it opens every other screen's TX strip
-// (CockpitTxStrip): the latch, then Tune, so Tune is in the same spot on the FT
-// screen as on the other seven. It used to come after Call CQ / S&P, so on FT
-// alone it sat one cluster further right.
-//   1. HERE: nothing renders before the two button clusters, in any state —
-//      every state-variable readout member (state cap, AUTO-CQ pill, sequencer
-//      state, DX call, report) lives strictly AFTER the TX cluster;
-//   2. operate-classic-grid.test.ts (computed cascade): everything sharing the
-//      clusters' row edge resolves state-independent width — .cq-now has a
-//      fixed non-growing basis, the TX On/Off toggle and the next-slot
-//      countdown carry min-widths, the telemetry cell is a fixed em cell.
-// Start-anchored clusters + state-independent widths ⇒ fixed positions.
+// jsdom lays nothing out, so what this file holds is the STRUCTURE that makes Stop TX's box a function of the
+// frame's width alone, checked across the strip's whole state list:
+//   · the lines and the cells on each line are the same in every state, at every form (no state adds, removes or
+//     moves a cell, so none can add a line or move a neighbour);
+//   · line 1 opens with the ARM cell, whose five controls are the same five in the same order in every state, and
+//     every control before Stop TX shows a label whose every face is drawn (so its width is its widest face's);
+//   · the form is a function of the width only (`stripForm`).
+// The real-browser half (Stop TX's box to 0.5 px across the same states, every language, every size) is the
+// `ftline` and `alarmcell` probes'.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 
-import { OperateQsoStrip } from './OperateQsoStrip'
-import type { QsoStatus, RadioStatus } from '../types'
+import { OperateQsoStrip, STRIP_T1_PX, stripForm, type StripForm } from './OperateQsoStrip'
+import { FrameInfoProvider } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
+import type { QsoStatus, RadioStatus, TxAlarm } from '../types'
 
 afterEach(cleanup)
 
-type StateName = 'idle' | 'qso' | 'tx'
+const BASE_RADIO = {
+  dialMhz: 14.074,
+  band: '20m',
+  sideband: 'USB',
+  txEnabled: false,
+  transmitting: false,
+  tuning: false,
+  holdTxFreq: false,
+  txEven: true,
+  txCycleAuto: true,
+  atu: null,
+} as unknown as RadioStatus
 
-function radioFor(state: StateName): RadioStatus {
-  return {
-    txEnabled: state !== 'idle',
-    transmitting: state === 'tx',
-    tuning: false,
-    holdTxFreq: false,
-    txEven: true,
-    txCycleAuto: true,
-  } as unknown as RadioStatus
+interface StripState {
+  radio?: Partial<RadioStatus>
+  qso?: Partial<QsoStatus> | null
+  alarms?: TxAlarm[]
+  logWaiting?: number
+  rxOnly?: boolean
+  beacon?: boolean
+  hound?: boolean
+  contest?: boolean
+  superFox?: boolean
+  noCredit?: boolean
+  nextSlotSec?: number
 }
 
-function qsoFor(state: StateName): QsoStatus | null {
-  if (state === 'idle') return null
-  return {
-    state: 'AwaitRoger',
-    dxcall: 'JA1XYZ',
-    rxReport: -15,
-    running: true,
-    // The AUTO-CQ pill now keys off the real CQ-run flag, not `running` (which is true
-    // through plain S&P QSOs too) — this fixture is a running CQ, so both are true.
-    cqRunning: true,
-    txNow: 'JA1XYZ KD9TAW R-15',
-    txCount: 2,
-  } as unknown as QsoStatus
+const QSO = { state: 'AwaitRoger', dxcall: 'JA1XYZ', rxReport: -15, running: true, cqRunning: true, txNow: 'JA1XYZ KD9TAW R-15', txCount: 2 }
+const ALARM: TxAlarm = { id: 7, text: 'High SWR', radioId: 1, radioName: 'IC-7300', atMs: 0 }
+
+/** The state list Stop TX must not move across (the design's list, as far as the strip's props reach). */
+const STATES: Record<string, StripState> = {
+  'TX off, idle': {},
+  'TX on, receiving': { radio: { txEnabled: true } },
+  'on the air': { radio: { txEnabled: true, transmitting: true }, qso: QSO },
+  tuning: { radio: { txEnabled: true, tuning: true } },
+  'ATU present, bypassed': { radio: { atu: false } },
+  'ATU in line': { radio: { atu: true } },
+  'ATU in line, switch-out offered': { radio: { atu: true, atuSwitchOut: true } },
+  'Hold Tx on': { radio: { holdTxFreq: true } },
+  'CQ run (AUTO-CQ)': { radio: { txEnabled: true }, qso: { ...QSO, dxcall: null, rxReport: null } },
+  'longest DX call, report, a long message, 99 attempts': {
+    radio: { txEnabled: true },
+    qso: { ...QSO, dxcall: 'VP2V/KD9TAW/MM', txNow: 'VP2V/KD9TAW/MM KD9TAW/VE3 R-15', txCount: 99 },
+  },
+  stalled: { radio: { txEnabled: true }, qso: { ...QSO, stalled: true } },
+  'contacts waiting to log': { logWaiting: 99 },
+  'transmitter alarm': { alarms: [ALARM] },
+  'two alarms and every caution': {
+    alarms: [ALARM, { ...ALARM, id: 8 }],
+    radio: { txRefusal: 'This connection does not transmit', rigMode: 'CW', rigConfirmed: true, filterWidthHz: 500 },
+    qso: { ...QSO, watchdogStopped: true },
+  },
+  'TX refusal': { radio: { txRefusal: 'This connection does not transmit' } },
+  'watchdog stop': { qso: { ...QSO, watchdogStopped: true } },
+  'rig-mode mismatch': { radio: { rigMode: 'CW', rigConfirmed: true } },
+  'narrow filter': { radio: { filterWidthHz: 500 } },
+  'tune refused': { radio: { tuneToneRefused: true } },
+  'receive-only tier': { rxOnly: true },
+  'beacon tier': { beacon: true },
+  'Hound on': { hound: true },
+  'contest running': { contest: true },
+  'SuperFox on the air': { superFox: true },
+  'mode not credited': { noCredit: true },
+  'countdown at one digit': { nextSlotSec: 3 },
 }
 
-function renderStrip(state: StateName) {
-  return render(
+function Strip({ s, tier, width }: { s: StripState; tier: BoardTier | null; width?: number }) {
+  const noop = vi.fn()
+  const strip = (
     <OperateQsoStrip
-      qso={qsoFor(state)}
-      radio={radioFor(state)}
-      onSetMode={vi.fn()}
-      onCallCq={vi.fn()}
-      onResend={vi.fn()}
-      onFreetext={vi.fn()}
-      onLog={vi.fn()}
-      onSetTxEnabled={vi.fn()}
-      onSetTune={vi.fn()}
-      onHaltTx={vi.fn()}
-      onSetHoldTxFreq={vi.fn()}
-      onSetTxEven={vi.fn()}
-      onSetTxCycleAuto={vi.fn()}
+      qso={s.qso === undefined ? null : (s.qso as QsoStatus | null)}
+      radio={{ ...BASE_RADIO, ...s.radio } as RadioStatus}
+      rxOnly={s.rxOnly}
+      beacon={s.beacon}
+      onSetMode={noop}
+      onCallCq={noop}
+      onResend={noop}
+      onFreetext={noop}
+      onLog={noop}
+      logWaiting={s.logWaiting}
+      onSetTxEnabled={noop}
+      onSetTune={noop}
+      onAtuTune={noop}
+      onAtuBypass={noop}
+      onHaltTx={noop}
+      onSetHoldTxFreq={noop}
+      onSetTxEven={noop}
+      onSetTxCycleAuto={noop}
       skipTx1={false}
-      onSkipTx1={vi.fn()}
-      nextSlotSec={state === 'tx' ? 3 : 12}
+      onSkipTx1={noop}
+      nextSlotSec={s.nextSlotSec ?? 12}
+      alarms={s.alarms}
+      specialOpBadge={s.hound ? <span className="cockpit-specialop-badge hound">HOUND</span> : undefined}
+      contestRunning={s.contest}
+      contest={s.contest ? { state: 'Running', dxcall: 'W1AW', txNow: 'CQ FD KD9TAW EN52' } : null}
+      contestChip={s.contest ? <button type="button">Contest: FD</button> : undefined}
+      superFoxCalls={s.superFox ? ['VP2V'] : undefined}
+      noCredit={s.noCredit ? { words: 'FT8 · no credit', title: 'FT8 earns no credit' } : null}
       telemetry={<div data-testid="telemetry-node" />}
-    />,
+    />
   )
+  return tier ? <FrameInfoProvider value={{ tier, width: width ?? null, widgets: new Set() }}>{strip}</FrameInfoProvider> : strip
 }
 
-const STATES: StateName[] = ['idle', 'qso', 'tx']
-
-/** Class-list census of the strip's children up to and including the TX cluster. */
-function leadingCensus(container: HTMLElement): string[] {
-  const strip = container.querySelector('.cockpit-qso')
-  expect(strip, 'no .cockpit-qso strip rendered').not.toBeNull()
-  const out: string[] = []
-  for (const child of Array.from(strip!.children)) {
-    out.push(child.className)
-    if (child.classList.contains('cq-roles')) return out
-  }
-  throw new Error('no .cq-roles cluster inside the strip')
+/** Each line's cells, by the cell each child is (`data-cell`). */
+function census(container: HTMLElement): string[][] {
+  const strip = container.querySelector('.cockpit-ftstrip')!
+  return [...strip.querySelectorAll(':scope > .ftstrip-line')].map((line) => [...line.children].map((c) => c.getAttribute('data-cell') ?? `loose ${c.className}`))
 }
 
-describe('the TX cluster is start-anchored: state-variable content never precedes it', () => {
-  for (const state of STATES) {
-    it(`${state}: the strip opens with the TX cluster then Call CQ/S&P`, () => {
-      const { container } = renderStrip(state)
-      const census = leadingCensus(container)
-      expect(
-        census,
-        `children before/at the TX cluster in state '${state}' — any state-variable member ` +
-          'here moves Stop TX mid-QSO',
-      ).toEqual(['op-controls cq-txctl', 'cq-roles'])
+/** The ARM cell's controls, in order, by their accessible faces. */
+function arm(container: HTMLElement): HTMLElement[] {
+  const first = container.querySelector('.cockpit-ftstrip > .ftstrip-line')!.firstElementChild!
+  expect(first.classList.contains('ftstrip-arm'), 'line 1 must open with the ARM cell').toBe(true)
+  return [...first.children] as HTMLElement[]
+}
+
+const SIZES: Array<{ tier: BoardTier; width: number; form: StripForm; lines: number }> = [
+  { tier: 'xs', width: 700, form: 'three', lines: 3 },
+  { tier: 'sm', width: 1000, form: 'two', lines: 2 },
+  { tier: 'md', width: STRIP_T1_PX - 1, form: 'two', lines: 2 },
+  { tier: 'md', width: STRIP_T1_PX, form: 'one', lines: 1 },
+  { tier: 'lg', width: 1900, form: 'shared', lines: 1 },
+  { tier: 'xl', width: 2500, form: 'wide', lines: 1 },
+  { tier: 'xxxl', width: 5000, form: 'wide', lines: 1 },
+]
+
+describe('the strip’s form is a function of the frame’s width alone', () => {
+  it('xs three lines, sm two, md two below T1 and one from it, lg one (shared cell), xl and wider one', () => {
+    for (const { tier, width, form } of SIZES) expect(stripForm(tier, width), `${tier} at ${width}`).toBe(form)
+  })
+  it('before the first measurement the strip is drawn in its widest form', () => {
+    expect(stripForm(null, null)).toBe('wide')
+  })
+})
+
+describe('Stop TX’s line and cells are the same in every state, at every form', () => {
+  for (const size of SIZES) {
+    it(`${size.tier} at ${size.width} px (${size.form}): the same ${size.lines} line(s), the same cells, the same ARM cell`, () => {
+      let first: { census: string; arm: string } | null = null
+      for (const [name, s] of Object.entries(STATES)) {
+        const { container } = render(<Strip s={s} tier={size.tier} width={size.width} />)
+        const c = census(container)
+        expect(c.length, `${name}: the line count`).toBe(size.lines)
+        const controls = arm(container)
+        const names = controls.map((b) => b.getAttribute('data-stop-control') ?? b.className.split(' ').slice(0, 2).join(' '))
+        expect(names, `${name}: the ARM cell is TX On/Off · Tune · ATU · Stop TX · Hold Tx`).toEqual([
+          'op-btn monitor',
+          'op-btn tune',
+          'op-btn atu',
+          'stop-tx',
+          'op-btn hold',
+        ])
+        const here = { census: JSON.stringify(c), arm: names.join('|') }
+        if (!first) first = here
+        else expect(here, `${name}: a cell appeared, vanished or moved`).toEqual(first)
+        cleanup()
+      }
     })
   }
+})
 
-  it('Tune is the second control of the strip, right after the TX On/Off latch, as on every other screen', () => {
-    const { container } = renderStrip('idle')
-    const first = container.querySelector('.cockpit-qso')!.firstElementChild!
-    expect(first.classList.contains('cq-txctl'), 'the TX cluster must open the strip').toBe(true)
-    expect([...first.children].slice(0, 2).map((e) => e.textContent!.trim())).toEqual(['TX Off', 'Tune'])
-  })
-
-  it('every state-variable readout member renders AFTER both button clusters', () => {
-    const { container } = renderStrip('tx') // the state where all five exist
-    const lastCluster = container.querySelector('.cq-roles')!
-    for (const cls of ['cq-statecap', 'cq-autocq', 'cq-state', 'cq-dx', 'cq-rpt']) {
-      const m = container.querySelector(`.${cls}`)
-      expect(m, `.${cls} missing in the TX state`).not.toBeNull()
-      expect(
-        lastCluster.compareDocumentPosition(m!) & Node.DOCUMENT_POSITION_FOLLOWING,
-        `.${cls} renders before the button clusters — its width would shift the panic controls`,
-      ).toBeTruthy()
-    }
-  })
-
-  // THE CONTACT'S WORDS IN ONE BOX (2026-11-12; operate-classic-grid.test.ts computes the box's line): every
-  // member of Stop TX's line that changes with the contact stands inside `.cq-status`, so none of them can wrap the
-  // line on its own. Loose, the AUTO-CQ pill and the DX call wrapped the state onto a new line and moved Stop TX
-  // 29–35 px at 1366×768 at 150–175 % (Chrome).
-  it('the AUTO-CQ pill, the state, the DX call and the report stand in the one box of its own on the strip, before the break', () => {
-    const { container } = renderStrip('tx')
-    const strip = container.querySelector('.cockpit-qso')!
-    const box = strip.querySelector(':scope > .cq-status')
-    expect(box, 'no .cq-status box on the strip').not.toBeNull()
-    const kids = [...strip.children]
-    expect(kids.indexOf(box!), 'the box is not before the break (not on Stop TX’s line)').toBeLessThan(kids.indexOf(strip.querySelector(':scope > .cq-break')!))
-    for (const cls of ['cq-autocq', 'cq-state', 'cq-dx', 'cq-rpt']) {
-      const m = strip.querySelector(`.${cls}`)
-      expect(m, `.${cls} missing in the TX state`).not.toBeNull()
-      expect(m!.parentElement, `.${cls} stands loose on the strip, where it can wrap Stop TX's line`).toBe(box)
-    }
-  })
-
-  it('the leading census is IDENTICAL across all three states', () => {
-    const seen = STATES.map((s) => {
-      const view = renderStrip(s)
-      const census = leadingCensus(view.container).join(' | ')
+describe('every control before Stop TX is its widest face’s width in every state', () => {
+  it('TX On/Off and ATU/ATU ON draw both faces always, one seen; Tune is one word', () => {
+    for (const [name, s] of Object.entries(STATES)) {
+      const { container } = render(<Strip s={s} tier="lg" width={1900} />)
+      const [tx, tune, atu] = arm(container)
+      expect([...tx.querySelectorAll('.ftstrip-face')].map((f) => f.textContent), name).toEqual(['TX On', 'TX Off'])
+      expect(tx.querySelectorAll('.ftstrip-face[data-shown]').length, name).toBe(1)
+      expect(tune.textContent, name).toBe('Tune')
+      expect([...atu.querySelectorAll('.ftstrip-face')].map((f) => f.textContent), name).toEqual(['ATU', 'ATU ON'])
       cleanup()
-      return census
-    })
-    expect(new Set(seen).size, `census diverges across states: ${JSON.stringify(seen)}`).toBe(1)
+    }
+  })
+  it('the accessible name is the face shown', () => {
+    const { getByRole } = render(<Strip s={{ radio: { txEnabled: true, atu: true } }} tier="lg" width={1900} />)
+    expect(getByRole('button', { name: 'TX On' })).toBeTruthy()
+    expect(getByRole('button', { name: 'ATU ON' })).toBeTruthy()
+  })
+})
+
+describe('ATU is always drawn', () => {
+  it('a radio with no tuner: ATU is there, disabled, and says why; Stop TX is fourth either way', () => {
+    const { container } = render(<Strip s={{}} tier="lg" width={1900} />)
+    const atu = container.querySelector<HTMLButtonElement>('.ftstrip-arm .op-btn.atu')!
+    expect(atu.disabled).toBe(true)
+    expect(atu.title).toBe('No tuner reported by this radio.')
+    expect(arm(container)[3].getAttribute('data-stop-control')).toBe('stop-tx')
+  })
+  it('CONTROL: a radio with a tuner: ATU is live', () => {
+    const { container } = render(<Strip s={{ radio: { atu: false } }} tier="lg" width={1900} />)
+    expect(container.querySelector<HTMLButtonElement>('.ftstrip-arm .op-btn.atu')!.disabled).toBe(false)
+  })
+})
+
+describe('the note cell: one line, the highest first', () => {
+  const words = (c: HTMLElement) => c.querySelector('.ftstrip-note .ftstrip-note-words')!.textContent
+  it('alarm > refusal > watchdog > mismatch > filter, with the count of the rest', () => {
+    const { container } = render(<Strip s={STATES['two alarms and every caution']} tier="xl" width={2500} />)
+    const note = container.querySelector<HTMLElement>('.ftstrip-note')!
+    expect(note.getAttribute('data-level')).toBe('alarm')
+    expect(words(container)).toContain('High SWR')
+    expect(note.querySelector('[role="alert"]')).not.toBeNull()
+    expect(note.querySelector('.ftstrip-note-more')!.textContent).toBe('+5')
+  })
+  it('a caution alone is a caution, announced politely', () => {
+    const { container } = render(<Strip s={STATES['narrow filter']} tier="xl" width={2500} />)
+    expect(container.querySelector('.ftstrip-note')!.getAttribute('data-level')).toBe('caution')
+    expect(container.querySelector('.ftstrip-note [role="status"]')).not.toBeNull()
+  })
+  it('nothing to say: the cell is drawn, empty', () => {
+    const { container } = render(<Strip s={{}} tier="xl" width={2500} />)
+    const note = container.querySelector('.ftstrip-note')!
+    expect(note.textContent).toBe('')
+    expect(note.querySelector('.ftstrip-note-more')).toBeNull()
+  })
+})
+
+describe('at lg the message and the note share one cell', () => {
+  it('the message, until a note takes the cell', () => {
+    const { container, rerender } = render(<Strip s={STATES['on the air']} tier="lg" width={1900} />)
+    expect(container.querySelector('.ftstrip-msgnote')!.textContent).toContain('JA1XYZ KD9TAW R-15')
+    expect(container.querySelector('.ftstrip-msg:not(.ftstrip-msgnote)')).toBeNull()
+    rerender(<Strip s={{ ...STATES['on the air'], alarms: [ALARM] }} tier="lg" width={1900} />)
+    expect(container.querySelector('.ftstrip-msgnote')!.textContent).toContain('High SWR')
+  })
+  it('from xl they are two cells', () => {
+    const { container } = render(<Strip s={{ ...STATES['on the air'], alarms: [ALARM] }} tier="xl" width={2500} />)
+    expect(container.querySelector('.ftstrip-msg')!.textContent).toContain('JA1XYZ KD9TAW R-15')
+    expect(container.querySelector('.ftstrip-note')!.textContent).toContain('High SWR')
+  })
+  it('at md and below there is no message cell (the dock’s lit Tx row is the message)', () => {
+    for (const tier of ['md', 'sm', 'xs'] as BoardTier[]) {
+      const { container } = render(<Strip s={STATES['on the air']} tier={tier} width={tier === 'xs' ? 700 : 1000} />)
+      expect(container.querySelector('.ftstrip-msg'), tier).toBeNull()
+      cleanup()
+    }
+  })
+})
+
+describe('the meters cell', () => {
+  it('rides the strip from lg; below lg it is the dock’s where the frame has one', () => {
+    const at = (tier: BoardTier, width: number, metersInDock: boolean) => {
+      const noop = vi.fn()
+      const { container } = render(
+        <FrameInfoProvider value={{ tier, width, widgets: new Set() }}>
+          <OperateQsoStrip qso={null} radio={BASE_RADIO} onSetMode={noop} onResend={noop} onFreetext={noop} telemetry={<i />} metersInDock={metersInDock} />
+        </FrameInfoProvider>,
+      )
+      const has = container.querySelector('.ftstrip-meters') != null
+      cleanup()
+      return has
+    }
+    expect(at('lg', 1900, true)).toBe(true)
+    expect(at('md', 1300, true)).toBe(false)
+    expect(at('md', 1300, false), 'no dock: the strip keeps them').toBe(true)
   })
 })

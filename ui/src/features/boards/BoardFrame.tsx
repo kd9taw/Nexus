@@ -65,13 +65,15 @@ export type BoardFrameProps =
     })
   | (CanvasProps & { frame: 'free'; strip?: never; dock?: never; onHeadFill?: never })
 
-/** What a widget may know of the frame it stands in: the frame's own width class and the widgets its
- *  board holds (in either region, at any width class). Outside a frame: no class, no widgets. */
+/** What a widget may know of the frame it stands in: the frame's own width class, its width (layout px,
+ *  the measurement the class is read from) and the widgets its board holds (in either region, at any
+ *  width class). Outside a frame: no class, no width, no widgets. */
 export interface FrameInfo {
   tier: BoardTier | null
+  width?: number | null
   widgets: ReadonlySet<string>
 }
-const NO_FRAME: FrameInfo = Object.freeze({ tier: null, widgets: new Set<string>() })
+const NO_FRAME: FrameInfo = Object.freeze({ tier: null, width: null, widgets: new Set<string>() })
 const FrameCtx = createContext<FrameInfo>(NO_FRAME)
 
 /** A frame's info for what stands in it: BoardFrame provides it; a test host or a pop-out may too. */
@@ -123,8 +125,8 @@ export function BoardFrame(props: BoardFrameProps) {
   const board = props.board
   const info = useMemo<FrameInfo>(() => {
     const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
-    return { tier, widgets: new Set(ids) }
-  }, [board, tier])
+    return { tier, width: win.width, widgets: new Set(ids) }
+  }, [board, tier, win.width])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
   const canvas = <BoardCanvas {...region} />
   if (props.frame === 'free') {

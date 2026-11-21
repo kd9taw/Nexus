@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+//
+// FT'S TRANSMIT STRIP, COMPUTED OVER THE REAL SHEETS (styles.css, cockpit-panes.css and the strip's own
+// components/ftStrip.css) for the rendered elements: the cascade winners that make its height a function of
+// the frame's width and keep every cell's width out of the contact's hands. Never a presence grep.
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
+import { render, cleanup } from '@testing-library/react'
+import { OperateQsoStrip } from './OperateQsoStrip'
+import { FrameInfoProvider } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
+import { css, loadSheets } from '../cssCascade.testkit'
+import type { RadioStatus } from '../types'
+
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'components/ftStrip.css']))
+afterEach(cleanup)
+
+const radio = {
+  dialMhz: 14.074, band: '20m', sideband: 'USB', txEnabled: true, transmitting: false, tuning: false,
+  holdTxFreq: false, txEven: true, txCycleAuto: true, atu: false,
+} as unknown as RadioStatus
+const n = vi.fn()
+
+function at(tier: BoardTier, width: number) {
+  return render(
+    <FrameInfoProvider value={{ tier, width, widgets: new Set() }}>
+      <OperateQsoStrip qso={null} radio={radio} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onLog={n}
+        onSetTxEnabled={n} onSetTune={n} onAtuTune={n} onHaltTx={n} onSetHoldTxFreq={n} onSetTxEven={n}
+        onSetTxCycleAuto={n} onSkipTx1={n} nextSlotSec={7} telemetry={<i />} />
+    </FrameInfoProvider>,
+  ).container
+}
+
+describe('the strip is a column of explicit lines that never wrap', () => {
+  it('the strip stacks its lines (never a wrapping row, whatever `.panel` says)', () => {
+    const strip = at('lg', 1900).querySelector('.cockpit-ftstrip')!
+    expect(css(strip, 'flex-direction')).toBe('column')
+    expect(css(strip, 'flex-wrap')).toBe('nowrap')
+  })
+  it('each line is a row that clips rather than wraps or grows, at least the transmit floor tall', () => {
+    for (const line of at('xs', 700).querySelectorAll('.ftstrip-line')) {
+      expect(css(line, 'display')).toBe('flex')
+      expect(css(line, 'flex-wrap')).toBe('nowrap')
+      expect(css(line, 'overflow-x')).toBe('clip')
+      expect(css(line, 'min-height')).toBe('32px')
+    }
+  })
+  it('the ARM cell’s five controls stand at the transmit floor’s height', () => {
+    for (const b of at('lg', 1900).querySelectorAll('.ftstrip-arm > button')) expect(css(b, 'min-height'), b.textContent ?? '').toBe('32px')
+  })
+})
+
+describe('no cell’s width depends on state', () => {
+  it('ARM, ROLE, STATE, MESSAGE and PERIOD neither grow nor shrink', () => {
+    const c = at('xl', 2500)
+    for (const cls of ['ftstrip-arm', 'ftstrip-role', 'ftstrip-state', 'ftstrip-msg', 'ftstrip-period', 'ftstrip-meters']) {
+      expect(css(c.querySelector(`.${cls}`)!, 'flex'), cls).toBe('0 0 auto')
+    }
+  })
+  it('the state cell is 27ch, 15ch in the short form; the message 24ch; both end in an ellipsis', () => {
+    const wide = at('xl', 2500)
+    expect(css(wide.querySelector('.ftstrip-state')!, 'width')).toBe('27ch')
+    expect(css(wide.querySelector('.ftstrip-msg')!, 'width')).toBe('24ch')
+    expect(css(wide.querySelector('.ftstrip-state-words')!, 'text-overflow')).toBe('ellipsis')
+    cleanup()
+    expect(css(at('md', 1000).querySelector('.ftstrip-state')!, 'width')).toBe('15ch')
+  })
+  it('at lg the shared message/note cell is 24ch and does not grow', () => {
+    const cell = at('lg', 1900).querySelector('.ftstrip-msgnote')!
+    expect(css(cell, 'width')).toBe('24ch')
+    expect(css(cell, 'flex')).toBe('0 0 auto')
+  })
+  it('the note cell elsewhere takes what its line leaves, from 12em, at one height', () => {
+    const cell = at('xl', 2500).querySelector('.ftstrip-note')!
+    expect(css(cell, 'flex')).toBe('1 1 0%')
+    expect(css(cell, 'min-width')).toBe('12em')
+    expect(css(cell, 'height')).toBe('calc(1.6em + 2px)')
+  })
+  it('the free-text box flexes between 90 and 220 px', () => {
+    const input = at('xl', 2500).querySelector('.ftstrip-free > input')!
+    expect(css(input, 'flex')).toBe('0 1 220px')
+    expect(css(input, 'min-width')).toBe('90px')
+  })
+  it('a control whose label changes holds every face in one grid cell, the unseen ones kept but hidden', () => {
+    const c = at('xl', 2500)
+    const faces = c.querySelector('.ftstrip-arm .op-btn.monitor .ftstrip-faces')!
+    expect(css(faces, 'display')).toBe('inline-grid')
+    const [shown, hidden] = [...faces.children]
+    expect(css(shown, 'visibility')).not.toBe('hidden')
+    expect(css(hidden, 'visibility')).toBe('hidden')
+    expect(css(hidden, 'grid-area')).toBe(css(shown, 'grid-area'))
+  })
+})

@@ -242,8 +242,10 @@ describe('in the TX strips: the last child, after the controls and the TX state'
         onSetHoldTxFreq={noop}
       />,
     )
-    const strip = container.querySelector('.cockpit-qso')!
-    expect(strip.lastElementChild?.classList.contains('radio-tune-note')).toBe(true)
-    expect(strip.lastElementChild?.textContent).toBe(`Radio tune power 10 %${SIGNED_WARNING}`)
+    // FT's strip says it in its note cell (one line, the highest note), never on a line of its own.
+    const note = container.querySelector('.cockpit-ftstrip .ftstrip-note')!
+    const said = note.querySelector('.ftstrip-note-words > .radio-tune-note')
+    expect(said, 'the tune note is the note cell’s').not.toBeNull()
+    expect(said!.textContent).toBe(`Radio tune power 10 %${SIGNED_WARNING}`)
   })
 })

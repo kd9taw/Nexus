@@ -41,7 +41,7 @@ import {
 import { atuBypass, atuTune, closePanelWindow, openPanelWindow, getSettings, notifyErase, setSettings, setMsk144Period, type FdRulesetDto } from '../api'
 import { WSPR_WATERFALL_WINDOW } from '../waterfall'
 import { ftOverlay } from '../spectrum/overlays'
-import { FdAdvisories } from './FdAdvisories'
+import { noCreditNote } from './FdAdvisories'
 import { clearDxCall, setDxBox, pointRotatorAtCall, redecode, startCq, startRunning, startSearchAndPounce, startQsoRecording, stopQsoRecording } from '../api'
 import { setDecodeDepth } from '../api'
 import { setSkipTx1 as setSkipTx1Cmd } from '../api'
@@ -59,7 +59,6 @@ import { TX_SPLIT_MAX, TX_SPLIT_MIN, WATERFALL_SPLIT_MIN } from '../features/pan
 import { buildHighlightMap, OperateDecodes } from './OperateDecodes'
 import { DecodeHistory, type DecodeSort } from '../decodeHistory'
 import { OperateQsoStrip } from './OperateQsoStrip'
-import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMetersCell, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { SpotDialog } from './SpotDialog'
 import { DEFAULT_ROSTER_SORT, OperateRoster, type RosterSort } from './OperateRoster'
@@ -1738,7 +1737,6 @@ export function OperateCockpit({
         wheelSensitivity={wheelSensitivity}
         actions={
           <>
-            {contestChip && <span className="cockpit-contest-slot">{contestChip}</span>}
             <div
               className="cockpit-decode-depth"
               role="group"
@@ -1840,26 +1838,7 @@ export function OperateCockpit({
           >
             {HOUND_LABEL}
           </button>
-          {/* SuperFox, said BEFORE the call. The DXpedition calendar already knows which
-              operations announced it; what an operator could not find out until the pileup
-              was that this build has no SuperFox decoder, so the Fox never appears in the
-              decode list and Hound cannot help. Rendered only while such an operation is
-              actually on the air — a standing notice is noise, not a warning. */}
-          {superFoxCalls.length > 0 && (
-            <span
-              className="cockpit-superfox-note"
-              title={t('operate.dxped.superfox.title')}
-            >
-              {t('operate.dxped.superfox.note', { calls: superFoxCalls.join(', ') })}
-            </span>
-          )}
         </div>
-
-        {/* Warn-only Field Day banned-mode chip (e.g. FT8 at WFD — this cockpit is
-            where a banned mode would actually be keyed). A PASSIVE status chip in
-            the header, outside every ⊞-removable pane: it is a status, not a
-            control, so it carries no panel-vocabulary id and no stop-line role. */}
-        <FdAdvisories fdActive={fdActive} ruleset={fdRuleset} activeMode={tier} />
 
         <div className="cockpit-meta">
           <div
@@ -2132,7 +2111,13 @@ export function OperateCockpit({
             controls absorbed from the deleted status row (period, Skip Tx1, next-Ns,
             HOUND badge, rotor) and the fixed-width TX telemetry cell. */}
         <OperateQsoStrip
-          alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} ownLine />}
+          // The note cell (one line, the highest first): the transmitter alarms, and what the header said
+          // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
+          alarms={snap.txAlarms}
+          onSnap={onSnap}
+          superFoxCalls={superFoxCalls}
+          noCredit={noCreditNote(fdActive, fdRuleset, tier)}
+          contestChip={contestChip}
           qso={snap.qso}
           contestRunning={snap.fieldDay?.running}
           contest={

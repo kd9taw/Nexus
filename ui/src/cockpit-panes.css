@@ -818,9 +818,7 @@
    room is short the words end in an ellipsis, and where there is none they are not seen: the whole
    sentence is the TX state's hover and the CAT status. A strip WITH a meters cell holds the words in
    that cell instead (#489), as its one block in place of the meters, so the line gains no item.
-   `.cq-catnote` (FT's strip): the words ride inside `.cq-spacer`, the strip's one absorber, which is
-   already a zero-basis grower on its line. Its min-width is the only thing to add: without it a
-   flex item cannot shrink below its text, and the absorber would push the line. */
+ */
 .cockpit-txstrip-catnote {
   flex-grow: 1;
   flex-shrink: 1;
@@ -829,12 +827,6 @@
   margin-left: calc(-1 * var(--space-2));
   padding-left: 0;
   text-indent: var(--space-2);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.cq-catnote {
-  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1077,7 +1069,7 @@
    1 px border, top and bottom): that line is the same height with an alarm or without one, so an alarm
    arriving never changes the strip's height, and beside the controls it is shorter than their buttons. An
    empty cell without it was 0 px tall on its own line, and an alarm grew the strip 26.5 px and moved Stop
-   TX. FT's cell stands on a line of its own by design (`.ch-txalarm-own`, below). */
+   TX. FT's strip has no such cell: its note cell (components/ftStrip.css) says the alarms. */
 .ch-txalarm {
   flex: 1 1 0;
   min-width: 4.5em;
@@ -1090,16 +1082,6 @@
   gap: var(--space-1);
   overflow: hidden;
   font-size: var(--fs-label);
-}
-/* FT's cell (OperateQsoStrip, TxAlarmBanner `ownLine`): on the strip's second line after the next-over box, Free
-   text, Send and Log, in the room they leave (never before the box: an empty cell there took half the line's
-   room and moved the box 600 px right at 2560x1440, 1.24.0). Where that room is short it wraps with the line's
-   tail, onto a line under them. There the floor is the alarm's name with the count and the ✕, and ONE HEIGHT:
-   an empty cell's own line was 0 px tall, so an alarm grew the strip (FT, 1366x768); fixed, its line is the
-   same height empty or full. */
-.ch-txalarm-own {
-  min-width: 13em;
-  height: 1.6em;
 }
 /* The words: first, after the gap the cell gave back, and the one part that shortens. Line height 1, so a
    cell beside the controls is never taller than they are. */

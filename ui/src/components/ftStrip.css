@@ -1,0 +1,171 @@
+/* FT'S TRANSMIT STRIP AS FIXED CELLS (components/OperateQsoStrip, which imports it, so it loads wherever the strip
+   is drawn). Its parking (sticky at the foot, the dock's offset, its level) is cockpit-panes.css `.cockpit-ftstrip`;
+   this sheet is the inside of the strip. Every rule is under the strip's own class, so a tie with styles.css (which
+   may load after a component's sheet) is won on specificity, never on order.
+
+   THE CONTRACT
+   1. THE STRIP'S HEIGHT IS A FUNCTION OF THE FRAME'S WIDTH ONLY. Its lines are explicit rows
+      (`.ftstrip-line`), as many as the form OperateQsoStrip picks from the width; a line never wraps
+      (`flex-wrap: nowrap`) and clips at its right end rather than grow (`overflow-x: clip`, which makes no
+      scroller and lets the note cell's list drop below). Every line is at least 32 px, the transmit floor.
+   2. NO CELL'S WIDTH DEPENDS ON STATE. Cells take no grow or shrink of their own except the two named
+      absorbers: the free-text box (between 90 and 220 px) and the note cell where it stands last on its
+      line. The state cell and the message cell are fixed in `ch` and end in an ellipsis. A control whose
+      label changes is the widest of its faces (`.ftstrip-faces`).
+   3. COLOUR MEANS SOMETHING OR IS NOT THERE: the note cell's alarm is the stop colour, its cautions the
+      warning colour, its notes neutral. Tokens only. */
+.cockpit-qso.cockpit-ftstrip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px 10px;
+  overflow: visible;
+}
+.cockpit-ftstrip .ftstrip-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 32px;
+  overflow-x: clip;
+}
+.cockpit-ftstrip .ftstrip-cell {
+  flex: none;
+  min-width: 0;
+}
+/* ARM: the five controls at the transmit floor's height, at the line's top, as the line's tallest member. */
+.cockpit-ftstrip .ftstrip-arm {
+  align-self: flex-start;
+}
+.cockpit-ftstrip .ftstrip-arm > .op-btn {
+  min-height: 32px;
+}
+/* One width for every face a label can show: all stacked in one grid cell, the others kept but unseen. */
+.cockpit-ftstrip .ftstrip-faces {
+  display: inline-grid;
+  justify-items: center;
+}
+.cockpit-ftstrip .ftstrip-face {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+.cockpit-ftstrip .ftstrip-face:not([data-shown]) {
+  visibility: hidden;
+}
+/* STATE: 27ch, 15ch in the short form (md and below); Resend at its right edge. */
+.cockpit-ftstrip .ftstrip-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 27ch;
+}
+.cockpit-ftstrip .ftstrip-state.short {
+  width: 15ch;
+}
+.cockpit-ftstrip .ftstrip-state-words {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cockpit-ftstrip .ftstrip-state-words > * + * {
+  margin-inline-start: var(--space-1);
+}
+/* MESSAGE, and at lg the cell it shares with the note: 24ch. */
+.cockpit-ftstrip .ftstrip-msg,
+.cockpit-ftstrip .ftstrip-msgnote {
+  flex: none;
+  width: 24ch;
+}
+/* FREE TEXT: the box flexes between 90 and 220 px; Send (and Log, where the strip still has it) fixed. */
+.cockpit-ftstrip .ftstrip-free {
+  flex: 0 1 auto;
+}
+.cockpit-ftstrip .ftstrip-free > input {
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 90px;
+}
+.cockpit-ftstrip .ftstrip-period {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* NOTE: one height always, empty or full; it takes what its line leaves, from 12em. */
+.cockpit-ftstrip .ftstrip-note {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 12em;
+  height: calc(1.6em + 2px);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-label);
+}
+.cockpit-ftstrip .ftstrip-note.ftstrip-msgnote {
+  flex: none;
+  min-width: 0;
+}
+.cockpit-ftstrip .ftstrip-note-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  padding: 1px var(--space-1);
+  border-inline-start: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+}
+.cockpit-ftstrip .ftstrip-note[data-level='alarm'] > .ftstrip-note-words {
+  color: var(--state-bad);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--state-bad) 14%, transparent);
+  border-inline-start-color: var(--state-bad);
+}
+.cockpit-ftstrip .ftstrip-note[data-level='caution'] > .ftstrip-note-words {
+  color: var(--state-warn);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--state-warn) 12%, transparent);
+  border-inline-start-color: var(--state-warn);
+}
+.cockpit-ftstrip .ftstrip-note-more,
+.cockpit-ftstrip .ftstrip-note-dismiss {
+  flex: none;
+  padding: 1px var(--space-1);
+  font-size: inherit;
+  line-height: 1.2;
+}
+.cockpit-ftstrip .ftstrip-note-list {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 0;
+  z-index: 1;
+  min-width: 100%;
+  max-width: 40em;
+  margin: 2px 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cockpit-ftstrip .ftstrip-note-list > li {
+  padding: 2px var(--space-1);
+  border-inline-start: 2px solid transparent;
+  white-space: normal;
+}
+.cockpit-ftstrip .ftstrip-note-list > li[data-level='alarm'] {
+  color: var(--state-bad);
+  border-inline-start-color: var(--state-bad);
+}
+.cockpit-ftstrip .ftstrip-note-list > li[data-level='caution'] {
+  color: var(--state-warn);
+  border-inline-start-color: var(--state-warn);
+}
