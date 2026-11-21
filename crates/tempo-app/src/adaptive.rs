@@ -62,15 +62,18 @@
 //!    back.
 //! 9. **Never below Easy**, unless Easy itself on the most threads it could have had (its base
 //!    budget, or what the screen or a hold on adding allowed) was Tight or worse in 2 of the last
-//!    4 passes: then Light, on one thread. Light steps back up to Easy, once 4 passes have held
-//!    (at most Comfortable), on the fewest threads of Easy's base budget that keep Easy
-//!    predicted Comfortable. The first try uses the table's ratio; the first Easy pass after it
-//!    teaches this session how much dearer Easy really is (bounded to half and twice the table),
+//!    4 passes, and Light on one thread is predicted faster than that Easy pass: then Light.
+//!    Light steps back up to Easy once 4 passes have held (at most Comfortable), or at once
+//!    after a Tight or cut-short Light pass when Easy is predicted faster than Light's worst, on
+//!    the fewest threads of Easy's base budget that keep Easy predicted Comfortable. The first
+//!    try uses the table's ratio; the Easy passes after it teach this session how much dearer
+//!    Easy really is, from the fastest pass of the visit (bounded to half and twice the table),
 //!    and every later try uses that as measured (the worst of 4 Light passes is the margin). The
 //!    screen counts only when Easy would add cores; a thread count that strained it right after
-//!    being added is held for 20 passes, doubling each time it strains again, and a step up onto
-//!    it that strains goes straight back to Light. An always-stuttering screen still lets Light
-//!    return to Easy on one thread, which adds no cores.
+//!    being added is held for 20 passes, doubling each time it strains again and winding down a
+//!    step with each clean add, and a step up onto it that strains goes straight back to Light.
+//!    An always-stuttering screen still lets Light return to Easy on one thread, which adds no
+//!    cores.
 //!
 //! **The deepest rung allowed** ([`Limits::max_rung`]) caps everything: a plan never runs deeper,
 //! nothing steps or adds toward a rung above it, and lowering it under the settled rung clamps at
@@ -466,6 +469,8 @@ pub struct AdaptiveState {
     pub light_easy_ratio: Option<f64>,
     /// Light's worst time on one thread when it last stepped up, until Easy's first pass is seen.
     light_before_easy: Option<f64>,
+    /// The lowest ratio seen so far in this Easy visit.
+    light_visit_best: Option<f64>,
     /// A hold on Light stepping up to Easy on this many threads or more: set when that many
     /// strained the screen right after being added, for 20 passes doubling with each such strain
     /// (a hold, not a ban, so a one-off strain does not keep the box at Light all session).
@@ -510,6 +515,7 @@ impl Default for AdaptiveState {
             add_backoff: 20,
             light_easy_ratio: None,
             light_before_easy: None,
+            light_visit_best: None,
             strained_at: None,
             strain_backoff: 0,
             light_trial_until: 0,
@@ -537,6 +543,8 @@ impl AdaptiveState {
         self.flattened = false;
         self.add_backoff = 20;
         self.last_added_at = None;
+        self.strain_backoff = 0;
+        self.strained_at = None;
     }
 
     /// Sleep and resume, or a clock jump: back to the start.
@@ -580,6 +588,11 @@ impl AdaptiveState {
 
     fn enter(&mut self, to: Rung) {
         if to != self.rung {
+            if self.rung == Rung::Easy {
+                // The visit that teaches the Light-to-Easy ratio ends when Easy is left.
+                self.light_before_easy = None;
+                self.light_visit_best = None;
+            }
             self.rung = to;
             self.entered_at = self.pass;
             self.last_add = None;
@@ -717,12 +730,18 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
             && !matches!(obs.screen, Screen::Strained | Screen::Stuttering)
             && obs.threads.max(1) < cap(ran_rung, limits, state)),
     });
-    // The first Easy pass after a step up from Light: how much dearer Easy really is.
-    if let Some(light_ms) = state.light_before_easy.take() {
+    // Every Easy pass of a visit that began with a step up from Light: how much dearer Easy
+    // really is, from the fastest of them (one spiked pass does not set it for the session).
+    if let Some(light_ms) = state.light_before_easy {
         if ran_rung == Rung::Easy && took.is_finite() && light_ms > 0.0 {
             let table = Rung::Light.cost_up();
-            let observed = rescale(took, obs.threads.max(1), 1) / light_ms;
-            state.light_easy_ratio = Some(observed.clamp(0.5 * table, 2.0 * table));
+            let observed =
+                (rescale(took, obs.threads.max(1), 1) / light_ms).clamp(0.5 * table, 2.0 * table);
+            state.light_easy_ratio = Some(match state.light_visit_best {
+                Some(best) => best.min(observed),
+                None => observed,
+            });
+            state.light_visit_best = state.light_easy_ratio;
         }
     }
     // A thread added 5 passes ago that strained nothing: adding backs off less next time.
@@ -734,6 +753,7 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
             .all(|p| !matches!(p.screen, Screen::Strained | Screen::Stuttering))
     {
         state.add_backoff = (state.add_backoff / 2).max(20);
+        state.strain_backoff = state.strain_backoff.saturating_sub(1);
     }
     // The learned reserve decays after an hour of clear FT8 passes; the gate eases back.
     if obs.screen == Screen::Clear {
@@ -863,6 +883,14 @@ fn decide(
         for _ in 0..steps {
             to = to.down().unwrap_or(to).max(floor);
         }
+        // Easy to Light only when Light on one thread is predicted faster than this Easy pass: on
+        // a box whose Easy runs on several threads, Light on one can be the slower of the two.
+        if to == Rung::Light && st.rung == Rung::Easy {
+            let ratio = st.light_easy_ratio.unwrap_or(Rung::Light.cost_up());
+            if rescale(took, ran, 1) / ratio >= took {
+                return None;
+            }
+        }
         if to < st.rung {
             st.step_down_to(to);
             st.threads = st.threads.min(cap(to, limits, st));
@@ -872,7 +900,11 @@ fn decide(
                 reason
             });
         }
-        // At the floor: nothing left to shed.
+        // At the floor: nothing left to shed. At Light, the step up below may still find Easy
+        // faster than Light (a box Light leaves cut short).
+        if st.rung == Rung::Light {
+            return step_up(st, limits, budget);
+        }
         return None;
     }
 
@@ -1107,7 +1139,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                     .iter()
                     .take(4)
                     .all(|p| p.zone <= Zone::Comfortable && !p.skipped);
-            if st.on_hold(Rung::Easy) || !held || limits.max_rung < Rung::Easy {
+            if st.on_hold(Rung::Easy) || limits.max_rung < Rung::Easy {
                 return None;
             }
             // The first try uses the table's ratio; every later one the ratio this session
@@ -1122,6 +1154,13 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             let light_ms = rescale(worst(4), ran, 1);
             let need =
                 (1..=easy_cap).find(|&n| rescale(light_ms * ratio, 1, n) <= 0.75 * budget)?;
+            // Not held, Light may still be left for an Easy predicted faster than Light's worst,
+            // after a Tight or cut-short Light pass: the way out for a box already stuck there.
+            let escape = same.first().is_some_and(|p| p.zone >= Zone::Tight)
+                && rescale(light_ms * ratio, 1, need) < worst(4);
+            if !held && !escape {
+                return None;
+            }
             // More than one thread adds cores: the screen must be clear for it, and not a count
             // that strained it before. It counts as an add, so a strain right after backs off.
             let strain_held = st

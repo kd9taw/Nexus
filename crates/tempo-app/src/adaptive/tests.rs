@@ -564,8 +564,8 @@ fn windows_opening_clamp_threads_the_same_pass() {
 
 #[test]
 fn a_pi_class_machine_drops_to_light() {
-    // Easy on one thread takes 3 s: Easy itself cannot finish.
-    let (st, trace) = run(&mut Sim::new(4, 12_000.0), 40);
+    // One core: Easy takes 6 s and Light 3 s. Easy cannot finish and Light is the faster.
+    let (st, trace) = run(&mut Sim::new(1, 12_000.0), 40);
     assert_eq!(st.rung, Rung::Light);
     assert!(trace.iter().any(|t| t.reason == Some(Reason::AtFloor)));
 }
@@ -726,6 +726,7 @@ fn step_is_total_and_the_invariants_hold_for_any_observation() {
                 efficiency: (rng.next() < 0.5).then(|| pick(&mut rng, 1.0)),
                 deferred: rng.next() < 0.05,
             };
+            let was = st.rung;
             let reason = step(&mut st, &obs, &limits);
             let b = budgets(cores, choice, st.learned_reserve);
             let pre = PrePass {
@@ -751,7 +752,8 @@ fn step_is_total_and_the_invariants_hold_for_any_observation() {
             if p.rung == Rung::Ludicrous {
                 assert!(st.clear_for_20() || reason != Some(Reason::WentLudicrous));
             }
-            if obs.stopped && !obs.deferred {
+            // (Light, cut short, may leave for an Easy predicted faster: its way out.)
+            if obs.stopped && !obs.deferred && was != Rung::Light {
                 assert_ne!(reason, Some(Reason::WentDeeper), "case {case}");
                 assert_ne!(reason, Some(Reason::WentLudicrous), "case {case}");
             }
@@ -933,17 +935,15 @@ fn a_mid_size_box_does_not_lock_at_light_on_one_thread() {
 }
 
 #[test]
-fn light_only_when_easy_on_its_whole_base_budget_is_tight() {
-    // A 4-core Pi-class box: Easy on its whole base budget (3 threads) is still Tight.
+fn light_only_when_easy_on_its_whole_base_budget_is_tight_and_light_is_faster() {
+    // A 4-core Pi-class box: Easy on its whole base budget (3 threads) is still Tight, but Light
+    // on one thread would be slower still, so it stays at Easy on 3.
     let (st, trace) = run(&mut Sim::new(4, 25_000.0), 80);
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 3));
+    assert!(trace.iter().all(|t| t.plan.rung >= Rung::Easy));
+    // Two cores (Easy's base budget is one thread): Light is faster, so it goes there.
+    let (st, _) = run(&mut Sim::new(2, 25_000.0), 80);
     assert_eq!(st.rung, Rung::Light);
-    let first_light = first_at(&trace, Rung::Light).unwrap();
-    assert!(
-        trace[..first_light]
-            .iter()
-            .any(|t| t.plan.rung == Rung::Easy && t.plan.threads == 3),
-        "Easy was tried on the whole base budget first"
-    );
 }
 
 /// Changes in passes 200-400 of a stationary run.
@@ -1603,4 +1603,146 @@ fn keen_as_the_deepest_rung_never_plans_settles_or_adds_toward_ludicrous() {
         .filter(|t| t.reason.is_some())
         .count();
     assert!(n <= 2, "{n} changes in passes 200-400");
+}
+
+// ---- rv-a1's three exact changes ---------------------------------------------------------------
+
+/// Feed passes at the state's own rung and threads until one returns `want`, at most `n`.
+fn feed_until(
+    st: &mut AdaptiveState,
+    n: usize,
+    ms: f64,
+    screen: Screen,
+    l: &Limits,
+    want: Reason,
+) -> bool {
+    (0..n).any(|_| feed(st, ms, screen, l) == Some(want))
+}
+
+/// Feed `n` passes at the state's own rung and threads.
+fn feed_n(
+    st: &mut AdaptiveState,
+    n: usize,
+    ms: f64,
+    screen: Screen,
+    l: &Limits,
+) -> Vec<Option<Reason>> {
+    (0..n).map(|_| feed(st, ms, screen, l)).collect()
+}
+
+#[test]
+fn clean_adds_wind_the_strain_backoff_back_down() {
+    // 8 strains have doubled the hold 8 times; 8 clean adds wind it back to nothing.
+    let mut st = AdaptiveState {
+        threads: 2,
+        ..AdaptiveState::default()
+    };
+    st.strain_backoff = 8;
+    for _ in 0..8 {
+        st.last_added_at = Some(st.pass);
+        feed_n(&mut st, 5, 1_400.0, Screen::Clear, &lim(4));
+    }
+    assert_eq!(st.strain_backoff, 0);
+    // Then a spike sends it to Light, and a step back up onto 2 threads strains once: the hold is
+    // 20 passes, not hours, so it is back on Easy within 40.
+    st.rung = Rung::Light;
+    st.threads = 1;
+    let up = feed_until(
+        &mut st,
+        8,
+        1_250.0,
+        Screen::Clear,
+        &lim(4),
+        Reason::WentDeeper,
+    );
+    assert!(up && st.threads == 2, "{st:?}");
+    assert_eq!(
+        feed(&mut st, 1_500.0, Screen::Strained, &lim(4)),
+        Some(Reason::ScreenStrained)
+    );
+    assert_eq!(st.rung, Rung::Light);
+    let back = feed_until(
+        &mut st,
+        40,
+        1_250.0,
+        Screen::Clear,
+        &lim(4),
+        Reason::WentDeeper,
+    );
+    assert!(back, "{st:?}");
+    // A context change starts the strain memory over.
+    st.strain_backoff = 5;
+    st.context_changed();
+    assert_eq!((st.strain_backoff, st.strained_at), (0, None));
+}
+
+#[test]
+fn the_ratio_is_learned_from_the_fastest_easy_pass_of_the_visit() {
+    // 4 cores, Keen 5 s: Light/1 1.25 s, Easy/2 1.5 s. The first Easy pass after the return is
+    // spiked 2.5x; the visit's next pass (Easy/3, which strains) is not.
+    let mut st = light();
+    let up = feed_until(
+        &mut st,
+        8,
+        1_250.0,
+        Screen::Clear,
+        &lim(4),
+        Reason::WentDeeper,
+    );
+    assert!(up && (st.rung, st.threads) == (Rung::Easy, 2));
+    feed(&mut st, 3_750.0, Screen::Clear, &lim(4));
+    assert_eq!(
+        (st.rung, st.threads),
+        (Rung::Easy, 3),
+        "Easy adds a thread first"
+    );
+    feed(&mut st, 1_167.0, Screen::Strained, &lim(4));
+    assert_eq!(
+        st.rung,
+        Rung::Light,
+        "the strained trial goes back to Light"
+    );
+    let r = st.light_easy_ratio.unwrap();
+    assert!(
+        (1.9..=2.1).contains(&r),
+        "learned from the fastest pass, not the spiked one: {r}"
+    );
+    let back = feed_until(
+        &mut st,
+        60,
+        1_250.0,
+        Screen::Clear,
+        &lim(4),
+        Reason::WentDeeper,
+    );
+    assert!(back);
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 2));
+}
+
+#[test]
+fn a_box_whose_light_is_slower_than_its_easy_stays_at_easy() {
+    // 8 cores, Keen 9 s: Easy on 6 threads about 1.5 s, Light on one about 2.25 s. A band spike.
+    let mut sim = Sim::new(8, 9_000.0);
+    sim.band = Box::new(|p| if (150..190).contains(&p) { 2.5 } else { 1.0 });
+    let (st, trace) = run(&mut sim, 400);
+    assert_eq!(st.rung, Rung::Easy, "{:?}", trace.last());
+    assert!(st.threads >= 4, "{}", st.threads);
+}
+
+#[test]
+fn a_box_already_stuck_at_light_slower_than_easy_escapes() {
+    // Light on one thread cut short every pass (2.25 s of 2.1) on 8 cores: Easy on enough
+    // threads is predicted faster, so it goes there.
+    let mut st = light();
+    let r = feed_until(
+        &mut st,
+        8,
+        2_250.0,
+        Screen::Clear,
+        &lim(8),
+        Reason::WentDeeper,
+    );
+    assert!(r, "{st:?}");
+    assert_eq!(st.rung, Rung::Easy);
+    assert!(st.threads >= 4, "{}", st.threads);
 }
