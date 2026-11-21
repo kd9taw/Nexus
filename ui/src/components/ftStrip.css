@@ -192,7 +192,8 @@
    the strip at 1366×768 at 175 % (sm). */
 .cockpit-ftstrip[data-strip-form='two'] .ftstrip-note,
 .cockpit-ftstrip[data-strip-form='three'] .ftstrip-note,
-.cockpit-ftstrip[data-strip-form='four'] .ftstrip-note {
+.cockpit-ftstrip[data-strip-form='four'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='five'] .ftstrip-note {
   min-width: 4.5em;
 }
 .cockpit-ftstrip .ftstrip-note.ftstrip-msgnote {

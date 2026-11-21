@@ -183,6 +183,7 @@ const ONE = lineLen([EN.arm, EN.role, EN.stateShort, EN.free, EN.period, EN.note
 const TWO = Math.max(lineLen([EN.arm, EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free, EN.period]))
 const THREE = Math.max(lineLen([EN.arm, EN.role]), lineLen([EN.noteTight, EN.stateShort]), lineLen([EN.free, EN.period]))
 const FOUR = Math.max(EN.arm, lineLen([EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free]), EN.period)
+const FIVE = Math.max(EN.arm, lineLen([EN.role, EN.noteTight]), EN.stateShort, EN.free, EN.period)
 
 describe('the strip’s form is decided live from its cells’ fixed widths (`fitForm`)', () => {
   it('the first form whose every line fits: one line before two before three, more words first', () => {
@@ -193,22 +194,24 @@ describe('the strip’s form is decided live from its cells’ fixed widths (`fi
     expect(at(ONE - 1)).toBe('two')
     expect(at(TWO - 1)).toBe('three')
     expect(at(THREE - 1)).toBe('four')
-    expect(at(FOUR - 1), 'nothing fits: the shortest lines').toBe('four')
+    // The free-text cell's line too long for the window: it takes a line of its own (Send was cut at 780×438 @175 %).
+    expect(at(FOUR - 1)).toBe('five')
+    expect(at(FIVE - 1), 'nothing fits: the shortest lines').toBe('five')
   })
   it('the meters end a one-line form and take a line of their own below it', () => {
     expect(fitForm({ ...EN, room: WIDE }, true), 'the one-line form with the meters is longer').not.toBe('wide')
     expect(fitForm({ ...EN, room: WIDE + EN.gap + EN.meters }, true)).toBe('wide')
-    expect(fitForm({ ...EN, room: TWO, meters: TWO + 1 }, true), 'the meters’ own line must fit too').toBe('four')
+    expect(fitForm({ ...EN, room: TWO, meters: TWO + 1 }, true), 'the meters’ own line must fit too').toBe('five')
   })
   it('the same room takes fewer words in a wider language and at Larger text, never more lines with more room', () => {
     const scaled = (k: number): StripWidths => Object.fromEntries(Object.entries(EN).map(([key, v]) => [key, key === 'gap' ? v : v * k])) as unknown as StripWidths
-    const rank = (f: StripForm) => ['wide', 'shared', 'one', 'two', 'three', 'four'].indexOf(f)
+    const rank = (f: StripForm) => ['wide', 'shared', 'one', 'two', 'three', 'four', 'five'].indexOf(f)
     for (const room of [900, 1300, 1700, 2100, 2500]) {
       const en = fitForm({ ...EN, room }, false)
       expect(rank(fitForm({ ...scaled(1.1), room }, false)), `German-wide at ${room}`).toBeGreaterThanOrEqual(rank(en))
       expect(rank(fitForm({ ...scaled(1.25), room }, false)), `Larger text at ${room}`).toBeGreaterThanOrEqual(rank(en))
     }
-    let last = rank('four')
+    let last = rank('five')
     for (let room = 300; room <= 4000; room += 7) {
       const r = rank(fitForm({ ...EN, room }, true))
       expect(r, `room ${room}`).toBeLessThanOrEqual(last)
@@ -325,12 +328,12 @@ describe('the rotor cell', () => {
   it('ends a one-line form, and below one line takes a last line of its own, measured like any cell', () => {
     const wide = stripLines('wide', true, true)[0]
     expect(wide[wide.length - 1]).toBe('rotor')
-    for (const f of ['two', 'three', 'four'] as StripForm[]) {
+    for (const f of ['two', 'three', 'four', 'five'] as StripForm[]) {
       const lines = stripLines(f, true, true)
       expect(lines[lines.length - 1], f).toEqual(['rotor'])
     }
     expect(stripLines('two', true, false).flat(), 'no rotor from the host: no line for it').not.toContain('rotor')
-    expect(fitForm({ ...EN, rotor: 10_000, room: 2_000 }, false, true), 'a rotor wider than every line fits nowhere').toBe('four')
+    expect(fitForm({ ...EN, rotor: 10_000, room: 2_000 }, false, true), 'a rotor wider than every line fits nowhere').toBe('five')
     expect(fitForm({ ...EN, rotor: 200, room: WIDE + 200 + EN.gap }, false, true)).toBe('wide')
     expect(fitForm({ ...EN, rotor: 200, room: WIDE + 199 + EN.gap }, false, true)).not.toBe('wide')
   })

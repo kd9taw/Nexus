@@ -68,11 +68,12 @@ const NARROW_FILTER_HZ = 1000
 /** The strip's arrangement: `wide` one line (the message and the note in cells of their own), `shared` one line with
  *  the message and the note in one cell, `one` one line without the message (the short state), `two` two lines,
  *  `three` three lines, `four` four lines (the ARM cell alone on the first: a small window at a large zoom, in a long
- *  language or at Larger text). */
-export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'three' | 'four'
+ *  language or at Larger text), `five` five lines (the free-text cell alone too: where even the short state and the
+ *  free text do not share a line, 780×438 at the app's 175 %). */
+export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'three' | 'four' | 'five'
 
 /** The forms, the one the strip prefers first: fewer lines, then more words. */
-const FORMS: readonly StripForm[] = ['wide', 'shared', 'one', 'two', 'three', 'four']
+const FORMS: readonly StripForm[] = ['wide', 'shared', 'one', 'two', 'three', 'four', 'five']
 
 /** The form before the strip is measured (its first paint, or a host nothing lays out): by the frame's width class.
  *  Pure: the class is all it reads. Before any class the strip is drawn in its widest form. */
@@ -115,6 +116,8 @@ export function stripLines(form: StripForm, meters: boolean, rotor = false): Cel
       return [['arm', 'role'], ['note', 'state'], ['free', 'period'], ...own]
     case 'four':
       return [['arm'], ['role', 'note'], ['state', 'free'], ['period'], ...own]
+    case 'five':
+      return [['arm'], ['role', 'note'], ['state'], ['free'], ['period'], ...own]
   }
 }
 
@@ -140,7 +143,7 @@ export interface StripWidths {
 
 /** THE STRIP'S FORM, DECIDED LIVE: the first of `FORMS` whose every line fits the room. Every width it reads is set
  *  by the language, the text size and the window, never by state, so a contact, an alarm or a key-down cannot change
- *  the form. Nothing fits (a window narrower than every form): the four-line form, whose lines are the shortest. */
+ *  the form. Nothing fits (a window narrower than every form): the five-line form, whose lines are the shortest. */
 export function fitForm(w: StripWidths, meters: boolean, rotor = false): StripForm {
   const width = (form: StripForm, id: CellId): number => {
     switch (id) {
@@ -157,7 +160,7 @@ export function fitForm(w: StripWidths, meters: boolean, rotor = false): StripFo
   }
   const fits = (form: StripForm) =>
     stripLines(form, meters, rotor).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
-  return FORMS.find(fits) ?? 'four'
+  return FORMS.find(fits) ?? 'five'
 }
 
 /** The strip's widths as drawn now, or null where nothing is laid out (a keep-alive host under [hidden], jsdom). */
