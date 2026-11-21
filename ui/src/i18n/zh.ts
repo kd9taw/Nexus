@@ -2655,6 +2655,8 @@ export const ZH: PartialCatalog = {
   "operate.seam.bandActivityRxFreq.label": "频段活动 / 接收频率",
   "operate.seam.qsocolStations.label": "接收频率列 / 电台名册",
   "operate.seam.decodesQsocol.label": "频段活动 / 接收频率列",
+  "board.head.aria": "发射条上方",
+  "board.head.seam.label": "瀑布图和频谱高度",
   "operate.seam.stationsDecodes.label": "电台名册 / 频段活动",
   "operate.seam.rosterRail.label": "呼号名册 / 侧边栏",
   "operate.seam.railRoster.label": "侧边栏 / 呼号名册",

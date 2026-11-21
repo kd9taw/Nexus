@@ -40,7 +40,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { BoardPane, type BoardItemContext } from '../features/boards/BoardCanvas'
 import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/boardSchema'
 import { OPERATING_FRAME_IDS, type OperatingFrameId } from '../features/boards/frames'
-import { REGISTRY_CATALOG, gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
+import { gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
 import { isTransmitCall } from '../features/boards/txApi.testkit'
 import { WIDGETS, boardSpecOf, widgetById } from '../features/widgets/registry'
 import { WidgetView } from '../features/widgets/WidgetView'
@@ -185,10 +185,22 @@ function PlantedMenu() {
   )
 }
 
-const catalog: BoardCatalog = plant === 'portal' ? boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'plantedMenu', role: 'content', transmits: 'never' })]) : REGISTRY_CATALOG
+/** The HEAD every probe board stands under (the frame's region above the strip): a radio line, 36 px tall, or
+ *  640 px with `&tall=1` so that the frame itself scrolls, then a 120 px scope. Probe-only widgets, so the head's
+ *  height is the probe's to set. */
+const HEAD_WIDGETS = [specOf({ id: 'probeRadio', role: 'content', transmits: 'never' }), specOf({ id: 'probeScope', role: 'content', transmits: 'never' })]
+const catalog: BoardCatalog = boardCatalog([
+  ...WIDGETS.map(boardSpecOf),
+  ...HEAD_WIDGETS,
+  ...(plant === 'portal' ? [specOf({ id: 'plantedMenu', role: 'content', transmits: 'never' })] : []),
+])
+const withHead = (b: Board): Board => ({ ...b, head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'probeRadio', widget: 'probeRadio' }] }, { x: 0, y: 1, w: 1, h: 1, items: [{ key: 'probeScope', widget: 'probeScope' }] }] } } })
 
 const st = (x: number, y: number, ...widgets: string[]) => ({ x, y, w: 1, h: 1, items: widgets.map((widget) => ({ widget })) })
 function board(name: string): Board {
+  return withHead(boardOf(name))
+}
+function boardOf(name: string): Board {
   if (name === 'heavy' || name === 'heavy-second') {
     const first = name === 'heavy'
     return gated({ v: 1, id: name, name, frame, layouts: {
@@ -197,9 +209,8 @@ function board(name: string): Board {
     } })
   }
   if (name === 'openers') {
-    // FT's own feeds join FT's openers board, Band Activity full width and most of the height so that its
-    // filter chips stand unfolded (they fold into one Filters button on a short pane): its Countries and Hide calls menus and the
-    // roster's openers are each opened over Stop TX like the boards' (the menus portal to <body>).
+    // FT's own feeds join FT's openers board: each first-level opener of Band Activity, the roster and Rx
+    // Frequency (a row's card, the folded Filters button) is opened over Stop TX like the boards'.
     if (frame === 'ft') {
       return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 3, rowWeights: [4, 1, 1], cells: [
         { ...st(0, 0, 'bandActivity'), w: 3 },
@@ -215,7 +226,12 @@ function board(name: string): Board {
   return namedBoard(frame, name)
 }
 
-const renderWidget = ({ item }: BoardItemContext) => (
+const renderWidget = ({ item }: BoardItemContext) =>
+  item.widget === 'probeRadio' ? (
+    <div className="radio-line" style={{ height: tall ? 640 : 36 }}>radio line</div>
+  ) : item.widget === 'probeScope' ? (
+    <div className="scope" style={{ height: 120 }}>scope</div>
+  ) : (
   <BoardPane item={item} title={widgetById(item.widget)?.title ?? item.widget}>
     {item.widget === 'plantedMenu' ? <PlantedMenu /> : <WidgetView id={item.widget} instance={`probe.${frame}.${item.key}`} />}
   </BoardPane>
@@ -262,9 +278,7 @@ function Probe() {
   }, [name])
   return (
     <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <BoardFrame frame={frame} radio={<div className="radio-line" style={{ flex: '0 0 auto', height: tall ? 640 : 36 }}>radio line</div>}
-        scope={<div className="scope" style={{ flex: '0 0 auto', height: 120 }}>scope</div>} strip={strip} dock={dock} board={b} catalog={catalog}
-        renderWidget={renderWidget} />
+      <BoardFrame frame={frame} strip={strip} dock={dock} board={b} catalog={catalog} renderWidget={renderWidget} />
     </div>
   )
 }

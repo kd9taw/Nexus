@@ -1683,17 +1683,17 @@
 }
 
 /* ══ THE BOARD GRID ═══════════════════════════════════════════════════════════════════════════════
-   The frame a board is drawn in, and the three boxes of its canvas (features/boards). FOUR CLASSES,
-   ONE RULE EACH, no state variants: every number that differs from one board or one window to the
+   The frame a board is drawn in, its head, and the three boxes of its canvas (features/boards). FIVE
+   CLASSES, ONE RULE EACH, no state variants: every number that differs from one board or one window to the
    next is DATA, written inline by the engine as a custom property (features/boards/boardGrid
    `gridStyle`, `cellStyle`; BoardCanvas `itemStyle`), the way the column dividers write theirs. So this section obeys the
-   file's one law with nothing to spare: uniform (0,1,0), and styles.css may not name any of the four
+   file's one law with nothing to spare: uniform (0,1,0), and styles.css may not name any of the five
    (the fence, cockpit-panes.test.ts). The winners are computed in features/boards/boardSheet.test.ts.
 
    THE FRAME (`.board-frame`) is the cockpit shell's successor and is built the same way: a bounded
    flex column whose own `overflow-y: auto` is the deficit valve. Its children, in an order fixed in
-   code (features/boards/frames): the radio strip or line, the scope, the TRANSMIT STRIP, the CANVAS,
-   the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
+   code (features/boards/frames): the HEAD (the radio line, the waterfall: widgets), the TRANSMIT
+   STRIP, the CANVAS, the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
    `.cockpit-txdock` above, drawn as direct children of the frame: nothing here restyles them, so
    everything that keeps Stop TX parked and on top in a shell holds in a frame, and the scroll
    padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
@@ -1727,6 +1727,18 @@
        `--board-row-min` / `--board-col-min` below. With
        neither written (nothing laid out yet) it is one column of content-height rows that scrolls:
        the failure direction is "scrolls", never "clips".
+
+   THE HEAD (`.board-head`) is an operating frame's second region, above its transmit strip: the same
+   grid as the canvas (the engine's `--board-cols` / `--board-rows`, cells, stacks), with three
+   differences. It is its OWN HEIGHT (`flex: 0 0 auto`), so the strip's place is the head's height and
+   nothing else. Every sharing row is ONE height for the whole head, `--board-head-fill-h` (the engine
+   writes it into `--board-rows`, boardGrid `HEAD_FILL_ROW`): the board's stored fill height for this
+   width class (`--board-head-fill`, em, inline) CLAMPED HERE on every resize to at least 5em and at
+   most a share of the window's effective height (`--board-head-fill-cap`, 0.30, or 0.22 on a narrow
+   frame, inline), so a stored size can never push the strip off a smaller window; the 5em floor wins
+   on a window too short for both. It does not scroll: what it does not fit goes to the frame's valve.
+   It clips sideways only (`clip`, which makes no scroller), as the canvas does, and it is the same
+   stacking context at level 0, under the strip.
 
    THE CELL (`.board-cell`) is a rectangle of tracks holding a STACK of widget frames, top to bottom
    (a flex column with the board's gap): a column of panes is one cell, so its strips owe nothing to
@@ -1772,6 +1784,22 @@
   isolation: isolate;
   --cockpit-pane-flex: initial;
   --cockpit-fill-min: initial;
+}
+.board-head {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--board-cols, minmax(0, 1fr));
+  grid-template-rows: var(--board-rows, none);
+  grid-auto-rows: auto;
+  gap: var(--board-gap, 6px);
+  overflow-x: clip;
+  overflow-y: visible;
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  --cockpit-pane-flex: initial;
+  --board-head-fill-h: clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff)));
 }
 .board-cell {
   grid-column: var(--board-cell-col, auto);

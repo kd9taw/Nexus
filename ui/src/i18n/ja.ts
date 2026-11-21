@@ -7916,6 +7916,8 @@ export const JA: PartialCatalog = {
   "operate.seam.bandActivityRxFreq.label": "バンドアクティビティ / 受信周波数",
   "operate.seam.qsocolStations.label": "受信周波数列 / 局一覧",
   "operate.seam.decodesQsocol.label": "バンドアクティビティ / 受信周波数列",
+  "board.head.aria": "送信ストリップの上",
+  "board.head.seam.label": "ウォーターフォールとスコープの高さ",
   "operate.seam.stationsDecodes.label": "局一覧 / バンドアクティビティ",
   "operate.seam.rosterRail.label": "コールロスター / サイドレール",
   "operate.seam.railRoster.label": "サイドレール / コールロスター",

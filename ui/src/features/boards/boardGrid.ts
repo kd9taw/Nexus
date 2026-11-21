@@ -456,7 +456,7 @@ function itemFloor(widget: string, sizing: SizingOf): string {
   return own != null ? em(own) : ROW_MIN
 }
 
-function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, sizing: SizingOf): { colTemplate: string; rowTemplate: string } {
+function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, sizing: SizingOf, fillRow?: string): { colTemplate: string; rowTemplate: string } {
   const n = layout.cols
   const floors = colFloors(layout, sizing)
   // The column floor YIELDS: the useful minimum, or the track's even share of the canvas where
@@ -474,15 +474,21 @@ function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, siz
     const own = [...new Set(feeds.map((i) => itemFloor(i.widget, sizing)))]
     return own.length === 0 ? ROW_MIN : own.length === 1 ? own[0] : `max(${own.join(', ')})`
   }
-  const rowTemplate = kinds.map((k, y) => (k === 'auto' ? 'max-content' : `minmax(${rowFloor(y)}, ${fr(layout.rowWeights?.[y] ?? 1)})`)).join(' ')
+  const rowTemplate = kinds.map((k, y) => (k === 'auto' ? 'max-content' : (fillRow ?? `minmax(${rowFloor(y)}, ${fr(layout.rowWeights?.[y] ?? 1)})`))).join(' ')
   return { colTemplate, rowTemplate: rowTemplate || 'none' }
 }
+
+/** The row a frame's HEAD gives every sharing row: one height for the whole head, the sheet's
+ *  clamped `--board-head-fill-h` (cockpit-panes.css `.board-head`), never a share of a surplus,
+ *  since the head is its own height and stands above the transmit strip. */
+export const HEAD_FILL_ROW = 'var(--board-head-fill-h)'
 
 /**
  * A board's layout for THIS canvas (see the header). Total: any layouts and any window give a
  * layout whose every cell is inside its grid. With no layout at all it is the empty canvas.
+ * `fillRow`: what every sharing row is instead of a share (the head's `HEAD_FILL_ROW`).
  */
-export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, win: BoardWindow, sizing: SizingOf): ResolvedLayout {
+export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, win: BoardWindow, sizing: SizingOf, fillRow?: string): ResolvedLayout {
   const measured = win.width != null && win.width > 0 && win.fontPx > 0
   const tier = measured ? classifyViewport(win.width!) : win.tier
   const picked = layoutForTier(layouts, tier)
@@ -526,7 +532,7 @@ export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, 
         }),
       }
     }),
-    ...templates(layout, kinds, sizing),
+    ...templates(layout, kinds, sizing, fillRow),
     reflowed: layout.cols !== authored,
   }
 }

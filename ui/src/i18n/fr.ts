@@ -5161,6 +5161,8 @@ export const FR: PartialCatalog = {
   "operate.seam.bandActivityRxFreq.label": "Activité bande / Fréquence Rx",
   "operate.seam.qsocolStations.label": "Colonne Fréquence Rx / liste Stations",
   "operate.seam.decodesQsocol.label": "Activité bande / colonne Fréquence Rx",
+  "board.head.aria": "Au-dessus de la barre d’émission",
+  "board.head.seam.label": "Hauteur de la cascade et du scope",
   "operate.seam.stationsDecodes.label": "Liste Stations / Activité bande",
   "operate.seam.rosterRail.label": "Liste des stations / barre latérale",
   "operate.seam.railRoster.label": "Barre latérale / liste des stations",

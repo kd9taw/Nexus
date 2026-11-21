@@ -2730,6 +2730,8 @@ export const IT: PartialCatalog = {
   "operate.seam.bandActivityRxFreq.label": "Attività di banda / Frequenza RX",
   "operate.seam.qsocolStations.label": "Colonna Frequenza RX / elenco Stazioni",
   "operate.seam.decodesQsocol.label": "Colonna Attività di banda / Frequenza RX",
+  "board.head.aria": "Sopra la barra di trasmissione",
+  "board.head.seam.label": "Altezza di waterfall e scope",
   "operate.seam.stationsDecodes.label": "Elenco Stazioni / Attività di banda",
   "operate.seam.rosterRail.label": "Call Roster / colonna laterale",
   "operate.seam.railRoster.label": "Colonna laterale / Call Roster",

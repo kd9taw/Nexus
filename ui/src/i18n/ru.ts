@@ -2791,6 +2791,8 @@ export const RU: PartialCatalog = {
   "operate.seam.bandActivityRxFreq.label": "Активность диапазона / Частота приёма",
   "operate.seam.qsocolStations.label": "Столбец «Частота приёма» / список «Станции»",
   "operate.seam.decodesQsocol.label": "Столбец «Активность диапазона» / «Частота приёма»",
+  "board.head.aria": "Над полосой передачи",
+  "board.head.seam.label": "Высота водопада и скопа",
   "operate.seam.stationsDecodes.label": "Список «Станции» / Активность диапазона",
   "operate.seam.rosterRail.label": "Список станций / боковая колонка",
   "operate.seam.railRoster.label": "Боковая колонка / Список станций",

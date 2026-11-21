@@ -22,11 +22,12 @@
 //     out of the layout, so a feed keeps its rows and its scroll and a tab switch remounts nothing.
 //     The tab shown is the window's (features/boards/boardTabs). Keyboard: one tab stop (roving
 //     tabindex), arrows move and wrap, Home and End jump, and the shown tab follows the focus.
-import { useMemo, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useMemo, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
-import { cellStyle, gridStyle, itemPaneRole, resolveLayout, type ResolvedCell, type ResolvedItem } from './boardGrid'
-import { coerceBoard, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
+import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type ResolvedCell, type ResolvedItem } from './boardGrid'
+import { HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
+import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
 import { useShownTab } from './boardTabs'
@@ -119,37 +120,10 @@ function TabbedCell({
   )
 }
 
-export function BoardCanvas({
-  frame,
-  board,
-  factory = false,
-  catalog,
-  renderWidget,
-  tabLabel = (item) => item.key,
-}: {
-  /** The frame this canvas stands in. A board made for another frame is not drawn: the canvas is
-   *  empty, so a sender's board can never be shown where its senders may not stand. */
-  frame: FrameId
-  board: Board
-  /** The board ships in code. Said by the host that holds the factory boards, never read off the
-   *  board's id, which is data. */
-  factory?: boolean
-  /** The widgets a board may hold here. Injected: the canvas imports no registry. */
-  catalog: BoardCatalog
-  /** Draw one widget's content (usually a `BoardPane`). */
-  renderWidget: (ctx: BoardItemContext) => ReactNode
-  /** A tabbed cell's tab for one widget: its title and, where it has one, its count. The host's, as
-   *  the widgets are; the widget's key where none is given. */
-  tabLabel?: (item: ResolvedItem) => ReactNode
-}) {
-  const { ref, win } = useBoardWindow<HTMLDivElement>()
-  const safe = useMemo(() => {
-    const res = coerceBoard(board, catalog, { factory })
-    return res.ok && res.board.frame === frame ? res.board : null
-  }, [board, catalog, frame, factory])
-  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizingOf(catalog)), [safe, win, catalog])
+/** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */
+function Cells({ resolved, safe, renderWidget, tabLabel }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode }) {
   return (
-    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
+    <>
       {resolved.cells.map((cell) => {
         const widget = (item: ResolvedItem, panel?: { id: string; tab: string; shown: boolean }) => (
           <div
@@ -179,6 +153,133 @@ export function BoardCanvas({
           </div>
         )
       })}
+    </>
+  )
+}
+
+/** The board as the gate reads it, or null for one the gate refuses or one made for another frame. */
+function useSafeBoard(board: Board, catalog: BoardCatalog, frame: FrameId, factory: boolean): Board | null {
+  return useMemo(() => {
+    const res = coerceBoard(board, catalog, { factory })
+    return res.ok && res.board.frame === frame ? res.board : null
+  }, [board, catalog, frame, factory])
+}
+
+const defaultTabLabel = (item: ResolvedItem) => item.key
+
+export function BoardCanvas({
+  frame,
+  board,
+  factory = false,
+  catalog,
+  renderWidget,
+  tabLabel = defaultTabLabel,
+}: {
+  /** The frame this canvas stands in. A board made for another frame is not drawn: the canvas is
+   *  empty, so a sender's board can never be shown where its senders may not stand. */
+  frame: FrameId
+  board: Board
+  /** The board ships in code. Said by the host that holds the factory boards, never read off the
+   *  board's id, which is data. */
+  factory?: boolean
+  /** The widgets a board may hold here. Injected: the canvas imports no registry. */
+  catalog: BoardCatalog
+  /** Draw one widget's content (usually a `BoardPane`). */
+  renderWidget: (ctx: BoardItemContext) => ReactNode
+  /** A tabbed cell's tab for one widget: its title and, where it has one, its count. The host's, as
+   *  the widgets are; the widget's key where none is given. */
+  tabLabel?: (item: ResolvedItem) => ReactNode
+}) {
+  const { ref, win } = useBoardWindow<HTMLDivElement>()
+  const safe = useSafeBoard(board, catalog, frame, factory)
+  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizingOf(catalog)), [safe, win, catalog])
+  return (
+    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
+      <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} />
     </div>
+  )
+}
+
+/** The head's fill height's window cap, a share of the window's height: tighter on a narrow frame. */
+export function headFillCap(tier: BoardTier | null): number {
+  return tier === 'xs' || tier === 'sm' ? 0.22 : 0.3
+}
+
+/**
+ * AN OPERATING FRAME'S HEAD — the board's second region, above the transmit strip: the radio line,
+ * the waterfall, a scope. The same engine and the same boxes as the canvas, with two differences:
+ * it is its own height (cockpit-panes.css `.board-head`, `flex: 0 0 auto`), and every sharing row is
+ * one height for the whole head, the board's fill height for this tier (`headFillEm`), clamped by
+ * the sheet against the window on every resize. An empty head draws nothing, so the strip stands
+ * at the top of the frame. NOTHING IN IT IS DRAWN BY STATE: its height must not move with the radio
+ * or a contact, because Stop TX stands right under it; a widget in the head keeps its height fixed
+ * for a given width.
+ *
+ * Its divider (`onHeadFill`) is the frame's seam under the head: it drags the fill height, writes it
+ * live as `--board-head-fill`, and hands the host the em to store for this tier (null: the factory
+ * value back). Without `onHeadFill`, or with no sharing row, there is no divider.
+ */
+export function BoardHead({
+  frame,
+  board,
+  factory = false,
+  catalog,
+  renderWidget,
+  tabLabel = defaultTabLabel,
+  onHeadFill,
+}: {
+  frame: FrameId
+  board: Board
+  factory?: boolean
+  catalog: BoardCatalog
+  renderWidget: (ctx: BoardItemContext) => ReactNode
+  tabLabel?: (item: ResolvedItem) => ReactNode
+  onHeadFill?: (tier: BoardTier, em: number | null) => void
+}) {
+  const { ref, win } = useBoardWindow<HTMLDivElement>()
+  const safe = useSafeBoard(board, catalog, frame, factory)
+  const resolved = useMemo(() => resolveLayout(safe?.head ?? {}, win, sizingOf(catalog), HEAD_FILL_ROW), [safe, win, catalog])
+  const tier = resolved.tier
+  const em = safe ? headFillEm(safe, tier) : 0
+  const cap = headFillCap(tier)
+  if (!safe?.head || resolved.cells.length === 0) return null
+  const style = { ...gridStyle(resolved), '--board-head-fill': `${em}em`, '--board-head-fill-cap': String(cap) } as CSSProperties
+  const fills = resolved.rowTemplate.includes(HEAD_FILL_ROW)
+  return (
+    <>
+      <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} style={style}>
+        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} />
+      </div>
+      {onHeadFill && fills && tier ? <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} onCommit={(v) => onHeadFill(tier, v)} /> : null}
+    </>
+  )
+}
+
+/** The window's effective height in CSS px (`--vh-eff`, the zoom-aware height the app publishes). */
+function vhEff(): number {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vh-eff'))
+  return Number.isFinite(v) && v > 0 ? v : window.innerHeight
+}
+
+/** The divider under the head: the head's fill height, in px on screen, stored in em. */
+function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
+  const min = HEAD_FILL_MIN_EM * fontPx
+  const max = Math.max(min, cap * vhEff())
+  const value = Math.min(max, Math.max(min, em * fontPx))
+  const paint = (px: number) => head.current?.style.setProperty('--board-head-fill', `${Math.round((px / fontPx) * 100) / 100}em`)
+  return (
+    <PaneSeam
+      axis="y"
+      className="board-head-seam"
+      value={value}
+      min={min}
+      max={max}
+      grows={1}
+      onPaint={paint}
+      onCommit={(px: number) => onCommit(Math.round((px / fontPx) * 100) / 100)}
+      onReset={() => onCommit(null)}
+      onCancel={() => paint(value)}
+      label={t('board.head.seam.label')}
+    />
   )
 }

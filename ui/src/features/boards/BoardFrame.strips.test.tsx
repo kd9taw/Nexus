@@ -89,14 +89,14 @@ const dock = (
 
 function CwFrame() {
   return (
-    <BoardFrame frame="cw" radio={<div className="radio-strip" />} scope={<div className="scope" />} dock={dock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+    <BoardFrame frame="cw" dock={dock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
       strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} />
   )
 }
 function FtFrame() {
   const noop = vi.fn()
   return (
-    <BoardFrame frame="ft" radio={<div className="radio-line" />} scope={<div className="scope" />} dock={<div className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
+    <BoardFrame frame="ft" dock={<div className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
       strip={<OperateQsoStrip qso={null} radio={radio} onSetMode={noop} onCallCq={noop} onResend={noop} onFreetext={noop} onLog={noop} onSetTxEnabled={noop} onSetTune={noop} onHaltTx={noop} onSetHoldTxFreq={noop} />} />
   )
 }
@@ -232,32 +232,40 @@ describe('FT’s real QSO strip parks ABOVE the frame’s dock: the frame hands 
   })
 
   it('a dock React replaces is the dock that is watched: the new one grows, and the height follows', async () => {
-    // jsdom has no ResizeObserver: one that records what is observed and can be fired by hand.
-    let fire: () => void = () => {}
-    let observed = new Set<Element>()
+    // jsdom has no ResizeObserver: one that records what each observer watches and can be fired by hand. The
+    // frame keeps more than one (the dock's, its own size's), so each keeps its own set and `observed` is all of them.
+    const live = new Set<{ cb: () => void; els: Set<Element> }>()
+    const fire = () => {
+      for (const o of [...live]) o.cb()
+    }
+    const watched = () => new Set([...live].flatMap((o) => [...o.els]))
     vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) { fire = cb }
-      observe(el: Element) { observed.add(el) }
-      disconnect() { observed = new Set() }
+      o = { cb: () => {}, els: new Set<Element>() }
+      constructor(cb: () => void) {
+        this.o.cb = cb
+        live.add(this.o)
+      }
+      observe(el: Element) { this.o.els.add(el) }
+      disconnect() { this.o.els = new Set() }
     })
     try {
       frameH = 1000
       park()
       const Frame = ({ dockKey }: { dockKey: string }) => (
-        <BoardFrame frame="ft" radio={<div className="radio-line" />} scope={<div className="scope" />} dock={<div key={dockKey} className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
+        <BoardFrame frame="ft" dock={<div key={dockKey} className="cockpit-txdock" />} board={board('ft')} catalog={CATALOG} renderWidget={renderWidget}
           strip={<OperateQsoStrip qso={null} radio={radio} onSetMode={() => {}} onCallCq={() => {}} onResend={() => {}} onFreetext={() => {}} onLog={() => {}} onSetTxEnabled={() => {}} onSetTune={() => {}} onHaltTx={() => {}} onSetHoldTxFreq={() => {}} />} />
       )
       const { rerender } = render(<Frame dockKey="a" />)
       const first = theDock()
-      expect(observed.has(first)).toBe(true)
+      expect(watched().has(first)).toBe(true)
       expect(dockH()).toBe(`${DOCK_H}px`)
 
       rerender(<Frame dockKey="b" />)
       const second = theDock()
       expect(second, 'React replaced the element').not.toBe(first)
       await new Promise((r) => setTimeout(r, 0)) // the frame's child-list observer reports
-      expect(observed.has(second), 'the new dock is not watched: its growth would never be heard').toBe(true)
-      expect(observed.has(first), 'the old dock is still watched').toBe(false)
+      expect(watched().has(second), 'the new dock is not watched: its growth would never be heard').toBe(true)
+      expect(watched().has(first), 'the old dock is still watched').toBe(false)
 
       // The new dock grows, and only its own resize says so.
       vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!.get!).mockImplementation(function (this: HTMLElement) {

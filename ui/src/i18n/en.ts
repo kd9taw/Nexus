@@ -12529,6 +12529,8 @@ export const EN = {
   'operate.seam.bandActivityRxFreq.label': 'Band Activity / Rx Frequency',
   'operate.seam.qsocolStations.label': 'Rx Frequency column / Stations roster',
   'operate.seam.decodesQsocol.label': 'Band Activity / Rx Frequency column',
+  'board.head.aria': 'Above the transmit strip',
+  'board.head.seam.label': 'Waterfall and scope height',
   'operate.seam.stationsDecodes.label': 'Stations roster / Band Activity',
   'operate.seam.rosterRail.label': 'Call Roster / side rail',
   'operate.seam.railRoster.label': 'Side rail / Call Roster',

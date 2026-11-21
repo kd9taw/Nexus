@@ -97,6 +97,9 @@ const MIGRATED = [
   // and the looks table whose `labelKey` entries name each look.
   'components/SettingsLooks.tsx',
   'features/looks.ts',
+  // The board engine's canvas and head (features/boards): born migrated, the tab list's and the head's
+  // accessible names and the head divider's label.
+  'features/boards/BoardCanvas.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',

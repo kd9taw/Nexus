@@ -159,7 +159,7 @@ function Frame({ frame, board, s, catalog = REGISTRY_CATALOG, draw = renderWidge
   draw?: (ctx: BoardItemContext) => ReactNode
 }) {
   return (
-    <BoardFrame frame={frame} radio={<div className="radio-line" />} scope={<div className="scope" />} strip={<Strip frame={frame} s={s} />}
+    <BoardFrame frame={frame} strip={<Strip frame={frame} s={s} />}
       dock={<Dock frame={frame} s={s} />} board={board} catalog={catalog} renderWidget={draw} />
   )
 }
@@ -345,7 +345,8 @@ describe('every operating frame, every generated board: the stop line holds', ()
         const at = `${frame} / ${name}`
         expect(q('.board-frame')!.getAttribute('data-frame'), at).toBe(frame)
         expect([...q('.board-frame')!.children].map((el) => el.className.split(' ')[0]), at).toEqual(
-          FRAMES[frame].parts.map((p) => ({ radio: 'radio-line', scope: 'scope', strip: frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip', canvas: 'board-canvas', dock: 'cockpit-txdock' })[p]),
+          // The generated boards have no head, so the head draws nothing and the strip stands first.
+          FRAMES[frame].parts.flatMap((p) => ({ head: [], strip: [frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip'], canvas: ['board-canvas'], dock: ['cockpit-txdock'] })[p]),
         )
         // Every widget of the board is drawn, in its own frame, and drew something.
         const drawn = [...document.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget)
@@ -683,7 +684,7 @@ describe('PLANTED: each breach is caught', () => {
     // The dock drawn inside a wrapper and a second strip in the canvas: what a host refactor could do.
     const draw = (ctx: BoardItemContext) => <BoardPane item={ctx.item} title="x"><Strip frame="psk" s={s} /></BoardPane>
     await mount(
-      <BoardFrame frame="psk" radio={<div className="radio-line" />} scope={<div className="scope" />} strip={<Strip frame="psk" s={s} />}
+      <BoardFrame frame="psk" strip={<Strip frame="psk" s={s} />}
         dock={<div className="wrapper"><Dock frame="psk" s={s} /></div>} board={board} catalog={REGISTRY_CATALOG} renderWidget={draw} />,
     )
     const problems = stopLineProblems('psk', board)
@@ -718,7 +719,7 @@ describe('PLANTED: each breach is caught', () => {
     const s = spies()
     const board = frameBoards('jtty', 0)[0].board
     await mount(
-      <BoardFrame frame="jtty" radio={<div className="radio-line" />} scope={<div className="scope" />}
+      <BoardFrame frame="jtty"
         strip={<CockpitTxStrip radio={radio} onSetTxEnabled={s.txEnable} onTune={s.tune} onStopTx={() => {}} />}
         dock={<Dock frame="jtty" s={s} />} board={board} catalog={REGISTRY_CATALOG} renderWidget={renderWidget('jtty')} />,
     )
