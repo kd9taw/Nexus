@@ -16,8 +16,9 @@ import { lendAppWidgetData, type AppLentWidgetData } from './appLent'
 import { clearWidgetSelection } from './selectionBus'
 import { hydrateWidgetSettings } from './settings'
 import { publishFeedBoards, type FeedBoards } from '../selfFed/feeds'
+import { ftSlicesFrom, publishFtSlices, type FtSlices } from '../selfFed/ft'
 import { APP_SNAPSHOT } from '../../appCockpits.testkit'
-import type { AmpStatus, AppSnapshot, FieldDayStatus, NeedAlert, PropagationSnapshot, SpotRow, Station } from '../../types'
+import type { AmpStatus, AppSnapshot, DecodeRow, FieldDayStatus, NeedAlert, PropagationSnapshot, SpotRow, Station } from '../../types'
 
 const NOW = Math.floor(Date.now() / 1000)
 
@@ -111,13 +112,29 @@ export const FULL_FEEDS: FeedBoards = {
   neededBoard: { alerts: [NEED], bandPlan: [], selectedCall: null, myGrid: 'EN52', onQsy: noop, onSelect: noop, onWork: noop },
 }
 
-/** Empty every store a widget reads, then lend `lent` (null lends nothing) and publish `feeds` (none by
- *  default: EMPTY's station has no feeds). */
-export function resetWidgetStores(lent: AppLentWidgetData | null, feeds: FeedBoards = {}): void {
+/** A decode of the station FULL hears: a CQ, so the decode windows draw a row and its controls. */
+const DECODE = {
+  from: 'K1CW', snr: -8, dtSec: 0.2, freqHz: 1500, message: 'CQ K1CW FN42', isCq: true, directedToMe: false, worked: false, grid: 'FN42', tier: 'FT8', rv: 1,
+} as unknown as DecodeRow
+
+/** FT's slices (self-fed, features/selfFed/ft) for a live station: a decode, the heard station, its need,
+ *  the radio, the waterfall's inputs and the log. What FT's widgets draw. */
+export const FULL_FT: FtSlices = ftSlicesFrom(
+  { ...(APP_SNAPSHOT as unknown as AppSnapshot), recentDecodes: [DECODE], stations: [STATION], fieldDay: FIELD_DAY },
+  'FT8',
+  { needByCall: new Map([['K1CW', 'NewBand']]), needAlertsByCall: new Map([['K1CW', [NEED]]]) },
+  { markerWidthHz: null, theme: 'dark' },
+  false,
+)
+
+/** Empty every store a widget reads, then lend `lent` (null lends nothing), publish `feeds` (none by
+ *  default: EMPTY's station has no feeds) and FT's slices `ft` (none by default). */
+export function resetWidgetStores(lent: AppLentWidgetData | null, feeds: FeedBoards = {}, ft?: FtSlices): void {
   clearWidgetSelection()
   hydrateWidgetSettings(null)
   lendAppWidgetData(lent)
   publishFeedBoards(feeds)
+  publishFtSlices(ft)
 }
 
 /** One widget alone — its id and its instance, nothing else — settled, every mocked fetch landed. */

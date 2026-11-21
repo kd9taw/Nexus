@@ -5,13 +5,31 @@
 // name guard (registry `namesAStopControl`) and the senders' words (components/txControlNames.testkit).
 // Nothing here is a test of its own.
 //
+// A WIDGET THAT MAY START A TRANSMISSION (registry `transmits: 'starts'`: FT's feeds and rosters, whose
+// double-click works a station) is read against the stop line's name guard ONLY. Its rows and filters carry
+// the senders' words by what they are (a "CQ" filter chip, a decode that reads "CQ K1CW FN42"), and that it
+// may start a transmission is its declared class, held where it may stand (the board gate) and by the frame
+// that hands it its one sender (features/widgets/ft/ftFrame). That it STOPS nothing, and draws no stop
+// control, is read exactly as for every other widget.
+//
 // Moved here from registry.test.tsx unchanged, with two additions to ALLOWED_WORDS, each one exact
 // catalogue string allowed only as a title on its own widget: the Spots board's and the Needed board's "My
 // privileges" chip titles (spots.filter.privileges.title, needed.filter.privileges.title). They name
 // transmitting to describe a licence-class filter, and are reached only with those boards' filters opened.
 import { t } from '../../i18n'
+import { MOD_LABEL } from '../../platform'
+import { T } from '../../i18n/T'
+import { renderToStaticMarkup } from 'react-dom/server'
+import type { ReactElement } from 'react'
+
+/** The words an element draws, as the DOM's textContent reads them (a jsdom document is at hand wherever this runs). */
+function textOf(el: ReactElement): string {
+  const box = document.createElement('div')
+  box.innerHTML = renderToStaticMarkup(el)
+  return box.textContent ?? ''
+}
 import { TX_CONTROL_NAME } from '../../components/txControlNames.testkit'
-import { namesAStopControl } from './registry'
+import { namesAStopControl, widgetById } from './registry'
 
 /** Every kind of element a pointer or a key can act on: native controls, focusable elements, every
  *  interactive ARIA role, and (below) anything React gave a click or key handler. */
@@ -57,6 +75,20 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
   // a list by the licence class, and its title says which spots or needs one may transmit to. It keys nothing.
   { widget: 'spotsBoard', text: () => t('spots.filter.privileges.title'), why: 'the My privileges filter’s title: it filters spots by licence class' },
   { widget: 'neededBoard', text: () => t('needed.filter.privileges.title'), why: 'the My privileges filter’s title: it filters needs by licence class' },
+  // FT's waterfall: the picture's title says which click moves which audio offset. It moves the offset and keys nothing.
+  { widget: 'waterfall', text: () => t('waterfall.canvas.title', { mod: MOD_LABEL }), why: 'click-to-tune’s title: it moves the RX or TX audio offset' },
+]
+
+/** The same, for a control's CONTENT rather than its title: a disclosure whose words describe a stop in
+ *  order to say the control is not one. Each exactly one catalogue text on one widget. */
+export const ALLOWED_CONTENT: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
+  // FT's decode windows, with their Hide calls picker OPENED: its note says that hiding a call is a view
+  // filter and that stopping the auto-CQ answering one is Alt-double-click instead. It hides rows; it keys nothing.
+  ...(['bandActivity', 'rxfreq'] as const).map((widget) => ({
+    widget,
+    text: () => t('hideCalls.head') + textOf(<T k="hideCalls.note" tags={{ code: <code /> }} />),
+    why: 'the Hide calls picker’s heading and note: a view filter',
+  })),
 ]
 
 /** Every control in `root` the stop line would treat as a transmit or stop control, as "widget: string".
@@ -66,13 +98,16 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
  *  rest are still read. */
 export function txControls(widget: string, root: Element): string[] {
   const out: string[] = []
+  // A sender's own words are its declared class (see the header); a stop word never is.
+  const sender = widgetById(widget)?.transmits === 'starts'
   for (const el of controlsIn(root)) {
     const name = nameOf(el)
     const strings = [name, el.getAttribute('aria-label'), el.textContent?.trim(), el.getAttribute('title'), el.id, el.getAttribute('name')]
     for (const str of new Set(strings.filter((x): x is string => !!x))) {
-      if (!(namesAStopControl(str) || TX_CONTROL_NAME.test(str))) continue
+      if (!(namesAStopControl(str) || (!sender && TX_CONTROL_NAME.test(str)))) continue
       if (widget === ANTENNA_STOP.widget && str === name && ANTENNA_STOP.name.test(str)) continue
       if (str === el.getAttribute('title') && ALLOWED_WORDS.some((a) => a.widget === widget && a.text() === str)) continue
+      if (str === el.textContent?.trim() && ALLOWED_CONTENT.some((a) => a.widget === widget && a.text() === str)) continue
       out.push(`${widget}: ${str}`)
     }
   }

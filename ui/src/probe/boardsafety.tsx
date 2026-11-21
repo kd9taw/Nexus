@@ -35,7 +35,7 @@ import { OperateQsoStrip } from '../components/OperateQsoStrip'
 import { StopLayer } from '../components/StopLayer'
 import { CallCardHost } from '../components/CallCard'
 import { BestTimesCardHost } from '../components/BestTimesCard'
-import type { AppSnapshot, NeedAlert, PropagationSnapshot, RadioStatus, SpotRow, Station } from '../types'
+import type { AppSnapshot, DecodeRow, NeedAlert, PropagationSnapshot, RadioStatus, SpotRow, Station } from '../types'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { BoardPane, type BoardItemContext } from '../features/boards/BoardCanvas'
 import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/boardSchema'
@@ -46,6 +46,7 @@ import { WIDGETS, boardSpecOf, widgetById } from '../features/widgets/registry'
 import { WidgetView } from '../features/widgets/WidgetView'
 import { lendAppWidgetData } from '../features/widgets/appLent'
 import { publishFeedBoards } from '../features/selfFed/feeds'
+import { publishFtSlices } from '../features/selfFed/ft'
 import settings from '../components/__fixtures__/defaultSettings.json'
 
 const params = new URLSearchParams(location.search)
@@ -118,6 +119,21 @@ const radio = {
   atu: null, holdTxFreq: false, txBusyReason: null, rigKeyed: false, txEven: true, txCycleAuto: true,
 } as unknown as RadioStatus
 
+// FT's widgets (features/widgets/ft) read FT's self-fed slices: a decode, the heard station and its need, so
+// the decode windows, the roster, the card and the waterfall draw their rows and every opener they have.
+publishFtSlices({
+  decodes: {
+    decodes: [{ from: 'K1CW', snr: -8, dtSec: 0.2, freqHz: 1500, message: 'CQ K1CW FN42', isCq: true, directedToMe: false, worked: false, grid: 'FN42', tier: 'FT8', rv: 1 } as unknown as DecodeRow],
+    slot: 0, rxOffsetHz: 1500, band: '20m', tier: 'FT8', periodSecs: 15, clockOffsetMs: 0, harqRescues: 0, clearTick: 0, rxFreqClearTick: 0, myGrid: 'EN52',
+  },
+  roster: { stations: [STATION], slot: 0, band: '20m', tier: 'FT8', myGrid: 'EN52', workingCall: null },
+  qso: null,
+  radio,
+  needs: { needByCall: new Map([['K1CW', 'NewBand']]), needAlertsByCall: new Map([['K1CW', [NEED]]]) },
+  waterfall: { tier: 'FT8', markerWidthHz: null, theme: 'dark' },
+  log: { fieldDay: null, fdActive: false },
+})
+
 /** The section's dock key and stop, by the names its cockpit draws (as boards.safety.test.tsx). */
 const DOCKS: Record<OperatingFrameId, { key: string; stop?: { name: string; marker: string } }> = {
   phone: { key: 'Push to talk' },
@@ -181,6 +197,16 @@ function board(name: string): Board {
     } })
   }
   if (name === 'openers') {
+    // FT's own feeds join FT's openers board, Band Activity full width and most of the height so that its
+    // filter chips stand unfolded (they fold into one Filters button on a short pane): its Countries and Hide calls menus and the
+    // roster's openers are each opened over Stop TX like the boards' (the menus portal to <body>).
+    if (frame === 'ft') {
+      return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 3, rowWeights: [4, 1, 1], cells: [
+        { ...st(0, 0, 'bandActivity'), w: 3 },
+        st(0, 1, 'spotsBoard', 'chase'), st(1, 1, 'neededBoard', 'getout'), st(2, 1, 'bestTimes', 'pota'),
+        st(0, 2, 'callRoster'), st(1, 2, 'rxfreq'),
+      ] } } })
+    }
     return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 3, cells: [st(0, 0, 'spotsBoard', 'chase'), st(1, 0, 'neededBoard', 'getout'), st(2, 0, 'bestTimes', 'pota')] } } })
   }
   if (name === 'planted') {

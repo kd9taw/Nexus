@@ -29,7 +29,20 @@
 // catalogue.
 import type { ComponentType } from 'react'
 import type { FrameId, OperatingFrameId } from '../boards/frames'
-import type { WidgetSettings } from './settings'
+import { t } from '../../i18n'
+import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
+import {
+  BandActivityWidget,
+  CallRosterWidget,
+  CallStatsWidget,
+  CallsignCardWidget,
+  RecentContactsWidget,
+  RfScopeWidget,
+  RxFrequencyWidget,
+  StationsWidget,
+  TxMetersWidget,
+  WaterfallWidget,
+} from './ft/FtWidgets'
 
 /** A value on the widgets' selection bus. */
 export type SelectionLink = 'station' | 'band'
@@ -68,5 +81,26 @@ interface CockpitWidgetBase {
 /** One entry of the list (see the header). */
 export type CockpitWidgetDef = CockpitWidgetBase & WidgetRoleSpec & WidgetPlacement
 
-/** Every cockpit widget. Typed `as const` so the registry's compile-time guard reads each id as written. */
-export const COCKPIT_WIDGETS = [] as const satisfies readonly CockpitWidgetDef[]
+const SETTINGS = WIDGET_DEFAULT_SETTINGS
+const NO_LINKS: WidgetLinks = { reads: [], publishes: [] }
+const STATION: WidgetLinks = { reads: ['station'], publishes: ['station'] }
+const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
+
+/** Every cockpit widget. Typed `as const` so the registry's compile-time guard reads each id as written.
+ *
+ *  FT's panes (features/widgets/ft/FtWidgets), with the ids the FT cockpit's panel record already uses.
+ *  The five that work a station on a double-click are senders and stand in the FT frame only. The links
+ *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
+ *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
+export const COCKPIT_WIDGETS = [
+  { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget },
+  { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget },
+  { id: 'callRoster', title: () => t('operate.panel.callRoster'), role: 'fill', weight: 1.2, minWidthEm: 30, minHeightEm: 8, usefulWidthEm: 62, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: CallRosterWidget },
+  { id: 'bandActivity', title: () => t('operate.panel.bandActivity'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandActivityWidget },
+  { id: 'rxfreq', title: () => t('operate.panel.rxfreq'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RxFrequencyWidget },
+  { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
+  { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget },
+  { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget },
+  { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget },
+  { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 5, usefulWidthEm: 40, frames: ['ft', 'sstv', 'phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget },
+] as const satisfies readonly CockpitWidgetDef[]
