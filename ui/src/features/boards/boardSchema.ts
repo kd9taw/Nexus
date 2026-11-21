@@ -84,6 +84,27 @@ export function namesTxControl(name: string): boolean {
 }
 
 /**
+ * Why a catalogue would refuse this one entry on its own, or null where it would take it: not a
+ * widget id, named for a transmit control, a sender listed for no operating frame, or a size that
+ * is not a number above 0. A duplicate is a fault of the list, not the entry, so it is not judged
+ * here. The widget registry screens its entries with this before it builds its catalogue.
+ */
+export function specRefusal(s: BoardWidgetSpec): string | null {
+  if (!WIDGET_ID.test(s.id)) return `"${s.id}" is not a widget id`
+  if (namesTxControl(s.id)) return `"${s.id}" names a transmit control; transmit controls are frame, never widget`
+  if (s.transmits === 'starts' && (s.frames === 'any' || s.frames.length === 0 || s.frames.some((f) => FRAMES[f].kind !== 'operating'))) {
+    return `"${s.id}" starts a transmission, so it must list the operating frames it belongs to`
+  }
+  for (const dim of ['minWidthEm', 'minHeightEm', 'usefulWidthEm'] as const) {
+    const v = s[dim]
+    if (v !== undefined && !(typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+      return `"${s.id}" has ${dim} ${String(v)}; it must be a finite number above 0, or left out`
+    }
+  }
+  return null
+}
+
+/**
  * The catalogue a board is read with. THROWS for an entry named for a transmit control, a
  * duplicate id, or a sender listed for no operating frame: a catalogue is code, so a bad one is a
  * build error to be seen at once, not a record to repair.
@@ -91,18 +112,9 @@ export function namesTxControl(name: string): boolean {
 export function boardCatalog(specs: readonly BoardWidgetSpec[]): BoardCatalog {
   const byId = new Map<string, BoardWidgetSpec>()
   for (const s of specs) {
-    if (!WIDGET_ID.test(s.id)) throw new Error(`board catalogue: "${s.id}" is not a widget id`)
-    if (namesTxControl(s.id)) throw new Error(`board catalogue: "${s.id}" names a transmit control; transmit controls are frame, never widget`)
+    const refused = specRefusal(s)
+    if (refused) throw new Error(`board catalogue: ${refused}`)
     if (byId.has(s.id)) throw new Error(`board catalogue: "${s.id}" is listed twice`)
-    if (s.transmits === 'starts' && (s.frames === 'any' || s.frames.length === 0 || s.frames.some((f) => FRAMES[f].kind !== 'operating'))) {
-      throw new Error(`board catalogue: "${s.id}" starts a transmission, so it must list the operating frames it belongs to`)
-    }
-    for (const dim of ['minWidthEm', 'minHeightEm', 'usefulWidthEm'] as const) {
-      const v = s[dim]
-      if (v !== undefined && !(typeof v === 'number' && Number.isFinite(v) && v > 0)) {
-        throw new Error(`board catalogue: "${s.id}" has ${dim} ${String(v)}; it must be a finite number above 0, or left out`)
-      }
-    }
     byId.set(s.id, s)
   }
   return { get: (id) => byId.get(id), ids: [...byId.keys()] }

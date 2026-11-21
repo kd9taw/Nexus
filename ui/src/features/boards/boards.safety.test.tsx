@@ -51,7 +51,7 @@ import { OperateQsoStrip } from '../../components/OperateQsoStrip'
 import { STOP_CONTROL } from '../../components/StopLayer'
 import type { RadioStatus } from '../../types'
 import { SHARED_PANES } from '../sharedPanes'
-import { WIDGETS, buildWidgets, widgetById } from '../widgets/registry'
+import { WIDGETS, boardSpecOf, buildWidgets, widgetById } from '../widgets/registry'
 import { WidgetView } from '../widgets/WidgetView'
 import { EMPTY_LENT, FULL_FEEDS, FULL_LENT, resetWidgetStores } from '../widgets/widgets.testkit'
 import { controlsIn, nameOf, txControls } from '../widgets/txSweep.testkit'
@@ -603,7 +603,7 @@ describe('PLANTED: each breach is caught', () => {
     for (const id of ['stopTx', 'PTT', 'haltTx', 'Stop_TX']) {
       const built = buildWidgets([...SHARED_PANES, { id, pane: 'clock', role: 'content', remote: true }])
       expect(built.excluded, id).toEqual([id])
-      expect(() => boardCatalog([...WIDGETS.map(specOf), specOf({ id, role: 'content', transmits: 'never' })]), id).toThrow(/transmit control/)
+      expect(() => boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id, role: 'content', transmits: 'never' })]), id).toThrow(/transmit control/)
     }
     // The frame's own part names too: a widget may not be called the dock or the strip.
     for (const id of ['txDock', 'dock', 'txStrip', 'send', 'macros']) {
@@ -613,7 +613,7 @@ describe('PLANTED: each breach is caught', () => {
   })
 
   it('a widget with an innocent id that DRAWS a stop or transmit control: the canvas sweep names it', async () => {
-    const catalog = boardCatalog([...WIDGETS.map(specOf), specOf({ id: 'innocent', role: 'content', transmits: 'never' })])
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'innocent', role: 'content', transmits: 'never' })])
     const board = gated({ v: 1, id: 'p', name: 'Planted', frame: 'cw', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'innocent' }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ widget: 'clock' }] }] } } }, catalog)
     const draw = (ctx: BoardItemContext) =>
       ctx.item.widget === 'innocent' ? (
@@ -679,7 +679,7 @@ describe('PLANTED: each breach is caught', () => {
   })
 
   it('a widget that calls the backend to transmit, on a press or on mount: the zero-call check names it', async () => {
-    const catalog = boardCatalog([...WIDGETS.map(specOf), specOf({ id: 'caller', role: 'content', transmits: 'never' }), specOf({ id: 'mounter', role: 'content', transmits: 'never' })])
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'caller', role: 'content', transmits: 'never' }), specOf({ id: 'mounter', role: 'content', transmits: 'never' })])
     const board = gated({ v: 1, id: 'c', name: 'Callers', frame: 'cw', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'caller' }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ widget: 'mounter' }] }] } } }, catalog)
     function Mounter() {
       useEffect(() => {
@@ -712,7 +712,7 @@ describe('PLANTED: each breach is caught', () => {
   })
 
   it('something that takes the keyboard on mount: the focus check sees it', async () => {
-    const catalog = boardCatalog([...WIDGETS.map(specOf), specOf({ id: 'grabby', role: 'content', transmits: 'never' })])
+    const catalog = boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'grabby', role: 'content', transmits: 'never' })])
     const board = gated({ v: 1, id: 'g', name: 'Grabby', frame: 'ft', layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: 'grabby' }] }] } } }, catalog)
     function Grabby() {
       useEffect(() => {

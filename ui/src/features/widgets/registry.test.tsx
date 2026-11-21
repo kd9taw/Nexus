@@ -17,6 +17,7 @@ import { SHARED_PANES } from '../sharedPanes'
 import { STOP_CONTROL_WORDS } from '../panelState'
 import {
   WIDGETS,
+  boxWidgets,
   buildWidgets,
   defineWidgetId,
   excludedWidgetIds,
@@ -44,6 +45,9 @@ import type { AppLentWidgetData } from './appLent'
 // Each widget renders, settles its mocked fetches and is compared; under a loaded full suite that outruns
 // vitest's 5 s default, which is a budget, not a claim about the widgets. A test that hangs still fails.
 vi.setConfig({ testTimeout: 60_000 })
+
+/** The shared list's widgets: the Conditions boxes, whose rules below are about deriving from that list. */
+const BOX_WIDGETS = boxWidgets()
 
 beforeEach(() => {
   localStorage.clear()
@@ -73,12 +77,15 @@ const html = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
 
 describe('the registry is the shared list, derived', () => {
   it('has every shared-list entry once, in order, with its own id, box, role, weight and remote flag', () => {
-    expect(WIDGETS.length, 'the registry is empty: every check below would be reading nothing').toBe(SHARED_PANES.length)
-    expect(WIDGETS.map(({ id, pane, role, remote, ...rest }) => ({ id, pane, role, remote, ...('weight' in rest ? { weight: rest.weight } : {}) }))).toEqual(
+    expect(BOX_WIDGETS.length, 'the registry is empty: every check below would be reading nothing').toBe(SHARED_PANES.length)
+    expect(BOX_WIDGETS.map(({ id, pane, role, remote, ...rest }) => ({ id, pane, role, remote, ...('weight' in rest ? { weight: rest.weight } : {}) }))).toEqual(
       SHARED_PANES.map((e) => ({ ...e })),
     )
-    expect([...knownWidgetIds()]).toEqual(SHARED_PANES.map((e) => e.id))
-    for (const e of SHARED_PANES) expect(widgetById(e.id)?.pane).toBe(e.pane)
+    expect([...knownWidgetIds()].slice(0, SHARED_PANES.length)).toEqual(SHARED_PANES.map((e) => e.id))
+    for (const e of SHARED_PANES) {
+      const w = widgetById(e.id)
+      expect(w?.source === 'box' && w.pane).toBe(e.pane)
+    }
     expect(widgetById('nothing')).toBeUndefined()
   })
 
@@ -89,15 +96,19 @@ describe('the registry is the shared list, derived', () => {
     expect(WIDGETS.some((w) => w.role === 'content') && WIDGETS.some((w) => w.role === 'fill'), 'only one role read').toBe(true)
   })
 
-  it('carries a transmit class of never and the default settings on every entry', () => {
-    for (const w of WIDGETS) {
+  it('carries a transmit class of never, any frame, both selection links and the default settings on every shared entry', () => {
+    for (const w of BOX_WIDGETS) {
       expect(w.transmits).toBe('never')
+      expect(w.frames).toBe('any')
+      expect(w.links).toEqual({ reads: ['station', 'band'], publishes: ['station', 'band'] })
       expect(w.defaults).toEqual({ textScale: 1 })
+      // No size of its own: the engine's stock floors, as the board catalogue had them.
+      expect([w.minWidthEm, w.minHeightEm, w.usefulWidthEm], w.id).toEqual([undefined, undefined, undefined])
     }
   })
 
   it('takes its title from the Conditions box, and its minimums from the cockpit pane frame, inventing none', () => {
-    for (const w of WIDGETS) {
+    for (const w of BOX_WIDGETS) {
       expect(w.title, w.id).toBe(paneById(w.pane)!.title)
       expect(w.title.length, `${w.id} has no title`).toBeGreaterThan(0)
       const frame = paneRoleStyle(w.role === 'fill' ? { weight: w.weight } : { fit: 'content' })
@@ -105,8 +116,8 @@ describe('the registry is the shared list, derived', () => {
       expect(w.minWidth, w.id).toBeNull()
     }
     // What that reads today: a fill widget floors at the host's stock fill floor, a content widget at nothing.
-    expect(new Set(WIDGETS.filter((w) => w.role === 'fill').map((w) => w.minHeight))).toEqual(new Set(['var(--cockpit-fill-min, 0)']))
-    expect(new Set(WIDGETS.filter((w) => w.role === 'content').map((w) => w.minHeight))).toEqual(new Set([null]))
+    expect(new Set(BOX_WIDGETS.filter((w) => w.role === 'fill').map((w) => w.minHeight))).toEqual(new Set(['var(--cockpit-fill-min, 0)']))
+    expect(new Set(BOX_WIDGETS.filter((w) => w.role === 'content').map((w) => w.minHeight))).toEqual(new Set([null]))
   })
 })
 
@@ -127,7 +138,7 @@ describe('no widget can be a transmit or safety control', () => {
     let built!: ReturnType<typeof buildWidgets>
     expect(() => (built = buildWidgets(planted))).not.toThrow()
     expect(built.excluded).toEqual(['stopTx', 'PTT'])
-    expect(built.widgets.map((w) => w.id)).toEqual(SHARED_PANES.map((e) => e.id))
+    expect(built.widgets.map((w) => w.id)).toEqual([...SHARED_PANES.map((e) => e.id), ...WIDGETS.filter((w) => w.source === 'cockpit').map((w) => w.id)])
     expect(errors).toHaveBeenCalledTimes(2)
     errors.mockRestore()
   })
@@ -156,7 +167,7 @@ describe('no widget can be a transmit or safety control', () => {
 /** A Conditions box's body, in a real PaneFrame, over the same lent data and feed boards a widget is given —
  *  built the way ConnectView builds it (its own pane context, the boards handed in), not through the
  *  widget's path. */
-function ConditionsBox({ pane, lent, feeds, instance }: { pane: (typeof WIDGETS)[number]['pane']; lent: AppLentWidgetData; feeds: FeedBoards; instance: string }) {
+function ConditionsBox({ pane, lent, feeds, instance }: { pane: (typeof BOX_WIDGETS)[number]['pane']; lent: AppLentWidgetData; feeds: FeedBoards; instance: string }) {
   const { ctx } = usePaneContext({
     ...lent,
     ...feeds,
@@ -180,7 +191,7 @@ describe('every widget renders alone, with no props from App', () => {
       freezeClock()
       resetWidgetStores(lent, feeds)
       const blank: string[] = []
-      for (const w of WIDGETS) {
+      for (const w of BOX_WIDGETS) {
         const instance = `test.${w.id}`
         const { container, unmount } = await renderWidgetAlone(w.id, instance)
         const frame = container.querySelector(`.pane-frame[data-widget="${w.id}"]`)
