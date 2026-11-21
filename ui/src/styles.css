@@ -6209,7 +6209,7 @@ body.resizing-row {
   --well-ink: #bfb4a5;
   --well-grid: #423a32;
 }
-/* Console — grey-navy chassis, one muted cyan key, pale cyan digits, and its own finish: small
+/* Console — grey-navy chassis, one muted cyan key, digits in the same accent, and its own finish: small
    corners, borderless chips with an accent underline when selected, quieter labels */
 [data-theme='dark'][data-skin='console'],
 [data-skin='console'] .well {
@@ -6229,7 +6229,7 @@ body.resizing-row {
   --bubble-mine-text: #eef5f7;
   --bubble-theirs: #1f2833;
   --bubble-theirs-text: #dde2ea;
-  --readout: #9ad8ea;
+  --readout: #6cb4c8;
   --well-bg: #090c11;
   --well-ink: #dde2ea;
   --well-grid: #262e3a;
@@ -6270,7 +6270,7 @@ body.resizing-row {
   --bubble-mine-text: #bdc6c9;
   --bubble-theirs: #191410;
   --bubble-theirs-text: #bfb4a5;
-  --readout: #72afc1;
+  --readout: #4a92a5;
   --well-bg: #090604;
   --well-ink: #bfb4a5;
   --well-grid: #3a332b;

@@ -459,7 +459,7 @@ export const SKINS: readonly Skin[] = [
   },
   {
     // CONSOLE — the restyle's palette (2026-11): a grey-navy canvas, panels one step up, ONE muted cyan
-    // accent for selection, pale cyan digits, and the finish that goes with it: small corners, chips with
+    // accent for selection, the dial's digits in that same accent, and the finish that goes with it: small corners, chips with
     // no border at rest, a selected chip a step-lighter fill with a 2px accent underline, quieter
     // group labels (their tracking stays the standard one: a wider one widens every title and moves what
     // stands beside it). The chip surfaces are the elevation pair (--bg-elev at rest, --bg-elev-2 selected),
@@ -475,7 +475,7 @@ export const SKINS: readonly Skin[] = [
       '--border': '#1c222c', '--border-soft': '#171c25', '--text': '#dde2ea', '--text-dim': '#a0a9b8',
       '--text-faint': '#8a95a8', '--accent': '#6cb4c8', '--accent-ink': '#0b1218', '--focus-ring': '#6cb4c8',
       '--bubble-mine': '#2f5a73', '--bubble-mine-text': '#eef5f7', '--bubble-theirs': '#1f2833',
-      '--bubble-theirs-text': '#dde2ea', '--readout': '#9ad8ea', '--well-bg': '#090c11', '--well-ink': '#dde2ea',
+      '--bubble-theirs-text': '#dde2ea', '--readout': '#6cb4c8', '--well-bg': '#090c11', '--well-ink': '#dde2ea',
       '--well-grid': '#262e3a',
     },
     night: {
@@ -483,7 +483,7 @@ export const SKINS: readonly Skin[] = [
       '--border': '#1b1714', '--border-soft': '#15110e', '--text': '#bfb4a5', '--text-dim': '#9d9284',
       '--text-faint': '#8a8073', '--accent': '#4a92a5', '--accent-ink': '#0b1218', '--focus-ring': '#4a92a5',
       '--bubble-mine': '#1c4760', '--bubble-mine-text': '#bdc6c9', '--bubble-theirs': '#191410',
-      '--bubble-theirs-text': '#bfb4a5', '--readout': '#72afc1', '--well-bg': '#090604', '--well-ink': '#bfb4a5',
+      '--bubble-theirs-text': '#bfb4a5', '--readout': '#4a92a5', '--well-bg': '#090604', '--well-ink': '#bfb4a5',
       '--well-grid': '#3a332b',
     },
     map: {

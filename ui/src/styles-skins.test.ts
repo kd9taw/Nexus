@@ -72,6 +72,7 @@ import {
   type Rule,
 } from './cssCascade'
 import { PALETTE_ROLES, isLockedToken, type PaletteRole } from './features/paletteRoles'
+import { PENDING_DE, PENDING_DE_BY_ELLIPSIS, pendingFloor } from './tokens/readoutPending'
 import { FINISH_TOKENS, MAP_TOKENS, SKINS, SKIN_TOKENS, SKY_TOKENS, STANDARD_MAP, STANDARD_SKY, type Skin } from './features/skins'
 
 // THE BUDGET (2026-10-09). The slowest case here, "an accent fill its own ink cannot be read on is refused", takes
@@ -95,7 +96,6 @@ const STATUS_MIN = 3
 const WELL_INK_MIN = 7
 const LOCKED_DE = 0.15
 const LOCKED_DE_CVD = 0.06
-const PENDING_DE = 0.1
 const INK_DIM = 0.8
 const WARM = [30, 110] as const
 const NEUTRAL_C = 0.04
@@ -217,8 +217,11 @@ function floorProblems(rules: Rule[], id: string, base: Theme): Problem[] {
       for (const s of surf) floor('--focus-ring', s, STATUS_MIN, 'focus ring')
       for (const s of textSurf) floor('--readout', s, TEXT_MIN, 'frequency digits')
       {
+        // The common floor, or the theme's own where its unconfirmed dial leans on the ellipsis
+        // (tokens/readoutPending.ts says which themes, and what holds the ellipsis there).
         const d = deltaE(rgbOf(tk, '--readout'), rgbOf(tk, '--state-pending'))
-        if (d < PENDING_DE) add('--readout vs --state-pending', `${where}: the digits ${hex(rgbOf(tk, '--readout'))} are ΔE ${d.toFixed(3)} from the unconfirmed ink ${hex(rgbOf(tk, '--state-pending'))} < ${PENDING_DE}`)
+        const min = pendingFloor(id)
+        if (d < min) add('--readout vs --state-pending', `${where}: the digits ${hex(rgbOf(tk, '--readout'))} are ΔE ${d.toFixed(3)} from the unconfirmed ink ${hex(rgbOf(tk, '--state-pending'))} < ${min}`)
       }
       // Clear of the reds, in normal vision and to each colour-blind eye; inside the hue windows.
       for (const t of ['--accent', '--accent-ink', '--focus-ring', '--bubble-mine', '--bubble-mine-text', '--readout']) {
@@ -586,6 +589,26 @@ describe('the finish', () => {
     const at = '/* ---- FIELD MODE: HIGH-CONTRAST TOKENS'
     const planted = parseRules(blank(RAW.replace(at, `.pane-frame { --radius-panel: 0; }\n${at}`)) + '\n' + PANES)
     expect(finishProblems(planted)).toEqual(['.pane-frame { --radius-panel } — a finish token outside a theme block'])
+  })
+})
+
+// ── The digits and the unconfirmed dial ─────────────────────────────────────────────────────
+describe('the dial digits against the unconfirmed ink', () => {
+  it('only Console stands closer than the common floor, it needs to, and no theme stands below its own', () => {
+    // The list is closed: a theme joins it by a ruling, with its reason written in tokens/readoutPending.ts.
+    expect(PENDING_DE_BY_ELLIPSIS).toEqual({ console: 0.06 })
+    for (const [id, min] of Object.entries(PENDING_DE_BY_ELLIPSIS)) {
+      const skin = SKINS.find((s) => s.id === id)
+      expect(skin, `${id} is a theme`).toBeDefined()
+      expect(min).toBeLessThan(PENDING_DE)
+      // An exception a theme no longer needs is to be removed, not kept: by day its digits do stand closer.
+      const tk = tokensIn(RULES, `${skin!.base} skin=${id}` as Mode, 'root')
+      const d = deltaE(rgbOf(tk, '--readout'), rgbOf(tk, '--state-pending'))
+      expect(d, `${id} by day`).toBeLessThan(PENDING_DE)
+      expect(d, `${id} by day`).toBeGreaterThanOrEqual(min)
+    }
+    expect(pendingFloor('slate')).toBe(PENDING_DE)
+    expect(pendingFloor(undefined)).toBe(PENDING_DE)
   })
 })
 
