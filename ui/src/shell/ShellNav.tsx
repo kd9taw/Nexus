@@ -457,6 +457,7 @@ export function AreaNav() {
         })}
         {menus.open && openArea && openItems.length > 1 && (
           <AreaMenu
+            key={openArea.id}
             id={menuId}
             label={t('frame.sections.aria', { area: areaLabel(openArea) })}
             items={openItems.map((view) => ({ view, ...sectionWords(view, c.contest) }))}

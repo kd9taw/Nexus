@@ -4,7 +4,9 @@
 // so every section is one move from every screen.
 //
 // Held here, on the REAL bars as App draws them: how a list opens (the pointer resting, ↓, a long
-// press) and closes; that the pointer's opening leaves keyboard focus and typed keys alone; that Esc is
+// press) and closes (the pointer leaving its area stays only while it heads into the list, and a list
+// put away from outside gives focus back to its area); that a press landing just as the pointer opened
+// a list is not taken; that the pointer's opening leaves keyboard focus and typed keys alone; that Esc is
 // never swallowed (it is the cockpits' stop); that the list is the second row's sections, in its order,
 // with what Features switches off left out; that an item's press is the section button's and nothing
 // else; and where the list is placed (`placeAreaMenu`, pure). That it lies over no transmit button and
@@ -12,7 +14,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { ALL_ON, ChromeBars } from './chrome.testkit'
-import { HOVER_CLOSE_MS, HOVER_OPEN_MS, LONG_PRESS_MS, placeAreaMenu } from './AreaMenu'
+import { HOVER_CLICK_MS, HOVER_CLOSE_MS, HOVER_OPEN_MS, LONG_PRESS_MS, aimsAt, placeAreaMenu } from './AreaMenu'
 import type { View } from '../features/registry'
 import { EN } from '../i18n'
 
@@ -24,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 function bars(view: View, over: Record<string, unknown> = {}) {
@@ -55,6 +58,19 @@ const rest = (el: Element, ms = HOVER_OPEN_MS) => {
   fireEvent.pointerEnter(el, { pointerType: 'mouse' })
   tick(ms)
 }
+
+/** A bar laid out as a window would draw it (jsdom draws nothing): Operate at x 0–90 and Hunt at 100–190,
+ *  30 px tall, and the open list hanging under the bar at y 40–200 from x 0 to 400. */
+function laidOut() {
+  const boxes: Record<string, [number, number, number, number]> = { operate: [0, 0, 90, 30], hunt: [100, 0, 190, 30] }
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const [left, top, right, bottom] = this.matches('.shell-area-menu') ? [0, 40, 400, 200] : (boxes[(this as HTMLElement).dataset?.area ?? ''] ?? [0, 0, 0, 0])
+    return { left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top, toJSON: () => ({}) } as DOMRect
+  })
+}
+const mouse = (x: number, y: number) => ({ pointerType: 'mouse', clientX: x, clientY: y })
+/** A move of the pointer anywhere in the window (what a pointer heading for the list is followed by). */
+const moveTo = (x: number, y: number) => act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y })))
 
 describe('which areas have a list', () => {
   it('the areas with more than one section do; Conditions, Networks and Settings do not', () => {
@@ -119,11 +135,14 @@ describe('the pointer', () => {
   })
 
   it('stays through the move from the area to the list, and closes a grace after the pointer has left both', () => {
+    laidOut()
     const b = bars('logbook')
     rest(b.area('operate'))
-    fireEvent.pointerLeave(b.area('operate'), { pointerType: 'mouse' })
+    fireEvent.pointerMove(b.area('operate'), mouse(45, 25))
+    fireEvent.pointerLeave(b.area('operate'), mouse(46, 31))
+    moveTo(48, 36)
     tick(HOVER_CLOSE_MS - 20)
-    expect(b.menu(), 'within the grace').not.toBeNull()
+    expect(b.menu(), 'heading down into it').not.toBeNull()
     fireEvent.pointerEnter(b.menu()!, { pointerType: 'mouse' })
     tick(2000)
     expect(b.menu(), 'on the list').not.toBeNull()
@@ -135,14 +154,49 @@ describe('the pointer', () => {
     expect(b.area('operate').getAttribute('aria-expanded')).toBeNull()
   })
 
+  it('leaving the area any way but into the list closes it at once: sideways, upward, turning away, or stopping short', () => {
+    laidOut()
+    const b = bars('logbook')
+    const open = () => {
+      rest(b.area('operate'))
+      fireEvent.pointerMove(b.area('operate'), mouse(45, 15))
+      expect(b.menu()).not.toBeNull()
+    }
+    open()
+    // Along the bar, past every area: no grace.
+    fireEvent.pointerLeave(b.area('operate'), mouse(91, 15))
+    expect(b.menu(), 'sideways').toBeNull()
+    open()
+    fireEvent.pointerLeave(b.area('operate'), mouse(45, -1))
+    expect(b.menu(), 'up, out of the window').toBeNull()
+    // Down toward the list, then off to the side of it before reaching it.
+    open()
+    fireEvent.pointerLeave(b.area('operate'), mouse(45, 31))
+    moveTo(46, 34)
+    expect(b.menu(), 'still heading in').not.toBeNull()
+    moveTo(395, 34)
+    expect(b.menu(), 'turned away').toBeNull()
+    // Heading in, and then not arriving.
+    open()
+    fireEvent.pointerLeave(b.area('operate'), mouse(45, 31))
+    tick(HOVER_CLOSE_MS - 1)
+    expect(b.menu()).not.toBeNull()
+    tick(1)
+    expect(b.menu(), 'stopped short').toBeNull()
+  })
+
   it('resting on another area swaps the list; crossing one on the way down to the list does not', () => {
+    laidOut()
     const b = bars('logbook')
     rest(b.area('operate'))
-    fireEvent.pointerLeave(b.area('operate'), { pointerType: 'mouse' })
+    fireEvent.pointerMove(b.area('operate'), mouse(80, 20))
+    fireEvent.pointerLeave(b.area('operate'), mouse(91, 22))
     // Across Hunt, briefly, and onto Operate's list.
-    fireEvent.pointerEnter(b.area('hunt'), { pointerType: 'mouse' })
+    fireEvent.pointerEnter(b.area('hunt'), mouse(101, 23))
     tick(40)
-    fireEvent.pointerLeave(b.area('hunt'), { pointerType: 'mouse' })
+    fireEvent.pointerMove(b.area('hunt'), mouse(104, 28))
+    fireEvent.pointerLeave(b.area('hunt'), mouse(106, 31))
+    moveTo(108, 38)
     fireEvent.pointerEnter(b.menu()!, { pointerType: 'mouse' })
     tick(1000)
     expect(b.menu()!.getAttribute('aria-label')).toBe(EN['frame.sections.aria'].replace('{{area}}', 'Operate'))
@@ -161,6 +215,26 @@ describe('the pointer', () => {
     // Operate's home section is FT, which goes through the digital handler.
     expect(b.onDigitalMode).toHaveBeenCalledTimes(1)
     expect(b.onSelect).not.toHaveBeenCalled()
+  })
+
+  it('a press on an item within a quarter second of the pointer opening the list is not taken; after it, it is', () => {
+    const b = bars('logbook')
+    rest(b.area('operate'))
+    const cw = () => b.items().find((i) => i.dataset.section === 'cw')!
+    fireEvent.click(cw())
+    tick(HOVER_CLICK_MS - 10)
+    fireEvent.click(cw())
+    expect(b.onSelect, 'a click meant for the screen the list arrived over').not.toHaveBeenCalled()
+    expect(b.menu(), 'and the list is still there').not.toBeNull()
+    tick(10)
+    fireEvent.click(cw())
+    expect(b.onSelect.mock.calls).toEqual([['cw']])
+    expect(b.menu()).toBeNull()
+    // A list the keyboard opened takes its press at once (Enter is the item's own press).
+    b.area('hunt').focus()
+    fireEvent.keyDown(b.area('hunt'), { key: 'ArrowDown' })
+    fireEvent.click(b.items().find((i) => i.dataset.section === 'spots')!)
+    expect(b.onSelect.mock.calls).toEqual([['cw'], ['spots']])
   })
 
   it('a press anywhere else puts the list away', () => {
@@ -208,6 +282,7 @@ describe('an item only navigates', () => {
     const b = bars('logbook')
     const go = (area: string, section: string) => {
       rest(b.area(area))
+      tick(HOVER_CLICK_MS)
       fireEvent.click(b.items().find((i) => i.dataset.section === section)!)
       expect(b.menu(), section).toBeNull()
     }
@@ -301,6 +376,39 @@ describe('the keyboard', () => {
     expect(b.menu()).toBeNull()
   })
 
+  it('a list the keyboard opened and something else put away gives focus back to its area, never to the body', () => {
+    const b = bars('logbook')
+    const open = () => {
+      b.area('log').focus()
+      fireEvent.keyDown(b.area('log'), { key: 'ArrowDown' })
+      expect(b.menu()!.contains(document.activeElement)).toBe(true)
+    }
+    // A pointer passing over the list and off it.
+    open()
+    fireEvent.pointerEnter(b.menu()!, { pointerType: 'mouse' })
+    fireEvent.pointerLeave(b.menu()!, { pointerType: 'mouse' })
+    tick(HOVER_CLOSE_MS)
+    expect(b.menu()).toBeNull()
+    expect(document.activeElement, 'a passing pointer').toBe(b.area('log'))
+    // A pointer resting on another area: its list replaces this one.
+    open()
+    rest(b.area('operate'))
+    expect(b.menu()!.getAttribute('aria-label')).toBe(EN['frame.sections.aria'].replace('{{area}}', 'Operate'))
+    expect(document.activeElement, 'another area’s list').toBe(b.area('log'))
+    fireEvent.keyDown(b.area('log'), { key: 'Escape' })
+    // The window changing size.
+    open()
+    act(() => void window.dispatchEvent(new Event('resize')))
+    expect(b.menu()).toBeNull()
+    expect(document.activeElement, 'a resize').toBe(b.area('log'))
+    // A list the pointer opened, with focus elsewhere: putting it away moves no focus.
+    b.field.focus()
+    rest(b.area('operate'))
+    act(() => void window.dispatchEvent(new Event('resize')))
+    expect(b.menu()).toBeNull()
+    expect(document.activeElement).toBe(b.field)
+  })
+
   it('Enter on an item goes there (a button’s own press)', () => {
     const b = bars('logbook')
     b.area('log').focus()
@@ -338,6 +446,23 @@ describe('touch', () => {
     tick(2000)
     expect(b.menu()).toBeNull()
     expect(b.onDigitalMode).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('aimsAt', () => {
+  const list = { left: 0, top: 40, right: 400, bottom: 200 }
+  it('is heading in when the move points between the list’s top corners, or has arrived', () => {
+    expect(aimsAt({ x: 45, y: 25 }, { x: 46, y: 31 }, list)).toBe(true)
+    expect(aimsAt({ x: 80, y: 20 }, { x: 91, y: 22 }, list), 'down and across').toBe(true)
+    expect(aimsAt({ x: 45, y: 25 }, { x: 500, y: 300 }, list)).toBe(false)
+    expect(aimsAt({ x: 45, y: 25 }, { x: 10, y: 50 }, list), 'inside it').toBe(true)
+  })
+  it('is not heading in when it moves along, away, past the list, or the list has no box', () => {
+    expect(aimsAt({ x: 45, y: 15 }, { x: 91, y: 15 }, list)).toBe(false)
+    expect(aimsAt({ x: 45, y: 15 }, { x: 45, y: -1 }, list)).toBe(false)
+    expect(aimsAt({ x: 45, y: 25 }, { x: 395, y: 34 }, list)).toBe(false)
+    expect(aimsAt({ x: 45, y: 25 }, { x: 2, y: 760 }, list), 'beyond it').toBe(false)
+    expect(aimsAt({ x: 45, y: 25 }, { x: 46, y: 31 }, { left: 0, top: 0, right: 0, bottom: 0 })).toBe(false)
   })
 })
 
