@@ -8,7 +8,7 @@
 // it is drawn, that a press is one call, and that every outcome is said in words.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus } from '../types'
 import { EN } from '../i18n'
 import { repairClock } from '../api'
@@ -66,6 +66,7 @@ function renderBar(radio: Record<string, unknown> = {}) {
   const noop = () => {}
   return render(
     <TopBar
+      ftScreen
       mycall="KD9TAW"
       mygrid="EN52xa"
       radio={{ ...base, ...radio } as RadioStatus}

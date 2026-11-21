@@ -6,7 +6,8 @@
 // own clicks: entering another section tells the engine the screen was left
 // (`leave_decoder_screen`); a glance at another screen does not.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -42,11 +43,7 @@ async function mountOn(view: string): Promise<void> {
 
 /** ModeNav's button for a section, by its visible label. */
 async function navTo(label: string): Promise<void> {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, `no navigation button labelled ${label}`).toBeTruthy()
-  fireEvent.click(btn!)
+    pressNav(label)
   await act(async () => {})
 }
 

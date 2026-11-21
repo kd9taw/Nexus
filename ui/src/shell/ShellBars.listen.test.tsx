@@ -10,7 +10,7 @@ import { render, cleanup } from '@testing-library/react'
 import { createElement } from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import { chainOf, parseRules, winnerAt } from '../cssCascade'
 import type { RadioStatus } from '../types'
 
@@ -38,21 +38,21 @@ function bar(extra: Record<string, unknown>) {
 
 const sheet = (name: string) =>
   readFileSync(resolve(process.cwd(), 'src', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-const RULES = parseRules(sheet('styles.css') + '\n' + sheet('cockpit-panes.css'))
+const RULES = parseRules(sheet('styles.css') + '\n' + sheet('cockpit-panes.css') + '\n' + sheet('shell/shell.css'))
 
 describe('the top bar\u2019s listening level (#468)', () => {
   it.each([
-    ['an FT screen', {}],
+    ['an FT screen', { ftScreen: true }],
     ['a cockpit (Phone, CW, RTTY…)', { hideTxControls: true, hideFrequencyControl: true, hideDigitalChrome: true }],
-  ])('on %s, the RX meter is the button, and nothing is added to the chip group', (_where, extra) => {
-    const plain = bar(extra).querySelector('.topbar-chips')!.children.length
+  ])('on %s, the RX meter is the button, and nothing is added to the tools of the row', (_where, extra) => {
+    const plain = bar(extra).querySelector('.shell-tools')!.children.length
     cleanup()
     const c = bar({ ...extra, listenLevel: { level: 0.3, onCommit: async () => {} } })
-    const btn = c.querySelector('.txrx button.rx-level.listen-trigger')
+    const btn = c.querySelector('.shell-tools button.rx-level.listen-trigger')
     expect(btn).not.toBeNull()
     expect(btn!.querySelector('.rx-level-label')).not.toBeNull()
-    expect(c.querySelector('.topbar-chips')!.children.length).toBe(plain)
-    expect(c.querySelector('.topbar input')).toBeNull()
+    expect(c.querySelector('.shell-tools')!.children.length).toBe(plain)
+    expect(c.querySelector('.shell-row input')).toBeNull()
   })
 
   it.each(['dark', 'light'] as const)('the button brings no box of its own, %s theme', (theme) => {
@@ -70,6 +70,6 @@ describe('the top bar\u2019s listening level (#468)', () => {
   it('CONTROL: without it the meter is a meter, not a button', () => {
     const c = bar({})
     expect(c.querySelector('.listen-trigger')).toBeNull()
-    expect(c.querySelector('.txrx div.rx-level')).not.toBeNull()
+    expect(c.querySelector('.shell-tools div.rx-level')).not.toBeNull()
   })
 })

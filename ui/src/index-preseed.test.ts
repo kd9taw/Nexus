@@ -77,9 +77,9 @@ describe('index.html preseed', () => {
     setWin(1366, 768) // fit 85 → ew ≈ 1607; 60% ceiling ≈ 964
     localStorage.setItem('tempo-right-rail-w', '2064') // legal on 3440, not here
     runPreseed()
-    // Its own ceiling is 964, but the pair shares ⌊1607 − 520⌋ = 1087 (the conversation keeps its
+    // Its own ceiling is 964, but the pair shares ⌊1607 − 432⌋ = 1175 (the conversation keeps its
     // 360): the stored rail keeps what it can, the stations rail its 220 floor.
-    expect(railVar('--right-rail-w')).toBe('867px')
+    expect(railVar('--right-rail-w')).toBe('955px')
     expect(railVar('--left-rail-w')).toBe('220px')
     // Storage is never rewritten by the seed — the big-monitor preference survives.
     expect(localStorage.getItem('tempo-right-rail-w')).toBe('2064')
@@ -90,14 +90,14 @@ describe('index.html preseed', () => {
     localStorage.setItem('tempo-left-rail-w', '900')
     localStorage.setItem('tempo-right-rail-w', '1400')
     runPreseed()
-    // Alone, 643 + 964 = the whole window. As a pair, in proportion into 1087.
-    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).toEqual(['434px', '652px'])
+    // Alone, 643 + 964 = the whole window. As a pair, in proportion into 1175.
+    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).toEqual(['470px', '704px'])
     localStorage.setItem('tempo-rail-last', 'right')
     localStorage.setItem('tempo-left-rail-w', '700')
     localStorage.setItem('tempo-right-rail-w', '699')
     runPreseed()
     // The rail set last keeps its width; the other gives way.
-    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).toEqual(['388px', '699px'])
+    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).toEqual(['476px', '699px'])
   })
 })
 

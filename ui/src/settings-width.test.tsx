@@ -174,11 +174,11 @@ const maxWidth = (el: Element): string => applied(el, 'max-width') ?? 'none'
 // keeps that honest — it re-derives the same shapes from the real source, so a refactor that
 // moves a note out of a section fails here instead of quietly making these boxes fictional.
 
-const TIERS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+const TIERS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 type Tier = (typeof TIERS)[number]
 /** The tiers where the panel is unbound — and, by construction, the only ones where any of
  *  the caps below are live. Everything else must be bit-identical to the shipped layout. */
-const WIDE: Tier[] = ['md', 'lg', 'xl']
+const WIDE: Tier[] = ['md', 'lg', 'xl', 'xxl', 'xxxl']
 const NARROW: Tier[] = ['xs', 'sm']
 
 interface Boxes {

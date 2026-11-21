@@ -3,18 +3,25 @@
 // THE REPORT (a 1.25 beta tester): on Phone the ⋯ group (memories, the rotator, split, REC) opened off the window's
 // left edge. It was always right-aligned to its button, and when the header wraps (the Dashboard rail on at 1080p,
 // or a narrower lg/md window) ⋯ is the first thing on the header's second line, about 145 px in, so its 616 px group
-// started at −441 px, the rest under the mode bar. CW draws the same group. Now it opens on the side with room,
+// started at −441 px, the rest under the left rail the app had then. CW draws the same group. Now it opens on the side with room,
 // rightward first (components/HeaderOverflow `placeOverflow`, cockpit-panes.css `.ch-overflow-start`).
 //
 // The probe serves the REAL app with src/api.ts swapped for probe/waterfalls-api.ts, opens Phone and CW with fresh
-// storage, the rail off and on, at 1920×1080 (the reported screen), 1536×864 and 1440×900 (a narrow lg, and md, where
-// the header wraps without the rail too), 1920×1200 and 2560×1440 at 125 % (a wide lg), clicks ⋯ and asserts:
+// storage, the Dashboard rail off and on, at 1920×1080 (the reported screen), 1536×864 and 1440×900 (a narrow lg, and
+// md, where the header wraps without the Dashboard rail too), 1920×1200 and 2560×1440 at 125 % (a wide lg), clicks ⋯
+// and asserts:
 //   1. the open group lies inside the cockpit (`main`) and inside the window, to a px;
-//   2. it is the topmost thing at its four inner corners and its centre (nothing, the mode bar included, paints
-//      over it).
+//   2. it is the topmost thing at its four inner corners and its centre (nothing paints over it).
+// ⋯ exists at md and lg only (features/compactChrome): from xl up the cockpits draw the same controls in the header's
+// own line. So at the ultra-wides 3440×1440 and 5120×2160 (xxl and xxxl) the probe asserts that instead:
+//   3. no ⋯ is drawn, and the controls ⋯ would hold stand in the header, inside the cockpit and the window, each the
+//      topmost thing at its centre. SPLIT IS REQUIRED: both cockpits draw it always, so a header without it is a red.
+//      REC and the memories are OPTIONAL: a cockpit draws them only when it has them (a recorder, a memory to
+//      recall), so each is held to the same check where it is drawn and is not a red where it is not.
 // THE CONTROL, run every time: the group's old shape (right-aligned to the button, whatever the room) planted at
-// 1920×1080 with the rail on, on Phone. It must go red there; if it does not, the check cannot fail and the probe
-// says so instead of passing.
+// 1920×1080 with the Dashboard rail on, on Phone. It must go red there; if it does not, the check cannot fail and the probe
+// says so instead of passing. And for check 3, at 3440×1440 on Phone: split pushed out past the window's right edge
+// (it must read as outside), and split left in place under a planted overlay (it must read as covered).
 //
 // exit: 0 held everywhere · 1 a red, or a control that could not fail · 2 a screen never drew its ⋯
 import { createServer } from 'vite'
@@ -23,13 +30,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FHD_125, MID, WUXGA, at, metrics } from './sizes.mjs'
+import { FHD, FHD_125, MID, UW5K, UWQHD, WUXGA, at, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_API = join(UI, 'probe', '__overflow-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const SIZES = [FHD, FHD_125, MID, WUXGA, at(2560, 1440, 125)]
+const SIZES = [FHD, FHD_125, MID, WUXGA, at(2560, 1440, 125), UWQHD, UW5K]
 const SCREENS = ['phone', 'cw']
 // Every operating screen on, as an operator who uses them has it (a fresh install's profile leaves some off, and
 // the app then moves away from one it was opened on).
@@ -77,6 +84,25 @@ const MEASURE = `(() => {
     inside: q.left >= bound.l - 1 && q.right <= bound.r + 1, hits, topmost: Object.values(hits).every((h) => h === 'panel') }
 })()`
 
+/** The controls ⋯ holds at md and lg, where the cockpit draws them in the header's own line (xl and up). */
+const INLINE_MEMBERS = { split: '.ph-split', rec: '.ph-rec', memories: '.mem-strip' }
+/** Whether the header has drawn them inline: a size class above lg, and split (always drawn) on screen. */
+const INLINE_DRAWN = `(() => { const vp = document.documentElement?.getAttribute('data-viewport')
+  return !!vp && !['xs', 'sm', 'md', 'lg'].includes(vp) && [...document.querySelectorAll('main .cockpit-header .ph-split')].some((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0) })()`
+/** Each inline member against its cockpit and the window, and whether it is the topmost thing at its centre. */
+const MEASURE_INLINE = `((members) => {
+  const out = { inline: true, vp: document.documentElement.getAttribute('data-viewport'), more: !!(${VISIBLE_BTN}), members: [] }
+  for (const [name, sel] of Object.entries(members)) {
+    const e = [...document.querySelectorAll('main .cockpit-header ' + sel)].find((x) => x.closest('[hidden]') == null && x.getBoundingClientRect().width > 0)
+    if (!e) continue
+    const q = e.getBoundingClientRect(), m = e.closest('main').getBoundingClientRect()
+    const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+    out.members.push({ name, l: Math.round(q.left), r: Math.round(q.right), inside: q.left >= Math.max(0, m.left) - 1 && q.right <= Math.min(innerWidth, m.right) + 1 && q.top >= -1 && q.bottom <= innerHeight + 1,
+      topmost: !!t && (t === e || e.contains(t)) })
+  }
+  return out
+})(${JSON.stringify(INLINE_MEMBERS)})`
+
 async function measure(size, screen, railOn, plant) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -96,15 +122,21 @@ async function measure(size, screen, railOn, plant) {
     const ls = { 'nexus.workspace': 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', ...(railOn ? { 'nexus.dashrail.sections': JSON.stringify({ [screen]: true }) } : {}) }
     await ev(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
     await go(`${origin}/#${screen}`)
-    const drawn = async (tries) => {
-      for (let i = 0; i < tries; i++) { if (await ev(`!!(${VISIBLE_BTN})`)) return true; await sleep(250) }
+    const drawn = async (tries, what = `!!(${VISIBLE_BTN})`) => {
+      for (let i = 0; i < tries; i++) { if (await ev(what)) return true; await sleep(250) }
       return false
     }
-    // The header settles (fonts, the rail's width, the size class) before the click, and ⋯ must still be there.
+    // The header settles (fonts, the Dashboard rail's width, the size class) before the click, and ⋯ must still be there.
     const vp = () => ev(`JSON.stringify({ vp: document.documentElement.getAttribute('data-viewport'), hash: location.hash,
       btns: [...document.querySelectorAll('.ch-overflow-btn')].map((e) => ({ main: !!e.closest('main'), hidden: !!e.closest('[hidden]'), w: Math.round(e.getBoundingClientRect().width) })),
       heads: document.querySelectorAll(".cockpit-header").length, text: (document.querySelector("main") || document.body).innerText.slice(0, 400) })`)
-    if (!(await drawn(120))) return { error: `no ⋯ drawn (viewport ${await vp()})` }
+    // Above lg there is no ⋯: the header draws the group's controls in its own line, and those are measured.
+    if (await drawn(120, `!!(${VISIBLE_BTN}) || ${INLINE_DRAWN}`) && (await ev(INLINE_DRAWN))) {
+      await sleep(1200)
+      if (plant) await ev(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}; document.head.appendChild(s); return 1 })()`)
+      return await ev(MEASURE_INLINE)
+    }
+    if (!(await drawn(1))) return { error: `no ⋯ drawn (viewport ${await vp()})` }
     await sleep(1200)
     if (!(await drawn(20))) return { error: `⋯ went away as the page settled (viewport ${await vp()})` }
     if (plant) await ev(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}; document.head.appendChild(s); return 1 })()`)
@@ -122,10 +154,17 @@ try {
     for (const screen of SCREENS) {
       for (const railOn of [false, true]) {
         const r = await measure(size, screen, railOn, null)
-        const where = `${screen} ${size.name} (${size.w}×${size.h} CSS) rail ${railOn ? 'on' : 'off'}`
+        const where = `${screen} ${size.name} (${size.w}×${size.h} CSS) Dashboard rail ${railOn ? 'on' : 'off'}`
         if (r.error) {
           console.error(`overflow-probe: ${where}: ${r.error}`)
           code = Math.max(code, 2)
+          continue
+        }
+        if (r.inline) {
+          const bad = [...(r.more ? ['a ⋯ is drawn'] : []), ...(r.members.some((m) => m.name === 'split') ? [] : ['no split control in the header']),
+            ...r.members.filter((m) => !m.inside || !m.topmost).map((m) => `${m.name} at ${m.l}…${m.r} is ${m.inside ? '' : 'outside the cockpit or the window'}${m.inside || m.topmost ? '' : ' and '}${m.topmost ? '' : 'covered'}`)]
+          console.log(`overflow-probe: ${bad.length ? 'RED' : 'ok '} ${where} [${r.vp}]: no ⋯, in the header's line: ${r.members.map((m) => `${m.name} ${m.l}…${m.r}`).join(', ')}${bad.length ? ` — ${bad.join('; ')}` : ''}`)
+          if (bad.length) code = Math.max(code, 1)
           continue
         }
         const ok = r.inside && r.topmost
@@ -136,12 +175,30 @@ try {
   }
   const c = await measure(FHD, 'phone', true, OLD_SHAPE)
   if (c.error || (c.inside && c.topmost)) {
-    console.error(`overflow-probe: CONTROL FAILED — the old right-aligned shape held at 1920×1080 with the rail (${JSON.stringify(c)}); the check cannot fail`)
+    console.error(`overflow-probe: CONTROL FAILED — the old right-aligned shape held at 1920×1080 with the Dashboard rail (${JSON.stringify(c)}); the check cannot fail`)
     code = Math.max(code, 1)
   } else {
-    console.log(`overflow-probe: control caught — the old shape at 1920×1080 with the rail opens ${c.l}…${c.r}`)
+    console.log(`overflow-probe: control caught — the old shape at 1920×1080 with the Dashboard rail opens ${c.l}…${c.r}`)
   }
-  if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, rail off and on, 1440 to 2048 wide')
+  // CONTROL for the inline check: split pushed out past the window's right edge.
+  const ci = await measure(UWQHD, 'phone', false, 'main .cockpit-header .ph-split { position: relative !important; left: 4000px !important }')
+  const split = ci.inline ? ci.members.find((m) => m.name === 'split') : null
+  if (!split || split.inside) {
+    console.error(`overflow-probe: CONTROL FAILED — split pushed 4000 px to the right at 3440×1440 still read as inside (${JSON.stringify(ci)}); the inline check cannot fail`)
+    code = Math.max(code, 1)
+  } else {
+    console.log(`overflow-probe: control caught — split pushed out at 3440×1440 reads ${split.l}…${split.r}, outside`)
+  }
+  // CONTROL for the inline check's "topmost": the whole window under an overlay that is not split's own.
+  const cc = await measure(UWQHD, 'phone', false, '.shell-bar::after { content: ""; position: fixed; inset: 0; z-index: 2147483647 }')
+  const under = cc.inline ? cc.members.find((m) => m.name === 'split') : null
+  if (!under || under.topmost || !under.inside) {
+    console.error(`overflow-probe: CONTROL FAILED — split under a planted overlay at 3440×1440 still read as on top (${JSON.stringify(cc)}); the covered check cannot fail`)
+    code = Math.max(code, 1)
+  } else {
+    console.log(`overflow-probe: control caught — split under a planted overlay at 3440×1440 reads inside and covered`)
+  }
+  if (code === 0) console.log('overflow-probe: PASS — the ⋯ group opens inside the cockpit and on top, on Phone and CW, Dashboard rail off and on, 1440 to 2048 wide; at 3440 and 5120 wide, where there is no ⋯, its controls stand in the header inside the cockpit and on top')
   process.exitCode = code
 } finally {
   await browser.stop()

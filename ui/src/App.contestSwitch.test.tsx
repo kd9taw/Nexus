@@ -20,6 +20,7 @@
 // tests read the role by value.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen, within, act } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 
@@ -236,6 +237,8 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
   localStorage.setItem('nexus.features.wizardSeen', '1')
+  // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+  localStorage.setItem('nexus.shell.movedSeen', '1')
   localStorage.setItem('tempo-onboarded', '1')
   globalThis.ResizeObserver = class {
     observe() {}
@@ -276,7 +279,15 @@ afterEach(cleanup)
 // ⚠️ THE BUDGETS ARE FOR WORK, NOT A CLOCK: the whole App boots before the rail is there.
 const WAIT = { timeout: 30_000 }
 
-const railContest = () => screen.findByRole('button', { name: 'Contest — ARRL Field Day' }, WAIT)
+/** The settings have landed in App: asked for, answered, and rendered with (what the Contest button's
+ *  tooltip showed when every section was on one rail). Opening the Contest screen before they land
+ *  would not enter the contest, so every case waits here first. */
+async function settingsLanded(): Promise<void> {
+  await waitFor(() => expect(vi.mocked(api.getSettings).mock.results.some((r) => r.type === 'return')).toBe(true), WAIT)
+  await act(async () => {})
+  await act(async () => {})
+  await waitFor(() => expect(document.querySelector('nav.shell-areas')).not.toBeNull(), WAIT)
+}
 const screenSwitch = () =>
   within(document.querySelector('main.layout.single .fd-event-banner') as HTMLElement).getByRole('switch')
 const clubBoard = () => screen.queryByRole('button', { name: /club band board/i })
@@ -286,17 +297,16 @@ const roleButton = (name: 'Running' | 'S&P') =>
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
 
 async function openContest() {
-  fireEvent.click(await railContest())
+  await settingsLanded()
+  // The Events area opens on the Contest screen (its first section); the button there names the contest.
+  pressNav('Contest')
+  expect(screen.getByRole('button', { name: 'Contest — ARRL Field Day' })).toBeTruthy()
   await waitFor(() => expect(document.querySelector('main.layout.single .fd-event-banner')).not.toBeNull(), WAIT)
 }
 
 async function openSettingsContesting() {
-  const nav = await waitFor(() => {
-    const n = document.querySelector('nav.mode-nav')
-    expect(n).not.toBeNull()
-    return n as HTMLElement
-  }, WAIT)
-  fireEvent.click(within(nav).getByRole('button', { name: 'Settings' }))
+  await waitFor(() => expect(document.querySelector('nav.shell-areas')).not.toBeNull(), WAIT)
+  pressNav('Settings')
   fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }, WAIT))
   return waitFor(() => {
     const section = document.querySelector('#settings-contest-pick') as HTMLElement | null
@@ -314,7 +324,8 @@ describe('the switch is one click away, with the mode off', () => {
     // Entering would start a session the master switch does not know about.
     expect(setMode.mock.calls.some((c) => c[0] === 'fieldday-sp')).toBe(false)
     // What the mode reveals still follows the mode.
-    expect(clubBoard()).toBeNull()
+    // Greyed in place with the mode off: there, and it opens nothing.
+    expect(clubBoard()?.getAttribute('aria-disabled')).toBe('true')
   })
 
   it('CONTROL: with the mode on, opening it from FT8 enters the contest in S&P as it always has, never calling CQ, and the Club Board shows', async () => {
@@ -325,7 +336,7 @@ describe('the switch is one click away, with the mode off', () => {
     await waitFor(() => expect(engine.current).toEqual({ spec: 'fieldday-sp', queue: [], dxcall: null }), WAIT)
     expect(setMode.mock.calls.map((c) => c[0])).toEqual(['fieldday-sp'])
     await waitFor(() => expect(roleButton('S&P').getAttribute('aria-pressed')).toBe('true'), WAIT)
-    expect(clubBoard()).not.toBeNull()
+    expect(clubBoard()?.getAttribute('aria-disabled')).not.toBe('true')
   })
 })
 
@@ -360,7 +371,7 @@ describe('opening the screen keeps a station already in the contest in its role'
     await waitFor(() => expect(engine.current?.spec).toBe('fieldday-sp'), WAIT)
     fireEvent.click(roleButton('Running'))
     await waitFor(() => expect(roleButton('Running').getAttribute('aria-pressed')).toBe('true'), WAIT)
-    fireEvent.click(screen.getByRole('button', { name: /^FT weak-signal cockpit/ }))
+    pressNav('FT')
     await waitFor(() => expect(document.querySelector('main.layout.single .fd-event-banner')).toBeNull(), WAIT)
     await openContest()
     await settle()
@@ -401,7 +412,8 @@ describe('Settings and the screen agree, both ways, and across a restart', () =>
     })
     await waitFor(() => expect(station.current.fdActive).toBe(true), WAIT)
     // App re-read the settings: the rail now shows what the mode reveals.
-    await waitFor(() => expect(clubBoard()).not.toBeNull(), WAIT)
+    await waitFor(() => expect(clubBoard()?.getAttribute('aria-disabled')).not.toBe('true'), WAIT)
+    expect(clubBoard()).not.toBeNull()
     const inSettings = await openSettingsContesting()
     expect(inSettings.textContent).toBe('Stop contest…')
     // A restart: a new App reads the backend's settings, the file a launch reads.
@@ -463,7 +475,9 @@ describe('a pick saved in Settings while the mode is on switches, and the screen
       fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
     })
     await waitFor(() => expect(station.current.fdEvent).toBe('ilqp'), WAIT)
-    fireEvent.click(await screen.findByRole('button', { name: 'Contest — Illinois QSO Party' }, WAIT))
+    pressNav('Contest')
+    // The section's button names the contest just saved.
+    await screen.findByRole('button', { name: 'Contest — Illinois QSO Party' }, WAIT)
     await waitFor(() => expect(modeLines()[0]).toBe(SWITCHED), WAIT)
     // CONTROL: off and on at the screen is no switch, and the line goes.
     await act(async () => {
@@ -551,7 +565,7 @@ describe('"Work this contest in CW / in Phone"', () => {
       station.current = { ...station.current, fdActive: true }
       engine.current = entered('chat')
       render(<App />)
-      await railContest()
+      await settingsLanded()
       await ask(view)
       await waitFor(() => expect(shown()).toBe(view), WAIT)
       await waitFor(() => expect(engine.current).toEqual({ spec: 'fieldday-sp', queue: [], dxcall: null }), WAIT)
@@ -564,7 +578,7 @@ describe('"Work this contest in CW / in Phone"', () => {
     station.current = { ...station.current, fdActive: true }
     engine.current = entered('fieldday-run')
     render(<App />)
-    await railContest()
+    await settingsLanded()
     await ask('cw')
     await waitFor(() => expect(shown()).toBe('cw'), WAIT)
     await settle()
@@ -575,7 +589,7 @@ describe('"Work this contest in CW / in Phone"', () => {
   it('CONTROL: another key, or a request for another screen, moves nothing', async () => {
     station.current = { ...station.current, fdActive: true }
     render(<App />)
-    await railContest()
+    await settingsLanded()
     await ask('cw', 'nexus.contest.entryCall')
     await ask('operate')
     await settle()

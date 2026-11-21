@@ -60,7 +60,7 @@ import { BoardFrame } from './BoardFrame'
 import { boardCatalog, coerceBoard, importBoard, namesTxControl, type Board, type BoardCatalog } from './boardSchema'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
 import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsOn, type NamedBoard } from './boardGen.testkit'
-import { MAX_ITEMS } from './boardGrid'
+import { BOARD_TIERS, MAX_ITEMS } from './boardGrid'
 import { TX_CALLS_REVIEWED, isTransmitCall } from './txApi.testkit'
 
 // Every board renders up to 34 widgets and settles their mocked fetches; under a loaded full suite that
@@ -324,7 +324,7 @@ describe('the boards swept are what the sweep claims', () => {
     console.info(`boards.safety: ${distinct} distinct seeded layouts over ${OPERATING_FRAME_IDS.length} frames × ${SEEDS} seeds`)
     expect(distinct).toBe(OPERATING_FRAME_IDS.length * SEEDS)
     const layouts = seeded.flatMap((b) => Object.entries(b.board.layouts))
-    expect(new Set(layouts.map(([t]) => t))).toEqual(new Set(['xs', 'sm', 'md', 'lg', 'xl']))
+    expect(new Set(layouts.map(([t]) => t))).toEqual(new Set(BOARD_TIERS))
     expect(Math.max(...layouts.map(([, l]) => l!.cols)), 'no layout wider than 6 tracks').toBeGreaterThan(6)
     expect(layouts.some(([, l]) => l!.cells.some((c) => c.h > 3)), 'no tall span').toBe(true)
     expect(layouts.some(([, l]) => l!.rowWeights?.some((w) => w !== 1)), 'no row weight').toBe(true)

@@ -1,0 +1,208 @@
+// @vitest-environment jsdom
+//
+// THE SLOT TIMING ON THE SCREENS WITH NO COCKPIT (the countdown, the clock chip with Repair clock, DT),
+// and what it does when the second row's line is full.
+//
+// The top bar drew the slot timing on every screen it stood over, so the eleven screens whose row
+// carries the four transmit buttons keep it, in the row's tools. There the row is fitted (useBarFit):
+// when its line cannot hold the timing beside the transmit buttons, the timing folds behind one
+// button whose face is the clock chip, and nothing is taken from the operator: the button opens the
+// whole of it. jsdom lays nothing out, so the fit level is handed to the row here; that the level
+// follows the window, and that the transmit buttons never move for it, is real Chrome's to hold
+// (scripts/browser-probe --desktop shell).
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { render, cleanup, fireEvent, within } from '@testing-library/react'
+import { ChromeBars } from './chrome.testkit'
+import type { RadioStatus } from '../types'
+import type { View } from '../features/registry'
+import { EN } from '../i18n'
+import { repairClock } from '../api'
+
+vi.mock('../api', () => ({
+  appVersion: vi.fn(() => Promise.resolve('0.0.0')),
+  repairClock: vi.fn(() => Promise.resolve(true)),
+}))
+// The row's fit level, as this file sets it; never past the last level the row asks for, as the
+// real hook never is.
+const fit = vi.hoisted(() => ({ level: 0, asked: [] as number[] }))
+vi.mock('./useBarFit', async (actual) => {
+  const real = await actual<typeof import('./useBarFit')>()
+  return {
+    ...real,
+    useBarFit: (_bar: unknown, _words: string, max: number = real.FIT_MAX) => {
+      // The global bar asks for its six levels; every other caller is the row.
+      if (max === real.FIT_MAX) return 0
+      fit.asked.push(max)
+      return Math.min(fit.level, max)
+    },
+  }
+})
+
+beforeEach(() => {
+  fit.level = 0
+  fit.asked = []
+  document.documentElement.dataset.viewport = 'md'
+  vi.mocked(repairClock).mockClear()
+})
+afterEach(() => {
+  cleanup()
+  delete document.documentElement.dataset.viewport
+})
+
+const radio = {
+  dialMhz: 14.074,
+  band: '20m',
+  sideband: 'USB',
+  rigMode: 'USB',
+  rigConfirmed: true,
+  nextSlotMs: 7300,
+  txEven: true,
+  txCycleAuto: true,
+  txEnabled: false,
+  txAllowed: true,
+  transmitting: false,
+  tuning: false,
+  qsoRecording: false,
+  catOk: true,
+  timeSyncOk: true,
+  clockOffsetMs: 420,
+  clockAgeSecs: 60,
+  clockServers: 3,
+  clockRepairAvailable: true,
+} as unknown as RadioStatus
+
+function bars(view: View, over: Record<string, unknown> = {}) {
+  const noop = () => {}
+  const halt = vi.fn()
+  const r = render(
+    <ChromeBars
+      mycall="KD9TAW"
+      mygrid="EN52xa"
+      radio={radio}
+      link={{ tier: 'FT8', dtSec: 0.7 } as never}
+      bandPlan={[]}
+      onSetFrequency={noop}
+      onSetTxEnabled={noop}
+      onSetTune={noop}
+      onHaltTx={halt}
+      onSetTxEven={noop}
+      onSetTxCycleAuto={noop}
+      onSetHoldTxFreq={noop}
+      tier="FT8"
+      onTierChange={noop}
+      onOpenGuide={noop}
+      field={false}
+      onFieldChange={noop}
+      view={view}
+      {...over}
+    />,
+  )
+  return { ...r, halt, row: r.container.querySelector('.shell-row') as HTMLElement }
+}
+
+const NO_COCKPIT: View[] = ['logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'settings']
+const four = (row: HTMLElement) => [...row.querySelectorAll('.op-controls > button')].map((b) => b.textContent)
+
+describe('the slot timing on the screens with no cockpit', () => {
+  it.each(NO_COCKPIT)('%s: the countdown, the clock chip with Repair clock, and DT are in the row’s tools, and the four transmit buttons are still the row’s last item', (view) => {
+    const { row } = bars(view)
+    const tools = row.querySelector('.shell-tools')!
+    expect(tools.querySelector(':scope > .slot-clock .slot-count')!.textContent).toBe('7.3s')
+    expect(tools.querySelector(':scope > .clock-stack > .timesync')!.textContent).toBe(EN['topbar.clock.corrected.label'].replace('{{offset}}', '+0.42s'))
+    expect(within(tools as HTMLElement).getByRole('button', { name: EN['topbar.clock.repair.label'] })).toBeTruthy()
+    expect(tools.querySelector(':scope > .dt-readout')!.textContent).toBe('DT +0.7s')
+    expect(tools.querySelector(':scope > .dt-readout')!.classList.contains('bad')).toBe(true)
+    expect(row.lastElementChild!.classList.contains('op-controls')).toBe(true)
+    expect(four(row)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
+  })
+
+  it('Repair clock there is the same press: one call', () => {
+    const { row } = bars('logbook')
+    fireEvent.click(within(row).getByRole('button', { name: EN['topbar.clock.repair.label'] }))
+    expect(repairClock).toHaveBeenCalledTimes(1)
+  })
+
+  it('the row is fitted only where it carries the transmit buttons and the timing is drawn: from md up, never on a cockpit or an FT screen', () => {
+    bars('logbook')
+    expect(fit.asked[fit.asked.length - 1]).toBe(3)
+    cleanup()
+    for (const vp of ['xs', 'sm']) {
+      document.documentElement.dataset.viewport = vp
+      bars('logbook')
+      expect(fit.asked[fit.asked.length - 1], vp).toBe(0)
+      cleanup()
+    }
+    document.documentElement.dataset.viewport = 'md'
+    for (const view of ['operate', 'chat', 'cw', 'sats'] as View[]) {
+      bars(view)
+      expect(fit.asked[fit.asked.length - 1], view).toBe(0)
+      cleanup()
+    }
+  })
+})
+
+describe('the slot timing when the row’s line is full', () => {
+  it('level 1 takes only the area’s word from the row: the timing is still in the line', () => {
+    fit.level = 1
+    const { row } = bars('logbook')
+    expect(row.dataset.fit).toBe('1')
+    expect(row.querySelector('.shell-tools > .slot-clock')).not.toBeNull()
+    expect(row.querySelector('.shell-timing')).toBeNull()
+  })
+
+  it.each([2, 3])('level %i: it is behind one button whose face is the clock chip; nothing else in the row changes, and the level is published for the sheet', (level) => {
+    const inline = bars('logbook')
+    const before = [...inline.row.querySelector('.shell-tools')!.children].map((c) => c.className.split(' ')[0])
+    cleanup()
+    fit.level = level
+    const { row } = bars('logbook')
+    expect(row.dataset.fit).toBe(String(level))
+    const after = [...row.querySelector('.shell-tools')!.children].map((c) => c.className.split(' ')[0])
+    // The three timing cells give their place to the one button; every other tool keeps its place.
+    expect(after).toEqual(before.flatMap((c) => (c === 'slot-clock' ? ['shell-timing'] : c === 'clock-stack' || c === 'dt-readout' ? [] : [c])))
+    const button = row.querySelector('.shell-timing > button.shell-timing-btn')!
+    expect(button.querySelector('.timesync')!.textContent).toBe(EN['topbar.clock.corrected.label'].replace('{{offset}}', '+0.42s'))
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(row.querySelector('[role="dialog"]')).toBeNull()
+    expect(row.lastElementChild!.classList.contains('op-controls')).toBe(true)
+    expect(four(row)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
+  })
+
+  it('the button opens the whole of the timing, Repair clock included; Esc closes it and the keyboard is back on the button', () => {
+    fit.level = 2
+    const { row } = bars('logbook')
+    const button = row.querySelector<HTMLButtonElement>('.shell-timing-btn')!
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    const panel = within(row).getByRole('dialog', { name: EN['frame.timing.title'] })
+    expect(button.getAttribute('aria-controls')).toBe(panel.id)
+    expect(panel.querySelector('.slot-clock .slot-count')!.textContent).toBe('7.3s')
+    expect(panel.querySelector('.clock-stack > .timesync')).not.toBeNull()
+    expect(panel.querySelector('.dt-readout')!.textContent).toBe('DT +0.7s')
+    fireEvent.click(within(panel).getByRole('button', { name: EN['topbar.clock.repair.label'] }))
+    expect(repairClock).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(row.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('a press outside closes the panel; a press inside it does not', () => {
+    fit.level = 3
+    const { row } = bars('logbook')
+    fireEvent.click(row.querySelector('.shell-timing-btn')!)
+    fireEvent.pointerDown(row.querySelector('[role="dialog"] .dt-readout')!)
+    expect(row.querySelector('[role="dialog"]')).not.toBeNull()
+    fireEvent.pointerDown(row.querySelector('.op-controls')!)
+    expect(row.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('Stop TX in the row is the same button and the same call with the timing folded and its panel open', () => {
+    fit.level = 3
+    const { row, halt } = bars('fieldDay')
+    fireEvent.click(row.querySelector('.shell-timing-btn')!)
+    const stop = row.querySelector<HTMLButtonElement>('.op-controls [data-stop-control="stop-tx"]')!
+    expect(stop.disabled).toBe(false)
+    fireEvent.click(stop)
+    expect(halt).toHaveBeenCalledTimes(1)
+  })
+})

@@ -126,7 +126,7 @@ import { clampReplay, replayFlux, replayStart, replayWindow, REPLAY_SPAN_SECS } 
 import { regionsShown, regionsDayLabel, regionsUntil } from '../sunRegions'
 import { ReplayBar, ReplayButton } from './prop/ReplayBar'
 import { regionWithLimb } from './prop/SunRegionsDisc'
-import { useViewportClass } from '../useViewport'
+import { useViewportClass, viewportAtLeast } from '../useViewport'
 // The base geography (Natural Earth 1:110m/50m/10m by zoom, public domain) and the shaded relief
 // laid over the World view's land (Natural Earth's hillshade, public domain). See basemap.ts.
 import {
@@ -1232,7 +1232,7 @@ export function MapView({
   const flareRings = useMemo(() => (flareFoot ? bandRings(flareFoot, replayAt ?? nowMs) : []), [flareFoot, replayAt, nowMs])
   // Ring labels only where there is room for them (md and up).
   const viewport = useViewportClass()
-  const ringLabels = viewport === 'md' || viewport === 'lg' || viewport === 'xl'
+  const ringLabels = viewportAtLeast(viewport, 'md')
   const scrubHour = scrubMs != null ? new Date(scrubMs).getUTCHours() : null
   // Amateur satellites — polled only while the layer is on (subpoints move
   // ~4°/min; 30 s keeps dots honest without hammering the 10-min view cache).

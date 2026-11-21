@@ -6,8 +6,8 @@
 // unallocated (in no box at all); every pane column ending in a pane that reaches its foot.
 //
 // HOW IT MEASURES. Every section of the real app (save Satellites and Awards, below) (probe/realapp.mjs) at every screen of probe/sizes.mjs `SPEC`, at the
-// app's own fit. The window is cut into 8 px cells and each cell is CHROME (inside the top bar, the now-bar, the left
-// rail, a cockpit header, a TX strip, FT's QSO strip or a TX dock), CONTENT (inside a pane, a panel, a waterfall or a
+// app's own fit. The window is cut into 8 px cells and each cell is CHROME (inside the global bar, its second row, a
+// cockpit header, a TX strip, FT's QSO strip or a TX dock), CONTENT (inside a pane, a panel, a waterfall or a
 // canvas) or UNALLOCATED (neither): the dead-space audit's metric, unchanged, so today's numbers and the round-5 mocks'
 // are computed the same way. Also read: the chrome above the content and below it (px), and every pane COLUMN's TAIL —
 // for each box whose children include pane frames, how far its last visible frame stops short of its foot when the box
@@ -81,7 +81,7 @@ const SIZES = process.env.SPACE_SIZES ? SPEC.filter((e) => process.env.SPACE_SIZ
 
 // The dead-space audit's classification, verbatim: which boxes are chrome and which are content.
 const CFG = {
-  chrome: ['.topbar', '.now-bar', '.mode-nav', '.cockpit-header', '.cockpit-txstrip', '.cockpit-qso', '.cockpit-txdock'],
+  chrome: ['.shell-bar', '.shell-row', '.cockpit-header', '.cockpit-txstrip', '.cockpit-qso', '.cockpit-txdock'],
   content: ['.pane-frame', '.panel', '.cockpit-waterfall', 'canvas'],
 }
 const measureOf = (kind) => `((cfg) => {

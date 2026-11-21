@@ -14,6 +14,7 @@
 // DashRail.stopLine.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -59,7 +60,8 @@ async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
 
 const railEl = () => document.querySelector<HTMLElement>('.dash-rail')
 const shellMarked = () => document.querySelector('.shell')?.hasAttribute('data-dash-rail') ?? false
-const nowSwitch = () => within(document.querySelector<HTMLElement>('.now-bar')!).queryByRole('button', { name: 'Dashboard' })
+// The Dashboard switch is the global bar's own, beside the NOW chips (it never folds away with them).
+const nowSwitch = () => within(document.querySelector<HTMLElement>('header.shell-bar')!).queryByRole('button', { name: 'Dashboard' })
 /** The visible cockpit's ⊞ Panels menu, opened. Hidden keep-alive cockpits are out of the a11y tree. */
 function openPanels(): HTMLElement {
   const buttons = screen.getAllByRole('button', { name: /^⊞ Panels/ }).filter((b) => !railEl()?.contains(b))
@@ -69,11 +71,7 @@ function openPanels(): HTMLElement {
 }
 /** ModeNav's button for a section, by its visible label. */
 function navTo(label: string): void {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, `no navigation button labelled ${label}`).toBeTruthy()
-  fireEvent.click(btn!)
+    pressNav(label)
 }
 
 beforeEach(() => {

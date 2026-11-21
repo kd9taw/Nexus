@@ -458,7 +458,7 @@ describe('the tier is the CANVAS’S width class, not the window’s', () => {
   })
 
   it('a canvas as wide as the window agrees with the window', () => {
-    expect(resolveLayout(layouts, { tier: 'xl', width: 3400, fontPx: 14 }, sizing)).toMatchObject({ tier: 'xl', cols: 3 })
+    expect(resolveLayout(layouts, { tier: 'xxl', width: 3400, fontPx: 14 }, sizing)).toMatchObject({ tier: 'xxl', cols: 3 })
   })
 
   it('before the canvas is measured, the window’s class decides', () => {

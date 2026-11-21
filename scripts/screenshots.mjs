@@ -132,10 +132,21 @@ async function main() {
     await page.reload({ waitUntil: 'networkidle0' })
     await settle(page)
     for (const v of VIEWS) {
-      const clicked = await page.evaluate((label) => {
-        const btn = [...document.querySelectorAll('button.mode-btn')].find((b) =>
-          (b.textContent || '').trim().toLowerCase().includes(label.toLowerCase()),
-        )
+      const clicked = await page.evaluate(async (label) => {
+        // A section is in the second row when its area is on screen; otherwise its area's button in the
+        // global bar brings its row up first. An area of one screen (Conditions, Settings) is its own button.
+        const named = (sel) =>
+          [...document.querySelectorAll(sel)].find((b) => (b.textContent || '').trim().toLowerCase().includes(label.toLowerCase()))
+        let btn = named('button.shell-section')
+        if (!btn) {
+          for (const area of document.querySelectorAll('button.shell-area:not(.reserved)')) {
+            area.click()
+            await new Promise((r) => setTimeout(r, 500))
+            btn = named('button.shell-section')
+            if (btn) break
+          }
+        }
+        btn = btn ?? named('button.shell-area')
         if (btn) {
           btn.click()
           return true

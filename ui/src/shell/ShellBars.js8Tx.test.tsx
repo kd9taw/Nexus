@@ -11,7 +11,7 @@
 // engine's modes declare today.
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { render, cleanup, screen } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus, Tier } from '../types'
 import { isRxOnly } from '../types'
 

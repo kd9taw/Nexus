@@ -2,7 +2,7 @@
 // (ui/probe/stopabove-probe.mjs drives it). jsdom neither stacks nor hit-tests, so nothing else can see whether the
 // click where Stop TX is drawn reaches it with an overlay open.
 //
-// The real TopBar as the Logbook gives it (its TX cluster on: TX, Tune, Stop TX, and the band pill), inside the real
+// The shell's real bars as the Logbook has them (the row's four transmit buttons, and the band pill in the bar), inside the real
 // `.app` with the real useViewport, on the app's stylesheets, with the real StopLayer, and ONE overlay over it, chosen
 // by `?overlay=`: `dialog` (a ui/Dialog with a field in it), `confirm` (a ConfirmHost question), `logconfirm` (the
 // prompt to log), `radiopicker` (the launch radio picker), `scrim` (an aria-modal `.logconfirm-backdrop` as the
@@ -16,9 +16,10 @@
 // control that must come back NOT drawn whole.
 import '../styles.css'
 import '../cockpit-panes.css'
+import '../shell/shell.css'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TopBar } from '../components/TopBar'
+import { ChromeBars as TopBar } from '../shell/chrome.testkit'
 import { StopLayer } from '../components/StopLayer'
 import { Dialog } from '../components/ui/Dialog'
 import { ConfirmHost, confirmDialog } from '../confirm'

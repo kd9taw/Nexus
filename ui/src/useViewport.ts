@@ -10,7 +10,18 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 // <html>. CSS keys off `[data-viewport='xs'|'sm'|…]` instead of raw-px media
 // queries, so breakpoints are correct at any zoom.
 
-export type ViewportClass = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+//
+// THE TIERS, narrowest first: xs < 768, sm < 1100, md < 1600, lg < 2400, xl < 3200, xxl < 4400, xxxl.
+// `xxl` is where an ultra-wide has room for the side stage beside a cockpit (3440×1440, 3840×1600, 4K at
+// 100 %); `xxxl` is where there is room for a second one (5120×2160). A rule or a component that means
+// "this wide OR WIDER" must say so for every tier above its own: a stylesheet lists each tier's selector
+// (scripts/widen-xl-tier.mjs writes the xxl and xxxl twins of every `[data-viewport='xl']` rule, and is
+// re-run after a merge that brings a new one), and code asks `viewportAtLeast`, never `=== 'xl'`.
+
+export type ViewportClass = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'xxl' | 'xxxl'
+
+/** Every size class, narrowest first. */
+export const VIEWPORT_TIERS: readonly ViewportClass[] = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl']
 
 /** Map an EFFECTIVE (zoom-adjusted) CSS width to a size class. Pure + testable. */
 export function classifyViewport(effW: number): ViewportClass {
@@ -18,10 +29,18 @@ export function classifyViewport(effW: number): ViewportClass {
   if (effW < 1100) return 'sm'
   if (effW < 1600) return 'md'
   if (effW < 2400) return 'lg'
-  return 'xl'
+  if (effW < 3200) return 'xl'
+  if (effW < 4400) return 'xxl'
+  return 'xxxl'
 }
 
-const VIEWPORT_CLASSES: readonly string[] = ['xs', 'sm', 'md', 'lg', 'xl']
+/** Whether `vc` is `tier` or wider. False while nothing is published (null), as every reader of the
+ *  class treats that moment: nothing wide is assumed before the first stamp. */
+export function viewportAtLeast(vc: ViewportClass | null, tier: ViewportClass): boolean {
+  return vc != null && VIEWPORT_TIERS.indexOf(vc) >= VIEWPORT_TIERS.indexOf(tier)
+}
+
+const VIEWPORT_CLASSES: readonly string[] = VIEWPORT_TIERS
 
 function readViewportClass(): ViewportClass | null {
   const v = document.documentElement.getAttribute('data-viewport')

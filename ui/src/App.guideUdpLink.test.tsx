@@ -132,6 +132,8 @@ beforeEach(() => {
   // A station that has been through the first-run wizard, so nothing covers the top bar.
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
   localStorage.setItem('nexus.features.wizardSeen', '1')
+  // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+  localStorage.setItem('nexus.shell.movedSeen', '1')
   globalThis.ResizeObserver = class {
     observe() {}
     unobserve() {}

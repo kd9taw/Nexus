@@ -74,6 +74,9 @@ interface SeamDrag {
   at: (ev: PointerEvent) => number
   paint: (v: number) => void
   restore: () => void
+  /** The drag is over, however it ended (a release, a cancel, the divider going away): called first,
+   *  before the release commits or the cancel restores. */
+  done?: () => void
 }
 
 /** What the one element needs from its kind. Values are in the kind's own unit: CSS px, or a
@@ -134,6 +137,7 @@ function SeamHandle(h: HandleProps) {
       window.removeEventListener('pointercancel', cancel)
       document.body.classList.remove('resizing')
       inFlight.current = null
+      d.done?.()
     }
     const move = (ev: PointerEvent) => {
       moved = true
@@ -423,6 +427,18 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
   const current = (b: StripBox) => clampIn(b, painted.current != null ? (painted.current / 100) * b.span : stripSize(b.z))
   const fitRef = useRef(fit)
   fitRef.current = fit
+  // A DRAG IN FLIGHT IS NOT RE-FITTED. The drag paints the strip's size live, which resizes the strip's
+  // neighbours, and they are watched (below): a re-fit there paints the STORED preference, so every frame
+  // of the drag put the divider back where it started. It stood still under the pointer, jumped on
+  // release, and the browser reported a ResizeObserver loop for each frame. Set as a drag begins, cleared
+  // as it ends (release, cancel, or the divider going away); the release then commits into the box as it
+  // is, which is the re-fit.
+  // A RESIZE SKIPPED UNDER A PRESS IS NOT LOST. A press can end with no commit (a release that never
+  // moved, or a cancel): a neighbour that resized while it was held (a header gaining or losing a line)
+  // is re-fitted as the press ends, or the strip keeps the stale fit and Stop TX below it stands off
+  // until some later resize. A cancel restores by re-fitting too: a drag never changes the preference.
+  const dragging = useRef(false)
+  const missed = useRef(false)
 
   // Before first paint, and on every resize of the container: a window resize, a zoom change, and
   // a kept-alive host shown again (it mounted at 0×0, where nothing could be clamped).
@@ -447,7 +463,8 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     const watched = new Set<Element>()
     const ro = new ResizeObserver(() => {
       watch(container())
-      fitRef.current()
+      if (dragging.current) missed.current = true
+      else fitRef.current()
     })
     function watch(e: Element | null) {
       if (e && !watched.has(e)) {
@@ -464,8 +481,12 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     // header that lost a line left the waterfall at its old ceiling and Stop TX moved up by the difference (FT at
     // 1024×768, CAT lost: 28 px, measured). So each of them is watched: a re-fit is idempotent, so the ones that only
     // follow the strip cost one more measure and no loop.
+    // IN A PARENT WITH A BOX, ITS NEIGHBOURS THERE AS WELL. A parent of fixed height (a cockpit shell, as tall as the
+    // window lets it be) does not resize when one of them does either: RTTY's header wrapped onto a second line as the
+    // fonts arrived, the shell kept its height, and the waterfall's divider went on announcing the 141 px it could
+    // take under a one-line header while it stood at 109 (measured at 1366×768 at 175 %), until the window resized.
     const box = container()
-    if (box && box !== el) for (const sib of [...Array.from(box.children), ...Array.from(el.children)]) if (sib !== strip.current) watch(sib)
+    if (box) for (const sib of new Set([...(box !== el ? Array.from(box.children) : []), ...Array.from(el.children)])) if (sib !== strip.current) watch(sib)
     if (ownSize && strip.current) ro.observe(strip.current)
     return () => ro.disconnect()
   }, [strip, ownSize, after, findTries])
@@ -516,17 +537,19 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
         // size that is its rendered size, so the first paint lands exactly where it stood.
         const start = current(b)
         const p0 = axis === 'y' ? e.clientY : e.clientX
-        const was = painted.current
+        dragging.current = true
+        missed.current = false
         return {
           at: (ev) => clampIn(b, start + ((after ? -1 : 1) * ((axis === 'y' ? ev.clientY : ev.clientX) - p0)) / b.z),
           paint: (px) => write(b, px),
-          restore: () => {
-            if (was == null) {
-              b.host.style.removeProperty(varName)
-              mark(false)
-            } else b.host.style.setProperty(varName, `${was}%`)
-            painted.current = was
+          done: () => {
+            dragging.current = false
+            if (missed.current) {
+              missed.current = false
+              fitRef.current()
+            }
           },
+          restore: () => fitRef.current(),
         }
       }}
     />

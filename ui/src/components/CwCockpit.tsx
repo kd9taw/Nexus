@@ -2755,8 +2755,12 @@ export function CwCockpit({
             title={t('cockpit.header.more.title')}
             badges={
               <>
-                {snap.radio.splitTxMhz != null && <span className="ch-overflow-badge">{SPLIT}</span>}
-                {recording && <span className="ch-overflow-badge">● {REC}</span>}
+                {/* Both plates are always drawn, each hidden while it has nothing to say: the ⋯ button is
+                    one width in every state. A plate that came and went with a recording widened the
+                    button, and where the header's last group stood within that width of its line's end
+                    the group took a second line and moved the cockpit, Stop TX with it. */}
+                <span className={`ch-overflow-badge${snap.radio.splitTxMhz != null ? '' : ' ch-overflow-badge-off'}`}>{SPLIT}</span>
+                <span className={`ch-overflow-badge${recording ? '' : ' ch-overflow-badge-off'}`}>● {REC}</span>
               </>
             }
           >

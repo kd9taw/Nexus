@@ -15,7 +15,7 @@
 // tell the operator to go set their clock.
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus } from '../types'
 import { EN } from '../i18n'
 
@@ -45,6 +45,7 @@ function renderBar(clock: Record<string, unknown>) {
   const noop = () => {}
   return render(
     <TopBar
+      ftScreen
       mycall="KD9TAW"
       mygrid="EN52xa"
       radio={{ ...base, ...clock } as RadioStatus}

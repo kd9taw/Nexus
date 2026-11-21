@@ -86,10 +86,10 @@ function panel(classes: string, tier: string): HTMLElement {
 }
 
 const FIELDDAY = 'conversation panel fieldday'
-const TIERS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+const TIERS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 /** The tiers where a 1100px cap can bind at all — classifyViewport starts md at 1100
  *  effective px, so below that the cap is inert by arithmetic. */
-const WIDE = ['md', 'lg', 'xl'] as const
+const WIDE = ['md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 
 describe('the Field Day dashboard is not wearing the operating workspace', () => {
   /** The `case 'fieldDay':` arm of App's workspace switch, on its own. Read from source
@@ -332,7 +332,7 @@ describe('prose inside keeps a measure of its own where the panel outgrew the ol
   }
 
   it('lg and xl: every sentence block is held to 90ch, the measure Repeaters’ notes got when that page went full width', () => {
-    for (const t of ['lg', 'xl'] as const) {
+    for (const t of ['lg', 'xl', 'xxl', 'xxxl'] as const) {
       expect(measures(t), `[data-viewport='${t}']`).toEqual([
         '.fd-mode-line → 90ch',
         '.fd-score-note → 90ch',
@@ -358,7 +358,7 @@ describe('prose inside keeps a measure of its own where the panel outgrew the ol
     // read their measures through these two properties; ContestView.measure.test.tsx renders them.
     for (const t of TIERS) {
       const p = contestScreen(t, 'main').querySelector('.fieldday')!
-      const wide = t === 'lg' || t === 'xl'
+      const wide = (WIDE as readonly string[]).includes(t) && t !== 'md'
       expect([applied(p, '--fd-prose-measure'), applied(p, '--fd-control-measure')], `[data-viewport='${t}']`).toEqual(
         wide ? ['90ch', '520px'] : [null, null],
       )

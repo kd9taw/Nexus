@@ -14,6 +14,7 @@
 // What may and may not come back, case by case, is LogEntry.draft.test.tsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -52,11 +53,7 @@ async function mountOn(view: string): Promise<void> {
 
 /** ModeNav's button for a section, by its visible label. */
 async function navTo(label: string): Promise<void> {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, `no navigation button labelled ${label}`).toBeTruthy()
-  fireEvent.click(btn!)
+    pressNav(label)
   await act(async () => {})
 }
 

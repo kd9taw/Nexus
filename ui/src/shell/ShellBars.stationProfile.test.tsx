@@ -6,7 +6,7 @@
 // shown but cannot change the call the station transmits under.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus, StationProfileChoice } from '../types'
 import { setRemoteStation } from '../features/durableStore'
 
@@ -60,13 +60,13 @@ describe('the My station picker', () => {
 
   it('is the callsign block itself, so it adds nothing to the bar’s line', () => {
     const { container } = renderBar({ stationProfiles: both, activeStationProfile: 'home', onSwitchStationProfile: vi.fn() })
-    const id = container.querySelector('header.topbar .brand > .mycall')
+    const id = container.querySelector('header.shell-bar > .mycall')
     expect(id?.classList.contains('mycall-picker')).toBe(true)
     expect(id?.querySelector('select.station-profile-picker'), 'the select stands inside the callsign block').toBe(screen.getByLabelText('Station profile'))
-    expect(container.querySelector('.brand > select'), 'no select of its own in the bar’s line').toBeNull()
+    expect(container.querySelector('header.shell-bar > select'), 'no select of its own in the bar’s line').toBeNull()
     cleanup()
     // Control: no profiles, the plain callsign block.
-    const plain = renderBar({ stationProfiles: undefined }).container.querySelector('.brand > .mycall')
+    const plain = renderBar({ stationProfiles: undefined }).container.querySelector('header.shell-bar > .mycall')
     expect(plain?.classList.contains('mycall-picker')).toBe(false)
     expect(plain?.querySelector('select')).toBeNull()
   })

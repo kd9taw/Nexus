@@ -2,7 +2,7 @@
 // `scripts/browser-probe --desktop stopvisible`.
 //
 // THE GUARANTEE. On every cockpit (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS, JS8), at every size class
-// xs-xl, at 100-175 % and the app's own fit, in every language, at least one Stop TX (`.op-btn.stop`, halt_tx) is
+// xs-xxxl, at 100-175 % and the app's own fit, in every language, at least one Stop TX (`.op-btn.stop`, halt_tx) is
 // FULLY inside the window and the topmost thing over its whole face, with nothing scrolled: the screen as it opens,
 // whatever the radio is doing. Not "reachable by scrolling": an operator who needs Stop TX has no time to look for it.
 // digishell holds the stops at every scroll position of the screens it opens in the plain state; this probe adds the
@@ -51,7 +51,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200 } from './sizes.mjs'
+import { FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -70,11 +70,12 @@ const lab = ([W, H, D = 1]) => `${W}×${H}${D === 1 ? '' : ` (OS ${Math.round(D 
 const OFF = [[700, 800], [900, 600], [1200, 750]]
 /** [scale ('auto' = the app's own fit), sizes, languages]: one page per view × scale × language, resized through its sizes.
  *  The scale is the app's own; the floor's row is 1366×768 at the OS's 175 % (a 780×438 window at ratio 1.75), the same
- *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % (the widest) and at the OS's 200 %. */
+ *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % and at the OS's 200 %. */
 const CI = [
   ['175', [[700, 800], [900, 600], px(LAPTOP)], ['en', 'ru']],
   ['150', [[900, 600], px(LAPTOP)], ['en']],
-  ['100', [px(FLOOR), px(UHD), px(UHD_200)], ['en']],
+  // …and the redesign's ultra-wides (probe/sizes.mjs SPEC): 3440×1440 and 4K are the xxl tier, 5120×2160 the xxxl.
+  ['100', [px(FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
   ['auto', [[1200, 750], px(FLOOR)], ['en']],
 ]
 const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
@@ -178,7 +179,7 @@ const MEASURE = `(() => {
       const t = document.elementFromPoint(x, y)
       if (!(t === b || b.contains(t))) { covered++; by ??= name(t) }
     }
-    return { where: b.closest('.cockpit-qso') ? 'strip' : b.closest('.cockpit-txstrip') ? 'strip' : b.closest('.topbar, header') ? 'bar' : 'other',
+    return { where: b.closest('.cockpit-qso') ? 'strip' : b.closest('.cockpit-txstrip') ? 'strip' : b.closest('.shell-row, .shell-bar, header') ? 'bar' : 'other',
       box: [q.left, q.top, q.width, q.height].map((v) => Math.round(v)), inside, covered, by, ok: inside && covered === 0 }
   })
   lift.remove()

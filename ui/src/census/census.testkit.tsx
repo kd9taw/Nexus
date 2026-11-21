@@ -12,7 +12,9 @@
 //   · `state` is the fixture, then the surface the control lives on: `capable` for the screen at
 //     rest, `capable › menu: Help`, `capable › dialog: Spot a callsign`, `capable › tab: Audio`,
 //     `capable › open: More controls` (a disclosure), `capable › after: Edit <call>` (what a press
-//     added in place), and one level down, `capable › tab: App › dialog: Reset all settings?`. Inside
+//     added in place), `capable › area: Log` (the section buttons the shell's second row shows once
+//     that area of the global bar is pressed: the sections of the other areas are one press away on
+//     every screen), and one level down, `capable › tab: App › dialog: Reset all settings?`. Inside
 //     a dialog the same words go on, with `› step:` for a wizard's page: `capable › tab: Radio ›
 //     dialog: Set up Nexus › step: 2 Your rig › dialog: Prove the transmit path?`. A surface reached
 //     by two routes is one state whose counts add up, so a control one route drops changes the count
@@ -55,7 +57,9 @@
 //   · Gestures: a surface no control opens is opened by its gesture (GESTURES: the Logbook's contact
 //     card, a double-click on a row) and walked like a dialog.
 //   · Not walked: pop-out windows and right-click context menus. A press that moves to another
-//     section is not read (that section is its own job).
+//     section is not read (that section is its own job), with one exception: an area of the global
+//     bar opens a section of that area, and the section buttons its row then shows are read as that
+//     area's state, so every section's button is held to be one area press from every screen.
 //   · CSS: vitest loads no stylesheet, so a control a stylesheet hides at a window size (a fold, a
 //     `[data-viewport]` rule) is listed as present. The census is the DOM's contract; the desktop
 //     probes own geometry.
@@ -72,6 +76,7 @@ import { join } from 'node:path'
 import { expect, vi } from 'vitest'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
+import { AREAS, areaLabel } from '../shell/areas'
 import { CENSUS_MOCK, transmitGuard } from './census.api'
 import { CENSUS_FIELD_INPUT, CENSUS_NOW, selectCensusFixture } from './census.fixtures'
 import { compareCensus, readLedger } from './census.ledger'
@@ -266,7 +271,8 @@ const restSig = () => controls().map(sig).join('\n')
 
 /** Elements whose click the walk does not try: section switches (each is its own job) and fields. */
 function clickable(el: Element): boolean {
-  if (el.closest('.mode-nav') && el.matches('.mode-btn')) return false
+  // A section's own button, and an area of one screen (which is that screen's button).
+  if (el.matches('.shell-sections .shell-section, .shell-areas .shell-area[aria-label]')) return false
   if (el.matches('input, select, textarea, [contenteditable="true"], a[href]')) return false
   if (el.getAttribute('aria-disabled') === 'true' || (el as HTMLButtonElement).disabled) return false
   if (transmitRefusal(el)) return false
@@ -331,13 +337,28 @@ const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
   { selector: '.roam-enable button, .roam-controls button:first-child', why: 'turns on coordinated QSY or announces a move, on the air (qsySetEnabled, qsyMoveNow)' },
 ]
 
+/** Whether `el` is one of the shell's own area buttons: in the global bar's nav, carrying a real
+ *  area's id, and drawn with exactly that area's word. Anything else standing in that place is not
+ *  one, whatever it is marked as. */
+function isShellArea(el: Element): boolean {
+  if (!el.matches('.shell-areas > .shell-area')) return false
+  const area = AREAS.find((a) => a.id === el.getAttribute('data-area'))
+  return area !== undefined && clean(el.querySelector(':scope > .shell-area-label')?.textContent ?? '') === areaLabel(area)
+}
+
 /** Why the transmit rule refuses `el`, or null. Exported for its own test. */
 export function transmitRefusal(el: Element): string | null {
   const name = clean(computeAccessibleName(el))
   const place = TRANSMIT_PLACES.find((p) => el.closest(p.selector))
   if (place) return `${JSON.stringify(name)} ${place.why}`
   const title = el.getAttribute('title') ?? ''
-  const named = TRANSMIT_CONTROLS.find((c) => c.name.test(name) || c.name.test(title))
+  // The controls named for what their press works (Work, Hunt, a needed spot): an area button of the
+  // shell's global bar is not one of them, though the Hunt area shares the Hunt buttons' word. It is
+  // a section switch and opens a section of its area. That is all the area buttons are let off: the
+  // places above and the transmit words below read them as they read every control, so a button in
+  // the areas' place that says Tune, TX or PTT is refused. And it is wrong only loudly: a press that
+  // reached a transmit command would fail the job, as any exception's does.
+  const named = isShellArea(el) ? undefined : TRANSMIT_CONTROLS.find((c) => c.name.test(name) || c.name.test(title))
   if (named) return `${JSON.stringify(name)} ${named.why}`
   // An exception names the control by its accessible name or its title (a tooltip often carries the
   // words the rule reads).
@@ -458,8 +479,11 @@ function refsOf(els: Element[]): Ref[] {
 }
 const find = (ref: Ref, root: ParentNode = document.body) => controls(root).filter((el) => sig(el) === ref.s)[ref.n] ?? null
 
-/** The app frame around every section: the top bar, the NOW bar and the section rail. */
-const FRAME = '.topbar, .now-bar, .nowbar, .mode-nav'
+/** The app frame around every section: the shell's global bar and its second row. */
+const FRAME = '.shell-bar, .shell-row'
+/** An area of the global bar, and the row of section buttons the area it opens shows. */
+const AREA = '.shell-areas .shell-area'
+const AREA_SECTIONS = '.shell-sections'
 /** The jobs that walk the frame's surfaces one level down: FT for the frame a cockpit wears, Logbook
  *  for the one every other section wears. Elsewhere the frame's surfaces are read at the first level
  *  only; walking them again in every section of every fixture would double the census's cost and add
@@ -578,8 +602,13 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     await press(el, prefix ?? undefined)
     crashed(JSON.stringify(name))
     // A press that took the operator to another section (Hunt, Work this contest in CW, Open in
-    // Settings) added that section's screen, which is that section's own job: nothing to read here.
-    if (document.title !== section) return null
+    // Settings) added that section's screen, which is that section's own job: nothing to read here,
+    // except behind an area of the global bar, whose row of section buttons is that area's state.
+    if (document.title !== section) {
+      const row = el.matches(AREA) ? document.querySelector(AREA_SECTIONS) : null
+      if (row && prefix !== null) tally(job.section, `${prefix} › area: ${name}`, controls(row), out)
+      return null
+    }
     const r = pressResult(before, el, name, kind)
     const els = r.roots ? r.roots.flatMap((root) => controls(root)) : dirty && !surfacesOnly ? newControls(prior) : []
     if (els.length && prefix !== null) tally(job.section, `${prefix} › ${r.kind}: ${r.label}`, els, out)
@@ -663,6 +692,35 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     }
     await restore()
   }
+
+  // ── the areas' quick lists ─────────────────────────────────────────────────────────────────────
+  // An area of the global bar with more than one section opens a list of them (shell/AreaMenu). The
+  // list is READ, never pressed: each item is a section switch, which is its own job, and its press
+  // is the section button's. It is opened the keyboard's way (↓ on the area), which presses nothing,
+  // and closed with Esc; the walk refuses to go on if a transmit command was reached either way.
+  for (const area of [...document.querySelectorAll(`${AREA}[aria-haspopup="menu"]`)]) {
+    const name = normalise(clean(computeAccessibleName(area))) || describe(area).role
+    doing = `opening the list of the ${JSON.stringify(name)} area with the down arrow`
+    await act(async () => {
+      fireEvent.keyDown(area, { key: 'ArrowDown' })
+    })
+    await settle()
+    checkTransmit()
+    const list = document.querySelector('.shell-area-menu[role="menu"]')
+    if (!list) {
+      gap(`${job.fixture} › menu: ${name}`, 'the list did not open')
+      continue
+    }
+    tally(job.section, `${job.fixture} › menu: ${name}`, controls(list), out)
+    doing = `closing the list of the ${JSON.stringify(name)} area with Escape`
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement && list.contains(document.activeElement) ? document.activeElement : area, { key: 'Escape' })
+    })
+    await settle()
+    checkTransmit()
+    if (document.querySelector('.shell-area-menu')) throw new Error(`census: the list of the ${JSON.stringify(name)} area stayed open after Escape in ${jobNow}`)
+  }
+  await restore()
 
   // ── inside dialogs ─────────────────────────────────────────────────────────────────────────────
   for (const g of GESTURES) if (g.section === job.section) dialogs.set(`${job.fixture} › dialog: (${g.name})`, [{ gesture: g }])

@@ -69,7 +69,7 @@ const MEASURE = (n, control, then = null) => `(async () => {
   ${control ? `const s = document.createElement('style'); s.textContent = '.ui-toast-viewport { bottom: 16px !important; top: auto !important; max-height: none !important; }'; document.head.appendChild(s);` : ''}
   for (let i = 0; i < ${n}; i++) T.pushToast('Toast ' + i + ': W1AW is calling you on 20m at -05 dB', 'info', 0, { action: () => {}, actionLabel: 'Work' })
   await new Promise((r) => setTimeout(r, 900))
-  ${then ? `const go = [...document.querySelectorAll('.mode-btn')].find((b) => b.textContent.trim() === ${JSON.stringify(then)})
+  ${then ? `const go = [...document.querySelectorAll('.shell-sections > .shell-section')].find((b) => b.textContent.trim() === ${JSON.stringify(then)})
   if (!go) return { error: 'no ${then} mode button' }
   go.click()
   await new Promise((r) => setTimeout(r, 1500))` : ''}
@@ -166,6 +166,8 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       'nexus.features.v1': FEATURES,
       'tempo-theme': 'dark',
       'nexus.features.wizardSeen': '1',
+      // …and has read the "what moved" guide: no dialog over the screens under test.
+      'nexus.shell.movedSeen': '1',
       'probe.settings': JSON.stringify({ popupCorner: corner }),
       'nexus-ui-scale-mode': scale,
     }

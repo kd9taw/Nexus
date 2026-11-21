@@ -140,6 +140,8 @@ describe('Settings ▸ Colours names the colours the page paints (the seam App �
     // A station past the first-run wizard, so nothing covers Settings; jsdom cannot scroll.
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
+    // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+    localStorage.setItem('nexus.shell.movedSeen', '1')
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
   })

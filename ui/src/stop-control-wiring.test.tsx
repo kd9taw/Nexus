@@ -248,7 +248,7 @@ const js8State = {
  *  snapshot or their mode state exactly as the real ones do, so a stop's `.then(setX)` lands. */
 function respond(cmd: string, args?: Record<string, unknown>): unknown {
   if (cmd === 'set_tune') tuning = args?.on === true
-  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice)$/.test(cmd)) {
+  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq)$/.test(cmd)) {
     return { ...snapshot, radio: { ...snapshot.radio, tuning } }
   }
   if (/^(get_rtty_state|rtty_)/.test(cmd)) return rttyState
@@ -1108,9 +1108,14 @@ describe('Connect — no radio controls, and Esc stops (the operator’s ruled e
   })
   const connectShell = (): HTMLElement | null => document.querySelector('main .connect-shell')
 
-  it('draws no top bar: no frequency, band, TX Off, Tune or Stop TX anywhere on the screen', () => {
+  it('draws no second row and no radio control: no frequency control, band menu, TX Off, Tune or Stop TX anywhere on the screen', () => {
     expect(connectShell(), 'control: Connect is the screen on show').not.toBeNull()
-    expect(document.querySelector('header.topbar'), 'the top bar is drawn on Connect').toBeNull()
+    // The global bar is on every screen, Conditions included; what Conditions does not have is the
+    // second row (where the other screens' transmit buttons are) or any control that moves the radio.
+    expect(document.querySelector('header.shell-bar'), 'control: the global bar is drawn').not.toBeNull()
+    expect(document.querySelector('.shell-row'), 'the second row is drawn on Connect').toBeNull()
+    expect(document.querySelector('header.shell-bar .freq-control'), 'the bar’s dial is a control on Connect').toBeNull()
+    expect(document.querySelector('header.shell-bar [data-stop-control], header.shell-bar .op-controls'), 'transmit buttons in the bar').toBeNull()
     for (const name of [STOP_TX, TUNE, /^tx (on|off)$/i]) {
       const shown = screen.queryAllByRole('button', { name, hidden: true }).filter((el) => el.closest('[hidden]') == null)
       expect(shown, `${name} is on Connect`).toEqual([])
@@ -1146,7 +1151,7 @@ describe('Connect keeps the station clock', () => {
     await mountOn('connect')
     const header = document.querySelector('main .connect-shell .connect-header')
     expect(header, 'control: Connect is the screen on show').not.toBeNull()
-    expect(document.querySelector('header.topbar'), 'control: the top bar is not drawn').toBeNull()
+    expect(document.querySelector('.shell-row'), 'control: the second row is not drawn').toBeNull()
     const clocks = [...header!.querySelectorAll('.utc-clock')]
     expect(clocks.map((c) => c.querySelector('.utc-label')?.textContent)).toEqual(['UTC', 'Local'])
     expect(clocks[0].querySelector('.utc-time')?.textContent).toMatch(/^\d\d:\d\d:\d\d$/)
@@ -1164,11 +1169,11 @@ describe('Connect keeps the station clock', () => {
     expect(bar, 'the bar is over the view').not.toBeNull()
     expect([bar.querySelector('.dash-call')?.textContent, bar.querySelector('.dash-grid')?.textContent]).toEqual(['KD9TAW', 'EN52'])
     expect(shell.querySelector('.connect-header .utc-clock'), 'one clock: the bar’s').toBeNull()
-    expect(document.querySelector('header.topbar'), 'and still no top bar').toBeNull()
+    expect(document.querySelector('.shell-row'), 'and still no second row').toBeNull()
   })
 })
 
-describe('…and every OTHER screen keeps the top bar: the exception is Connect alone', () => {
+describe('…and every OTHER screen has the second row under the global bar: the exception is Connect alone', () => {
   // Read off the registry, not kept here: a section added later is swept by existing.
   const OTHERS = sectionFeatures()
     .map((f) => f.id as View)
@@ -1178,13 +1183,14 @@ describe('…and every OTHER screen keeps the top bar: the exception is Connect 
     expect(OTHERS.length).toBeGreaterThan(15)
   })
 
-  it.each(OTHERS)('%s draws the top bar', async (view) => {
+  it.each(OTHERS)('%s draws the global bar and its second row', async (view) => {
     everySectionOn()
     // Field Day is drawn only with its master switch on, and Chat only in the Tempo area.
     if (view === 'fieldDay') settingsAnswer = { ...defaultSettings, fdActive: true }
     await mountOn(view, view === 'chat' ? 'msg' : 'dx')
     expect(document.title, `control: ${view} is the screen on show`).toBe(`${featureById(view)!.label} — Nexus`)
-    expect(document.querySelector('header.topbar'), `${view}: the top bar`).not.toBeNull()
+    expect(document.querySelector('header.shell-bar'), `${view}: the global bar`).not.toBeNull()
+    expect(document.querySelector('.shell-row'), `${view}: the second row`).not.toBeNull()
   })
 })
 
@@ -1230,18 +1236,17 @@ describe('every command this file sends exists in the Rust command surface', () 
   }
 })
 
-// ── the top bar's Stop TX, where it is the only one ─────────────────────────────────────────
+// ── the second row's Stop TX, where it is the only one ─────────────────────────────────────────
 //
 // Twelve screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
-// Awards, Stats, Field Day, POTA/SOTA, Memories, Program and Settings. Their Stop TX is the top
-// bar's cluster. At the small size they drop the FT-only items from the bar (operator,
-// 2026-10-01), keyed on the bar's `topbar--ft` class, and keep the cluster; App's
-// `hideDigitalChrome` would have taken both, which is why Field Day is not on that list. Here,
-// with the real App: each of the eleven (all but Conditions) draws the bar's Stop TX, enabled, and the press sends
-// halt_tx, and its bar is not marked an FT screen; Operate and Tempo, the two that are, carry
-// the mark. The CSS half (no rule in either sheet hides the cluster at any size) is
-// TopBar.small.test.tsx; the geometry is the real-browser sweep's.
-describe("the top bar's Stop TX on every screen without a cockpit", () => {
+// Awards, Stats, Field Day, POTA/SOTA, Memories, Program and Settings. On the eleven that are not
+// Conditions the Stop TX is the shell's: the four transmit buttons at the right end of the bar's
+// second row (shell/ShellBars `chromeFor`), the same four the top bar carried, with the same
+// handlers. Here, with the real App: each of the eleven draws the row's Stop TX, enabled, and the
+// press sends halt_tx, and its row is not marked an FT screen; Operate and Tempo, the two that are,
+// carry the mark and no transmit button in the chrome. The CSS half (no rule in any sheet hides the
+// four at any size) is shell/ShellBars.small.test.tsx; the geometry is the real-browser sweep's.
+describe("the second row's Stop TX on every screen without a cockpit", () => {
   const COCKPITS: View[] = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8', 'sats']
   const BAR_STOP = sectionFeatures()
     .map((f) => f.id as View)
@@ -1261,21 +1266,43 @@ describe("the top bar's Stop TX on every screen without a cockpit", () => {
     if (view === 'fieldDay') settingsAnswer = { ...defaultSettings, fdActive: true }
     await mountOn(view)
     expect(document.title, `control: ${view} is the screen on show`).toBe(`${featureById(view)!.label} — Nexus`)
-    const bar = document.querySelector<HTMLElement>('header.topbar')!
-    expect(bar.classList.contains('topbar--ft'), `${view} is not an FT screen`).toBe(false)
-    const stop = within(bar).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
-    expect(stop.disabled, `${view}: the bar's Stop TX is enabled`).toBe(false)
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    expect(row.classList.contains('shell-row--ft'), `${view} is not an FT screen`).toBe(false)
+    // The four, in their order, the row's last item; Stop TX carries the stop marker.
+    const cluster = row.lastElementChild as HTMLElement
+    expect([...cluster.querySelectorAll('button')].map((b) => b.textContent!.replace(/^TX (On|Off)$/, 'TX On/Off')), `${view}: the row's transmit buttons`).toEqual(['TX On/Off', 'Tune', 'Stop TX', 'Hold Tx'])
+    const stop = within(row).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
+    expect(stop.closest('.op-controls'), `${view}: Stop TX is one of the four`).toBe(cluster)
+    expect(stop.dataset.stopControl, `${view}: the stop marker`).toBe('stop-tx')
+    expect(stop.disabled, `${view}: the row's Stop TX is enabled`).toBe(false)
     expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+    // And it is the only Stop TX on the screen: none was left behind in the bar.
+    expect(document.querySelectorAll('header.shell-bar [data-stop-control]')).toHaveLength(0)
+  })
+
+  it('the other three send what the top bar’s sent: the latch, the tune carrier, the hold', async () => {
+    everySectionOn()
+    await mountOn('logbook')
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    const press = (name: string | RegExp) => fire(() => fireEvent.click(within(row).getByRole('button', { name })))
+    const names = async (name: string | RegExp) => (await press(name)).map((c) => c.split(' ')[0])
+    expect(await names(/^tx (on|off)$/i)).toEqual(['set_tx_enabled'])
+    expect(await names(TUNE)).toEqual(['set_tune'])
+    // Hold Tx keys nothing (it is not a transmit verb, so the sweep above does not list it): read off the wire.
+    const before = bridgeCalls.length
+    await press(/^hold tx$/i)
+    expect(bridgeCalls.slice(before).filter((c) => c.cmd === 'set_hold_tx_freq').map((c) => c.args)).toEqual([{ on: true }])
   })
 
   it.each([
     ['operate', 'dx'],
     ['chat', 'msg'],
-  ] as const)('%s is an FT screen: its bar is marked, and its stop is its own strip, not the bar', async (view, area) => {
+  ] as const)('%s is an FT screen: its row is marked, and its stop is its own strip, not the chrome', async (view, area) => {
     everySectionOn()
     await mountOn(view, area)
-    const bar = document.querySelector<HTMLElement>('header.topbar')!
-    expect(bar.classList.contains('topbar--ft')).toBe(true)
-    expect(within(bar).queryByRole('button', { name: STOP_TX })).toBeNull()
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    expect(row.classList.contains('shell-row--ft')).toBe(true)
+    expect(within(row).queryByRole('button', { name: STOP_TX })).toBeNull()
+    expect(within(document.querySelector<HTMLElement>('header.shell-bar')!).queryByRole('button', { name: STOP_TX })).toBeNull()
   })
 })

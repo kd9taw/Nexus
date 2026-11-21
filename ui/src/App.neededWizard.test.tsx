@@ -164,6 +164,8 @@ describe('#240 — the Needed window on first launch', () => {
   it('control: a later launch (features persisted, wizard seen) still pops it out at once', async () => {
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
+    // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+    localStorage.setItem('nexus.shell.movedSeen', '1')
     await mount()
     await waitFor(() => expect(neededOpens()).toBe(1))
   })

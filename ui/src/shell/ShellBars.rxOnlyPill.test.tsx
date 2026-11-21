@@ -19,7 +19,7 @@ vi.mock('../types', async (orig) => {
   return { ...real, isRxOnly: (t: Tier | null | undefined) => !!t && rxOnly.tiers.includes(t) }
 })
 
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from './chrome.testkit'
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -45,6 +45,7 @@ function pill(name: string) {
   const noop = () => {}
   render(
     <TopBar
+      ftScreen
       mycall="W9ABC" mygrid="EN52xa" radio={radio} link={{ tier: 'FT8' } as never} bandPlan={[]}
       onSetFrequency={noop} onSetTxEnabled={noop} onSetTune={noop} onHaltTx={noop}
       onSetTxEven={noop} onSetTxCycleAuto={noop} onSetHoldTxFreq={noop}

@@ -6,7 +6,7 @@
 // remembered from before opens on FT instead of a screen with no way back to it.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
-import { ModeNav } from '../components/ModeNav'
+import { ChromeNav as ModeNav } from '../shell/chrome.testkit'
 import { FEATURES, type FeatureId } from './registry'
 import { coerceEnabled, defaultState, normalizeState, toggleFeature } from './state'
 import { PROFILES, resolveEnabled, type ProfileId } from './profiles'

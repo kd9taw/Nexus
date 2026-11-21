@@ -12,8 +12,8 @@
 // Display only: nothing here keys the rig, and nothing keys differently because of it.
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
-import { TopBar } from './TopBar'
-import { CockpitTxStrip } from './CockpitTxStrip'
+import { ChromeBars as TopBar } from './chrome.testkit'
+import { CockpitTxStrip } from '../components/CockpitTxStrip'
 import type { RadioStatus } from '../types'
 
 beforeAll(() => {

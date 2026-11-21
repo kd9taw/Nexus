@@ -133,11 +133,11 @@
           d.style.setProperty('--vw-eff', ew + 'px')
           // Initial size class from EFFECTIVE width (mirror classifyViewport() in
           // src/useViewport.ts) so the first paint is already at the right breakpoint.
-          d.setAttribute('data-viewport', ew < 768 ? 'xs' : ew < 1100 ? 'sm' : ew < 1600 ? 'md' : ew < 2400 ? 'lg' : 'xl')
+          d.setAttribute('data-viewport', ew < 768 ? 'xs' : ew < 1100 ? 'sm' : ew < 1600 ? 'md' : ew < 2400 ? 'lg' : ew < 3200 ? 'xl' : ew < 4400 ? 'xxl' : 'xxxl')
           // Rail preseed: a copy of usePaneWidths' fitRails, held to it by
           // index-preseed.test.ts. Each rail within its own bounds (left ≥220 ≤40% effW,
           // right ≥260 ≤60% effW), then the PAIR within what the conversation between
-          // them leaves (effW less 160 px of chrome and its 360 px floor, rounded down):
+          // them leaves (effW less 72 px of chrome and its 360 px floor, rounded down):
           // the stored px may come from a bigger monitor, and two rails clamped only
           // one by one could add up to the whole window. If the pair does not fit, the
           // rail set last (tempo-rail-last) keeps its width, else both shrink in
@@ -154,7 +154,7 @@
           var rlast = localStorage.getItem('tempo-rail-last')
           var lw = Math.max(220, Math.min(Math.round(ew * 0.4), ls ? lp : Math.round(ew * 0.18)))
           var rw = Math.max(260, Math.min(Math.round(ew * 0.6), rs ? rp : Math.round(ew * 0.22)))
-          var room = Math.floor(ew - 160 - 360)
+          var room = Math.floor(ew - 72 - 360)
           if (lw + rw > room) {
             if (room < 480) {
               lw = 220
