@@ -139,10 +139,12 @@ function arm(container: HTMLElement): HTMLElement[] {
   return [...first.children] as HTMLElement[]
 }
 
+// The meters are a frame option drawn here (no dock in these hosts): below md's one-line form they take a last line of
+// their own, so the two- and three-line forms draw one line more. A line set by the host, never by state.
 const SIZES: Array<{ tier: BoardTier; width: number; form: StripForm; lines: number }> = [
-  { tier: 'xs', width: 700, form: 'three', lines: 3 },
-  { tier: 'sm', width: 1000, form: 'two', lines: 2 },
-  { tier: 'md', width: STRIP_T1_PX - 1, form: 'two', lines: 2 },
+  { tier: 'xs', width: 700, form: 'three', lines: 4 },
+  { tier: 'sm', width: 1000, form: 'two', lines: 3 },
+  { tier: 'md', width: STRIP_T1_PX - 1, form: 'two', lines: 3 },
   { tier: 'md', width: STRIP_T1_PX, form: 'one', lines: 1 },
   { tier: 'lg', width: 1900, form: 'shared', lines: 1 },
   { tier: 'xl', width: 2500, form: 'wide', lines: 1 },
@@ -278,5 +280,6 @@ describe('the meters cell', () => {
     expect(at('lg', 1900, true)).toBe(true)
     expect(at('md', 1300, true)).toBe(false)
     expect(at('md', 1300, false), 'no dock: the strip keeps them').toBe(true)
+    expect(at('xs', 700, true)).toBe(false)
   })
 })

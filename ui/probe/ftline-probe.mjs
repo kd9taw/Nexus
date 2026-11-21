@@ -78,8 +78,9 @@ const MEASURE = `(() => {
   const vw = parseFloat(d.style.getPropertyValue('--vw-eff')), vh = parseFloat(d.style.getPropertyValue('--vh-eff'))
   if (!Number.isFinite(vw) || !Number.isFinite(vh) || Math.abs(vw * z - innerWidth) > 1 || Math.abs(vh * z - innerHeight) > 1) return null
   const stop = strip.querySelector('[data-stop-control="stop-tx"]'), arm = strip.querySelector('[data-cell="arm"]')
+  // At lg the note shares the message's cell and is drawn only while there is a note.
   const note = strip.querySelector('.ftstrip-note')
-  if (!stop || !arm || !note || !vis(stop)) return null
+  if (!stop || !arm || !vis(stop)) return null
   const r1 = (v) => Math.round(v * 10) / 10
   const box = (e) => { const r = e.getBoundingClientRect(); return [r1(r.left), r1(r.top), r1(r.width), r1(r.height)] }
   const s = strip.getBoundingClientRect(), cs = getComputedStyle(strip), sz = s.width / strip.offsetWidth
@@ -95,7 +96,7 @@ const MEASURE = `(() => {
   const ctl = {}
   for (const c of strip.querySelectorAll('[data-cell]')) ctl[c.getAttribute('data-cell')] = box(c)
   const cut = [...strip.querySelectorAll('[data-cell]')].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && (r.right > end + 0.5 || r.right > innerWidth + 0.5) }).map((c) => c.getAttribute('data-cell'))
-  const w = note.getAttribute('data-level') === 'alarm' ? note.querySelector('.ftstrip-note-words') : null
+  const w = note?.getAttribute('data-level') === 'alarm' ? note.querySelector('.ftstrip-note-words') : null
   let words = null
   if (w) {
     let sc = strip; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement
@@ -110,7 +111,7 @@ const MEASURE = `(() => {
   }
   return { form: strip.getAttribute('data-strip-form'), lines: lines.length, starts, edge: r1(edge), cut,
     armFirst: arm.parentElement === lines[0] && Math.abs(arm.getBoundingClientRect().left - edge) <= 1,
-    noteAhead: note.getBoundingClientRect().left < arm.getBoundingClientRect().left - 0.5 && note.parentElement === arm.parentElement,
+    noteAhead: !!note && note.getBoundingClientRect().left < arm.getBoundingClientRect().left - 0.5 && note.parentElement === arm.parentElement,
     strip: box(strip), stop: box(stop), stopTop: top(sr), rail: !!document.querySelector('.shell[data-dash-rail="on"]'), ctl, words }
 })()`
 

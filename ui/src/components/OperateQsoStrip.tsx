@@ -98,21 +98,22 @@ export function stripForm(tier: BoardTier | null, width: number | null | undefin
 type CellId = 'arm' | 'role' | 'state' | 'msg' | 'free' | 'period' | 'note' | 'msgnote' | 'meters'
 
 /** The cells of each line, in order, per form. The meters ride the strip from lg; below that they
- *  stand in the dock where the frame has one (`metersInDock`), and at the end of the last line
- *  where it has none. */
-export function stripLines(form: StripForm, metersInDock: boolean): CellId[][] {
-  const tail: CellId[] = metersInDock ? [] : ['meters']
+ *  stand in the dock where the frame has one (`metersInDock`). Where it has none (today's FT cockpit),
+ *  they end the one-line md form, and below it they take a last line of their own: a line set by the
+ *  host's layout, never by state. No meters cell (the frame option off): no such line. */
+export function stripLines(form: StripForm, metersInDock: boolean, hasMeters = true): CellId[][] {
+  const own: CellId[][] = metersInDock || !hasMeters ? [] : [['meters']]
   switch (form) {
     case 'wide':
       return [['arm', 'role', 'state', 'msg', 'free', 'period', 'note', 'meters']]
     case 'shared':
       return [['arm', 'role', 'state', 'msgnote', 'free', 'period', 'meters']]
     case 'one':
-      return [['arm', 'role', 'state', 'free', 'period', 'note', ...tail]]
+      return [['arm', 'role', 'state', 'free', 'period', 'note', ...(metersInDock ? [] : (['meters'] as CellId[]))]]
     case 'two':
-      return [['arm', 'role', 'note'], ['state', 'free', 'period', ...tail]]
+      return [['arm', 'role', 'note'], ['state', 'free', 'period'], ...own]
     case 'three':
-      return [['arm', 'role'], ['note', 'state'], ['free', 'period', ...tail]]
+      return [['arm', 'role'], ['note', 'state'], ['free', 'period'], ...own]
   }
 }
 
@@ -893,7 +894,7 @@ export function OperateQsoStrip({
       ),
   }
 
-  const lines = stripLines(form, metersInDock)
+  const lines = stripLines(form, metersInDock, telemetry != null)
   return (
     <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form}>
       {lines.map((line, i) => (

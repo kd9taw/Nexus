@@ -40,6 +40,8 @@
 /* ARM: the five controls at the transmit floor's height, at the line's top, as the line's tallest member. */
 .cockpit-ftstrip .ftstrip-arm {
   align-self: flex-start;
+  /* At the strip's left padding, as every line starts: the TX cluster's own margin is for the other strips. */
+  margin-left: 0;
 }
 .cockpit-ftstrip .ftstrip-arm > .op-btn {
   min-height: 32px;
@@ -106,6 +108,13 @@
   align-items: center;
   gap: var(--space-1);
   font-size: var(--fs-label);
+}
+/* Where the note shares a line with the ARM cell or the state (two and three lines: sm and xs, md below T1), its
+   floor is the alarm cell's, the ▲, the count and the ✕ with the start of the words: 12em there pushed line 1 past
+   the strip at 1366×768 at 175 % (sm). */
+.cockpit-ftstrip[data-strip-form='two'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='three'] .ftstrip-note {
+  min-width: 4.5em;
 }
 .cockpit-ftstrip .ftstrip-note.ftstrip-msgnote {
   flex: none;
