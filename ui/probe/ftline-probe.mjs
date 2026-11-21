@@ -16,7 +16,10 @@
 //       on screen and topmost (scrolled to, as alarmcell-probe judges them, where the strip scrolls);
 //   (d) the strip's line count and height are the same in every state at a size, and Stop TX's box does not move
 //       (0.5 px);
-//   (e) every cell stands whole inside the strip (a line too long for its width is a form picked that does not fit).
+//   (e) every cell stands whole inside the strip (a line too long for its width is a form picked that does not fit);
+//   (f) EVERY CONTROL OF THE STRIP CAN BE REACHED: scrolled through the screen's whole range, 6 px at a time, each button,
+//       input and range in the strip is at some position wholly inside the window and topmost at its centre (on main the
+//       meters' "larger" button stood below a 438 px window at 1366×768 @175 % at every scroll position).
 // FTLINE_OUT=<file> writes every row's geometry for a before/after diff. FTLINE_LOCALES, FTLINE_SCALES and FTLINE_SIZES
 // narrow a run.
 //
@@ -49,6 +52,10 @@ const CONTROL = ['100', true, [QHD.w, QHD.h]]
 // The ruler marks every fixed width at nothing: the strip believes its widest form fits.
 const LIAR = '.cockpit-ftstrip .ftstrip-ruler > span { width: 0 !important }'
 const LIAR_AT = ['100', false, [FHD.w, FHD.h]]
+// Every line under the first moved off the window's left edge, where no scroll reaches (pushed down, it only grew the
+// scroll range): their controls must read as out of reach (f).
+const SUNK = '.cockpit-ftstrip > .ftstrip-line + .ftstrip-line { transform: translateX(-4000px) }'
+const SUNK_AT = ['175', false, [LAPTOP.w, LAPTOP.h]]
 /** A contact with every word of the strip's first lines filled: AUTO-CQ, a long state, a portable call and a report. */
 const RUN = { state: 'AwaitRR73', dxcall: 'VP2V/JA1XYZ', rxReport: -12, running: true, cqRunning: true, txNow: 'VP2V/KD9TAW/QRP JA1XYZ/P RR73', txCount: 12, stalled: false, watchdogStopped: false }
 
@@ -162,6 +169,22 @@ async function settle(p) {
   return last ? JSON.parse(last) : null
 }
 const locale = (p, loc) => p.evaluate(`import('/src/i18n/index.ts').then((m) => { m.setLocale(${JSON.stringify(loc)}); return m.getLocale() })`)
+/** (f): the strip's controls that no scroll position brings wholly into the window and topmost at their centre. */
+const REACH = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const strip = [...document.querySelectorAll('.cockpit-ftstrip')].find(vis)
+  if (!strip) return null
+  let sc = strip.parentElement; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement
+  const ctls = [...strip.querySelectorAll('button, input, select, [role="slider"]')].filter((e) => vis(e) && !e.closest('.ftstrip-ruler'))
+  const seen = new Set()
+  const look = () => { for (const e of ctls) { if (seen.has(e)) continue; const r = e.getBoundingClientRect()
+    if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) continue
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (hit && (hit === e || e.contains(hit))) seen.add(e) } }
+  const saved = sc ? sc.scrollTop : 0
+  look()
+  if (sc) { const max = sc.scrollHeight - sc.clientHeight; for (let y = 0; y <= max + 6; y += 6) { sc.scrollTop = Math.min(y, max); look() }; sc.scrollTop = saved }
+  return ctls.filter((e) => !seen.has(e)).map((e) => (e.getAttribute('aria-label') || e.title || e.textContent || e.tagName).trim().slice(0, 40))
+})()`
 const push = (p, alarms) => p.evaluate(`globalThis.__push(null, ${JSON.stringify({ txAlarms: alarms })})`)
 
 /** One zoom: every size and language, without an alarm, with one, and with a contact. */
@@ -176,6 +199,7 @@ async function sweep(scale, rail, sizes, css, locales = LOCALES, textSize = null
       await p.size(w, h)
       if ((await locale(p, loc)) !== loc) { rows.push({ scale, w, h, loc, textSize, error: `the language did not switch to ${loc}` }); continue }
       await push(p, []); const off = await settle(p)
+      const unreached = await p.evaluate(REACH).catch(() => null)
       await push(p, [ALARM]); const on = await settle(p)
       await push(p, [])
       // A contact's words on top (Auto-CQ, a long state, a portable DX call and a report): whole, and Stop TX unmoved.
@@ -186,7 +210,7 @@ async function sweep(scale, rail, sizes, css, locales = LOCALES, textSize = null
       rows.push({ scale, rail, w, h, loc, textSize, off, on, offEdge: offEdge(off) || offEdge(on) || offEdge(run),
         stopBad: off.stopTop !== 'ok' || on.stopTop !== 'ok' || run.stopTop !== 'ok', hidden: !on.words || !on.words.seen,
         run, cut: [...off.cut, ...on.cut, ...run.cut], lines: off.lines !== on.lines || off.lines !== run.lines,
-        grown: [on, run].some((m) => Math.abs(m.strip[3] - off.strip[3]) > 0.5),
+        grown: [on, run].some((m) => Math.abs(m.strip[3] - off.strip[3]) > 0.5), unreached,
         moved: [on, run].some((m) => m.stop.some((v, i) => Math.abs(v - off.stop[i]) > 0.5)) })
     }
   } finally { await p.close() }
@@ -205,6 +229,7 @@ try {
     console.log(`ftline-probe: ${at}: ${r.off.form}, ${r.off.lines} line(s) starting at ${JSON.stringify(r.off.starts)} (strip edge ${r.off.edge}), Stop TX ${r.off.stopTop}/${r.on.stopTop}/${r.run.stopTop} at ${JSON.stringify(r.off.stop)}, alarm words ${r.on.words ? `${r.on.words.seenUnscrolled ? 'seen' : r.on.words.seen ? 'seen once scrolled' : 'HIDDEN'} at ${JSON.stringify(r.on.words.box)}` : 'MISSING'}, strip ${r.off.strip[3]} → ${r.on.strip[3]} → ${r.run.strip[3]} px`)
     if (r.offEdge) { console.error(`ftline-probe: RED ${at} — a line does not start at the strip's edge, or the ARM cell does not open line 1: ${JSON.stringify([r.off.starts, r.on.starts, r.run.starts])} vs ${r.off.edge}; ARM first ${r.off.armFirst}/${r.on.armFirst}, note ahead ${r.off.noteAhead}/${r.on.noteAhead}`); code = code || 1 }
     if (r.lines) { console.error(`ftline-probe: RED ${at} — the line count changed with state: ${r.off.lines} / ${r.on.lines} / ${r.run.lines}`); code = code || 1 }
+    if (!r.unreached || r.unreached.length) { console.error(`ftline-probe: RED ${at} — strip controls no scroll position brings on screen and topmost: ${r.unreached ? r.unreached.join(' | ') : 'not measured'}`); code = code || 1 }
     if (r.grown) { console.error(`ftline-probe: RED ${at} — the strip's height changed with state: ${r.off.strip[3]} / ${r.on.strip[3]} / ${r.run.strip[3]} px`); code = code || 1 }
     if (r.stopBad) { console.error(`ftline-probe: RED ${at} — Stop TX is not on screen and topmost: ${r.off.stopTop} / ${r.on.stopTop}`); code = code || 1 }
     if (r.hidden) { console.error(`ftline-probe: RED ${at} — the alarm's words are not on screen and topmost`); code = code || 1 }
@@ -213,7 +238,7 @@ try {
   }
   if (process.env.FTLINE_OUT) await writeFile(process.env.FTLINE_OUT, JSON.stringify(all, null, 1))
   const ok = all.filter((r) => !r.error)
-  console.log(`ftline-probe: ${ok.length} rows (${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages × rail off/on, and Larger text rail off), ${ok.filter((r) => r.cut.length).length} cut, ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.lines).length} line count changed, ${ok.filter((r) => r.grown).length} height changed, ${ok.filter((r) => r.moved).length} Stop TX moved, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
+  console.log(`ftline-probe: ${ok.length} rows (${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages × rail off/on, and Larger text rail off), ${ok.filter((r) => r.cut.length).length} cut, ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.lines).length} line count changed, ${ok.filter((r) => r.grown).length} height changed, ${ok.filter((r) => !r.unreached || r.unreached.length).length} with a control out of reach, ${ok.filter((r) => r.moved).length} Stop TX moved, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
   {
     const [scale, rail, size] = CONTROL
     const [r] = await sweep(scale, rail, [size], PLANT, ['en'])
@@ -228,7 +253,14 @@ try {
     console.log(`ftline-probe: CONTROL FT ${size.join('×')} ${scale} %, the ruler marking every fixed width at nothing: ${r?.error ?? (caught ? `caught (${r.off.form}; cut ${[...new Set(r.cut)].join(', ')})` : `judged whole (${r.off.form})`)}`)
     if (!caught) { console.error('ftline-probe: CONTROL FAILED — a form the cells do not fit was not caught; (e) cannot fail'); code = code || 1 }
   }
-  if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, Stop TX is on screen and topmost and the alarm's words are seen, at ${SCALES.join(', ')} % with the dashboard rail off and on, in ${LOCALES.length} languages and at Larger text (${SIZES.map((s) => s.join('×')).join(', ')})`)
+  {
+    const [scale, rail, size] = SUNK_AT
+    const [r] = await sweep(scale, rail, [size], SUNK, ['en'])
+    const caught = r && !r.error && r.unreached && r.unreached.length > 0
+    console.log(`ftline-probe: CONTROL FT ${size.join('×')} ${scale} %, the strip's lines under the first moved out of reach: ${r?.error ?? (caught ? `caught (${r.unreached.join(' | ')})` : 'judged reachable')}`)
+    if (!caught) { console.error('ftline-probe: CONTROL FAILED — controls out of reach were not caught; (f) cannot fail'); code = code || 1 }
+  }
+  if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, Stop TX is on screen and topmost, every strip control can be scrolled to, and the alarm's words are seen, at ${SCALES.join(', ')} % with the dashboard rail off and on, in ${LOCALES.length} languages and at Larger text (${SIZES.map((s) => s.join('×')).join(', ')})`)
   process.exitCode = code
 } finally {
   await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })

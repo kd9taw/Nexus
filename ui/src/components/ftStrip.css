@@ -164,11 +164,12 @@
   min-width: 90px;
 }
 .cockpit-ftstrip .ftstrip-rotor {
-  /* The host's rotator strip, last on the period's line: drawn or not by its own poll, so it takes what the line leaves
-     and clips there, and moves nothing (OperateQsoStrip `stripLines`). */
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  /* The host's rotator strip, whole (OperateQsoStrip `stripLines`): its Stop rotation must be reachable. */
+  flex: none;
+}
+/* The rotor's own line, not drawn while the rotator strip draws nothing (no rotator in the station). */
+.cockpit-ftstrip .ftstrip-line:has(> .ftstrip-rotor:only-child:empty) {
+  display: none;
 }
 .cockpit-ftstrip .ftstrip-period {
   display: flex;

@@ -94,12 +94,14 @@ type CellId = 'arm' | 'role' | 'state' | 'msg' | 'free' | 'period' | 'note' | 'm
 
 /** The cells of each line, in order, per form. `meters`: the strip draws the meters (the frame option on, and no dock
  *  drawing them). They end a one-line form, and take a last line of their own under the others: a line set by the
- *  host, never by state. The ROTOR cell (where the host still draws its rotator strip here) ends the period's line: it
- *  is drawn or not by the rotator's own poll and its words change with the bearing, so it is the line's last cell, an
- *  absorber that takes what the line leaves and clips (ftStrip.css), and no form is decided by it. */
-export function stripLines(form: StripForm, meters: boolean): CellId[][] {
-  const end: CellId[] = meters ? ['meters', 'rotor'] : ['rotor']
-  const own: CellId[][] = meters ? [['meters']] : []
+ *  host, never by state. The ROTOR cell (where the host still draws its rotator strip here) is measured as drawn and
+ *  never clipped (clipped, its own Stop rotation button could not be reached): last on a one-line form, and a last line
+ *  of its own below the others, which is not drawn while the rotator strip draws nothing (ftStrip.css). Its width is
+ *  the rotator's, not the contact's: a rotator coming on line (or its point-at button) can change the form, once. It
+ *  leaves this strip with the radio line. */
+export function stripLines(form: StripForm, meters: boolean, rotor = false): CellId[][] {
+  const end: CellId[] = [...(meters ? (['meters'] as CellId[]) : []), ...(rotor ? (['rotor'] as CellId[]) : [])]
+  const own: CellId[][] = [...(meters ? [['meters'] as CellId[]] : []), ...(rotor ? [['rotor'] as CellId[]] : [])]
   switch (form) {
     case 'wide':
       return [['arm', 'role', 'state', 'msg', 'free', 'period', 'note', ...end]]
@@ -108,11 +110,11 @@ export function stripLines(form: StripForm, meters: boolean): CellId[][] {
     case 'one':
       return [['arm', 'role', 'state', 'free', 'period', 'note', ...end]]
     case 'two':
-      return [['arm', 'role', 'note'], ['state', 'free', 'period', 'rotor'], ...own]
+      return [['arm', 'role', 'note'], ['state', 'free', 'period'], ...own]
     case 'three':
-      return [['arm', 'role'], ['note', 'state'], ['free', 'period', 'rotor'], ...own]
+      return [['arm', 'role'], ['note', 'state'], ['free', 'period'], ...own]
     case 'four':
-      return [['arm'], ['role', 'note'], ['state', 'free'], ['period', 'rotor'], ...own]
+      return [['arm'], ['role', 'note'], ['state', 'free'], ['period'], ...own]
   }
 }
 
@@ -128,6 +130,7 @@ export interface StripWidths {
   free: number
   period: number
   meters: number
+  rotor: number
   state: number
   stateShort: number
   msg: number
@@ -138,7 +141,7 @@ export interface StripWidths {
 /** THE STRIP'S FORM, DECIDED LIVE: the first of `FORMS` whose every line fits the room. Every width it reads is set
  *  by the language, the text size and the window, never by state, so a contact, an alarm or a key-down cannot change
  *  the form. Nothing fits (a window narrower than every form): the four-line form, whose lines are the shortest. */
-export function fitForm(w: StripWidths, meters: boolean): StripForm {
+export function fitForm(w: StripWidths, meters: boolean, rotor = false): StripForm {
   const width = (form: StripForm, id: CellId): number => {
     switch (id) {
       case 'state':
@@ -148,16 +151,12 @@ export function fitForm(w: StripWidths, meters: boolean): StripForm {
         return w.msg
       case 'note':
         return form === 'wide' || form === 'one' ? w.note : w.noteTight
-      case 'rotor':
-        return 0
       default:
         return w[id]
     }
   }
-  // The rotor cell takes no room of its own (it is what the line leaves), but its gap: without it the cell started one
-  // gap past the line's end where the rest filled the line (Larger text, 1366×768 at 150 %).
   const fits = (form: StripForm) =>
-    stripLines(form, meters).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
+    stripLines(form, meters, rotor).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
   return FORMS.find(fits) ?? 'four'
 }
 
@@ -191,6 +190,7 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
     free: outer(free),
     period: outer(period),
     meters: outer(cell('meters')),
+    rotor: outer(cell('rotor')),
     state: rule('state'),
     stateShort: rule('stateShort'),
     msg: rule('msg'),
@@ -202,15 +202,15 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
 /** The strip's form: `fitForm` on the widths as drawn, re-decided on every render and on every resize of the strip;
  *  the width class's guess (`stripForm`) until the strip is first measured. A strip that cannot be measured keeps the
  *  form it had. */
-function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean): StripForm {
+function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean, rotor: boolean): StripForm {
   const [live, setLive] = useState<StripForm | null>(null)
   const decide = useCallback(() => {
     const strip = ref.current
     const w = strip && measureStrip(strip)
     if (!w) return
-    const form = fitForm(w, meters)
+    const form = fitForm(w, meters, rotor)
     setLive((cur) => (cur === form ? cur : form))
-  }, [ref, meters])
+  }, [ref, meters, rotor])
   useLayoutEffect(decide)
   useLayoutEffect(() => {
     const strip = ref.current
@@ -564,7 +564,7 @@ export function OperateQsoStrip({
   useParkLine(stripRef)
   const { tier } = useStripWidth(stripRef)
   const meters = telemetry != null && !metersInDock
-  const form = useStripForm(stripRef, stripForm(tier), meters)
+  const form = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
   const short = form !== 'wide' && form !== 'shared'
   const critical = useCriticalLane()
   // ⚠️ cqRunning, NOT qso.running. `running` is also true through a directed S&P call (the
@@ -1024,7 +1024,7 @@ export function OperateQsoStrip({
       ),
   }
 
-  const lines = stripLines(form, meters)
+  const lines = stripLines(form, meters, rotor != null)
   return (
     <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form}>
       {lines.map((line, i) => (

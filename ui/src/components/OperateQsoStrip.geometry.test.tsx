@@ -15,7 +15,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 
-import { OperateQsoStrip, fitForm, stripForm, type StripForm, type StripWidths } from './OperateQsoStrip'
+import { OperateQsoStrip, fitForm, stripForm, stripLines, type StripForm, type StripWidths } from './OperateQsoStrip'
 import { FrameInfoProvider } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import type { QsoStatus, RadioStatus, TxAlarm } from '../types'
@@ -169,6 +169,7 @@ const EN: StripWidths = {
   free: 230,
   period: 264,
   meters: 300,
+  rotor: 0,
   state: 241,
   stateShort: 134,
   msg: 214,
@@ -176,13 +177,12 @@ const EN: StripWidths = {
   noteTight: 54,
 }
 const lineLen = (cells: number[], gap = EN.gap) => cells.reduce((a, b) => a + b, 0) + gap * (cells.length - 1)
-// The rotor cell ends the period's line in every form: no room of its own, but its gap (0 here).
-const WIDE = lineLen([EN.arm, EN.role, EN.state, EN.msg, EN.free, EN.period, EN.note, 0])
-const SHARED = lineLen([EN.arm, EN.role, EN.state, EN.msg, EN.free, EN.period, 0])
-const ONE = lineLen([EN.arm, EN.role, EN.stateShort, EN.free, EN.period, EN.note, 0])
-const TWO = Math.max(lineLen([EN.arm, EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free, EN.period, 0]))
-const THREE = Math.max(lineLen([EN.arm, EN.role]), lineLen([EN.noteTight, EN.stateShort]), lineLen([EN.free, EN.period, 0]))
-const FOUR = Math.max(EN.arm, lineLen([EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free]), lineLen([EN.period, 0]))
+const WIDE = lineLen([EN.arm, EN.role, EN.state, EN.msg, EN.free, EN.period, EN.note])
+const SHARED = lineLen([EN.arm, EN.role, EN.state, EN.msg, EN.free, EN.period])
+const ONE = lineLen([EN.arm, EN.role, EN.stateShort, EN.free, EN.period, EN.note])
+const TWO = Math.max(lineLen([EN.arm, EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free, EN.period]))
+const THREE = Math.max(lineLen([EN.arm, EN.role]), lineLen([EN.noteTight, EN.stateShort]), lineLen([EN.free, EN.period]))
+const FOUR = Math.max(EN.arm, lineLen([EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free]), EN.period)
 
 describe('the strip’s form is decided live from its cells’ fixed widths (`fitForm`)', () => {
   it('the first form whose every line fits: one line before two before three, more words first', () => {
@@ -322,27 +322,17 @@ describe('at lg the message and the note share one cell', () => {
 })
 
 describe('the rotor cell', () => {
-  it('takes no room in the fit, but its gap: it never starts past the line’s end', () => {
-    // The two-line form's second line with the rotor at its end: state, free, period, rotor.
-    // A wide period cell, so the two-line form's second line (state, free text, period, rotor) is its longer one.
-    const W = { ...EN, period: 500 }
-    const line2 = lineLen([W.stateShort, W.free, W.period])
-    expect(line2).toBeGreaterThan(lineLen([W.arm, W.role, W.noteTight]))
-    expect(fitForm({ ...W, room: line2 + W.gap }, false)).toBe('two')
-    expect(fitForm({ ...W, room: line2 + W.gap - 1 }, false), 'the rotor’s gap does not fit').not.toBe('two')
-  })
-  it('ends the period’s line in every form, so its coming and going moves nothing before it', () => {
-    const noop = vi.fn()
-    for (const tier of ['xs', 'sm', 'lg', 'xl'] as BoardTier[]) {
-      const { container } = render(
-        <FrameInfoProvider value={{ tier, width: null, widgets: new Set() }}>
-          <OperateQsoStrip qso={null} radio={BASE_RADIO} onSetMode={noop} onResend={noop} onFreetext={noop} rotor={<span>ROTOR</span>} telemetry={<i />} />
-        </FrameInfoProvider>,
-      )
-      const line = container.querySelector('[data-cell="period"]')!.parentElement!
-      expect(line.lastElementChild!.getAttribute('data-cell'), tier).toBe('rotor')
-      cleanup()
+  it('ends a one-line form, and below one line takes a last line of its own, measured like any cell', () => {
+    const wide = stripLines('wide', true, true)[0]
+    expect(wide[wide.length - 1]).toBe('rotor')
+    for (const f of ['two', 'three', 'four'] as StripForm[]) {
+      const lines = stripLines(f, true, true)
+      expect(lines[lines.length - 1], f).toEqual(['rotor'])
     }
+    expect(stripLines('two', true, false).flat(), 'no rotor from the host: no line for it').not.toContain('rotor')
+    expect(fitForm({ ...EN, rotor: 10_000, room: 2_000 }, false, true), 'a rotor wider than every line fits nowhere').toBe('four')
+    expect(fitForm({ ...EN, rotor: 200, room: WIDE + 200 + EN.gap }, false, true)).toBe('wide')
+    expect(fitForm({ ...EN, rotor: 200, room: WIDE + 199 + EN.gap }, false, true)).not.toBe('wide')
   })
 })
 
