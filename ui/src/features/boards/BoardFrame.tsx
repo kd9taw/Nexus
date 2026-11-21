@@ -26,6 +26,7 @@
 import { useRef, type ReactElement, type ReactNode } from 'react'
 import { BoardCanvas, type BoardItemContext } from './BoardCanvas'
 import type { Board, BoardCatalog } from './boardSchema'
+import type { ResolvedItem } from './boardGrid'
 import { FRAMES, type OperatingFrameId } from './frames'
 import { useDockPark } from './useDockPark'
 
@@ -35,6 +36,8 @@ interface CanvasProps {
   factory?: boolean
   catalog: BoardCatalog
   renderWidget: (ctx: BoardItemContext) => ReactNode
+  /** A tabbed cell's tab label (see `BoardCanvas`). */
+  tabLabel?: (item: ResolvedItem) => ReactNode
 }
 
 export type BoardFrameProps =
@@ -56,7 +59,7 @@ export function BoardFrame(props: BoardFrameProps) {
   const ref = useRef<HTMLElement>(null)
   // Where the strip parks a line at the foot (FT's), it parks above the dock, never under it.
   useDockPark(ref, spec.kind === 'operating')
-  const canvas = <BoardCanvas frame={props.frame} board={props.board} factory={props.factory} catalog={props.catalog} renderWidget={props.renderWidget} />
+  const canvas = <BoardCanvas frame={props.frame} board={props.board} factory={props.factory} catalog={props.catalog} renderWidget={props.renderWidget} tabLabel={props.tabLabel} />
   if (props.frame === 'free') {
     return (
       <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind}>

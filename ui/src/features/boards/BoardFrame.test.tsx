@@ -240,7 +240,7 @@ describe('the canvas: cells, widget frames and the two roles', () => {
     expect(feed.settings).toEqual({ filter: 'needed' })
     expect(Object.keys(feed).sort()).toEqual(['cell', 'item', 'settings'])
     expect(Object.keys(feed.item).sort()).toEqual(['floor', 'key', 'role', 'stretch', 'weight', 'widget'])
-    expect(Object.keys(feed.cell).sort()).toEqual(['h', 'items', 'key', 'rigid', 'role', 'w', 'x', 'y'])
+    expect(Object.keys(feed.cell).sort()).toEqual(['h', 'items', 'key', 'rigid', 'role', 'tabs', 'w', 'x', 'y'])
   })
 
   it('a widget the catalogue lacks is never rendered, even from a board handed in raw', () => {

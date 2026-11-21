@@ -312,7 +312,7 @@ function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: R
       const weight = spec.role === 'fill' ? trackWeight(it.weight) : null
       items.push(weight != null && weight !== 1 ? { key, widget: spec.id, weight } : { key, widget: spec.id })
     }
-    if (items.length > 0) cells.push({ x: num(c.x, 0), y: num(c.y, cells.length), w: num(c.w, 1), h: num(c.h, 1), items })
+    if (items.length > 0) cells.push({ x: num(c.x, 0), y: num(c.y, cells.length), w: num(c.w, 1), h: num(c.h, 1), items, ...(c.tabs === true ? { tabs: true as const } : {}) })
   }
   return normalizeLayout(
     {

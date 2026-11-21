@@ -39,6 +39,12 @@
 // anything holding something in flight, put it FIRST in its cell in every tier's layout (or alone
 // in one), so that its cell, and so its mount, is the same at every width.
 //
+// A TABBED CELL (`tabs`) shows one widget of its stack at a time, under a tab strip, for a column too
+// narrow to hold two feeds. It is a FEED'S cell whatever it holds, so its row shares the surplus and
+// its height never depends on which tab is shown (a cell of strips would be its shown strip's height).
+// The engine keeps the flag on a stack of two or more and drops it from a single widget; which tab is
+// shown is the window's (features/boards/boardTabs), never the board's.
+//
 // The numbers a browser needs come out as two track templates, one placement per cell and one role
 // per widget (`gridStyle`, `cellStyle`, `itemPaneRole`): custom properties and the pane frame's own
 // inline placement, read by the flat structural sheet (cockpit-panes.css, THE BOARD GRID). No size
@@ -98,6 +104,8 @@ export interface BoardCell {
   w: number
   h: number
   items: BoardItem[]
+  /** A tabbed cell: one widget of the stack shown at a time (see the header). Only on two or more. */
+  tabs?: true
 }
 
 export interface BoardLayout {
@@ -152,9 +160,10 @@ export function cellKey(cell: BoardCell): string {
   return cell.items[0]?.key ?? ''
 }
 
-/** A cell's role across the grid: content height only if every widget in it is a strip. */
+/** A cell's role across the grid: content height only if every widget in it is a strip, and it is
+ *  not tabbed (a tabbed cell is a feed's: see the header). */
 export function cellRole(cell: BoardCell, sizing: SizingOf): WidgetRole {
-  return cell.items.every((i) => sizing(i.widget).role === 'content') ? 'content' : 'fill'
+  return !cell.tabs && cell.items.every((i) => sizing(i.widget).role === 'content') ? 'content' : 'fill'
 }
 
 /** Every widget of a layout, in reading order and stack order. */
@@ -182,6 +191,7 @@ function settle(layout: BoardLayout, sizing: SizingOf): BoardLayout {
     room -= items.length
     const w = int(c.w, 1, cols)
     const cell: BoardCell = { x: int(c.x, 0, cols - w), y: int(c.y, 0, MAX_ITEMS * MAX_SPAN), w, h: 1, items }
+    if (c.tabs === true && items.length > 1) cell.tabs = true
     // A cell of strips is one row: it cannot use a second.
     if (cellRole(cell, sizing) === 'fill') cell.h = int(c.h, 1, MAX_SPAN)
     wanted.push({ i, cell })
@@ -412,9 +422,11 @@ export interface ResolvedItem extends BoardItem {
 }
 
 /** One cell as it stands on this canvas. */
-export interface ResolvedCell extends Omit<BoardCell, 'items'> {
+export interface ResolvedCell extends Omit<BoardCell, 'items' | 'tabs'> {
   /** `cellKey`: the React key of its box. */
   key: string
+  /** One widget shown at a time, under a tab strip (see the header). */
+  tabs: boolean
   role: WidgetRole
   /** A cell of strips in a content-height row: its row is at least its content (see `rowKinds`). */
   rigid: boolean
@@ -498,6 +510,7 @@ export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, 
         w: c.w,
         h: c.h,
         key: cellKey(c),
+        tabs: c.tabs === true,
         role,
         rigid: rigid.has(cellKey(c)),
         items: c.items.map((it, i) => {
