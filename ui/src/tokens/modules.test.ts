@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { expandWith, parseRules, rootTokensFrom, toRgb, type Rule } from '../cssCascade'
-import { FINISH_TOKENS } from './finish'
+import { CALM_TOKENS, FINISH_TOKENS, SELECTION_TOKENS } from './finish'
 import { PALETTE_TOKENS } from './palette'
 import { isDataToken, isSignalToken } from './signals'
 
@@ -28,7 +28,7 @@ function modulesOf(token: string): Module[] {
   const out: Module[] = []
   if (PALETTE_TOKENS.includes(token)) out.push('palette')
   if (isSignalToken(token)) out.push('signals')
-  if ((FINISH_TOKENS as readonly string[]).includes(token)) out.push('finish')
+  if (([...FINISH_TOKENS, ...SELECTION_TOKENS, ...CALM_TOKENS] as readonly string[]).includes(token)) out.push('finish')
   if (isDataToken(token)) out.push('data')
   if (/^--raw-/.test(token)) out.push('raw')
   return out
@@ -78,7 +78,7 @@ function blockProblems(rules: Rule[]): string[] {
 
 describe('the four token modules', () => {
   it('own disjoint tokens', () => {
-    const all = new Set([...PALETTE_TOKENS, ...FINISH_TOKENS])
+    const all = new Set([...PALETTE_TOKENS, ...FINISH_TOKENS, ...SELECTION_TOKENS, ...CALM_TOKENS])
     expect([...all].filter((t) => modulesOf(t).length !== 1)).toEqual([])
   })
 

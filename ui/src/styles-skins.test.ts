@@ -72,6 +72,7 @@ import {
   type Rule,
 } from './cssCascade'
 import { PALETTE_ROLES, isLockedToken, type PaletteRole } from './features/paletteRoles'
+import { PENDING_DE, PENDING_DE_BY_ELLIPSIS, pendingFloor } from './tokens/readoutPending'
 import { FINISH_TOKENS, MAP_TOKENS, SKINS, SKIN_TOKENS, SKY_TOKENS, STANDARD_MAP, STANDARD_SKY, type Skin } from './features/skins'
 
 // THE BUDGET (2026-10-09). The slowest case here, "an accent fill its own ink cannot be read on is refused", takes
@@ -95,7 +96,6 @@ const STATUS_MIN = 3
 const WELL_INK_MIN = 7
 const LOCKED_DE = 0.15
 const LOCKED_DE_CVD = 0.06
-const PENDING_DE = 0.1
 const INK_DIM = 0.8
 const WARM = [30, 110] as const
 const NEUTRAL_C = 0.04
@@ -217,8 +217,11 @@ function floorProblems(rules: Rule[], id: string, base: Theme): Problem[] {
       for (const s of surf) floor('--focus-ring', s, STATUS_MIN, 'focus ring')
       for (const s of textSurf) floor('--readout', s, TEXT_MIN, 'frequency digits')
       {
+        // The common floor, or the theme's own where its unconfirmed dial leans on the ellipsis
+        // (tokens/readoutPending.ts says which themes, and what holds the ellipsis there).
         const d = deltaE(rgbOf(tk, '--readout'), rgbOf(tk, '--state-pending'))
-        if (d < PENDING_DE) add('--readout vs --state-pending', `${where}: the digits ${hex(rgbOf(tk, '--readout'))} are ΔE ${d.toFixed(3)} from the unconfirmed ink ${hex(rgbOf(tk, '--state-pending'))} < ${PENDING_DE}`)
+        const min = pendingFloor(id)
+        if (d < min) add('--readout vs --state-pending', `${where}: the digits ${hex(rgbOf(tk, '--readout'))} are ΔE ${d.toFixed(3)} from the unconfirmed ink ${hex(rgbOf(tk, '--state-pending'))} < ${min}`)
       }
       // Clear of the reds, in normal vision and to each colour-blind eye; inside the hue windows.
       for (const t of ['--accent', '--accent-ink', '--focus-ring', '--bubble-mine', '--bubble-mine-text', '--readout']) {
@@ -589,6 +592,26 @@ describe('the finish', () => {
   })
 })
 
+// ── The digits and the unconfirmed dial ─────────────────────────────────────────────────────
+describe('the dial digits against the unconfirmed ink', () => {
+  it('only Console stands closer than the common floor, it needs to, and no theme stands below its own', () => {
+    // The list is closed: a theme joins it by a ruling, with its reason written in tokens/readoutPending.ts.
+    expect(PENDING_DE_BY_ELLIPSIS).toEqual({ console: 0.06 })
+    for (const [id, min] of Object.entries(PENDING_DE_BY_ELLIPSIS)) {
+      const skin = SKINS.find((s) => s.id === id)
+      expect(skin, `${id} is a theme`).toBeDefined()
+      expect(min).toBeLessThan(PENDING_DE)
+      // An exception a theme no longer needs is to be removed, not kept: by day its digits do stand closer.
+      const tk = tokensIn(RULES, `${skin!.base} skin=${id}` as Mode, 'root')
+      const d = deltaE(rgbOf(tk, '--readout'), rgbOf(tk, '--state-pending'))
+      expect(d, `${id} by day`).toBeLessThan(PENDING_DE)
+      expect(d, `${id} by day`).toBeGreaterThanOrEqual(min)
+    }
+    expect(pendingFloor('slate')).toBe(PENDING_DE)
+    expect(pendingFloor(undefined)).toBe(PENDING_DE)
+  })
+})
+
 // ── Readable, visible, clear of the reds ────────────────────────────────────────────────────
 
 describe('every theme clears every floor, in every mode and inside a well', () => {
@@ -599,7 +622,7 @@ describe('every theme clears every floor, in every mode and inside a well', () =
 
 describe('lettering on a role-colour fill', () => {
   it('finds the known fills (the discovery cannot silently empty out)', () => {
-    expect(FILLS.map((f) => f.selector)).toEqual(expect.arrayContaining(['.band-chip.active', '.theme-chip.active', '.bubble.mine', '.decode-tag.me']))
+    expect(FILLS.map((f) => f.selector)).toEqual(expect.arrayContaining(['.cq-btn', '.send-btn', '.bubble.mine', '.decode-tag.me']))
   })
   it.each(SKINS.filter((s) => s.id !== 'bright').map((s) => [s.id, s] as const))('%s keeps it at least as readable as the standard theme', (_n, s) => {
     expect(fillProblems(RULES, s.id, s.base)).toEqual([])
@@ -610,7 +633,7 @@ describe('lettering on a role-colour fill', () => {
   // 4.25:1 as they always did, where the standard Light now reads 5.72:1, so it is held to exactly what
   // it shipped with: no fill may join this list and none on it may read lower.
   it('bright keeps exactly the readability it shipped with as the standard Light, fill for fill', () => {
-    const cutOuts = ['.ba-view-btn.active', '.cq-btn', '.tuning-vfo button.active', '.mv-pack-add:hover', '.mv-empty-packs:hover']
+    const cutOuts = ['.cq-btn']
     const shipped = (mode: string, ink: string, fill: string, ratio: string, standard: string) =>
       cutOuts.map((f) => `${f} ${mode} skin=bright: ink ${ink} on ${fill} = ${ratio}:1, the standard theme ${standard}:1`)
     expect(fillProblems(RULES, 'bright', 'light')).toEqual([
