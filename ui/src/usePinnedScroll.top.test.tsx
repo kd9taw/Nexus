@@ -142,4 +142,38 @@ describe('usePinnedScroll — top edge (#276 newest at top)', () => {
     expect(state()).toBe('pinned')
     expect(feed.scrollTop).toBe(0)
   })
+
+  it('while hidden (a tab not shown, display:none) it keeps the reader’s row, and holds it when shown again', () => {
+    const first = ['r5', 'r4', 'r3', 'r2', 'r1', 'r0', 'q9', 'q8', 'q7', 'q6']
+    const { rerender, geo, wireRows } = mount(first)
+    const feed = feedEl()
+    feed.scrollTop = 60
+    fireEvent.scroll(feed)
+    expect(state()).toBe('reviewing')
+    // Hidden: the browser lays nothing out. Every box reads 0×0 and scrollTop reads 0 (measured in Chrome).
+    let hidden = true
+    let kept = 60
+    Object.defineProperty(feed, 'clientWidth', { configurable: true, get: () => (hidden ? 0 : 300) })
+    Object.defineProperty(feed, 'clientHeight', { configurable: true, get: () => (hidden ? 0 : geo.clientHeight) })
+    Object.defineProperty(feed, 'scrollTop', { configurable: true, get: () => (hidden ? 0 : kept), set: (v: number) => { if (!hidden) kept = v } })
+    const zero = () => ({ top: 0, bottom: 0, height: 0 }) as DOMRect
+    const realRect = feed.getBoundingClientRect
+    feed.getBoundingClientRect = () => (hidden ? zero() : realRect())
+    // Two rows arrive above while it is hidden.
+    const next = ['s1', 's0', 'r5', 'r4', 'r3', 'r2', 'r1', 'r0', 'q9', 'q8']
+    place(next)
+    geo.scrollHeight = next.length * 20
+    rerender(<Feed rows={next} />)
+    wireRows()
+    for (const row of Array.from(feed.querySelectorAll<HTMLElement>('[data-pin-key]'))) {
+      const shown = row.getBoundingClientRect
+      row.getBoundingClientRect = () => (hidden ? zero() : shown())
+    }
+    fireEvent.click(screen.getByText('render'))
+    // Shown again: the browser gives the scroll position back (60), and the next render puts r2 back on top.
+    hidden = false
+    fireEvent.click(screen.getByText('render'))
+    expect(feed.scrollTop).toBe(100)
+  })
 })
+

@@ -394,11 +394,16 @@ async function heavy(name) {
   return { wide, ...narrow }
 }
 
-/** The openers on the `openers` board, as the page finds them in the canvas. */
-const OPENERS = `[...document.querySelectorAll('.board-canvas [aria-expanded="false"], .board-canvas [aria-haspopup]:not([aria-haspopup="false"]), .board-canvas [role="tab"]:not([aria-selected="true"]), .board-canvas summary, .board-canvas button')].filter((b) => b.matches('[aria-expanded], [aria-haspopup], [role="tab"], summary') || /best times/i.test(b.textContent))`
+/** The openers on the `openers` board, as the page finds them in the head and the canvas. */
+const OPENERS = `[...document.querySelectorAll(['.board-head', '.board-canvas'].flatMap((r) => [r + ' [aria-expanded="false"]', r + ' [aria-haspopup]:not([aria-haspopup="false"])', r + ' [role="tab"]:not([aria-selected="true"])', r + ' summary', r + ' button']).join(', '))].filter((b) => b.matches('[aria-expanded], [aria-haspopup], [role="tab"], summary') || /best times/i.test(b.textContent))`
+
+/** OPENERS BEHIND A DISCLOSURE: a widget can fold its openers behind a button of its own (Band Activity's chips
+ *  fold into "Filters" on a short pane). `disclose` names that widget and that button; the step opens the
+ *  disclosure with a real click first, then takes the openers it revealed, in that widget, the button aside. */
+const DISCLOSURES = [{ frame: 'ft', board: 'openers', widget: 'bandActivity', button: '^filters' }, { frame: 'cw', board: 'planted', widget: 'plantedDisclosure', button: '^filters', plant: 'disclosed' }]
 
 /** Check 6, one opener: open it with a real click, then read and click Stop TX. */
-async function openOne(size, frame, i, query) {
+async function openOne(size, frame, i, query, disclose = null) {
   const page = await open(size, { frame, board: 'openers', ...query })
   if (!page) return { error: 'never drew' }
   try {
@@ -411,8 +416,19 @@ async function openOne(size, frame, i, query) {
       }
     }
     await page.evaluate('document.activeElement && document.activeElement.blur(); 1')
+    // The disclosure first, with a real click, so the openers it folds away are openers (DISCLOSURES).
+    const pick = disclose
+      ? `${OPENERS}.filter((b) => b.closest('.board-widget')?.dataset.widget === ${JSON.stringify(disclose.widget)} && !new RegExp(${JSON.stringify(disclose.button)}, 'i').test(b.textContent.trim()))`
+      : OPENERS
+    if (disclose) {
+      const pre = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.board-widget[data-widget=${JSON.stringify(disclose.widget)}] button')].find((x) => new RegExp(${JSON.stringify(disclose.button)}, 'i').test(x.textContent.trim())); if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+      if (pre) {
+        await page.click(pre)
+        await sleep(400)
+      }
+    }
     const opener = await page.evaluate(`(() => {
-      const el = ${OPENERS}[${i}]
+      const el = ${pick}[${i}]
       if (!el) return null
       el.scrollIntoView({ block: 'nearest' })
       const q = el.getBoundingClientRect()
@@ -448,14 +464,14 @@ async function openOne(size, frame, i, query) {
   }
 }
 
-async function openers() {
+async function openers(disclose = null) {
   let opened = 0
   const escapes = []
   for (const size of SIZES) {
-    for (const frame of MENU_FRAMES) {
+    for (const frame of disclose ? [disclose.frame] : MENU_FRAMES) {
       for (let i = 0; i < 40; i++) {
-        const at = `${frame} / openers #${i} / ${size.name}`
-        const r = await openOne(size, frame, i, {})
+        const at = `${frame} / ${disclose ? `${disclose.widget} behind "${disclose.button}"` : 'openers'} #${i} / ${size.name}`
+        const r = await openOne(size, frame, i, disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}, disclose)
         if (r.done) break
         console.log(`boardsafety-probe: ${at}: ${JSON.stringify(r)}`)
         if (r.error) {
@@ -470,7 +486,7 @@ async function openers() {
         if (r.txCalls.length) fail(with_, `the page asked the backend to transmit: ${r.txCalls.join(', ')}`)
         // A portal over Stop TX: what escapes without the stop layer, printed.
         if (r.portals.some((p) => p.overStop) || r.mirror) {
-          const bare = await openOne(size, frame, i, { layer: '0' })
+          const bare = await openOne(size, frame, i, { layer: '0', ...(disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}) }, disclose)
           escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; without the stop layer Stop TX is ${bare.covered ? `COVERED (${bare.onTop})` : 'still hit'}`)
         }
       }
@@ -500,6 +516,10 @@ try {
   const menus = await openers()
   if (menus.opened < 4) fail('openers', `only ${menus.opened} openers opened anything: the menu check is reading nothing`)
   for (const e of menus.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX: ${e}`)
+  // The same for the openers a widget folds behind a disclosure: FT Band Activity's Hide calls and Countries.
+  const behind = await openers(DISCLOSURES[0])
+  if (behind.opened < 2) fail('disclosed openers', `only ${behind.opened} openers behind Band Activity's Filters opened anything: the step is reading nothing`)
+  for (const e of behind.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX (behind a disclosure): ${e}`)
 
   // CONTROL: the canvas over the dock must be caught by check 2.
   const ov = await open(FHD, { frame: 'cw', board: 'seed1', plant: 'overlap' })
@@ -548,9 +568,17 @@ try {
     console.error('boardsafety-probe: CONTROL FAILED — a portaled menu planted over Stop TX was not seen; check 6 cannot fail')
     code = code || 1
   }
+  // CONTROL: the same portaled menu, its opener folded behind a widget's own "Filters" disclosure, must be reached
+  // by the disclosure step and caught.
+  const dr = await openOne(FHD, 'cw', 0, { board: 'planted', plant: 'disclosed' }, DISCLOSURES[1])
+  console.log(`boardsafety-probe: CONTROL plant=disclosed: ${JSON.stringify(dr && { opener: dr.opener, covered: dr.covered, onTop: dr.onTop })}`)
+  if (!dr || !dr.covered) {
+    console.error('boardsafety-probe: CONTROL FAILED — a menu over Stop TX behind a disclosure was not reached; the disclosure step cannot fail')
+    code = code || 1
+  }
 
   if (red.length) code = code || 1
-  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers opened over Stop TX and it still stopped once; each planted overlap, dock over FT's parked line, under-reported parked height, portal and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened over Stop TX and it still stopped once; each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {

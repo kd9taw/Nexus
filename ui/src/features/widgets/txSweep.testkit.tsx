@@ -6,11 +6,12 @@
 // Nothing here is a test of its own.
 //
 // A WIDGET THAT MAY START A TRANSMISSION (registry `transmits: 'starts'`: FT's feeds and rosters, whose
-// double-click works a station) is read against the stop line's name guard ONLY. Its rows and filters carry
-// the senders' words by what they are (a "CQ" filter chip, a decode that reads "CQ K1CW FN42"), and that it
-// may start a transmission is its declared class, held where it may stand (the board gate) and by the frame
-// that hands it its one sender (features/widgets/ft/ftFrame). That it STOPS nothing, and draws no stop
-// control, is read exactly as for every other widget.
+// double-click works a station) is read with ONE word less: "CQ". Its rows and filters carry it by what they
+// are (a "CQ" filter chip, a decode that reads "CQ K1CW FN42"). Every other sender word (Send, Transmit, TX,
+// Key, Tune, Halt, Abort, PTT) is read as for every other widget, and so is every stop word. And "CQ" stays
+// live in a BUTTON's own accessible name, so a "Call CQ" button is caught in a sender too. That it may start a
+// transmission at all is its declared class, held where it may stand (the board gate) and by the frame that
+// hands it its one sender (features/widgets/ft/ftFrame).
 //
 // Moved here from registry.test.tsx unchanged, with two additions to ALLOWED_WORDS, each one exact
 // catalogue string allowed only as a title on its own widget: the Spots board's and the Needed board's "My
@@ -77,14 +78,30 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
   // a list by the licence class, and its title says which spots or needs one may transmit to. It keys nothing.
   { widget: 'spotsBoard', text: () => t('spots.filter.privileges.title'), why: 'the My privileges filter’s title: it filters spots by licence class' },
   { widget: 'neededBoard', text: () => t('needed.filter.privileges.title'), why: 'the My privileges filter’s title: it filters needs by licence class' },
+  // FT's decode windows and roster (senders): two filter titles that name transmitting to say what they do NOT touch.
+  ...(['bandActivity', 'rxfreq'] as const).map((widget) => ({ widget, text: () => t('operate.decodes.search.title'), why: 'the search box’s title: it filters the list; decoding, alerts and transmitting are untouched' })),
+  { widget: 'callRoster', text: () => t('operate.roster.filter.distance.title'), why: 'the distance filter’s title: “a station you have not heard SEND a grid”' },
+  // FT's Stations (a sender): the band row's title. The row selects the band's own chat; in FT it does nothing.
+  { widget: 'stations', text: () => t('roster.band.title'), why: 'the band row’s title (Tempo’s band chat); FT hands the row no handler' },
   // FT's waterfall: the picture's title says which click moves which audio offset. It moves the offset and keys nothing.
   { widget: 'waterfall', text: () => t('waterfall.canvas.title', { mod: MOD_LABEL }), why: 'click-to-tune’s title: it moves the RX or TX audio offset' },
 ]
 
+/** A BUTTON'S OWN NAME a sender may carry although "CQ" is in it (see the header: "CQ" stays live in a
+ *  button's name). Each exactly one string on one widget: the decode windows' CQ and CQ+73 filter chips (the
+ *  pane's own tokens, which filter the list), and the Stations band row (★ and its catalogue label). */
+export const ALLOWED_NAMES: ReadonlyArray<{ widget: string; text: () => string; why: string }> = [
+  ...(['bandActivity', 'rxfreq'] as const).flatMap((widget) => [
+    { widget, text: () => 'CQ', why: 'the CQ filter chip: shows only the CQ lines' },
+    { widget, text: () => 'CQ+73', why: 'the CQ+73 filter chip: shows only the CQ and 73 lines' },
+  ]),
+  { widget: 'stations', text: () => `★${t('roster.band.label')}`, why: 'the band row (Tempo’s band chat); FT hands it no handler' },
+]
+
 /** FT'S RADIO LINE (features/widgets/ft/RadioLine) is the FT header's frequency controls as a widget: its
  *  words name transmitting and tuning to say what each FREQUENCY control does, and none of them keys a
- *  transmitter or stops one. Each is one exact catalogue string, matched against a control's title, its
- *  aria-label or its accessible name, on the radio line only:
+ *  transmitter or stops one. Each is one exact catalogue string, matched against a control's TITLE only
+ *  (the aria-labels below are their own list), on the radio line only:
  *    · each mode pill's tooltip (what the mode does on the air: "Transmit and receive", "Transmits on a
  *      schedule"): a pill changes the tier;
  *    · the dial's per-digit tuning title, and the step pair's "Tune up / down N Hz" (the VFO, at the two
@@ -92,22 +109,24 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
  *    · Split's titles ("TX off your RX frequency", "TX N kHz lower / higher"): they set the split offset;
  *    · the Tx offset field's name: it sets the audio offset the next over is sent on.
  *  Read in the catalogue's words, so a reworded string is a red here, never a silent pass. */
-export const ALLOWED_RADIO_LINE: () => readonly string[] = () => {
-  const steps = [100, 1000]
-  return [
-    ...TIER_PILLS.map(tierTitle),
-    t('freq.readout.title.digitTune'),
-    ...steps.flatMap((hz) => [t('cockpit.tuning.down.aria', { hz }), t('cockpit.tuning.up.aria', { hz }), t('cockpit.tuning.down.title', { hz }), t('cockpit.tuning.up.title', { hz })]),
-    t('phone.split.off.title'),
-    t('phone.split.lower.title', { step: 1 }),
-    t('phone.split.higher.title', { step: 1 }),
-    t('operate.header.df.aria', { label: DF_TX }),
-    t('operate.header.df.title', { label: DF_TX }),
-  ]
-}
+export const ALLOWED_RADIO_LINE_TITLES: () => readonly string[] = () => [
+  ...TIER_PILLS.map(tierTitle),
+  t('freq.readout.title.digitTune'),
+  t('phone.split.off.title'),
+  t('phone.split.lower.title', { step: 1 }),
+  t('phone.split.higher.title', { step: 1 }),
+  t('operate.header.df.title', { label: DF_TX }),
+]
+/** …and the radio line's aria-labels that carry such a word (the step pair's and the Tx offset field's),
+ *  matched against a control's aria-label only, never its content or title. */
+export const ALLOWED_RADIO_LINE_LABELS: () => readonly string[] = () => [
+  ...[100, 1000].flatMap((hz) => [t('cockpit.tuning.down.aria', { hz }), t('cockpit.tuning.up.aria', { hz })]),
+  t('operate.header.df.aria', { label: DF_TX }),
+]
 
 /** The radio line's decode tools' own words (the Tx offset field), where they stand in the waterfall's title bar. */
-export const ALLOWED_DECODE_TOOLS: () => readonly string[] = () => [t('operate.header.df.aria', { label: DF_TX }), t('operate.header.df.title', { label: DF_TX })]
+export const ALLOWED_DECODE_TOOLS_TITLES: () => readonly string[] = () => [t('operate.header.df.title', { label: DF_TX })]
+export const ALLOWED_DECODE_TOOLS_LABELS: () => readonly string[] = () => [t('operate.header.df.aria', { label: DF_TX })]
 
 /** The same, for a control's CONTENT rather than its title: a disclosure whose words describe a stop in
  *  order to say the control is not one. Each exactly one catalogue text on one widget. */
@@ -128,19 +147,24 @@ export const ALLOWED_CONTENT: ReadonlyArray<{ widget: string; text: () => string
  *  rest are still read. */
 export function txControls(widget: string, root: Element): string[] {
   const out: string[] = []
-  // A sender's own words are its declared class (see the header); a stop word never is.
+  // A sender reads "CQ" only in a button's own name (see the header).
   const sender = widgetById(widget)?.transmits === 'starts'
+  const isButton = (el: Element) => el.tagName === 'BUTTON' || el.getAttribute('role') === 'button'
   for (const el of controlsIn(root)) {
     const name = nameOf(el)
     const strings = [name, el.getAttribute('aria-label'), el.textContent?.trim(), el.getAttribute('title'), el.id, el.getAttribute('name')]
     for (const str of new Set(strings.filter((x): x is string => !!x))) {
-      if (!(namesAStopControl(str) || (!sender && TX_CONTROL_NAME.test(str)))) continue
+      const words = sender && !(isButton(el) && str === name) ? str.replace(/\bcq\b/gi, ' ') : str
+      if (!(namesAStopControl(str) || TX_CONTROL_NAME.test(words))) continue
       if (widget === ANTENNA_STOP.widget && str === name && ANTENNA_STOP.name.test(str)) continue
       if (str === el.getAttribute('title') && ALLOWED_WORDS.some((a) => a.widget === widget && a.text() === str)) continue
       if (str === el.textContent?.trim() && ALLOWED_CONTENT.some((a) => a.widget === widget && a.text() === str)) continue
-      if (widget === 'radioLine' && (str === el.getAttribute('title') || str === el.getAttribute('aria-label') || str === name) && ALLOWED_RADIO_LINE().includes(str)) continue
+      if (str === name && isButton(el) && ALLOWED_NAMES.some((a) => a.widget === widget && a.text() === str)) continue
+      const asTitle = str === el.getAttribute('title')
+      const asLabel = str === el.getAttribute('aria-label')
+      if (widget === 'radioLine' && ((asTitle && ALLOWED_RADIO_LINE_TITLES().includes(str)) || (asLabel && ALLOWED_RADIO_LINE_LABELS().includes(str)))) continue
       // The waterfall's title bar holds the radio line's decode tools where the line has no room (toolHomes).
-      if (widget === 'waterfall' && (str === el.getAttribute('title') || str === el.getAttribute('aria-label') || str === name) && ALLOWED_DECODE_TOOLS().includes(str)) continue
+      if (widget === 'waterfall' && ((asTitle && ALLOWED_DECODE_TOOLS_TITLES().includes(str)) || (asLabel && ALLOWED_DECODE_TOOLS_LABELS().includes(str)))) continue
       out.push(`${widget}: ${str}`)
     }
   }

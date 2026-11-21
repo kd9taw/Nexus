@@ -90,7 +90,10 @@ function TabbedCell({
     if (to < 0) return
     e.preventDefault()
     show(keys[to])
-    ;(e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus({ preventScroll: true })
+    const next = e.currentTarget.parentElement?.children[to] as HTMLElement | undefined
+    // The layout contract's programmatic focus: no scroll jump, then just enough to bring the tab into view.
+    next?.focus({ preventScroll: true })
+    next?.scrollIntoView?.({ block: 'nearest' })
   }
   return (
     <>

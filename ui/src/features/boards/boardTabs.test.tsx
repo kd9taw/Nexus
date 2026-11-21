@@ -10,7 +10,7 @@
 //   · the strip is a real tab list: roving tabindex, arrow keys, Home and End;
 //   · the tab shown is the window's (UI state, never board data), and a stale one falls back to the first.
 import { useEffect } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { BoardCanvas, type BoardItemContext } from './BoardCanvas'
 import { cellRole, columnsWithNoFeed, normalizeLayout, reflowLayout, resolveLayout, rowKinds, type BoardLayout } from './boardGrid'
@@ -183,6 +183,20 @@ describe('the tab strip is a real tab list', () => {
     // Any other key does nothing.
     press('a')
     expect(shown(container)).toEqual([F1])
+  })
+
+  it('a key that moves the focus brings the tab into view with the least scroll (preventScroll, then nearest)', () => {
+    const into = vi.fn()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    HTMLElement.prototype.scrollIntoView = into
+    const { getAllByRole } = renderBoard()
+    act(() => getAllByRole('tab')[0].focus())
+    focus.mockClear()
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' }))
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    expect(into).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(into.mock.instances[0]).toBe(getAllByRole('tab')[1])
+    focus.mockRestore()
   })
 })
 

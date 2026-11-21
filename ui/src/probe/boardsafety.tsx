@@ -190,11 +190,26 @@ function PlantedMenu() {
  *  640 px with `&tall=1` so that the frame itself scrolls, then a 120 px scope. Probe-only widgets, so the head's
  *  height is the probe's to set. */
 const HEAD_WIDGETS = [specOf({ id: 'probeRadio', role: 'content', transmits: 'never' }), specOf({ id: 'probeScope', role: 'content', transmits: 'never' })]
+/** The planted widget behind a disclosure (`&plant=disclosed`): its opener shows only once its own "Filters"
+ *  button is pressed, and then opens the same planted menu over Stop TX. */
+function PlantedDisclosure() {
+  const [shown, setShown] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setShown(true)}>Filters</button>
+      {shown && <PlantedMenu />}
+    </>
+  )
+}
+
 const catalog: BoardCatalog = boardCatalog([
   ...WIDGETS.map(boardSpecOf),
   ...HEAD_WIDGETS,
   ...(plant === 'portal' ? [specOf({ id: 'plantedMenu', role: 'content', transmits: 'never' })] : []),
+  ...(plant === 'disclosed' ? [specOf({ id: 'plantedDisclosure', role: 'content', transmits: 'never' })] : []),
 ])
+/** FT's openers board stands under FT's own head, the radio line: its More modes ▾ and More ▾ are openers. */
+const withFtLine = (b: Board): Board => ({ ...b, head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'radioLine', widget: 'radioLine' }] }] } } })
 const withHead = (b: Board): Board => ({ ...b, head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'probeRadio', widget: 'probeRadio' }] }, { x: 0, y: 1, w: 1, h: 1, items: [{ key: 'probeScope', widget: 'probeScope' }] }] } } })
 
 const st = (x: number, y: number, ...widgets: string[]) => ({ x, y, w: 1, h: 1, items: widgets.map((widget) => ({ widget })) })
@@ -209,6 +224,7 @@ function board(name: string): Board {
         lg: { cols: 3, colWeights: [1.2, 1, 0.5], cells: [st(0, 0, 'callRoster'), st(1, 0, 'bandActivity', 'rxfreq'), st(2, 0, 'recall', 'stats')] },
       } }, catalog)
   }
+  if (name === 'openers' && frame === 'ft') return withFtLine(boardOf(name))
   return withHead(boardOf(name))
 }
 function boardOf(name: string): Board {
@@ -232,7 +248,8 @@ function boardOf(name: string): Board {
     return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 3, cells: [st(0, 0, 'spotsBoard', 'chase'), st(1, 0, 'neededBoard', 'getout'), st(2, 0, 'bestTimes', 'pota')] } } })
   }
   if (name === 'planted') {
-    return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 2, cells: [st(0, 0, 'plantedMenu', 'spotsBoard'), st(1, 0, 'neededBoard')] } } }, catalog)
+    const planted = plant === 'disclosed' ? 'plantedDisclosure' : 'plantedMenu'
+    return gated({ v: 1, id: name, name, frame, layouts: { lg: { cols: 2, cells: [st(0, 0, planted, 'spotsBoard'), st(1, 0, 'neededBoard')] } } }, catalog)
   }
   return namedBoard(frame, name)
 }
@@ -246,7 +263,7 @@ const renderWidget = ({ item }: BoardItemContext) =>
     <div className="scope" style={{ height: 120 }}>scope</div>
   ) : (
   <BoardPane item={item} title={widgetById(item.widget)?.title ?? item.widget}>
-    {item.widget === 'plantedMenu' ? <PlantedMenu /> : <WidgetView id={item.widget} instance={`probe.${frame}.${item.key}`} />}
+    {item.widget === 'plantedMenu' ? <PlantedMenu /> : item.widget === 'plantedDisclosure' ? <PlantedDisclosure /> : <WidgetView id={item.widget} instance={`probe.${frame}.${item.key}`} />}
   </BoardPane>
 )
 

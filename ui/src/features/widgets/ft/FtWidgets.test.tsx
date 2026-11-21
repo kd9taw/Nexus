@@ -24,6 +24,7 @@ import { ftHistory } from './FtWidgets'
 import { OperateRoster } from '../../../components/OperateRoster'
 import { DEFAULT_ROSTER_SORT } from '../../../components/OperateRoster'
 import { t } from '../../../i18n'
+import { isTransmitCall } from '../../boards/txApi.testkit'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -141,16 +142,37 @@ describe('no FT widget draws a stop control', () => {
     expect(found).toEqual([])
   })
 
-  it('FIRES: a stop control is caught in a sender as in any widget; a sender’s own words are not, outside one they are', () => {
+  it('FIRES: in a sender, every stop and sender word is caught but CQ in a row; CQ in a button’s own name is caught too', () => {
     const { container } = render(
       <div>
         <button>Stop TX</button>
         <button title="Halt">x</button>
-        <button>Send CQ</button>
+        <button>Send</button>
+        <button>Transmit</button>
+        <button>Tx 6</button>
+        <button>Key</button>
+        <button>Call CQ</button>
+        <button>CQ</button>
+        {/* A decode row: CQ in its words, a double-click handler, not a button. */}
+        <div role="row" onDoubleClick={() => {}}>
+          CQ K1CW FN42
+        </div>
       </div>,
     )
-    expect(txControls('callRoster', container)).toEqual(['callRoster: Stop TX', 'callRoster: Halt'])
-    expect(txControls('recall', container)).toEqual(['recall: Stop TX', 'recall: Halt', 'recall: Send CQ'])
+    expect(txControls('callRoster', container)).toEqual([
+      'callRoster: Stop TX',
+      'callRoster: Halt',
+      'callRoster: Send',
+      'callRoster: Transmit',
+      'callRoster: Tx 6',
+      'callRoster: Key',
+      'callRoster: Call CQ',
+      'callRoster: CQ',
+    ])
+    // The CQ filter chip's own name is allowed on the decode windows only, exactly: Call CQ is still caught there.
+    expect(txControls('bandActivity', container)).toEqual(['bandActivity: Stop TX', 'bandActivity: Halt', 'bandActivity: Send', 'bandActivity: Transmit', 'bandActivity: Tx 6', 'bandActivity: Key', 'bandActivity: Call CQ'])
+    // Outside a sender the row's CQ counts too.
+    expect(txControls('recall', container)).toContain('recall: CQ K1CW FN42')
   })
 })
 
@@ -182,16 +204,29 @@ describe('only an FT frame makes one send', () => {
     }
   })
 
-  it('outside an FT frame the same double-click calls nothing: the widget is inert', async () => {
+  it('outside an FT frame a double-click on every sender’s rows asks the backend to transmit nothing', async () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+    const api = (await import('../../../api')) as unknown as Record<string, ReturnType<typeof vi.fn>>
+    const txApi = Object.keys(api).filter((k) => typeof api[k] === 'function' && isTransmitCall(k))
+    expect(txApi, 'the rule reads no transmit call at all: the check is reading nothing').toContain('callStation')
+    for (const k of txApi) api[k].mockClear()
+    let rows = 0
+    for (const id of ['callRoster', 'bandActivity', 'rxfreq', 'stations']) {
+      const r = await inFrame(id)
+      // Every element with a double-click (a row), double-clicked; then every button, clicked.
+      for (const el of r.container.querySelectorAll<HTMLElement>('*')) {
+        const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'))
+        if (key && typeof (el as unknown as Record<string, Record<string, unknown>>)[key]?.onDoubleClick === 'function') {
+          rows++
+          await act(async () => void fireEvent.doubleClick(el))
+        }
+      }
+      r.unmount()
+    }
+    expect(rows, 'no row with a double-click was found: the check is reading nothing').toBeGreaterThan(2)
+    expect(txApi.filter((k) => api[k].mock.calls.length > 0)).toEqual([])
+    // CONTROL: the same roster row inside a frame does reach the frame's sender.
     const spy = vi.fn()
-    // A frame around something else does not reach it; with no frame at all the default handler is a no-op.
-    const r = await inFrame('callRoster')
-    const row = rosterRow(r.container)!
-    await act(async () => void fireEvent.doubleClick(row))
-    expect(spy).not.toHaveBeenCalled()
-    // CONTROL: the same row inside a frame does call.
-    r.unmount()
     const framed = await inFrame('callRoster', { onCall: spy })
     await act(async () => void fireEvent.doubleClick(rosterRow(framed.container)!))
     expect(spy).toHaveBeenCalledTimes(1)
