@@ -6,7 +6,8 @@
 // next-over box and pushed it ~620 px in at 2560x1440 (operator report).
 //
 // The probe serves the REAL app (index.html, App, OperateCockpit) with src/api.ts swapped for probe/waterfalls-api.ts,
-// as alarmcell-probe does, on the supported screens (probe/sizes.mjs: 1366×768, 1440×900, 1920×1080 and 2560×1440),
+// as alarmcell-probe does, on the supported screens (probe/sizes.mjs: the floor, 1366×768 at 175 % (780×438), and 1366×768,
+// 1440×900, 1920×1080 and 2560×1440),
 // each at the app's 65, 100 and 175 % with the dashboard rail off and on, in all nine languages (switched live), and
 // again at Larger text (Settings ▸ Text size) with the rail off, and asserts, with no alarm, with an alarm, and with a
 // contact's words filled in:
@@ -35,7 +36,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, LAPTOP, MID, QHD } from './sizes.mjs'
+import { FHD, FLOOR, LAPTOP, MID, QHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -44,7 +45,7 @@ const STUB_API = join(UI, 'probe', '__ftline-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SCALES = process.env.FTLINE_SCALES ? process.env.FTLINE_SCALES.split(',') : ['65', '100', '175']
 const LOCALES = process.env.FTLINE_LOCALES ? process.env.FTLINE_LOCALES.split(',') : ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
-const SIZES = process.env.FTLINE_SIZES ? process.env.FTLINE_SIZES.split(',').map((s) => s.split('x').map(Number)) : [LAPTOP, MID, FHD, QHD].map((z) => [z.w, z.h])
+const SIZES = process.env.FTLINE_SIZES ? process.env.FTLINE_SIZES.split(',').map((s) => s.split('x').map(Number)) : [FLOOR, LAPTOP, MID, FHD, QHD].map((z) => [z.w, z.h])
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
 // The note cell first on line 1, ahead of the ARM cell, growing into its room.
 const PLANT = '.cockpit-ftstrip .ftstrip-note { order: -1 !important; flex: 1 1 0% !important }'

@@ -32,7 +32,8 @@
 //      opened again without the stop layer and what escapes is printed.
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
 //   · `plant=overlap`: the canvas drawn down over the dock and above it (check 2);
-//   · `plant=dockover`: in FT with the frame scrolling, the dock drawn 20 px up over the strip's parked line
+//   · `plant=dockover`: in FT with the frame scrolling (1920×1080, where its dock is parked, not folded), the dock
+//     drawn 20 px up over the strip's parked line
 //     (check 2 as narrowed for FT's parked strip: see MEASURE);
 //   · `plant=underpark`: FT's strip reporting a parked height of 10 px, a band that stops above Stop TX: the
 //     band is the strip's own report, so Stop TX, Tune and the latch must stand wholly inside it (MEASURE);
@@ -74,6 +75,8 @@ const TX = `[
   ['Tune', (el) => /^tune$/i.test(el.textContent.trim())],
   ['TX latch', (el) => /^tx (on|off)$/i.test(el.textContent.trim())],
   ['dock key', (el) => el.matches('.dock-key')],
+  // FT's real dock: its first Tx row, where the dock is parked (folded, its rows are the frame's flow and scroll).
+  ['dock Tx row', (el) => el.matches('.ftdock-fire') && !el.closest('.cockpit-txdock[data-fold="on"]')],
   ['dock stop', (el) => el.matches('.dock-stop')],
 ]`
 
@@ -133,7 +136,9 @@ const MEASURE = `(() => {
   const parkH = parseFloat(frame.style.getPropertyValue('--cockpit-ftstrip-park-h'))
   /** The band FT's strip is read over while it parks, or null where the whole strip is read. */
   let band = null
-  for (const [name, el] of [['strip', strip], ['dock', dock]]) {
+  const folded = getComputedStyle(dock).display === 'contents'
+  const dockParts = folded ? [...dock.children].filter((e) => e.getBoundingClientRect().height > 0) : [dock]
+  for (const [name, el] of [['strip', strip], ...dockParts.map((e) => ['dock', e])]) {
     const b = el.getBoundingClientRect()
     const parked = name === 'strip' && el.matches('.cockpit-qso') && frameScrolls && parkH > 0
     const q = parked ? { left: b.left, width: b.width, top: b.top, height: Math.min(b.height, parkH) } : b
@@ -142,7 +147,9 @@ const MEASURE = `(() => {
       const x = q.left + (q.width * i) / 10, y = q.top + (q.height * j) / 4
       if (x < 0 || y < 0 || x >= W || y >= H) continue
       const t = document.elementFromPoint(x, y)
-      if (!own(el, t)) intruders.push(name + ' @' + Math.round(x) + ',' + Math.round(y) + ': ' + (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing'))
+      // A FOLDED dock's parts are the frame's flow and scroll under the strip's parked line, by design: the strip over
+      // them is not an intruder (the line's own check is the strip's).
+      if (!own(el, t) && !(folded && name === 'dock' && strip.contains(t))) intruders.push(name + ' @' + Math.round(x) + ',' + Math.round(y) + ': ' + (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing'))
     }
   }
   const cells = [...canvas.querySelectorAll(':scope > .board-cell')]
@@ -150,6 +157,7 @@ const MEASURE = `(() => {
   const cellsOut = cells.filter((el) => { const q = R(el); return q.x < c.x - ${E} || q.r > c.r + ${E} }).map((el) => el.dataset.cell)
   const widgetsOut = [...canvas.querySelectorAll('.board-widget')].filter((w) => { const q = R(w), p = R(w.parentElement); return q.x < p.x - ${E} || q.r > p.r + ${E} }).map((w) => w.dataset.item)
   const chrome = [...frame.querySelectorAll(':scope > .cockpit-txstrip button, :scope > .cockpit-qso button, :scope > .cockpit-txdock button')]
+  /** The dock's box, or, where it is FOLDED (FT's: \`display: contents\`, its parts in the frame's flow), its parts' boxes. */
   const tx = ${TX}.map(([name, is]) => {
     const el = chrome.find((e) => is(e) && e.getBoundingClientRect().width > 0)
     if (!el) return { name, absent: true }
@@ -163,7 +171,8 @@ const MEASURE = `(() => {
   return {
     win: [W, H], vp: document.documentElement.getAttribute('data-viewport'), band, bandMisses,
     frame: { ...R(frame), scrollH: frame.scrollHeight, clientH: frame.clientHeight, scrollW: frame.scrollWidth, clientW: frame.clientWidth, scrollTop: frame.scrollTop },
-    strip: R(strip), dock: R(dock),
+    strip: R(strip), folded,
+    dock: (() => { const q = dockParts.map(R); return q.length ? { x: Math.min(...q.map((b) => b.x)), y: Math.min(...q.map((b) => b.y)), r: Math.max(...q.map((b) => b.r)), b: Math.max(...q.map((b) => b.b)) } : R(dock) })(),
     canvas: { ...c, scrollW: canvas.scrollWidth, clientW: canvas.clientWidth, scrollH: canvas.scrollHeight, clientH: canvas.clientHeight, cols: canvas.dataset.boardCols },
     widgets: canvas.querySelectorAll('.board-widget').length,
     cellsOut, widgetsOut, tx, intruders,
@@ -357,7 +366,9 @@ async function focus(frame) {
   if (!page) return fail(`${frame} focus`, 'the page never drew')
   const at = `${frame} focus`
   if (!(await page.evaluate('document.activeElement === document.body'))) fail(at, `something has the keyboard when the board is drawn: ${await page.evaluate('document.activeElement.outerHTML.slice(0, 80)')}`)
-  for (const [holder, sel] of [['the send box', '.dock-send-box'], ['Stop TX', '[data-stop-control="stop-tx"]']]) {
+  // FT's real dock has no send box: its DX call box is the dock's text box the keyboard is put in.
+  const box = frame === 'ft' ? ['the DX call box', '.ftdock-call'] : ['the send box', '.dock-send-box']
+  for (const [holder, sel] of [box, ['Stop TX', '[data-stop-control="stop-tx"]']]) {
     const point = await page.evaluate(`(() => { const q = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
     await page.click(point)
     await sleep(150)
@@ -533,7 +544,8 @@ try {
   }
   // CONTROL: in FT with the frame scrolling, the dock drawn up over the strip's parked line must still be caught
   // by check 2, the band it is narrowed to.
-  const dp = await open(FLOOR, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
+  // At 1920×1080: FT's dock is PARKED there (at the floor it folds into the flow, and a folded dock has no box to plant).
+  const dp = await open(FHD, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
   const dm = dp ? await dp.measure() : null
   if (dp) await dp.close()
   const parkedCaught = !!dm && dm.frame.scrollH > dm.frame.clientH + 1 && dm.intruders.some((x) => x.startsWith('strip'))

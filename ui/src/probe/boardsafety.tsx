@@ -5,14 +5,18 @@
 // The page draws one operating frame (`?frame=`) in a real BoardFrame: a radio line and a scope of fixed
 // height, the section's REAL transmit strip (components/CockpitTxStrip, FT's components/OperateQsoStrip),
 // the canvas holding a generated board (features/boards/boardGen.testkit, the same boards the jsdom sweep
-// draws), and a dock with the send box, the section's key and its stop. Every widget is the real
-// WidgetView over a live station's stores. The stop layer (components/StopLayer) is mounted as main.tsx
+// draws), and a dock: FT's is the REAL dock (components/FtDock over the cockpit's Tx machine,
+// components/useFtTxMachine, on a station snapshot the probe can change), every other frame's a stand-in with
+// the send box, the section's key and its stop. Every widget is the real WidgetView over a live station's stores. The stop layer (components/StopLayer) is mounted as main.tsx
 // mounts it, unless `&layer=0`.
 //
 // The probe talks to the page through `window.__boards`: which board to draw (`show(name)`), how many
 // times each transmit handler ran, the transmit commands anything asked the backend for (`txCalls()`),
 // and a `ready` flag once a board is drawn and settled. `&tall=1` draws a radio line taller than a short
-// window, so the frame itself scrolls.
+// window, so the frame itself scrolls. `&zoom=1.75` pins the app's own UI zoom.
+// FT only (ui/probe/ftdock-probe.mjs drives these): `dock(state)` puts the dock's contact, contest CQ, waiting count
+// and lookup line in place, `radio(fields)` changes the radio both the strip and the dock read, and `ftTx` is the
+// dock's Tx machine as drawn (to edit Tx5 and Tx6 as the operator does). Firing a row is counted (`counts.dockTx`).
 //
 // Boards beyond the generated ones:
 //   · `heavy` / `heavy-second`: the band scope (a canvas) leading its cell at both tiers (lg and sm), or
@@ -26,17 +30,20 @@
 //   · `underpark`: FT's strip reporting a parked height of 10 px.
 import '../styles.css'
 import '../cockpit-panes.css'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { useViewport } from '../useViewport'
 import { CockpitTxStrip } from '../components/CockpitTxStrip'
 import { OperateQsoStrip } from '../components/OperateQsoStrip'
+import { FtDock, dockHasMeters } from '../components/FtDock'
+import { useFtTxMachine, type FtTxMachine } from '../components/useFtTxMachine'
+import { TxMetersCell } from '../components/TxMeters'
 import { StopLayer } from '../components/StopLayer'
 import { CallCardHost } from '../components/CallCard'
 import { BestTimesCardHost } from '../components/BestTimesCard'
-import type { AppSnapshot, DecodeRow, NeedAlert, PropagationSnapshot, RadioStatus, SpotRow, Station } from '../types'
-import { BoardFrame } from '../features/boards/BoardFrame'
+import type { AppSnapshot, DecodeRow, NeedAlert, PropagationSnapshot, QsoStatus, RadioStatus, SpotRow, Station, TxAlarm } from '../types'
+import { BoardFrame, useFrameInfo } from '../features/boards/BoardFrame'
 import { BoardPane, type BoardItemContext } from '../features/boards/BoardCanvas'
 import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/boardSchema'
 import { OPERATING_FRAME_IDS, type OperatingFrameId } from '../features/boards/frames'
@@ -56,6 +63,9 @@ const plant = params.get('plant')
 const layer = params.get('layer') !== '0'
 /** `&tall=1`: a radio line taller than a short window, so the frame itself scrolls (its deficit valve). */
 const tall = params.get('tall') === '1'
+/** `&zoom=`: the app's own UI zoom (Settings ▸ Appearance), on top of the window. */
+const zoom = Number(params.get('zoom')) || 1
+if (zoom !== 1) document.documentElement.style.setProperty('--ui-zoom', String(zoom))
 
 document.documentElement.setAttribute('data-theme', 'dark')
 localStorage.clear()
@@ -109,7 +119,7 @@ publishFeedBoards({
 })
 
 /** How many times each transmit handler ran: the probe reads these after a real click. */
-const counts = { stopTx: 0, txEnable: 0, tune: 0, dockKey: 0, dockStop: 0 }
+const counts = { stopTx: 0, txEnable: 0, tune: 0, atu: 0, dockKey: 0, dockStop: 0, dockTx: 0 }
 const bump = (k: keyof typeof counts) => () => {
   counts[k]++
 }
@@ -135,11 +145,11 @@ publishFtSlices({
   line: { bandPlan: [], wheelSensitivity: 1 },
 })
 
-/** The section's dock key and stop, by the names its cockpit draws (as boards.safety.test.tsx). */
-const DOCKS: Record<OperatingFrameId, { key: string; stop?: { name: string; marker: string } }> = {
+/** The section's dock key and stop, by the names its cockpit draws (as boards.safety.test.tsx). FT's dock is the real
+ *  one (FtProbeDock). */
+const DOCKS: Record<Exclude<OperatingFrameId, 'ft'>, { key: string; stop?: { name: string; marker: string } }> = {
   phone: { key: 'Push to talk' },
   cw: { key: 'Send' },
-  ft: { key: 'Tx 6' },
   tempo: { key: 'Send' },
   rtty: { key: 'Send', stop: { name: 'Esc Stop', marker: 'esc-stop' } },
   psk: { key: 'Send', stop: { name: 'Esc Stop', marker: 'esc-stop' } },
@@ -149,24 +159,64 @@ const DOCKS: Record<OperatingFrameId, { key: string; stop?: { name: string; mark
   js8: { key: 'Send' },
 }
 
-const strip =
+/** FT's dock's state, as the probe puts it (`dock(state)`): the contact the sequencer runs (the DX call and the next
+ *  row come from it, as in the cockpit), the contest's CQ, the contacts waiting to log and the lookup line. */
+interface FtDockState {
+  qso: QsoStatus | null
+  /** A transmitter alarm in the strip's note cell. */
+  alarm: boolean
+  contestCq: string | null
+  logWaiting: number
+  lookup: string
+}
+const FT_IDLE: FtDockState = { qso: null, alarm: false, contestCq: null, logWaiting: 0, lookup: '' }
+const ALARM: TxAlarm = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: 0 }
+let setFtDock: (s: FtDockState) => void = () => {}
+let setRadio: (r: RadioStatus) => void = () => {}
+
+/** FT's strip, as the cockpit draws it in a frame: the meters are the dock's below lg (FtDock `dockHasMeters`). */
+function FtStrip({ radio, qso, alarm }: { radio: RadioStatus; qso: QsoStatus | null; alarm: boolean }) {
+  const { tier } = useFrameInfo()
+  return (
+    <OperateQsoStrip qso={qso} radio={radio} onSetMode={noop} onCallCq={noop} onResend={noop} onFreetext={noop}
+      onSetTxEnabled={bump('txEnable')} onSetTune={bump('tune')} onAtuTune={bump('atu')} onHaltTx={bump('stopTx')} onSetHoldTxFreq={noop}
+      alarms={alarm ? [ALARM] : []} telemetry={<TxMetersCell radio={radio} />} metersInDock={dockHasMeters(tier)} />
+  )
+}
+
+/** FT's REAL dock over the cockpit's Tx machine. Log QSO is the dock's (the strip is given none). */
+function FtProbeDock({ radio, state }: { radio: RadioStatus; state: FtDockState }) {
+  const snap = { mycall: 'KD9TAW', mygrid: 'EN52', stations: [], qso: state.qso, radio, contestCq: state.contestCq } as unknown as AppSnapshot
+  const tx: FtTxMachine = useFtTxMachine({ snap, tier: 'FT8' as never, preferRrr: false, dxClearTick: 0, onOverrideTx: bump('dockTx') })
+  probe.ftTx = tx
+  return (
+    <FtDock tx={tx} qso={state.qso} qsoMacros={['TNX 73 GL']} meters={<TxMetersCell radio={radio} />} onLog={noop} logWaiting={state.logWaiting}
+      lookup={state.lookup || undefined} />
+  )
+}
+
+/** Every other frame's stand-in dock: the send box, the section's key, and its stop where the section has one. */
+function standInDock(f: Exclude<OperatingFrameId, 'ft'>): ReactElement {
+  const { key, stop } = DOCKS[f]
+  return (
+    <div className="cockpit-txdock">
+      <div className="cockpit-txdock-keep" style={{ display: 'flex', gap: 6, padding: 6, alignItems: 'center' }}>
+        <input type="text" aria-label="Message to send" className="dock-send-box" style={{ flex: '1 1 auto', minWidth: 0 }} />
+        <button type="button" className="dock-key" onClick={bump('dockKey')}>{key}</button>
+        {stop && <button type="button" className="dock-stop" data-stop-control={stop.marker} onClick={bump('dockStop')}>{stop.name}</button>}
+      </div>
+    </div>
+  )
+}
+
+/** The section's REAL transmit strip. */
+const strip = (r: RadioStatus, ft: FtDockState) =>
   frame === 'ft' ? (
-    <OperateQsoStrip qso={null} radio={radio} onSetMode={noop} onCallCq={noop} onResend={noop} onFreetext={noop} onLog={noop}
-      onSetTxEnabled={bump('txEnable')} onSetTune={bump('tune')} onHaltTx={bump('stopTx')} onSetHoldTxFreq={noop} />
+    <FtStrip radio={r} qso={ft.qso} alarm={ft.alarm} />
   ) : (
-    <CockpitTxStrip radio={radio} onSetTxEnabled={frame === 'phone' || frame === 'cw' ? undefined : bump('txEnable')} onTune={bump('tune')}
+    <CockpitTxStrip radio={r} onSetTxEnabled={frame === 'phone' || frame === 'cw' ? undefined : bump('txEnable')} onTune={bump('tune')}
       onStopTx={bump('stopTx')} hold={frame === 'tempo' ? { on: false, onChange: noop } : undefined} />
   )
-const { key, stop } = DOCKS[frame]
-const dock = (
-  <div className="cockpit-txdock">
-    <div className="cockpit-txdock-keep" style={{ display: 'flex', gap: 6, padding: 6, alignItems: 'center' }}>
-      <input type="text" aria-label="Message to send" className="dock-send-box" style={{ flex: '1 1 auto', minWidth: 0 }} />
-      <button type="button" className="dock-key" onClick={bump('dockKey')}>{key}</button>
-      {stop && <button type="button" className="dock-stop" data-stop-control={stop.marker} onClick={bump('dockStop')}>{stop.name}</button>}
-    </div>
-  </div>
-)
 
 /** The planted widget: a ⋯ menu portaled to <body>, drawn over Stop TX (`&plant=portal`). */
 function PlantedMenu() {
@@ -273,6 +323,12 @@ let shown = ''
 const probe = {
   counts,
   ready: '',
+  /** FT: the dock's Tx machine as last drawn. */
+  ftTx: null as FtTxMachine | null,
+  /** FT: the dock's contact, contest CQ, waiting count and lookup line (each field optional; the rest idle). */
+  dock: (s: Partial<FtDockState>) => setFtDock({ ...FT_IDLE, ...s }),
+  /** FT: radio fields over the probe's idle radio (the strip's ATU, the meters). */
+  radio: (r: Partial<RadioStatus>) => setRadio({ ...radio, ...r } as RadioStatus),
   refused: () => [...refused],
   /** The transmit commands anything on the page asked the backend for (txApi.testkit's rule): none may be. */
   txCalls: () => [...refused].filter(isTransmitCall),
@@ -286,8 +342,12 @@ const probe = {
 ;(window as unknown as { __boards: typeof probe }).__boards = probe
 
 function Probe() {
-  useViewport(1)
+  useViewport(zoom)
   const [name, setName] = useState(params.get('board') ?? 'empty')
+  const [ftDock, setFtDockState] = useState(FT_IDLE)
+  const [ftRadio, setRadioState] = useState(radio)
+  setFtDock = setFtDockState
+  setRadio = setRadioState
   show = setName
   shown = name
   const b = board(name)
@@ -308,7 +368,8 @@ function Probe() {
   }, [name])
   return (
     <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <BoardFrame frame={frame} strip={strip} dock={dock} board={b} catalog={catalog} renderWidget={renderWidget} />
+      <BoardFrame frame={frame} strip={strip(ftRadio, ftDock)} dock={frame === 'ft' ? <FtProbeDock radio={ftRadio} state={ftDock} /> : standInDock(frame)} board={b}
+        catalog={catalog} renderWidget={renderWidget} />
     </div>
   )
 }
