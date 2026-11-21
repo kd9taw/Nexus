@@ -18,6 +18,7 @@ const DIRECT: Record<string, string> = {
   'DetachedPanel.tsx': 'memory recall in a pop-out reads the settings immediately before writing',
   'components/AprsCockpit.tsx': 'the board reads the settings immediately before writing',
   'components/OperateCockpit.tsx': 'the special-op chips read the settings immediately before writing',
+  'features/widgets/ft/RadioLine.tsx': 'the radio line’s Hound button, the FT header’s special-op chip moved: it reads the settings immediately before writing',
   'components/SatellitesView.tsx': 'the Doppler switch reads the settings immediately before writing',
   'components/SettingsPanel.tsx': 'loading a named configuration merges it over a fresh read',
 }
