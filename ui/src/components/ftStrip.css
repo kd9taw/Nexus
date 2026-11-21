@@ -4,8 +4,9 @@
    may load after a component's sheet) is won on specificity, never on order.
 
    THE CONTRACT
-   1. THE STRIP'S HEIGHT IS A FUNCTION OF THE FRAME'S WIDTH ONLY. Its lines are explicit rows
-      (`.ftstrip-line`), as many as the form OperateQsoStrip picks from the width; a line never wraps
+   1. THE STRIP'S HEIGHT NEVER CHANGES WITH STATE. Its lines are explicit rows (`.ftstrip-line`), as many as
+      the form OperateQsoStrip decides live from the cells' fixed widths (the `ch`/`em` widths below, read off
+      `.ftstrip-ruler`, and the drawn widths of the cells no state changes); a line never wraps
       (`flex-wrap: nowrap`) and clips at its right end rather than grow (`overflow-x: clip`, which makes no
       scroller and lets the note cell's list drop below). Every line is at least 32 px, the transmit floor.
    2. NO CELL'S WIDTH DEPENDS ON STATE. Cells take no grow or shrink of their own except the two named
@@ -23,6 +24,38 @@
   gap: 3px;
   padding: 3px 10px;
   overflow: visible;
+}
+/* The ruler: one mark per fixed width below, in the same font as the cell it stands for, never seen, heard or hit,
+   out of the flow. Each mark's width IS its cell's (OperateQsoStrip.sheet.test computes both). */
+.cockpit-ftstrip .ftstrip-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.cockpit-ftstrip .ftstrip-ruler > span {
+  display: block;
+  height: 0;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='state'] {
+  width: 27ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='stateShort'] {
+  width: 15ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='msg'] {
+  width: 24ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='note'],
+.cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
+  font-size: var(--fs-label);
+  width: 12em;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
+  width: 4.5em;
 }
 .cockpit-ftstrip .ftstrip-line {
   display: flex;
@@ -58,7 +91,9 @@
 .cockpit-ftstrip .ftstrip-face:not([data-shown]) {
   visibility: hidden;
 }
-/* STATE: 27ch, 15ch in the short form (md and below); Resend at its right edge. */
+/* STATE: 27ch, 15ch in the short form; Resend at its right edge. The long form's words are two rows (the TX state; the
+   sequencer, the call, the report, the attempts), each ending in an ellipsis: on one row the TX state's word took
+   nearly all of it (1920×1080). The short form's are one. */
 .cockpit-ftstrip .ftstrip-state {
   display: flex;
   align-items: center;
@@ -71,11 +106,43 @@
 .cockpit-ftstrip .ftstrip-state-words {
   flex: 1 1 0%;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.cockpit-ftstrip .ftstrip-state-row {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.cockpit-ftstrip .ftstrip-state-words > * + * {
+.cockpit-ftstrip .ftstrip-state:not(.short) .ftstrip-state-row {
+  /* Each row one fixed height in its own type, whatever it holds, so no word or pill in it changes the line's
+     height (the AUTO-CQ pill grew the strip 2 px at Larger text). The first row's room holds the TX state's pill. */
+  font-size: 0.78rem;
+  height: 1.35em;
+  line-height: 1.35em;
+}
+.cockpit-ftstrip .ftstrip-state:not(.short) .ftstrip-state-row + .ftstrip-state-row {
+  font-size: 0.72rem;
+  height: 1.2em;
+  line-height: 1.2em;
+}
+.cockpit-ftstrip .ftstrip-state:not(.short) .cq-statecap,
+.cockpit-ftstrip .ftstrip-state:not(.short) .cq-autocq {
+  padding-block: 0;
+}
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-words {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row {
+  display: inline;
+}
+.cockpit-ftstrip .ftstrip-state-row > * + *,
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row + .ftstrip-state-row:not(:empty) {
   margin-inline-start: var(--space-1);
 }
 /* MESSAGE, and at lg the cell it shares with the note: 24ch. */
@@ -95,6 +162,13 @@
   flex: 0 1 220px;
   width: 220px;
   min-width: 90px;
+}
+.cockpit-ftstrip .ftstrip-rotor {
+  /* The host's rotator strip, last on the period's line: drawn or not by its own poll, so it takes what the line leaves
+     and clips there, and moves nothing (OperateQsoStrip `stripLines`). */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 .cockpit-ftstrip .ftstrip-period {
   display: flex;
@@ -116,7 +190,8 @@
    floor is the alarm cell's, the ▲, the count and the ✕ with the start of the words: 12em there pushed line 1 past
    the strip at 1366×768 at 175 % (sm). */
 .cockpit-ftstrip[data-strip-form='two'] .ftstrip-note,
-.cockpit-ftstrip[data-strip-form='three'] .ftstrip-note {
+.cockpit-ftstrip[data-strip-form='three'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='four'] .ftstrip-note {
   min-width: 4.5em;
 }
 .cockpit-ftstrip .ftstrip-note.ftstrip-msgnote {

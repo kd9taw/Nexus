@@ -20,15 +20,16 @@ import { FtStopControl } from './FtStopControl'
 //     ATU/ATU ON, the period, the countdown) is drawn with every face it can show stacked in one
 //     grid cell, so the control is the widest face's width always (`Faces`). Overflow is an
 //     ellipsis inside a cell, never growth.
-//   · THE LINES ARE A FUNCTION OF THE FRAME'S WIDTH ALONE (`stripForm`): one line from md at T1 and
-//     wider (at lg the message and the note share one cell), two below T1 and at sm, three at xs.
-//     The lines are explicit rows that never wrap, so no state can add or remove one, and every cell
-//     is drawn in every state, so no state can change a line's height.
+//   · THE LINES ARE DECIDED LIVE FROM THE CELLS' FIXED WIDTHS (`fitForm`): the first form, one line
+//     before two before three, whose every line fits the strip. Those widths change with the language,
+//     the text size and the window, never with state, so no contact, alarm or key-down can add or
+//     remove a line. The lines are explicit rows that never wrap, and every cell is drawn in every
+//     state, so no state can change a line's height.
 //   · LINE 1 ALWAYS OPENS WITH THE ARM CELL, so nothing that changes with the contact stands before
 //     Stop TX, and ATU is always drawn (disabled, with its reason, where the radio reports no tuner),
 //     so Stop TX's left edge does not depend on the rig. Line 1 is the line that parks.
 //   · NOTHING HERE CHANGES WHAT IS SENT OR WHEN: every control keeps the handler it had.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { catSaysTxOff } from '../features/catDetail'
 import { dismissTxAlarm, requestWindowAttention } from '../api'
@@ -64,30 +65,24 @@ const moreToken = (n: number) => `+${n}`
  * loss stops being a matter of taste. */
 const NARROW_FILTER_HZ = 1000
 
-/** T1: the frame width (layout px) from which an md frame holds the strip on one line. Line 1 of
- *  that form (ARM · ROLE · short STATE · FREE TEXT without Log QSO, which the dock carries · PERIOD ·
- *  a 12em NOTE, with its gaps, the strip's padding and its box's) measured in all nine languages in
- *  Chrome (`FTLINE_T1=1 node ui/probe/ftline-probe.mjs`), the widest plus 2 %: Russian, 1679 px. English
- *  needs 1519 px, German 1575, French 1595. Above md's top (1600), so today every md frame draws two
- *  lines; the constant holds the measurement, so narrower cells bring the one-line form back without
- *  a code change. A step on the width alone, never on state. */
-export const STRIP_T1_PX = 1713
+/** The strip's arrangement: `wide` one line (the message and the note in cells of their own), `shared` one line with
+ *  the message and the note in one cell, `one` one line without the message (the short state), `two` two lines,
+ *  `three` three lines, `four` four lines (the ARM cell alone on the first: a small window at a large zoom, in a long
+ *  language or at Larger text). */
+export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'three' | 'four'
 
-/** The strip's arrangement: `wide` one line (xl and wider), `shared` one line with the message
- *  and the note in one cell (lg), `one` one line without the message (md at T1 and wider), `two`
- *  two lines (md below T1, sm), `three` three lines (xs). */
-export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'three'
+/** The forms, the one the strip prefers first: fewer lines, then more words. */
+const FORMS: readonly StripForm[] = ['wide', 'shared', 'one', 'two', 'three', 'four']
 
-/** The form for a frame's width class and width. Pure: the width is all it reads. Before the
- *  first measurement (no class) the strip is drawn in its widest form. */
-export function stripForm(tier: BoardTier | null, width: number | null | undefined): StripForm {
+/** The form before the strip is measured (its first paint, or a host nothing lays out): by the frame's width class.
+ *  Pure: the class is all it reads. Before any class the strip is drawn in its widest form. */
+export function stripForm(tier: BoardTier | null): StripForm {
   switch (tier) {
     case 'xs':
       return 'three'
     case 'sm':
-      return 'two'
     case 'md':
-      return width != null && width >= STRIP_T1_PX ? 'one' : 'two'
+      return 'two'
     case 'lg':
       return 'shared'
     default:
@@ -95,26 +90,138 @@ export function stripForm(tier: BoardTier | null, width: number | null | undefin
   }
 }
 
-type CellId = 'arm' | 'role' | 'state' | 'msg' | 'free' | 'period' | 'note' | 'msgnote' | 'meters'
+type CellId = 'arm' | 'role' | 'state' | 'msg' | 'free' | 'period' | 'note' | 'msgnote' | 'meters' | 'rotor'
 
-/** The cells of each line, in order, per form. The meters ride the strip from lg; below that they
- *  stand in the dock where the frame has one (`metersInDock`). Where it has none (today's FT cockpit),
- *  they end the one-line md form, and below it they take a last line of their own: a line set by the
- *  host's layout, never by state. No meters cell (the frame option off): no such line. */
-export function stripLines(form: StripForm, metersInDock: boolean, hasMeters = true): CellId[][] {
-  const own: CellId[][] = metersInDock || !hasMeters ? [] : [['meters']]
+/** The cells of each line, in order, per form. `meters`: the strip draws the meters (the frame option on, and no dock
+ *  drawing them). They end a one-line form, and take a last line of their own under the others: a line set by the
+ *  host, never by state. The ROTOR cell (where the host still draws its rotator strip here) ends the period's line: it
+ *  is drawn or not by the rotator's own poll and its words change with the bearing, so it is the line's last cell, an
+ *  absorber that takes what the line leaves and clips (ftStrip.css), and no form is decided by it. */
+export function stripLines(form: StripForm, meters: boolean): CellId[][] {
+  const end: CellId[] = meters ? ['meters', 'rotor'] : ['rotor']
+  const own: CellId[][] = meters ? [['meters']] : []
   switch (form) {
     case 'wide':
-      return [['arm', 'role', 'state', 'msg', 'free', 'period', 'note', 'meters']]
+      return [['arm', 'role', 'state', 'msg', 'free', 'period', 'note', ...end]]
     case 'shared':
-      return [['arm', 'role', 'state', 'msgnote', 'free', 'period', 'meters']]
+      return [['arm', 'role', 'state', 'msgnote', 'free', 'period', ...end]]
     case 'one':
-      return [['arm', 'role', 'state', 'free', 'period', 'note', ...(metersInDock ? [] : (['meters'] as CellId[]))]]
+      return [['arm', 'role', 'state', 'free', 'period', 'note', ...end]]
     case 'two':
-      return [['arm', 'role', 'note'], ['state', 'free', 'period'], ...own]
+      return [['arm', 'role', 'note'], ['state', 'free', 'period', 'rotor'], ...own]
     case 'three':
-      return [['arm', 'role'], ['note', 'state'], ['free', 'period'], ...own]
+      return [['arm', 'role'], ['note', 'state'], ['free', 'period', 'rotor'], ...own]
+    case 'four':
+      return [['arm'], ['role', 'note'], ['state', 'free'], ['period', 'rotor'], ...own]
   }
+}
+
+/** What the strip's form is decided from, all in rendered px: the lines' room, the gap between cells, and every
+ *  cell's width that no state can change. ARM, ROLE, FREE TEXT, PERIOD and METERS are their drawn widths (every label
+ *  the widest of its faces; the free-text cell never shrinks under its `min-content`, which holds its box's own
+ *  width, so it is drawn at one width); STATE, MESSAGE and the note's floors are the fixed `ch`/`em` widths ftStrip.css gives them, read off the strip's ruler in the strip's own fonts. */
+export interface StripWidths {
+  room: number
+  gap: number
+  arm: number
+  role: number
+  free: number
+  period: number
+  meters: number
+  state: number
+  stateShort: number
+  msg: number
+  note: number
+  noteTight: number
+}
+
+/** THE STRIP'S FORM, DECIDED LIVE: the first of `FORMS` whose every line fits the room. Every width it reads is set
+ *  by the language, the text size and the window, never by state, so a contact, an alarm or a key-down cannot change
+ *  the form. Nothing fits (a window narrower than every form): the four-line form, whose lines are the shortest. */
+export function fitForm(w: StripWidths, meters: boolean): StripForm {
+  const width = (form: StripForm, id: CellId): number => {
+    switch (id) {
+      case 'state':
+        return form === 'wide' || form === 'shared' ? w.state : w.stateShort
+      case 'msg':
+      case 'msgnote':
+        return w.msg
+      case 'note':
+        return form === 'wide' || form === 'one' ? w.note : w.noteTight
+      case 'rotor':
+        return 0
+      default:
+        return w[id]
+    }
+  }
+  // The rotor cell takes no room and no gap of its own: it is what the line leaves.
+  const fits = (form: StripForm) =>
+    stripLines(form, meters).every((all) => {
+      const line = all.filter((id) => id !== 'rotor')
+      return line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5
+    })
+  return FORMS.find(fits) ?? 'four'
+}
+
+/** The strip's widths as drawn now, or null where nothing is laid out (a keep-alive host under [hidden], jsdom). */
+function measureStrip(strip: HTMLElement): StripWidths | null {
+  const line = strip.querySelector<HTMLElement>(':scope > .ftstrip-line')
+  const ruler = strip.querySelector<HTMLElement>(':scope > .ftstrip-ruler')
+  if (!line || !ruler || line.offsetWidth < 2) return null
+  const lineBox = line.getBoundingClientRect()
+  // Computed lengths are layout px and boxes rendered px: the strip's own zoom where the engine reports it.
+  const cz = (strip as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
+  const z = typeof cz === 'number' && cz > 0 ? cz : lineBox.width / line.offsetWidth
+  const px = (v: string) => (parseFloat(v) || 0) * z
+  const cell = (id: CellId) => strip.querySelector<HTMLElement>(`:scope > .ftstrip-line > [data-cell="${id}"]`)
+  const outer = (e: HTMLElement | null) => {
+    if (!e) return 0
+    const cs = getComputedStyle(e)
+    return e.getBoundingClientRect().width + px(cs.marginLeft) + px(cs.marginRight)
+  }
+  const arm = cell('arm')
+  const role = cell('role')
+  const free = cell('free')
+  const period = cell('period')
+  if (!arm || !role || !free || !period) return null
+  const rule = (k: string) => ruler.querySelector<HTMLElement>(`[data-w="${k}"]`)?.getBoundingClientRect().width ?? 0
+  return {
+    room: lineBox.width,
+    gap: px(getComputedStyle(line).columnGap),
+    arm: outer(arm),
+    role: outer(role),
+    free: outer(free),
+    period: outer(period),
+    meters: outer(cell('meters')),
+    state: rule('state'),
+    stateShort: rule('stateShort'),
+    msg: rule('msg'),
+    note: rule('note'),
+    noteTight: rule('noteTight'),
+  }
+}
+
+/** The strip's form: `fitForm` on the widths as drawn, re-decided on every render and on every resize of the strip;
+ *  the width class's guess (`stripForm`) until the strip is first measured. A strip that cannot be measured keeps the
+ *  form it had. */
+function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean): StripForm {
+  const [live, setLive] = useState<StripForm | null>(null)
+  const decide = useCallback(() => {
+    const strip = ref.current
+    const w = strip && measureStrip(strip)
+    if (!w) return
+    const form = fitForm(w, meters)
+    setLive((cur) => (cur === form ? cur : form))
+  }, [ref, meters])
+  useLayoutEffect(decide)
+  useLayoutEffect(() => {
+    const strip = ref.current
+    if (!strip || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(decide)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [ref, decide])
+  return live ?? guess
 }
 
 /** The frame's width class and width, read for the strip. In a board frame, the frame's own
@@ -318,11 +425,11 @@ interface Props {
   nextSlotSec?: number
   /** The active DXpedition badge (HOUND): one of the note cell's notes. */
   specialOpBadge?: ReactNode
-  /** The rotor strip, where the host still draws it in the strip: after the period cell. */
+  /** The rotor strip, where the host still draws it in the strip: the last cell of the period's line. */
   rotor?: ReactNode
   /** The TX meters cell's content (Drive and the bars). Absent: no meters cell (the frame option off). */
   telemetry?: ReactNode
-  /** The frame's dock carries the meters below lg: the strip then draws them only at lg and wider. */
+  /** The frame's dock draws the meters now (its forms below lg have a meters cell): the strip then draws none. */
   metersInDock?: boolean
   /** The station's transmitter alarms (`snap.txAlarms`): the note cell's first entries, with the
    *  status lane's critical items after them. */
@@ -457,9 +564,10 @@ export function OperateQsoStrip({
   const meterStyle = useTxMeterStyle()
   const stripRef = useRef<HTMLElement>(null)
   useParkLine(stripRef)
-  const { tier, width } = useStripWidth(stripRef)
-  const form = stripForm(tier, width)
-  const short = form === 'one' || form === 'two' || form === 'three'
+  const { tier } = useStripWidth(stripRef)
+  const meters = telemetry != null && !metersInDock
+  const form = useStripForm(stripRef, stripForm(tier), meters)
+  const short = form !== 'wide' && form !== 'shared'
   const critical = useCriticalLane()
   // ⚠️ cqRunning, NOT qso.running. `running` is also true through a directed S&P call (the
   // engine's own comment at call_station_ctx says so) and nothing clears it after the QSO —
@@ -714,61 +822,66 @@ export function OperateQsoStrip({
     state: () => (
       <div key="state" data-cell="state" className={`ftstrip-cell ftstrip-state${short ? ' short' : ''}`}>
         {/* THE CONTACT'S WORDS, one box of a fixed width: everything here changes with the contact, and none of it
-            can move a neighbour. Overflow is an ellipsis. */}
+            can move a neighbour. Overflow is an ellipsis. In the long form two rows (the TX state; then the sequencer,
+            the call, the report and the attempts), so the TX state's word does not take the call's room. */}
         <span className="ftstrip-state-words">
-          {radio && (
-            <span
-              // #482: the state rides on the caption itself, as on every other screen's strip (CockpitTxStrip).
-              className={`cq-statecap ${capClass}`}
-              title={
-                !onAir && radio.txRefusal
-                  ? radio.txRefusal
-                  : !onAir && catOff === 'lost'
-                    ? t('settings.rigControl.catSilentTxOff')
-                    : !onAir && catOff === 'back'
-                      ? t('settings.rigControl.catBackTxOff')
-                      : undefined
-              }
-            >
-              {short
-                ? onAir
-                  ? TX_SHORT
-                  : capClass === 'rx'
-                    ? RX_SHORT
-                    : t('operate.strip.stateShort.off')
-                : onAir
-                  ? t('operate.strip.state.transmitting')
-                  : radio.txRefusal
-                    ? t('operate.strip.state.connectionNoTx')
-                    : radio.txEnabled
-                      ? t('operate.strip.state.receiving')
-                      : t('operate.strip.state.txOff')}
-            </span>
-          )}
-          {!short && autoCq && (
-            <span className="cq-autocq" title={contestRun ? t('operate.strip.autoCq.contestTitle') : t('operate.strip.autoCq.title')}>
-              <span className="cq-autocq-dot" aria-hidden="true" />
-              {AUTO_CQ_BADGE}
-            </span>
-          )}
-          {/* role=status: the sequencer state is THE QSO progress signal — a
-              screen reader hears "AwaitReport… RR73… Done" as the exchange runs. */}
-          {!short && (
-            <span
-              className={`cq-state${running ? ' running' : ''}${watchdogStopped ? ' watchdog' : ''}`}
-              role="status"
-              title={watchdogStopped ? t('operate.strip.state.watchdog.title') : state}
-            >
-              {watchdogStopped ? t('operate.strip.state.watchdog') : state}
-            </span>
-          )}
-          {dxcall && <span className="cq-dx mono" title={dxcall}>{dxcall}</span>}
-          {rpt && <span className="cq-rpt" title={t('operate.strip.report.title')}>{rpt}</span>}
-          {!short && txCount > 1 && (
-            <span className="cq-attempts" title={t('operate.strip.attempts.title', { count: txCount })}>
-              ×{txCount}
-            </span>
-          )}
+          <span className="ftstrip-state-row">
+            {radio && (
+              <span
+                // #482: the state rides on the caption itself, as on every other screen's strip (CockpitTxStrip).
+                className={`cq-statecap ${capClass}`}
+                title={
+                  !onAir && radio.txRefusal
+                    ? radio.txRefusal
+                    : !onAir && catOff === 'lost'
+                      ? t('settings.rigControl.catSilentTxOff')
+                      : !onAir && catOff === 'back'
+                        ? t('settings.rigControl.catBackTxOff')
+                        : undefined
+                }
+              >
+                {short
+                  ? onAir
+                    ? TX_SHORT
+                    : capClass === 'rx'
+                      ? RX_SHORT
+                      : t('operate.strip.stateShort.off')
+                  : onAir
+                    ? t('operate.strip.state.transmitting')
+                    : radio.txRefusal
+                      ? t('operate.strip.state.connectionNoTx')
+                      : radio.txEnabled
+                        ? t('operate.strip.state.receiving')
+                        : t('operate.strip.state.txOff')}
+              </span>
+            )}
+            {!short && autoCq && (
+              <span className="cq-autocq" title={contestRun ? t('operate.strip.autoCq.contestTitle') : t('operate.strip.autoCq.title')}>
+                <span className="cq-autocq-dot" aria-hidden="true" />
+                {AUTO_CQ_BADGE}
+              </span>
+            )}
+          </span>
+          <span className="ftstrip-state-row">
+            {/* role=status: the sequencer state is THE QSO progress signal — a
+                screen reader hears "AwaitReport… RR73… Done" as the exchange runs. */}
+            {!short && (
+              <span
+                className={`cq-state${running ? ' running' : ''}${watchdogStopped ? ' watchdog' : ''}`}
+                role="status"
+                title={watchdogStopped ? t('operate.strip.state.watchdog.title') : state}
+              >
+                {watchdogStopped ? t('operate.strip.state.watchdog') : state}
+              </span>
+            )}
+            {dxcall && <span className="cq-dx mono" title={dxcall}>{dxcall}</span>}
+            {rpt && <span className="cq-rpt" title={t('operate.strip.report.title')}>{rpt}</span>}
+            {!short && txCount > 1 && (
+              <span className="cq-attempts" title={t('operate.strip.attempts.title', { count: txCount })}>
+                ×{txCount}
+              </span>
+            )}
+          </span>
         </span>
         <button
           type="button"
@@ -890,9 +1003,14 @@ export function OperateQsoStrip({
             <Faces faces={[t('operate.strip.nextSlot.label', { secs: nextSlotSec }), t('operate.strip.nextSlot.label', { secs: 88 })]} shown={0} />
           </span>
         )}
-        {rotor}
       </div>
     ),
+    rotor: () =>
+      rotor != null && (
+        <div key="rotor" data-cell="rotor" className="ftstrip-cell ftstrip-rotor">
+          {rotor}
+        </div>
+      ),
     note: () => <NoteCell key="note" cell="note" notes={notes} onSnap={onSnap} className="ftstrip-cell ftstrip-note" />,
     // `has-temps`: the radio or an amplifier reports a temperature, so the meters have a third row. Stable through a
     // contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over.
@@ -908,7 +1026,7 @@ export function OperateQsoStrip({
       ),
   }
 
-  const lines = stripLines(form, metersInDock, telemetry != null)
+  const lines = stripLines(form, meters)
   return (
     <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form}>
       {lines.map((line, i) => (
@@ -916,6 +1034,14 @@ export function OperateQsoStrip({
           {line.map((c) => cells[c]())}
         </div>
       ))}
+      {/* The ruler `useStripForm` reads the fixed cells' widths off, in the strip's own fonts: never seen or heard. */}
+      <div className="ftstrip-ruler" aria-hidden="true">
+        <span data-w="state" />
+        <span data-w="stateShort" />
+        <span data-w="msg" />
+        <span data-w="note" />
+        <span data-w="noteTight" />
+      </div>
     </section>
   )
 }

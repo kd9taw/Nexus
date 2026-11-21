@@ -60,7 +60,7 @@ describe('no cell’s width depends on state', () => {
     const wide = at('xl', 2500)
     expect(css(wide.querySelector('.ftstrip-state')!, 'width')).toBe('27ch')
     expect(css(wide.querySelector('.ftstrip-msg')!, 'width')).toBe('24ch')
-    expect(css(wide.querySelector('.ftstrip-state-words')!, 'text-overflow')).toBe('ellipsis')
+    for (const row of wide.querySelectorAll('.ftstrip-state-row')) expect(css(row, 'text-overflow')).toBe('ellipsis')
     cleanup()
     expect(css(at('md', 1000).querySelector('.ftstrip-state')!, 'width')).toBe('15ch')
   })
@@ -74,6 +74,22 @@ describe('no cell’s width depends on state', () => {
     expect(css(cell, 'flex')).toBe('1 1 0%')
     expect(css(cell, 'min-width')).toBe('12em')
     expect(css(cell, 'height')).toBe('calc(1.6em + 2px)')
+  })
+  it('the ruler the form is decided from marks each fixed width at its cell’s width, in its cell’s font', () => {
+    const c = at('xl', 2500)
+    const mark = (k: string) => c.querySelector(`.ftstrip-ruler > [data-w="${k}"]`)!
+    expect(css(mark('state'), 'width')).toBe(css(c.querySelector('.ftstrip-state')!, 'width'))
+    expect(css(mark('msg'), 'width')).toBe(css(c.querySelector('.ftstrip-msg')!, 'width'))
+    expect(css(mark('note'), 'width')).toBe(css(c.querySelector('.ftstrip-note')!, 'min-width'))
+    expect(css(mark('note'), 'font-size')).toBe(css(c.querySelector('.ftstrip-note')!, 'font-size'))
+    expect(css(mark('noteTight'), 'font-size')).toBe(css(c.querySelector('.ftstrip-note')!, 'font-size'))
+    for (const k of ['state', 'stateShort', 'msg']) expect(css(mark(k), 'font-size'), k).toBeNull()
+    expect(css(c.querySelector('.ftstrip-ruler')!, 'visibility')).toBe('hidden')
+    expect(css(c.querySelector('.ftstrip-ruler')!, 'position')).toBe('absolute')
+    cleanup()
+    const two = at('sm', 1000)
+    expect(css(two.querySelector('.ftstrip-ruler > [data-w="stateShort"]')!, 'width')).toBe(css(two.querySelector('.ftstrip-state')!, 'width'))
+    expect(css(two.querySelector('.ftstrip-ruler > [data-w="noteTight"]')!, 'width')).toBe(css(two.querySelector('.ftstrip-note')!, 'min-width'))
   })
   it('the free-text box flexes between 90 and 220 px', () => {
     const input = at('xl', 2500).querySelector('.ftstrip-free > input')!

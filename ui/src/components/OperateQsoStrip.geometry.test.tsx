@@ -8,13 +8,14 @@
 //     moves a cell, so none can add a line or move a neighbour);
 //   · line 1 opens with the ARM cell, whose five controls are the same five in the same order in every state, and
 //     every control before Stop TX shows a label whose every face is drawn (so its width is its widest face's);
-//   · the form is a function of the width only (`stripForm`).
+//   · the form is decided from widths no state can change (`fitForm`, a pure function of the cells' fixed widths and
+//     the room), and before the strip is measured from the frame's width class alone (`stripForm`).
 // The real-browser half (Stop TX's box to 0.5 px across the same states, every language, every size) is the
 // `ftline` and `alarmcell` probes'.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 
-import { OperateQsoStrip, STRIP_T1_PX, stripForm, type StripForm } from './OperateQsoStrip'
+import { OperateQsoStrip, fitForm, stripForm, type StripForm, type StripWidths } from './OperateQsoStrip'
 import { FrameInfoProvider } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import type { QsoStatus, RadioStatus, TxAlarm } from '../types'
@@ -144,19 +145,74 @@ function arm(container: HTMLElement): HTMLElement[] {
 const SIZES: Array<{ tier: BoardTier; width: number; form: StripForm; lines: number }> = [
   { tier: 'xs', width: 700, form: 'three', lines: 4 },
   { tier: 'sm', width: 1000, form: 'two', lines: 3 },
-  { tier: 'md', width: STRIP_T1_PX - 1, form: 'two', lines: 3 },
-  { tier: 'md', width: STRIP_T1_PX, form: 'one', lines: 1 },
+  { tier: 'md', width: 1500, form: 'two', lines: 3 },
   { tier: 'lg', width: 1900, form: 'shared', lines: 1 },
   { tier: 'xl', width: 2500, form: 'wide', lines: 1 },
   { tier: 'xxxl', width: 5000, form: 'wide', lines: 1 },
 ]
 
-describe('the strip’s form is a function of the frame’s width alone', () => {
-  it('xs three lines, sm two, md two below T1 and one from it, lg one (shared cell), xl and wider one', () => {
-    for (const { tier, width, form } of SIZES) expect(stripForm(tier, width), `${tier} at ${width}`).toBe(form)
+describe('before the strip is measured, its form is the frame’s width class’s', () => {
+  it('xs three lines, sm and md two, lg one (shared cell), xl and wider one', () => {
+    for (const { tier, form } of SIZES) expect(stripForm(tier), tier).toBe(form)
   })
-  it('before the first measurement the strip is drawn in its widest form', () => {
-    expect(stripForm(null, null)).toBe('wide')
+  it('before any class the strip is drawn in its widest form', () => {
+    expect(stripForm(null)).toBe('wide')
+  })
+})
+
+// English at 100 % as Chrome draws it (rounded): what the live form is decided from.
+const EN: StripWidths = {
+  room: 0,
+  gap: 8,
+  arm: 468,
+  role: 132,
+  free: 230,
+  period: 264,
+  meters: 300,
+  state: 241,
+  stateShort: 134,
+  msg: 214,
+  note: 144,
+  noteTight: 54,
+}
+const lineLen = (cells: number[], gap = EN.gap) => cells.reduce((a, b) => a + b, 0) + gap * (cells.length - 1)
+const WIDE = lineLen([EN.arm, EN.role, EN.state, EN.msg, EN.free, EN.period, EN.note])
+const SHARED = lineLen([EN.arm, EN.role, EN.state, EN.msg, EN.free, EN.period])
+const ONE = lineLen([EN.arm, EN.role, EN.stateShort, EN.free, EN.period, EN.note])
+const TWO = Math.max(lineLen([EN.arm, EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free, EN.period]))
+const THREE = Math.max(lineLen([EN.arm, EN.role]), lineLen([EN.noteTight, EN.stateShort]), lineLen([EN.free, EN.period]))
+const FOUR = Math.max(EN.arm, lineLen([EN.role, EN.noteTight]), lineLen([EN.stateShort, EN.free]), EN.period)
+
+describe('the strip’s form is decided live from its cells’ fixed widths (`fitForm`)', () => {
+  it('the first form whose every line fits: one line before two before three, more words first', () => {
+    const at = (room: number) => fitForm({ ...EN, room }, false)
+    expect(at(WIDE)).toBe('wide')
+    expect(at(WIDE - 1)).toBe('shared')
+    expect(at(SHARED - 1)).toBe('one')
+    expect(at(ONE - 1)).toBe('two')
+    expect(at(TWO - 1)).toBe('three')
+    expect(at(THREE - 1)).toBe('four')
+    expect(at(FOUR - 1), 'nothing fits: the shortest lines').toBe('four')
+  })
+  it('the meters end a one-line form and take a line of their own below it', () => {
+    expect(fitForm({ ...EN, room: WIDE }, true), 'the one-line form with the meters is longer').not.toBe('wide')
+    expect(fitForm({ ...EN, room: WIDE + EN.gap + EN.meters }, true)).toBe('wide')
+    expect(fitForm({ ...EN, room: TWO, meters: TWO + 1 }, true), 'the meters’ own line must fit too').toBe('four')
+  })
+  it('the same room takes fewer words in a wider language and at Larger text, never more lines with more room', () => {
+    const scaled = (k: number): StripWidths => Object.fromEntries(Object.entries(EN).map(([key, v]) => [key, key === 'gap' ? v : v * k])) as unknown as StripWidths
+    const rank = (f: StripForm) => ['wide', 'shared', 'one', 'two', 'three', 'four'].indexOf(f)
+    for (const room of [900, 1300, 1700, 2100, 2500]) {
+      const en = fitForm({ ...EN, room }, false)
+      expect(rank(fitForm({ ...scaled(1.1), room }, false)), `German-wide at ${room}`).toBeGreaterThanOrEqual(rank(en))
+      expect(rank(fitForm({ ...scaled(1.25), room }, false)), `Larger text at ${room}`).toBeGreaterThanOrEqual(rank(en))
+    }
+    let last = rank('four')
+    for (let room = 300; room <= 4000; room += 7) {
+      const r = rank(fitForm({ ...EN, room }, true))
+      expect(r, `room ${room}`).toBeLessThanOrEqual(last)
+      last = r
+    }
   })
 })
 
@@ -264,8 +320,24 @@ describe('at lg the message and the note share one cell', () => {
   })
 })
 
+describe('the rotor cell', () => {
+  it('ends the period’s line in every form, so its coming and going moves nothing before it', () => {
+    const noop = vi.fn()
+    for (const tier of ['xs', 'sm', 'lg', 'xl'] as BoardTier[]) {
+      const { container } = render(
+        <FrameInfoProvider value={{ tier, width: null, widgets: new Set() }}>
+          <OperateQsoStrip qso={null} radio={BASE_RADIO} onSetMode={noop} onResend={noop} onFreetext={noop} rotor={<span>ROTOR</span>} telemetry={<i />} />
+        </FrameInfoProvider>,
+      )
+      const line = container.querySelector('[data-cell="period"]')!.parentElement!
+      expect(line.lastElementChild!.getAttribute('data-cell'), tier).toBe('rotor')
+      cleanup()
+    }
+  })
+})
+
 describe('the meters cell', () => {
-  it('rides the strip from lg; below lg it is the dock’s where the frame has one', () => {
+  it('rides the strip unless the frame’s dock draws it', () => {
     const at = (tier: BoardTier, width: number, metersInDock: boolean) => {
       const noop = vi.fn()
       const { container } = render(
@@ -277,7 +349,8 @@ describe('the meters cell', () => {
       cleanup()
       return has
     }
-    expect(at('lg', 1900, true)).toBe(true)
+    expect(at('lg', 1900, true)).toBe(false)
+    expect(at('lg', 1900, false)).toBe(true)
     expect(at('md', 1300, true)).toBe(false)
     expect(at('md', 1300, false), 'no dock: the strip keeps them').toBe(true)
     expect(at('xs', 700, true)).toBe(false)

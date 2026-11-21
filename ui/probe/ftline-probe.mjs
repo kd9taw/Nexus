@@ -1,26 +1,29 @@
 // FT's transmit strip's lines in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop ftline`.
 //
 // FT's transmit strip (OperateQsoStrip, `.cockpit-ftstrip`) is fixed cells on explicit lines: how many lines, and which
-// cells stand on each, is a function of the frame's width alone (one line from md at T1, two below it and at sm, three
-// at xs). It replaced a wrapping row whose words moved Stop TX, and whose empty alarm cell (1.24.0) stood before the
+// cells stand on each, the strip decides live from its cells' fixed widths (one line where one fits, else two, else
+// three), so they follow the language, the text size and the window and never the state. It replaced a wrapping row whose words moved Stop TX, and whose empty alarm cell (1.24.0) stood before the
 // next-over box and pushed it ~620 px in at 2560x1440 (operator report).
 //
 // The probe serves the REAL app (index.html, App, OperateCockpit) with src/api.ts swapped for probe/waterfalls-api.ts,
 // as alarmcell-probe does, on the supported screens (probe/sizes.mjs: 1366×768, 1440×900, 1920×1080 and 2560×1440),
-// each at the app's 65, 100 and 175 % with the dashboard rail off and on, and asserts, with no alarm, with an alarm,
-// and with a contact's words filled in:
+// each at the app's 65, 100 and 175 % with the dashboard rail off and on, in all nine languages (switched live), and
+// again at Larger text (Settings ▸ Text size) with the rail off, and asserts, with no alarm, with an alarm, and with a
+// contact's words filled in:
 //   (a) every line starts at the strip's content edge (its left border and padding), to 1 px;
 //   (b) line 1 opens with the ARM cell: the note cell is never ahead of it;
 //   (c) Stop TX is wholly inside the window and topmost at its centre, and with an alarm up the note cell's words are
 //       on screen and topmost (scrolled to, as alarmcell-probe judges them, where the strip scrolls);
-//   (d) the strip's line count is the same in every state at a size, and Stop TX's box does not move (0.5 px);
-//   (e) every cell stands whole inside the strip (a line too long for its width is a T1 set too low).
-// FTLINE_OUT=<file> writes every row's geometry for a before/after diff.
-// FTLINE_T1=1 instead measures T1: in all nine languages, the width the one-line md form needs (line 1's cells at
-// their own widths, the note at its 12em floor, the gaps, the strip's and its box's padding), and prints it with 2 %.
+//   (d) the strip's line count and height are the same in every state at a size, and Stop TX's box does not move
+//       (0.5 px);
+//   (e) every cell stands whole inside the strip (a line too long for its width is a form picked that does not fit).
+// FTLINE_OUT=<file> writes every row's geometry for a before/after diff. FTLINE_LOCALES, FTLINE_SCALES and FTLINE_SIZES
+// narrow a run.
 //
-// THE CONTROL, run every time: the note cell planted first on line 1 and growing (`order: -1`) at 2560x1440 100 %.
-// (b) must then catch it; if it does not, the probe says so instead of passing.
+// THE CONTROLS, run every time: the note cell planted first on line 1 and growing (`order: -1`) at 2560x1440 100 %:
+// (b) must then catch it; and the strip's ruler made to lie (every fixed width marked at nothing) at 1920x1080 100 %,
+// so the strip picks a form its cells do not fit: (e) must then find a cell cut. If either is not caught, the probe
+// says so instead of passing.
 //
 // exit: 0 every case holds · 1 a red, or a control that could not fail · 2 a page never drew its strip
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -37,11 +40,15 @@ const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__ftline-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SCALES = process.env.FTLINE_SCALES ? process.env.FTLINE_SCALES.split(',') : ['65', '100', '175']
+const LOCALES = process.env.FTLINE_LOCALES ? process.env.FTLINE_LOCALES.split(',') : ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const SIZES = process.env.FTLINE_SIZES ? process.env.FTLINE_SIZES.split(',').map((s) => s.split('x').map(Number)) : [LAPTOP, MID, FHD, QHD].map((z) => [z.w, z.h])
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
 // The note cell first on line 1, ahead of the ARM cell, growing into its room.
 const PLANT = '.cockpit-ftstrip .ftstrip-note { order: -1 !important; flex: 1 1 0% !important }'
 const CONTROL = ['100', true, [QHD.w, QHD.h]]
+// The ruler marks every fixed width at nothing: the strip believes its widest form fits.
+const LIAR = '.cockpit-ftstrip .ftstrip-ruler > span { width: 0 !important }'
+const LIAR_AT = ['100', false, [FHD.w, FHD.h]]
 /** A contact with every word of the strip's first lines filled: AUTO-CQ, a long state, a portable call and a report. */
 const RUN = { state: 'AwaitRR73', dxcall: 'VP2V/JA1XYZ', rxReport: -12, running: true, cqRunning: true, txNow: 'VP2V/KD9TAW/QRP JA1XYZ/P RR73', txCount: 12, stalled: false, watchdogStopped: false }
 
@@ -123,7 +130,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage([w, h], scale, rail, loc = 'en') {
+async function openPage([w, h], scale, rail, textSize = null) {
   // A window of its own: the only tab of its window is the visible one, so its animation frames run.
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -137,7 +144,7 @@ async function openPage([w, h], scale, rail, loc = 'en') {
   await size(w, h)
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus-ui-scale-mode': scale, 'nexus.locale': loc, ...(rail ? { 'nexus.dashrail.sections': '{"operate":true}' } : {}) }
+  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus-ui-scale-mode': scale, 'nexus.locale': 'en', ...(rail ? { 'nexus.dashrail.sections': '{"operate":true}' } : {}), ...(textSize ? { 'nexus-text-size': textSize } : {}) }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
   await call('Page.navigate', { url: `${origin}/#operate` })
   return { evaluate, size, close: () => browser.call('Target.closeTarget', { targetId }) }
@@ -154,84 +161,51 @@ async function settle(p) {
   }
   return last ? JSON.parse(last) : null
 }
+const locale = (p, loc) => p.evaluate(`import('/src/i18n/index.ts').then((m) => { m.setLocale(${JSON.stringify(loc)}); return m.getLocale() })`)
 const push = (p, alarms) => p.evaluate(`globalThis.__push(null, ${JSON.stringify({ txAlarms: alarms })})`)
 
-/** One zoom: every size, without an alarm and with one. */
-async function sweep(scale, rail, sizes, css) {
+/** One zoom: every size and language, without an alarm, with one, and with a contact. */
+async function sweep(scale, rail, sizes, css, locales = LOCALES, textSize = null) {
   const rows = []
-  const p = await openPage(sizes[0], scale, rail)
+  const p = await openPage(sizes[0], scale, rail, textSize)
   try {
     if (!(await settle(p))) return [{ scale, error: 'the strip never drew' }]
     if (!(await push(p, []))) return [{ scale, error: 'no snapshot subscriber' }]
     if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
-    for (const [w, h] of sizes) {
+    for (const [w, h] of sizes) for (const loc of locales) {
       await p.size(w, h)
+      if ((await locale(p, loc)) !== loc) { rows.push({ scale, w, h, loc, textSize, error: `the language did not switch to ${loc}` }); continue }
       await push(p, []); const off = await settle(p)
       await push(p, [ALARM]); const on = await settle(p)
       await push(p, [])
       // A contact's words on top (Auto-CQ, a long state, a portable DX call and a report): whole, and Stop TX unmoved.
       await p.evaluate(`globalThis.__push({ txEnabled: true }, ${JSON.stringify({ qso: RUN })})`); const run = await settle(p)
       await p.evaluate(`globalThis.__push({ txEnabled: false }, { qso: null })`); await settle(p)
-      if (!off || !on || !run) { rows.push({ scale, w, h, error: `no measurement ${off ? (on ? 'with the contact' : 'with') : 'without'} the alarm` }); continue }
+      if (!off || !on || !run) { rows.push({ scale, w, h, loc, textSize, error: `no measurement ${off ? (on ? 'with the contact' : 'with') : 'without'} the alarm` }); continue }
       const offEdge = (m) => m.starts.some((x) => Math.abs(x - m.edge) > 1) || !m.armFirst || m.noteAhead
-      rows.push({ scale, rail, w, h, off, on, offEdge: offEdge(off) || offEdge(on) || offEdge(run),
+      rows.push({ scale, rail, w, h, loc, textSize, off, on, offEdge: offEdge(off) || offEdge(on) || offEdge(run),
         stopBad: off.stopTop !== 'ok' || on.stopTop !== 'ok' || run.stopTop !== 'ok', hidden: !on.words || !on.words.seen,
         run, cut: [...off.cut, ...on.cut, ...run.cut], lines: off.lines !== on.lines || off.lines !== run.lines,
+        grown: [on, run].some((m) => Math.abs(m.strip[3] - off.strip[3]) > 0.5),
         moved: [on, run].some((m) => m.stop.some((v, i) => Math.abs(v - off.stop[i]) > 0.5)) })
     }
   } finally { await p.close() }
   return rows
 }
 
-/** T1: the frame width the one-line md form needs in one language, read off the two-line form (line 1: ARM, ROLE,
- *  NOTE; line 2: STATE, FREE TEXT, PERIOD) at 1200×900 100 %: each cell's own width, the note at its 12em floor, the
- *  line's gaps, the strip's padding and border, and what the strip's box takes round it. */
-const T1_MEASURE = `(() => {
-  const strip = document.querySelector('.cockpit-ftstrip')
-  if (!strip || strip.getAttribute('data-strip-form') !== 'two') return null
-  const cell = (id) => strip.querySelector('[data-cell="' + id + '"]')
-  const w = (e) => e.getBoundingClientRect().width
-  const ids = ['arm', 'role', 'state', 'free', 'period']
-  if (ids.some((id) => !cell(id))) return null
-  const note = strip.querySelector('.ftstrip-note'), line = strip.querySelector('.ftstrip-line')
-  const z = w(strip) / strip.offsetWidth
-  // The free cell at its box's full basis: its input at 220 px, whatever the line left it.
-  const input = cell('free').querySelector('input')
-  const free = w(cell('free')) / z + (220 - w(input) / z)
-  const cs = getComputedStyle(strip), gap = parseFloat(getComputedStyle(line).columnGap) || 0
-  const cells = ids.filter((id) => id !== 'free').reduce((a, id) => a + w(cell(id)) / z, 0) + free + 12 * parseFloat(getComputedStyle(note).fontSize)
-  const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)
-  const main = strip.closest('main')
-  const round = main.clientWidth - strip.offsetWidth
-  const parts = Object.fromEntries([...ids, 'rotor', 'log'].map((id) => [id, Math.round((id === 'rotor' ? (cell('period').querySelector('.rotor-strip, [class*=rotor]') ? w(cell('period').querySelector('.rotor-strip, [class*=rotor]')) : 0) : id === 'log' ? (cell('free').querySelector('.cq-log') ? w(cell('free').querySelector('.cq-log')) : 0) : w(cell(id))) / z)]))
-  return { lang: document.documentElement.lang, parts, cells: Math.round(cells), gaps: 5 * gap, pad, round, need: Math.ceil(cells + 5 * gap + pad + round) }
-})()`
-
 let code = 0
 try {
-  if (process.env.FTLINE_T1) {
-    const out = []
-    for (const loc of ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']) {
-      const p = await openPage([1200, 900], '100', false, loc)
-      try {
-        let m = null
-        for (let i = 0; i < 120 && !m; i++) { await sleep(150); m = await p.evaluate(T1_MEASURE).catch(() => null) }
-        out.push(m ? { loc, ...m, t1: Math.ceil(m.need * 1.02) } : { loc, error: 'the two-line strip never drew' })
-      } finally { await p.close() }
-    }
-    for (const r of out) console.log(`ftline-probe T1: ${JSON.stringify(r)}`)
-    console.log(`ftline-probe T1: the widest is ${Math.max(...out.filter((r) => !r.error).map((r) => r.t1))} px`)
-    process.exitCode = out.some((r) => r.error) ? 2 : 0
-  } else {
   // One zoom at a time: the pages share an origin, so their localStorage (the zoom pin) is one store.
   const all = []
   for (const s of SCALES) for (const rail of [false, true]) all.push(...await sweep(s, rail, SIZES))
+  for (const s of SCALES) all.push(...await sweep(s, false, SIZES, null, LOCALES, 'larger'))
   for (const r of all) {
-    const at = `FT at ${r.w ?? '?'}×${r.h ?? '?'} ${r.scale} % rail ${r.rail ? (r.off?.rail ? 'on' : 'on (folded)') : 'off'}`
+    const at = `FT at ${r.w ?? '?'}×${r.h ?? '?'} ${r.scale} % rail ${r.rail ? (r.off?.rail ? 'on' : 'on (folded)') : 'off'} ${r.loc ?? '?'}${r.textSize ? ` text ${r.textSize}` : ''}`
     if (r.error) { console.error(`ftline-probe: ${at}: ${r.error}`); code = 2; continue }
     console.log(`ftline-probe: ${at}: ${r.off.form}, ${r.off.lines} line(s) starting at ${JSON.stringify(r.off.starts)} (strip edge ${r.off.edge}), Stop TX ${r.off.stopTop}/${r.on.stopTop}/${r.run.stopTop} at ${JSON.stringify(r.off.stop)}, alarm words ${r.on.words ? `${r.on.words.seenUnscrolled ? 'seen' : r.on.words.seen ? 'seen once scrolled' : 'HIDDEN'} at ${JSON.stringify(r.on.words.box)}` : 'MISSING'}, strip ${r.off.strip[3]} → ${r.on.strip[3]} → ${r.run.strip[3]} px`)
     if (r.offEdge) { console.error(`ftline-probe: RED ${at} — a line does not start at the strip's edge, or the ARM cell does not open line 1: ${JSON.stringify([r.off.starts, r.on.starts, r.run.starts])} vs ${r.off.edge}; ARM first ${r.off.armFirst}/${r.on.armFirst}, note ahead ${r.off.noteAhead}/${r.on.noteAhead}`); code = code || 1 }
     if (r.lines) { console.error(`ftline-probe: RED ${at} — the line count changed with state: ${r.off.lines} / ${r.on.lines} / ${r.run.lines}`); code = code || 1 }
+    if (r.grown) { console.error(`ftline-probe: RED ${at} — the strip's height changed with state: ${r.off.strip[3]} / ${r.on.strip[3]} / ${r.run.strip[3]} px`); code = code || 1 }
     if (r.stopBad) { console.error(`ftline-probe: RED ${at} — Stop TX is not on screen and topmost: ${r.off.stopTop} / ${r.on.stopTop}`); code = code || 1 }
     if (r.hidden) { console.error(`ftline-probe: RED ${at} — the alarm's words are not on screen and topmost`); code = code || 1 }
     if (r.cut.length) { console.error(`ftline-probe: RED ${at} — cells past the strip's end (its line is too long for the width): ${[...new Set(r.cut)].join(', ')}`); code = code || 1 }
@@ -239,17 +213,23 @@ try {
   }
   if (process.env.FTLINE_OUT) await writeFile(process.env.FTLINE_OUT, JSON.stringify(all, null, 1))
   const ok = all.filter((r) => !r.error)
-  console.log(`ftline-probe: ${ok.length} rows (${SCALES.length} zooms × ${SIZES.length} sizes × rail off/on), ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.lines).length} line count changed, ${ok.filter((r) => r.moved).length} Stop TX moved, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
+  console.log(`ftline-probe: ${ok.length} rows (${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages × rail off/on, and Larger text rail off), ${ok.filter((r) => r.cut.length).length} cut, ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.lines).length} line count changed, ${ok.filter((r) => r.grown).length} height changed, ${ok.filter((r) => r.moved).length} Stop TX moved, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
   {
     const [scale, rail, size] = CONTROL
-    const [r] = await sweep(scale, rail, [size], PLANT)
+    const [r] = await sweep(scale, rail, [size], PLANT, ['en'])
     const caught = r && !r.error && r.offEdge
     console.log(`ftline-probe: CONTROL FT ${size.join('×')} ${scale} %, the note cell planted ahead of the ARM cell: ${r?.error ?? (caught ? 'caught' : 'judged in place')}`)
     if (!caught) { console.error('ftline-probe: CONTROL FAILED — the planted note cell was not caught; (b) cannot fail'); code = code || 1 }
   }
-  if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, Stop TX is on screen and topmost and the alarm's words are seen, at ${SCALES.join(', ')} % with the dashboard rail off and on (${SIZES.map((s) => s.join('×')).join(', ')})`)
-  process.exitCode = code
+  {
+    const [scale, rail, size] = LIAR_AT
+    const [r] = await sweep(scale, rail, [size], LIAR, ['en'])
+    const caught = r && !r.error && r.cut.length > 0
+    console.log(`ftline-probe: CONTROL FT ${size.join('×')} ${scale} %, the ruler marking every fixed width at nothing: ${r?.error ?? (caught ? `caught (${r.off.form}; cut ${[...new Set(r.cut)].join(', ')})` : `judged whole (${r.off.form})`)}`)
+    if (!caught) { console.error('ftline-probe: CONTROL FAILED — a form the cells do not fit was not caught; (e) cannot fail'); code = code || 1 }
   }
+  if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, Stop TX is on screen and topmost and the alarm's words are seen, at ${SCALES.join(', ')} % with the dashboard rail off and on, in ${LOCALES.length} languages and at Larger text (${SIZES.map((s) => s.join('×')).join(', ')})`)
+  process.exitCode = code
 } finally {
   await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })
 }
