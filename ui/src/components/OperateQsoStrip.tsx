@@ -154,12 +154,10 @@ export function fitForm(w: StripWidths, meters: boolean): StripForm {
         return w[id]
     }
   }
-  // The rotor cell takes no room and no gap of its own: it is what the line leaves.
+  // The rotor cell takes no room of its own (it is what the line leaves), but its gap: without it the cell started one
+  // gap past the line's end where the rest filled the line (Larger text, 1366×768 at 150 %).
   const fits = (form: StripForm) =>
-    stripLines(form, meters).every((all) => {
-      const line = all.filter((id) => id !== 'rotor')
-      return line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5
-    })
+    stripLines(form, meters).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
   return FORMS.find(fits) ?? 'four'
 }
 

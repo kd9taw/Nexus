@@ -102,7 +102,7 @@ const MEASURE = `(() => {
     const hit = document.elementFromPoint(x, y); return hit && (hit === stop || stop.contains(hit)) ? 'ok' : 'covered by ' + (hit?.className?.toString?.() || hit?.tagName || 'nothing').slice(0, 40) }
   const ctl = {}
   for (const c of strip.querySelectorAll('[data-cell]')) ctl[c.getAttribute('data-cell')] = box(c)
-  const cut = [...strip.querySelectorAll('[data-cell]')].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && (r.right > end + 0.5 || r.right > innerWidth + 0.5) }).map((c) => c.getAttribute('data-cell'))
+  const cut = [...strip.querySelectorAll('[data-cell]')].filter((c) => { const r = c.getBoundingClientRect(); return r.right > end + 0.5 || r.right > innerWidth + 0.5 }).map((c) => c.getAttribute('data-cell'))
   const w = note?.getAttribute('data-level') === 'alarm' ? note.querySelector('.ftstrip-note-words') : null
   let words = null
   if (w) {
