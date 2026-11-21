@@ -389,3 +389,44 @@ describe('the strip’s fit re-runs when any measured cell resizes', () => {
     }
   })
 })
+
+// A FORM CHANGE MOVES THE ROTOR CELL TO ANOTHER LINE, AND REACT REMOUNTS WHAT IT HOLDS: the rotator strip starts again
+// empty (it draws nothing until its own poll answers), so the cell measured nothing, the fit took the one-line form back,
+// the rotor moved again, and so on every two seconds. Caught mid-cycle, the one-line form stood with the rotor cut
+// (ftline at 2560×1440, alarmcell at 1920×1080). The rotor's width, once seen, is held for the fit.
+describe('the rotor’s width, once seen, holds the form through the rotor’s remount', () => {
+  it('a rotor that is wide on line 1 and empty once moved does not flip the form back', () => {
+    const W: Record<string, number> = { arm: 492, role: 140, free: 418, period: 352, meters: 294 }
+    const RULE: Record<string, number> = { state: 240, stateShort: 134, msg: 214, note: 144, noteTight: 54 }
+    const ROOM = 2213
+    const rect = (width: number) => ({ width, height: 32, left: 0, top: 0, right: width, bottom: 32, x: 0, y: 0, toJSON() {} }) as DOMRect
+    const spyRect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('ftstrip-line')) return rect(ROOM)
+      const k = this.dataset.w
+      if (k) return rect(RULE[k] ?? 0)
+      const cell = this.dataset.cell
+      if (cell === 'rotor') {
+        // Wide where it first drew (line 1); moved to a line of its own it has just remounted, empty.
+        const line = this.parentElement!
+        return rect(line === line.parentElement!.firstElementChild ? 276 : 0)
+      }
+      return rect(cell ? (W[cell] ?? 0) : 0)
+    })
+    const spyOffset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('ftstrip-line') ? ROOM : 0
+    })
+    try {
+      const n = vi.fn()
+      const { container } = render(
+        <FrameInfoProvider value={{ tier: 'lg', width: 2300, widgets: new Set() }}>
+          <OperateQsoStrip qso={null} radio={BASE_RADIO} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onSetTxEnabled={n} onSetTune={n}
+            onHaltTx={n} onSetHoldTxFreq={n} telemetry={<i />} rotor={<span>rotor</span>} />
+        </FrameInfoProvider>,
+      )
+      expect(container.querySelector('.cockpit-ftstrip')!.getAttribute('data-strip-form')).toBe('two')
+    } finally {
+      spyRect.mockRestore()
+      spyOffset.mockRestore()
+    }
+  })
+})

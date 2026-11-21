@@ -208,11 +208,19 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
  *  cannot be measured keeps the form it had. */
 function useStripForm(ref: RefObject<HTMLElement | null>, guess: StripForm, meters: boolean, rotor: boolean): StripForm {
   const [live, setLive] = useState<StripForm | null>(null)
+  // THE ROTOR'S WIDTH, ONCE SEEN, IS HELD. A form change moves the rotor cell to another line, and React remounts what it
+  // holds: the rotator strip starts again empty until its own poll answers, so measured as it stands the cell was 0,
+  // the fit took the shorter form back, the cell moved again, and the form flipped with every poll (caught mid-cycle,
+  // the one-line form stood with the rotor cut). Held, the rotor can change the form once, as its width is the
+  // rotator's and never the contact's. Let go when the host draws no rotor.
+  const rotorSeen = useRef(0)
+  if (!rotor) rotorSeen.current = 0
   const decide = useCallback(() => {
     const strip = ref.current
     const w = strip && measureStrip(strip)
     if (!w) return
-    const form = fitForm(w, meters, rotor)
+    rotorSeen.current = Math.max(rotorSeen.current, w.rotor)
+    const form = fitForm({ ...w, rotor: rotorSeen.current }, meters, rotor)
     setLive((cur) => (cur === form ? cur : form))
   }, [ref, meters, rotor])
   useLayoutEffect(decide)
