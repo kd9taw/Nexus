@@ -833,6 +833,36 @@ describe('a STRIP divider whose parent has no box, or whose DEFAULT is a share o
     expect(localStorage.getItem('nexus.split.test.h'), 'a re-fit rewrote the stored height').toBe('40')
   })
 
+  it('in a parent WITH a box of fixed height, a NEIGHBOUR’s resize re-fits the strip too: the parent does not resize when a neighbour does', () => {
+    // RTTY's waterfall stands in the cockpit shell itself: header | waterfall | divider | panes, in a shell as tall as
+    // the window lets it be. When the header wraps onto a second line (the fonts arriving, a narrower window's words)
+    // the shell keeps its height, so only the header resizes; the room the strip may take is 100 px less, and the
+    // divider went on announcing the old ceiling until something else resized the window.
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const strip = document.createElement('section')
+    const lower = document.createElement('div')
+    shell.append(header, strip, lower)
+    document.body.appendChild(shell)
+    let headH = 300
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(header, () => ({ height: headH }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, 1000 - headH - 300) }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    expect(sep.getAttribute('aria-valuenow'), 'control: the stored 400 px fits under a 300 px header').toBe('400')
+    headH = 400
+    resized(header)
+    expect(sep.getAttribute('aria-valuenow'), 'the header grew a line and the divider still announces the room it had before').toBe('300')
+    expect(sep.getAttribute('aria-valuemax')).toBe('300')
+    expect(localStorage.getItem('nexus.split.test.h'), 'a re-fit rewrote the stored height').toBe('40')
+  })
+
   it('a NEW defaultOf function on every render does not rebuild its observer (a kept-alive cockpit re-renders all the time)', () => {
     const { shell, strip } = nest({ shell: 1000, stage: 800 })
     const view = render(seam(strip, () => shell))

@@ -464,8 +464,12 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     // header that lost a line left the waterfall at its old ceiling and Stop TX moved up by the difference (FT at
     // 1024×768, CAT lost: 28 px, measured). So each of them is watched: a re-fit is idempotent, so the ones that only
     // follow the strip cost one more measure and no loop.
+    // IN A PARENT WITH A BOX, ITS NEIGHBOURS THERE AS WELL. A parent of fixed height (a cockpit shell, as tall as the
+    // window lets it be) does not resize when one of them does either: RTTY's header wrapped onto a second line as the
+    // fonts arrived, the shell kept its height, and the waterfall's divider went on announcing the 141 px it could
+    // take under a one-line header while it stood at 109 (measured at 1366×768 at 175 %), until the window resized.
     const box = container()
-    if (box && box !== el) for (const sib of [...Array.from(box.children), ...Array.from(el.children)]) if (sib !== strip.current) watch(sib)
+    if (box) for (const sib of new Set([...(box !== el ? Array.from(box.children) : []), ...Array.from(el.children)])) if (sib !== strip.current) watch(sib)
     if (ownSize && strip.current) ro.observe(strip.current)
     return () => ro.disconnect()
   }, [strip, ownSize, after, findTries])
