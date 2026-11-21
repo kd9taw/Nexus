@@ -47,6 +47,8 @@ struct Sim {
     handled: Box<dyn Fn(u64) -> bool>,
     /// The deepest rung allowed at pass `p`.
     max_rung: Box<dyn Fn(u64) -> Rung>,
+    /// A screen class forced at pass `p` (a GC pause, a drag, a screen that always stutters).
+    forced: Box<dyn Fn(u64) -> Option<Screen>>,
     rng: Lcg,
 }
 
@@ -62,6 +64,7 @@ impl Sim {
             screen_known: true,
             handled: Box::new(|_| false),
             max_rung: Box::new(|_| Rung::Ludicrous),
+            forced: Box::new(|_| None),
             rng: Lcg(0x5eed),
         }
     }
@@ -92,7 +95,9 @@ impl Sim {
         }
         took *= 0.97 + 0.06 * self.rng.next();
         let margin = free - f64::from(n);
-        let screen = if !self.screen_known {
+        let screen = if let Some(f) = (self.forced)(p) {
+            f
+        } else if !self.screen_known {
             Screen::Unknown
         } else if margin < 0.5 {
             Screen::Stuttering
@@ -1518,4 +1523,84 @@ fn lowering_the_deepest_rung_mid_run_clamps_at_once_without_noise() {
         .filter(|t| t.reason.is_some())
         .count();
     assert!(n <= 2, "{n} reasons in the 20 passes after");
+}
+
+// ---- final review round ----------------------------------------------------------------------
+
+#[test]
+fn a_one_off_strain_holds_a_thread_count_for_a_while_not_for_the_session() {
+    // 4 cores, Keen 5.0 s: Easy settles on 2 threads (about 71 %). A one-off strain right after the
+    // first thread was added, then a band spike 500 passes later that sends it to Light.
+    let mut sim = Sim::new(4, 5_000.0);
+    sim.forced = Box::new(|p| (p == 1).then_some(Screen::Strained));
+    sim.band = Box::new(|p| if (500..540).contains(&p) { 3.0 } else { 1.0 });
+    let (st, trace) = run(&mut sim, 900);
+    assert_eq!(
+        trace[499].after,
+        (Rung::Easy, 2),
+        "premise: settled on Easy/2"
+    );
+    assert_eq!(
+        (st.rung, st.threads),
+        (Rung::Easy, 2),
+        "back on Easy/2 once the hold expired"
+    );
+}
+
+#[test]
+fn small_kept_free_boxes_return_to_their_easy_count_after_a_spike() {
+    for (cores, choice, keen) in [(4, CoresFree::Two, 5_000.0), (6, CoresFree::Half, 6_000.0)] {
+        let mut sim = Sim::new(cores, keen);
+        sim.cores_free = choice;
+        // Two spikes: the first return from Light uses the table, the second the learned ratio.
+        sim.band = Box::new(|p| {
+            if (150..190).contains(&p) || (400..440).contains(&p) {
+                3.0
+            } else {
+                1.0
+            }
+        });
+        let (st, trace) = run(&mut sim, 800);
+        let before = trace[149].after;
+        assert_eq!(
+            before.0,
+            Rung::Easy,
+            "premise: {cores} cores settled on Easy"
+        );
+        assert_eq!((st.rung, st.threads), before, "{cores} cores {choice:?}");
+    }
+}
+
+#[test]
+fn a_screen_that_always_stutters_still_lets_light_return_to_easy_on_one_thread() {
+    let mut sim = Sim::new(1, 2_400.0);
+    sim.forced = Box::new(|_| Some(Screen::Stuttering));
+    sim.band = Box::new(|p| if (100..140).contains(&p) { 3.0 } else { 1.0 });
+    let (st, _) = run(&mut sim, 400);
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
+}
+
+#[test]
+fn keen_as_the_deepest_rung_never_plans_settles_or_adds_toward_ludicrous() {
+    let mut sim = Sim::new(16, 2_000.0);
+    sim.max_rung = Box::new(|_| Rung::Keen);
+    let (st, trace) = run(&mut sim, 400);
+    assert!(trace
+        .iter()
+        .all(|t| t.plan.rung <= Rung::Keen && t.after.0 <= Rung::Keen));
+    assert_eq!(st.rung, Rung::Keen);
+    // At Keen, Spare or not, no thread is added toward a Ludicrous it may not enter.
+    let at_keen = trace.iter().position(|t| t.after.0 == Rung::Keen).unwrap();
+    let added = trace
+        .iter()
+        .skip(at_keen + 1)
+        .filter(|t| t.reason == Some(Reason::AddedCores))
+        .count();
+    assert_eq!(added, 0, "threads added at Keen toward Ludicrous");
+    let n = trace
+        .iter()
+        .skip(200)
+        .filter(|t| t.reason.is_some())
+        .count();
+    assert!(n <= 2, "{n} changes in passes 200-400");
 }

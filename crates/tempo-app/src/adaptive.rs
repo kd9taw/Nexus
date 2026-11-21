@@ -66,8 +66,11 @@
 //!    (at most Comfortable), on the fewest threads of Easy's base budget that keep Easy
 //!    predicted Comfortable. The first try uses the table's ratio; the first Easy pass after it
 //!    teaches this session how much dearer Easy really is (bounded to half and twice the table),
-//!    and every later try uses that, with the step-up margin. The screen counts only when Easy
-//!    would add cores, and never on a thread count that strained it right after being added.
+//!    and every later try uses that as measured (the worst of 4 Light passes is the margin). The
+//!    screen counts only when Easy would add cores; a thread count that strained it right after
+//!    being added is held for 20 passes, doubling each time it strains again, and a step up onto
+//!    it that strains goes straight back to Light. An always-stuttering screen still lets Light
+//!    return to Easy on one thread, which adds no cores.
 //!
 //! **The deepest rung allowed** ([`Limits::max_rung`]) caps everything: a plan never runs deeper,
 //! nothing steps or adds toward a rung above it, and lowering it under the settled rung clamps at
@@ -463,10 +466,13 @@ pub struct AdaptiveState {
     pub light_easy_ratio: Option<f64>,
     /// Light's worst time on one thread when it last stepped up, until Easy's first pass is seen.
     light_before_easy: Option<f64>,
-    /// The fewest threads that strained the screen right after they were added: Light does not
-    /// step up to Easy on that many again this session (this computer's screen strained at that
-    /// count; retrying it every few minutes was a bounce of three changes each time).
-    strained_at: Option<u32>,
+    /// A hold on Light stepping up to Easy on this many threads or more: set when that many
+    /// strained the screen right after being added, for 20 passes doubling with each such strain
+    /// (a hold, not a ban, so a one-off strain does not keep the box at Light all session).
+    strained_at: Option<StrainHold>,
+    strain_backoff: u32,
+    /// A step up from Light onto more than one thread is on trial until this pass.
+    light_trial_until: u64,
     since_reserve_change: u32,
     since_gate_change: u32,
     /// Ludicrous: the last thread added and the time before it, to see the curve flatten.
@@ -505,6 +511,8 @@ impl Default for AdaptiveState {
             light_easy_ratio: None,
             light_before_easy: None,
             strained_at: None,
+            strain_backoff: 0,
+            light_trial_until: 0,
             since_reserve_change: 0,
             since_gate_change: 0,
             last_add: None,
@@ -595,6 +603,13 @@ impl AdaptiveState {
     fn last(&self, n: usize) -> impl Iterator<Item = &Past> {
         self.recent.iter().rev().take(n)
     }
+}
+
+/// A hold on stepping up from Light on `threads` threads or more, until pass `until`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StrainHold {
+    threads: u32,
+    until: u64,
 }
 
 /// The threads the budget in force allows this window at `rung`.
@@ -886,9 +901,12 @@ fn decide(
                 }
             }
             st.threads = st.threads.min(cap(st.rung, limits, st)).max(1);
-            // Nothing left to change on a box that always stutters: not news.
-            return ((st.rung, st.threads, st.learned_reserve) != start)
-                .then_some(Reason::ScreenStuttered);
+            if (st.rung, st.threads, st.learned_reserve) != start {
+                return Some(Reason::ScreenStuttered);
+            }
+            // Nothing left to change on a box that always stutters: not news, and the rules below
+            // still run, so Light can return to Easy on one thread (which adds no cores; every
+            // other climb needs the screen clear).
         }
         Screen::Strained => {
             // A strain right after a thread was added backs adding off, doubling each time, so a
@@ -898,12 +916,32 @@ fn decide(
                 .is_some_and(|a| st.pass.saturating_sub(a) <= 4);
             let hold = if after_add {
                 st.add_backoff = (st.add_backoff * 2).min(320);
-                st.strained_at = Some(st.strained_at.map_or(ran, |s| s.min(ran)));
+                // Doubling without the 160-pass cap Easy's hold has: capped, a count that strains
+                // every time is tried again every few minutes, for ever.
+                let len = 20u64 << st.strain_backoff.min(10);
+                st.strain_backoff = st.strain_backoff.saturating_add(1);
+                // The hold is on the count that strained: an older hold still running on fewer
+                // threads keeps its own count.
+                let threads = match st.strained_at {
+                    Some(h) if st.pass < h.until => h.threads.min(ran),
+                    _ => ran,
+                };
+                st.strained_at = Some(StrainHold {
+                    threads,
+                    until: st.pass + len,
+                });
                 st.add_backoff
             } else {
                 20
             };
             st.no_add_until = st.no_add_until.max(st.pass + hold);
+            // A step up from Light onto more threads that strained at once goes straight back to
+            // Light: shedding to Easy on one thread would only be Tight and fall there next pass.
+            if after_add && st.rung == Rung::Easy && st.pass <= st.light_trial_until {
+                st.enter(Rung::Light);
+                st.threads = 1;
+                return Some(Reason::ScreenStrained);
+            }
             if st.threads > 1 {
                 st.threads -= 1;
                 return Some(Reason::ScreenStrained);
@@ -1073,10 +1111,11 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                 return None;
             }
             // The first try uses the table's ratio; every later one the ratio this session
-            // learned, with the step-up margin, so Light does not try an Easy it already found
-            // Tight, again and again.
+            // measured, as it is: the prediction is already from the worst of the last 4 Light
+            // passes, which covers the pass-to-pass noise, and any margin on top of a measured
+            // ratio kept boxes at Light whose Easy fits at about 71 %.
             let ratio = match st.light_easy_ratio {
-                Some(r) => r * 1.25,
+                Some(r) => r,
                 None => Rung::Light.cost_up(),
             };
             let easy_cap = cap(Rung::Easy, limits, st);
@@ -1085,12 +1124,16 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                 (1..=easy_cap).find(|&n| rescale(light_ms * ratio, 1, n) <= 0.75 * budget)?;
             // More than one thread adds cores: the screen must be clear for it, and not a count
             // that strained it before. It counts as an add, so a strain right after backs off.
-            if need > 1 && (!screen_ok(4) || st.strained_at.is_some_and(|s| need >= s)) {
+            let strain_held = st
+                .strained_at
+                .is_some_and(|h| need >= h.threads && st.pass < h.until);
+            if need > 1 && (!screen_ok(4) || strain_held) {
                 return None;
             }
             st.light_before_easy = Some(light_ms);
             if need > 1 {
                 st.last_added_at = Some(st.pass);
+                st.light_trial_until = st.pass + 4;
             }
             st.enter(Rung::Easy);
             st.threads = need;
