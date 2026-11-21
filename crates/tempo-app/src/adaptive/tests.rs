@@ -1125,6 +1125,9 @@ fn threads_buy_time_a_held_pass_adds_a_thread_toward_the_next_rung() {
 #[test]
 fn a_strained_easy_box_does_not_add_and_shed_every_pass() {
     // 3 cores, Keen 4.2 s on one thread: Easy is Tight, and every added thread strains the screen.
+    // Easy on its most threads stays Tight, so it drops to Light; Light returns when Easy is
+    // predicted Comfortable. Easy's hold (20 passes doubling to 160) bounds that bounce: at most
+    // two round trips in passes 200-400, never the every-pass add-and-shed loop.
     let (st, trace) = run(&mut Sim::new(3, 4_200.0), 400);
     let n = trace
         .iter()
@@ -1132,7 +1135,7 @@ fn a_strained_easy_box_does_not_add_and_shed_every_pass() {
         .filter(|t| t.reason.is_some())
         .count();
     assert!(
-        n <= 2,
+        n <= 4,
         "{n} changes in passes 200-400; ends {:?}",
         (st.rung, st.threads)
     );
@@ -1166,8 +1169,8 @@ fn a_band_spike_and_recovery_returns_to_the_rung_it_left() {
 
 #[test]
 fn light_steps_up_to_easy_on_the_threads_easy_needs() {
-    // Light on one thread at 0.9 s on 8 cores: Easy (1.6x, with margin) on one thread would not
-    // fit, on two it does.
+    // Light on one thread at 1.1 s on 8 cores: Easy (1.6x) on one thread would not stay
+    // Comfortable, on two it does.
     let mut st = AdaptiveState {
         rung: Rung::Light,
         threads: 1,
@@ -1175,7 +1178,7 @@ fn light_steps_up_to_easy_on_the_threads_easy_needs() {
     };
     let mut r = None;
     for _ in 0..4 {
-        r = feed(&mut st, 900.0, Screen::Clear, &lim(8));
+        r = feed(&mut st, 1_100.0, Screen::Clear, &lim(8));
     }
     assert_eq!(r, Some(Reason::WentDeeper));
     assert_eq!(st.rung, Rung::Easy);
@@ -1298,4 +1301,90 @@ fn a_deferred_pass_runs_on_no_more_than_easys_cap() {
         },
     );
     assert_eq!((p.rung, p.threads), (Rung::Easy, 3));
+}
+
+// ---- review fixes, third round ---------------------------------------------------------------
+
+fn light() -> AdaptiveState {
+    AdaptiveState {
+        rung: Rung::Light,
+        threads: 1,
+        ..AdaptiveState::default()
+    }
+}
+
+#[test]
+fn light_comfortable_on_a_big_box_returns_to_easy_on_more_threads() {
+    // Light on one thread at 1.5 s of 2.1 (Comfortable, never Spare) on 16 cores.
+    let mut st = light();
+    let back = (0..40)
+        .any(|_| feed(&mut st, 1_500.0, Screen::Clear, &lim(16)) == Some(Reason::WentDeeper));
+    assert!(back, "{st:?}");
+    assert_eq!(st.rung, Rung::Easy);
+    assert!(st.threads >= 2, "{}", st.threads);
+}
+
+#[test]
+fn light_returns_to_easy_on_one_thread_whatever_the_screen_on_two_cores() {
+    // Easy on one thread adds no cores, so a strained screen does not keep Light.
+    let mut st = light();
+    let back = (0..40)
+        .any(|_| feed(&mut st, 700.0, Screen::Strained, &lim(2)) == Some(Reason::WentDeeper));
+    assert!(back, "{st:?}");
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
+}
+
+#[test]
+fn a_tight_stuttering_pass_at_easy_never_adds_a_thread() {
+    let mut st = AdaptiveState {
+        threads: 2,
+        ..AdaptiveState::default()
+    };
+    for _ in 0..10 {
+        let r = feed(&mut st, 1_700.0, Screen::Stuttering, &lim(16));
+        assert_ne!(r, Some(Reason::AddedCores));
+    }
+}
+
+#[test]
+fn plan_never_runs_a_rung_on_more_than_its_own_cap() {
+    // Easy holding 12 threads on 8 cores (base 6): planned on 6. Light on 3: planned on 1.
+    let st = AdaptiveState {
+        threads: 12,
+        ..AdaptiveState::default()
+    };
+    assert_eq!(plan(&st, &lim(8), &PrePass::default()).threads, 6);
+    let st = AdaptiveState {
+        rung: Rung::Light,
+        threads: 3,
+        ..AdaptiveState::default()
+    };
+    assert_eq!(plan(&st, &lim(8), &PrePass::default()).threads, 1);
+}
+
+#[test]
+fn after_a_load_spike_a_slow_box_does_not_stay_at_light() {
+    for (cores, keen) in [
+        (8, 6_000.0),
+        (16, 6_000.0),
+        (32, 6_000.0),
+        (2, 1_500.0),
+        (2, 3_000.0),
+    ] {
+        let mut sim = Sim::new(cores, keen);
+        sim.other = Box::new(move |p| {
+            if (100..160).contains(&p) {
+                f64::from(cores) - 0.5
+            } else {
+                0.0
+            }
+        });
+        let (st, trace) = run(&mut sim, 700);
+        let before = trace[99].after;
+        assert!(
+            st.rung >= Rung::Easy.min(before.0),
+            "{cores} cores keen {keen}: was {before:?}, ends {:?}",
+            (st.rung, st.threads)
+        );
+    }
 }

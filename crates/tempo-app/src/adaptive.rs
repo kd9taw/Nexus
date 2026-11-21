@@ -62,8 +62,10 @@
 //!    back.
 //! 9. **Never below Easy**, unless Easy itself on the most threads it could have had (its base
 //!    budget, or what the screen or a hold on adding allowed) was Tight or worse in 2 of the last
-//!    4 passes: then Light, on one thread. Light steps back up to Easy on the fewest threads of
-//!    Easy's base budget that its prediction needs.
+//!    4 passes: then Light, on one thread. Light steps back up to Easy, once 4 passes have held
+//!    (at most Comfortable), on the fewest threads of Easy's base budget that keep Easy
+//!    predicted Comfortable; the screen counts only when that adds cores, and Easy's hold bounds
+//!    any bounce.
 //!
 //! **Hysteresis.** Down in one pass, up in four (eight into Ludicrous). A rung left within 8 passes
 //! of entering it is held for 20 passes, then 40, 80, capped at 160 (Ludicrous starts at 40).
@@ -1019,14 +1021,25 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
         }
         Rung::Light => {
             // Light steps up to Easy on the threads Easy needs: predicted from Light on one
-            // thread, rescaled to the fewest of Easy's base budget that fit within 70 %.
-            if st.on_hold(Rung::Easy) || !(eligible && screen_ok(2)) {
+            // thread, rescaled to the fewest of Easy's base budget that keep Easy Comfortable
+            // (Easy is the floor, so Comfortable is enough, without the step-up margin). The
+            // prediction is the gate, not Spare: Light on one thread is rarely Spare on a slow
+            // box, and must still find its way back once the spike that put it there has gone.
+            // The screen matters only when Easy would add cores; Easy's hold bounds a bounce.
+            let held = same.len() >= 4
+                && same
+                    .iter()
+                    .take(4)
+                    .all(|p| p.zone <= Zone::Comfortable && !p.skipped);
+            if st.on_hold(Rung::Easy) || !held {
                 return None;
             }
             let easy_cap = cap(Rung::Easy, limits, st);
-            let need = (1..=easy_cap).find(|&n| {
-                rescale(worst(4) * Rung::Light.cost_up() * 1.25, ran, n) <= 0.7 * budget
-            })?;
+            let need = (1..=easy_cap)
+                .find(|&n| rescale(worst(4) * Rung::Light.cost_up(), ran, n) <= 0.75 * budget)?;
+            if need > 1 && !screen_ok(4) {
+                return None;
+            }
             st.enter(Rung::Easy);
             st.threads = need;
             Some(Reason::WentDeeper)
