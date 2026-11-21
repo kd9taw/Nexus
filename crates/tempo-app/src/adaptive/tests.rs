@@ -1073,7 +1073,12 @@ fn free_cores_short_in_the_tail_counts_only_since_the_last_thread_change() {
 
 #[test]
 fn a_broken_invariant_falls_back_to_easy() {
-    let mut st = keen(40); // more threads than any budget on 16 cores
+    // More than one thread on Light is a fault (more than the ceiling is clamped, not a fault).
+    let mut st = AdaptiveState {
+        rung: Rung::Light,
+        threads: 3,
+        ..AdaptiveState::default()
+    };
     assert_eq!(
         feed(&mut st, 900.0, Screen::Clear, &lim(16)),
         Some(Reason::FellBackToEasy)
@@ -1113,4 +1118,184 @@ fn threads_buy_time_a_held_pass_adds_a_thread_toward_the_next_rung() {
         let r = feed(&mut st, 1_200.0, Screen::Unknown, &lim(16));
         assert_ne!(r, Some(Reason::AddedCores));
     }
+}
+
+// ---- review fixes, second round -------------------------------------------------------------
+
+#[test]
+fn a_strained_easy_box_does_not_add_and_shed_every_pass() {
+    // 3 cores, Keen 4.2 s on one thread: Easy is Tight, and every added thread strains the screen.
+    let (st, trace) = run(&mut Sim::new(3, 4_200.0), 400);
+    let n = trace
+        .iter()
+        .skip(200)
+        .filter(|t| t.reason.is_some())
+        .count();
+    assert!(
+        n <= 2,
+        "{n} changes in passes 200-400; ends {:?}",
+        (st.rung, st.threads)
+    );
+    // Never adds on a pass whose screen strained or stuttered.
+    for t in &trace {
+        if matches!(t.obs.screen, Screen::Strained | Screen::Stuttering) {
+            assert_ne!(t.reason, Some(Reason::AddedCores), "{t:?}");
+        }
+    }
+}
+
+#[test]
+fn a_band_spike_and_recovery_returns_to_the_rung_it_left() {
+    for (cores, keen) in [(4, 2_400.0), (8, 2_400.0), (16, 2_000.0), (32, 1_500.0)] {
+        let mut sim = Sim::new(cores, keen);
+        sim.band = Box::new(|p| if (150..190).contains(&p) { 6.0 } else { 1.0 });
+        let (st, trace) = run(&mut sim, 600);
+        let before = trace[149].after.0;
+        assert!(
+            st.rung >= before.min(Rung::Keen),
+            "{cores} cores: was {before:?} before the spike, ends {:?}",
+            (st.rung, st.threads)
+        );
+        assert_ne!(
+            (st.rung, st.threads),
+            (Rung::Light, 1),
+            "{cores} cores: stuck at Light"
+        );
+    }
+}
+
+#[test]
+fn light_steps_up_to_easy_on_the_threads_easy_needs() {
+    // Light on one thread at 0.9 s on 8 cores: Easy (1.6x, with margin) on one thread would not
+    // fit, on two it does.
+    let mut st = AdaptiveState {
+        rung: Rung::Light,
+        threads: 1,
+        ..AdaptiveState::default()
+    };
+    let mut r = None;
+    for _ in 0..4 {
+        r = feed(&mut st, 900.0, Screen::Clear, &lim(8));
+    }
+    assert_eq!(r, Some(Reason::WentDeeper));
+    assert_eq!(st.rung, Rung::Easy);
+    assert_eq!(st.threads, 2, "the fewest that fit");
+}
+
+#[test]
+fn ludicrous_on_a_small_room_budget_does_not_flap() {
+    for (cores, choice, keen) in [(6, CoresFree::Two, 1_100.0), (8, CoresFree::Half, 1_600.0)] {
+        for hidden in [false, true] {
+            let mut sim = Sim::new(cores, keen);
+            sim.cores_free = choice;
+            sim.screen_known = !hidden;
+            let n = late_changes(&mut sim);
+            assert!(
+                n <= 2,
+                "{cores} cores {choice:?} hidden {hidden}: {n} changes in 200-400"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_smaller_ceiling_clamps_rather_than_faulting() {
+    // The operator keeps four cores free on an 8-core box while Keen runs on 6: clamp, no fault.
+    let mut st = keen(6);
+    let l = Limits {
+        cores: 8,
+        cores_free: CoresFree::Four,
+        share: None,
+    };
+    let r = feed(&mut st, 900.0, Screen::Clear, &l);
+    assert_ne!(r, Some(Reason::FellBackToEasy));
+    assert_eq!((st.rung, st.threads), (Rung::Keen, 4));
+    // A thread count of zero is a fault.
+    let mut st = keen(0);
+    assert_eq!(
+        feed(&mut st, 900.0, Screen::Clear, &lim(8)),
+        Some(Reason::FellBackToEasy)
+    );
+}
+
+#[test]
+fn an_always_stuttering_box_reports_only_real_changes_and_caps_the_reserve() {
+    let mut st = AdaptiveState::default();
+    let mut reasons = 0;
+    for _ in 0..200 {
+        if feed(&mut st, 900.0, Screen::Stuttering, &lim(4)).is_some() {
+            reasons += 1;
+        }
+    }
+    assert!(
+        reasons <= 4,
+        "{reasons} reasons with nothing left to change"
+    );
+    assert!(st.learned_reserve <= 3, "{}", st.learned_reserve);
+}
+
+#[test]
+fn add_backoff_decays_after_clean_adds_and_resets_on_a_context_change() {
+    let mut st = keen(4);
+    st.add_backoff = 160;
+    st.last_added_at = Some(st.pass);
+    for _ in 0..6 {
+        feed(&mut st, 1_000.0, Screen::Unknown, &lim(16));
+    }
+    assert!(st.add_backoff < 160, "{}", st.add_backoff);
+    st.add_backoff = 320;
+    st.context_changed();
+    assert_eq!(st.add_backoff, 20);
+}
+
+#[test]
+fn gated_passes_count_only_since_entering_the_rung() {
+    let mut st = keen(4);
+    let gated = |st: &AdaptiveState| Observation {
+        cycle_skipped: true,
+        ..pass_obs(st, 900.0, Screen::Unknown)
+    };
+    for _ in 0..4 {
+        let o = gated(&st);
+        step(&mut st, &o, &lim(16));
+    }
+    // Re-entered at the same rung (a step down and back up): the old gated passes do not count,
+    // so two more are not "more than half of the last 8".
+    st.entered_at = st.pass;
+    for _ in 0..2 {
+        let o = gated(&st);
+        assert_eq!(step(&mut st, &o, &lim(16)), None);
+    }
+    assert_eq!(st.rung, Rung::Keen);
+}
+
+#[test]
+fn a_deferred_pass_runs_on_no_more_than_easys_cap() {
+    // Ludicrous on 7 threads on 8 cores (room 7, base 6), then with a share of 3: the deferred pass
+    // is Easy, on no more than Easy's cap.
+    let mut st = keen(7);
+    st.rung = Rung::Ludicrous;
+    let p = plan(
+        &st,
+        &lim(8),
+        &PrePass {
+            deferred: true,
+            ..PrePass::default()
+        },
+    );
+    assert_eq!((p.rung, p.threads), (Rung::Easy, 6));
+    let l = Limits {
+        cores: 8,
+        cores_free: CoresFree::Automatic,
+        share: Some(3),
+    };
+    let p = plan(
+        &st,
+        &l,
+        &PrePass {
+            deferred: true,
+            ..PrePass::default()
+        },
+    );
+    assert_eq!((p.rung, p.threads), (Rung::Easy, 3));
 }
