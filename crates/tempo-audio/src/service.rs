@@ -18407,16 +18407,18 @@ impl RadioLoop {
                             | tempo_app::dto::Tier::Ft4
                             | tempo_app::dto::Tier::Ft2
                     );
-                    if !has_early_pass || self.early_done_slot == Some(slot.wrapping_sub(1)) {
+                    let keyed_first =
+                        !has_early_pass || self.early_done_slot == Some(slot.wrapping_sub(1));
+                    if keyed_first {
                         let lead = js8_lead_waves.take();
                         let _ = self
                             .key_boundary_tx(&mut eng, rig, backend, now, slot, false, None, lead);
                     }
-                    // Marked for the decoder readout's log only (`path=deferred`): the TX decision
-                    // waits behind this pass. Nothing about the job changes.
-                    let job = eng
-                        .build_decode_job(frame, slot, DecodePass::Boundary)
-                        .deferred();
+                    // Marked for the decoder readout's log only (`path=deferred`) when the TX
+                    // decision waits behind this pass, as it does unless it was taken just above.
+                    // Nothing about the job changes.
+                    let job = eng.build_decode_job(frame, slot, DecodePass::Boundary);
+                    let job = if keyed_first { job } else { job.deferred() };
                     self.decode.dispatch(WorkerJob::Slot(Box::new(job)));
                     self.decode_in_flight = true;
                     // TX decision (when not already keyed above) deferred until this

@@ -8544,7 +8544,7 @@ fn diag_log_location() -> String {
 /// (milliseconds since the Unix epoch, ms late or long), for the diagnostic log only
 /// (`tempo_app::screen_probe::note_webview`). Bounded, so a misbehaving page cannot flood it.
 #[tauri::command]
-fn webview_probe(readings: Vec<(f64, f64)>) {
+async fn webview_probe(readings: Vec<(f64, f64)>) {
     let n = readings.len().min(64);
     tempo_app::screen_probe::note_webview(&readings[..n]);
 }

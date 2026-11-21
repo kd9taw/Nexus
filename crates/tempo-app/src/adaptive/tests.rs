@@ -734,7 +734,7 @@ fn step_is_total_and_the_invariants_hold_for_any_observation() {
                 assert!(p.threads <= c, "case {case}: over the free cap");
             }
             if p.rung == Rung::Ludicrous {
-                assert!(st.clear_streak >= 20 || reason != Some(Reason::WentLudicrous));
+                assert!(st.clear_for_20() || reason != Some(Reason::WentLudicrous));
             }
             if obs.stopped && !obs.deferred {
                 assert_ne!(reason, Some(Reason::WentDeeper), "case {case}");
@@ -777,5 +777,340 @@ fn a_tight_or_cut_short_pass_is_never_followed_by_a_step_up() {
                 "{t:?}"
             );
         }
+    }
+}
+
+// ---- review fixes ---------------------------------------------------------------------------
+
+fn lim(cores: u32) -> Limits {
+    Limits {
+        cores,
+        cores_free: CoresFree::Automatic,
+        share: None,
+    }
+}
+
+/// A pass at the state's own rung and threads, `ms` long, with `screen`, free cores known.
+fn pass_obs(st: &AdaptiveState, ms: f64, screen: Screen) -> Observation {
+    Observation {
+        rung: Some(st.rung),
+        threads: st.threads,
+        took_ms: ms,
+        budget_ms: BUDGET,
+        screen,
+        free_before: Some(14.0),
+        free_tail_min: Some(6.0),
+        efficiency: Some(0.9),
+        ..Observation::default()
+    }
+}
+
+/// [`step`] with [`pass_obs`].
+fn feed(st: &mut AdaptiveState, ms: f64, screen: Screen, l: &Limits) -> Option<Reason> {
+    let o = pass_obs(st, ms, screen);
+    step(st, &o, l)
+}
+
+fn keen(threads: u32) -> AdaptiveState {
+    AdaptiveState {
+        rung: Rung::Keen,
+        threads,
+        ..AdaptiveState::default()
+    }
+}
+
+#[test]
+fn ludicrous_is_entered_only_after_20_clear_passes_with_free_cores_known() {
+    // 30 Spare passes at Keen, clear but for three hidden ones in the middle: no 20 clear in a
+    // row, so not entered (a hidden pass neither counts as clear nor is skipped over).
+    let mut st = keen(6);
+    for i in 0..30 {
+        let screen = if (15..18).contains(&i) {
+            Screen::Unknown
+        } else {
+            Screen::Clear
+        };
+        let r = feed(&mut st, 500.0, screen, &lim(16));
+        assert_ne!(
+            r,
+            Some(Reason::WentLudicrous),
+            "pass {i}: the window was hidden"
+        );
+    }
+    // Free cores unknown: not entered either.
+    let mut st = keen(6);
+    for i in 0..30 {
+        let o = Observation {
+            free_before: None,
+            ..pass_obs(&st, 500.0, Screen::Clear)
+        };
+        assert_ne!(
+            step(&mut st, &o, &lim(16)),
+            Some(Reason::WentLudicrous),
+            "pass {i}"
+        );
+    }
+    // Clear and known: entered.
+    let mut st = keen(6);
+    let entered = (0..30)
+        .any(|_| feed(&mut st, 500.0, Screen::Clear, &lim(16)) == Some(Reason::WentLudicrous));
+    assert!(entered);
+}
+
+fn ludicrous(threads: u32) -> AdaptiveState {
+    let mut st = AdaptiveState {
+        rung: Rung::Ludicrous,
+        threads,
+        ..AdaptiveState::default()
+    };
+    st.pass = 50;
+    st.entered_at = 10;
+    st
+}
+
+#[test]
+fn a_tight_pass_at_ludicrous_adds_a_thread_only_when_clear_and_not_busy_and_only_once() {
+    let tight = 1_700.0;
+    // Stuttering: no thread added.
+    let mut st = ludicrous(8);
+    let r = feed(&mut st, tight, Screen::Stuttering, &lim(16));
+    assert_ne!(r, Some(Reason::AddedCores));
+    assert!(st.threads <= 8);
+    // Starved: no thread added.
+    let mut st = ludicrous(8);
+    let o = Observation {
+        efficiency: Some(0.3),
+        ..pass_obs(&st, tight, Screen::Clear)
+    };
+    assert_ne!(step(&mut st, &o, &lim(16)), Some(Reason::AddedCores));
+    // Clear and not busy: one thread, once; a second Tight pass leaves Ludicrous.
+    let mut st = ludicrous(8);
+    assert_eq!(
+        feed(&mut st, tight, Screen::Clear, &lim(16)),
+        Some(Reason::AddedCores)
+    );
+    assert_eq!(st.threads, 9);
+    feed(&mut st, tight, Screen::Clear, &lim(16));
+    assert_eq!(
+        st.rung,
+        Rung::Keen,
+        "the second Tight pass leaves Ludicrous"
+    );
+}
+
+#[test]
+fn a_mid_size_box_does_not_lock_at_light_on_one_thread() {
+    // 8 cores, Keen 4.2 s on one thread: Easy on one thread is about 2.1 s, Tight. Threads first.
+    let (st, trace) = run(&mut Sim::new(8, 4_200.0), 300);
+    assert_ne!(
+        (st.rung, st.threads),
+        (Rung::Light, 1),
+        "{:?}",
+        trace.last()
+    );
+    assert!(
+        st.rung >= Rung::Easy && st.threads > 1,
+        "{:?}",
+        (st.rung, st.threads)
+    );
+    assert!(trace.iter().skip(60).all(|t| t.plan.rung >= Rung::Easy));
+}
+
+#[test]
+fn light_only_when_easy_on_its_whole_base_budget_is_tight() {
+    // A 4-core Pi-class box: Easy on its whole base budget (3 threads) is still Tight.
+    let (st, trace) = run(&mut Sim::new(4, 25_000.0), 80);
+    assert_eq!(st.rung, Rung::Light);
+    let first_light = first_at(&trace, Rung::Light).unwrap();
+    assert!(
+        trace[..first_light]
+            .iter()
+            .any(|t| t.plan.rung == Rung::Easy && t.plan.threads == 3),
+        "Easy was tried on the whole base budget first"
+    );
+}
+
+/// Changes in passes 200-400 of a stationary run.
+fn late_changes(sim: &mut Sim) -> usize {
+    let (_, trace) = run(sim, 400);
+    trace
+        .iter()
+        .skip(200)
+        .filter(|t| t.reason.is_some())
+        .count()
+}
+
+#[test]
+fn a_stationary_load_does_not_flap_hidden_or_visible() {
+    for (cores, keen) in [
+        (2, 2_400.0),
+        (4, 2_400.0),
+        (4, 1_500.0),
+        (8, 2_400.0),
+        (16, 2_000.0),
+        (32, 1_500.0),
+    ] {
+        for hidden in [false, true] {
+            let mut sim = Sim::new(cores, keen);
+            sim.screen_known = !hidden;
+            let n = late_changes(&mut sim);
+            assert!(
+                n <= 2,
+                "{cores} cores, keen {keen}, hidden {hidden}: {n} changes in passes 200-400"
+            );
+        }
+    }
+}
+
+#[test]
+fn ft4_holds_and_backs_off_and_a_cut_short_steps_two() {
+    // Times that sit where one rung is Spare and the next Tight: without holds it flaps.
+    let mut f = Ft4State::default();
+    let mut changes = 0;
+    for _ in 0..400 {
+        let ms = match f.rung {
+            Ft4Rung::Depth3Swl => 1_100.0,
+            Ft4Rung::Depth3 => 300.0,
+            Ft4Rung::Depth2 => 250.0,
+            Ft4Rung::Depth1 => 200.0,
+        };
+        if ft4_step(&mut f, ms).is_some() {
+            changes += 1;
+        }
+    }
+    assert!(changes <= 20, "{changes} changes in 400 FT4 passes");
+    let mut f = Ft4State::default();
+    assert_eq!(
+        ft4_step(&mut f, 1_600.0),
+        Some(Ft4Rung::Depth1),
+        "cut short: two rungs"
+    );
+    // Predicted from the worst of the last 4, not the last one.
+    let mut f = Ft4State::default();
+    for ms in [620.0, 300.0, 300.0, 300.0] {
+        ft4_step(&mut f, ms);
+    }
+    assert_eq!(
+        f.rung,
+        Ft4Rung::Depth3,
+        "620 ms × 1.3 × 1.25 is over 70 % of 1.4 s"
+    );
+}
+
+#[test]
+fn a_stopped_pass_is_cut_short_even_with_a_skipped_cycle_and_a_tight_one_stays_tight() {
+    let mut st = keen(6);
+    let o = Observation {
+        stopped: true,
+        cycle_skipped: true,
+        ..pass_obs(&st, 900.0, Screen::Clear)
+    };
+    assert_eq!(step(&mut st, &o, &lim(16)), Some(Reason::CutShort));
+    let mut st = keen(6);
+    let o = Observation {
+        cycle_skipped: true,
+        ..pass_obs(&st, 1_700.0, Screen::Clear)
+    };
+    assert_eq!(step(&mut st, &o, &lim(16)), Some(Reason::NearDeadline));
+}
+
+#[test]
+fn gated_passes_count_only_at_the_current_rung() {
+    let mut st = AdaptiveState {
+        rung: Rung::Deeper,
+        threads: 4,
+        ..AdaptiveState::default()
+    };
+    // Six gated passes at Deeper, then Keen is entered.
+    for _ in 0..6 {
+        let o = Observation {
+            cycle_skipped: true,
+            ..pass_obs(&st, 900.0, Screen::Clear)
+        };
+        step(&mut st, &o, &lim(16));
+    }
+    st.rung = Rung::Keen;
+    st.threads = 4;
+    st.entered_at = st.pass;
+    // One comfortable gated pass at Keen: not "gated often" there, so no step down.
+    let o = Observation {
+        cycle_skipped: true,
+        ..pass_obs(&st, 900.0, Screen::Clear)
+    };
+    assert_eq!(step(&mut st, &o, &lim(16)), None);
+    assert_eq!(st.rung, Rung::Keen);
+}
+
+#[test]
+fn free_cores_short_in_the_tail_counts_only_since_the_last_thread_change() {
+    let mut st = keen(6);
+    let short = |st: &AdaptiveState| Observation {
+        free_tail_min: Some(0.0),
+        ..pass_obs(st, 900.0, Screen::Clear)
+    };
+    {
+        let o = short(&st);
+        step(&mut st, &o, &lim(16))
+    };
+    assert_eq!(
+        {
+            let o = short(&st);
+            step(&mut st, &o, &lim(16))
+        },
+        Some(Reason::MachineBusy)
+    );
+    assert_eq!(st.threads, 5);
+    // The very next pass is the first on 5 threads: it alone does not shed another.
+    assert_eq!(
+        {
+            let o = short(&st);
+            step(&mut st, &o, &lim(16))
+        },
+        None
+    );
+    assert_eq!(st.threads, 5);
+}
+
+#[test]
+fn a_broken_invariant_falls_back_to_easy() {
+    let mut st = keen(40); // more threads than any budget on 16 cores
+    assert_eq!(
+        feed(&mut st, 900.0, Screen::Clear, &lim(16)),
+        Some(Reason::FellBackToEasy)
+    );
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
+}
+
+#[test]
+fn predictions_rescale_from_the_threads_the_pass_ran_on() {
+    // A pass the operator's drag halved (3 threads, not the settled 6) stutters in its last
+    // cycle; halving the settled 6 is judged from what ran, 3, not from 6.
+    let mut st = keen(6);
+    let o = Observation {
+        threads: 3,
+        peak_in_last_cycle: Some(true),
+        ..pass_obs(&st, 1_100.0, Screen::Stuttering)
+    };
+    step(&mut st, &o, &lim(16));
+    // From 3 threads, 1.1 s on 3 is about 0.95 s on 6 halved to 3: not Tight, so the ordinary
+    // stutter rule halves (the gate is not pulled).
+    assert_eq!(st.threads, 3);
+    assert_eq!(st.gate_pull, 0.0);
+}
+
+#[test]
+fn threads_buy_time_a_held_pass_adds_a_thread_toward_the_next_rung() {
+    // Rule 8b: Easy on one thread at 1.2 s (Comfortable, never Spare) on 16 cores takes threads.
+    let mut st = AdaptiveState::default();
+    let mut added = false;
+    for _ in 0..4 {
+        added |= feed(&mut st, 1_200.0, Screen::Clear, &lim(16)) == Some(Reason::AddedCores);
+    }
+    assert!(added && st.threads == 2, "{st:?}");
+    // Not on a hidden window toward Ludicrous (unreachable there).
+    let mut st = keen(6);
+    for _ in 0..12 {
+        let r = feed(&mut st, 1_200.0, Screen::Unknown, &lim(16));
+        assert_ne!(r, Some(Reason::AddedCores));
     }
 }

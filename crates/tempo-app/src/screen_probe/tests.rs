@@ -501,14 +501,21 @@ fn webview_readings_land_in_their_own_segments_even_when_they_arrive_late() {
     t.finish(measure(120));
     p.folded();
     // The webview's batch arrives after the worker is done: a reading from PASS-A, a 180 ms long
-    // task in PASS-B, and one from before the pass (dropped).
+    // task in PASS-B, one from the second before the pass (PRE) and one from before that
+    // (dropped).
     p.webview(&[
         (start + ms(20), 4.0),
         (start + ms(90), 180.0),
-        (start.checked_sub(ms(500)).unwrap(), 999.0),
+        (start.checked_sub(ms(500)).unwrap(), 30.0),
+        (start.checked_sub(ms(1_500)).unwrap(), 999.0),
     ]);
     let r = full(&rx);
     let w = r.webview.expect("the webview reported in");
+    assert_eq!(
+        w.segs[Seg::Pre.idx()],
+        Some((30.0, 30.0)),
+        "PRE kept, the older one dropped"
+    );
     assert_eq!(w.segs[Seg::PassA.idx()], Some((4.0, 4.0)));
     assert_eq!(w.segs[Seg::PassB.idx()], Some((180.0, 180.0)));
     assert_eq!(w.peak.map(|p| (p.0, p.1)), Some((180.0, Seg::PassB)));

@@ -220,8 +220,10 @@ impl Timeline {
 
     /// The segment `now` falls in; `None` between HANDBACK and BASE, and after BASE.
     fn seg_at(&self, now: Instant, t: &Timing) -> Option<Seg> {
+        // Before the pass: PRE, for its length (the webview's readings arrive stamped; the native
+        // probes start with the pass and take PRE's CPU readings from the running sampler).
         if now < self.started {
-            return None;
+            return (self.started.saturating_duration_since(now) <= t.pre).then_some(Seg::Pre);
         }
         // Before the worker was done (a moment in the past, for a reading that arrives late).
         let done = match self.done {

@@ -25,37 +25,67 @@
 //! # The rules, in priority order (one change per pass)
 //!
 //! 1. **Deadline first.** A pass in the last quarter of its budget (Tight) steps down at once; a
-//!    pass that ran past it (or was stopped at it) steps down two. What is shed depends on why:
-//!    a starved machine (low efficiency, or the kept-free cores not free) sheds a thread, a big
-//!    band sheds a rung. Ludicrous steps to Keen on the base budget.
+//!    pass that ran past it (or was stopped at it) steps down two; a skipped last cycle changes
+//!    neither. What is shed depends on why: a starved machine (low efficiency, or the kept-free
+//!    cores not free) sheds a thread, a big band sheds a rung. At Easy a machine that is not
+//!    starved first gets threads, up to the base budget. Ludicrous steps to Keen on the base
+//!    budget, except that one Tight pass per entry, with the screen clear and the machine not
+//!    starved, takes one more thread under the room budget instead (SWL stays on); the next Tight
+//!    pass leaves. A rung whose last cycle is gated out in more than half of its last 8 passes
+//!    counts as Tight.
 //! 2. **The screen.** A stuttering pass halves the threads, keeps one more core free for the
 //!    session (the learned reserve, which decays after 240 clear passes), closes Ludicrous for 80
 //!    passes and forbids adding threads for 40. A strained pass sheds one thread and forbids adding
-//!    for 20. When the stutter fell in the last cycle and halving would make the pass Tight, the
-//!    cycle gate is pulled in by 15 % of the budget instead and one thread is shed. An unknown
-//!    screen (window hidden, no probe) is clear for holding and not clear for entering Ludicrous.
+//!    for 20; for 40, doubling to 320, when it came right after a thread was added. When the
+//!    stutter fell in the last cycle and halving would make the pass Tight, the cycle gate is
+//!    pulled in by 15 % of the budget instead and one thread is shed.
 //! 3. **Free cores during the pass.** If the fewest free cores in the last fifth of the pass were
-//!    under the number meant to stay free in 2 of the last 4 passes, one thread fewer.
+//!    under the number meant to stay free in 2 of the last 4 passes on this thread count, one
+//!    thread fewer.
 //! 4. **Share.** Never more threads than this window's share of the machine-wide budget.
 //! 5. **Step up**, only when the last 4 passes were all in the first 45 % of the budget (2 if all
-//!    were under 30 %), the screen was clear, the next rung is not on hold, and the predicted time
-//!    there, `max(last 4) × cost ratio × 1.25`, is within 70 % of the budget. Depth first; a
-//!    thread only when the next rung needs one to fit.
-//! 6. **Ludicrous** is entered from Keen after 8 such passes, with the screen clear for 20 and the
-//!    prediction fitting on the room budget's threads. Inside it, threads are added one per 4
-//!    clear passes until one more does not shorten the pass by 5 %.
-//! 7. **Thrift.** At Keen or Ludicrous with nothing further to climb, 16 passes in the first 45 %
+//!    were under 30 %), the screen was not strained, the next rung is not on hold, and the
+//!    predicted time there, `max(last 4) × cost ratio × 1.25`, rescaled from the threads those
+//!    passes ran on, is within 70 % of the budget. Depth first.
+//! 6. **Threads buy time.** A pass that holds (4 passes at most Comfortable, the screen not
+//!    strained) but is not Spare enough to step up takes one more thread, one at a time, when the
+//!    next rung would fit on the most this window may use; at Keen only toward a Ludicrous that
+//!    can be reached (the screen seen clear, free cores known). Without it a fast computer that
+//!    starts at Easy on one thread would hold there, Comfortable, for ever.
+//! 7. **Ludicrous** is entered from Keen after 8 Spare passes, the last 20 passes all seen clear
+//!    (a hidden window is never clear), free cores known, and the prediction fitting on the room
+//!    budget's threads, never fewer than Keen ran on. Inside it, threads are added one per 4 clear
+//!    passes until one more does not shorten the pass by 5 %.
+//! 8. **Thrift.** At Keen or Ludicrous with nothing further to climb, 16 passes in the first 45 %
 //!    try one thread fewer, and keep it unless the next pass is Tight.
-//! 8. **Never below Easy** on one thread, unless Easy itself was Tight or worse in 2 of the last 4
-//!    passes: then Light.
+//! 9. **Never below Easy**, unless Easy itself on its whole base budget was Tight or worse in 2
+//!    of the last 4 passes: then Light, on one thread.
 //!
 //! **Hysteresis.** Down in one pass, up in four (eight into Ludicrous). A rung left within 8 passes
 //! of entering it is held for 20 passes, then 40, 80, capped at 160 (Ludicrous starts at 40).
 //! Steps up need the first 45 %, steps down the last 25 %: a rung that held cannot be entered and
-//! left at once.
+//! left at once. FT4's ladder has the same holds.
 //!
-//! **Failing safe.** Three passes in a row past the deadline above Easy, or an invariant broken
-//! (threads over the cap, under one), falls back to Easy on one thread and holds there 40 passes.
+//! **Failing safe.** Three passes in a row past the deadline above Easy, or a broken invariant
+//! (no threads, more than the ceiling, more than one on Light), falls back to Easy on one thread
+//! and holds there 40 passes.
+//!
+//! # Not yet (later steps)
+//!
+//! - Band busyness (the early pass's decode count): not an input yet, so a step up is not blocked
+//!   by a band that just filled, and Ludicrous's one extra Tight thread stands in for "the band
+//!   filled" with "the machine is not starved and the screen is clear".
+//! - The cost ratios are a pinned table, not yet refined by what each step did.
+//! - "This computer is busy with something else" is not recorded after 4 capped passes; the cap
+//!   itself applies every pass (`plan`).
+//! - Adding a thread because cycle 1 does not finish before the period boundary needs the cycle
+//!   marks of the stop-at-deadline step.
+//!
+//! # For the step that wires it
+//!
+//! Call [`AdaptiveState::context_changed`] on a band, mode or radio change **and when the operator
+//! touches the preset**; [`AdaptiveState::clock_jumped`] on resume or a clock jump. Feed only
+//! JTDX-style FT8 full passes to [`step`] (the standard decoder's job includes its rescue pass).
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -375,6 +405,8 @@ struct Past {
     screen: Screen,
     tail_short: bool,
     skipped: bool,
+    /// Free cores before the pass were known.
+    free_known: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -400,7 +432,12 @@ pub struct AdaptiveState {
     no_add_until: u64,
     ludicrous_closed_until: u64,
     fallback_until: u64,
-    clear_streak: u32,
+    /// A Tight pass at Ludicrous has taken its one extra thread since Ludicrous was entered.
+    d4_tight_used: bool,
+    /// When a thread was last added, and how long adding is held off after one that strained the
+    /// screen (doubling each time, up to 320 passes).
+    last_added_at: Option<u64>,
+    add_backoff: u64,
     since_reserve_change: u32,
     since_gate_change: u32,
     /// Ludicrous: the last thread added and the time before it, to see the curve flatten.
@@ -433,7 +470,9 @@ impl Default for AdaptiveState {
             no_add_until: 0,
             ludicrous_closed_until: 0,
             fallback_until: 0,
-            clear_streak: 0,
+            d4_tight_used: false,
+            last_added_at: None,
+            add_backoff: 20,
             since_reserve_change: 0,
             since_gate_change: 0,
             last_add: None,
@@ -504,7 +543,19 @@ impl AdaptiveState {
             self.last_add = None;
             self.flattened = false;
             self.thrift_from = None;
+            self.d4_tight_used = false;
         }
+    }
+
+    /// One more thread, remembered so a strain right after it backs adding off.
+    fn add_thread(&mut self) {
+        self.threads += 1;
+        self.last_added_at = Some(self.pass);
+    }
+
+    /// The last 20 counted passes were all seen clear (a hidden window is not).
+    fn clear_for_20(&self) -> bool {
+        self.recent.len() >= 20 && self.last(20).all(|p| p.screen == Screen::Clear)
     }
 
     fn last(&self, n: usize) -> impl Iterator<Item = &Past> {
@@ -609,12 +660,8 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
         screen: obs.screen,
         tail_short,
         skipped: obs.cycle_skipped,
+        free_known: obs.free_before.is_some_and(f64::is_finite),
     });
-    match obs.screen {
-        Screen::Clear => state.clear_streak = state.clear_streak.saturating_add(1),
-        Screen::Unknown => {}
-        _ => state.clear_streak = 0,
-    }
     // The learned reserve decays after an hour of clear FT8 passes; the gate eases back.
     if obs.screen == Screen::Clear {
         state.since_reserve_change += 1;
@@ -643,7 +690,13 @@ fn decide(
     took: f64,
     budget: f64,
 ) -> Option<Reason> {
-    let before = (st.rung, st.threads);
+    // The invariants: a thread count of at least one and never over the ceiling (a share above it
+    // is clamped by rule 4, not a fault), one thread on Light. Broken, the controller does not
+    // trust itself: Easy on one thread, held.
+    let b = budgets(limits.cores, limits.cores_free, st.learned_reserve);
+    if st.threads == 0 || st.threads > b.ceiling || (st.rung == Rung::Light && st.threads > 1) {
+        return Some(fall_back(st));
+    }
 
     // Failing safe: three passes in a row past the deadline above Easy.
     let cut_streak = st
@@ -659,46 +712,62 @@ fn decide(
         return None;
     }
 
+    // What ran: the thread count every prediction rescales from (a dragged pass ran on half).
+    let ran = obs.threads.max(1);
+    let busy =
+        obs.efficiency.is_some_and(|e| e < 0.6) || st.recent.back().is_some_and(|p| p.tail_short);
+    let can_add = st.pass >= st.no_add_until;
+
     // Thrift's trial is judged on the pass after it.
     if let Some(from) = st.thrift_from.take() {
         if z >= Zone::Tight {
-            st.threads = from;
+            st.threads = from.min(cap(st.rung, limits, st));
             return Some(Reason::NearDeadline);
         }
     }
 
-    // 1. Deadline first. A skipped last cycle counts as Comfortable on the way down, unless it
-    //    happened in more than half of the last 8 passes.
-    let gated_often = st.last(8).filter(|p| p.skipped).count() > 4;
-    let z_down = if obs.cycle_skipped && !gated_often {
-        Zone::Comfortable
-    } else if gated_often {
-        z.max(Zone::Tight)
-    } else {
-        z
-    };
+    // 1. Deadline first. A stopped pass is cut short and a Tight one Tight, skipped cycle or not;
+    //    a rung whose last cycle was gated out in more than half of its last 8 passes is too deep
+    //    for the conditions and counts as Tight.
+    let gated_often = st
+        .last(8)
+        .filter(|p| p.skipped && p.rung == st.rung)
+        .count()
+        > 4;
+    let z_down = if gated_often { z.max(Zone::Tight) } else { z };
     if z_down >= Zone::Tight {
-        // Inside Ludicrous a single Tight pass first takes one more thread if the room allows.
-        if st.rung == Rung::Ludicrous
-            && z_down == Zone::Tight
-            && st.threads < cap(Rung::Ludicrous, limits, st)
-            && st.pass >= st.no_add_until
-        {
-            st.threads += 1;
-            return Some(Reason::AddedCores);
-        }
-        let busy = obs.efficiency.is_some_and(|e| e < 0.6)
-            || st.recent.back().is_some_and(|p| p.tail_short);
         let reason = if z_down == Zone::CutShort {
             Reason::CutShort
         } else {
             Reason::NearDeadline
         };
+        // Inside Ludicrous a single Tight pass, on a machine that is not starved and a screen that
+        // is clear, takes one more thread under the room budget, leaving SWL on; once per entry.
+        // The next Tight pass leaves Ludicrous.
+        if st.rung == Rung::Ludicrous
+            && z_down == Zone::Tight
+            && !busy
+            && obs.screen == Screen::Clear
+            && !st.d4_tight_used
+            && can_add
+            && st.threads < cap(Rung::Ludicrous, limits, st)
+        {
+            st.d4_tight_used = true;
+            st.add_thread();
+            return Some(Reason::AddedCores);
+        }
         if busy && st.threads > 1 {
             st.threads -= 1;
             return Some(Reason::MachineBusy);
         }
-        let floor = floor_rung(st);
+        // At Easy, a machine that is not starved gets threads up to the base budget before the
+        // depth goes under Easy.
+        let easy_cap = cap(Rung::Easy, limits, st);
+        if st.rung == Rung::Easy && !busy && st.threads < easy_cap {
+            st.add_thread();
+            return Some(Reason::AddedCores);
+        }
+        let floor = floor_rung(st, easy_cap);
         let steps = if z_down == Zone::CutShort { 2 } else { 1 };
         let mut to = st.rung;
         for _ in 0..steps {
@@ -713,11 +782,7 @@ fn decide(
                 reason
             });
         }
-        if st.threads > 1 {
-            st.threads -= 1;
-            return Some(reason);
-        }
-        // At the floor on one thread: nothing left to shed.
+        // At the floor: nothing left to shed.
         return None;
     }
 
@@ -725,8 +790,8 @@ fn decide(
     match obs.screen {
         Screen::Stuttering => {
             let half = (st.threads / 2).max(1);
-            let tail_case = obs.peak_in_last_cycle == Some(true)
-                && rescale(took, st.threads, half) > 0.75 * budget;
+            let tail_case =
+                obs.peak_in_last_cycle == Some(true) && rescale(took, ran, half) > 0.75 * budget;
             if tail_case {
                 st.gate_pull = (st.gate_pull + 0.15).min(0.6);
                 st.since_gate_change = 0;
@@ -739,8 +804,12 @@ fn decide(
                 st.no_add_until = st.pass + 40;
                 if st.rung == Rung::Ludicrous {
                     st.step_down_to(Rung::Keen);
-                } else if rescale(took, before.1, half) > 0.7 * budget {
-                    if let Some(d) = st.rung.down().filter(|d| *d >= floor_rung(st)) {
+                } else if rescale(took, ran, half) > 0.7 * budget {
+                    if let Some(d) = st
+                        .rung
+                        .down()
+                        .filter(|d| *d >= floor_rung(st, cap(Rung::Easy, limits, st)))
+                    {
                         st.step_down_to(d);
                     }
                 }
@@ -749,7 +818,18 @@ fn decide(
             return Some(Reason::ScreenStuttered);
         }
         Screen::Strained => {
-            st.no_add_until = st.no_add_until.max(st.pass + 20);
+            // A strain right after a thread was added backs adding off, doubling each time, so a
+            // count that strains the screen is not tried again every 20 passes.
+            let after_add = st
+                .last_added_at
+                .is_some_and(|a| st.pass.saturating_sub(a) <= 4);
+            let hold = if after_add {
+                st.add_backoff = (st.add_backoff * 2).min(320);
+                st.add_backoff
+            } else {
+                20
+            };
+            st.no_add_until = st.no_add_until.max(st.pass + hold);
             if st.threads > 1 {
                 st.threads -= 1;
                 return Some(Reason::ScreenStrained);
@@ -758,8 +838,17 @@ fn decide(
         Screen::Clear | Screen::Unknown => {}
     }
 
-    // 3. The cores meant to stay free must be seen to stay free.
-    if st.last(4).filter(|p| p.tail_short).count() >= 2 && st.threads > 1 {
+    // 3. The cores meant to stay free must be seen to stay free: 2 of the last 4 passes on this
+    //    thread count (a pass before the last change says nothing of this one).
+    let short = st
+        .recent
+        .iter()
+        .rev()
+        .take_while(|p| p.threads == st.threads)
+        .take(4)
+        .filter(|p| p.tail_short)
+        .count();
+    if short >= 2 && st.threads > 1 {
         st.threads -= 1;
         return Some(Reason::MachineBusy);
     }
@@ -779,11 +868,12 @@ fn decide(
     step_up(st, limits, budget)
 }
 
-/// Easy, unless Easy itself was Tight or worse in 2 of the last 4 passes: then Light.
-fn floor_rung(st: &AdaptiveState) -> Rung {
+/// Easy, unless Easy itself on its whole base budget (`easy_cap` threads) was Tight or worse in 2
+/// of the last 4 passes: then Light.
+fn floor_rung(st: &AdaptiveState, easy_cap: u32) -> Rung {
     let easy_bad = st
         .last(4)
-        .filter(|p| p.rung == Rung::Easy && p.zone >= Zone::Tight)
+        .filter(|p| p.rung == Rung::Easy && p.threads >= easy_cap && p.zone >= Zone::Tight)
         .count();
     if easy_bad >= 2 {
         Rung::Light
@@ -829,6 +919,8 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
     let worst = |n: usize| same.iter().take(n).map(|p| p.took_ms).fold(0.0, f64::max);
     let can_add = st.pass >= st.no_add_until;
     let c = cap(st.rung, limits, st);
+    // The passes counted ran on the settled threads; predictions rescale from what they ran on.
+    let ran = same.first().map_or(st.threads, |p| p.threads);
 
     match st.rung {
         Rung::Ludicrous => {
@@ -850,7 +942,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                 && st.threads < c
             {
                 st.last_add = Some(worst(1));
-                st.threads += 1;
+                st.add_thread();
                 return Some(Reason::AddedCores);
             }
             thrift(st, &same)
@@ -858,14 +950,17 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
         Rung::Keen => {
             // Ludicrous: 8 Spare passes, the screen clear for 20, the prediction fitting on the
             // room budget's threads, and not on hold or closed.
+            // Ludicrous needs the screen seen clear (a hidden window is not) and the cores free
+            // known (unknown, D4 is not entered), and never runs on fewer threads than Keen did.
             let room = cap(Rung::Ludicrous, limits, st);
-            let ok = spare(8, 0.45)
-                && st.clear_streak >= 20
+            let reachable = st.clear_for_20()
+                && same.first().is_some_and(|p| p.free_known)
                 && !st.on_hold(Rung::Ludicrous)
                 && st.pass >= st.ludicrous_closed_until
-                && room > st.threads.min(room).saturating_sub(1)
-                && rescale(worst(8) * Rung::Keen.cost_up(), st.threads, room) * 1.25
-                    <= 0.7 * budget;
+                && room >= st.threads;
+            let ok = reachable
+                && spare(8, 0.45)
+                && rescale(worst(8) * Rung::Keen.cost_up(), ran, room) * 1.25 <= 0.7 * budget;
             if ok {
                 st.enter(Rung::Ludicrous);
                 st.threads = room;
@@ -873,10 +968,13 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             }
             // Already Spare: Ludicrous brings its own threads (the room budget's), so only a
             // Keen that is not yet Spare takes one more toward it.
-            if !spare(4, 0.45)
+            // Only toward a Ludicrous that can be reached: on a hidden window or with free cores
+            // unknown, threads added here would only be taken back by thrift, for ever.
+            let reachable_soon = screen_clear(&same, 4)
+                && same.first().is_some_and(|p| p.free_known)
                 && !st.on_hold(Rung::Ludicrous)
-                && st.pass >= st.ludicrous_closed_until
-            {
+                && st.pass >= st.ludicrous_closed_until;
+            if !spare(4, 0.45) && reachable_soon {
                 if let Some(r) = add_toward(st, &same, c, Rung::Keen.cost_up(), budget, can_add) {
                     return Some(r);
                 }
@@ -901,7 +999,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
     }
 }
 
-/// Threads buy time, depth spends it. A pass that holds (Spare or Comfortable for 4 passes, the
+/// Threads buy time, depth spends it (rule 6). A pass that holds (Spare or Comfortable for 4 passes, the
 /// screen not strained) but is not Spare enough to step up takes one more thread, one at a time,
 /// when the next rung would fit on the most this window may use (`cap`): otherwise a fast
 /// computer that starts at Easy on one thread would hold there, Comfortable, for ever.
@@ -923,9 +1021,13 @@ fn add_toward(
     if held
         && can_add
         && st.threads < cap
-        && rescale(worst * cost_up * 1.25, st.threads, cap) <= 0.7 * budget
+        && rescale(
+            worst * cost_up * 1.25,
+            same.first().map_or(st.threads, |p| p.threads),
+            cap,
+        ) <= 0.7 * budget
     {
-        st.threads += 1;
+        st.add_thread();
         return Some(Reason::AddedCores);
     }
     None
@@ -971,52 +1073,90 @@ impl Ft4Rung {
 /// FT4's budget: done before its 7.5 s boundary from its 6.048 s start.
 pub const FT4_BUDGET_MS: f64 = 1_400.0;
 
-/// FT4's controller state.
+/// FT4's controller state: its rung, the times since it was entered, and the holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ft4State {
     pub rung: Ft4Rung,
-    spare_run: u32,
+    pass: u64,
+    entered_at: u64,
+    /// The pass times at this rung, newest last (at most 4).
+    recent: VecDeque<f64>,
+    holds: [Hold; 4],
 }
 
 impl Default for Ft4State {
     fn default() -> Self {
         Self {
             rung: Ft4Rung::Depth3,
-            spare_run: 0,
+            pass: 0,
+            entered_at: 0,
+            recent: VecDeque::new(),
+            holds: [Hold::default(); 4],
         }
     }
 }
 
-/// Fold one FT4 pass: down one at once when Tight or worse, up one after 4 Spare passes when the
-/// next depth (about 1.3 times dearer) is predicted within 70 % of the budget.
+impl Ft4State {
+    const ALL: [Ft4Rung; 4] = [
+        Ft4Rung::Depth1,
+        Ft4Rung::Depth2,
+        Ft4Rung::Depth3,
+        Ft4Rung::Depth3Swl,
+    ];
+
+    fn idx(r: Ft4Rung) -> usize {
+        r as usize
+    }
+
+    fn enter(&mut self, to: Ft4Rung) {
+        let from = self.rung;
+        // A rung left within 8 passes of entering it is held, 20 passes doubling to 160.
+        if to < from && self.pass.saturating_sub(self.entered_at) <= 8 {
+            let h = &mut self.holds[Self::idx(from)];
+            h.until = self.pass + (20u64 << h.backoff.min(3)).min(160);
+            h.backoff = h.backoff.saturating_add(1);
+        }
+        self.rung = to;
+        self.entered_at = self.pass;
+        self.recent.clear();
+    }
+}
+
+/// Fold one FT4 pass. Down one at once when Tight, two when past the budget; up one after 4
+/// Spare passes at this rung, when the next depth (about 1.3 times dearer) is predicted within 70 %
+/// of the budget from the worst of those 4, and is not on hold. The same hysteresis as FT8's.
 pub fn ft4_step(st: &mut Ft4State, took_ms: f64) -> Option<Ft4Rung> {
+    st.pass += 1;
     let f = if took_ms.is_finite() {
         took_ms.max(0.0) / FT4_BUDGET_MS
     } else {
         2.0
     };
+    if st.recent.len() == 4 {
+        st.recent.pop_front();
+    }
+    st.recent.push_back(f);
     let from = st.rung;
+    let i = Ft4State::idx(from);
     match zone(f) {
-        Zone::Tight | Zone::CutShort => {
-            st.spare_run = 0;
-            st.rung = match st.rung {
-                Ft4Rung::Depth3Swl => Ft4Rung::Depth3,
-                Ft4Rung::Depth3 => Ft4Rung::Depth2,
-                _ => Ft4Rung::Depth1,
-            };
-        }
-        Zone::Spare => {
-            st.spare_run += 1;
-            if st.spare_run >= 4 && f * 1.3 * 1.25 <= 0.7 {
-                st.spare_run = 0;
-                st.rung = match st.rung {
-                    Ft4Rung::Depth1 => Ft4Rung::Depth2,
-                    Ft4Rung::Depth2 => Ft4Rung::Depth3,
-                    _ => Ft4Rung::Depth3Swl,
-                };
+        z @ (Zone::Tight | Zone::CutShort) => {
+            let steps = if z == Zone::CutShort { 2 } else { 1 };
+            let to = Ft4State::ALL[i.saturating_sub(steps)];
+            if to != from {
+                st.enter(to);
             }
         }
-        Zone::Comfortable => st.spare_run = 0,
+        Zone::Spare => {
+            let worst = st.recent.iter().copied().fold(0.0, f64::max);
+            let all_spare = st.recent.len() == 4 && st.recent.iter().all(|f| *f <= 0.45);
+            if let Some(&next) = Ft4State::ALL.get(i + 1) {
+                let held = st.pass < st.holds[Ft4State::idx(next)].until;
+                if all_spare && !held && worst * 1.3 * 1.25 <= 0.7 {
+                    st.enter(next);
+                }
+            }
+        }
+        Zone::Comfortable => {}
     }
     (st.rung != from).then_some(st.rung)
 }
