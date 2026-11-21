@@ -164,6 +164,10 @@ export const CALM_RULES = [
   { sel: '.or-count', set: COUNT },
   { sel: '.np-count', set: COUNT },
   { sel: '.watchlist-kind', set: COUNT },
+  // Its kinds too: the tag's words name the kind, and the count's lettering cannot be read on a
+  // signal fill (a watched DXCC or grid is not a state, so it borrows no signal colour).
+  { sel: '.watchlist-kind-dxcc', set: { background: 'var(--count-bg)' } },
+  { sel: '.watchlist-kind-grid', set: { background: 'var(--count-bg)' } },
   // The row a menu stands on (pointer or keyboard): the hover surface with the focus ring inside it.
   { sel: '.ui-menu-item[data-highlighted]', set: { background: 'var(--ctl-hover-bg)', color: 'var(--ctl-ink)' }, add: { 'box-shadow': 'var(--ctl-ring)' } },
 ]

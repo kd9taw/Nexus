@@ -278,6 +278,15 @@ describe('the selection', () => {
       }
     }
     expect(bad).toEqual([])
+    // A kind tag is one quiet tag whatever its kind: the words say call, DXCC or grid, so no kind
+    // keeps a fill of its own under the count's lettering (which could not be read on it).
+    for (const kind of ['call', 'dxcc', 'grid']) {
+      const tag: El[] = [{ tag: 'span', classes: ['watchlist-kind', `watchlist-kind-${kind}`], attrs: {} }]
+      for (const mode of WINNER_MODES) {
+        expect(winnerAt(RULES, mode, tag, 'background', 'background-color')?.value, `${kind} ${mode}`).toBe('var(--count-bg)')
+        expect(winnerAt(RULES, mode, tag, 'color')?.value, `${kind} ${mode}`).toBe('var(--count-ink)')
+      }
+    }
     // A split rule is gone, and its two halves stand.
     for (const sp of SPLIT_RULES) {
       const [a, b] = sp.from.split(',').map((x) => x.trim())

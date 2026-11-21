@@ -16771,10 +16771,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   background: var(--count-bg);
 }
 .watchlist-kind-dxcc {
-  background: var(--state-ok, var(--raw-2fbf71));
+  background: var(--count-bg);
 }
 .watchlist-kind-grid {
-  background: var(--alert-info);
+  background: var(--count-bg);
 }
 .watchlist-value {
   font-family: var(--font-mono);
