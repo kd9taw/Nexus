@@ -74,6 +74,9 @@ interface SeamDrag {
   at: (ev: PointerEvent) => number
   paint: (v: number) => void
   restore: () => void
+  /** The drag is over, however it ended (a release, a cancel, the divider going away): called first,
+   *  before the release commits or the cancel restores. */
+  done?: () => void
 }
 
 /** What the one element needs from its kind. Values are in the kind's own unit: CSS px, or a
@@ -134,6 +137,7 @@ function SeamHandle(h: HandleProps) {
       window.removeEventListener('pointercancel', cancel)
       document.body.classList.remove('resizing')
       inFlight.current = null
+      d.done?.()
     }
     const move = (ev: PointerEvent) => {
       moved = true
@@ -423,6 +427,13 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
   const current = (b: StripBox) => clampIn(b, painted.current != null ? (painted.current / 100) * b.span : stripSize(b.z))
   const fitRef = useRef(fit)
   fitRef.current = fit
+  // A DRAG IN FLIGHT IS NOT RE-FITTED. The drag paints the strip's size live, which resizes the strip's
+  // neighbours, and they are watched (below): a re-fit there paints the STORED preference, so every frame
+  // of the drag put the divider back where it started. It stood still under the pointer, jumped on
+  // release, and the browser reported a ResizeObserver loop for each frame. Set as a drag begins, cleared
+  // as it ends (release, cancel, or the divider going away); the release then commits into the box as it
+  // is, which is the re-fit.
+  const dragging = useRef(false)
 
   // Before first paint, and on every resize of the container: a window resize, a zoom change, and
   // a kept-alive host shown again (it mounted at 0×0, where nothing could be clamped).
@@ -446,6 +457,7 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     // the box its default is a share of (`defaultOf`).
     const watched = new Set<Element>()
     const ro = new ResizeObserver(() => {
+      if (dragging.current) return
       watch(container())
       fitRef.current()
     })
@@ -521,9 +533,13 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
         const start = current(b)
         const p0 = axis === 'y' ? e.clientY : e.clientX
         const was = painted.current
+        dragging.current = true
         return {
           at: (ev) => clampIn(b, start + ((after ? -1 : 1) * ((axis === 'y' ? ev.clientY : ev.clientX) - p0)) / b.z),
           paint: (px) => write(b, px),
+          done: () => {
+            dragging.current = false
+          },
           restore: () => {
             if (was == null) {
               b.host.style.removeProperty(varName)

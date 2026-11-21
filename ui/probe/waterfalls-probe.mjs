@@ -42,11 +42,18 @@
 //  10. RTTY'S HEAD IS ONE LINE (2026-11-14): beside its tuning scope at every size, the waterfall's head (title, hint and
 //      controls) stands on one line. On the floor screen it wrapped to two beside the scope (a 552-563 px waterfall)
 //      and the second line came out of the picture.
+//  11. EVERY STRIP DIVIDER FOLLOWS THE POINTER (2026-11-21). With a REAL mouse (pressed on the divider, moved 10 px at a
+//      time to 40 px, each way, and let go), on every horizontal strip divider of FT in both layouts, Tempo, SSTV,
+//      RTTY, CW, PSK, JS8, JTTY and Phone, at 1366×768 and 1920×1080: at every step the divider is where the pointer
+//      is, or stopped at an end of the range it announces; it stays where it was let go; and the page reports no
+//      ResizeObserver loop. A divider's own live paint resizes its neighbours, which it watches: re-fitted there, it
+//      stood still under the pointer and jumped on release (the keyboard's steps cannot show this: each one commits).
 // THE CONTROLS, run every time: JS8 with its divider moved one step (the default no longer 25 %) must fail check
 // 1, and Phone with a planted 360 px margin beside its scope must fail check 2. If either passes, the checks
 // cannot fail and the probe says so instead of passing.
 // Check 8's: the radio-scope CW page held to 25 % must fail. Check 9's: FT at the floor with its waterfall's floor taken off
 // (the shape that shipped) must draw too little picture. RTTY's two (6): a planted ceiling on its strip must fail the
+// Check 11's: RTTY with its strip's height pinned from the sheet (what a re-fit on every frame did) must not follow.
 // common height, and a planted 60 px square must fail the scope's size. The CW switch's (7): a planted cover over
 // it must fail its reach. Check 10's: a planted wide control in RTTY's head must wrap it.
 //
@@ -269,6 +276,100 @@ async function measure(hash, size, extra = {}, before = null) {
       last = m
     }
     return m
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
+/** Every visible horizontal strip divider of the page, as the drag check reads it: where it is on screen and the
+ *  range it announces (CSS px of the app's own; `z` converts). */
+const DIVIDERS = `(() => {
+  const vis = (el) => el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
+  const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1
+  // A STRIP's divider (a waterfall's or a scope's height). A divider between two panes carries `.seam` and is another
+  // kind: it maps the pointer's place in the pair, so it steps to the pointer on a grab by design.
+  return [...document.querySelectorAll('main .pane-splitter.horizontal[role="separator"]:not(.seam)')].filter(vis).filter((e) => e.getAttribute('aria-valuenow') != null).map((e, i) => {
+    const r = e.getBoundingClientRect(), n = (a) => Number(e.getAttribute(a))
+    e.setAttribute('data-drag-probe', String(i))
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return { i, label: e.getAttribute('aria-label'), x: r.left + r.width / 2, y: r.top + r.height / 2, now: n('aria-valuenow'), min: n('aria-valuemin'), max: n('aria-valuemax'), z, onTop: t === e || e.contains(t) }
+  })
+})()`
+const dividerY = (i) => `(() => { const r = document.querySelector('[data-drag-probe="${i}"]')?.getBoundingClientRect(); return r ? r.top + r.height / 2 : null })()`
+const twoFrames = `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`
+
+/** Check 11 for one page: every strip divider dragged with a real mouse, 40 px each way. Returns
+ *  `{ dividers: [{ label, reds: [...] , moved }], loops }`, or null when the page never drew. `plant` is a control's CSS. */
+async function dragged(hash, size, extra = {}, plant = null) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  const mouse = (type, x, y, buttons) => call('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    const ls = { 'nexus.workspace': 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', ...extra }
+    await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
+    await call('Page.navigate', { url: `${origin}/#${hash}` })
+    let m = null
+    for (let i = 0; i < 120 && !m; i++) {
+      await sleep(250)
+      m = await evaluate(MEASURE).catch(() => null)
+    }
+    if (!m) return null
+    // Settled, as `measure` waits: two reads of the dividers in a row agree.
+    let last = ''
+    for (let i = 0; i < 40; i++) {
+      await sleep(250)
+      const now = JSON.stringify(await evaluate(DIVIDERS))
+      if (now === last) break
+      last = now
+    }
+    if (plant) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}; document.head.appendChild(s); return 1 })()`)
+    // A ResizeObserver loop is reported to the window as an error.
+    await evaluate(`(() => { window.__roLoops = 0; window.addEventListener('error', (e) => { if (/ResizeObserver loop/.test(String(e.message))) window.__roLoops++ }); return 1 })()`)
+    const out = []
+    for (const d of await evaluate(DIVIDERS)) {
+      const reds = []
+      let moved = 0
+      if (!d.onTop) { out.push({ label: d.label, reds: ['the divider is covered where it would be grabbed'], moved }); continue }
+      // The room the divider announces each way, in screen px: it may stop there and nowhere else.
+      const room = [(d.max - d.now) * d.z, (d.now - d.min) * d.z]
+      for (const dir of [1, -1]) {
+        const y0 = await evaluate(dividerY(d.i))
+        await mouse('mouseMoved', d.x, y0, 0)
+        await mouse('mousePressed', d.x, y0, 1)
+        const at = []
+        for (const step of [10, 20, 30, 40]) {
+          await mouse('mouseMoved', d.x, y0 + dir * step, 1)
+          await evaluate(twoFrames)
+          at.push((await evaluate(dividerY(d.i))) - y0)
+        }
+        await mouse('mouseReleased', d.x, y0 + dir * 40, 0)
+        await evaluate(twoFrames)
+        await sleep(150)
+        const rest = (await evaluate(dividerY(d.i))) - y0
+        const end = Math.abs(at[3])
+        moved = Math.max(moved, end)
+        // Following: at each step it is where the pointer is, or it has stopped, and it stops only at an announced end.
+        const stopsAt = room.find((r) => Math.abs(end - Math.min(40, r)) <= 3)
+        const follows = at.every((v, k) => Math.abs(dir * v - (k + 1) * 10) <= 2 || Math.abs(Math.abs(v) - end) <= 2) && at.every((v) => v === 0 || Math.sign(v) === dir)
+        const way = dir > 0 ? 'down' : 'up'
+        if (!follows) reds.push(`dragged ${way} 10/20/30/40 px it stood at ${at.map((v) => Math.round(v)).join('/')} px`)
+        else if (end < 38 && stopsAt === undefined) reds.push(`dragged ${way} it stopped after ${Math.round(end)} px, at neither end of its announced range (${Math.round(room[0])} px to its ceiling, ${Math.round(room[1])} to its floor)`)
+        if (Math.abs(rest - at[3]) > 2) reds.push(`let go ${way} at ${Math.round(at[3])} px it came to rest at ${Math.round(rest)} px`)
+      }
+      // A divider with room to move that moved nowhere is the fault itself.
+      if (Math.max(...room) >= 12 && moved < 8) reds.push(`it announces ${Math.round(Math.max(...room))} px of room and did not move under the pointer`)
+      out.push({ label: d.label, reds, moved })
+    }
+    return { dividers: out, loops: await evaluate('window.__roLoops') }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -533,6 +634,32 @@ try {
     const caught = m ? hidefRed('CW at 1366×768 (planted cover)', m, 'HiDef') : []
     if (caught.length === 0) red('CONTROL FAILED — a cover planted over the CW scope\'s HiDef switch passed check 7; the check cannot fail')
     else console.log(`waterfalls-probe: CONTROL — ${caught[0]} (caught)`)
+  }
+
+  // 11. Every strip divider follows a real pointer.
+  {
+    let dividers = 0, movedOnes = 0
+    for (const size of [LAPTOP, FHD]) {
+      for (const [name, hash, extra] of VIEWS) {
+        const r = await dragged(hash, size, extra)
+        if (!r) { red(`${name} at ${size.name}: never drew its dividers`); continue }
+        if (r.dividers.length === 0) red(`${name} at ${size.name}: no strip divider on screen`)
+        for (const d of r.dividers) {
+          dividers++
+          if (d.moved >= 8) movedOnes++
+          for (const why of d.reds) red(`${name} at ${size.name}, "${d.label}": ${why}`)
+        }
+        if (r.loops > 0) red(`${name} at ${size.name}: ${r.loops} ResizeObserver loop error(s) during the drags`)
+        console.log(`waterfalls-probe: DRAG ${name} at ${size.name}: ${r.dividers.map((d) => `"${d.label}" ${Math.round(d.moved)} px`).join(', ') || 'no divider'}; ResizeObserver loops ${r.loops}`)
+      }
+    }
+    console.log(`waterfalls-probe: DRAG ${dividers} strip dividers dragged 40 px each way with a real mouse; ${movedOnes} had room and moved`)
+    if (movedOnes < dividers / 2) red(`only ${movedOnes} of ${dividers} dividers had room to move: the drag check did not exercise the drag`)
+    // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did.
+    const c = await dragged('rtty', FHD, {}, 'main * { --rtty-wf-h: 22% !important }')
+    const caught = c ? c.dividers.flatMap((d) => d.reds) : []
+    if (caught.length === 0) red('CONTROL FAILED — RTTY with its strip pinned under the drag passed check 11; the check cannot fail')
+    else console.log(`waterfalls-probe: CONTROL — RTTY with its strip pinned under the drag: ${caught[0]} (caught)`)
   }
 
   if (code === 0) console.log('waterfalls-probe: PASS — every waterfall starts at 25 % of its cockpit (or its layout ceiling; CW on a radio with its own scope 40 %), as wide as every other, RTTY\'s with its tuning scope beside it at its own size and its head on one line, the CW scope\'s HiDef switch on screen, and every control was caught')

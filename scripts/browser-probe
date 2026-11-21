@@ -152,7 +152,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         cockpit (or the layout's ceiling) and all are the same width and,
                         where the layout lets them, the same height; Stop TX, Tune and PTT
                         on screen; Phone's scope full width beside its left side; Tempo
-                        stacked; with a moved divider and a planted margin that must be
+                        stacked; every strip divider follows a real mouse drag at 1366×768
+                        and 1920×1080 with no ResizeObserver loop; with a moved divider, a
+                        planted margin and a strip pinned under the drag that must be
                         caught (ui/probe/waterfalls-probe.mjs; it builds nothing)
   --desktop txmeters    the transmit meters in Phone's dock (with the COMP row's level bar,
                         PROC and transmit-bandwidth chip) and Operate's telemetry cell, with a

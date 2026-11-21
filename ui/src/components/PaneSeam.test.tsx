@@ -863,6 +863,79 @@ describe('a STRIP divider whose parent has no box, or whose DEFAULT is a share o
     expect(localStorage.getItem('nexus.split.test.h'), 'a re-fit rewrote the stored height').toBe('40')
   })
 
+  it('a drag in flight is not re-fitted: a neighbour the drag itself resizes does not paint the stored height back over it', () => {
+    // The drag paints the strip's height live, which resizes the region below it; that region is watched (a
+    // neighbour's resize re-fits), and a re-fit paints the STORED height. So every frame of the drag put the divider
+    // back where it started: it stood still under the pointer and jumped on release.
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const strip = document.createElement('section')
+    const lower = document.createElement('div')
+    shell.append(header, strip, lower)
+    document.body.appendChild(shell)
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(header, () => ({ height: 100 }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      return { height: v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0 }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    expect(shell.style.getPropertyValue('--h')).toBe('40%')
+    fireEvent.pointerDown(sep, { clientY: 500, pointerId: 1, button: 0 })
+    act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 460 })))
+    expect(shell.style.getPropertyValue('--h'), 'control: the move painted').toBe('36%')
+    // The region below grew by the 40 px the strip gave up, as the browser reports after that paint.
+    resized(lower)
+    expect(shell.style.getPropertyValue('--h'), 'the re-fit painted the stored height over the drag').toBe('36%')
+    act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 440 })))
+    resized(lower)
+    expect(shell.style.getPropertyValue('--h')).toBe('34%')
+    act(() => void window.dispatchEvent(new MouseEvent('pointerup', { clientY: 440 })))
+    expect(sep.getAttribute('aria-valuenow'), 'the release commits where the pointer let go').toBe('340')
+    expect(Number(localStorage.getItem('nexus.split.test.h'))).toBeCloseTo(34, 6)
+    // The drag is over: a neighbour's resize re-fits again (the header gains 700 px; 200 px are left).
+    rectOf(header, () => ({ height: 800 }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, 200) }
+    })
+    resized(header)
+    expect(sep.getAttribute('aria-valuenow'), 'after the release the divider re-fits as before').toBe('200')
+  })
+
+  it('a drag that is cancelled, and a press with no move, both leave the divider re-fitting afterwards', () => {
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const strip = document.createElement('section')
+    shell.append(header, strip)
+    document.body.appendChild(shell)
+    let cap = 1000
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(header, () => ({ height: 100 }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, cap) }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    for (const end of ['pointercancel', 'pointerup']) {
+      cap = 1000
+      resized(header)
+      expect(sep.getAttribute('aria-valuenow'), end).toBe('400')
+      fireEvent.pointerDown(sep, { clientY: 500, pointerId: 1, button: 0 })
+      if (end === 'pointercancel') act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 470 })))
+      act(() => void window.dispatchEvent(new MouseEvent(end, { clientY: 500 })))
+      cap = 250
+      resized(header)
+      expect(sep.getAttribute('aria-valuenow'), `after ${end} a neighbour's resize re-fits`).toBe('250')
+    }
+  })
+
   it('a NEW defaultOf function on every render does not rebuild its observer (a kept-alive cockpit re-renders all the time)', () => {
     const { shell, strip } = nest({ shell: 1000, stage: 800 })
     const view = render(seam(strip, () => shell))
