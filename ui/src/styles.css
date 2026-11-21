@@ -30822,7 +30822,7 @@ button.sat-chip:disabled {
   color: var(--text);
   border-color: var(--text-dim);
 }
-.rtty-arm.on {
+.rtty-arm.on:not(.js8-arm) {
   color: var(--sel-ink);
   background: var(--sel-bg);
   border-color: var(--sel-border);

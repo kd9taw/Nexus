@@ -234,6 +234,20 @@ describe('the selection', () => {
       expect(winnerAt(RULES, mode, sp, 'background', 'background-color')?.value, mode).toBe('var(--sel-bg)')
       expect(winnerAt(RULES, mode, sp, 'box-shadow')?.value, mode).toBe('var(--sel-mark)')
     }
+    // A JS8 send chip (HB, CQ repeat, auto-reply) shares the RX arm's class, but its on and armed
+    // faces are signal colours (it can key the rig): it gains no mark and no selection fill, while
+    // the receive-side arm beside it still takes the treatment.
+    const js8 = (...more: string[]): El[] => [{ tag: 'button', classes: ['cw-macro', 'rtty-arm', 'js8-arm', 'js8-hb', 'on', ...more], attrs: {} }]
+    const rx: El[] = [{ tag: 'button', classes: ['rtty-arm', 'on'], attrs: {} }]
+    for (const mode of WINNER_MODES) {
+      expect(winnerAt(RULES, mode, js8(), 'border-color')?.value, mode).toBe('var(--snr-marginal)')
+      expect(winnerAt(RULES, mode, js8('armed'), 'color')?.value, mode).toBe('var(--state-ok)')
+      for (const face of [js8(), js8('armed')]) {
+        expect(winnerAt(RULES, mode, face, 'box-shadow')?.value, mode).not.toBe('var(--sel-mark)')
+        expect(winnerAt(RULES, mode, face, 'background', 'background-color')?.value, mode).not.toBe('var(--sel-bg)')
+      }
+      expect(winnerAt(RULES, mode, rx, 'box-shadow')?.value, mode).toBe('var(--sel-mark)')
+    }
     // No listed rule names a transmit or stop control.
     const tx = /(^|[.\s-])(ptt|txarm|tx-?(on|off|enable)|tune|stop|abort|halt)\b/
     expect(SELECTED_RULES.map((r) => r.sel).filter((s) => tx.test(s))).toEqual([])

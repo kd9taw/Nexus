@@ -84,7 +84,9 @@ export const SELECTED_RULES = [
   { sel: '.fd-role-btn.active' },
   { sel: ".le-fd-remove[aria-pressed='true'], .fd-remove[aria-pressed='true']" },
   { sel: '.contest-logger-toggle.active' },
-  { sel: '.rtty-arm.on' },
+  // The RX arm and the keyboard docks' option chips. A JS8 send chip shares the class, but its on and
+  // armed faces are signal colours (it can key the rig), so the treatment is scoped off it.
+  { sel: '.rtty-arm.on', as: '.rtty-arm.on:not(.js8-arm)' },
   { sel: '.sstv-arm.on' },
   { sel: ".client-banner-bench > button[aria-pressed='true']" },
   // The map's own controls, the band-activity view switch, and the theme cards in Settings.
