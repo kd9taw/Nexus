@@ -42,8 +42,9 @@
 //! Per pass the log keeps, per probe: every segment's peak and mean; the pass's peak (PASS-A and
 //! PASS-B), its segment, its offset from the boundary in ms (negative = before t = 0) and its
 //! fraction of the pass; the peak and mean of the pass's last 20 % and the peak of its first 80 %;
-//! and, from the main-thread and wake peaks against the median of the last 8 clean BASE peaks, the
-//! class under the provisional thresholds (30 ms strained, 80 ms stuttering). FT8's early pass is a
+//! and, from the main-thread and wake peaks over PASS-A, PASS-B and HANDBACK against the median of
+//! the last 8 clean BASE peaks, the class under the provisional thresholds (30 ms strained, 80 ms
+//! stuttering). FT8's early pass is a
 //! record of its own (`kind=early`): wall time and decode count.
 //!
 //! # Cost and what it writes
@@ -69,7 +70,8 @@ pub const WAKE_STEP: Duration = Duration::from_millis(10);
 pub const CPU_EVERY: Duration = Duration::from_millis(100);
 /// How often the INFO summary is written while passes run.
 pub const SUMMARY_EVERY: Duration = Duration::from_secs(5 * 60);
-/// The provisional screen thresholds above the baseline (spec 3.1): strained, stuttering.
+/// The provisional screen thresholds, how far a peak sits above the baseline: past 30 ms the
+/// screen is strained, past 80 ms stuttering. To be fixed from the maintainer's drag-test logs.
 pub const STRAINED: Duration = Duration::from_millis(30);
 pub const STUTTERING: Duration = Duration::from_millis(80);
 /// How many clean baselines the one in use is the median of.
@@ -253,6 +255,9 @@ pub struct Reduced {
     /// The pass's last 20 %: (peak, mean); its first 80 %: peak.
     pub last20: Option<(f64, f64)>,
     pub first80: Option<f64>,
+    /// The peak over PASS-A, PASS-B and HANDBACK: the span the screen is judged on, since the
+    /// hand-back to the window (the fold and its render) lands on the window's own threads.
+    pub screen_peak: Option<f64>,
 }
 
 /// One full pass, reduced.
@@ -280,7 +285,7 @@ pub struct PassReport {
     pub class_wake: ScreenClass,
 }
 
-/// The screen class a peak gives against the baseline (spec 3.1, provisional thresholds).
+/// The screen class a peak gives against the baseline, under the provisional thresholds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenClass {
     Clear,
@@ -379,6 +384,12 @@ pub fn reduce(tl: &Timeline, kind: Kind) -> Reduced {
         mine()
             .filter(in_pass)
             .filter(|s| frac(s.at) <= 0.8)
+            .map(|s| s.value),
+    )
+    .map(|(p, _)| p);
+    r.screen_peak = peak_mean(
+        mine()
+            .filter(|s| matches!(s.seg, Seg::PassA | Seg::PassB | Seg::Handback))
             .map(|s| s.value),
     )
     .map(|(p, _)| p);
@@ -599,7 +610,17 @@ impl Probe {
     }
 
     /// Reduce a finished timeline into its report, keeping a clean BASE as a baseline.
-    fn close(&self, st: &mut State, tl: Timeline) -> Option<Record> {
+    fn close(&self, st: &mut State, mut tl: Timeline) -> Option<Record> {
+        // A main-thread probe still waiting has waited at least this long, and the longest wait
+        // is the worst stutter: it counts in the segment it was posted in.
+        if let Some((_, at, seg)) = st.outstanding.take() {
+            tl.samples.push(Sample {
+                at,
+                seg,
+                kind: Kind::Main,
+                value: Instant::now().saturating_duration_since(at).as_secs_f64() * 1000.0,
+            });
+        }
         let measure = tl.measure?;
         let main = tl.main_probed.then(|| reduce(&tl, Kind::Main));
         let wake = reduce(&tl, Kind::Wake);
@@ -647,8 +668,8 @@ impl Probe {
             contaminated,
             baseline_main,
             baseline_wake,
-            class_main: classify(baseline_main, main.and_then(|m| m.peak).map(|p| p.0)),
-            class_wake: classify(baseline_wake, wake.peak.map(|p| p.0)),
+            class_main: classify(baseline_main, main.and_then(|m| m.screen_peak)),
+            class_wake: classify(baseline_wake, wake.screen_peak),
         })))
     }
 
@@ -673,7 +694,6 @@ impl Probe {
         if tl.base_until.is_some_and(|u| now >= u) {
             let tl = st.tl.take()?;
             self.following.store(false, Ordering::Relaxed);
-            st.outstanding = None;
             return self.close(st, tl);
         }
         None
@@ -787,7 +807,7 @@ impl Probe {
     }
 
     /// A main-thread probe ran: its delay counts in the segment it was posted in. A probe still
-    /// waiting when its pass's record closed is simply not counted there.
+    /// waiting when its pass's record closed was counted then, with its wait so far ([`Probe::close`]).
     fn main_ran(&self, id: u64, at: Instant) {
         let now = Instant::now();
         let mut st = self.lock();
@@ -1140,12 +1160,9 @@ pub fn summary_line(reports: &[PassReport], dropped: u64) -> String {
     };
     let main_peaks: Vec<f64> = reports
         .iter()
-        .filter_map(|r| r.main.and_then(|m| m.peak).map(|p| p.0))
+        .filter_map(|r| r.main.and_then(|m| m.screen_peak))
         .collect();
-    let wake_peaks: Vec<f64> = reports
-        .iter()
-        .filter_map(|r| r.wake.peak.map(|p| p.0))
-        .collect();
+    let wake_peaks: Vec<f64> = reports.iter().filter_map(|r| r.wake.screen_peak).collect();
     let count = |c: ScreenClass| reports.iter().filter(|r| r.class_main == c).count();
     format!(
         "summary passes={} {} threads={} cores={} median_ms={:.0} worst_ms={:.0} late={} dropped={} \

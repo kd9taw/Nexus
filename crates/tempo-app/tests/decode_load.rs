@@ -112,12 +112,24 @@ fn only_the_full_passes_are_measured() {
 }
 
 #[test]
-fn the_standard_decoder_is_measured_on_one_thread_with_no_preset() {
+fn the_standard_decoder_is_measured_on_one_thread_with_no_preset_and_no_budget() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut e = station(Tier::Ft8, DecoderStyle::Standard, JtdxPreset::Ludicrous);
-    run(&mut e, 1, DecodePass::Boundary, None);
+    // Its full-pass job includes the rescue pass, so even a 3 s job is not "running late".
+    run(
+        &mut e,
+        1,
+        DecodePass::Boundary,
+        Some(Duration::from_millis(3_000)),
+    );
     let r = e.snapshot().decode_load.expect("shown");
     assert_eq!((r.preset, r.threads, r.stepped_down), (None, 1, false));
+    assert_eq!(
+        (r.budget_ms, r.headroom, r.late_count),
+        (None, None, 0),
+        "the time alone"
+    );
+    assert_eq!(r.last_ms, 3_000);
 }
 
 #[test]

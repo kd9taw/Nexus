@@ -374,3 +374,113 @@ fn the_summary_is_written_every_five_minutes_of_passes() {
         .push(&r(800), 5, t0 + SUMMARY_EVERY + Duration::from_secs(15))
         .is_none());
 }
+
+#[test]
+fn a_main_thread_that_never_answers_counts_its_wait_when_the_pass_closes() {
+    let (p, rx) = probe(None);
+    // Accepts every post and never runs one: the window's main thread is frozen.
+    let kept = Arc::new(Mutex::new(Vec::<Box<dyn FnOnce() + Send>>::new()));
+    let k = Arc::clone(&kept);
+    p.set_main_thread_poster(Box::new(move |f| {
+        k.lock().unwrap().push(f);
+        true
+    }));
+    let token = p.pass_started();
+    std::thread::sleep(ms(150));
+    p.boundary(true);
+    std::thread::sleep(ms(150));
+    token.finish(measure(300));
+    p.folded();
+    let r = full(&rx);
+    assert_eq!(
+        kept.lock().unwrap().len(),
+        1,
+        "one post outstanding, never a flood"
+    );
+    let main = r.main.expect("probed");
+    // The one post went out at the start of PASS-A and waited until the record closed, after
+    // HANDBACK and BASE: the whole wait is its delay, in the segment it was posted in.
+    let (peak, mean) = main.segs[Seg::PassA.idx()].expect("counted in PASS-A");
+    assert!(peak >= 500.0 && peak == mean, "{main:?}");
+    assert_eq!(main.peak.map(|p| p.1), Some(Seg::PassA));
+    assert_eq!(main.screen_peak, Some(peak));
+}
+
+#[test]
+fn a_post_still_waiting_when_the_next_pass_overruns_base_is_counted() {
+    let (p, rx) = probe(None);
+    let (poster, main) = fake_main_thread();
+    p.set_main_thread_poster(poster);
+    let t = p.pass_started();
+    p.boundary(false);
+    t.finish(measure(10));
+    p.folded();
+    std::thread::sleep(ms(150)); // HANDBACK over, into BASE
+    let held = main.lock().unwrap(); // the main thread freezes inside BASE
+    std::thread::sleep(ms(80));
+    let next = p.pass_started(); // the next pass arrives inside BASE
+    let r = full(&rx);
+    drop(held);
+    assert_eq!(r.contaminated, Some("next-pass"));
+    let base = r.main.unwrap().segs[Seg::Base.idx()].expect("a BASE probe");
+    assert!(
+        base.0 >= 20.0,
+        "the frozen post's wait so far counted: {base:?}"
+    );
+    drop(next);
+}
+
+#[test]
+fn the_class_counts_the_handback_too() {
+    let t0 = Instant::now();
+    let mut tl = Timeline::new(t0);
+    tl.boundary = Some(t0 + ms(600));
+    tl.done = Some(t0 + ms(1_000));
+    for (at, seg, v) in [
+        (300, Seg::PassA, 5.0),
+        (800, Seg::PassB, 8.0),
+        // The fold and the window's render of it: the stall is in the hand-back.
+        (1_200, Seg::Handback, 140.0),
+        (2_000, Seg::Base, 300.0),
+    ] {
+        tl.samples.push(Sample {
+            at: t0 + ms(at),
+            seg,
+            kind: Kind::Main,
+            value: v,
+        });
+    }
+    let r = reduce(&tl, Kind::Main);
+    assert_eq!(
+        r.peak.map(|p| p.0),
+        Some(8.0),
+        "the pass's own peak is PASS-A and PASS-B"
+    );
+    assert_eq!(
+        r.screen_peak,
+        Some(140.0),
+        "the screen is judged over the hand-back too, not BASE"
+    );
+    assert_eq!(classify(Some(5.0), r.screen_peak), ScreenClass::Stuttering);
+}
+
+#[test]
+fn other_load_rising_in_base_contaminates_it() {
+    let (cpu, share) = fake_cpu();
+    let (p, rx) = probe(Some(cpu));
+    p.early_started();
+    std::thread::sleep(ms(500)); // PRE: 0.1 of 16 cores busy
+    let t = p.pass_started();
+    p.boundary(false);
+    std::thread::sleep(ms(100));
+    t.finish(measure(100));
+    p.folded();
+    // Another program takes half the machine just as BASE opens: 8 cores, 6.4 above PRE.
+    *share.lock().unwrap() = 0.5;
+    let r = full(&rx);
+    let busy = r.busy.expect("cpu probed");
+    assert!(busy.segs[Seg::Pre.idx()].is_some() && busy.segs[Seg::Base.idx()].is_some());
+    assert_eq!(r.contaminated, Some("other-load"), "{busy:?}");
+    assert_eq!(r.baseline_wake, None, "not used as a baseline");
+    assert!(pass_line(&r).contains("base=contaminated:other-load"));
+}

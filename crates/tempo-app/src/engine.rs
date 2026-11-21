@@ -35112,9 +35112,11 @@ contact yourself."
             (Tier::Ft8, DecodePass::Early) => PassKind::Early,
             _ => return None,
         };
+        // Only the JTDX-style decoder's full pass is graded against a budget: the standard
+        // decoder's full-pass job also runs its rescue pass, so its wall time is not the pass's.
         let budget = match kind {
-            PassKind::Full => crate::decode_load::PassSpec::budget_for(tier),
-            PassKind::Early => None,
+            PassKind::Full if jtdx => crate::decode_load::PassSpec::budget_for(tier),
+            PassKind::Full | PassKind::Early => None,
         };
         let preset = (jtdx && kind == PassKind::Full).then(|| self.jtdx_preset_running());
         // Only the JTDX-style FT8 decoder is multithreaded; its count is the one it resolves

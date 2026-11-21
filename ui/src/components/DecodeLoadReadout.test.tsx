@@ -109,7 +109,7 @@ describe('Settings ▸ Digital ▸ Decoder: the decoding readout', () => {
     expect(line()).toBe('Keen (manual) · 6 of 16 cores · 0.9 s · room to spare')
   })
 
-  it('shows for the standard decoder too, where no preset is offered', () => {
+  it('shows for the standard decoder too, with the time alone: its full-pass job includes the rescue pass, so it has no budget', () => {
     const form = { ft8Decoder: 'standard', ft4Decoder: 'standard' } as Settings
     render(
       <JtdxDecoderFields
@@ -118,9 +118,11 @@ describe('Settings ▸ Digital ▸ Decoder: the decoding readout', () => {
         markDirty={() => {}}
         locked={() => false}
         cores={16}
-        decodeLoad={load({ preset: undefined, threads: 1 })}
+        decodeLoad={load({ preset: undefined, threads: 1, budgetMs: undefined, headroom: undefined })}
       />,
     )
-    expect(line()).toBe('Standard decoder · 1 of 16 cores · 0.9 s · room to spare')
+    expect(line()).toBe('Standard decoder · 1 of 16 cores · 0.9 s')
+    expect(document.querySelector('[data-headroom]')).toBeNull()
+    expect(screen.queryByText(/a reply can wait/)).toBeNull()
   })
 })

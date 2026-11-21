@@ -17,12 +17,14 @@
 //!
 //! # The budget
 //!
-//! FT8's full pass has one: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s after the 14.40 s
-//! start, the CPU guard's own number (a reply keyed then still lands inside the ±2.5 s every FT8
-//! decoder searches). "Headroom" grades the typical pass (the median of the last [`WINDOW`])
-//! against it in the zones the adaptive spec fixes: up to 45 % is room to spare, up to 75 %
-//! comfortable, up to 100 % tight, past it running late. FT4 and FT2 have no budget yet (their
-//! numbers are for a later step to settle), so their readout is the time alone.
+//! The JTDX-style decoder's FT8 full pass has one: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s
+//! after the 14.40 s start, the CPU guard's own number (a reply keyed then still lands inside the
+//! ±2.5 s every FT8 decoder searches). "Headroom" grades the typical pass (the median of the last
+//! [`WINDOW`]) against it: up to 45 % of the budget is room to spare, up to 75 % comfortable, up
+//! to 100 % tight, past it running late. Nothing else has a budget yet, so its readout is the time
+//! alone: FT4 and FT2, whose numbers are for a later step to settle, and the standard FT8 decoder,
+//! whose full-pass job also runs its rescue pass (the full pass once more on the raw audio, which
+//! may run on toward the next period's early pass), so its wall time is not the full pass's.
 //!
 //! # The early pass
 //!
@@ -218,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn headroom_follows_the_spec_zones() {
+    fn headroom_follows_the_45_75_100_zones() {
         let b = Duration::from_millis(2_000);
         let at = |ms| headroom(Duration::from_millis(ms), b);
         assert_eq!(at(0), DecodeHeadroom::RoomToSpare);
