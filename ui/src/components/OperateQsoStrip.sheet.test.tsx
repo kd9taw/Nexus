@@ -97,6 +97,25 @@ describe('no cell’s width depends on state', () => {
     expect(css(input, 'min-width')).toBe('90px')
     expect(css(input.parentElement!, 'min-width'), 'the cell never shrinks under its box and buttons').toBe('min-content')
   })
+  // Alone on its line (the five-line form) the free-text cell is the line: where even that is too narrow for the box at
+  // 220 px and its buttons (780×438 at the app's 175 %, in Russian), the BOX gives way down to its 90 px, never the
+  // buttons. Elsewhere it shares a line and never shrinks under them.
+  it('in the five-line form the cell may shrink, the box down to its floor, the buttons whole', () => {
+    const c = render(
+      <section className="cockpit-qso cockpit-ftstrip" data-strip-form="five">
+        <div className="ftstrip-line">
+          <div className="ftstrip-cell ftstrip-free cq-free">
+            <input />
+            <button type="button">Send</button>
+          </div>
+        </div>
+      </section>,
+    ).container
+    const cell = c.querySelector('.ftstrip-free')!
+    expect(css(cell, 'min-width')).toBe('0px')
+    expect(css(cell.querySelector('input')!, 'min-width')).toBe('90px')
+    expect(css(cell.querySelector('button')!, 'flex'), 'Send never gives way').toBe('0 0 auto')
+  })
   it('a control whose label changes holds every face in one grid cell, the unseen ones kept but hidden', () => {
     const c = at('xl', 2500)
     const faces = c.querySelector('.ftstrip-arm .op-btn.monitor .ftstrip-faces')!

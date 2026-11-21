@@ -163,6 +163,13 @@
   width: 220px;
   min-width: 90px;
 }
+/* …EXCEPT ALONE ON ITS LINE (the five-line form, the fit's last resort): there the cell is the line, and where even that is
+   too narrow for the box at 220 px and its buttons (780×438 at the app's 175 %, in Russian: Send and Log cut) the BOX
+   gives way, down to its 90 px; the buttons never do. It shrinks only past the line's end, so the width the fit reads
+   is still the line's or more, and no shorter form is chosen for it. */
+.cockpit-ftstrip[data-strip-form='five'] .ftstrip-free {
+  min-width: 0;
+}
 .cockpit-ftstrip .ftstrip-rotor {
   /* The host's rotator strip, whole (OperateQsoStrip `stripLines`): its Stop rotation must be reachable. */
   flex: none;
