@@ -142,7 +142,9 @@
   border-inline-start-color: var(--state-bad);
 }
 .cockpit-ftstrip .ftstrip-note[data-level='caution'] > .ftstrip-note-words {
-  color: var(--state-warn);
+  /* The words in the body ink: the warning colour as text is under 4.5:1 on the light theme's face. The bar and
+     the wash carry the meaning. */
+  color: var(--text);
   font-weight: 700;
   background: color-mix(in srgb, var(--state-warn) 12%, transparent);
   border-inline-start-color: var(--state-warn);
@@ -178,6 +180,5 @@
   border-inline-start-color: var(--state-bad);
 }
 .cockpit-ftstrip .ftstrip-note-list > li[data-level='caution'] {
-  color: var(--state-warn);
   border-inline-start-color: var(--state-warn);
 }

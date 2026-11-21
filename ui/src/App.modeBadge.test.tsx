@@ -206,13 +206,14 @@ describe('the mode badge in the global bar, in the app', () => {
   // with standard messages, where a click on a CQ enters the contest's S&P. The badge read QSO and the FT
   // header said nothing; an operator did not know a contest was on. Both now name it, and the header's chip
   // opens the Contest screen.
-  it('switch on in plain QSO mode: the badge reads NYQP, FT names the contest in its header, and the chip opens the Contest screen', async () => {
+  it('switch on in plain QSO mode: the badge reads NYQP, FT names the contest in its transmit strip, and the chip opens the Contest screen', async () => {
     mode = 'qso'
     fieldDay = null
     const ft = await mount('operate', 'main.operate-cockpit')
     await waitFor(() => expect(badge()).toBe('NYQP'))
     const chip = await waitFor(() => {
-      const c = ft.querySelector<HTMLButtonElement>('.cockpit-header button.cockpit-contest-chip')
+      // In the transmit strip's note cell (its last note): nothing drawn by state stands in the header.
+      const c = ft.querySelector<HTMLButtonElement>('.cockpit-ftstrip .ftstrip-note button.cockpit-contest-chip')
       expect(c?.getAttribute('aria-label')).toBe('Contest: NYQP')
       return c!
     })

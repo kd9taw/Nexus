@@ -583,7 +583,21 @@ export function OperateQsoStrip({
     })
   }
   if (specialOpBadge) notes.push({ key: 'hound', level: 'info', text: t('operate.dxped.hound.title'), node: specialOpBadge })
-  if (noCredit) notes.push({ key: 'nocredit', level: 'caution', text: noCredit.words, title: noCredit.title })
+  // The contest's no-credit note keeps the log line's chip (the operator's pick: the same small chip, the whole sentence
+  // on hover, wherever it is said).
+  if (noCredit) {
+    notes.push({
+      key: 'nocredit',
+      level: 'caution',
+      text: noCredit.words,
+      title: noCredit.title,
+      node: (
+        <span className="le-fd-nocredit" role="status" aria-label={noCredit.words} title={noCredit.title}>
+          {noCredit.words}
+        </span>
+      ),
+    })
+  }
   if (contestChip) notes.push({ key: 'contest', level: 'info', text: '', node: contestChip })
 
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]

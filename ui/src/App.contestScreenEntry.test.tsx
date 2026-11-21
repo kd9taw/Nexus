@@ -405,9 +405,10 @@ describe('a mode the contest does not permit', () => {
 // ── the FT screen's header ──────────────────────────────────────────────────────────────────
 //
 // The FT screen is where an FT8 contact is made, and its header drew the same amber sentence while the
-// contest ran. It says it with the log line's chip, right after Hound, where the line stood.
+// contest ran. It says it with the log line's chip, now in the transmit strip's note cell: nothing drawn by
+// state stands in the header, above Stop TX.
 
-describe('the FT screen’s header: a mode the contest does not permit', () => {
+describe('the FT screen’s transmit strip: a mode the contest does not permit', () => {
   const banned = (mode: string) =>
     t('fieldDay.advisory.banned', { mode, event: contestName('ilqp'), year: 2026 })
   /** The FT screen's header, in the real App. */
@@ -422,35 +423,35 @@ describe('the FT screen’s header: a mode the contest does not permit', () => {
       { timeout: 15_000 },
     )
   }
-  /** What the header shows right after Hound. */
-  const afterHound = (header: Element) => header.querySelector('.cockpit-specialop')!.nextElementSibling!
+  /** The chip in the strip's note cell (null where there is none). */
+  const noteChip = () => document.querySelector<HTMLElement>('.operate-cockpit .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')
 
   it('on FT8 it says "FT8 · no credit", the sentence on hover; the amber line is gone', async () => {
     operatingMode = 'digital'
     const header = await ftHeader()
-    await waitFor(() => expect(afterHound(header).textContent).toBe('FT8 · no credit'))
-    expect(afterHound(header).getAttribute('title')).toBe(banned('FT8'))
-    expect(within(header).getByRole('status', { name: 'FT8 · no credit', description: banned('FT8') })).toBe(afterHound(header))
-    expect(header.querySelector('.fd-advisory')).toBeNull()
+    await waitFor(() => expect(noteChip()?.textContent).toBe('FT8 · no credit'))
+    expect(noteChip()!.getAttribute('title')).toBe(banned('FT8'))
+    const strip = noteChip()!.closest<HTMLElement>('.cockpit-ftstrip')!
+    expect(within(strip).getByRole('status', { name: 'FT8 · no credit', description: banned('FT8') })).toBe(noteChip())
+    expect(header.querySelector('.fd-advisory, .le-fd-nocredit'), 'no longer in the header').toBeNull()
     expect(header.textContent).not.toContain(banned('FT8'))
   })
 
   it('on FT4 the chip names FT4', async () => {
     operatingMode = 'digital'
     tier = 'Ft4'
-    const header = await ftHeader()
-    await waitFor(() => expect(afterHound(header).textContent).toBe('FT4 · no credit'))
-    expect(afterHound(header).getAttribute('title')).toBe(banned('FT4'))
+    await ftHeader()
+    await waitFor(() => expect(noteChip()?.textContent).toBe('FT4 · no credit'))
+    expect(noteChip()!.getAttribute('title')).toBe(banned('FT4'))
   })
 
   it('at a contest that credits FT8 there is none', async () => {
     operatingMode = 'digital'
     rules = { ...ILQP_RULES, bannedModes: [] }
-    const header = await ftHeader()
+    await ftHeader()
     // The ruleset is in, so nothing here is a ruleset not yet read.
     await waitFor(() => expect(bridgeCalls.map((c) => c.cmd)).toContain('get_fd_ruleset'))
     await settle()
-    expect(afterHound(header).className).toBe('cockpit-meta')
     expect(document.querySelector('.fd-advisory, .le-fd-nocredit')).toBeNull()
   })
 })
@@ -1084,13 +1085,13 @@ describe('the chip in the screen’s banner and the FT screen’s header: its lo
       },
     ],
     [
-      'the FT screen’s header',
+      'the FT screen’s transmit strip',
       async () => {
         operatingMode = 'digital'
         await mountOn('operate')
         return waitFor(
           () => {
-            const c = document.querySelector('.operate-cockpit .cockpit-header .cockpit-specialop')!.nextElementSibling!
+            const c = document.querySelector('.operate-cockpit .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')!
             expect(c.textContent, 'control: the chip is on show').toBe('FT8 · no credit')
             return c
           },
