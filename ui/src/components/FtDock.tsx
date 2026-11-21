@@ -66,6 +66,9 @@ interface Props {
   qsoMacros: readonly string[]
   /** The Drive and meters cell's content, drawn at md and below. */
   meters?: ReactNode
+  /** The radio or an amplifier reports a temperature (the strip's `has-temps` rule, stable through a contact): the
+   *  meters have a third row, and the cell is one fixed height taller. */
+  metersTemps?: boolean
   /** Log QSO, the strip's handler. Absent: drawn, disabled. */
   onLog?: () => void
   /** Contacts waiting to be logged. */
@@ -76,7 +79,7 @@ interface Props {
   lookup?: ReactNode
 }
 
-export function FtDock({ tx, qso, qsoMacros, meters, onLog, logWaiting = 0, onOpenLogForm, lookup }: Props) {
+export function FtDock({ tx, qso, qsoMacros, meters, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup }: Props) {
   const { tier, fold } = useFrameInfo()
   const form = dockForm(tier)
   const canTx = tx.dxCall.trim().length > 0 && !tx.txWorksNobody
@@ -162,7 +165,9 @@ export function FtDock({ tx, qso, qsoMacros, meters, onLog, logWaiting = 0, onOp
           )
         })}
       </div>
-      {dockHasMeters(tier) && <div className="ftdock-meters">{meters}</div>}
+      {/* The strip's meters cell's own class (`.cq-telemetry`, styles.css): ONE fixed height whatever the meters hold (the hint
+          before the first over, two rows of bars, a "not reported" row), so the first key-down never grows the dock. */}
+      {dockHasMeters(tier) && <div className={`ftdock-meters cq-telemetry${metersTemps ? ' has-temps' : ''}`}>{meters}</div>}
       <div className="ftdock-log">
         <div className="ftdock-log-line">
           <input

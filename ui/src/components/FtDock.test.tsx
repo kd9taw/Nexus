@@ -213,4 +213,25 @@ describe('the dock’s sheet, computed', () => {
     const c = render(<Dock tx={machine()} logWaiting={2} />).container
     expect(css(c.querySelector('.ftdock-waiting')!, 'position')).toBe('absolute')
   })
+  // The meters cell held its content's height: the hint before the first over, then two rows of bars, so the dock grew
+  // 16 px on the first key-down and Stop TX's place at the end of a scrolling frame moved with it (ftdock probe, 780×438).
+  it('the meters cell is ONE height in every state, the strip meters cell’s, taller only where a temperature is reported', () => {
+    // The strip's meters cell's heights, as the same sheets compute them.
+    const strip = render(<div><i className="cq-telemetry" /><i className="cq-telemetry has-temps" /></div>).container.querySelectorAll('i')
+    const [two, three] = [css(strip[0], 'height'), css(strip[1], 'height')]
+    expect(two).toMatch(/px$/)
+    expect(three).not.toBe(two)
+    cleanup()
+    for (const tier of ['md', 'sm', 'xs'] as const) {
+      const c = render(<Dock tx={machine()} tier={tier} fold={tier !== 'md'} />).container
+      expect(css(c.querySelector('.ftdock-meters')!, 'height'), tier).toBe(two)
+      cleanup()
+    }
+    const c = render(
+      <FrameInfoProvider value={{ tier: 'md', width: null, widgets: new Set() }}>
+        <FtDock tx={machine()} qso={null} qsoMacros={[]} meters={<i />} metersTemps />
+      </FrameInfoProvider>,
+    ).container
+    expect(css(c.querySelector('.ftdock-meters')!, 'height')).toBe(three)
+  })
 })
