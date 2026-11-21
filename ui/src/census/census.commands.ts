@@ -378,6 +378,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setCwKeyer: 'outward',
   setCwMacros: 'outward',
   setCwPeerInfo: 'outward',
+  // The {RST} macro token's RST Sent, recorded in the engine; it keys nothing.
+  setCwRstSent: 'outward',
   setCwSpeedMatch: 'outward',
   setDataFolder: 'outward',
   setDecodeDepth: 'outward',
