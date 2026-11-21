@@ -32,7 +32,7 @@
 //      opened again without the stop layer and what escapes is printed.
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
 //   · `plant=overlap`: the canvas drawn down over the dock and above it (check 2);
-//   · `plant=dockover`: in FT with the frame scrolling (1920×1080, where its dock is parked, not folded), the dock
+//   · `plant=dockover`: in FT with the frame scrolling (1920×600, where its dock is parked, not folded), the dock
 //     drawn 20 px up over the strip's parked line
 //     (check 2 as narrowed for FT's parked strip: see MEASURE);
 //   · `plant=underpark`: FT's strip reporting a parked height of 10 px, a band that stops above Stop TX: the
@@ -544,8 +544,9 @@ try {
   }
   // CONTROL: in FT with the frame scrolling, the dock drawn up over the strip's parked line must still be caught
   // by check 2, the band it is narrowed to.
-  // At 1920×1080: FT's dock is PARKED there (at the floor it folds into the flow, and a folded dock has no box to plant).
-  const dp = await open(FHD, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
+  // In a window wide enough that FT's dock is PARKED (at the floor it folds into the flow, and a folded dock has no box to
+  // plant) and short enough that the tall head puts the strip's line on the dock: 1920×600.
+  const dp = await open({ w: 1920, h: 600, scale: 1, name: '1920×600' }, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
   const dm = dp ? await dp.measure() : null
   if (dp) await dp.close()
   const parkedCaught = !!dm && dm.frame.scrollH > dm.frame.clientH + 1 && dm.intruders.some((x) => x.startsWith('strip'))
