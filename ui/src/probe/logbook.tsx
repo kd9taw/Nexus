@@ -8,6 +8,7 @@
 // class. The station's answers are given at the IPC bridge; a command not answered here is refused.
 //
 // `?cols=wide` shows every column the chooser offers, so the table is wider than any window here.
+// `?control=uncapped` takes the table's useful-width cap off beside the docked card (the dock check's CONTROL).
 // `?control=cap` is the CONTROL: the old centred measure put back on the Logbook's panel, which the
 // probe must see leave the panel narrower than the window's content box.
 // `?zoom=1.5` pins the UI zoom instead of the window's fit (the row-button sweep runs at 100% and
@@ -34,6 +35,11 @@ localStorage.clear()
 if (params.get('control') === 'cap') {
   const s = document.createElement('style')
   s.textContent = '.layout.single > .panel.log-view { max-width: 1100px !important; margin: 0 auto !important; }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'uncapped') {
+  const s = document.createElement('style')
+  s.textContent = '.log-body.docked > .logbook-table { flex: 1 1 auto !important; }'
   document.head.appendChild(s)
 }
 if (params.get('control') === 'thin') {

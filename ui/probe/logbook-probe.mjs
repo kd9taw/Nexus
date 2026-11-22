@@ -5,7 +5,7 @@
 // the zoom the app picks for the window) at the representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at
 // 175 % and the comfort floor up, to 4K at 200 %) and asserts, at each:
 //   · the Logbook's panel spans the content box of the window it is in — no gutter beside it wider than
-//     the layout's own padding — and its table spans the panel;
+//     the layout's own padding — and its table (with the docked card, where there is one) spans the panel;
 //   · nothing scrolls sideways at the page: not the document, not the view's host, not the panel;
 //   · with the default columns the table fits and does not scroll sideways; with every column the
 //     chooser offers (`?cols=wide`) it is wider than the window, and it is the table's OWN scroller that
@@ -26,7 +26,9 @@
 //     window's own zoom; 1366×768 at 175 % and unscaled at 100 %; 1366×768 at the OS's 125 % (1092 px, nearest the
 //     1024 edge); 1366×768 at 150 %; 1920×1200 at 150 % (a 1280×800 window); and 1920×1080 at 100, 125 and 150 %;
 //     in both themes;
-//   · a 10,000-contact log renders only the rows in view (it stays virtualised), measured while
+//   · where the contact card docks, the table stands at exactly its useful width and the card takes the
+//     rest of the row to the panel's edge; with no card the table spans the panel;
+//   · a 20,000-contact log renders only the rows in view (it stays virtualised), measured while
 //     scrolling.
 //
 // THE CONTROL, run every time: at 1920×1080 the old centred measure put back on the panel
@@ -60,7 +62,9 @@ const MEASURE = `(() => {
   if (!main || !panel || !table || !scroll || !head || !table.querySelector('.logbook-row:not(.head):not(.placeholder)')) return null
   const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1
   const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) } }
-  const m = box(main), p = box(panel), t = box(table)
+  const body = panel.querySelector(':scope > .log-body')
+  const dock = body?.querySelector(':scope > .log-dock') ?? null
+  const m = box(main), p = box(panel), t = box(table), b = box(body ?? table)
   const pad = parseFloat(getComputedStyle(main).paddingLeft) * z
   const side = (el) => el.scrollWidth > el.clientWidth + 1
   return {
@@ -70,7 +74,13 @@ const MEASURE = `(() => {
     main: m, panel: p, table: t,
     pad: Math.round(pad),
     gutter: { left: p.left - m.left, right: m.right - p.right },
-    tableInset: { left: t.left - p.left, right: p.right - t.right },
+    // The table and the docked card share the body, which spans the panel; without a card the table does.
+    tableInset: { left: b.left - p.left, right: p.right - b.right },
+    docked: !!dock,
+    body: b,
+    dock: dock ? box(dock) : null,
+    // The table's useful width as the Logbook set it, in window px.
+    usefulPx: Math.round((parseFloat(table.style.getPropertyValue('--log-useful-w')) || 0) * z),
     panelMaxWidth: getComputedStyle(panel).maxWidth,
     pageSideways: document.scrollingElement.scrollWidth > innerWidth + 1,
     hostSideways: side(main),
@@ -274,6 +284,18 @@ const red = (msg) => {
 }
 /** The width checks: a gutter no wider than the layout's padding, the table across the panel. */
 const widthOk = (m) => m.gutter.left <= m.pad + 2 && m.gutter.right <= m.pad + 2 && m.tableInset.left <= 2 && m.tableInset.right <= 2
+/** The docked card's checks: the table at exactly its useful width (never wider while the card is
+ *  there, never narrower so the card took a reading width from it), the card taking the rest of the
+ *  body to its right edge; and with no card, the table across the whole body. */
+const dockFaults = (m) => {
+  const out = []
+  if (m.docked) {
+    if (m.table.width > m.usefulPx + 2) out.push(`the table is ${m.table.width} px, wider than its useful ${m.usefulPx} px, beside the card`)
+    if (m.table.width < m.usefulPx - 2) out.push(`the table is ${m.table.width} px, narrower than its useful ${m.usefulPx} px: the card took a reading width`)
+    if (Math.abs(m.dock.right - m.body.right) > 2) out.push(`the card ends ${m.body.right - m.dock.right} px short of the body: the surplus is not the card's`)
+  } else if (Math.abs(m.table.width - m.body.width) > 2) out.push(`no card, yet the table (${m.table.width} px) does not span the body (${m.body.width} px)`)
+  return out
+}
 try {
   for (const size of SIZES) {
     // The default columns: the width, no sideways scroll anywhere, then a real drag and a real click.
@@ -290,6 +312,7 @@ try {
     if (!widthOk(m)) red(`${size.name}: the panel does not span the window — gutters ${m.gutter.left}/${m.gutter.right} px against the layout's ${m.pad} px padding (max-width ${m.panelMaxWidth}), table inset ${m.tableInset.left}/${m.tableInset.right}`)
     if (m.pageSideways || m.hostSideways || m.panelSideways) red(`${size.name}: the page scrolls sideways (document ${m.pageSideways}, host ${m.hostSideways}, panel ${m.panelSideways})`)
     if (m.tableSideways) red(`${size.name}: the default table does not fit the window and scrolls sideways`)
+    for (const f of dockFaults(m)) red(`${size.name}: ${f}`)
 
     const from = await page.at('notes')
     const onto = await page.at('call', 0.2)
@@ -324,6 +347,7 @@ try {
       continue
     }
     if (!widthOk(x)) red(`${size.name} wide: the panel does not span the window — gutters ${x.gutter.left}/${x.gutter.right} px`)
+    for (const f of dockFaults(x)) red(`${size.name} wide: ${f}`)
     if (x.pageSideways || x.hostSideways || x.panelSideways) red(`${size.name} wide: the page scrolls sideways (document ${x.pageSideways}, host ${x.hostSideways}, panel ${x.panelSideways})`)
     if (!x.tableSideways || !['auto', 'scroll'].includes(x.tableOverflowX)) red(`${size.name} wide: the table's own scroller does not scroll sideways (overflow-x ${x.tableOverflowX}, overflowing ${x.tableSideways})`)
     const before = await wide.at('call')
@@ -476,7 +500,7 @@ try {
   // was virtualised (reproduced here on one core). So the page runs the scroll on its own and the
   // probe asks, in short calls, whether it has finished; two minutes is ample at any frame rate a
   // runner draws.
-  const big = await open(FHD, '?n=10000&zoom=1')
+  const big = await open(FHD, '?n=20000&zoom=1')
   await big.evaluate(`(() => {
     window.__scroll = null
     const s = document.querySelector('.log-scroll')
@@ -497,9 +521,9 @@ try {
     await sleep(250)
     perf = await big.evaluate('window.__scroll')
   }
-  if (!perf) console.error('logbook-probe: the 10,000-contact scroll did not finish its 240 frames in two minutes')
-  console.log(`logbook-probe: 10,000 contacts while scrolling: ${JSON.stringify(perf)}`)
-  if (!perf || perf.maxRows > 80) red(`a 10,000-contact log rendered ${perf?.maxRows} rows at once — it is not virtualised`)
+  if (!perf) console.error('logbook-probe: the 20,000-contact scroll did not finish its 240 frames in two minutes')
+  console.log(`logbook-probe: 20,000 contacts while scrolling: ${JSON.stringify(perf)}`)
+  if (!perf || perf.maxRows > 80) red(`a 20,000-contact log rendered ${perf?.maxRows} rows at once — it is not virtualised`)
   await big.close()
   const thin = await open(FHD, '?sat=1&zoom=1&control=thin')
   const tm = await thin.evaluate(ROW)
@@ -519,6 +543,15 @@ try {
   }
   await blindPage.close()
 
+  // The card's control: at 3440×1440 (where the card docks) the table's useful cap taken off, so the table
+  // grows past its useful width beside the card. The dock check must catch it.
+  const wideCtl = await open(screenAt(3440, 1440, 100), '?control=uncapped')
+  console.log(`logbook-probe: CONTROL the table uncapped beside the card, window 3440×1440: ${JSON.stringify(wideCtl.first && { docked: wideCtl.first.docked, table: wideCtl.first.table.width, useful: wideCtl.first.usefulPx })}`)
+  if (!wideCtl.first || !wideCtl.first.docked || dockFaults(wideCtl.first).length === 0) {
+    console.error('logbook-probe: CONTROL FAILED — with the table uncapped beside the card the dock check still passed; it cannot fail')
+    code = code || 1
+  }
+  await wideCtl.close()
   const ctl = await open(FHD, '?control=cap')
   console.log(`logbook-probe: CONTROL the old centred measure, window 1920×1080: ${JSON.stringify(ctl.first)}`)
   if (!ctl.first || widthOk(ctl.first)) {
@@ -526,7 +559,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, a 10,000-contact log stays virtualised; the old measure, the old 22 px buttons and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, a 20,000-contact log stays virtualised; the uncapped table beside the card, the old measure, the old 22 px buttons and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
