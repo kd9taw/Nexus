@@ -3,7 +3,7 @@
 // The operator's ruling (2026-10-26, "width and height to be consistent"): every mode's waterfall starts at the
 // SAME full width and the SAME default height, 25 % of its cockpit — FT8/FT4 in both layouts, Phone, CW, JS8,
 // JTTY, PSK, RTTY and Tempo. SSTV keeps its bigger stage (its decoded picture shows there): its width is checked,
-// its height is not. FT on its board frame (2026-11-22, provisional, parked for the operator) is measured on its
+// its height is not. FT on its board frame (the operator, 2026-11-22: FT keeps its own height) is measured on its
 // head's divider and, like SSTV, held to the width, the picture and the stops but not the 25 % (see NO_HEIGHT). The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and
 // src/api.ts swapped for probe/waterfalls-api.ts, opens each mode with fresh storage at the floor (1366×768 at
 // 175 %), 1366×768, 1920×1080, 2560×1440 and 4K at 200 % (probe/sizes.mjs; the app fits its own zoom, as it does
@@ -89,8 +89,9 @@ const VIEWS = [
   ['SSTV', 'sstv', {}],
 ]
 // FT's waterfall stands in its board frame's head at the head's own height (the board's fill height per width class,
-// set for the operator's 1366×768 notes: at least six rows in each feed), not at 25 % of the frame: the lead's
-// provisional ruling (2026-11-22), parked for the operator. Its width, its picture and its stop controls are still held.
+// set for the operator's 1366×768 notes: at least six rows in each feed), not at 25 % of the frame: the operator's
+// choice (2026-11-22), FT keeps its own height, for more calls on screen at 1366×768. Its width, its picture and its
+// stop controls are still held.
 const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic'])
 /** RTTY's tuning square on screen, CSS px, in its old place left of the decoded text (measured on the tree before
  *  the 2026-10-26 move, in these CSS windows): the size it keeps. 4K at 200 % is the 1920×1080 window; the floor's
