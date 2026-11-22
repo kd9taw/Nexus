@@ -47,6 +47,9 @@ import './radioLine.css'
 export const FT_PILL_TIERS: readonly Tier[] = ['FT8', 'FT4', 'FT2']
 /** The other modes the line offers under More modes ▾, in the top bar's order. */
 export const OTHER_TIERS: readonly Tier[] = ['WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W']
+/** Tempo's two tiers, at the menu's foot: picking one goes to Tempo, as the second row's tier menu did on this screen.
+ *  Never pinned as a pill (they are another screen's modes). */
+export const TEMPO_TIERS: readonly Tier[] = ['TempoFast', 'TempoDeep']
 /** The last other mode the operator used, per window: pinned as a fourth pill once there is one. */
 const LAST_OTHER_KEY = 'nexus.ft.lastOtherTier'
 /** The slot length on FT8's pill: a token, like the tier names. */
@@ -103,7 +106,7 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: 
             <ChevronDown size={12} aria-hidden="true" />
           </button>
         }
-        items={OTHER_TIERS.map((tr) => {
+        items={[...OTHER_TIERS, ...TEMPO_TIERS].map((tr) => {
           const p = pill(tr)
           return { label: p.name, icon: pillSmall(p) ? <small>{pillSmall(p)}</small> : undefined, title: tierTitle(p), onSelect: () => choose(tr) }
         })}

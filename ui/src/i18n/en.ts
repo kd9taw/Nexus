@@ -12516,7 +12516,6 @@ export const EN = {
     'Classic — WSJT-X layout (Band Activity + Rx Frequency pair, roster aside)',
   'operate.header.layout.roster.label': 'Roster',
   'operate.header.layout.roster.title': 'Roster — Call Roster layout (roster dominant, Band Activity + Rx Frequency aside)',
-  'operate.board.onAir.title': 'Finish or stop the transmission to change the layout.',
 
   'operate.header.map.label': 'Map',
   'operate.header.map.title': 'Open the POTA activity map in its own window',

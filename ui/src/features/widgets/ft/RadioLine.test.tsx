@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
-import { FtTierGroup, OTHER_TIERS, RadioLineWidget, radioLineRows } from './RadioLine'
+import { FtTierGroup, OTHER_TIERS, RadioLineWidget, TEMPO_TIERS, radioLineRows } from './RadioLine'
 import { WaterfallWidget } from './FtWidgets'
 import { FtFrameProvider, type FtFrameActions } from './ftFrame'
 import { FrameInfoProvider, type FrameInfo } from '../../boards/BoardFrame'
@@ -156,6 +156,7 @@ describe('the tier group', () => {
     fireEvent.click(screen.getByRole('button', { name: 'FT4' }))
     expect(onTierChange).toHaveBeenLastCalledWith('FT4')
     expect(OTHER_TIERS).toEqual(['WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W'])
+    expect(TEMPO_TIERS).toEqual(['TempoFast', 'TempoDeep'])
     cleanup()
     // A pinned other mode, as a fourth pill, read back per window.
     localStorage.setItem('nexus.ft.lastOtherTier', 'Q65')
@@ -165,6 +166,17 @@ describe('the tier group', () => {
     localStorage.setItem('nexus.ft.lastOtherTier', 'FT8')
     render(<FtTierGroup tier="FT8" periodSecs={15} />)
     expect(pills(), 'a stored value that is not another mode pins nothing').toEqual(['FT8', 'FT4', 'FT2'])
+  })
+
+  it('More modes ends with Tempo’s two tiers, as the second row’s tier menu offered them here; one goes to Tempo and pins nothing', async () => {
+    const onTierChange = vi.fn()
+    render(<FtTierGroup tier="FT8" periodSecs={15} onTierChange={onTierChange} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^More modes/ }), { button: 0, ctrlKey: false })
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['BCNWSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'BCNFST4W', 'TempoFast', 'TempoDeep'])
+    fireEvent.click(items[6])
+    expect(onTierChange).toHaveBeenLastCalledWith('TempoFast')
+    expect(localStorage.getItem('nexus.ft.lastOtherTier')).toBeNull()
   })
 
   it('MSK144’s period has its place whatever the tier, and its control only on MSK144', () => {

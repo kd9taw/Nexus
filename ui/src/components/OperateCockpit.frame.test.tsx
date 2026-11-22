@@ -6,7 +6,8 @@
 //     dock is never drawn. Either way Stop TX, Tune, TX On, Hold Tx and each Tx row are on screen exactly once.
 //   · THE FRAME'S ORDER: head, strip, canvas, dock, the strip and the dock direct children of the frame.
 //   · THE BOARD TOOLS stand in the shell's row only while FT is the screen on screen, and the layout pick is
-//     refused while the station is on the air, with the reason.
+//     live on the air (the two boards' heads are one).
+//   · SHOW AND HIDE STAY: ⊞ Panels in the row ticks what the board shows, each pane's ✕ hides it, and Reset is there.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
@@ -197,21 +198,14 @@ describe('the board tools in the shell’s row', () => {
     expect(tools()).not.toBeNull()
   })
 
-  it('the layout pick calls the host once; on the air it is refused, with the reason', async () => {
+  it('the layout pick calls the host once, on the air as off it (both boards stand under one head)', async () => {
     const onLayoutMode = vi.fn()
-    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
-    await act(async () => {})
-    fireEvent.click(screen.getByRole('button', { name: t('operate.header.layout.classic.label') }))
-    expect(onLayoutMode.mock.calls).toEqual([['classic']])
-    cleanup()
-    onLayoutMode.mockClear()
     screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode, transmitting: true })
     await act(async () => {})
     const pick = screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
-    expect(pick.disabled).toBe(true)
-    expect(pick.title).toBe(t('operate.board.onAir.title'))
+    expect(pick.disabled).toBe(false)
     fireEvent.click(pick)
-    expect(onLayoutMode).not.toHaveBeenCalled()
+    expect(onLayoutMode.mock.calls).toEqual([['classic']])
   })
 })
 

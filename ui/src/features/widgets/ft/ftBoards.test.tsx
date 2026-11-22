@@ -111,6 +111,11 @@ describe('band first, then mode, at the top left of the head', () => {
     }
   })
 
+  it('both boards stand under one head, so a layout pick (live on the air) moves nothing above the strip', () => {
+    expect(FT_CLASSIC_BOARD.head).toEqual(FT_ROSTER_BOARD.head)
+    expect(FT_CLASSIC_BOARD.headFill).toEqual(FT_ROSTER_BOARD.headFill)
+  })
+
   it.each(BOARDS)('%s: the waterfall leads its cell at every width class', (_, board) => {
     for (const tier of BOARD_TIERS) {
       const cell = at(board.head, tier).cells.find((c) => c.items.some((i) => i.widget === 'waterfall'))!

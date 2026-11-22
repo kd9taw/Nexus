@@ -7308,7 +7308,6 @@ export const DE: PartialCatalog = {
   "operate.header.layout.classic.title": "Klassisch — Layout wie WSJT-X (Paar aus Bandaktivität + RX-Frequenz, Liste daneben)",
   "operate.header.layout.roster.label": "Roster",
   "operate.header.layout.roster.title": "Roster — Layout mit Call Roster (Call Roster dominiert, Bandaktivität + RX-Frequenz daneben)",
-  "operate.board.onAir.title": "Beende oder stoppe die Aussendung, um das Layout zu wechseln.",
   "operate.header.map.label": "Karte",
   "operate.header.map.title": "Die POTA-Aktivitätskarte in einem eigenen Fenster öffnen",
   "operate.header.spot.aria": "Ein Rufzeichen im DX-Cluster spotten",

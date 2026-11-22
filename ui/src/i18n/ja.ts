@@ -7909,7 +7909,6 @@ export const JA: PartialCatalog = {
   "operate.header.layout.classic.title": "クラシック — WSJT-X 型レイアウト（バンドアクティビティ＋受信周波数のペア、ロスターは脇）",
   "operate.header.layout.roster.label": "ロスター",
   "operate.header.layout.roster.title": "ロスター — コールロスター中心のレイアウト（バンドアクティビティ＋受信周波数は脇）",
-  "operate.board.onAir.title": "レイアウトを切り替えるには、送信を終えるか停止してください。",
   "operate.header.map.label": "マップ",
   "operate.header.map.title": "POTA アクティビティマップを別ウィンドウで開きます",
   "operate.header.spot.aria": "コールサインを DXクラスターにスポット",

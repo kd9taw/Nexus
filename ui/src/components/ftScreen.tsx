@@ -9,8 +9,9 @@
 //     a direct child of the frame and parks at its edges.
 //   · THE BOARD TOOLS NEITHER KEY NOR STOP ANYTHING: the layout picker (Roster | Classic), ⊞ Panels (which panes the
 //     board shows, and Reset back to the factory board), the map and the pop-out. They stand in the shell's second row (shell/shellSlots `boardTools`) only while the FT screen is
-//     the one on screen, so a hidden FT never draws into another screen's row. The layout picker is disabled
-//     while the station is on the air, with the reason: changing the board moves Stop TX with the head.
+//     the one on screen, so a hidden FT never draws into another screen's row. The layout picker stays live on the
+//     air: both factory boards stand under the same head, so a pick moves no part of the frame above the strip and
+//     Stop TX stays where it is (features/widgets/ft/ftBoards; its test holds the two heads equal).
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, and read back through the board gate's
 //     own clamp (boardSchema `headFillValue`); the sheet clamps it again against the window on every resize.
 import { useState, type ReactElement, type ReactNode } from 'react'
@@ -97,7 +98,6 @@ export function FtBoardTools({
   active,
   layout,
   onLayout,
-  onAir,
   onPopOut,
   panels,
 }: {
@@ -105,8 +105,6 @@ export function FtBoardTools({
   active: boolean
   layout: FtLayoutMode
   onLayout: (mode: FtLayoutMode) => void
-  /** The station is on the air: the board cannot be changed. */
-  onAir: boolean
   /** Open the FT screen in its own window. Absent: no button. */
   onPopOut?: () => void
   /** The ⊞ Panels menu: which panes this window's board shows, and the way back to the factory board. */
@@ -119,9 +117,8 @@ export function FtBoardTools({
       type="button"
       className={`clt-opt${layout === mode ? ' active' : ''}`}
       aria-pressed={layout === mode}
-      disabled={onAir}
       onClick={() => onLayout(mode)}
-      title={onAir ? t('operate.board.onAir.title') : title}
+      title={title}
     >
       {label}
     </button>

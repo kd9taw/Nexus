@@ -1645,7 +1645,6 @@ export function OperateCockpit({
           active={active}
           layout={layoutMode}
           onLayout={onLayoutMode}
-          onAir={snap.radio.transmitting || snap.radio.tuning}
           onPopOut={onPopOut}
           panels={
             <PanelsMenu

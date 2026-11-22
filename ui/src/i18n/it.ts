@@ -2719,7 +2719,6 @@ export const IT: PartialCatalog = {
   "operate.header.layout.classic.title": "Classica — disposizione WSJT-X (Attività di banda + Frequenza RX affiancate, roster a lato)",
   "operate.header.layout.roster.label": "Roster",
   "operate.header.layout.roster.title": "Roster — disposizione Call Roster (roster dominante, Attività di banda + Frequenza RX a lato)",
-  "operate.board.onAir.title": "Termina o interrompi la trasmissione per cambiare disposizione.",
   "operate.header.map.label": "Mappa",
   "operate.header.map.title": "Apri la mappa delle attività POTA in una finestra separata",
   "operate.header.spot.aria": "Segnala un nominativo al DX cluster",

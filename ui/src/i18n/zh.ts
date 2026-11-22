@@ -2644,7 +2644,6 @@ export const ZH: PartialCatalog = {
   "operate.header.layout.classic.title": "经典 —— WSJT-X 布局（波段活动 + 接收频率成对，名册在侧）",
   "operate.header.layout.roster.label": "名册",
   "operate.header.layout.roster.title": "名册 —— 呼号名册布局（名册为主，波段活动 + 接收频率在侧）",
-  "operate.board.onAir.title": "请先结束或停止发射，再切换布局。",
   "operate.header.map.label": "地图",
   "operate.header.map.title": "在独立窗口中打开 POTA 活动地图",
   "operate.header.spot.aria": "向 DX 集群报点呼号",

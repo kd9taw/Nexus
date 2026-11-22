@@ -5075,7 +5075,6 @@ export const ES: PartialCatalog = {
   "operate.header.layout.classic.title": "Clásica — disposición de WSJT-X (pareja Actividad de banda + Frecuencia Rx, Estaciones al lado)",
   "operate.header.layout.roster.label": "Estaciones",
   "operate.header.layout.roster.title": "Estaciones — disposición de lista de estaciones (la lista manda, Actividad de banda + Frecuencia Rx al lado)",
-  "operate.board.onAir.title": "Termina o detén la transmisión para cambiar la disposición.",
   "operate.header.map.label": "Mapa",
   "operate.header.map.title": "Abrir el mapa de actividad POTA en su propia ventana",
   "operate.header.modes.aria": "Modo de operación",
