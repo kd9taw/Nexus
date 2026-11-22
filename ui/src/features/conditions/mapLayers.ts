@@ -59,6 +59,7 @@ export const MAP_LAYERS: readonly MapLayerEntry[] = [
   e('gridLabels', 'reference', () => t('map.layer.gridLabels.label'), 'gridLabels', null),
   e('cqzones', 'reference', () => t('map.layer.cqzones.label'), 'cqzones', 'cqzones'),
   { ...e('ituzones', 'reference', () => t('map.layer.ituzones.label'), null, null), noData: true },
+  e('beam', 'reference', () => t('map.layer.beam.label'), 'beam', null),
   e('rings', 'reference', () => t('map.layer.rings.label'), 'rings', 'rings'),
   e('coverage', 'reference', () => t('map.layer.coverage.label'), 'coverage', 'coverage'),
   e('relief', 'reference', () => t('map.layer.relief.label'), 'relief', null),

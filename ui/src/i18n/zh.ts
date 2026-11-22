@@ -10904,4 +10904,5 @@ export const ZH: PartialCatalog = {
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} 是开通的最高波段 · 开通 {{open}} 个",
   "map.muf.qth.none": "3000 km 跳距下 7 MHz 以上无开通波段",
+  "map.layer.beam.label": "天线指向(转台)",
 }

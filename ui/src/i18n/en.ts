@@ -16468,4 +16468,5 @@ export const EN = {
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',
   'map.muf.qth.none': 'No band above 7 MHz open over a 3000 km hop',
+  'map.layer.beam.label': 'Beam heading (rotator)',
 } satisfies Record<string, Message>

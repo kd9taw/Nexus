@@ -10912,4 +10912,5 @@ export const IT: PartialCatalog = {
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} è la banda aperta più alta · {{open}} aperte",
   "map.muf.qth.none": "Nessuna banda sopra i 7 MHz aperta su un salto di 3000 km",
+  "map.layer.beam.label": "Direzione d’antenna (rotore)",
 }

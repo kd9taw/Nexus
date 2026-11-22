@@ -10906,4 +10906,5 @@ export const ZH_HANT: PartialCatalog = {
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} 是開通的最高波段 · 開通 {{open}} 個",
   "map.muf.qth.none": "3000 km 跳距下 7 MHz 以上無開通波段",
+  "map.layer.beam.label": "天線指向(轉台)",
 }

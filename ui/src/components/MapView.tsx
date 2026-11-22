@@ -47,7 +47,9 @@ import { WxChipStack } from './prop/WxChipStack'
 import { agoLabel } from './prop/SpaceWxGauges'
 import { MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
-import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator } from '../api'
+import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState } from '../api'
+import { ROTATOR_POLL_MS } from '../features/rotorTargets'
+import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
 // CQ-zone boundaries (HB9HIL hamradio-zones-geojson, MIT — see NOTICE): bundled
@@ -574,6 +576,7 @@ export type LayerKey =
   | 'states'
   | 'grid'
   | 'rings'
+  | 'beam'
   | 'heat'
   | 'openings'
   | 'liveSpots'
@@ -608,6 +611,7 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   sats: { labelKey: 'map.layer.sats.label' },
   aprs: { labelKey: 'map.layer.aprs.label' },
   rings: { labelKey: 'map.layer.rings.label' },
+  beam: { labelKey: 'map.layer.beam.label' },
   heat: { labelKey: 'map.layer.heat.label' },
   openings: { labelKey: 'map.layer.openings.label' },
   liveSpots: { labelKey: 'map.layer.liveSpots.label' },
@@ -648,6 +652,9 @@ export const DEFAULT_LAYERS: Record<LayerKey, Layer> = {
   // by that section rather than polled here.
   aprs: { visible: false, opacity: 0.95 },
   rings: { visible: true, opacity: 0.55 },
+  // The rotator's heading and beam width from your station (the compass dial's partner): off by default, and it
+  // draws only while a rotator reports where it points.
+  beam: { visible: false, opacity: 0.85 },
   heat: { visible: true, opacity: 0.55 },
   // Free until a real event: sectors draw only while a band is actually open,
   // so the default-on layer costs nothing on a quiet band.
@@ -1309,6 +1316,27 @@ export function MapView({
       clearInterval(id)
     }
   }, [satsOn])
+  // THE BEAM HEADING: the rotator's reported azimuth, read while the layer is on (the rotor pane's own cadence).
+  // A rotator that does not report gives no heading, and the layer draws nothing: never a guessed bearing.
+  const beamOn = layers.beam.visible && !embedded
+  const [beamAz, setBeamAz] = useState<number | null>(null)
+  useEffect(() => {
+    if (!beamOn) {
+      setBeamAz(null)
+      return
+    }
+    let live = true
+    const read = () =>
+      readRotatorState()
+        .then((r) => live && setBeamAz(r && typeof r.azDeg === 'number' && Number.isFinite(r.azDeg) ? r.azDeg : null))
+        .catch(() => live && setBeamAz(null))
+    read()
+    const id = setInterval(read, ROTATOR_POLL_MS)
+    return () => {
+      live = false
+      clearInterval(id)
+    }
+  }, [beamOn])
   // Birds the ★ filter hides when it hides EVERYTHING: stars exist but none
   // matched (a starred bird aged past the backend's 30-day element cutoff, or
   // left the group file). filterSatsToChased is honest about zero stars (shows
@@ -2850,6 +2878,45 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
+    // THE BEAM HEADING: the rotator's bearing from the station as a great-circle line, and the beam's two edges
+    // (the default beam width) dashed, in the readout ink, as the compass dial draws its needle and wedge.
+    if (layers.beam.visible && beamAz != null && me) {
+      const dest = (brg: number, km: number): { lat: number; lon: number } => {
+        const d = km / 6371
+        const b = (brg * Math.PI) / 180
+        const la1 = (me.lat * Math.PI) / 180
+        const lo1 = (me.lon * Math.PI) / 180
+        const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(b))
+        const lo2 = lo1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2))
+        return { lat: (la2 * 180) / Math.PI, lon: ((((lo2 * 180) / Math.PI + 540) % 360) - 180) }
+      }
+      const line = (brg: number) => {
+        ctx.beginPath()
+        let pen = false
+        for (let km = 0; km <= 12000; km += 250) {
+          const p = placePoint(kind, proj, dest(brg, km))
+          if (!p) {
+            pen = false
+            continue
+          }
+          if (pen) ctx.lineTo(p[0], p[1])
+          else ctx.moveTo(p[0], p[1])
+          pen = true
+        }
+        ctx.stroke()
+      }
+      ctx.globalAlpha = layers.beam.opacity
+      ctx.strokeStyle = cssVar('--readout', GREYLINE_INK)
+      ctx.lineWidth = 2 * ms
+      line(beamAz)
+      ctx.setLineDash([6 * ms, 5 * ms])
+      ctx.lineWidth = 1.2 * ms
+      line(beamAz - DEFAULT_BEAM_DEG / 2)
+      line(beamAz + DEFAULT_BEAM_DEG / 2)
+      ctx.setLineDash([])
+      ctx.globalAlpha = 1
+    }
+
     // MUF RINGS: where each band's MUF edge lies (inside the ring the band is open over a 3000 km hop), in the
     // band's own colour, with its name where the ring starts.
     if (layers.mufBands.visible && mufRingLines.length > 0) {
@@ -3443,7 +3510,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the

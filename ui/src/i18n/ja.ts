@@ -10933,4 +10933,5 @@ export const JA: PartialCatalog = {
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} が開いている最高バンド · {{open}} バンド",
   "map.muf.qth.none": "3000 kmホップで7 MHz以上のバンドは開いていません",
+  "map.layer.beam.label": "ビーム方位(ローテーター)",
 }

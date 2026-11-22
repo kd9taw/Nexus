@@ -10913,4 +10913,5 @@ export const RU: PartialCatalog = {
   "map.muf.qth.value": "{{mhz}} МГц",
   "map.muf.qth.edge": "{{band}} — самый высокий открытый диапазон · открыто {{open}}",
   "map.muf.qth.none": "Нет открытых диапазонов выше 7 МГц на скачке 3000 км",
+  "map.layer.beam.label": "Направление антенны (ротатор)",
 }

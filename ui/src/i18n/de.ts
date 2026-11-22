@@ -10940,4 +10940,5 @@ export const DE: PartialCatalog = {
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} ist das höchste offene Band · {{open}} offen",
   "map.muf.qth.none": "Kein Band über 7 MHz offen für einen 3000-km-Sprung",
+  "map.layer.beam.label": "Strahlrichtung (Rotor)",
 }
