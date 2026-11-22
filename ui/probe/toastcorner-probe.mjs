@@ -18,7 +18,7 @@
 //      cluster, any Stop button);
 //   2. the column is inside the window, stands in the corner chosen, and is never shorter than one toast.
 // Then the first visits: FT with a burst of twenty up, switched to PSK and to JTTY, in each corner at each size.
-// Then THE FOLDED DOCK: RTTY at 900×600 and 700×800 and JTTY at 1280×720, all at 175 %, where the dock folds
+// Then THE FOLDED DOCK: RTTY at 900×600 and 700×800 and JTTY at 900×600, all at 175 %, where the dock folds
 // (cockpit-panes.css `.cockpit-txdock[data-fold='on']`: the dock has no box and only its keep row — Send, PTT,
 // Esc/Stop and the TX latch — stays parked at the foot). One LARGE sticky notice with a long action label, in each
 // corner: check 1 holds for the keep row's buttons too, and a page whose dock did not fold is a red (the case
@@ -65,7 +65,9 @@ const PAGES = [
 // The fourth field, where there is one, is RTTY's state over the stub's idle one: an auto QSO calling CQ, so the
 // sequencer's Abort (a stop control in a dock row OUTSIDE the keep row) is drawn and scrolls with the panes.
 const AUTO_QSO = { auto: true, seqState: 'calling_cq' }
-const FOLDED = [['rtty', offMatrix(900, 600), '175'], ['rtty', offMatrix(700, 800), '175'], ['jtty', offMatrix(1280, 720), '175'],
+// JTTY at 900×600: under the shell's two bars JTTY's dock fits whole at 1280×720 (strip 38 + dock 216 + 2em of room in a
+// 291 px scrollport) and rightly does not fold there, so its folded case is held where it folds.
+const FOLDED = [['rtty', offMatrix(900, 600), '175'], ['rtty', offMatrix(700, 800), '175'], ['jtty', offMatrix(900, 600), '175'],
   ['rtty', offMatrix(900, 600), '175', AUTO_QSO], ['rtty', offMatrix(700, 800), '175', AUTO_QSO]]
 // A notice as large as the app raises: a sentence that wraps over several lines and a long action label.
 const BIG_MESSAGE =

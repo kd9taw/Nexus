@@ -152,14 +152,16 @@ const clickTarget = (sel) => `(async () => {
   await new Promise((r) => setTimeout(r, 300))
   const hit = (b) => { const q = b.getBoundingClientRect(); if (q.width < 1 || q.height < 1) return null; const x = q.left + q.width / 2, y = q.top + q.height / 2
     const h = document.elementFromPoint(x, y); return h != null && b.contains(h) ? { x, y } : null }
-  const own = [...document.querySelectorAll('button.mode-btn.active')].map(hit).find(Boolean)
-  return own ?? [...document.querySelectorAll('button.mode-btn')].map(hit).find(Boolean) ?? null
+  // The screen's own mode button: the shell's section button in its second row (the old top bar's mode buttons where a
+  // window still draws them).
+  const own = [...document.querySelectorAll('button.mode-btn.active, .shell-sections button.shell-section.active')].map(hit).find(Boolean)
+  return own ?? [...document.querySelectorAll('button.mode-btn, .shell-sections button.shell-section')].map(hit).find(Boolean) ?? null
 })()`
 /** Check 15, after the click: the focus it left, then a timed notice read every 100 ms until it expires. */
 const NOTICE = 'TX was turned back on'
 const noticeSeen = `(async () => {
   const a = document.activeElement
-  const focused = a && a.matches('button.mode-btn') ? (a.matches(':focus-visible') ? 'keyboard' : 'mouse') : 'none'
+  const focused = a && a.matches('button.mode-btn, .shell-sections button.shell-section') ? (a.matches(':focus-visible') ? 'keyboard' : 'mouse') : 'none'
   const T = await import('/src/toast.ts')
   T.pushToast(${JSON.stringify(NOTICE)}, 'info')
   const cut = (a, b) => { const q = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) }; return q.right > q.left && q.bottom > q.top ? q : null }
