@@ -286,7 +286,7 @@ async function contactSweep([name, size, scale, dpr], layout, css, temps = false
     }
     const span = (i) => Math.max(...at.map(([, s]) => s[i])) - Math.min(...at.map(([, s]) => s[i]))
     const scroll = await p.evaluate(`(() => {
-      const shell = document.querySelector('main.operate-cockpit')
+      const shell = document.querySelector('main.board-frame[data-frame="ft"]')
       const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
       const stop = [...shell.querySelectorAll('.cockpit-qso button')].find((b) => /^stop tx$/i.test(b.textContent.trim()) && vis(b))
       if (!stop) return { error: 'no Stop TX' }

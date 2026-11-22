@@ -47,7 +47,7 @@ const MEASURE = `(() => {
   const d = document.documentElement
   if (!d.getAttribute('data-viewport') || !document.querySelector('.app main, .app .shell')) return null
   const faces = [...document.querySelectorAll(${JSON.stringify(rule.ANALOG_FACE_SELECTOR)})].map((el) => {
-    const host = el.closest('[data-pane], .cockpit-qso, .cockpit-txstrip, .cockpit-header, .cockpit-txdock, main')
+    const host = el.closest('[data-pane], [data-widget], .cockpit-qso, .cockpit-txstrip, .cockpit-header, .radio-line, .cockpit-txdock, main')
     return { face: (el.getAttribute('data-analog-face') || el.getAttribute('class') || el.tagName).split(' ')[0],
       where: host ? (host.getAttribute('data-pane') || host.className.toString().split(' ')[0]) : 'document',
       inPane: el.closest(${JSON.stringify(rule.NEEDLE_PANE_SELECTOR)}) != null, shown: el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 }

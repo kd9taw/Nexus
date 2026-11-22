@@ -113,7 +113,7 @@ const VIEWS = [['SSTV', 'sstv', 'main.sstv-view', SIZES, true], ['RTTY', 'rtty',
   ['JS8', 'js8', 'main.js8-cockpit', SMALL, true], ['JTTY', 'jtty', 'main.jtty-cockpit', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screen, which has none of the rest to run (Operate has no `.cockpit-txstrip`). */
-const COVER_ONLY = [['Operate', 'operate', 'main.operate-cockpit']]
+const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]']]
 const COVER_SIZES = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60

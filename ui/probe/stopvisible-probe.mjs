@@ -184,7 +184,7 @@ const MEASURE = `(() => {
   })
   lift.remove()
   const shells = [...document.querySelectorAll('main')].filter((m) => m.closest('[hidden]') == null && m.getBoundingClientRect().height > 0)
-  const head = [...document.querySelectorAll('.cockpit-header')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)
+  const head = [...document.querySelectorAll('.cockpit-header, .board-head')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)
   // Printed, not failed: whether the strip's transmitter alarm cell (where a screen draws one) is on screen.
   const cell = [...document.querySelectorAll('.ch-txalarm-text')].find((x) => x.closest('[hidden]') == null && x.getBoundingClientRect().width > 0)
   const cq = cell?.getBoundingClientRect()
@@ -267,14 +267,14 @@ async function apply(p, st, route) {
  *  focuses in the shell must not have its centre behind the parked QSO-strip line. Parked at the foot, the line covered
  *  36 Tab stops at 900×600 / 175 % (measured) until the shell's scroll padding read its height. Returns the names hidden. */
 async function tabWalk(p) {
-  await p.evaluate(`(() => { document.activeElement?.blur?.(); const m = document.querySelector('main.operate-cockpit'); m.scrollTop = 0; m.querySelector('button, input, select')?.focus({ preventScroll: true }); m.scrollTop = 0; return 1 })()`)
+  await p.evaluate(`(() => { document.activeElement?.blur?.(); const m = document.querySelector('main.board-frame[data-frame="ft"]'); m.scrollTop = 0; m.querySelector('button, input, select')?.focus({ preventScroll: true }); m.scrollTop = 0; return 1 })()`)
   const hidden = []
   let first = null
   for (let i = 0; i < 160; i++) {
     await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await frames(p)
-    const f = await p.evaluate(`(() => { const e = document.activeElement; if (!e || !e.closest('main.operate-cockpit')) return { out: true }
+    const f = await p.evaluate(`(() => { const e = document.activeElement; if (!e || !e.closest('main.board-frame[data-frame="ft"]')) return { out: true }
       const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2
       const name = ((e.getAttribute('aria-label') || e.textContent || e.tagName) + '').replace(/\\s+/g, ' ').trim().slice(0, 20) + '@' + Math.round(y)
       if (!r.width || !r.height || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return { name }
@@ -287,7 +287,7 @@ async function tabWalk(p) {
     first ??= f.name
     if (f.behind) hidden.push(f.name)
   }
-  await p.evaluate(`(() => { document.activeElement?.blur?.(); document.querySelector('main.operate-cockpit').scrollTop = 0; return 1 })()`)
+  await p.evaluate(`(() => { document.activeElement?.blur?.(); document.querySelector('main.board-frame[data-frame="ft"]').scrollTop = 0; return 1 })()`)
   return hidden
 }
 const TAB_SIZES = (W, H) => W <= 1366 && H <= 800
@@ -354,7 +354,7 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
 // is then resized away and back (every divider re-fits on that), and Stop TX must stand where it stood. A divider that
 // re-fit only on the shell's own resize left the waterfall at its old height and Stop TX 28 px off on CAT lost.
 const FRESH = [['100', px(FLOOR)], ['100', px(LAPTOP)], ['auto', px(FLOOR)], ['auto', px(LAPTOP)]]
-const stopY = `(() => { const b = document.querySelector('main.operate-cockpit .cockpit-qso .op-btn.stop'); return b ? Math.round(b.getBoundingClientRect().top * 10) / 10 : null })()`
+const stopY = `(() => { const b = document.querySelector('main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop'); return b ? Math.round(b.getBoundingClientRect().top * 10) / 10 : null })()`
 async function freshCheck(p, [W, H, D = 1], plant = null) {
   await settle(p)
   const before = plant ? await p.evaluate(plant) : await p.evaluate(stopY)
@@ -397,8 +397,9 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
     await apply(p, PLAIN, 'operate')
-    const dy = await freshCheck(p, px(LAPTOP), `(() => { const body = document.querySelector('main.operate-cockpit .cockpit-body'); const v = parseFloat(body.style.getPropertyValue('--cockpit-wf-h')) || 25
-      body.style.setProperty('--cockpit-wf-h', (v / 2) + '%'); return ${stopY} })()`)
+    // FT's divider is the seam under its board's head: it writes the head's fill height on the head.
+    const dy = await freshCheck(p, px(LAPTOP), `(() => { const head = document.querySelector('main.board-frame[data-frame="ft"] > .board-head'); const v = parseFloat(head.style.getPropertyValue('--board-head-fill')) || 8.5
+      head.style.setProperty('--board-head-fill', (v / 2) + 'em'); return ${stopY} })()`)
     freshControl = dy != null && Math.abs(dy) > 1
     console.log(`CONTROL — FT ${lab(px(LAPTOP))} 100 % with the divider's value left stale: Stop TX ${dy} px from a fresh layout${freshControl ? ' (caught)' : ''}`)
   } finally {
@@ -473,7 +474,7 @@ async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null)
   }
 }
 const MIRROR = [
-  ['FT parked line, Stop TX', 'operate', [900, 600], '175', 'en', 'plain', 'main.operate-cockpit .cockpit-qso .op-btn.stop', 'halts'],
+  ['FT parked line, Stop TX', 'operate', [900, 600], '175', 'en', 'plain', 'main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop', 'halts'],
   ['SSTV squeezed bar, Stop TX', 'sstv', null, '175', null, 'keyedAlarm', 'main.sstv-view .cockpit-txstrip .op-btn.stop', 'halts'],
   ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '175', null, 'keyedAlarm', 'main.sstv-view .sstv-tx-bar .sstv-tx-stop', 'sstv'],
 ]

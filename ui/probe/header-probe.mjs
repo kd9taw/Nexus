@@ -168,7 +168,7 @@ async function contestSwitch() {
   const OLD = '.cockpit-ftstrip [data-cell=note] { order: -1 !important; flex: 0 0 auto !important; min-width: 0 !important }'
   const READ = `(() => {
     const vis = (s) => [...document.querySelectorAll(s)].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().height > 0)
-    const stop = vis('.op-btn.stop'), head = vis('main.operate-cockpit .cockpit-header')
+    const stop = vis('.op-btn.stop'), head = vis('main.board-frame[data-frame="ft"] > .board-head')
     if (!stop || !head || !document.documentElement.getAttribute('data-viewport')) return null
     const chip = vis('.cockpit-contest-chip'), q = stop.getBoundingClientRect(), h = head.getBoundingClientRect()
     // The chip's keyboard focus ring, whole inside the slot that clips it: focused, its ring's box (the
@@ -182,9 +182,9 @@ async function contestSwitch() {
         cut: Math.round(Math.max(sl.top - (c.top - grow), (c.bottom + grow) - sl.bottom, 0)) }
       chip.blur()
     }
-    return { ring, stopX: Math.round(q.left), stopY: Math.round(q.top), below: Math.round(q.top - h.top), headH: Math.round(h.height), chipW: chip ? Math.round(chip.getBoundingClientRect().width) : 0, slotW: Math.round(document.querySelector('main.operate-cockpit .ftstrip-note')?.getBoundingClientRect().width ?? -1) }
+    return { ring, stopX: Math.round(q.left), stopY: Math.round(q.top), below: Math.round(q.top - h.top), headH: Math.round(h.height), chipW: chip ? Math.round(chip.getBoundingClientRect().width) : 0, slotW: Math.round(document.querySelector('main.board-frame[data-frame="ft"] .ftstrip-note')?.getBoundingClientRect().width ?? -1) }
   })()`
-  const KEY = `[...document.querySelectorAll('.op-btn.stop, main.operate-cockpit > *, .cockpit-header, .ch-actions')].map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top) + ':' + Math.round(q.height) + ':' + Math.round(q.width) }).join(',')`
+  const KEY = `[...document.querySelectorAll('.op-btn.stop, main.board-frame[data-frame="ft"] > *, .cockpit-header, .ch-actions')].map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top) + ':' + Math.round(q.height) + ':' + Math.round(q.width) }).join(',')`
   /** `plant`: CSS laid over the page once it draws. */
   async function sweep(loc, on, plant) {
     const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
