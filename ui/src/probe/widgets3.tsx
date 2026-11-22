@@ -49,10 +49,10 @@ const S: Record<string, CSSProperties> = {
   page: { background: 'var(--bg)', color: 'var(--text)', fontFamily: 'var(--font-sans)', minHeight: '100vh', padding: 12, boxSizing: 'border-box', display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) minmax(0, 3fr) minmax(240px, 1.2fr)', gap: 8, alignItems: 'start' },
   col: { display: 'grid', gap: 8, minWidth: 0 },
   box: { background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 6, padding: '8px 10px', minWidth: 0, display: 'grid', gap: 6 },
-  h: { margin: 0, fontSize: 12, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-dim)', fontWeight: 600 },
+  h: { margin: 0, fontSize: '0.85em', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-dim)', fontWeight: 600 },
   row: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: 10, alignItems: 'center' },
-  freq: { fontFamily: 'var(--font-mono)', fontSize: 40, color: 'var(--accent)', lineHeight: 1.1 },
-  sub: { fontSize: 11, color: 'var(--text-faint)' },
+  freq: { fontFamily: 'var(--font-mono)', fontSize: '2.9em', color: 'var(--accent)', lineHeight: 1.1 },
+  sub: { fontSize: '0.8em', color: 'var(--text-faint)' },
 }
 const Box = ({ title, children, note }: { title: string; children: ReactNode; note?: string }) => (
   <section style={S.box}>

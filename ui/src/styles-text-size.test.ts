@@ -359,6 +359,17 @@ describe('#215 text size: EVERY font size in the sheet scales with the pick', ()
     expect([...SVG_TEXT_CLASSES].sort()).toEqual([
       'rose-label',
       'rotor-cardinal',
+      // The Phone/CW radio widgets' faces (features/widgets/radio): the compass dial's and the needle
+      // face's labels, in the drawing's own units, scaled with the face.
+      'rw-compass-az',
+      'rw-compass-card',
+      'rw-compass-num',
+      'rw-compass-sub',
+      'rw-needle-peaktext',
+      'rw-needle-po',
+      'rw-needle-reading',
+      'rw-needle-s',
+      'rw-needle-scale',
       'sat-dome-compass',
       'sat-dome-rimtag-line',
       'sat-dome-ringlabel',
