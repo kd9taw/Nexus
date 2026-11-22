@@ -167,6 +167,10 @@ describe('the frame draws its head above the strip', () => {
     const withHost = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={renderWidget} onHeadFill={onHeadFill} />)
     const seam = screen.getByRole('separator')
     expect(kids(withHost.container)).toEqual(['board-head', 'pane-splitter', 'strip', 'board-canvas', 'dock'])
+    // A height divider's box (styles.css `.pane-splitter.horizontal`: full width, 8 px high, a row-resize cursor).
+    // Without it the bare `.pane-splitter` is a column divider's 8 px wide box, which in the frame's column stood 0 px
+    // high: nothing to grab with a pointer.
+    expect(seam.classList.contains('horizontal')).toBe(true)
     act(() => void fireEvent.keyDown(seam, { key: 'ArrowDown' }))
     expect(onHeadFill).toHaveBeenCalledTimes(1)
     const [tier, em] = onHeadFill.mock.calls[0]

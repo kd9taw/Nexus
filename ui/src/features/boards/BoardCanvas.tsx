@@ -277,7 +277,7 @@ function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDiv
   return (
     <PaneSeam
       axis="y"
-      className="board-head-seam"
+      className="horizontal board-head-seam"
       value={value}
       min={min}
       max={max}
