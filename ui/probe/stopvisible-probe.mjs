@@ -405,10 +405,15 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
 }
 // ITS CONTROL: a divider value left stale (written and read in one task, before any observer can re-fit it) must be caught.
 // On 1366×768 at 100 %: at the floor the waterfall already stands on its own floor, so half the value lays out the same.
-// FT's head height is the board's fill, written by React on every render that changes it, and a resize that changes
-// nothing writes nothing: a value planted on the head's own style survives the resize and reads as fresh. So the stale
-// value is a sheet rule that the window's next resize removes, as a re-fit would: until then the layout is not the one a
-// fresh layout gives, which is exactly the case the guard exists to catch.
+// WHAT IT PLANTS ON FT'S BOARD FRAME, AND WHY NOT A MEASURED VALUE. The waterfall height this guard was built for (a
+// value JS measured and wrote, which a header change left stale) is gone: FT's head height is the board's stored fill,
+// declared by render, so it is never stale. Of what the frame still measures in JS, none sits between the header and
+// Stop TX: the strip's form only moves the strip's lines BELOW its first (Stop TX leads the first, in every form), the
+// park line only sets the scroll padding, and the dock's fold moves the dock, under the strip. So the planted fault is
+// the class itself: the head's height held at half by a sheet rule that the window's next resize removes, as a re-fit
+// on resize would. Until that resize the layout is not the one a fresh layout gives, and Stop TX stands elsewhere: the
+// guard must catch that, or it cannot fail. (A value planted on the head's own style survives the resize, since React
+// writes the style only when the fill changes, and reads as fresh: that is why it is a sheet rule.)
 let freshControl = null
 if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
   const p = await openPage('operate', px(LAPTOP), '100', 'en')
