@@ -185,9 +185,9 @@ describe('the board as the ⊞ Panels list has it', () => {
   it('a ticked widget the board lacks joins: the card at the top of the last column, a feed at its foot, the scope beside the waterfall', () => {
     const on = ftBoardShown(FT_ROSTER_BOARD, (id) => stock(FT_ROSTER_BOARD)(id) || ['recall', 'stations', 'rfScope'].includes(id))
     const lg = layoutForTier(on.layouts, 'lg')!
-    const last = lg.cells.find((c) => c.x === lg.cols - 1)!
-    expect(last.items[0].widget).toBe('recall')
-    expect(last.items[last.items.length - 1].widget).toBe('stations')
+    const last = lg.cells.filter((c) => c.x === lg.cols - 1).sort((a, b) => a.y - b.y)
+    expect(last[0].items.map((i) => i.widget)).toEqual(['recall'])
+    expect(last[last.length - 1].items[last[last.length - 1].items.length - 1].widget).toBe('stations')
     const head = layoutForTier(on.head!, 'lg')!
     const wf = head.cells.find((c) => c.items[0].widget === 'waterfall')!
     const rf = head.cells.find((c) => c.items[0].widget === 'rfScope')!
@@ -199,11 +199,15 @@ describe('the board as the ⊞ Panels list has it', () => {
   it('at md the card stands at the top of the roster\'s column, so Band Activity keeps its rows; from lg it is in the last column', () => {
     const on = ftBoardShown(FT_ROSTER_BOARD, (id) => stock(FT_ROSTER_BOARD)(id) || id === 'recall')
     const md = layoutForTier(on.layouts, 'md')!
-    const first = md.cells.find((c) => c.x === 0)!
-    expect(first.items.map((i) => i.widget)).toEqual(['recall', 'callRoster'])
-    expect(md.cells.find((c) => c.x === 1)!.items.map((i) => i.widget)).toEqual(['bandActivity', 'rxfreq'])
+    const at = (l: typeof md, w: string) => l.cells.find((c) => c.items[0].widget === w)!
+    expect([at(md, 'recall').x, at(md, 'recall').y]).toEqual([0, 0])
+    expect([at(md, 'callRoster').x, at(md, 'callRoster').y]).toEqual([0, 1])
+    expect(at(md, 'bandActivity').items.map((i) => i.widget)).toEqual(['bandActivity', 'rxfreq'])
+    expect(at(md, 'bandActivity').h).toBe(2)
     const lg = layoutForTier(on.layouts, 'lg')!
-    expect(lg.cells.find((c) => c.x === lg.cols - 1)!.items[0].widget).toBe('recall')
+    expect([at(lg, 'recall').x, at(lg, 'recall').y]).toEqual([lg.cols - 1, 0])
+    // The card alone in its cell: every other cell leads with the same widget at every class (no remount across).
+    for (const l of [md, lg]) expect(l.cells.map((c) => c.items[0].widget).sort()).toEqual(['bandActivity', 'callRoster', 'recall'])
     expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
   })
 

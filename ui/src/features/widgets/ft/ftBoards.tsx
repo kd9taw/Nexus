@@ -104,25 +104,27 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
   return out
 }
 
-/** One width class's canvas with the extras ticked on: in the last column's first cell. At md the callsign card, one
- *  line there (FtWidgets), stands at the top of the FIRST column instead (the operator's pick, 2026-11-22): at
- *  1366×768 the last column's Band Activity has exactly six rows, and the card there took them; one line over the
- *  roster leaves both at least six. */
+/** One width class's canvas with the extras ticked on: in the last column's first cell. The callsign card stands
+ *  ALONE in a cell of its own at the top of its column, and the cells beside it span its row, so every cell keeps
+ *  the same first widget (its React identity, boardGrid `cellKey`) at every width class: the roster and Band
+ *  Activity are not remounted, and keep their sorts and filters, when the window crosses a class. At md the card,
+ *  one line there (FtWidgets), heads the FIRST column (the operator's pick, 2026-11-22): at 1366×768 the last
+ *  column's Band Activity has exactly six rows, and the card there took them; one line over the roster leaves both
+ *  at least six. A tabbed cell (the narrow classes) takes the card as one more tab, as before. */
 function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier): BoardLayout {
   if (extras.length === 0) return l
   const firstCell = (x: number) => l.cells.filter((c) => c.x === x).sort((a, b) => a.y - b.y)[0]
-  const target = firstCell(Math.max(...l.cells.map((c) => c.x)))
-  const cardCell = tier === 'md' && extras.includes('recall') ? firstCell(Math.min(...l.cells.map((c) => c.x))) : target
-  const top = extras.filter((e) => CONTENT_EXTRAS.has(e) && !(e === 'recall' && cardCell !== target)).map((e) => item(e))
+  const lastX = Math.max(...l.cells.map((c) => c.x))
+  const target = firstCell(lastX)
+  const cardX = tier === 'md' ? Math.min(...l.cells.map((c) => c.x)) : lastX
+  const ownCell = extras.includes('recall') && l.cells.every((c) => c.y === 0 && c.h === 1) && !firstCell(cardX).tabs
+  const top = extras.filter((e) => CONTENT_EXTRAS.has(e) && !(e === 'recall' && ownCell)).map((e) => item(e))
   const foot = extras.filter((e) => !CONTENT_EXTRAS.has(e)).map((e) => item(e))
-  const put = (c: BoardCell, head: BoardItem[], tail: BoardItem[]) => ({ ...c, items: c.tabs ? [...c.items, ...head, ...tail] : [...head, ...c.items, ...tail] })
+  const cells = l.cells.map((c) => (c === target ? { ...c, items: c.tabs ? [...c.items, ...top, ...foot] : [...top, ...c.items, ...foot] } : c))
+  if (!ownCell) return { ...l, cells }
   return {
     ...l,
-    cells: l.cells.map((c) => {
-      let next = c === target ? put(c, top, foot) : c
-      if (c === cardCell && cardCell !== target) next = put(next, [item('recall')], [])
-      return next
-    }),
+    cells: [cell(cardX, 0, [item('recall')]), ...cells.map((c) => (c.x === cardX ? { ...c, y: 1 } : { ...c, h: 2 }))],
   }
 }
 
