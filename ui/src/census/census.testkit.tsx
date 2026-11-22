@@ -250,8 +250,7 @@ export function installCensusEnvironment(): void {
   })
 }
 
-let App: (typeof import('../App'))['default'] | null = null
-async function mount(job: Job, fresh = false): Promise<void> {
+async function mount(job: Job): Promise<void> {
   cleanup()
   localStorage.clear()
   sessionStorage.clear()
@@ -261,19 +260,19 @@ async function mount(job: Job, fresh = false): Promise<void> {
   for (const [k, v] of Object.entries(f.storage)) localStorage.setItem(k, v)
   window.location.hash = `#${job.section}`
   doing = `mounting ${job.section}`
-  // Every job starts from freshly imported app modules, so a module's own state (the memories store,
-  // the durable-storage cache, a feed's last answer) cannot carry from one job to the next and make a
-  // job's census depend on which jobs ran before it in its shard. A remount within the job keeps them.
-  if (fresh || !App) {
-    vi.resetModules()
-    // The toast module is the one the shards mock, and a mocked module outlives the reset: a toast a
-    // previous job raised would still be up when this one mounts. Put every one away first.
-    const toast = await import('../toast')
-    let left: readonly { id: number }[] = []
-    toast.subscribeToasts((l) => (left = l))()
-    for (const { id } of left) toast.dismissToast(id)
-    App = (await import('../App')).default
-  }
+  // Every mount starts from freshly imported app modules, so a module's own state (the memories store,
+  // the durable-storage cache, a feed's last answer) cannot carry from one job to the next, and make a
+  // job's census depend on which jobs ran before it in its shard, nor from one press of a job to the
+  // next: a press that changed a store (a group deleted) would otherwise leave every later press of
+  // the job a screen the fixture never drew, and what those presses show unread.
+  vi.resetModules()
+  // The toast module is the one the shards mock, and a mocked module outlives the reset: a toast a
+  // previous job raised would still be up when this one mounts. Put every one away first.
+  const toast = await import('../toast')
+  let left: readonly { id: number }[] = []
+  toast.subscribeToasts((l) => (left = l))()
+  for (const { id } of left) toast.dismissToast(id)
+  const App = (await import('../App')).default
   render(<App />)
   for (let i = 0; i < 100 && document.querySelector('.app.loading'); i++) await settle(1)
   if (document.querySelector('.app.loading')) throw new Error(`census: ${job.section} never finished loading in the ${job.fixture} fixture`)
@@ -591,7 +590,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     if (crash) throw new Error(`census: ${job.section} crashed in the ${job.fixture} fixture after pressing ${after} — ${clean(crash.textContent ?? '').slice(0, 400)}`)
   }
 
-  await mount(job, true)
+  await mount(job)
   const rest = controls()
   tally(job.section, job.fixture, rest, out)
   const restText = rest.map(sig).join('\n')
@@ -902,7 +901,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   // that share a title but show different controls are two dialogs, and each is walked.
   const walked = new Set<string>()
   for (const [state, route] of dialogs) {
-    await mount(job, true)
+    await mount(job)
     touched = false
     if (!(await replay(route))) {
       gap(state, 'its route could not be replayed; not walked')
