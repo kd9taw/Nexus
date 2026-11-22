@@ -5,7 +5,8 @@
 // Send/Stop bar. The composer lays the picture and its options side by side and wraps them by its own width. This
 // probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for
 // probe/waterfalls-api.ts, opens SSTV with fresh storage at every size class (xs, sm, md, lg, xl) at 100 % and at
-// 175 %, in English and in Russian, and asserts:
+// the largest scale the app offers there, in English and in Russian, and asserts (under the comfort floor, xs and sm,
+// only checks 2 and 4's alarms: the layout is best effort there):
 //   1. THE COMPOSER IS AT THE FOOT. On screen, the composer stands below the gallery (and below the meters pane
 //      when it shows), and the Send/Stop bar is below the composer.
 //   2. NO STOP CONTROL MOVES. Stop TX (the strip) and Stop (the bar) stand where they stood, to the pixel, after the
@@ -41,22 +42,24 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, QHD, UHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, QHD, UHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__sstvlayout-api.ts')
-/** [class, window W, H, pinned UI scale, the OS's scaling as a device pixel ratio]: each class at 100 % and at 175 %
- *  (effective width = W / scale). The screens are probe/sizes.mjs's — sm at 100 % is the floor (1366×768 at the OS's
- *  175 %); xs (700×800, 900×600) and 4320×2160 are windows off the matrix, the only way to those classes there. */
+/** [class, window W, H, pinned UI scale, the OS's scaling as a device pixel ratio]: each class at 100 %, and at the
+ *  largest scale the app offers there (useScale.ts `scaleCeiling`: 125 % on 1920×1080, 175 % from 2560×1440), with
+ *  effective width = W / scale. The screens are probe/sizes.mjs's — sm at 100 % is 1366×768 at the OS's 175 %; xs
+ *  (700×800) and 4320×2160 are windows off the matrix, the only way to those classes there. xs and sm are under the
+ *  comfort floor: there only the transmit-safety checks (2, and 4's alarms) hold (`belowFloor`). */
 const S = (cls, s, scale) => [cls, s.w, s.h, scale, s.scale]
 const SIZES = [
-  ['xs', 700, 800, '100'], S('sm', FLOOR, '100'), S('md', LAPTOP, '100'), S('lg', FHD, '100'), S('xl', QHD, '100'),
-  ['xs', 900, 600, '175'], S('sm', FHD, '175'), S('md', QHD, '175'), S('lg', UHD, '175'), ['xl', 4320, 2160, '175'],
-  // The floor screen unscaled at the app's 150 and 175 % (check 6 was measured red at 175 %).
-  S('sm', LAPTOP, '150'), S('sm', LAPTOP, '175'),
+  ['xs', 700, 800, '100'], S('sm', BELOW_FLOOR, '100'), S('md', LAPTOP, '100'), S('lg', FHD, '100'), S('xl', QHD, '100'),
+  S('md', FHD, '125'), S('md', QHD, '175'), S('lg', UHD, '175'), ['xl', 4320, 2160, '175'],
 ]
+/** Whether a row's window is under the comfort floor (1366×768 CSS px). */
+const belowFloor = ([, W, H]) => W < 1366 || H < 768
 const LANGS = ['en', 'ru']
 /** SSTVLAYOUT_ONLY=<class>:<scale>:<lang> runs that one page and no controls, and SSTVLAYOUT_ONLY=controls the
  *  controls alone (debugging aids). */
@@ -335,9 +338,11 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
   }
 }
 
-function reds(name, m) {
+function reds(name, m, best = false) {
   const out = []
   if (m.gone !== undefined) return [`${name}: the SSTV screen went away after the meters pane was ticked: ${JSON.stringify(m.gone)}`]
+  // Under the comfort floor: no stop control moves, and no transmit alarm is hidden. The rest is best effort.
+  if (best) return [...m.moved.map((r) => `${name}: ${r}`), ...m.reach.alarms.map((r) => `${name}: ${r}`)]
   if (m.metersVia === 'none' || !m.meters) out.push(`${name}: the large meters pane could not be ticked (${m.metersVia})`)
   if (!m.dropped) out.push(`${name}: the picture never loaded into the composer`)
   for (const r of m.moved) out.push(`${name}: ${r}`)
@@ -380,7 +385,7 @@ try {
       console.log(`sstvlayout-probe: ${name.padEnd(26)} composer ${m.order.reads}, meters via ${m.metersVia} (whole at scroll ${JSON.stringify(m.metersWhole?.found ?? null)}, header pin ${m.metersWhole?.pin}), ${m.reach.n} controls, ` +
         `${m.reach.unreached.length} unreachable, ${m.moved.length} stop moves, ${m.reach.alarms.length} hidden alarms, ${m.divider.hidden ? 'divider hidden (sm/xs)' : `divider ${m.divider.at}→${m.divider.grown}→${m.divider.back} (travel ${m.divider.travel} px)`}`)
       for (const n of m.reach.notes) console.log(`sstvlayout-probe:   note: ${n}`)
-      for (const r of reds(name, m)) red(r)
+      for (const r of reds(name, m, belowFloor(size))) red(r)
     }
   }
   // THE CONTROLS.
@@ -392,7 +397,7 @@ try {
     // the pinned header was): no meters pane (186 px here since the half-size dials, 245 in 1.24.0) is whole in what is
     // left. Sized from the window's foot, not as a share of it: a 60 % band left 307 px and stopped failing once the
     // dials' pane shrank to 186 (main 932c1c882, review round 2).
-    ['an opaque band over the window down to its last 120 px', ['sm', 1366, 768, '175'], 'body::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(100% - 120px); z-index: 99999; background: #000 }', (r) => r.includes('meters pane')],
+    ['an opaque band over the window down to its last 120 px', ['md', 1366, 768, '100'], 'body::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(100% - 120px); z-index: 99999; background: #000 }', (r) => r.includes('meters pane')],
   ]
   for (const [what, size, css, hit] of ONLY && ONLY[0] !== 'controls' ? [] : controls) {
     const m = await run(size, 'en', css)

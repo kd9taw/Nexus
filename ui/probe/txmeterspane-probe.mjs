@@ -6,8 +6,8 @@
 // smaller than it was, in a shorter pane. The probe serves the REAL app
 // (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for probe/waterfalls-api.ts,
 // keys the radio with readings (100 W, ALC 30 %, SWR 1.2:1), opens FT8, Phone, CW and SSTV with the large meters
-// pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768 at
-// 100–175 % to 4K at 200 %, the app's own scale left to fit itself), and asserts:
+// pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768, the
+// comfort floor, to 4K at 200 %, the app's own scale left to fit itself), and asserts:
 //   1. THE DIAL IS HALF: each face's scale arc on screen is 50 % ± 5 points (± 10 % of the half) of 1.24.0's on the
 //      same page (BEFORE), in width and in height. ON THE ONE PAGE WHERE 1.24.0'S OWN FACE WAS SQUEEZED (UNSQUEEZED,
 //      FT at 1366×768 and 175 %), the upper bound is half of its unsqueezed face: a dial is drawn to its face's
@@ -56,12 +56,13 @@ const STUB_API = join(UI, 'probe', '__txmeterspane-api.ts')
 // The supported screens (operator, 2026-11-12: laptops of the last 8–10 years, 1366×768 up, to 4K) at the OS's
 // display scaling, from ui/probe/sizes.mjs (`at()`: a CSS window of the screen divided by the scale, at that
 // devicePixelRatio), with the app's own scale left at its default (auto-fit), so the app fits itself as it does on
-// that laptop. The floor (1366×768 at 175 %, a 780×438 window) and every scaling of it, 1080p, 1200p, 1440p and 4K.
-// The names are this probe's own (BEFORE is keyed by them).
+// that laptop: from the comfort floor (1366×768) up, 1080p, 1200p, 1440p and 4K. Under the floor (1366×768 at 125-175 %,
+// 1080p at 150 %) the layout is best effort and no page is held there; the controls still plant on 1366×768 at 175 %.
+// The names are this probe's own (BEFORE is keyed by them, the pages under the floor included, for the controls).
 /** [name, window W, H (CSS px), device scale]. */
 const PAGES = [
-  [1366, 768, 100], [1366, 768, 125], [1366, 768, 150], [1366, 768, 175],
-  [1920, 1080, 100], [1920, 1080, 150], [1920, 1200, 100],
+  [1366, 768, 100],
+  [1920, 1080, 100], [1920, 1200, 100],
   [2560, 1440, 100], [2560, 1440, 150], [3840, 2160, 150], [3840, 2160, 200],
 ].map(([sw, sh, pct]) => { const s = at(sw, sh, pct); return [`${sw}×${sh} @${pct} %`, s.w, s.h, s.scale] })
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })

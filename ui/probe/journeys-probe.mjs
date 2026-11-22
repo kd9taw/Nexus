@@ -2,7 +2,7 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/journeys-api.ts: a fresh install, so the wizard opens by itself. At the
-// representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark
+// representative screens (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the dark
 // and the light theme, it walks the two journeys this page adds and asserts, each where it stands:
 //   1. ABOUT YOU: the three experience answers, the two radio-count answers and Next each the topmost thing
 //      where they stand, the wizard inside the window, nothing sideways;

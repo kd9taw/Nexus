@@ -5,7 +5,7 @@
 // swapped for probe/profiles-api.ts: the radio switch probe's three-radio station with three station
 // profiles, the third with a long name. On the FT screen (Operate, whose TX cluster is its own strip) and on
 // the Logbook (where the bar's second row carries the transmit buttons: TX, Tune, Stop TX), at the representative
-// screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark theme, it measures the bar WITHOUT profiles and then WITH them, and asserts:
+// screens (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the dark theme, it measures the bar WITHOUT profiles and then WITH them, and asserts:
 //   1. THE PICKER is drawn inside the window, is the topmost thing where it stands, offers the three
 //      profiles, and a pick reaches the switch;
 //   2. THE CHROME (the bar and its second row) keeps its height, nothing in it or the page scrolls sideways,

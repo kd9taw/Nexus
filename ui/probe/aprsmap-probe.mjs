@@ -4,8 +4,8 @@
 // Labels, Map on the left, zoom and Centre), a Layers panel, trails and labels, and the station card over the
 // map. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/waterfalls-api.ts with probe/aprsmap-api.ts appended (a small local net, one car with a
-// track), opens APRS with fresh storage at the representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %,
-// the floor, to 4K at 200 %), and asserts:
+// track), opens APRS with fresh storage at the representative screens (probe/sizes.mjs CORE: 1366×768,
+// the comfort floor, to 4K at 200 %), and asserts:
 //   1. Nothing scrolls sideways: not the page, not the cockpit.
 //   2. Stop TX and the TX latch are on screen and the topmost thing where they stand.
 //   3. Every control of the map's toolbar is inside the map and the topmost thing where it stands, and the

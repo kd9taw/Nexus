@@ -3,7 +3,7 @@
 //
 // The probe serves the REAL app with the app's own Vite config and src/api.ts swapped for
 // probe/radiosetup-api.ts: the radio switch probe's three-radio station. At the representative
-// screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark theme, it reaches Settings ▸ Radio ▸ Radios the way an operator does after a
+// screens (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the dark theme, it reaches Settings ▸ Radio ▸ Radios the way an operator does after a
 // switch (the notice's Why?), presses "Set up radios…", and on EVERY step of the setup asserts:
 //   1. the dialog is inside the window and nothing in it or the page scrolls sideways (the band grid
 //      included: three radios fit);

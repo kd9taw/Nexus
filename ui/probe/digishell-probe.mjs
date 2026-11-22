@@ -74,29 +74,29 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, metrics, offMatrix } from './sizes.mjs'
+import { FHD, BELOW_FLOOR, LAPTOP, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__digishell-api.ts')
-/** [window (probe/sizes.mjs), pinned UI scale or null for the app's own fit]. The floor at the app's 100 % is the
+/** [window (probe/sizes.mjs), pinned UI scale or null for the app's own fit]. BELOW_FLOOR at the app's 100 % is the
  *  smallest supported screen; 1366×768 at the app's 175 % is the same effective window unscaled. 900×600, 700×800,
  *  1280×720 and 1200×750 are windows below any supported screen (dragged small), kept for the xs layout and the
  *  measured faults this probe was written after. */
 const SIZES = [
-  [offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '175'], [LAPTOP, '150'],
+  [offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [BELOW_FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '175'], [LAPTOP, '150'],
   [FHD, '150'], [offMatrix(1200, 750), null],
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
-const SMALL = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150'], [offMatrix(1200, 750), null]]
+const SMALL = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [BELOW_FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150'], [offMatrix(1200, 750), null]]
 const VIEWS = [['SSTV', 'sstv', 'main.sstv-view', SIZES, true], ['RTTY', 'rtty', 'main.rtty-cockpit', SIZES, true],
   ['PSK', 'psk', 'main.psk-cockpit', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
   ['JS8', 'js8', 'main.js8-cockpit', SMALL, true], ['JTTY', 'jtty', 'main.jtty-cockpit', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screen, which has none of the rest to run (Operate has no `.cockpit-txstrip`). */
 const COVER_ONLY = [['Operate', 'operate', 'main.operate-cockpit']]
-const COVER_SIZES = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150']]
+const COVER_SIZES = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [BELOW_FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60
 const PLANT = ".cockpit-header-pinned, .cockpit-header-pinned[data-pin='off'] { position: sticky !important; top: 0 !important; z-index: 9 !important }"
@@ -760,7 +760,7 @@ try {
   const caught5 = m5 ? reds(`CW at ${tagOf(size5)} (menu sizing removed)`, m5).filter((r) => r.includes('runs past')) : []
   if (caught5.length === 0) red('CONTROL FAILED — a ⊞ Panels menu sized at 0.7 × the window, opening downward, stayed inside it; check 4b cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught5[0]} (caught)`)
-  const size6 = [FLOOR, '100']
+  const size6 = [BELOW_FLOOR, '100']
   const m6 = await measureAt('phone', 'main.phone-cockpit', size6, OVER_STOP, false, true)
   const caught6 = m6 ? coverReds(`Phone at ${tagOf(size6)} (menu planted over the stop)`, m6.cover).filter((r) => r.includes('under the menu')) : []
   if (caught6.length === 0) red('CONTROL FAILED — a menu planted over the whole shell left the stop button clear; check 8 cannot fail')

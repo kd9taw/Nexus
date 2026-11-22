@@ -4,7 +4,7 @@
 // Every laptop at a club now lists the club's contacts under its club board, as the host does. The probe
 // serves src/probe/clublog.tsx (a laptop joined to an Illinois QSO Party club of five positions with long
 // names, sent the newest 100 of 4,321 contacts) with the app's own Vite config, on the Contest screen and in
-// the club board pop-out, at the representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor,
+// the club board pop-out, at the representative screens (probe/sizes.mjs CORE: 1366×768, the comfort floor,
 // to 4K at 200 %), and asserts:
 //   · the list is there, under the club board, with its head ("the newest 100 of 4321 contacts");
 //   · nothing scrolls sideways: the page, the screen's scroller, the list and its rows are no wider than

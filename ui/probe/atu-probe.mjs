@@ -2,7 +2,7 @@
 // `scripts/browser-probe --desktop atu`.
 //
 // The probe serves src/probe/atu.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark and the light theme,
+// (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the dark and the light theme,
 // and asserts:
 //   · nothing scrolls sideways: the page, the strip and its control group are no wider than they show;
 //   · TX On, Tune, ATU and Stop TX are each the topmost thing where they stand;

@@ -2,7 +2,7 @@
 // `scripts/browser-probe --desktop activation`.
 //
 // The probe serves src/probe/activation.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in three cases — the Activation box
+// (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in three cases — the Activation box
 // in the dashboard rail beside a cockpit's TX strip and dock, the pane in its own window, and the "Activation
 // over?" checklist — and asserts:
 //   · nothing scrolls sideways: the page, the pane's box (or window) and the checklist are no wider

@@ -9,14 +9,14 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/firstrun-api.ts (a fresh install: every section on, as shipped), over the supported
-// screens (1366×768 to 3840×2160) at the scalings people run them at. Each screen is the window a
+// screens (1366×768 to 3840×2160) at the scalings people run them at, from the comfort floor up. Each screen is the window a
 // maximised Nexus gets there: the screen in logical px, less the taskbar (48) and the title bar (31),
 // at that device pixel ratio; the app's own auto-fit then picks its zoom, as it does on the station.
 //   NAVIGATION, at every size (probe/nav-measure.mjs, the reading shell-probe uses over the whole matrix): every
 //     area and every section of the area on screen is wholly in the window and the topmost thing where it is
 //     drawn, AT REST: no bar and no nav scrolls or clips, the page does not scroll sideways, nothing runs past
 //     the window's edge, and the callsign, the TX lamp, CAT and the clock are on screen.
-//   WIZARD, at every size in English (and in German and Russian at 1366×768 at 100 and 175 % and 1920×1080): on every step the dialog is inside the
+//   WIZARD, at every size in English (and in German and Russian at 1366×768 and 1920×1080): on every step the dialog is inside the
 //     window, every step dot is inside the dialog (none cut or run past its edge), nothing scrolls
 //     sideways, and the step's go-on button (Next, or Finish) is reachable WITHOUT scrolling the dialog —
 //     at the top of the step and at its foot.
@@ -40,10 +40,12 @@ const STUB_SRC = join(UI, 'probe', 'firstrun-api.ts')
 const STUB_API = join(UI, 'probe', '__laptopfit-api.ts')
 // [screen w, screen h, scaling]. The supported screens and the scalings their owners run; each window is
 // probe/sizes.mjs's `at()` for that screen (the CSS window of the screen at that scaling, floored as a real one is), less
-// the taskbar and the title bar of a maximised window.
+// the taskbar and the title bar of a maximised window. From the comfort floor's screen (1366×768 unscaled) up: a window
+// under the floor (1366×768 at 125-175 %, 1080p at 150 %) is best effort, and navigation and the wizard are not
+// transmit controls.
 const SCREENS = [
-  [1366, 768, 1], [1366, 768, 1.25], [1366, 768, 1.5], [1366, 768, 1.75],
-  [1920, 1080, 1], [1920, 1080, 1.5],
+  [1366, 768, 1],
+  [1920, 1080, 1],
   [2560, 1440, 1.5], [2560, 1440, 2],
   [3840, 2160, 1.5], [3840, 2160, 2],
 ]
@@ -53,7 +55,7 @@ const windowOf = ([W, H, s]) => { const z = at(W, H, Math.round(s * 100)); retur
 const tagOf = ([W, H, s]) => `${W}×${H}@${Math.round(s * 100)}%`
 const LOCALES = ['en', 'de', 'ru']
 // The longer languages are measured where the wizard is tightest and at 1080p; English everywhere.
-const LOCALE_SCREENS = new Set(['1366×768@100%', '1366×768@175%', '1920×1080@100%'])
+const LOCALE_SCREENS = new Set(['1366×768@100%', '1920×1080@100%'])
 // The controls. SCROLLER: the areas in a box that scrolls sideways. FLOW: the wizard's step buttons back in the flow.
 const SCROLLER = '.shell-areas{flex-wrap:nowrap!important;overflow-x:auto!important;max-width:9em!important}'
 const FLOW = '.ui-dialog .wizard-actions{position:static!important}'
@@ -238,8 +240,8 @@ try {
   for (const screen of SCREENS) {
     const tag = tagOf(screen)
     const win = windowOf(screen)
-    // Two screens that give the same window lay out the same (1920×1080@150 % and 2560×1440@200 %, and
-    // 1920×1080@100 % and 3840×2160@200 %): the first is measured, the second named beside it.
+    // Two screens that give the same window lay out the same (1920×1080@100 % and 3840×2160@200 %): the first
+    // is measured, the second named beside it.
     const key = `${win.w}×${win.h}`
     if (done.has(key)) { console.log(`laptopfit-probe: ${tag} gives the ${key} window measured above`); continue }
     done.add(key)

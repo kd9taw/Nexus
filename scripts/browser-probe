@@ -53,8 +53,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
   ruling: 1366×768 to 4K, OS scaling 100-175 % and 200 % on 4K, emulated as the screen divided by
-  the scale at that device pixel ratio). "The floor" is 1366×768 at 175 % (a 780×438 window); "the
-  CORE screens" are the floor, 1440×900, 1920×1080, 2560×1440 and 4K at 200 %.
+  the scale at that device pixel ratio). "The floor" is the comfort floor, 1366×768 at 100 %
+  (2026-11-21); "under the floor" is 1366×768 at 175 % (a 780×438 window), kept for transmit-safety
+  rows only; "the CORE screens" are the floor, 1440×900, 1920×1080, 2560×1440 and 4K at 200 %
+  (SAFETY_CORE adds the 780×438 window).
 
   --desktop-shard <n> <of>
                         every --desktop scenario of shard <n> of <of>, one after another,
@@ -93,7 +95,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         (ui/probe/spots-probe.mjs; it builds nothing)
   --desktop callcard    the station card and the Best times card beside the transmit controls: a call just above
                         the TX strip and dock, and one above FT's QSO strip, clicked at
-                        1366×768 and the floor, asserting the card is drawn and covers no
+                        1366×768 and 1366×768 at 175 %, asserting the card is drawn and covers no
                         point of the strip, Stop TX, the dock or the QSO strip, with a
                         control (the transmit classes removed) where it must cover one
                         (ui/probe/callcard-probe.mjs; it builds nothing)
@@ -147,7 +149,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         and the Log QSO prompt's words, Log QSO and Not now on screen,
                         with a control (a box over Messages and Log QSO) that must be
                         seen as covered (ui/probe/jtty-probe.mjs)
-  --desktop waterfalls  every mode's waterfall in the real app at the floor, 1366×768,
+  --desktop waterfalls  every mode's waterfall in the real app at the floor (1366×768),
                         1920×1080, 2560×1440 and 4K at 200 %, asserting each starts at 25 % of its
                         cockpit (or the layout's ceiling) and all are the same width and,
                         where the layout lets them, the same height; Stop TX, Tune and PTT
@@ -178,7 +180,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         choice are on screen with nothing sideways, with a planted overflow in
                         the notice and in a card that must be caught (ui/probe/radioswitch-probe.mjs)
   --desktop toastcorner the pop-up corner in the real app, on FT, Phone, CW and PSK at
-                        the floor, 1920×1080 and 4K at 200 %, in each corner, with a burst of nine (which
+                        1366×768 at 175 %, 1920×1080 and 4K at 200 %, in each corner, with a burst of nine (which
                         covers the lone toast's place too): no toast covers a transmit
                         control (TX strip, TX dock, FT's QSO strip, the top bar's cluster,
                         any Stop) and the column is inside the window, with the column
@@ -232,7 +234,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         with a control (the old bar: the now-bar at its content width, the TX/RX
                         sign and TX On/Off at their text widths) that must move them at 1920×1080
                         @150 % (ui/probe/topbarnow-probe.mjs; it builds nothing)
-  --desktop header      the cockpit header with a CW header's controls, 780 (the floor) to 2560
+  --desktop header      the cockpit header with a CW header's controls, 1366 (the floor) to 2560
                         wide, 110-175 % on 1920×1080 and the OS's 125-200 %, asserting ⊞ Panels and CAT never take a line of
                         their own while the mode controls' last line has room for them and
                         nothing runs past the window, with the header's previous shape as the
@@ -248,7 +250,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen, with a planted margin that must be caught
                         (ui/probe/rttyfit-probe.mjs; it builds nothing)
   --desktop digishell   the SSTV, RTTY and PSK screens in the real app, from 900×600 and 700×800
-                        at 175 % and the floor up to 1920×1080, and CW, Phone, JS8 and JTTY at the small sizes, at
+                        at 175 % and 1366×768 at 175 % up to 1920×1080, and CW, Phone, JS8 and JTTY at the small sizes, at
                         seven scroll positions top to end: nothing in the cockpit header covers a
                         TX strip or dock control, every stop control and Send/PTT is on screen and
                         topmost, every strip and dock control and ⊞ Panels can be clicked at
@@ -274,7 +276,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         with the Dashboard rail, and split pushed off an ultra-wide or put under an
                         overlay, must be caught (controls) (ui/probe/overflow-probe.mjs; it builds nothing)
   --desktop boardsafety generated boards in every operating frame (the empty board, the fullest and seeded
-                        ones, from the real widget registry) at the floor (780×438) and 1920×1080: nothing
+                        ones, from the real widget registry) at 1366×768 at 175 % (780×438) and 1920×1080: nothing
                         clipped, the canvas never over the transmit strip or the dock, Stop TX in the same
                         place on every board, unmoved by the canvas's scroll, topmost and stopping once on
                         one real click at both ends of the frame's scroll; the keyboard kept through a new
@@ -298,13 +300,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         seen, and the waterfall's divider still sizes it, with three planted faults
                         that must be caught (ui/probe/sstvlayout-probe.mjs; it builds nothing)
   --desktop stopvisible every cockpit in the real app (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS,
-                        JS8) from 700×800 at 175 % and the floor up to 4K, plain, with CAT lost, under transmitter
+                        JS8) from 700×800 at 175 % and 1366×768 at 175 % up to 4K, plain, with CAT lost, under transmitter
                         alarms and a critical status message, on the air, and all of them at once with SSTV's
                         dropped-picture sentence and JTTY's refusal: with nothing scrolled, a Stop TX is wholly
                         inside the window and the topmost thing over its whole face. A box planted over FT's
                         Stop TX must be caught. STOPVIS_FULL=1 runs every size, scale and language
                         (ui/probe/stopvisible-probe.mjs; it builds nothing)
-  --desktop opchip      the top bar's operator chip in the real app at the floor (1366×768 at 175 %), at 100 %
+  --desktop opchip      the top bar's operator chip in the real app at 1366×768 at 175 % and at the floor, at 100 %
                         and the fit, in English, French and Russian: turning contest mode on leaves every
                         Stop TX where it stood on FT, Field Day, the Logbook and CW, and the chip shows the
                         whole call (or half its words with nobody set). Controls: the chip's old sizing
@@ -362,8 +364,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         station's card opening inside the map with Follow on screen, with a toolbar
                         forced onto one row that must be caught (ui/probe/aprsmap-probe.mjs)
   --desktop contestsetup
-                        the contest setup and its Build your own contest steps at the floor,
-                        1366×768 and 2560×1440: on the pick step (every contest and the
+                        the contest setup and its Build your own contest steps at the floor
+                        (1366×768) and 2560×1440: on the pick step (every contest and the
                         operator's own) and on every builder step, the dialog inside the
                         window, nothing sideways, and Next/Save contest, Back and Cancel on
                         screen WITHOUT scrolling (the step buttons are pinned); a planted
@@ -393,7 +395,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         real drag of a header moves the column without sorting while a click
                         still sorts; then each row's ✎ and ⋯ buttons, call/date/time whole from
                         1024 px up, nothing invisible clickable, and the ⋯ menu inside the window,
-                        from the floor to 4K at 100% and 150% in both themes (LOGBOOK_PROBE_SHOTS=<dir>
+                        from the floor to 4K at 100% and 1080p at 125% in both themes (LOGBOOK_PROBE_SHOTS=<dir>
                         saves screenshots); the old centred measure, 22 px buttons and a hidden
                         row button are controls that must be caught (ui/probe/logbook-probe.mjs;
                         it builds nothing)

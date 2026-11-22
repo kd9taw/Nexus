@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { CORE, FLOOR, MATRIX, SCREENS, SPEC, UHD_150_MAX, UHD_200, UW1600, UW5K, UWQHD, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, COMFORT, CORE, FLOOR, LAPTOP, MATRIX, SAFETY_CORE, SCREENS, SPEC, UHD_150_MAX, UHD_200, UW1600, UW5K, UWQHD, metrics } from './sizes.mjs'
 
 const DIR = dirname(fileURLToPath(import.meta.url))
 /** [file, source] of every desktop probe, read once while the file is collected (not inside a test's timeout). */
@@ -24,15 +24,24 @@ describe('probe/sizes.mjs', () => {
   })
 
   it('emulates OS scaling as the webview sees it: the screen divided by the scale, at that pixel ratio', () => {
-    expect(FLOOR).toMatchObject({ w: 780, h: 438, scale: 1.75 })
+    expect(BELOW_FLOOR).toMatchObject({ w: 780, h: 438, scale: 1.75 })
     expect(metrics(UHD_200)).toEqual({ width: 1920, height: 1080, deviceScaleFactor: 2, mobile: false })
-    // The floor is the smallest effective window the matrix has.
-    expect(Math.min(...MATRIX.map((s) => s.w))).toBe(FLOOR.w)
-    expect(Math.min(...MATRIX.map((s) => s.h))).toBe(FLOOR.h)
+    // The safety rows' floor is the smallest effective window the matrix has.
+    expect(Math.min(...MATRIX.map((s) => s.w))).toBe(BELOW_FLOOR.w)
+    expect(Math.min(...MATRIX.map((s) => s.h))).toBe(BELOW_FLOOR.h)
   })
 
-  it('keeps the representative set to the floor, a mid laptop, 1080p, 1440p and 4K at 200 %', () => {
-    expect(CORE.map((s) => s.name)).toEqual(['1366×768 @175 %', '1440×900', '1920×1080', '2560×1440', '3840×2160 @200 %'])
+  it('puts the comfort floor at 1366×768 unscaled, and COMFORT is the matrix from there up', () => {
+    expect(FLOOR).toMatchObject({ w: 1366, h: 768, scale: 1 })
+    expect(LAPTOP).toBe(FLOOR)
+    expect(COMFORT.every((s) => s.w >= FLOOR.w && s.h >= FLOOR.h)).toBe(true)
+    expect(MATRIX.filter((s) => !COMFORT.includes(s)).every((s) => s.w < FLOOR.w || s.h < FLOOR.h)).toBe(true)
+    expect(COMFORT.map((s) => s.name)).toContain('1366×768')
+  })
+
+  it('keeps the representative set to the floor, a mid laptop, 1080p, 1440p and 4K at 200 %, and the safety set below it', () => {
+    expect(CORE.map((s) => s.name)).toEqual(['1366×768', '1440×900', '1920×1080', '2560×1440', '3840×2160 @200 %'])
+    expect(SAFETY_CORE.map((s) => s.name)).toEqual(['1366×768 @175 %', ...CORE.map((s) => s.name)])
   })
 
   it("holds the redesign spec's screens apart from the ruling's matrix, each with its space-budget column", () => {

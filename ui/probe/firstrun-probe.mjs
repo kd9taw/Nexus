@@ -3,7 +3,7 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/firstrun-api.ts: a fresh install, so the wizard opens by itself. At the
-// representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark
+// representative screens (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the dark
 // theme, it asserts:
 //   1. ABOUT YOU: the wizard opens on "How much have you done?", inside the window, with the three answers
 //      and Next each the topmost thing where they stand, and nothing in the dialog or page sideways;

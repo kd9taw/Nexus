@@ -3,7 +3,7 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/radioswitch-api.ts: a three-radio station with two routing rules and the notice on. At
-// the representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the
+// the representative screens (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the
 // dark theme, it has Nexus switch radio by itself and
 // asserts:
 //   1. THE NOTICE: "Switched to IC-9700 …" is drawn inside the window, nothing in it or the page scrolls

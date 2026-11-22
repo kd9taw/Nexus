@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FHD_125, FHD_150, FLOOR, LAPTOP, MID, MID_1536, QHD, UHD_200, UW1600, UW5K, UWQHD, metrics, offMatrix } from './sizes.mjs'
+import { FHD, FHD_125, FHD_150, BELOW_FLOOR, LAPTOP, MID, MID_1536, QHD, UHD_200, UW1600, UW5K, UWQHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 // A screen (probe/sizes.mjs) and the zoom the app's auto-fit picks there (useScale: min(w/1200, h/900) snapped
@@ -34,7 +34,7 @@ const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SIZES = [
   { ...FHD, z: 1 }, { ...FHD, z: 1.25 }, { ...FHD, z: 1.5 },
   { ...MID_1536, z: 0.9 }, { ...FHD_125, z: 0.8 }, { ...FHD_150, z: 0.7 }, { ...QHD, z: 1 },
-  { ...LAPTOP, z: 0.85 }, { ...MID, z: 1 }, { ...offMatrix(1512, 982), z: 1 }, { ...FLOOR, z: 0.65 }, { ...UHD_200, z: 1 },
+  { ...LAPTOP, z: 0.85 }, { ...MID, z: 1 }, { ...offMatrix(1512, 982), z: 1 }, { ...BELOW_FLOOR, z: 0.65 }, { ...UHD_200, z: 1 },
   // The redesign's ultra-wides (probe/sizes.mjs SPEC): the xxl and xxxl tiers.
   { ...UWQHD, z: 1 }, { ...UW1600, z: 1 }, { ...UW5K, z: 1 },
 ]
@@ -45,7 +45,7 @@ const VIEWS = ['operate', 'cw']
 // The floor pinned at 100 % is the fullest bar a supported screen gives; 900×600 and 1200×750 are windows
 // dragged below their screen.
 const NO_CELL_SIZES = [
-  { ...offMatrix(900, 600), z: 0.65 }, { ...offMatrix(900, 600), z: 1 }, { ...FLOOR, z: 1 }, { ...offMatrix(1200, 750), z: 0.8 },
+  { ...offMatrix(900, 600), z: 0.65 }, { ...offMatrix(900, 600), z: 1 }, { ...BELOW_FLOOR, z: 1 }, { ...offMatrix(1200, 750), z: 0.8 },
   { ...LAPTOP, z: 1 }, { ...FHD, z: 1.75 }, { ...FHD_150, z: 1.5 }, { ...LAPTOP, z: 1.75 },
   { ...offMatrix(900, 600), z: 1.75 }, // xs at the app's top zoom (514 px); 1366×768 at 175 % is sm
 ]

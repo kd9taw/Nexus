@@ -8,7 +8,7 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/toastcorner-api.ts. For each screen (FT, Phone, CW, PSK: the docks and strips the corners meet), at the ends of
-// the screens (probe/sizes.mjs: the floor, 1366×768 at 175 %; 1920×1080; 4K at 200 %; a page per corner per screen is this probe's
+// the screens (probe/sizes.mjs: BELOW_FLOOR, 1366×768 at 175 %; 1920×1080; 4K at 200 %; a page per corner per screen is this probe's
 // cost, so not the whole representative set), and Phone and CW again at the app's pinned 65 % and 175 % zooms on 1366×768 and
 // 1920×1080 and at 175 % on 900×600 (xs), in each of the four corners, with a burst of nine (its newest toast stands where a lone
 // toast would, so the burst covers the one-toast case too; PROBE_BURSTS=1,9 runs both), it pushes the
@@ -29,14 +29,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, UHD_200, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'toastcorner-api.ts')
 // Served under a name with no file behind it, beside the source, as the other desktop probes do.
 const STUB_API = join(UI, 'probe', '__toastcorner-api.ts')
-const SIZES = [FLOOR, FHD, UHD_200]
+const SIZES = [BELOW_FLOOR, FHD, UHD_200]
 const SCREENS = ['operate', 'phone', 'cw', 'psk']
 const CORNERS = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
 const BURSTS = (process.env.PROBE_BURSTS ?? '9').split(',').map(Number)

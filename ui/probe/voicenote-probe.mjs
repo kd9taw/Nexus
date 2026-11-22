@@ -2,7 +2,7 @@
 // `scripts/browser-probe --desktop voicenote`.
 //
 // The probe serves src/probe/voicenote.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %) with the keyer's column beside the
+// (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %) with the keyer's column beside the
 // log, and at 1920×1080 with three
 // columns and the keyer's dragged to its 16em floor (the narrowest it gets), presses F1, and asserts:
 //   · the note appears, and nothing scrolls sideways: the page, the pane's box and the note are no wider

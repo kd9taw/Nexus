@@ -2,7 +2,7 @@
 // cannot see: `scripts/browser-probe --desktop logwaiting`.
 //
 // The probe serves src/probe/logwaiting.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark and the light theme,
+// (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in the dark and the light theme,
 // mid-contact and with no station on screen (after Call CQ), and asserts:
 //   · nothing scrolls sideways;
 //   · every control in the strip stands exactly where it stands with no count (1 and 12 waiting): the count never

@@ -49,7 +49,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, MID, QHD, UHD_200 } from './sizes.mjs'
+import { FHD, BELOW_FLOOR, LAPTOP, MID, QHD, UHD_200 } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -89,7 +89,7 @@ const CONTACT_STEPS = [
 const CONTACT_PAGES = [
   ['1366×768 175 %', [LAPTOP.w, LAPTOP.h], '175', 1],
   ['1366×768 150 %', [LAPTOP.w, LAPTOP.h], '150', 1],
-  [`${FLOOR.name} (fit)`, [FLOOR.w, FLOOR.h], 'auto', FLOOR.scale],
+  [`${BELOW_FLOOR.name} (fit)`, [BELOW_FLOOR.w, BELOW_FLOOR.h], 'auto', BELOW_FLOOR.scale],
   [`${MID.name} 150 %`, [MID.w, MID.h], '150', 1],
   [`${FHD.name} 100 %`, [FHD.w, FHD.h], '100', 1],
   // NOT 1920×1080 at 150 % OS scaling: there the TOP BAR's now-bar fits its first line while transmitting and takes a

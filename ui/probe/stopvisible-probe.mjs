@@ -31,7 +31,7 @@
 // centre behind the QSO strip's parked line (it covered 36 Tab stops at 900×600 / 175 % before the shell's scroll
 // padding read the parked line's height).
 //
-// AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the floor (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
+// AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the smallest window (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
 // where a fresh layout (the window resized away and back) puts it, so the waterfall's divider re-fit to the header.
 //
 // AND THE STOP LAYER (a modal open): one real click at Stop TX on FT's parked line, and at Stop TX and SSTV's own Stop in its
@@ -51,7 +51,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
+import { BELOW_FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -72,11 +72,13 @@ const OFF = [[700, 800], [900, 600], [1200, 750]]
  *  The scale is the app's own; the floor's row is 1366×768 at the OS's 175 % (a 780×438 window at ratio 1.75), the same
  *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % and at the OS's 200 %. */
 const CI = [
-  ['175', [[700, 800], [900, 600], px(LAPTOP)], ['en', 'ru']],
+  // The app's own 175 % is held to the comfort-floor ceiling (useScale.ts `scaleCeiling`): on these windows it applies
+  // 100 %, which is what a stored 175 % pin meets there. The smallest window is in this row for its Russian.
+  ['175', [[700, 800], [900, 600], px(LAPTOP), px(BELOW_FLOOR)], ['en', 'ru']],
   ['150', [[900, 600], px(LAPTOP)], ['en']],
   // …and the redesign's ultra-wides (probe/sizes.mjs SPEC): 3440×1440 and 4K are the xxl tier, 5120×2160 the xxxl.
-  ['100', [px(FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
-  ['auto', [[1200, 750], px(FLOOR)], ['en']],
+  ['100', [px(BELOW_FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
+  ['auto', [[1200, 750], px(BELOW_FLOOR)], ['en']],
 ]
 const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
 const FULL = [
@@ -353,7 +355,7 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
 // waterfall's divider must re-fit to that, as a fresh layout would: Stop TX is measured as the state leaves it, the window
 // is then resized away and back (every divider re-fits on that), and Stop TX must stand where it stood. A divider that
 // re-fit only on the shell's own resize left the waterfall at its old height and Stop TX 28 px off on CAT lost.
-const FRESH = [['100', px(FLOOR)], ['100', px(LAPTOP)], ['auto', px(FLOOR)], ['auto', px(LAPTOP)]]
+const FRESH = [['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)], ['auto', px(BELOW_FLOOR)], ['auto', px(LAPTOP)]]
 const stopY = `(() => { const b = document.querySelector('main.operate-cockpit .cockpit-qso .op-btn.stop'); return b ? Math.round(b.getBoundingClientRect().top * 10) / 10 : null })()`
 async function freshCheck(p, [W, H, D = 1], plant = null) {
   await settle(p)
@@ -559,7 +561,7 @@ async function logCard(route, size, scale, css = null) {
 const logReds = []
 let logControl = null
 if (process.env.STOPVIS_LOG !== '0') {
-  const LOG_AT = [['auto', px(FLOOR)], ['100', px(FLOOR)], ['175', px(LAPTOP)]]
+  const LOG_AT = [['auto', px(BELOW_FLOOR)], ['100', px(BELOW_FLOOR)], ['175', px(LAPTOP)]]
   for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) for (const [scale, size] of LOG_AT) {
     const r = await logCard(route, size, scale)
     const at = `${label} ${lab(size)} ${scale}`
@@ -573,7 +575,7 @@ if (process.env.STOPVIS_LOG !== '0') {
   }
   // The control: the card's placement taken away, so it is centred over the whole window as before (base's layout).
   // The room is the backdrop's padding and the card's own width and height (LogConfirm), so all three are put back.
-  const c = await logCard('operate', px(FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
+  const c = await logCard('operate', px(BELOW_FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
   logControl = !!c && c.rows.some((x) => x.meets)
   console.log(`CONTROL — FT at the floor (100 %), the prompt centred over the whole window: ${c ? (logControl ? 'it meets a stop (caught)' : 'it meets none') : 'never drew'}`)
 }
