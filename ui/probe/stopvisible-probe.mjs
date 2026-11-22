@@ -38,8 +38,8 @@
 // AND THE STOP LAYER (a modal open): one real click at Stop TX on FT's parked line, and at Stop TX and SSTV's own Stop in its
 // squeezed bar while sending, stops exactly once.
 //
-// THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 175 % must be caught, and so must the
-// shell's scroll padding taken away there (a Tab stop behind the parked line). If one is not, its check cannot fail and
+// THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 100 % must be caught, and so must the
+// shell's scroll padding taken away on FT at 1366×768 at the OS's 175 % (a Tab stop behind the parked line). If one is not, its check cannot fail and
 // the probe says so instead of passing.
 //
 // SCOPE. The default is the CI matrix below. STOPVIS_FULL=1 runs every size × scale × language; STOPVIS_VIEWS,
@@ -75,16 +75,17 @@ const OFF = [[700, 800], [900, 600], [1200, 750]]
 const CI = [
   // The app's own 150 and 175 % now stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so the windows these
   // rows held at those scales (700×800 and 900×600 at 175 %, 900×600 at 150 %, 1366×768 at both) are drawn at their
-  // EFFECTIVE size at the app's 100 %: the same layouts, kept as transmit-safety rows under the floor. A stored 175 %
-  // pin meets 100 % on the real windows (the next row's 1366×768 with it).
-  ['100', [[400, 457], [514, 342], [780, 438]], ['en', 'ru']],
+  // EFFECTIVE size at the app's 100 %: the same layouts, kept as transmit-safety rows under the floor; and the floor
+  // screen itself at 100 %, where a stored 175 % pin lands now.
+  ['100', [[400, 457], [514, 342], [780, 438], px(LAPTOP)], ['en', 'ru']],
   ['100', [[600, 400], [910, 512]], ['en']],
-  ['175', [px(LAPTOP)], ['en', 'ru']],
   // …and the redesign's ultra-wides (probe/sizes.mjs SPEC): 3440×1440 and 4K are the xxl tier, 5120×2160 the xxxl.
   ['100', [px(BELOW_FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
   ['auto', [[1200, 750], px(BELOW_FLOOR)], ['en']],
 ]
 const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
+// The app's 125-175 % here are held to the comfort-floor ceiling on each window (useScale.ts `scaleCeiling`): a row's
+// label is the stored pin, and on a window under 2560×1440 it draws at the ceiling (100 % up to 1600×900, 125 % on 1080p).
 const FULL = [
   ['175', FULL_SIZES, ALL_LOCS], ['150', FULL_SIZES, ALL_LOCS], ['125', FULL_SIZES, ALL_LOCS],
   ['100', FULL_SIZES, ALL_LOCS], ['auto', FULL_SIZES, ALL_LOCS],
@@ -423,7 +424,7 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
 // THE CONTROL: a box planted over FT's Stop TX must be caught.
 let control = null
 {
-  const p = await openPage('operate', [900, 600], '175', 'en')
+  const p = await openPage('operate', [900, 600], '100', 'en')
   try {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
@@ -679,7 +680,7 @@ console.log(`\n${rows.length} rows (${VIEWS.filter(([l]) => wantViews.includes(l
       (hidden.length ? `; not on screen: ${[...new Set(hidden.map((r) => `${r.view} ${r.W}×${r.H} ${r.scale} ${r.loc}`))].slice(0, 12).join(', ')}` : ''))
   }
 }
-if (control !== true) console.log(`CONTROL FAILED: a box planted over FT's Stop TX at 900×600 / 175 % was ${control === null ? 'never measured' : 'not caught'}`)
+if (control !== true) console.log(`CONTROL FAILED: a box planted over FT's Stop TX at 900×600 / 100 % was ${control === null ? 'never measured' : 'not caught'}`)
 if (errors) { console.log(`stopvisible: ${errors} screens never drew`); process.exit(2) }
 {
   const all = rows.filter((r) => r.squeezed)

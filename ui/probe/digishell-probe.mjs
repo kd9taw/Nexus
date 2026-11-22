@@ -81,13 +81,13 @@ const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__digishell-api.ts')
 /** [window (probe/sizes.mjs), pinned UI scale or null for the app's own fit]. BELOW_FLOOR at the app's 100 % is the
- *  smallest supported screen; 1366×768 at a stored 175 % pin is the floor screen, where the app now applies 100 %. The
+ *  smallest supported screen; 1366×768 at 100 % is the floor screen (a stored 150 or 175 % pin applies 100 % there). The
  *  app's own 150 and 175 % stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so the windows this probe was
  *  written after (900×600, 700×800 and 1280×720 at 175 %, 1366×768 and 1920×1080 at 150 %) are drawn at their EFFECTIVE
  *  size at the app's 100 % (514×342, 400×457, 731×411, and the OS's 150 % on those screens): the same layouts, kept as
  *  this transmit-safety probe's rows. 1200×750 is a window below any supported screen (dragged small). */
 const SIZES = [
-  [offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [LAPTOP, '175'], [FLOOR_150, '100'],
+  [offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [LAPTOP, '100'], [FLOOR_150, '100'],
   [FHD_150, '100'], [offMatrix(1200, 750), null],
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
@@ -745,7 +745,7 @@ try {
   const caught = m ? reds(`SSTV at ${tagOf(size)} (planted)`, m).filter((r) => r.includes('the header covers')) : []
   if (caught.length === 0) red('CONTROL FAILED — a header forced to stick on top covered nothing the probe could see; check 1 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught[0]} (caught)`)
-  const size2 = [LAPTOP, '150']
+  const size2 = [LAPTOP, '100']
   const m2 = await measureAt('rtty', 'main.rtty-cockpit', size2, NO_LIFT)
   const caught2 = m2 ? reds(`RTTY at ${tagOf(size2)} (lift removed)`, m2).filter((r) => r.includes('items covered')) : []
   if (caught2.length === 0) red('CONTROL FAILED — a header held under the strip with its menu open covered no item; check 4 cannot fail')
@@ -770,7 +770,7 @@ try {
   const caught6 = m6 ? coverReds(`Phone at ${tagOf(size6)} (menu planted over the stop)`, m6.cover).filter((r) => r.includes('under the menu')) : []
   if (caught6.length === 0) red('CONTROL FAILED — a menu planted over the whole shell left the stop button clear; check 8 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught6[0]} (caught)`)
-  const size7 = [offMatrix(1280, 720), '175']
+  const size7 = [offMatrix(1280, 720), '100']
   const m7 = await measureAt('cw', 'main.cw-cockpit', size7, TINY_MENU, false, true)
   const caught7 = m7 ? coverReds(`CW at ${tagOf(size7)} (menu held to 20 px)`, m7.cover).filter((r) => r.includes('px tall')) : []
   if (caught7.length === 0) red('CONTROL FAILED — a menu held to 20 px passed as tall enough; the short-menu check cannot fail')

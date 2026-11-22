@@ -25,18 +25,19 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FHD, FHD_125, FHD_150, FLOOR, MID_1536, QHD, UHD_200, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FHD_125, FHD_150, FLOOR, FLOOR_125, FLOOR_150, MID_1536, QHD, UHD_200, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__rttyfit-api.ts')
-/** A screen (probe/sizes.mjs) and the app's pinned UI scale, or null for the app's own fit. A stored 150 % pin is held
- *  to the comfort-floor ceiling (useScale.ts `scaleCeiling`: 125 % on 1920×1080, 100 % on 1366×768), so those rows
- *  measure what such a pin meets now, under 1.21.0's ceilings for it. */
+/** A screen (probe/sizes.mjs) and the app's pinned UI scale, or null for the app's own fit. The app's own 150 % on
+ *  1920×1080 and 125/150 % on 1366×768 now stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so those
+ *  rows are drawn at their EFFECTIVE windows pinned at 100 % (the OS's same scaling on those screens: 1280×720,
+ *  1092×614, 910×512), held to the ceilings 1.21.0 had at those scales. */
 const SIZES = [
   [BELOW_FLOOR, null], [FHD_150, null], [FHD_125, null], [FLOOR, null], [MID_1536, null], [FHD, null], [QHD, null], [UHD_200, null],
-  [FHD, '125'], [FHD, '150'], [FLOOR, '125'], [FLOOR, '150'],
+  [FHD, '125'], [FHD_150, '100'], [FLOOR_125, '100'], [FLOOR_150, '100'],
 ]
 /** The most the cockpit may scroll at each size, its own CSS px (`scrollHeight - clientHeight` of the shell), with
  *  the tuning scope shown or hidden. Measured with this probe on 1.21.0, in its default layout (scope shown):
@@ -46,7 +47,9 @@ const SIZES = [
  *  (117 / 281 / 379); the scope no longer changes RTTY's height, so both are held to the same ceiling. */
 const BEFORE = {
   '1366×768 fit': 0, '1536×864 fit': 0, '1920×1080 fit': 0, '2560×1440 fit': 0,
-  '1920×1080 125 %': 0, '1920×1080 150 %': 0, '1366×768 125 %': 141, '1366×768 150 %': 239,
+  '1920×1080 125 %': 0,
+  // 1.21.0's 1920×1080 / 150 % and 1366×768 / 125 % and 150 %, at their effective windows pinned at 100 % (see SIZES).
+  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 141, [`${FLOOR_150.name} 100 %`]: 239,
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)

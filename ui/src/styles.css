@@ -19508,7 +19508,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    edit form (operator report, 2026-09-08). The VALUE was never short: the form loads and saves
    the whole call (Logbook.test.tsx), so this is the view, not the data.
    Fixed by letting the row WRAP rather than by squeezing the input — a min-width floor here
-   (the .logbook-when idiom above) would overflow the track at the width this grid most often
+   (as the date box's old 190px floor did) would overflow the track at the width this grid most often
    produces. At a comfortable track nothing moves; at a tight one the button drops to its own
    line and the input gets the full track. */
 .logbook-field-call .settings-input-row {

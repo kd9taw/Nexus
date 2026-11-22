@@ -9,8 +9,8 @@
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/toastcorner-api.ts. For each screen (FT, Phone, CW, PSK: the docks and strips the corners meet), at the ends of
 // the screens (probe/sizes.mjs: BELOW_FLOOR, 1366×768 at 175 %; 1920×1080; 4K at 200 %; a page per corner per screen is this probe's
-// cost, so not the whole representative set), and Phone and CW again at the app's pinned 65 % and 175 % zooms on 1366×768 and
-// 1920×1080 and at 175 % on 900×600 (xs), in each of the four corners, with a burst of nine (its newest toast stands where a lone
+// cost, so not the whole representative set), and Phone and CW again at the app's pinned 65 % on 1366×768 and 1920×1080, at
+// the effective windows of 175 % on 1366×768, 1920×1080 and 900×600 (xs) at 100 %, and at 175 % on 2560×1440, in each of the four corners, with a burst of nine (its newest toast stands where a lone
 // toast would, so the burst covers the one-toast case too; PROBE_BURSTS=1,9 runs both), it pushes the
 // toasts through the real toast bus and asserts:
 //   1. NO TOAST COVERS A TRANSMIT CONTROL: no toast's box (inside the column's box) meets any button of the
@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FHD, LAPTOP, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -44,9 +44,11 @@ const BURSTS = (process.env.PROBE_BURSTS ?? '9').split(',').map(Number)
 // corner meets (Phone's PTT, CW's Send): the column's room is window px divided by the zoom, and a wrong
 // division is exactly a toast on PTT at 65 %. PROBE_SET=base, =zoom or =switch runs one part (a loaded
 // box's foreground budget); unset, all three.
-// xs: 900×600 (the shell's own minimum window, off the matrix) at the app's 175 % is 514×343 effective — the
-// row that keeps the xs layout here; 1366×768 at 175 % is 780 px, sm.
-const ZOOMED = [[LAPTOP, '65'], [FHD, '65'], [LAPTOP, '175'], [FHD, '175'], [offMatrix(900, 600), '175']]
+// The app's own 175 % now stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`: 100 % on 1366×768 and
+// 900×600, 125 % on 1920×1080), so those rows are drawn at their EFFECTIVE windows at the app's 100 %: 1366×768 at 175 %
+// is 780×438 (sm), 1920×1080 at 175 % is 1097×617, and 900×600 at 175 % is 514×342 — the row that keeps the xs layout
+// here. 2560×1440 at 175 % keeps one real zoom above 100 %, where the ceiling still allows it.
+const ZOOMED = [[LAPTOP, '65'], [FHD, '65'], [offMatrix(780, 438), '100'], [offMatrix(1097, 617), '100'], [offMatrix(514, 342), '100'], [QHD, '175']]
 const SET = process.env.PROBE_SET ?? 'all'
 const PAGES = [
   ...(SET === 'all' || SET === 'base' ? SIZES.map((size) => [size, 'auto', SCREENS]) : []),

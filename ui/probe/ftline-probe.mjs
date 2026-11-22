@@ -8,8 +8,9 @@
 //
 // The probe serves the REAL app (index.html, App, OperateCockpit) with src/api.ts swapped for probe/waterfalls-api.ts,
 // as alarmcell-probe does, on the supported screens (probe/sizes.mjs: 1366×768, 1440×900, 1920×1080 and 2560×1440; the old 4:3 floor
-// was dropped by the 2026-11-11 ruling), each at the app's 65, 100 and 175 % — 1366×768 at 175 % is the size the operator
-// reported from — and asserts:
+// was dropped by the 2026-11-11 ruling), each at the app's 65 and 100 %, 2560×1440 at 175 %, and the 175 % windows of
+// the others drawn at their effective size at 100 % (JOBS below) — 1366×768 at 175 % is the size the operator reported
+// from — and asserts:
 //   (a) wherever the next-over box is NOT on Stop TX's line, its left edge is the strip's content edge (its left
 //       border and padding), to 1 px;
 //   (b) Stop TX is wholly inside the window and topmost at its centre; with a transmitter alarm up, the alarm's words
@@ -36,6 +37,14 @@ const STUB_API = join(UI, 'probe', '__ftline-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SCALES = process.env.FTLINE_SCALES ? process.env.FTLINE_SCALES.split(',') : ['65', '100', '175']
 const SIZES = process.env.FTLINE_SIZES ? process.env.FTLINE_SIZES.split(',').map((s) => s.split('x').map(Number)) : [LAPTOP, MID, FHD, QHD].map((z) => [z.w, z.h])
+/** [the app's pinned scale, windows]. The app's own 175 % stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`:
+ *  100 % on 1366×768 and 1440×900, 125 % on 1920×1080), so 175 % runs where it still applies (2560×1440) and the other
+ *  screens' 175 % windows are drawn at their EFFECTIVE size at 100 % (780×438, 822×514, 1097×617): 1366×768 at 175 % is
+ *  still the size the operator reported from, reached by the OS's scaling now. FTLINE_SCALES / FTLINE_SIZES give the
+ *  plain cross product. */
+const JOBS = process.env.FTLINE_SCALES || process.env.FTLINE_SIZES
+  ? SCALES.map((s) => [s, SIZES])
+  : [['65', SIZES], ['100', [...SIZES, [780, 438], [822, 514], [1097, 617]]], ['175', [[QHD.w, QHD.h]]]]
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
 // The 1.24.0 placement: the empty alarm cell first on the next-over line, growing into its room.
 const PLANT = '.cockpit-qso > .cq-now, .cockpit-qso > .cq-now ~ * { order: 1 } .cockpit-qso > .ch-txalarm.ch-txalarm-own { order: 0 }'
@@ -198,7 +207,7 @@ let code = 0
 try {
   // One zoom at a time: the pages share an origin, so their localStorage (the zoom pin) is one store.
   const all = []
-  for (const s of SCALES) for (const rail of [false, true]) all.push(...await sweep(s, rail, SIZES))
+  for (const [s, sizes] of JOBS) for (const rail of [false, true]) all.push(...await sweep(s, rail, sizes))
   for (const r of all) {
     const at = `FT at ${r.w ?? '?'}×${r.h ?? '?'} ${r.scale} % rail ${r.rail ? (r.off?.rail ? 'on' : 'on (folded)') : 'off'}`
     if (r.error) { console.error(`ftline-probe: ${at}: ${r.error}`); code = 2; continue }
@@ -211,7 +220,7 @@ try {
   }
   if (process.env.FTLINE_OUT) await writeFile(process.env.FTLINE_OUT, JSON.stringify(all, null, 1))
   const ok = all.filter((r) => !r.error)
-  console.log(`ftline-probe: ${ok.length} rows (${SCALES.length} zooms × ${SIZES.length} sizes × rail off/on), ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
+  console.log(`ftline-probe: ${ok.length} rows (${JOBS.map(([s, z]) => `${s} % × ${z.length}`).join(', ')} sizes × rail off/on), ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
   {
     const [scale, rail, size] = CONTROL
     const [r] = await sweep(scale, rail, [size], PLANT)
@@ -219,7 +228,7 @@ try {
     console.log(`ftline-probe: CONTROL FT ${size.join('×')} ${scale} %, the empty alarm cell planted before the box: ${r?.error ?? (caught ? `box at x=${r.off.now[0]} vs ${r.off.lead} (caught)` : `box at x=${r.off.now[0]}, judged where its line starts`)}`)
     if (!caught) { console.error('ftline-probe: CONTROL FAILED — the planted cell did not put the box off the edge; (a) cannot fail'); code = code || 1 }
   }
-  if (code === 0) console.log(`ftline-probe: PASS — FT's next-over box starts where its line does (the strip's left edge on the second line), Stop TX is on screen and topmost and the alarm's words are seen, at ${SCALES.join(', ')} % with the dashboard rail off and on (${SIZES.map((s) => s.join('×')).join(', ')})`)
+  if (code === 0) console.log(`ftline-probe: PASS — FT's next-over box starts where its line does (the strip's left edge on the second line), Stop TX is on screen and topmost and the alarm's words are seen, with the dashboard rail off and on at ${JOBS.map(([s, z]) => `${s} % (${z.map((x) => x.join('×')).join(', ')})`).join('; ')}`)
   process.exitCode = code
 } finally {
   await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })

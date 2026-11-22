@@ -56,13 +56,14 @@ const STUB_API = join(UI, 'probe', '__txmeterspane-api.ts')
 // The supported screens (operator, 2026-11-12: laptops of the last 8–10 years, 1366×768 up, to 4K) at the OS's
 // display scaling, from ui/probe/sizes.mjs (`at()`: a CSS window of the screen divided by the scale, at that
 // devicePixelRatio), with the app's own scale left at its default (auto-fit), so the app fits itself as it does on
-// that laptop: from the comfort floor (1366×768) up, 1080p, 1200p, 1440p and 4K. Under the floor (1366×768 at 125-175 %,
-// 1080p at 150 %) the layout is best effort and no page is held there; the controls still plant on 1366×768 at 175 %.
-// The names are this probe's own (BEFORE is keyed by them, the pages under the floor included, for the controls).
+// that laptop: 1366×768 at 100–175 %, 1080p, 1200p, 1440p and 4K. Under the comfort floor (1366×768 at 125–175 %, 1080p
+// at 150 %) the pane's own sizes are best effort and only check 3's transmit half is held (`safetyFaults`: Stop TX on
+// screen, topmost and where it stood with the pane hidden, and the TX strip's height).
+// The names are this probe's own (BEFORE is keyed by them).
 /** [name, window W, H (CSS px), device scale]. */
 const PAGES = [
-  [1366, 768, 100],
-  [1920, 1080, 100], [1920, 1200, 100],
+  [1366, 768, 100], [1366, 768, 125], [1366, 768, 150], [1366, 768, 175],
+  [1920, 1080, 100], [1920, 1080, 150], [1920, 1200, 100],
   [2560, 1440, 100], [2560, 1440, 150], [3840, 2160, 150], [3840, 2160, 200],
 ].map(([sw, sh, pct]) => { const s = at(sw, sh, pct); return [`${sw}×${sh} @${pct} %`, s.w, s.h, s.scale] })
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
@@ -394,6 +395,18 @@ const BARE = `(() => {
 
 /** What is wrong with one page: its dial and readout against 1.24.0's (`before`), its room against the same page with
  *  the pane hidden (`bare`); empty when nothing is. */
+/** Check 3's transmit half alone, for a page under the comfort floor. */
+function safetyFaults(tag, m, bare) {
+  const f = []
+  if (!bare) f.push('the page never drew with the pane hidden')
+  else {
+    if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
+    else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
+    if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
+  }
+  return f.map((s) => `${tag}: ${s}`)
+}
+
 function faults(tag, m, before, bare, view = null) {
   const f = []
   for (const face of m.faces) {
@@ -461,7 +474,8 @@ try {
     const h0 = Object.fromEntries(bare?.panes ?? [])
     const gains = m.panes.filter(([id, h]) => h0[id] != null && h !== h0[id]).map(([id, h]) => `${id} ${h - h0[id] > 0 ? '+' : ''}${h - h0[id]}`)
     console.log(`txmeterspane-probe: ${tag} (${m.vp}): pane ${before?.pane} → ${m.pane.h} px; dial ${face.arc.w}×${face.arc.h} (1.24.0 ${before?.arc.join('×')}), ${face.above} px above it; value ${face.value.h} px (1.24.0 ${before?.value}), name ${face.label.h} px (1.24.0 ${before?.label}); the others against the pane hidden: ${gains.length ? gains.join(', ') : 'unchanged'}; Stop TX at ${m.stop?.at} (hidden: ${bare?.stop.at})`)
-    if (!before) red(`${tag}: no 1.24.0 measure to hold it to`)
+    if (w < 1366 || h < 768) for (const r of safetyFaults(`${tag} (under the comfort floor)`, m, bare)) red(r)
+    else if (!before) red(`${tag}: no 1.24.0 measure to hold it to`)
     else for (const r of faults(tag, m, before, bare, view)) red(r)
   }
   if (!PRINT && !ONLY) {
