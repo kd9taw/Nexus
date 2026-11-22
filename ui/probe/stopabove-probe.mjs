@@ -39,8 +39,8 @@
 // Its CONTROL, per form (`&islandcontrol=1`, 1366×768 at 175 %): the picker's containment taken away, so the select
 // is as wide as its longest option again; it must come back RED.
 //
-// THE PROMPT TO LOG'S PROP MODE, on probe/sizes.mjs's representative screens (CORE) at the app's 100 %, the floor
-// screen unscaled at the app's 100 % and 175 %, and 4K at 200 % at the app's 175 %: the picker takes the grid's whole row and its box holds its longest name
+// THE PROMPT TO LOG'S PROP MODE, on probe/sizes.mjs's safety screens (SAFETY_CORE) at the app's 100 %, the floor
+// screen at the app's 175 %, and 4K at 200 % at the app's 175 %: the picker takes the grid's whole row and its box holds its longest name
 // ("Non-satellite repeater or transponder") in its own font, the prompt and the page do not scroll sideways, Log and
 // Discard are in view and on top as the prompt opens, with no scroll (the row it adds once put them below the capped
 // card's fold at 175 %), and Log is in the window and on top. In one column the box held ~125 px of a 229 px name — red on that layout.
@@ -52,7 +52,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, LAPTOP, QHD, UHD_200, UW5K, UWQHD, metrics, offMatrix } from './sizes.mjs'
+import { FHD, LAPTOP, SAFETY_CORE, QHD, UHD_200, UW5K, UWQHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** [window (probe/sizes.mjs), the size class it must come out as]. 700×800 is below any supported screen — the xs
@@ -471,11 +471,10 @@ async function measurePropMode({ size, zoom }) {
   }
 }
 
-/** The representative screens (probe/sizes.mjs CORE: the floor, a mid laptop, 1080p, 1440p, 4K at 200 %) at the app's
- *  100 %, plus the floor screen unscaled at the app's 100 % and 175 %, and 4K at 200 % at the app's 175 %. */
+/** The safety screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, the floor screen unscaled, a mid laptop, 1080p,
+ *  1440p, 4K at 200 %) at the app's 100 %, plus the floor screen at the app's 175 %, and 4K at 200 % at the app's 175 %. */
 const PROPMODE_SIZES = [
-  ...CORE.map((size) => ({ size, zoom: 1 })),
-  { size: LAPTOP, zoom: 1 },
+  ...SAFETY_CORE.map((size) => ({ size, zoom: 1 })),
   { size: LAPTOP, zoom: 1.75 },
   { size: UHD_200, zoom: 1.75 },
 ]

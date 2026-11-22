@@ -6,8 +6,8 @@
 // smaller than it was, in a shorter pane. The probe serves the REAL app
 // (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for probe/waterfalls-api.ts,
 // keys the radio with readings (100 W, ALC 30 %, SWR 1.2:1), opens FT8, Phone, CW and SSTV with the large meters
-// pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768 at
-// 100–175 % to 4K at 200 %, the app's own scale left to fit itself), and asserts:
+// pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768, the
+// comfort floor, to 4K at 200 %, the app's own scale left to fit itself), and asserts:
 //   1. THE DIAL IS HALF: each face's scale arc on screen is 50 % ± 5 points (± 10 % of the half) of 1.24.0's on the
 //      same page (BEFORE), in width and in height. ON THE ONE PAGE WHERE 1.24.0'S OWN FACE WAS SQUEEZED (UNSQUEEZED,
 //      FT at 1366×768 and 175 %), the upper bound is half of its unsqueezed face: a dial is drawn to its face's
@@ -31,7 +31,7 @@
 //      so each one's glyph box is at least 1.24.0's high, and on every face none overlaps another, the needle (which
 //      reads 100 W, so it points straight at "100"), the band, or the drawing's top edge.
 // THE CONTROLS, run every time: Phone at 1920×1080 100 % with 150 px taken from its log beside the pane must fail check
-// 3; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
+// 3; Phone at 1366×768 at 175 % (under the floor) with Stop TX pushed down 40 px must fail check 3's transmit half; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
 // scale taken away) must fail check 1, and FT8 at the floor (1366×768 175 %) with the numbers planted at twice 1.24.0's
 // size must fail check 4, and FT8 at 1920×1080 100 % with the numbers planted at half 1.24.0's size must fail check
 // 4's height. If any passes, its check cannot fail and the probe says so.
@@ -56,7 +56,9 @@ const STUB_API = join(UI, 'probe', '__txmeterspane-api.ts')
 // The supported screens (operator, 2026-11-12: laptops of the last 8–10 years, 1366×768 up, to 4K) at the OS's
 // display scaling, from ui/probe/sizes.mjs (`at()`: a CSS window of the screen divided by the scale, at that
 // devicePixelRatio), with the app's own scale left at its default (auto-fit), so the app fits itself as it does on
-// that laptop. The floor (1366×768 at 175 %, a 780×438 window) and every scaling of it, 1080p, 1200p, 1440p and 4K.
+// that laptop: 1366×768 at 100–175 %, 1080p, 1200p, 1440p and 4K. Under the comfort floor (1366×768 at 125–175 %, 1080p
+// at 150 %) the pane's own sizes are best effort and only check 3's transmit half is held (`safetyFaults`: Stop TX on
+// screen, topmost and where it stood with the pane hidden, and the TX strip's height).
 // The names are this probe's own (BEFORE is keyed by them).
 /** [name, window W, H (CSS px), device scale]. */
 const PAGES = [
@@ -391,6 +393,19 @@ const BARE = `(() => {
   }
 })()`
 
+/** Check 3's transmit half alone, for a page under the comfort floor: Stop TX on screen, topmost and where it stood
+ *  with the pane hidden (`bare`), and the TX strip as tall; empty when nothing is wrong. */
+function safetyFaults(tag, m, bare) {
+  const f = []
+  if (!bare) f.push('the page never drew with the pane hidden')
+  else {
+    if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
+    else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
+    if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
+  }
+  return f.map((s) => `${tag}: ${s}`)
+}
+
 /** What is wrong with one page: its dial and readout against 1.24.0's (`before`), its room against the same page with
  *  the pane hidden (`bare`); empty when nothing is. */
 function faults(tag, m, before, bare, view = null) {
@@ -460,7 +475,8 @@ try {
     const h0 = Object.fromEntries(bare?.panes ?? [])
     const gains = m.panes.filter(([id, h]) => h0[id] != null && h !== h0[id]).map(([id, h]) => `${id} ${h - h0[id] > 0 ? '+' : ''}${h - h0[id]}`)
     console.log(`txmeterspane-probe: ${tag} (${m.vp}): pane ${before?.pane} → ${m.pane.h} px; dial ${face.arc.w}×${face.arc.h} (1.24.0 ${before?.arc.join('×')}), ${face.above} px above it; value ${face.value.h} px (1.24.0 ${before?.value}), name ${face.label.h} px (1.24.0 ${before?.label}); the others against the pane hidden: ${gains.length ? gains.join(', ') : 'unchanged'}; Stop TX at ${m.stop?.at} (hidden: ${bare?.stop.at})`)
-    if (!before) red(`${tag}: no 1.24.0 measure to hold it to`)
+    if (w < 1366 || h < 768) for (const r of safetyFaults(`${tag} (under the comfort floor)`, m, bare)) red(r)
+    else if (!before) red(`${tag}: no 1.24.0 measure to hold it to`)
     else for (const r of faults(tag, m, before, bare, view)) red(r)
   }
   if (!PRINT && !ONLY) {
@@ -505,6 +521,16 @@ try {
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL the scale's numbers at half 1.24.0's size: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => /scale numbers are .* under 1\.24\.0's/.test(s))) red("CONTROL FAILED: halved scale numbers were not seen; the check cannot fail")
+  }
+  if (!PRINT && !ONLY) {
+    // THE UNDER-THE-FLOOR CONTROL: on a page under the comfort floor, Stop TX pushed down 40 px with the pane
+    // ticked (planted on that measure only) must be caught by the transmit half, or it cannot fail there.
+    const tag = 'Phone 1366×768 @175 % (under the comfort floor)'
+    const bare = await measure('phone', 'phone', [780, 438, 1.75], null, true)
+    const m = await measure('phone', 'phone', [780, 438, 1.75], '.op-btn.stop { position: relative !important; top: 40px !important }')
+    const caught = m ? safetyFaults(tag, m, bare) : []
+    console.log(`txmeterspane-probe: CONTROL Stop TX pushed down under the floor: caught ${JSON.stringify(caught)}`)
+    if (!caught.some((x) => x.includes('Stop TX'))) red('CONTROL FAILED: Stop TX moved under the floor was not seen; the transmit half cannot fail there')
   }
   if (code === 0 && !PRINT) console.log('txmeterspane-probe: PASS — every dial half of 1.24.0\'s with its readout no smaller, whole and in view, in a pane shorter than 1.24.0\'s that takes room only from itself (against the same page with it hidden: no floor changed, no pane outside its column giving up more than 1 px and those in it no more than its own height, the TX strip and Stop TX unmoved), on FT8, Phone, CW and SSTV at every size and zoom; the controls caught')
   process.exitCode = code

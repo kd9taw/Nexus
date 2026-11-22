@@ -3,13 +3,13 @@
 // The dock's Messages box (WSJT-X's message style) and Edit keys button sit in the dock row beside the
 // Call box, the serial and the transmit controls, and the Log QSO prompt sits at the top of the log
 // column above the strip's bottom-sticky commit block. At the representative screens (probe/sizes.mjs CORE:
-// 1366×768 at 175 %, the floor, to 4K at 200 %) the probe serves src/probe/jtty.tsx (the real JttyCockpit, header, waterfall and log strip
+// 1366×768, the comfort floor, to 4K at 200 %, and 1366×768 at 175 %) the probe serves src/probe/jtty.tsx (the real JttyCockpit, header, waterfall and log strip
 // included) with the app's own Vite config and asserts every part — Messages, Edit keys, the eight
 // F-keys, the prompt's words, Log QSO and Not now — is inside the window, held by each box that clips it,
 // and the topmost thing where it stands. Then the same with Edit keys pressed: the eight key boxes and
 // Defaults in place of the keys.
 //
-// THE FLOOR (2026-11-12) is measured as the app draws it there: at its own fit, 65 % (1366×768 at the OS's 175 % is a
+// 1366×768 AT 175 % (2026-11-12, under the comfort floor since 2026-11-21) is measured as the app draws it there: at its own fit, 65 % (1366×768 at the OS's 175 % is a
 // 780×438 window, which the app fits to 65 %), where every part is on screen unscrolled. At a PINNED 100 % the header,
 // the waterfall's own chrome and the dock alone (477 px) are taller than the 438 px window, so nothing in the panes can
 // be on screen unscrolled and the shell scrolls, as the layout contract has it: there the prompt's parts must be
@@ -28,11 +28,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FLOOR, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-/** [size, zoom, reach]: CORE at the app's 100 %, the floor at its own fit, and the floor pinned at 100 % judged by reach. */
-const SIZES = [[FLOOR, 0.65, false], [FLOOR, 1, true], ...CORE.filter((s) => s !== FLOOR).map((s) => [s, 1, false])]
+/** [size, zoom, reach]: CORE at the app's 100 % (from the comfort floor, 1366×768), and 1366×768 at the OS's 175 % (under
+ *  the floor) at its own fit and pinned at 100 % judged by reach: every part must stay reachable there too. */
+const SIZES = [[BELOW_FLOOR, 0.65, false], [BELOW_FLOOR, 1, true], ...CORE.map((s) => [s, 1, false])]
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const nameOf = ([s, zoom, reach]) => `${s.name}${zoom === 1 ? '' : ` at the app's ${Math.round(zoom * 100)} % (its fit)`}${reach ? ' pinned at 100 %, the prompt reached by the shell\'s scroll' : ''}`
 
@@ -92,8 +93,8 @@ try {
     code = code || 1
   }
   // THE REACH CONTROL: at the pinned floor, the prompt's words unpainted must be judged unreached at every scroll.
-  const r = await measure([FLOOR, 1, true], 'edit=0&hide=1')
-  console.log(`jtty-probe: REACH CONTROL ${nameOf([FLOOR, 1, true])}, the prompt's words unpainted: ${JSON.stringify(r?.seen ?? null)}`)
+  const r = await measure([BELOW_FLOOR, 1, true], 'edit=0&hide=1')
+  console.log(`jtty-probe: REACH CONTROL ${nameOf([BELOW_FLOOR, 1, true])}, the prompt's words unpainted: ${JSON.stringify(r?.seen ?? null)}`)
   if (!r || r.seen.promptText || !r.seen.logQso) {
     console.error('jtty-probe: REACH CONTROL FAILED — unpainted words were reached (or Log QSO was not); the reach check cannot be trusted')
     code = code || 1

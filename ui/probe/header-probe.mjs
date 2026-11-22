@@ -5,9 +5,9 @@
 // taken a whole line, they did exactly that whenever the cluster wrapped: ⊞ Panels and CAT alone at the
 // right under a REC alone at the left, a band of empty header above the scope (operator photo, CW on a
 // 1080p screen above 100 %). The probe serves src/probe/header.tsx with the app's own Vite config, in a
-// CW shell with a CW header's controls, across window widths from the floor's 780 px (1366×768 at 175 %,
-// probe/sizes.mjs) to 2560 at 100 %, at the app's own 110-175 % on 1920×1080, and at the OS's scaling on the
-// floor, 1080p and 4K (its fractional CSS pixel moves a wrap by a sub-pixel), and asserts at each: if the actions sit on a line below the last mode control,
+// CW shell with a CW header's controls, across window widths from the comfort floor's 1366 px (probe/sizes.mjs; under
+// it the layout is best effort) to 2560 at 100 %, at the app's own 110-125 % on 1920×1080 (its ceiling there), and at
+// the OS's scaling on 1080p and 4K (its fractional CSS pixel moves a wrap by a sub-pixel), and asserts at each: if the actions sit on a line below the last mode control,
 // the room left on that control's line is less than the actions' width; and nothing runs past the window.
 //
 // THE CONTROL, run every time: the same controls in the header's previous shape (`&old=on`). There the
@@ -21,7 +21,8 @@
 // waterfalls probe's stub, the station in plain FT8 with the New York QSO Party picked) is drawn with the
 // switch off and on at every screen of probe/sizes.mjs MATRIX, in English, German, French and Russian, and at
 // each the header must be exactly as tall and Stop TX exactly as far below the header's top: the switch adds
-// no header line. (Measured from the header's top because the TOP BAR's "Set operator", which the switch also
+// no header line. (Stop TX's place is a transmit-safety promise, so this part keeps the whole MATRIX, under the comfort
+// floor too.) (Measured from the header's top because the TOP BAR's "Set operator", which the switch also
 // shows, grows the top bar in French and Russian at the floor: a separate matter, printed, not failed.)
 // THE CONTROL: the chip's zero-cost slot taken away (its old sizing planted over it) must move the header at one
 // screen at least, or the check cannot fail and the probe says so.
@@ -33,13 +34,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD_125, FHD_150, FLOOR, MATRIX, UHD_150, UHD_200, metrics } from './sizes.mjs'
+import { FHD_125, FLOOR, MATRIX, UHD_150, UHD_200, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CASES = []
 for (let w = FLOOR.w; w <= 2560; w += 64) CASES.push({ w, h: 900, scale: 1, name: `${w}×900`, z: 1 })
-for (const z of [1.1, 1.25, 1.5, 1.75]) CASES.push({ w: 1920, h: 1080, scale: 1, name: '1920×1080', z })
-for (const s of [FLOOR, FHD_125, FHD_150, UHD_150, UHD_200]) CASES.push({ ...s, z: 1 })
+// The app's own scale on 1920×1080 stops at 125 % (useScale.ts `scaleCeiling`: the comfort floor).
+for (const z of [1.1, 1.25]) CASES.push({ w: 1920, h: 1080, scale: 1, name: '1920×1080', z })
+for (const s of [FHD_125, UHD_150, UHD_200]) CASES.push({ ...s, z: 1 })
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
@@ -120,7 +122,7 @@ try {
     console.error('header-probe: CONTROL FAILED — the previous shape never wasted a line here; the check cannot fail')
     code = code || 1
   }
-  if (code === 0) console.log(`header-probe: PASS — the header's actions never take a line they do not need, ${FLOOR.w} to 2560 wide, 110-175 % on 1920×1080 and the OS's 125-200 %`)
+  if (code === 0) console.log(`header-probe: PASS — the header's actions never take a line they do not need, ${FLOOR.w} to 2560 wide, 110-125 % on 1920×1080 and the OS's 125-200 % on 1080p and 4K`)
   code = Math.max(code, await contestSwitch())
   if (code === 0) console.log('header-probe: PASS — the contest switch adds no line to FT\'s header at any screen of the matrix, in en, de, fr and ru')
   process.exitCode = code

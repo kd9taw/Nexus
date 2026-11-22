@@ -483,6 +483,8 @@ export const IT: PartialCatalog = {
   "settings.workspace.scale.cap.label": "Scala massima (auto non la supera)",
   "settings.workspace.scale.cap.aria": "Scala massima dell'interfaccia",
   "settings.workspace.scale.cap.unreachable": "Questa finestra arriva solo fino a {{fits}}% — una finestra o un monitor più grandi sbloccano {{wanted}}%.",
+  "settings.workspace.scale.overFloor": "Oltre il {{max}}% questa finestra lascerebbe all'interfaccia meno di 1366×768 di spazio. Una finestra o un monitor più grandi consentono di più.",
+  "settings.workspace.scale.belowFloor": "Riduci il ridimensionamento dello schermo per il layout completo.",
   "settings.workspace.scale.auto.hint.tooSmall": "Adatta l'intera interfaccia alla finestra così nulla viene tagliato (attualmente {{scale}}%). Questa finestra arriva al massimo a {{fits}}% — alzare il limite non serve finché non ingrandisci la finestra, o passi a Manuale per forzare una scala più grande.",
   "settings.workspace.scale.auto.hint.limited": "Adatta l'intera interfaccia alla finestra così nulla viene tagliato (attualmente {{scale}}%). Questa finestra arriva fino a {{fits}}%; limiti più alti richiedono una finestra o un monitor più grandi. Il waterfall resta nitido.",
   "settings.workspace.scale.auto.hint.full": "Adatta l'intera interfaccia alla finestra così nulla viene tagliato (attualmente {{scale}}%). Il waterfall resta nitido. Alza il massimo per i monitor grandi.",

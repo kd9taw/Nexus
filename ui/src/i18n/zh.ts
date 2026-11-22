@@ -458,6 +458,8 @@ export const ZH: PartialCatalog = {
   "settings.workspace.scale.cap.label": "最大缩放（自动不超过）",
   "settings.workspace.scale.cap.aria": "UI 最大缩放",
   "settings.workspace.scale.cap.unreachable": "此窗口最多只能适配到 {{fits}}%——放大窗口或使用更大显示器可解锁 {{wanted}}%。",
+  "settings.workspace.scale.overFloor": "超过 {{max}}% 后，此窗口留给界面的空间将小于 1366×768。更大的窗口或显示器可以放大更多。",
+  "settings.workspace.scale.belowFloor": "调低显示缩放以查看完整布局。",
   "settings.workspace.scale.auto.hint.tooSmall": "将整个界面适配到窗口，确保不被裁切（当前 {{scale}}%）。此窗口最大为 {{fits}}%——在放大窗口前提高上限无济于事，或切换到手动以强制更大缩放。",
   "settings.workspace.scale.auto.hint.limited": "将整个界面适配到窗口，确保不被裁切（当前 {{scale}}%）。此窗口最多适配到 {{fits}}%；更大的上限需要更大的窗口或显示器。瀑布图仍保持清晰。",
   "settings.workspace.scale.auto.hint.full": "将整个界面适配到窗口，确保不被裁切（当前 {{scale}}%）。瀑布图仍保持清晰。大显示器可提高上限。",

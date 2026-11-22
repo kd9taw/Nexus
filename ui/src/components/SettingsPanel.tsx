@@ -323,7 +323,7 @@ import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvMode
 // picker's options and the derived default can never name different numbers.
 import { APRS_FREQS, BEACON_SYMBOLS, NORTH_AMERICA, aprsChannelForGrid } from '../aprsBeacon'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
-import { SCALE_STEPS, fitScale } from '../useScale'
+import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
 import type { Density } from '../useDensity'
 import type { TextSize } from '../useTextSize'
 import type { Theme, ThemeChoice } from '../useTheme'
@@ -1482,9 +1482,17 @@ export function SettingsPanel({
   const [autoCeil, setAutoCeil] = useState<Scale>(() =>
     fitScale(window.innerWidth, window.innerHeight, MAX_STEP),
   )
+  // The comfort-floor ceiling (useScale.ts `scaleCeiling`): no step above it is offered, Manual
+  // or Auto cap, because it would leave the layout less than 1366×768 of room in this window.
+  // useScale clamps a stored choice above it; this keeps the picker from offering one.
+  const [floorCeil, setFloorCeil] = useState<Scale>(() =>
+    scaleCeiling(window.innerWidth, window.innerHeight),
+  )
   useEffect(() => {
-    const onResize = () =>
+    const onResize = () => {
       setAutoCeil(fitScale(window.innerWidth, window.innerHeight, MAX_STEP))
+      setFloorCeil(scaleCeiling(window.innerWidth, window.innerHeight))
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [MAX_STEP])
@@ -4813,7 +4821,9 @@ export function SettingsPanel({
                         // past the fit, so every chip > autoCeil yields the SAME scale
                         // (the operator's "150 == 175" — a dead option). Re-enables
                         // when the window/monitor grows.
-                        const unreachable = s > autoCeil
+                        // Above the comfort-floor ceiling says that reason instead.
+                        const overFloor = s > floorCeil
+                        const unreachable = overFloor || s > autoCeil
                         return (
                           <button
                             key={s}
@@ -4822,12 +4832,14 @@ export function SettingsPanel({
                             aria-pressed={scaleCap === s}
                             disabled={unreachable}
                             title={
-                              unreachable
-                                ? t('settings.workspace.scale.cap.unreachable', {
-                                    fits: autoCeil,
-                                    wanted: s,
-                                  })
-                                : undefined
+                              overFloor
+                                ? t('settings.workspace.scale.overFloor', { max: floorCeil })
+                                : unreachable
+                                  ? t('settings.workspace.scale.cap.unreachable', {
+                                      fits: autoCeil,
+                                      wanted: s,
+                                    })
+                                  : undefined
                             }
                             onClick={() => onScaleCapChange(s)}
                           >
@@ -4902,6 +4914,12 @@ export function SettingsPanel({
                           type="button"
                           className={`theme-chip${scale === s ? ' active' : ''}`}
                           aria-pressed={scale === s}
+                          disabled={s > floorCeil}
+                          title={
+                            s > floorCeil
+                              ? t('settings.workspace.scale.overFloor', { max: floorCeil })
+                              : undefined
+                          }
                           onClick={() => onScaleModeChange(s)}
                         >
                           {s}%

@@ -27,18 +27,19 @@
 // grid across its face (inset past its round corners) the topmost element is the button. While it reads, every
 // element takes pointer events, so a notice that lets clicks through still counts as covering what it hides.
 //
-// AND THE TAB WALK (FT, plain, 150/175 % up to 1366×768): real Tab through the shell; no focused control may have its
+// AND THE TAB WALK (FT, plain, every pinned scale up to 1366×768; a red at the comfort floor, printed under it, where the
+// layout is best effort): real Tab through the shell; no focused control may have its
 // centre behind the QSO strip's parked line (it covered 36 Tab stops at 900×600 / 175 % before the shell's scroll
 // padding read the parked line's height).
 //
-// AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the floor (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
+// AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the smallest window (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
 // where a fresh layout (the window resized away and back) puts it, so the waterfall's divider re-fit to the header.
 //
 // AND THE STOP LAYER (a modal open): one real click at Stop TX on FT's parked line, and at Stop TX and SSTV's own Stop in its
 // squeezed bar while sending, stops exactly once.
 //
-// THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 175 % must be caught, and so must the
-// shell's scroll padding taken away there (a Tab stop behind the parked line). If one is not, its check cannot fail and
+// THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 100 % must be caught, and so must the
+// shell's scroll padding taken away on FT at 1366×768 at the OS's 175 % (a Tab stop behind the parked line). If one is not, its check cannot fail and
 // the probe says so instead of passing.
 //
 // SCOPE. The default is the CI matrix below. STOPVIS_FULL=1 runs every size × scale × language; STOPVIS_VIEWS,
@@ -51,7 +52,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
+import { BELOW_FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -72,13 +73,19 @@ const OFF = [[700, 800], [900, 600], [1200, 750]]
  *  The scale is the app's own; the floor's row is 1366×768 at the OS's 175 % (a 780×438 window at ratio 1.75), the same
  *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % and at the OS's 200 %. */
 const CI = [
-  ['175', [[700, 800], [900, 600], px(LAPTOP)], ['en', 'ru']],
-  ['150', [[900, 600], px(LAPTOP)], ['en']],
+  // The app's own 150 and 175 % now stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so the windows these
+  // rows held at those scales (700×800 and 900×600 at 175 %, 900×600 at 150 %, 1366×768 at both) are drawn at their
+  // EFFECTIVE size at the app's 100 %: the same layouts, kept as transmit-safety rows under the floor; and the floor
+  // screen itself at 100 %, where a stored 175 % pin lands now.
+  ['100', [[400, 457], [514, 342], [780, 438], px(LAPTOP)], ['en', 'ru']],
+  ['100', [[600, 400], [910, 512]], ['en']],
   // …and the redesign's ultra-wides (probe/sizes.mjs SPEC): 3440×1440 and 4K are the xxl tier, 5120×2160 the xxxl.
-  ['100', [px(FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
-  ['auto', [[1200, 750], px(FLOOR)], ['en']],
+  ['100', [px(BELOW_FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
+  ['auto', [[1200, 750], px(BELOW_FLOOR)], ['en']],
 ]
 const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
+// The app's 125-175 % here are held to the comfort-floor ceiling on each window (useScale.ts `scaleCeiling`): a row's
+// label is the stored pin, and on a window under 2560×1440 it draws at the ceiling (100 % up to 1600×900, 125 % on 1080p).
 const FULL = [
   ['175', FULL_SIZES, ALL_LOCS], ['150', FULL_SIZES, ALL_LOCS], ['125', FULL_SIZES, ALL_LOCS],
   ['100', FULL_SIZES, ALL_LOCS], ['auto', FULL_SIZES, ALL_LOCS],
@@ -290,7 +297,9 @@ async function tabWalk(p) {
   await p.evaluate(`(() => { document.activeElement?.blur?.(); document.querySelector('main.operate-cockpit').scrollTop = 0; return 1 })()`)
   return hidden
 }
-const TAB_SIZES = (W, H) => W <= 1366 && H <= 800
+// Windows the app can still draw (the smallest is 1366×768 at the OS's 175 %): the effective windows below it stand for
+// the app's old 150-175 % on a small window, which the comfort-floor ceiling took away, and hold Stop TX only.
+const TAB_SIZES = (W, H) => W <= 1366 && H <= 800 && W >= 780 && H >= 438
 
 const POLLED = new Set(['sstv', 'jtty'])
 const rows = []
@@ -324,11 +333,17 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
             // The first-run state is only a test while the nudge is drawn: printed per row, so a nudge that moved off a
             // screen reads as such, and a page that never drew it anywhere is a red below.
             if (state === 'firstRun') { row.nudge = !!m?.nudge; nudgeRows.push(row) }
-            if (route === 'operate' && state === 'plain' && scale !== 'auto' && Number(scale) >= 150 && TAB_SIZES(W, H)) {
+            // Every pinned scale: above 100 % the app's own scale is held to the floor ceiling on these windows.
+            if (route === 'operate' && state === 'plain' && scale !== 'auto' && TAB_SIZES(W, H)) {
               const hidden = await tabWalk(p)
-              if (hidden.length) {
-                reds.push(`${label} ${sz} ${scale} ${loc} plain: Tab focuses ${hidden.length} controls behind the parked QSO-strip line (${hidden.slice(0, 8).join(', ')})`)
-                console.log('RED ' + reds[reds.length - 1])
+              const what = `${label} ${sz} ${scale} ${loc} plain: Tab focuses ${hidden.length} controls behind the parked QSO-strip line${hidden.length ? ` (${hidden.slice(0, 8).join(', ')})` : ''}`
+              // Under the comfort floor (1366×768) the layout is best effort and this is printed, not failed: only Stop
+              // TX's own rows hold there. At the floor and above it is a red.
+              if (!hidden.length) console.log(`TAB ${what}`)
+              else if (W < 1366 || H < 768) console.log(`NOTE (under the comfort floor, best effort) ${what}`)
+              else {
+                reds.push(what)
+                console.log('RED ' + what)
               }
             }
             if (!row.stops.length && !p.told) { p.told = true; console.log(`${label} ${sz} ${scale} ${loc} ${state}: NO STOP TX — page errors: ${JSON.stringify(await p.evaluate('(window.__errs || []).slice(-4)').catch((e) => String(e)))}; page: ${await p.evaluate(`JSON.stringify({ hash: location.hash, mains: [...document.querySelectorAll('main')].map((m) => m.className.slice(0, 40) + (m.closest('[hidden]') ? ' [hidden]' : '') + ' ' + Math.round(m.getBoundingClientRect().height)), stops: [...document.querySelectorAll('.op-btn.stop')].map((b) => Math.round(b.getBoundingClientRect().width) + (b.closest('[hidden]') ? 'H' : '')), text: document.body.innerText.slice(-500) })`).catch((e) => String(e))}`) }
@@ -353,7 +368,7 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
 // waterfall's divider must re-fit to that, as a fresh layout would: Stop TX is measured as the state leaves it, the window
 // is then resized away and back (every divider re-fits on that), and Stop TX must stand where it stood. A divider that
 // re-fit only on the shell's own resize left the waterfall at its old height and Stop TX 28 px off on CAT lost.
-const FRESH = [['100', px(FLOOR)], ['100', px(LAPTOP)], ['auto', px(FLOOR)], ['auto', px(LAPTOP)]]
+const FRESH = [['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)], ['auto', px(BELOW_FLOOR)], ['auto', px(LAPTOP)]]
 const stopY = `(() => { const b = document.querySelector('main.operate-cockpit .cockpit-qso .op-btn.stop'); return b ? Math.round(b.getBoundingClientRect().top * 10) / 10 : null })()`
 async function freshCheck(p, [W, H, D = 1], plant = null) {
   await settle(p)
@@ -409,7 +424,7 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
 // THE CONTROL: a box planted over FT's Stop TX must be caught.
 let control = null
 {
-  const p = await openPage('operate', [900, 600], '175', 'en')
+  const p = await openPage('operate', [900, 600], '100', 'en')
   try {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
@@ -427,7 +442,7 @@ let control = null
 // THE TAB CONTROL: the shell's scroll padding taken away must leave a Tab stop behind FT's parked line.
 let tabControl = null
 {
-  const p = await openPage('operate', [900, 600], '175', 'en')
+  const p = await openPage('operate', px(BELOW_FLOOR), '100', 'en')
   try {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
@@ -436,15 +451,16 @@ let tabControl = null
     await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.layout.single { scroll-padding-bottom: 0 !important }'; document.head.appendChild(s); return 1 })()`)
     const hidden = await tabWalk(p)
     tabControl = hidden.length > 0
-    console.log(`CONTROL — FT 900×600 175 % with the shell's scroll padding taken away: ${hidden.length} Tab stops behind the parked line${hidden.length ? ' (caught)' : ''}`)
+    console.log(`CONTROL — FT ${lab(px(BELOW_FLOOR))} 100 % with the shell's scroll padding taken away: ${hidden.length} Tab stops behind the parked line${hidden.length ? ' (caught)' : ''}`)
   } finally {
     await p.close()
   }
 }
 
 // THE STOP LAYER OVER A PARKED STRIP AND A SQUEEZED BAR (components/StopLayer): with a modal open over the whole window,
-// a real click at Stop TX's own place on FT's parked line (900×600 / 175 %), and at Stop TX and at SSTV's own Stop in its
-// squeezed bar while SSTV is sending under an alarm (900×600 / 175 %, ru), stops exactly once, through the layer's mirror.
+// a real click at Stop TX's own place on FT's parked line (1366×768 at the OS's 175 %, the smallest window there is now
+// that the app's own scale stops at the comfort-floor ceiling), and at Stop TX and at SSTV's own Stop in its squeezed bar
+// while SSTV is sending under an alarm (searched for, ru first), stops exactly once, through the layer's mirror.
 // The control: the stop layer taken away, the same click stops nothing (the modal takes it).
 async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null) {
   const p = await openPage(route, size, scale, loc)
@@ -473,17 +489,19 @@ async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null)
   }
 }
 const MIRROR = [
-  ['FT parked line, Stop TX', 'operate', [900, 600], '175', 'en', 'plain', 'main.operate-cockpit .cockpit-qso .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, Stop TX', 'sstv', null, '175', null, 'keyedAlarm', 'main.sstv-view .cockpit-txstrip .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '175', null, 'keyedAlarm', 'main.sstv-view .sstv-tx-bar .sstv-tx-stop', 'sstv'],
+  ['FT parked line, Stop TX', 'operate', px(BELOW_FLOOR), '100', 'en', 'plain', 'main.operate-cockpit .cockpit-qso .op-btn.stop', 'halts'],
+  ['SSTV squeezed bar, Stop TX', 'sstv', null, '100', null, 'keyedAlarm', 'main.sstv-view .cockpit-txstrip .op-btn.stop', 'halts'],
+  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '100', null, 'keyedAlarm', 'main.sstv-view .sstv-tx-bar .sstv-tx-stop', 'sstv'],
 ]
 /** Where SSTV's bar really squeezes while sending under an alarm, the first of these: the shell's room depends on the top
  *  bar and the header, which other changes move (a top bar that no longer grows for a status message squeezes far less),
  *  so the case is searched for, and asserted squeezed, never assumed. */
-const SQUEEZE_AT = [[[900, 600], 'ru'], [[900, 600], 'ja'], [[800, 520], 'ru'], [[700, 500], 'ja'], [[640, 480], 'ru']]
+// The app's own 175 % no longer reaches a small window (the comfort-floor ceiling), so after the smallest real window the
+// search tries the EFFECTIVE windows it used to measure at the app's 100 %: 900×600, 800×520, 700×500 and 640×480 at 175 %.
+const SQUEEZE_AT = [[px(BELOW_FLOOR), 'ru'], [px(BELOW_FLOOR), 'ja'], [[514, 342], 'ru'], [[514, 342], 'ja'], [[457, 297], 'ru'], [[400, 285], 'ja'], [[365, 274], 'ru']]
 async function squeezedSstv() {
   for (const [size, loc] of SQUEEZE_AT) {
-    const p = await openPage('sstv', size, '175', loc)
+    const p = await openPage('sstv', size, '100', loc)
     try {
       let m = null
       for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
@@ -499,8 +517,8 @@ const mirrorReds = []
 let mirrorControl = null
 if (process.env.STOPVIS_MIRROR !== '0' && wantViews.includes('FT')) {
   const sqAt = await squeezedSstv()
-  if (!sqAt) mirrorReds.push(`stop layer — SSTV: no size of ${SQUEEZE_AT.map(([[w, h], l]) => `${w}×${h} ${l}`).join(', ')} at 175 % squeezes the bar while sending under an alarm: the squeezed-bar cases cannot run`)
-  else console.log(`stop layer — SSTV's bar squeezes at ${sqAt[0].join('×')} 175 % ${sqAt[1]}`)
+  if (!sqAt) mirrorReds.push(`stop layer — SSTV: no size of ${SQUEEZE_AT.map(([s, l]) => `${lab(s)} ${l}`).join(', ')} at 100 % squeezes the bar while sending under an alarm: the squeezed-bar cases cannot run`)
+  else console.log(`stop layer — SSTV's bar squeezes at ${lab(sqAt[0])} 100 % ${sqAt[1]}`)
   for (const [what, route, size, scale, loc, ...rest] of MIRROR) {
     const sstv = route === 'sstv'
     if (sstv && !sqAt) continue
@@ -517,7 +535,7 @@ if (process.env.STOPVIS_MIRROR !== '0' && wantViews.includes('FT')) {
 // THE PROMPT TO LOG BESIDE THE STOPS (2026-11-13). The prompt to log (LogConfirm) is a card over the whole window, capped
 // to the window's height. At 1366×768 at 175 % (the floor, a 780×438 window) that card stood over every cockpit's stop
 // controls, so their stop-layer mirrors were drawn over the card's own boxes: a click meant for the Comment box was a Stop TX.
-// On every cockpit, at the floor (the app's fit and 100 %) and 1366×768 at the app's 175 %, with a contact waiting to be
+// On every cockpit, at 1366×768 at the OS's 175 % (the app's fit and 100 %) and 1366×768, with a contact waiting to be
 // logged: no stop control (`[data-stop-control]`, other than the card's own) may meet the card, the card is wholly inside the
 // window, and Stop TX must be on screen and reachable — the topmost thing at its centre is Stop TX or its mirror. Whether Log
 // shows without a scroll is printed. THE CONTROL: the card centred over the whole window again must meet one.
@@ -559,7 +577,7 @@ async function logCard(route, size, scale, css = null) {
 const logReds = []
 let logControl = null
 if (process.env.STOPVIS_LOG !== '0') {
-  const LOG_AT = [['auto', px(FLOOR)], ['100', px(FLOOR)], ['175', px(LAPTOP)]]
+  const LOG_AT = [['auto', px(BELOW_FLOOR)], ['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)]]
   for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) for (const [scale, size] of LOG_AT) {
     const r = await logCard(route, size, scale)
     const at = `${label} ${lab(size)} ${scale}`
@@ -573,7 +591,7 @@ if (process.env.STOPVIS_LOG !== '0') {
   }
   // The control: the card's placement taken away, so it is centred over the whole window as before (base's layout).
   // The room is the backdrop's padding and the card's own width and height (LogConfirm), so all three are put back.
-  const c = await logCard('operate', px(FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
+  const c = await logCard('operate', px(BELOW_FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
   logControl = !!c && c.rows.some((x) => x.meets)
   console.log(`CONTROL — FT at the floor (100 %), the prompt centred over the whole window: ${c ? (logControl ? 'it meets a stop (caught)' : 'it meets none') : 'never drew'}`)
 }
@@ -586,12 +604,14 @@ if (process.env.STOPVIS_LOG !== '0') {
 // case: the card held where it opened (its room pinned) must meet a stop after the same change.
 const LOG_MOVES = [
   // [view, route, scale, size, state] — where that change moved a stop into the room the card opened in (measured on
-  // the tree before the fix: Stop TX on the strip, and SSTV's own Stop as it starts to send).
-  ['Phone', 'phone', '175', [900, 600], 'keyed'],
-  ['CW', 'cw', '175', [900, 600], 'keyedAlarm'],
-  ['JS8', 'js8', '175', [900, 600], 'keyed'],
+  // the tree before the fix: Stop TX on the strip, and SSTV's own Stop as it starts to send). Measured with the app's own
+  // 175 % on 900×600 and 700×800; that scale now stops at the comfort-floor ceiling, so the same EFFECTIVE windows are
+  // drawn at the app's 100 % (514×342 and 400×457), where the change still moves a stop into the card's room.
+  ['Phone', 'phone', '100', [514, 342], 'keyed'],
+  ['CW', 'cw', '100', [514, 342], 'keyedAlarm'],
+  ['JS8', 'js8', '100', [514, 342], 'keyed'],
   ['SSTV', 'sstv', '100', px(FLOOR_150), 'keyed'],
-  ['SSTV', 'sstv', '175', [700, 800], 'worst'],
+  ['SSTV', 'sstv', '100', [400, 457], 'worst'],
 ]
 async function logMove(route, scale, size, state, pin) {
   const p = await openPage(route, size, scale, 'en')
@@ -660,7 +680,7 @@ console.log(`\n${rows.length} rows (${VIEWS.filter(([l]) => wantViews.includes(l
       (hidden.length ? `; not on screen: ${[...new Set(hidden.map((r) => `${r.view} ${r.W}×${r.H} ${r.scale} ${r.loc}`))].slice(0, 12).join(', ')}` : ''))
   }
 }
-if (control !== true) console.log(`CONTROL FAILED: a box planted over FT's Stop TX at 900×600 / 175 % was ${control === null ? 'never measured' : 'not caught'}`)
+if (control !== true) console.log(`CONTROL FAILED: a box planted over FT's Stop TX at 900×600 / 100 % was ${control === null ? 'never measured' : 'not caught'}`)
 if (errors) { console.log(`stopvisible: ${errors} screens never drew`); process.exit(2) }
 {
   const all = rows.filter((r) => r.squeezed)

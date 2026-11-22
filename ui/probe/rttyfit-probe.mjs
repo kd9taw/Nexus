@@ -4,8 +4,9 @@
 // had fit before (1.21.0): 117 px at 1920×1080 with the UI pinned at 150 %, and more than before at 1366×768 at
 // 125 % and 150 %. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/waterfalls-api.ts (the waterfalls probe's answers), opens RTTY with fresh storage at the
-// common screens (probe/sizes.mjs: the floor, 1366×768 at 175 %, to 4K at 200 %, OS-scaled where named; at the
-// zoom the app fits there) and at the app's 125 % and 150 % pinned on 1920×1080 and 1366×768, with the tuning scope shown (its default) and hidden, and asserts:
+// common screens (probe/sizes.mjs: 1366×768 at 175 %, under the comfort floor, to 4K at 200 %, OS-scaled where named;
+// at the zoom the app fits there) and at stored 125 % and 150 % pins on 1920×1080 and 1366×768 (held to the comfort-floor
+// ceiling), with the tuning scope shown (its default) and hidden, and asserts:
 //   1. THE COCKPIT SCROLLS NO MORE THAN 1.21.0 DID: `main.rtty-cockpit`'s own scroll range (the deficit valve,
 //      which scrolls the header away) is at most BEFORE's for that size, measured with this probe on 1.21.0;
 //      0 wherever it was 0. The page itself never scrolls.
@@ -14,7 +15,7 @@
 //      still there).
 //   3. The tuning scope's nudges and words are on screen and its column does not scroll, wherever the cockpit
 //      does not scroll.
-// THE CONTROL, run every time: a planted 120 px margin under the waterfall strip at 1920×1080 / 150 % must
+// THE CONTROL, run every time: a planted 120 px margin under the waterfall strip at 1366×768 / 100 % must
 // make check 1 fail. If it passes, the check cannot fail and the probe says so instead of passing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the page never drew RTTY
@@ -24,16 +25,19 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FHD_125, FHD_150, FLOOR, LAPTOP, MID_1536, QHD, UHD_200, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FHD_125, FHD_150, FLOOR, FLOOR_125, FLOOR_150, MID_1536, QHD, UHD_200, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__rttyfit-api.ts')
-/** A screen (probe/sizes.mjs) and the app's pinned UI scale, or null for the app's own fit. */
+/** A screen (probe/sizes.mjs) and the app's pinned UI scale, or null for the app's own fit. The app's own 150 % on
+ *  1920×1080 and 125/150 % on 1366×768 now stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so those
+ *  rows are drawn at their EFFECTIVE windows pinned at 100 % (the OS's same scaling on those screens: 1280×720,
+ *  1092×614, 910×512), held to the ceilings 1.21.0 had at those scales. */
 const SIZES = [
-  [FLOOR, null], [FHD_150, null], [FHD_125, null], [LAPTOP, null], [MID_1536, null], [FHD, null], [QHD, null], [UHD_200, null],
-  [FHD, '125'], [FHD, '150'], [LAPTOP, '125'], [LAPTOP, '150'],
+  [BELOW_FLOOR, null], [FHD_150, null], [FHD_125, null], [FLOOR, null], [MID_1536, null], [FHD, null], [QHD, null], [UHD_200, null],
+  [FHD, '125'], [FHD_150, '100'], [FLOOR_125, '100'], [FLOOR_150, '100'],
 ]
 /** The most the cockpit may scroll at each size, its own CSS px (`scrollHeight - clientHeight` of the shell), with
  *  the tuning scope shown or hidden. Measured with this probe on 1.21.0, in its default layout (scope shown):
@@ -43,11 +47,15 @@ const SIZES = [
  *  (117 / 281 / 379); the scope no longer changes RTTY's height, so both are held to the same ceiling. */
 const BEFORE = {
   '1366×768 fit': 0, '1536×864 fit': 0, '1920×1080 fit': 0, '2560×1440 fit': 0,
-  '1920×1080 125 %': 0, '1920×1080 150 %': 0, '1366×768 125 %': 141, '1366×768 150 %': 239,
+  '1920×1080 125 %': 0,
+  // 1.21.0's 1920×1080 / 150 % and 1366×768 / 125 % and 150 %, at their effective windows pinned at 100 % (see SIZES).
+  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 141, [`${FLOOR_150.name} 100 %`]: 239,
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)
-  [`${FLOOR.name} fit`]: 0, [`${FHD_150.name} fit`]: 0, [`${FHD_125.name} fit`]: 0, [`${UHD_200.name} fit`]: 0,
+  [`${BELOW_FLOOR.name} fit`]: 0, [`${FHD_150.name} fit`]: 0, [`${FHD_125.name} fit`]: 0, [`${UHD_200.name} fit`]: 0,
+  // The control's page (below): the floor pinned at 100 %, the tightest window at or above the comfort floor.
+  '1366×768 100 %': 0,
 }
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true } })
 const NO_TUNING = { 'nexus.panels.rtty.main': JSON.stringify({ v: 1, state: { tuning: 'removed' }, share: {} }) }
@@ -202,7 +210,7 @@ try {
     console.log(`rttyfit-probe: ${tag.padEnd(22)} tuning scope ${row.join(' · tuning scope ')}`)
   }
   // THE CONTROL.
-  const size = [FHD, '150']
+  const size = [FLOOR, '100']
   const m = await measure(size, {}, PLANT)
   const caught = m ? reds(tagOf(size), 0, m).filter((r) => r.includes('cockpit scrolls')) : []
   if (caught.length === 0) red(`CONTROL FAILED — a planted 120 px margin under the strip passed check 1 (cockpit scrolls ${m?.valve}); the check cannot fail`)

@@ -9240,6 +9240,8 @@ export const ES: PartialCatalog = {
   "settings.workspace.scale.cap.aria": "Escala máxima de la interfaz",
   "settings.workspace.scale.cap.label": "Escala máxima (auto no la pasa)",
   "settings.workspace.scale.cap.unreachable": "En esta ventana solo cabe hasta el {{fits}}% — con una ventana o un monitor mayor se llega al {{wanted}}%.",
+  "settings.workspace.scale.overFloor": "Por encima del {{max}}% esta ventana dejaría al diseño menos de 1366×768 de espacio. Una ventana o un monitor mayor permite más.",
+  "settings.workspace.scale.belowFloor": "Reduce la escala de la pantalla para ver el diseño completo.",
   "settings.workspace.scale.label": "Escala de la interfaz",
   "settings.workspace.scale.manual": "Manual",
   "settings.workspace.scale.manual.hint": "Escala fija. Pasa a Auto para ajustar la interfaz a la ventana automáticamente.",

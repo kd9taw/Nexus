@@ -4,8 +4,8 @@
 // SAME full width and the SAME default height, 25 % of its cockpit — FT8/FT4 in both layouts, Phone, CW, JS8,
 // JTTY, PSK, RTTY and Tempo. SSTV keeps its bigger stage (its decoded picture shows there): its width is checked,
 // its height is not. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and
-// src/api.ts swapped for probe/waterfalls-api.ts, opens each mode with fresh storage at the floor (1366×768 at
-// 175 %), 1366×768, 1920×1080, 2560×1440 and 4K at 200 % (probe/sizes.mjs; the app fits its own zoom, as it does
+// src/api.ts swapped for probe/waterfalls-api.ts, opens each mode with fresh storage at 1366×768 at
+// 175 %, the comfort floor (1366×768), 1920×1080, 2560×1440 and 4K at 200 % (probe/sizes.mjs; the app fits its own zoom, as it does
 // on those screens), and measures the strip each
 // waterfall's height divider sizes. It asserts:
 //   1. THE DEFAULT IS 25 % OF THE COCKPIT: the height the divider announces is 25 % of its shell's content box,
@@ -31,8 +31,7 @@
 //      on screen, the topmost thing where it stands, inside the scope, and its header row not overflowing; a
 //      click turns it to Fast and it is still on screen. Phone shows no such switch.
 //   5. PHONE'S LEFT SIDE: with Band Activity on the side, the scope is exactly as wide as without it, and the side
-//      starts under the TX strip. TEMPO, STACKED (the floor at a pinned 100 %): its strip is 25 % of the window and
-//      stands clear of the cell under it.
+//      starts under the TX strip. (Tempo's stacked collapse is below md, under the comfort floor: best effort.)
 //   8. CW ON A RADIO WITH ITS OWN SCOPE (2026-11-04): its scope strip opens at 40 % of the cockpit (clamped by the
 //      divider's range) in each of the RF / Audio / Both views, with Stop TX and Tune on screen; with no scope of its
 //      own it opens at 25 % (check 1).
@@ -51,7 +50,7 @@
 // THE CONTROLS, run every time: JS8 with its divider moved one step (the default no longer 25 %) must fail check
 // 1, and Phone with a planted 360 px margin beside its scope must fail check 2. If either passes, the checks
 // cannot fail and the probe says so instead of passing.
-// Check 8's: the radio-scope CW page held to 25 % must fail. Check 9's: FT at the floor with its waterfall's floor taken off
+// Check 8's: the radio-scope CW page held to 25 % must fail. Check 9's: FT at 1366×768 at 175 % with its waterfall's floor taken off
 // (the shape that shipped) must draw too little picture. RTTY's two (6): a planted ceiling on its strip must fail the
 // Check 11's: RTTY with its strip's height pinned from the sheet (what a re-fit on every frame did) must not follow.
 // common height, and a planted 60 px square must fail the scope's size. The CW switch's (7): a planted cover over
@@ -64,7 +63,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, QHD, UHD_200, css, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, LAPTOP, QHD, UHD_200, css, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -72,7 +71,7 @@ const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 // Served under a name with no file behind it, beside the source (so its relative import resolves the same):
 // the dependency scan reads files from disk, and the source alone lacks most of api.ts's exports.
 const STUB_API = join(UI, 'probe', '__waterfalls-api.ts')
-const SIZES = [FLOOR, LAPTOP, FHD, QHD, UHD_200]
+const SIZES = [BELOW_FLOOR, FLOOR, FHD, QHD, UHD_200]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true } })
 /** [name, hash, extra storage]. Roster is FT's stock layout. */
 const VIEWS = [
@@ -537,21 +536,6 @@ try {
       for (const r of hidefRed(`CW at ${tag} after a click`, m, 'Fast')) red(r)
     }
   }
-  // Tempo stacked: the floor at a pinned 100 % is the narrow collapse.
-  {
-    const m = await measure('chat', FLOOR, { 'nexus.workspace': 'msg', 'nexus-ui-scale-mode': '100' })
-    if (!m) red('Tempo stacked: no waterfall')
-    else {
-      // The sheet's rule, max(min(8em, 28 %), 25 %), in the strip's own em: at the floor 8em is what wins, and 8 × 16
-      // (the root's em) asked 123 px of a 112 px strip that is 25.6 % of the window.
-      const want = Math.max(Math.min(8 * m.fontPx, 0.28 * m.vhEff), 0.25 * m.vhEff)
-      console.log(`waterfalls-probe: Tempo stacked (${m.vp}) at ${FLOOR.name} 100 %: strip ${m.px.w} × ${m.px.h} px (25 % of the window: ${want.toFixed(0)}), next cell at ${m.next}`)
-      if (!/^(sm|xs)$/.test(m.vp)) red(`Tempo stacked: the viewport is ${m.vp}, not the collapse — the case tests nothing`)
-      if (Math.abs(m.stripCs - want) > 3) red(`Tempo stacked: the strip is ${m.stripCs.toFixed(0)} CSS px, not 25 % of the window (${want.toFixed(0)})`)
-      if (m.next != null && m.next < m.px.bottom) red('Tempo stacked: the cell under the strip starts inside it')
-    }
-  }
-
   // 8. CW ON A RADIO WITH ITS OWN SCOPE (2026-11-04): the strip opens at 40 % of the cockpit, in each of the
   // RF / Audio / Both views (the view chip never moves Stop TX), with Stop TX and Tune on screen. Check 1
   // above is the other half: CW on a radio with no scope of its own still opens at 25 %.
@@ -606,22 +590,22 @@ try {
     else console.log(`waterfalls-probe: CONTROL — RTTY with ${what}: ${caught[0]} (caught)`)
   }
 
-  // Check 9's control: FT at the floor as it shipped in 1.24.0 (no waterfall floor, the lower region's at 35 %).
+  // Check 9's control: FT at 1366×768 at 175 % as it shipped in 1.24.0 (no waterfall floor, the lower region's at 35 %).
   {
-    const m = await measure('operate', FLOOR, {}, async (evaluate) => {
+    const m = await measure('operate', BELOW_FLOOR, {}, async (evaluate) => {
       await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-waterfall { min-height: 0 !important } .cockpit-lower { min-height: min(18em, calc(0.35 * var(--vh-eff))) !important }'; document.head.appendChild(s); return 1 })()`)
     })
-    const r = m ? pictureRed(`FT at ${FLOOR.name} (its floor taken off)`, m) : null
+    const r = m ? pictureRed(`FT at ${BELOW_FLOOR.name} (its floor taken off)`, m) : null
     if (r == null) red('CONTROL FAILED — FT with its waterfall floor taken off passed check 9; the check cannot fail')
     else console.log(`waterfalls-probe: CONTROL — ${r} (caught)`)
   }
 
-  // Check 10's control: a planted wide control in RTTY's head at the floor must wrap it.
+  // Check 10's control: a planted wide control in RTTY's head at 1366×768 at 175 % must wrap it.
   {
-    const m = await measure('rtty', FLOOR, {}, async (evaluate) => {
+    const m = await measure('rtty', BELOW_FLOOR, {}, async (evaluate) => {
       await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.rtty-autotune { min-width: 400px !important }'; document.head.appendChild(s); return 1 })()`)
     })
-    const r = m ? headRed(`${FLOOR.name} (a planted 400 px control)`, m) : null
+    const r = m ? headRed(`${BELOW_FLOOR.name} (a planted 400 px control)`, m) : null
     if (r == null) red('CONTROL FAILED — RTTY with a planted 400 px control in its waterfall head passed check 10; the check cannot fail')
     else console.log(`waterfalls-probe: CONTROL — ${r} (caught)`)
   }
