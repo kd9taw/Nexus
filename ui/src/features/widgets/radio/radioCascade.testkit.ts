@@ -1,0 +1,29 @@
+// THE RADIO WIDGETS' CASCADE, AS A TEST READS IT: the app's sheet, the pane sheet and the widgets' own
+// sheet (radio.css), parsed once, and the colour a property COMPUTES to on a rendered element — its
+// cascade winner (or its inline style, which beats every rule here), with every var() resolved against
+// the tokens that element sees. A test asks what wins, never whether a rule is present.
+import { readFileSync } from 'node:fs'
+import { chainOf, expandWith, parseRules, toRgb, tokensAt, winnerAt, type Mode } from '../../../cssCascade'
+import { hexOf } from '../../../tokens/signals'
+
+const blank = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+const read = (rel: string) => blank(readFileSync(new URL(rel, import.meta.url), 'utf8'))
+export const RULES = parseRules([read('../../../styles.css'), read('../../../cockpit-panes.css'), read('./radio.css')].join('\n'))
+
+/** The colour `props` compute to on `el` under `mode`, as #rrggbb, or null when nothing sets it. */
+export function colourOn(el: Element, mode: Mode, ...props: string[]): string | null {
+  const chain = chainOf(el)
+  const inline = props.map((p) => (el as HTMLElement).style?.getPropertyValue(p)).find((v) => v)
+  const value = inline || winnerAt(RULES, mode, chain, ...props)?.value
+  if (!value) return null
+  const tokens = tokensAt(RULES, mode, chain)
+  const c = toRgb(expandWith(tokens, value), [0, 0, 0])
+  return c ? hexOf(c as unknown as readonly [number, number, number]) : null
+}
+
+/** A root token's colour under `mode`, as #rrggbb. */
+export function tokenColour(token: string, mode: Mode): string | null {
+  const tokens = tokensAt(RULES, mode, [])
+  const c = toRgb(expandWith(tokens, `var(${token})`), [0, 0, 0])
+  return c ? hexOf(c as unknown as readonly [number, number, number]) : null
+}
