@@ -104,14 +104,26 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
   return out
 }
 
-/** One width class's canvas with the extras ticked on: in the last column's first cell. */
-function withExtras(l: BoardLayout, extras: readonly string[]): BoardLayout {
+/** One width class's canvas with the extras ticked on: in the last column's first cell. At md the callsign card, one
+ *  line there (FtWidgets), stands at the top of the FIRST column instead (the operator's pick, 2026-11-22): at
+ *  1366×768 the last column's Band Activity has exactly six rows, and the card there took them; one line over the
+ *  roster leaves both at least six. */
+function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier): BoardLayout {
   if (extras.length === 0) return l
-  const lastX = Math.max(...l.cells.map((c) => c.x))
-  const target = l.cells.filter((c) => c.x === lastX).sort((a, b) => a.y - b.y)[0]
-  const top = extras.filter((e) => CONTENT_EXTRAS.has(e)).map((e) => item(e))
+  const firstCell = (x: number) => l.cells.filter((c) => c.x === x).sort((a, b) => a.y - b.y)[0]
+  const target = firstCell(Math.max(...l.cells.map((c) => c.x)))
+  const cardCell = tier === 'md' && extras.includes('recall') ? firstCell(Math.min(...l.cells.map((c) => c.x))) : target
+  const top = extras.filter((e) => CONTENT_EXTRAS.has(e) && !(e === 'recall' && cardCell !== target)).map((e) => item(e))
   const foot = extras.filter((e) => !CONTENT_EXTRAS.has(e)).map((e) => item(e))
-  return { ...l, cells: l.cells.map((c) => (c === target ? { ...c, items: c.tabs ? [...c.items, ...top, ...foot] : [...top, ...c.items, ...foot] } : c)) }
+  const put = (c: BoardCell, head: BoardItem[], tail: BoardItem[]) => ({ ...c, items: c.tabs ? [...c.items, ...head, ...tail] : [...head, ...c.items, ...tail] })
+  return {
+    ...l,
+    cells: l.cells.map((c) => {
+      let next = c === target ? put(c, top, foot) : c
+      if (c === cardCell && cardCell !== target) next = put(next, [item('recall')], [])
+      return next
+    }),
+  }
 }
 
 /** The factory board as the operator's ⊞ Panels list has it: every widget it unticked (or closed with its ✕) left
@@ -125,7 +137,7 @@ export function ftBoardShown(base: Board, shown: (widget: string) => boolean): B
   const layouts: Board['layouts'] = {}
   for (const [tier, l] of Object.entries(base.layouts) as [BoardTier, BoardLayout][]) {
     const kept = keepOnly(l, keep)
-    const next = kept ? withExtras(kept, extras) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
+    const next = kept ? withExtras(kept, extras, tier) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
     if (next) layouts[tier] = next
   }
   const head: NonNullable<Board['head']> = {}

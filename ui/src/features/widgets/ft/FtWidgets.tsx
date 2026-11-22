@@ -238,6 +238,9 @@ export function CallsignCardWidget(_: CockpitWidgetProps) {
   const log = useFtLog()
   const frame = useFtFrame()
   const call = useCardCall()
+  // At the 1366-class width the card is one line at the top of the roster's column (ftBoards), its whole self
+  // behind its ⤢; from the wide classes up it is whole.
+  const tier = useFrameInfo().tier
   if (!r || !radio || !log || !call) return null
   const snap = {
     stations: r.stations,
@@ -258,6 +261,8 @@ export function CallsignCardWidget(_: CockpitWidgetProps) {
       onOpenLog={frame.onOpenLogbook}
       onShowCall={selectStation}
       kept
+      board
+      line={tier === 'md'}
       {...frame.paneClose?.('recall')}
       paneTitle={t('operate.panel.recall')}
     />

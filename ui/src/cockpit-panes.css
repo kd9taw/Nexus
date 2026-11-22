@@ -1418,6 +1418,13 @@
   flex: 0 0 auto;
 }
 
+/* THE CARD ON A BOARD (FT's frame, RecallPanel `board`): a board item is its own content's height, so the share of
+   `.cockpit-recall`'s ceiling read against the card's own box and cut it to its head at every size (28 px of a 76 px
+   body). On a board the card is capped by its em ceiling alone; the column around it is what scrolls. */
+.cockpit-recall-board {
+  max-height: 14em;
+}
+
 /* FT'S STOCK RAIL WITH THE RECENT CONTACTS PANE AT ITS FOOT. Ticking the pane keeps FT's stock layout:
    Classic's Rx/Tx column, its Tx1–Tx6 machine and the divider between them are exactly as unticked. The
    pane is its own height (fit="content"), and the stock rail's feeds (Classic's Stations, Roster's Band

@@ -196,6 +196,17 @@ describe('the board as the ⊞ Panels list has it', () => {
     expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
   })
 
+  it('at md the card stands at the top of the roster\'s column, so Band Activity keeps its rows; from lg it is in the last column', () => {
+    const on = ftBoardShown(FT_ROSTER_BOARD, (id) => stock(FT_ROSTER_BOARD)(id) || id === 'recall')
+    const md = layoutForTier(on.layouts, 'md')!
+    const first = md.cells.find((c) => c.x === 0)!
+    expect(first.items.map((i) => i.widget)).toEqual(['recall', 'callRoster'])
+    expect(md.cells.find((c) => c.x === 1)!.items.map((i) => i.widget)).toEqual(['bandActivity', 'rxfreq'])
+    const lg = layoutForTier(on.layouts, 'lg')!
+    expect(lg.cells.find((c) => c.x === lg.cols - 1)!.items[0].widget).toBe('recall')
+    expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
+  })
+
   it('the list it reads is the panes the old ⊞ Panels menu listed, less the Tx messages (always in the dock)', () => {
     expect(FT_TOGGLED).not.toContain('txmsgs')
     for (const id of FT_TOGGLED) expect(WIDGET_CATALOG.get(id), id).toBeDefined()

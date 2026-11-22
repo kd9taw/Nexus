@@ -12278,6 +12278,33 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   max-width: none;
   align-self: center;
 }
+/* THE ONE-LINE CARD (RecallPanel `line`): the head's words on one line, never wrapping into a second: the name, the
+   call, the country and the badges give way by ellipsis (each says itself whole in its tooltip), its ✕ and ⤢ beside. */
+.recall-card.recall-line {
+  margin-top: 0;
+  padding: var(--space-1) var(--space-2);
+}
+.recall-line .recall-head {
+  align-items: center;
+}
+.recall-line .recall-name {
+  font-size: 1rem;
+}
+.recall-line .recall-name-row {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.recall-line .recall-line-country {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+.recall-line .recall-acts {
+  flex-direction: row;
+  align-self: center;
+}
 .recall-rail .recall-badges:empty {
   display: none;
 }
