@@ -1564,6 +1564,7 @@ export function OperateCockpit({
       rotor={
         <RotorStrip
           active={active}
+          dialSize={28}
           onOpenSettings={onOpenSettings}
           // In the frame a roster click selects on the widgets' bus, so the rotor points at that station.
           targetCall={framed ? busStation || selectedCall : selectedCall}
