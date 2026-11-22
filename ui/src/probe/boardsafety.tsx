@@ -51,6 +51,7 @@ import { gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
 import { isTransmitCall } from '../features/boards/txApi.testkit'
 import { WIDGETS, boardSpecOf, widgetById } from '../features/widgets/registry'
 import { WidgetView } from '../features/widgets/WidgetView'
+import { renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { lendAppWidgetData } from '../features/widgets/appLent'
 import { publishFeedBoards } from '../features/selfFed/feeds'
 import { publishFtSlices } from '../features/selfFed/ft'
@@ -311,6 +312,9 @@ const renderWidget = ({ item }: BoardItemContext) =>
     <WidgetView id="radioLine" instance={`probe.${frame}.${item.key}`} />
   ) : item.widget === 'probeScope' ? (
     <div className="scope" style={{ height: 120 }}>scope</div>
+  ) : frame === 'ft' && widgetById(item.widget)?.source === 'cockpit' ? (
+    // FT's own widgets as the FT screen draws them: one frame each, never a title bar over a pane's own head.
+    renderFtWidget({ item, cell: {} as never, settings: undefined }, `probe.${frame}`)
   ) : (
   <BoardPane item={item} title={widgetById(item.widget)?.title ?? item.widget}>
     {item.widget === 'plantedMenu' ? <PlantedMenu /> : item.widget === 'plantedDisclosure' ? <PlantedDisclosure /> : <WidgetView id={item.widget} instance={`probe.${frame}.${item.key}`} />}

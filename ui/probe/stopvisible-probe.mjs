@@ -434,7 +434,7 @@ let tabControl = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
     await apply(p, PLAIN, 'operate')
     await settle(p)
-    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.layout.single { scroll-padding-bottom: 0 !important }'; document.head.appendChild(s); return 1 })()`)
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.layout.single, .board-frame { scroll-padding-bottom: 0 !important }'; document.head.appendChild(s); return 1 })()`)
     const hidden = await tabWalk(p)
     tabControl = hidden.length > 0
     console.log(`CONTROL — FT 900×600 175 % with the shell's scroll padding taken away: ${hidden.length} Tab stops behind the parked line${hidden.length ? ' (caught)' : ''}`)

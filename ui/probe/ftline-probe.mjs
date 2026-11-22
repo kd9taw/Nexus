@@ -61,9 +61,10 @@ const SUNK = '.cockpit-ftstrip > .ftstrip-line + .ftstrip-line { transform: tran
 const SUNK_AT = ['175', false, [LAPTOP.w, LAPTOP.h]]
 /** ROWS RED ON MAIN TOO, each with its reason, the kinds of red it may show, and the one red that defines it. Measured
  *  against origin/main's FT cockpit at the same geometry (780×438 window): at the app's 175 % main never shows Stop TX
- *  whole, in any language or text size; this branch shows it except in Russian and at Larger text. Any OTHER red on such
+ *  whole, in any language or text size; this branch shows it except in Russian and at Larger text, in the board frame as in
+ *  the cockpit before it. Any OTHER red on such
  *  a row is still a red, and a row whose defining red is gone is a red too, so the entry is removed. */
-const OLD_HOST = 'pre-existing in the old FT host on main; the board frame replaces this host in chunk 9'
+const OLD_HOST = 'pre-existing in the old FT host on main, and still red with FT in its board frame at this geometry: owed to the frame'
 const KNOWN = [
   { match: (r) => r.w === 780 && r.h === 438 && r.scale === '175' && r.loc === 'ru' && !r.textSize, kinds: ['stopBad'], defining: 'stopBad', why: OLD_HOST },
   { match: (r) => r.w === 780 && r.h === 438 && r.scale === '175' && r.textSize === 'larger', kinds: ['stopBad', 'unreached', 'hidden'], defining: 'stopBad', why: OLD_HOST },
