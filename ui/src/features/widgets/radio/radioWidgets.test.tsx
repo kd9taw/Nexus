@@ -17,8 +17,10 @@ import { act, cleanup } from '@testing-library/react'
 import { WIDGET_CATALOG, excludedWidgetIds, widgetById } from '../registry'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
-import { EMPTY_LENT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
+import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { RADIO_WIDGETS } from './radioWidgets'
+import { publishRadio } from '../../selfFed/radio'
+import { setSwrCutoffMirror } from '../../../swrCutoff'
 import { publishShellChrome, type ShellChrome } from '../../selfFed/shell'
 import * as api from '../../../api'
 
@@ -81,6 +83,26 @@ describe('the radio widgets draw alone, from the stores', () => {
     cleanup()
     const filter = (await renderWidgetAlone('filterShape')).container
     expect(filter.querySelector('svg')!.getAttribute('aria-label')).toBe('Passband 2.4 kHz, notch at 1640 Hz')
+  })
+
+  it('judges SWR by the operator’s real cutoff and the radio’s own scale verdict', async () => {
+    resetWidgetStores(FULL_LENT)
+    const swrZoneAt = async (swr: number, cutoff: number | null, verified: boolean) => {
+      setSwrCutoffMirror(cutoff == null ? { swrStopEnabled: false, swrStopThreshold: 2.5 } : { swrStopEnabled: true, swrStopThreshold: cutoff })
+      publishRadio({ ...FULL_RADIO, txSwr: swr, swrScaleVerified: verified })
+      const c = (await renderWidgetAlone('meterBars')).container
+      const zone = c.querySelector('.rw-bar-row[data-meter="swr"]')!.getAttribute('data-zone')
+      cleanup()
+      return zone
+    }
+    try {
+      expect(await swrZoneAt(2.1, 2.0, true), 'the operator’s 2.0 cutoff').toBe('hot')
+      expect(await swrZoneAt(2.1, null, true), 'cutoff off: red from 2.5').toBe('warn')
+      expect(await swrZoneAt(2.1, 3.0, true), 'the operator’s 3.0 cutoff').toBe('warn')
+      expect(await swrZoneAt(2.1, 2.0, false), 'an unverified scale').toBe('none')
+    } finally {
+      setSwrCutoffMirror(null)
+    }
   })
 
   it('draws the band plan the operator’s station is read by: the US plan for a US call, Region 1 for any other', async () => {

@@ -46,10 +46,14 @@ describe('the S meter', () => {
 })
 
 describe('the power meter', () => {
-  it('is green up to the power you set and amber above it', () => {
+  it('is green up to the power you set plus 10 %, and amber only above that', () => {
     expect(poZone(78, 80)).toBe('ok')
     expect(poZone(80, 80)).toBe('ok')
-    expect(poZone(82, 80)).toBe('warn')
+    // A rig's ordinary overshoot and its meter's own error are not an overshoot to act on.
+    expect(poZone(82, 80)).toBe('ok')
+    expect(poZone(88, 80)).toBe('ok')
+    expect(poZone(88.5, 80)).toBe('warn')
+    expect(poZone(110.5, 100)).toBe('warn')
   })
   it('has no zone where the set power is not known', () => {
     expect(poZone(50, null)).toBe('none')

@@ -3,12 +3,13 @@
 //
 // WHAT IT GUARANTEES
 //   · THE ARCS ARE THE ZONES (meterZones), drawn as one continuous gradient each: S green to S9, turning
-//     yellow to S9+40 and the classic red above; PO green to the power the operator set, then yellow to
-//     red at the radio's rated output. A PO with no set power to judge against draws a neutral arc: a
+//     yellow to S9+40 and the classic red above; PO green to the power the operator set plus 10 % (the
+//     bar's PO zone), then yellow to red at the radio's rated output. A PO with no set power to judge against draws a neutral arc: a
 //     zone is drawn only where the scale is known.
 //   · RECEIVE READS S, TRANSMIT READS PO. The needle and the readout follow the meter that has a
 //     reading; on the air with no power reading yet the needle rests at zero, never on a stale S.
 //   · THE PEAK MARK is the S-meter's and the TX needles' own: it holds the highest reading, then falls.
+//     It belongs to the scale it was read on: going on or off the air drops it.
 //   · ACCESSIBLE THROUGH THE BARS. A needle cannot be read by a screen reader, so the face is one image
 //     with its reading as its name; the bar stack beside it carries every value.
 //   · A READOUT, NOT A CONTROL. It sizes to the width it is given (its viewBox), never to the window.
@@ -16,7 +17,7 @@ import { useId, useRef } from 'react'
 import { t } from '../../../i18n'
 import { poBar } from '../../../components/TxMeters'
 import { peakAt, peakStep, type Peak } from '../../../components/TxNeedles'
-import { S9_AT, S_MARKS, sFraction, sLabel, ZONE_TOKEN } from './meterZones'
+import { PO_TOLERANCE, S9_AT, S_MARKS, sFraction, sLabel, ZONE_TOKEN } from './meterZones'
 import './radio.css'
 
 /** The scales' printed names, as a meter face prints them. */
@@ -63,10 +64,11 @@ export const S_STOPS: Stops = [
   [1, ZONE_TOKEN.hot],
 ]
 
-/** The PO arc against the set power (a fraction of the rated output), or null for no zone. */
+/** The PO arc against the set power (a fraction of the rated output), or null for no zone: green to the
+ *  set power plus PO_TOLERANCE, where the bar's PO turns amber. */
 export function poStops(setFrac: number | null): Stops | null {
   if (setFrac == null || !(setFrac > 0)) return null
-  const set = Math.min(1, setFrac)
+  const set = Math.min(1, setFrac * (1 + PO_TOLERANCE))
   if (set >= 1) return [[0, ZONE_TOKEN.ok], [1, ZONE_TOKEN.ok]]
   return [
     [0, ZONE_TOKEN.ok],
@@ -78,11 +80,13 @@ export function poStops(setFrac: number | null): Stops | null {
 
 /** The held peak, the TX needles' and the S-meter's own (TxNeedles `peakStep` / `peakAt`: jump to any
  *  reading above the mark, hold it, then fall). A ref: holding a peak never itself causes a render;
- *  dropped while there is no reading, so a burst from before an over is not still marked after it. */
-function usePeak(frac: number | null, value: string): Peak | null {
-  const held = useRef<Peak | null>(null)
-  held.current = frac == null ? null : peakStep(held.current, frac, value, Date.now())
-  return held.current
+ *  dropped while there is no reading, so a burst from before an over is not still marked after it, and
+ *  dropped when `onAir` flips, so a peak read on one scale is never marked on the other. */
+function usePeak(frac: number | null, value: string, onAir: boolean): Peak | null {
+  const held = useRef<{ onAir: boolean; peak: Peak | null }>({ onAir, peak: null })
+  const prev = held.current.onAir === onAir ? held.current.peak : null
+  held.current = { onAir, peak: frac == null ? null : peakStep(prev, frac, value, Date.now()) }
+  return held.current.peak
 }
 
 export interface NeedleProps {
@@ -102,7 +106,7 @@ export function NeedleMeter({ sDb, poW, onAir, ratedW, setW }: NeedleProps) {
   const rated = ratedW > 0 ? ratedW : 100
   const frac = onAir ? (poW == null ? 0 : poBar(poW, rated).frac) : sDb == null ? null : sFraction(sDb)
   const reading = onAir ? (poW == null ? null : `${Math.round(poW)} ${W}`) : sDb == null ? null : sLabel(sDb)
-  const peakHeld = usePeak(frac, reading ?? '')
+  const peakHeld = usePeak(frac, reading ?? '', onAir)
   const peakFrac = peakHeld == null ? null : peakAt(peakHeld, Date.now())
   const po = poStops(setW == null ? null : setW / rated)
   const poMarks = [0, 0.25, 0.5, 0.75, 1].map((f) => [String(Math.round(rated * f)), f] as const)

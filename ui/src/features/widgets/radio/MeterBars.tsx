@@ -25,6 +25,8 @@ const S = 'S'
 const PO = 'PO'
 const SWR = 'SWR'
 const SWR_UNSCALED = 'SWR?'
+/** SWR is a ratio and reads as one: `1.3:1`. */
+const RATIO = ':1'
 /** PO with the mark that says the watts are derived from the radio's meter share, not its own (TxMeters). */
 const PO_DERIVED = 'PO≈'
 const ALC = 'ALC'
@@ -118,7 +120,7 @@ export function meterRows(r: MeterReadings, l: MeterLimits): Row[] {
       key: 'swr',
       name: b && !l.swrVerified ? SWR_UNSCALED : SWR,
       frac: b?.frac ?? null,
-      value: b ? r.swr!.toFixed(1) : DASH,
+      value: b ? `${r.swr!.toFixed(1)}${RATIO}` : DASH,
       zone: b ? swrZone(r.swr!, l.swrCutoff, l.swrVerified) : 'none',
       marks,
       title: !l.swrVerified ? t('meters.tx.swr.unverified') : l.swrCutoff != null ? t('meters.tx.swr.cutoff', { ratio: l.swrCutoff.toFixed(1) }) : t('meters.tx.swr.title'),

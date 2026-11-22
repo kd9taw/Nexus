@@ -5,10 +5,12 @@
 //   · THE OPERATOR'S LIMITS, AND ONLY THOSE:
 //       S     green to S9, amber to S9+40, red above S9+40. The red here is the classic S-meter red and
 //             means only "very strong": a recorded exception to "red means act now".
-//       PO    green up to the power the operator set, amber above it (overshoot).
-//       SWR   green under 1.5, amber up to the high-SWR cutoff, red from the cutoff: red marks the point
-//             where the engine stops the transmission. The cutoff is the operator's (swrCutoff), and
-//             the engine's default 2.5 when the cutoff is switched off.
+//       PO    green up to the power the operator set plus 10 %, amber above it (an overshoot worth a
+//             look; a rig's ordinary overshoot and its meter's own error stay green).
+//       SWR   green under 1.5, amber up to the high-SWR cutoff, red from the cutoff. With the cutoff on
+//             (swrCutoff, the operator's) red marks the point where the engine stops the transmission.
+//             With the cutoff switched off the engine stops nothing on SWR; red then starts at 2.5, the
+//             engine's default threshold, as a display reference only.
 //       ALC   green inside the radio's ALC range, red over-driven (the bar pinned against the radio's
 //             own zone top, the TX meters' "hot" line). No amber.
 //       COMP  green to 10 dB, amber to 20 dB, red above.
@@ -35,7 +37,8 @@ export function zoneColour(z: MeterZone): string | null {
   return z === 'none' ? null : ZONE_TOKEN[z]
 }
 
-/** The engine's high-SWR cutoff when the operator has none on (`default_swr_stop_threshold`). */
+/** Where SWR turns red when the operator's cutoff is switched off: the engine's default threshold
+ *  (`default_swr_stop_threshold`), drawn as a reference. With the cutoff off the engine stops nothing. */
 export const DEFAULT_SWR_CUTOFF = 2.5
 
 // ── S ───────────────────────────────────────────────────────────────────────────────────────
@@ -71,13 +74,17 @@ export function sZone(db: number): MeterZone {
 
 // ── Transmit meters ───────────────────────────────────────────────────────────────────────
 
-/** PO against the set power; `none` when the set power is not known. */
+/** How far over the set power PO stays green: a rig's ordinary overshoot and its meter's own error. */
+export const PO_TOLERANCE = 0.1
+
+/** PO against the set power: amber only above the set power plus PO_TOLERANCE; `none` when the set
+ *  power is not known. */
 export function poZone(watts: number, setWatts: number | null): MeterZone {
   if (setWatts == null || !(setWatts > 0)) return 'none'
-  return watts > setWatts ? 'warn' : 'ok'
+  return watts > setWatts * (1 + PO_TOLERANCE) ? 'warn' : 'ok'
 }
 
-/** SWR: red from the cutoff (the operator's, else 2.5), amber from 1.5; `none` on an unverified scale. */
+/** SWR: red from the operator's cutoff (from 2.5, a reference, when it is off), amber from 1.5; `none` on an unverified scale. */
 export function swrZone(swr: number, cutoff: number | null, verified: boolean): MeterZone {
   if (!verified) return 'none'
   const red = cutoff ?? DEFAULT_SWR_CUTOFF

@@ -78,11 +78,17 @@ describe('the bar stack', () => {
     expect(colourOn(fillOf(container, 'swr')!, 'dark', 'background-color')).toBe(tokenColour('--text-dim', 'dark'))
   })
 
-  it('PO is green to the set power and amber above it; neutral with no set power', () => {
+  it('PO is green to the set power plus 10 % and amber above it; neutral with no set power', () => {
     const z = (poW: number, setW: number | null) => row(render(<MeterBars readings={{ poW }} limits={{ ...LIMITS, setW }} />).container, 'po').dataset.zone
     expect(z(78, 80)).toBe('ok')
+    expect(z(85, 80)).toBe('ok')
     expect(z(90, 80)).toBe('warn')
     expect(z(90, null)).toBe('none')
+  })
+
+  it('prints SWR as a ratio, with its :1', () => {
+    const { container } = render(<MeterBars readings={{ swr: 1.3 }} limits={LIMITS} />)
+    expect(valueOf(container, 'swr').textContent).toBe('1.3:1')
   })
 
   it('ALC red when over-driven; COMP by dB', () => {
@@ -126,11 +132,15 @@ describe('the needle face', () => {
   })
 
   it('draws the PO arc against the set power, and neutral when the set power is unknown', () => {
-    expect(poStops(0.8)).toEqual([
+    // Green to the set power plus 10 % (0.88 of the scale), as the bar's PO zone.
+    const stops = poStops(0.8)!
+    expect(stops.map(([, c]) => c)).toEqual([ZONE_TOKEN.ok, ZONE_TOKEN.ok, ZONE_TOKEN.warn, ZONE_TOKEN.hot])
+    expect(stops[1][0]).toBeCloseTo(0.88, 9)
+    expect(stops[2][0]).toBeCloseTo(0.94, 9)
+    expect(stops[3][0]).toBe(1)
+    expect(poStops(0.95)).toEqual([
       [0, ZONE_TOKEN.ok],
-      [0.8, ZONE_TOKEN.ok],
-      [0.9, ZONE_TOKEN.warn],
-      [1, ZONE_TOKEN.hot],
+      [1, ZONE_TOKEN.ok],
     ])
     expect(poStops(null)).toBeNull()
     const known = render(<NeedleMeter sDb={null} poW={50} onAir ratedW={100} setW={80} />).container
@@ -140,6 +150,31 @@ describe('the needle face', () => {
     const po = unknown.querySelector('path[data-scale="po"]')!
     expect(po.hasAttribute('data-zoned')).toBe(false)
     expect(colourOn(po, 'dark', 'stroke')).toBe(tokenColour('--border', 'dark'))
+  })
+
+  // The hand's angle on the face, degrees from straight up (the sweep runs −33° to +33°).
+  const handAngle = (c: HTMLElement) => {
+    const h = c.querySelector('.rw-needle-hand')!
+    const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((a) => Number(h.getAttribute(a)))
+    return (Math.atan2(x2 - x1, y1 - y2) * 180) / Math.PI
+  }
+
+  it('on the air with no PO reading yet, rests the needle at zero, never on a stale S', () => {
+    const { container } = render(<NeedleMeter sDb={30} poW={null} onAir ratedW={100} setW={80} />)
+    expect(handAngle(container)).toBeCloseTo(-33, 3)
+    expect(container.querySelector('.rw-needle-reading')!.textContent).toBe('—')
+    expect(container.querySelector('svg')!.getAttribute('aria-label')).toBe('No reading')
+  })
+
+  it('drops the held peak when the meter changes between S and PO, so an S peak never marks the PO scale', () => {
+    const r = render(<NeedleMeter sDb={40} poW={null} onAir={false} ratedW={100} setW={80} />)
+    r.rerender(<NeedleMeter sDb={-20} poW={null} onAir={false} ratedW={100} setW={80} />)
+    expect(r.container.querySelector('.rw-needle-peak'), 'the S peak is held in receive').not.toBeNull()
+    r.rerender(<NeedleMeter sDb={null} poW={10} onAir ratedW={100} setW={80} />)
+    expect(r.container.querySelector('.rw-needle-peak'), 'the S peak carried onto the PO scale').toBeNull()
+    r.rerender(<NeedleMeter sDb={null} poW={60} onAir ratedW={100} setW={80} />)
+    r.rerender(<NeedleMeter sDb={-30} poW={null} onAir={false} ratedW={100} setW={80} />)
+    expect(r.container.querySelector('.rw-needle-peak'), 'the PO peak carried onto the S scale').toBeNull()
   })
 
   it('reads S in receive and PO on the air, as its accessible name', () => {
