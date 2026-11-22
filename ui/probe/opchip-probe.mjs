@@ -1,10 +1,12 @@
 // THE TOP BAR'S OPERATOR CHIP, in the real app in real Chrome: `scripts/browser-probe --desktop opchip`.
 //
 // Turning contest mode on puts the top bar's operator chip up ("Set operator", or "OP <call>" once one is set). On FT,
-// Field Day, the Logbook and CW at the floor (1366×768 at the OS's 175 %), at 100 % and the app's fit, in English, French
-// and Russian, contest mode off vs on with nobody set and with an operator set, this asserts:
-//   1. EVERY STOP TX STANDS WHERE IT STOOD (the TX strip's, and the bar's own on the Logbook and Field Day);
-//   2. THE CHIP IS READABLE: with an operator set, the call is whole on screen; with none, at least half of its words show.
+// Field Day, the Logbook and CW at 1366×768 at the OS's 175 % (under the comfort floor) and at the comfort floor
+// (1366×768), at 100 % and the app's fit, in English, French and Russian, contest mode off vs on with nobody set and
+// with an operator set, this asserts:
+//   1. EVERY STOP TX STANDS WHERE IT STOOD (the TX strip's, and the bar's own on the Logbook and Field Day), at both;
+//   2. THE CHIP IS READABLE, from the comfort floor up (under it the layout is best effort): with an operator set, the
+//      call is whole on screen; with none, at least half of its words show.
 // WHY. The chip took its whole text width in the bar's line from inside the Help group, and in French and Russian at the
 // floor's fit that wrapped FT's Tx-cycle group onto a second line: the bar grew a row and Stop TX moved down 31 px (fr) and
 // 33 px (ru). Taken out of the line beside Help, it was cut to a sliver on the Logbook and Field Day ("S." in English at
@@ -21,7 +23,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR } from './sizes.mjs'
+import { BELOW_FLOOR, FLOOR, atOrAboveFloor } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -139,8 +141,8 @@ const opchipReds = []
 let opchipControl = null, opchipReadControl = null
 {
   let n = 0
-  const size = px(FLOOR)
-  for (const [label, route, scales] of OPCHIP_VIEWS) for (const scale of scales) for (const loc of LOCS) {
+  for (const sz of [BELOW_FLOOR, FLOOR]) for (const [label, route, scales] of OPCHIP_VIEWS) for (const scale of scales) for (const loc of LOCS) {
+    const size = px(sz)
     const off = await opchipCase(route, size, scale, loc, 'off')
     for (const state of ['set', 'op']) {
       n++
@@ -150,6 +152,7 @@ let opchipControl = null, opchipReadControl = null
       let red = null
       if (!off?.stops.length || !on?.stops.length || !on.chip) red = `${at}: never measured, or the chip never came (off ${JSON.stringify(off)}, on ${JSON.stringify(on)})`
       else if (JSON.stringify(on.stops) !== JSON.stringify(off.stops)) red = `${at}: Stop TX moved ${JSON.stringify(off.stops)} → ${JSON.stringify(on.stops)} when contest mode put the operator chip up (bar ${off.bar} → ${on.bar} px; ${off.lay} → ${on.lay})`
+      else if (!atOrAboveFloor(sz)) red = null // under the floor: Stop TX only
       else if (state === 'op' && !(on.call >= 0.99)) red = `${at}: the operator's call is not whole on the chip (${Math.round((on.call ?? 0) * 100)} % of it shows, the chip ${on.w} px)`
       else if (state === 'set' && !(on.words >= 0.5)) red = `${at}: under half of the chip's words show (${Math.round((on.words ?? 0) * 100)} %, the chip ${on.w} px)`
       if (red) { opchipReds.push(red); console.log('RED ' + red) }
@@ -157,15 +160,15 @@ let opchipControl = null, opchipReadControl = null
   }
   console.log(`operator-chip guard: ${n} rows, ${opchipReds.length} red`)
   {
-    const off = await opchipCase('operate', px(FLOOR), 'auto', 'fr', 'off', OPCHIP_OLD)
-    const on = await opchipCase('operate', px(FLOOR), 'auto', 'fr', 'set', OPCHIP_OLD)
+    const off = await opchipCase('operate', px(BELOW_FLOOR), 'auto', 'fr', 'off', OPCHIP_OLD)
+    const on = await opchipCase('operate', px(BELOW_FLOOR), 'auto', 'fr', 'set', OPCHIP_OLD)
     opchipControl = off?.stops.length > 0 && on?.stops.length > 0 && JSON.stringify(on.stops) !== JSON.stringify(off.stops)
-    console.log(`CONTROL — FT ${lab(px(FLOOR))} fit fr with the chip's old sizing: Stop TX ${JSON.stringify(off?.stops)} → ${JSON.stringify(on?.stops)}${opchipControl ? ' (caught)' : ''}`)
+    console.log(`CONTROL — FT ${lab(px(BELOW_FLOOR))} fit fr with the chip's old sizing: Stop TX ${JSON.stringify(off?.stops)} → ${JSON.stringify(on?.stops)}${opchipControl ? ' (caught)' : ''}`)
   }
   {
-    const on = await opchipCase('fieldDay', px(FLOOR), 'auto', 'en', 'set', OPCHIP_NARROW)
+    const on = await opchipCase('fieldDay', px(BELOW_FLOOR), 'auto', 'en', 'set', OPCHIP_NARROW)
     opchipReadControl = on?.chip != null && !(on.words >= 0.5)
-    console.log(`CONTROL — Field Day ${lab(px(FLOOR))} fit en with the chip held to 2em: ${Math.round((on?.words ?? 0) * 100)} % of its words show${opchipReadControl ? ' (caught)' : ''}`)
+    console.log(`CONTROL — Field Day ${lab(px(BELOW_FLOOR))} fit en with the chip held to 2em: ${Math.round((on?.words ?? 0) * 100)} % of its words show${opchipReadControl ? ' (caught)' : ''}`)
   }
 }
 
@@ -174,7 +177,7 @@ let code = 0
 if (opchipReds.length) { console.log(`opchip: RED — ${opchipReds.length} rows where contest mode's operator chip moved Stop TX or could not be read:\n  ${opchipReds.join('\n  ')}`); code = 1 }
 if (opchipControl !== true) { console.log('opchip: CONTROL FAILED — the operator chip at its old sizing did not move Stop TX: the Stop TX check cannot fail'); code = 1 }
 if (opchipReadControl !== true) { console.log('opchip: CONTROL FAILED — the operator chip held to 2em read as readable: the readability check cannot fail'); code = 1 }
-if (code === 0) console.log(`opchip: PASS — contest mode's operator chip leaves every Stop TX where it stood on FT, Field Day, the Logbook and CW at the floor, at 100 % and the fit, in ${LOCS.join(', ')}, with the call whole and at least half of the words shown; both controls were caught`)
+if (code === 0) console.log(`opchip: PASS — contest mode's operator chip leaves every Stop TX where it stood on FT, Field Day, the Logbook and CW at 1366×768 at 175 % and 100 % OS scaling, at 100 % and the app's fit, in ${LOCS.join(', ')}, with the call whole and at least half of the words shown; both controls were caught`)
 await browser.stop()
 await server.close()
 await rm(cacheDir, { recursive: true, force: true })

@@ -3,7 +3,7 @@
 // The jsdom sweep (src/features/boards/boards.safety.test.tsx) proves names and wiring over the same boards; it
 // cannot see a box. This probe draws each operating frame with the empty board, the fullest board and seeded
 // boards 1-3 (the jsdom half draws 1-6; src/probe/boardsafety.tsx, the boards from
-// src/features/boards/boardGen.testkit.ts) at the floor (1366×768 at 175 %, a 780×438 window), at 1920×1080
+// src/features/boards/boardGen.testkit.ts) at the smallest window (1366×768 at 175 %, a 780×438 window), at 1920×1080
 // and at 2560×1440 (where the canvas is wide enough for the xl layouts, 6 to 12 tracks), and asserts:
 //   1. NOTHING IS CLIPPED: the frame and the canvas never scroll sideways; every cell stands inside the canvas and
 //      every widget inside its cell; every transmit control (Stop TX, Tune, the TX latch, the dock's key and stop)
@@ -48,13 +48,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, QHD, metrics } from './sizes.mjs'
+import { FHD, BELOW_FLOOR, QHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const FRAMES = ['phone', 'cw', 'ft', 'tempo', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8']
 const BOARDS = ['empty', 'full', 'seed1', 'seed2', 'seed3']
 /** The floor, 1080p, and 1440p, where the canvas is wide enough for the xl layouts (6 to 12 tracks). */
-const SIZES = [FLOOR, FHD, QHD]
+const SIZES = [BELOW_FLOOR, FHD, QHD]
 const MENU_FRAMES = ['cw', 'ft']
 const E = 0.75
 /** Portals that may stand over Stop TX without a mirror in the stop layer, each with the reason. EMPTY: any
@@ -337,14 +337,14 @@ async function sweepAll() {
 async function sweepTall() {
   let scrolled = 0
   for (const frame of FRAMES) {
-    const page = await open(FLOOR, { frame, board: 'empty', tall: '1' })
+    const page = await open(BELOW_FLOOR, { frame, board: 'empty', tall: '1' })
     if (!page) {
       console.error(`boardsafety-probe: ${frame} (tall) never drew`)
       code = 2
       continue
     }
     for (const name of ['empty', 'full']) {
-      const at = `${frame} / ${name} / ${FLOOR.name} / the frame scrolling`
+      const at = `${frame} / ${name} / ${BELOW_FLOOR.name} / the frame scrolling`
       if (!(await page.show(name))) {
         console.error(`boardsafety-probe: ${at} never drew`)
         code = 2
@@ -556,7 +556,7 @@ try {
     code = code || 1
   }
   // CONTROL: FT's strip under-reporting its parked height must be caught by the band check, with no dock over it.
-  const up = await open(FLOOR, { frame: 'ft', board: 'full', tall: '1', plant: 'underpark' })
+  const up = await open(BELOW_FLOOR, { frame: 'ft', board: 'full', tall: '1', plant: 'underpark' })
   const um = up ? await up.measure() : null
   if (up) await up.close()
   const underCaught = !!um && um.bandMisses.some((x) => x.startsWith('Stop TX'))

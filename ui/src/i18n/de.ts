@@ -2150,6 +2150,8 @@ export const DE: PartialCatalog = {
   "settings.workspace.scale.cap.label": "Max. Skalierung (Grenze für Auto)",
   "settings.workspace.scale.cap.aria": "Maximale UI-Skalierung",
   "settings.workspace.scale.cap.unreachable": "In dieses Fenster passen nur bis zu {{fits}}% — ein größeres Fenster oder ein größerer Monitor gibt {{wanted}}% frei.",
+  "settings.workspace.scale.overFloor": "Über {{max}}% bliebe dem Layout in diesem Fenster weniger als 1366×768 Platz. Ein größeres Fenster oder ein größerer Monitor erlaubt mehr.",
+  "settings.workspace.scale.belowFloor": "Verringere die Anzeigeskalierung für das vollständige Layout.",
   "settings.workspace.scale.auto.hint.tooSmall": "Passt die gesamte Oberfläche ins Fenster ein, damit nichts abgeschnitten wird (derzeit {{scale}}%). Dieses Fenster erreicht höchstens {{fits}}% — ein höheres Maximum hilft erst bei größerem Fenster; alternativ auf „Manuell“ umstellen und eine größere Skalierung erzwingen.",
   "settings.workspace.scale.auto.hint.limited": "Passt die gesamte Oberfläche ins Fenster ein, damit nichts abgeschnitten wird (derzeit {{scale}}%). In dieses Fenster passen bis zu {{fits}}%; höhere Maxima brauchen ein größeres Fenster oder einen größeren Monitor. Der Wasserfall bleibt scharf.",
   "settings.workspace.scale.auto.hint.full": "Passt die gesamte Oberfläche ins Fenster ein, damit nichts abgeschnitten wird (derzeit {{scale}}%). Der Wasserfall bleibt scharf. Für große Monitore das Maximum anheben.",

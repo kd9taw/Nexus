@@ -84,6 +84,7 @@ import { useNight } from './useNight'
 import { useScale } from './useScale'
 import { useDpiScaleSeed } from './useDpiSeed'
 import { useScaleFitNotice } from './useScaleFitNotice'
+import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { useDensity } from './useDensity'
 import { useTextSize } from './useTextSize'
@@ -419,6 +420,9 @@ function App() {
   // A fractionally scaled display (Windows 125/150%) opens smaller than the classic fit; ask once
   // whether to keep that. See useScaleFitNotice.ts.
   useScaleFitNotice(scaleFitOffer, setScaleFitRule)
+  // A window too small for the 1366×768 comfort floor even at the smallest scale (heavy OS display
+  // scaling) is best effort; say so once, with the lever that helps. See useBelowFloorHint.ts.
+  useBelowFloorHint(scale)
   // Publishes the zoom-aware `data-viewport` size class on <html> (live on resize
   // AND on scale change) so the layout adapts to the EFFECTIVE width.
   useViewport(scale)

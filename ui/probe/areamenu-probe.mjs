@@ -2,9 +2,9 @@
 //
 // THE PROMISE (shell/AreaMenu): AN AREA'S QUICK LIST COVERS NO TRANSMIT CONTROL AND MOVES NOTHING. On the Logbook (the
 // second row's four transmit buttons) and on CW (a cockpit's own stops) at every matrix and spec screen at the app's
-// fit; on the Contest screen, FT, SSTV and RTTY (its Esc stop and sequencer abort in the dock) at the representative
-// screens; and on all six pinned at 100 % at the
-// floor, the laptop and a 700 px window (xs): a real pointer resting on each area with more than one section opens
+// fit; on the Contest screen, FT, SSTV and RTTY (its Esc stop and sequencer abort in the dock) at the safety screens
+// (SAFETY_CORE: a transmit-safety promise, so it keeps the windows under the comfort floor); and on all six pinned at 100 % at
+// 1366×768 at 175 %, the laptop and a 700 px window (xs): a real pointer resting on each area with more than one section opens
 // its list, wholly inside the window, with the keyboard's focus where it was; the list lies over none of TX On/Off,
 // Tune, Stop TX and Hold Tx and not over the global bar; every stop control on screen is where it was and is the
 // topmost thing over its whole face (itself, or its mirror in the stop layer exactly over it); neither bar changed
@@ -16,7 +16,7 @@
 // says so instead of passing.
 //
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
-import { CORE, FHD, FLOOR, LAPTOP, MATRIX, SPEC, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SAFETY_CORE, SPEC, offMatrix } from './sizes.mjs'
 import { pool, sleep, startApp } from './realapp.mjs'
 
 /** Pinned at the app's 100 %: the layout in the window's own px. */
@@ -118,7 +118,7 @@ try {
   const WHOLE = ['logbook', 'cw'], CORE_ONLY = ['fieldDay', 'operate', 'sstv', 'rtty']
   const VIEWS = [...WHOLE, ...CORE_ONLY]
   const XS = offMatrix(700, 800)
-  const jobs = VIEWS.flatMap((v) => [['fit', {}, WHOLE.includes(v) ? EVERY_SIZE : CORE], ['100 %', PIN, [XS, FLOOR, LAPTOP]]].map(([name, st, sizes]) => async () => [v, name, await lists(v, sizes, st)]))
+  const jobs = VIEWS.flatMap((v) => [['fit', {}, WHOLE.includes(v) ? EVERY_SIZE : SAFETY_CORE], ['100 %', PIN, [XS, BELOW_FLOOR, LAPTOP]]].map(([name, st, sizes]) => async () => [v, name, await lists(v, sizes, st)]))
   let rows = 0, mirrored = 0
   const tiers = new Set()
   for (const [view, scale, res] of await pool(jobs, 4)) {
