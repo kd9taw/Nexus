@@ -51,10 +51,11 @@ export function dockForm(tier: BoardTier | null): DockForm {
   }
 }
 
-/** Whether the dock draws the TX meters at this width class (md and below), so the strip draws none
- *  (OperateQsoStrip `metersInDock`). */
+/** Whether the dock draws the TX meters at this width class (below md, where it folds), so the strip draws none
+ *  (OperateQsoStrip `metersInDock`). From md the strip's second line has room for them, and the dock's Tx rows the
+ *  room they would have taken (measured at 1366×768: the rows' texts were cut beside a meters cell). */
 export function dockHasMeters(tier: BoardTier | null): boolean {
-  return tier === 'md' || tier === 'sm' || tier === 'xs'
+  return tier === 'sm' || tier === 'xs'
 }
 
 interface Props {
@@ -64,8 +65,10 @@ interface Props {
   qso: QsoStatus | null
   /** Tx5's suggestions after the stock 73 and RR73 (Settings QSO macros). */
   qsoMacros: readonly string[]
-  /** The Drive and meters cell's content, drawn at md and below. */
+  /** The meters cell's bars, drawn below md. */
   meters?: ReactNode
+  /** Drive and the amplifier's controls, over the bars in the meters cell. */
+  power?: ReactNode
   /** The radio or an amplifier reports a temperature (the strip's `has-temps` rule, stable through a contact): the
    *  meters have a third row, and the cell is one fixed height taller. */
   metersTemps?: boolean
@@ -79,7 +82,7 @@ interface Props {
   lookup?: ReactNode
 }
 
-export function FtDock({ tx, qso, qsoMacros, meters, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup }: Props) {
+export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false, onLog, logWaiting = 0, onOpenLogForm, lookup }: Props) {
   const { tier, fold } = useFrameInfo()
   const form = dockForm(tier)
   const canTx = tx.dxCall.trim().length > 0 && !tx.txWorksNobody
@@ -167,7 +170,12 @@ export function FtDock({ tx, qso, qsoMacros, meters, metersTemps = false, onLog,
       </div>
       {/* The strip's meters cell's own class (`.cq-telemetry`, styles.css): ONE fixed height whatever the meters hold (the hint
           before the first over, two rows of bars, a "not reported" row), so the first key-down never grows the dock. */}
-      {dockHasMeters(tier) && <div className={`ftdock-meters cq-telemetry${metersTemps ? ' has-temps' : ''}`}>{meters}</div>}
+      {dockHasMeters(tier) && (
+        <div className="ftdock-meters">
+          {power != null && <div className="ftdock-power">{power}</div>}
+          <div className={`cq-telemetry${metersTemps ? ' has-temps' : ''}`}>{meters}</div>
+        </div>
+      )}
       <div className="ftdock-log">
         <div className="ftdock-log-line">
           <input

@@ -170,11 +170,11 @@ describe('the dock’s form is the frame’s width class', () => {
     expect(forms).toEqual(['xs', 'sm', 'two', 'two', 'one', 'one', 'one'])
     expect(dockForm(null)).toBe('two')
   })
-  it('the meters cell is the dock’s at md and below, and only there', () => {
-    expect((['xs', 'sm', 'md', 'lg', 'xl'] as BoardTier[]).map(dockHasMeters)).toEqual([true, true, true, false, false])
-    expect(render(<Dock tx={machine()} tier="md" />).container.querySelector('.ftdock-meters')).not.toBeNull()
+  it('the meters cell is the dock’s below md, and only there (from md the strip’s second line holds them)', () => {
+    expect((['xs', 'sm', 'md', 'lg', 'xl'] as BoardTier[]).map(dockHasMeters)).toEqual([true, true, false, false, false])
+    expect(render(<Dock tx={machine()} tier="sm" fold />).container.querySelector('.ftdock-meters')).not.toBeNull()
     cleanup()
-    expect(render(<Dock tx={machine()} tier="lg" />).container.querySelector('.ftdock-meters')).toBeNull()
+    expect(render(<Dock tx={machine()} tier="md" />).container.querySelector('.ftdock-meters')).toBeNull()
   })
   it('folds where the frame folds it, and only there', () => {
     expect(render(<Dock tx={machine()} tier="sm" fold />).container.querySelector('.ft-dock')!.getAttribute('data-fold')).toBe('on')
@@ -222,16 +222,16 @@ describe('the dock’s sheet, computed', () => {
     expect(two).toMatch(/px$/)
     expect(three).not.toBe(two)
     cleanup()
-    for (const tier of ['md', 'sm', 'xs'] as const) {
-      const c = render(<Dock tx={machine()} tier={tier} fold={tier !== 'md'} />).container
-      expect(css(c.querySelector('.ftdock-meters')!, 'height'), tier).toBe(two)
+    for (const tier of ['sm', 'xs'] as const) {
+      const c = render(<Dock tx={machine()} tier={tier} fold />).container
+      expect(css(c.querySelector('.ftdock-meters > .cq-telemetry')!, 'height'), tier).toBe(two)
       cleanup()
     }
     const c = render(
-      <FrameInfoProvider value={{ tier: 'md', width: null, widgets: new Set() }}>
+      <FrameInfoProvider value={{ tier: 'sm', width: null, widgets: new Set(), fold: true }}>
         <FtDock tx={machine()} qso={null} qsoMacros={[]} meters={<i />} metersTemps />
       </FrameInfoProvider>,
     ).container
-    expect(css(c.querySelector('.ftdock-meters')!, 'height')).toBe(three)
+    expect(css(c.querySelector('.ftdock-meters > .cq-telemetry')!, 'height')).toBe(three)
   })
 })

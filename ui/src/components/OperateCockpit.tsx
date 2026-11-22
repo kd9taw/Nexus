@@ -104,7 +104,7 @@ import { ftFactoryBoard, ftTabLabel, renderFtWidget } from '../features/widgets/
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
-import { FtBoardTools, FtFrameStrip, useFtHeadFill, withHeadFill } from './ftScreen'
+import { FtBoardTools, FtFrameStrip, FtPower, useFtHeadFill, withHeadFill } from './ftScreen'
 
 interface Props {
   /** Configured companion UDP listen address (Settings) — shown instead of a
@@ -1463,8 +1463,8 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, onSetTxLevel })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, onSetTxLevel }
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall }
   const hasLogbook = onOpenLogbook != null
   const hasSnap = onSnap != null
   const frameActions = useMemo<FtFrameActions>(
@@ -1482,8 +1482,6 @@ export function OperateCockpit({
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
       onSourceChange: (k) => frameLive.current.onSourceChange(k),
       onSnap: hasSnap ? (next) => frameLive.current.onSnap?.(next) : undefined,
-      // Drive: the header's slider in the cockpit, the radio line's in the frame; the same handler.
-      onSetTxLevel: (level) => frameLive.current.onSetTxLevel(level),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
       waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
     }),
@@ -1497,7 +1495,7 @@ export function OperateCockpit({
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
   // and whether the dock draws the meters instead (the frame below lg).
-  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'metersInDock'>) => (
+  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'power' | 'metersInDock'>) => (
     <OperateQsoStrip
       // The note cell (one line, the highest first): the transmitter alarms, and what the header said
       // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
@@ -1608,13 +1606,20 @@ export function OperateCockpit({
           renderWidget={renderFtWidget}
           tabLabel={ftTabLabel}
           onHeadFill={setHeadFill}
-          strip={<FtFrameStrip render={(metersInDock) => renderStrip({ telemetry: <TxMetersCell radio={snap.radio} />, metersInDock })} />}
+          strip={
+            <FtFrameStrip
+              render={(metersInDock) =>
+                renderStrip({ telemetry: <TxMetersCell radio={snap.radio} />, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock })
+              }
+            />
+          }
           dock={
             <FtDock
               tx={txMachine}
               qso={snap.qso}
               qsoMacros={qsoMacros}
               meters={<TxMetersCell radio={snap.radio} />}
+              power={<FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />}
               metersTemps={snap.radio.paTempC != null || snap.radio.paTempMeter != null || snap.radio.amp != null}
               onLog={onLog}
               logWaiting={snap.logQsoWaiting ?? 0}

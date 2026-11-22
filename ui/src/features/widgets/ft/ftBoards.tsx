@@ -36,17 +36,23 @@ const FT_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
   xs: { cols: 1, cells: [cell(0, 0, [item('radioLine')]), cell(0, 1, [item('waterfall')])] },
 }
 
-/** The stock board: the call roster first, the decode windows beside it. */
+/** The head's height at md, above the engine's stock: at 1366×768 (the supported floor) the waterfall's title bar
+ *  carries the decode tools, and the stock height left its picture a few rows tall. */
+const FT_HEAD_FILL: Board['headFill'] = { md: 10.5 }
+
+/** The stock board: the call roster first, the decode windows beside it. At md the roster's column is the wider
+ *  share: narrower, its ten columns ran into each other (measured at 1366×768). */
 export const FT_ROSTER_BOARD: Board = {
   v: 1,
   id: 'factory:ft-roster',
   name: '',
   frame: 'ft',
   head: FT_HEAD,
+  headFill: FT_HEAD_FILL,
   layouts: {
     xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq')], true)]),
     sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq')], true)], [1.2, 1]),
-    md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 3), item('rxfreq')])], [1.2, 1]),
+    md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 3), item('rxfreq')])], [1.5, 1]),
     lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.2, 1]),
   },
 }
@@ -58,6 +64,7 @@ export const FT_CLASSIC_BOARD: Board = {
   name: '',
   frame: 'ft',
   head: FT_HEAD,
+  headFill: FT_HEAD_FILL,
   layouts: {
     xs: layout([cell(0, 0, [item('bandActivity'), item('rxfreq'), item('stations'), item('recall')], true)]),
     sm: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq'), item('stations'), item('recall')], true)], [1.2, 1]),

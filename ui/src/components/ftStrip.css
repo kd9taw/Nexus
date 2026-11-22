@@ -207,6 +207,7 @@
    floor is the alarm cell's, the ▲, the count and the ✕ with the start of the words: 12em there pushed line 1 past
    the strip at 1366×768 at 175 % (sm). */
 .cockpit-ftstrip[data-strip-form='two'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='twoOwn'] .ftstrip-note,
 .cockpit-ftstrip[data-strip-form='three'] .ftstrip-note,
 .cockpit-ftstrip[data-strip-form='four'] .ftstrip-note,
 .cockpit-ftstrip[data-strip-form='five'] .ftstrip-note {
@@ -274,4 +275,11 @@
 }
 .cockpit-ftstrip .ftstrip-note-list > li[data-level='caution'] {
   border-inline-start-color: var(--state-warn);
+}
+/* FT's board frame has no header: Drive and the amplifier's controls stand at the head of the meters cell, the bars
+   after them at their own fixed width. The pair is one cell, measured as drawn (OperateQsoStrip `fitForm`). */
+.cockpit-ftstrip .ftstrip-power {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }

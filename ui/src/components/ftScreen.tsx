@@ -24,11 +24,35 @@ import type { FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
 import { dockHasMeters } from './FtDock'
+import { AmpStrip } from './AmpStrip'
+import { CockpitPower } from './CockpitHeader'
+import { isOnAir, type RadioStatus } from '../types'
 
 /** The cockpit's strip, given whether the dock draws the meters at the frame's width class. */
 export function FtFrameStrip({ render }: { render: (metersInDock: boolean) => ReactElement }) {
   const { tier } = useFrameInfo()
   return render(dockHasMeters(tier))
+}
+
+/** DRIVE AND THE AMPLIFIER, at the head of FT's meters cell (the strip's from md, the dock's below): the header's own
+ *  slider and amplifier strip, on the same handler (`onSetTxLevel`, App's) and the same square law, the amplifier's
+ *  buttons locked on the ON AIR sign's answer as in the header. Drawn nothing for the amplifier where none is
+ *  configured. Configuration on the transmit path: Drive sets the transmit level; nothing here keys or stops. */
+export function FtPower({ radio, onSetTxLevel }: { radio: RadioStatus; onSetTxLevel: (level: number) => void }) {
+  return (
+    <>
+      <AmpStrip amp={radio.amp ?? null} radioTransmitting={isOnAir(radio)} />
+      <CockpitPower
+        power={{
+          value: radio.txLevel,
+          unit: 'drive',
+          onChange: onSetTxLevel,
+          label: t('operate.header.power.label'),
+          title: t('operate.header.power.title'),
+        }}
+      />
+    </>
+  )
 }
 
 /** Where the head's heights are kept, per window: one record for both boards, whose heads are the same. */

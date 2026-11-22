@@ -199,3 +199,18 @@
 .ft-dock[data-dock-form='xs'] .ftdock-log {
   width: auto;
 }
+/* Drive and the amplifier's controls over the bars, in the dock's meters cell (the forms below md). */
+.ft-dock .ftdock-meters .ftdock-power {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+/* THE KEYS ARE NOT TRANSMIT ROWS (Generate fills the rows in, Clear empties them; neither keys anything): smaller
+   type and the control height, so the dock gives its room to the Tx rows' texts. */
+.ft-dock .ftdock-keys .ftdock-key {
+  min-height: 28px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  padding: 0 var(--space-1);
+}

@@ -108,17 +108,6 @@ describe('one home per tool group', () => {
   })
 })
 
-describe('Drive, in the station tools (the FT screen has no header)', () => {
-  it('the slider sets Drive through the frame’s handler, on the header’s square law', () => {
-    const onSetTxLevel = vi.fn()
-    line('xl', { onSetTxLevel })
-    const station = lineEl().querySelector<HTMLElement>('.rl-station')!
-    const drive = within(station).getByRole('slider', { name: t('operate.header.power.label') }) as HTMLInputElement
-    fireEvent.change(drive, { target: { value: '0.5' } })
-    expect(onSetTxLevel.mock.calls).toEqual([[0.25]])
-  })
-})
-
 describe('the shell’s slot', () => {
   it('draws nothing until a line holds it, and goes when the line goes', () => {
     const { container, unmount } = render(<ShellSlotHost name="modeTools" className="shell-group mode-tools" />)

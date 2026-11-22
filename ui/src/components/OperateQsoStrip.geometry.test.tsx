@@ -144,8 +144,8 @@ function arm(container: HTMLElement): HTMLElement[] {
 // their own, so the two- and three-line forms draw one line more. A line set by the host, never by state.
 const SIZES: Array<{ tier: BoardTier; width: number; form: StripForm; lines: number }> = [
   { tier: 'xs', width: 700, form: 'three', lines: 4 },
-  { tier: 'sm', width: 1000, form: 'two', lines: 3 },
-  { tier: 'md', width: 1500, form: 'two', lines: 3 },
+  { tier: 'sm', width: 1000, form: 'two', lines: 2 },
+  { tier: 'md', width: 1500, form: 'two', lines: 2 },
   { tier: 'lg', width: 1900, form: 'shared', lines: 1 },
   { tier: 'xl', width: 2500, form: 'wide', lines: 1 },
   { tier: 'xxxl', width: 5000, form: 'wide', lines: 1 },
@@ -205,7 +205,7 @@ describe('the strip’s form is decided live from its cells’ fixed widths (`fi
   })
   it('the same room takes fewer words in a wider language and at Larger text, never more lines with more room', () => {
     const scaled = (k: number): StripWidths => Object.fromEntries(Object.entries(EN).map(([key, v]) => [key, key === 'gap' ? v : v * k])) as unknown as StripWidths
-    const rank = (f: StripForm) => ['wide', 'shared', 'one', 'two', 'three', 'four', 'five'].indexOf(f)
+    const rank = (f: StripForm) => ['wide', 'shared', 'one', 'two', 'twoOwn', 'three', 'four', 'five'].indexOf(f)
     for (const room of [900, 1300, 1700, 2100, 2500]) {
       const en = fitForm({ ...EN, room }, false)
       expect(rank(fitForm({ ...scaled(1.1), room }, false)), `German-wide at ${room}`).toBeGreaterThanOrEqual(rank(en))
@@ -325,10 +325,13 @@ describe('at lg the message and the note share one cell', () => {
 })
 
 describe('the rotor cell', () => {
-  it('ends a one-line form, and below one line takes a last line of its own, measured like any cell', () => {
-    const wide = stripLines('wide', true, true)[0]
-    expect(wide[wide.length - 1]).toBe('rotor')
-    for (const f of ['two', 'three', 'four', 'five'] as StripForm[]) {
+  it('stands right of Call CQ | S&P on the first line up to two lines, and below that takes a last line of its own, measured like any cell', () => {
+    for (const f of ['wide', 'shared', 'one', 'two', 'twoOwn'] as StripForm[]) {
+      const first = stripLines(f, true, true)[0]
+      expect(first.slice(0, 3), f).toEqual(['arm', 'role', 'rotor'])
+      expect(stripLines(f, true, true).slice(1).flat(), f).not.toContain('rotor')
+    }
+    for (const f of ['three', 'four', 'five'] as StripForm[]) {
       const lines = stripLines(f, true, true)
       expect(lines[lines.length - 1], f).toEqual(['rotor'])
     }

@@ -66,14 +66,15 @@ const moreToken = (n: number) => `+${n}`
 const NARROW_FILTER_HZ = 1000
 
 /** The strip's arrangement: `wide` one line (the message and the note in cells of their own), `shared` one line with
- *  the message and the note in one cell, `one` one line without the message (the short state), `two` two lines,
- *  `three` three lines, `four` four lines (the ARM cell alone on the first: a small window at a large zoom, in a long
- *  language or at Larger text), `five` five lines (the free-text cell alone too: where even the short state and the
- *  free text do not share a line, 780×438 at the app's 175 %). */
-export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'three' | 'four' | 'five'
+ *  the message and the note in one cell, `one` one line without the message (the short state), `two` two lines with
+ *  the meters ending the second, `twoOwn` two lines and the meters on a line of their own, `three` three lines,
+ *  `four` four lines (the ARM cell alone on the first: a small window at a large zoom, in a long language or at Larger
+ *  text), `five` five lines (the free-text cell alone too: where even the short state and the free text do not share
+ *  a line, 780×438 at the app's 175 %). */
+export type StripForm = 'wide' | 'shared' | 'one' | 'two' | 'twoOwn' | 'three' | 'four' | 'five'
 
 /** The forms, the one the strip prefers first: fewer lines, then more words. */
-const FORMS: readonly StripForm[] = ['wide', 'shared', 'one', 'two', 'three', 'four', 'five']
+const FORMS: readonly StripForm[] = ['wide', 'shared', 'one', 'two', 'twoOwn', 'three', 'four', 'five']
 
 /** The form before the strip is measured (its first paint, or a host nothing lays out): by the frame's width class.
  *  Pure: the class is all it reads. Before any class the strip is drawn in its widest form. */
@@ -94,24 +95,28 @@ export function stripForm(tier: BoardTier | null): StripForm {
 type CellId = 'arm' | 'role' | 'state' | 'msg' | 'free' | 'period' | 'note' | 'msgnote' | 'meters' | 'rotor'
 
 /** The cells of each line, in order, per form. `meters`: the strip draws the meters (the frame option on, and no dock
- *  drawing them). They end a one-line form, and take a last line of their own under the others: a line set by the
- *  host, never by state. The ROTOR cell (where the host still draws its rotator strip here) is measured as drawn and
- *  never clipped (clipped, its own Stop rotation button could not be reached): last on a one-line form, and a last line
- *  of its own below the others, which is not drawn while the rotator strip draws nothing (ftStrip.css). Its width is
- *  the rotator's, not the contact's: a rotator coming on line (or its point-at button) can change the form, once. It
- *  leaves this strip with the radio line. */
+ *  drawing them): they end a one-line form and the second line of `two`, and take a last line of their own under the
+ *  others from `twoOwn` on: a line set by the host and the measured widths, never by state. The ROTOR cell (where the
+ *  host draws its rotator strip here) stands right of the role (Call CQ | S&P) on the first line up to `twoOwn`, and on
+ *  a last line of its own below the others from `three` on, which is not drawn while the rotator strip draws nothing
+ *  (ftStrip.css). It is measured as drawn and never clipped (clipped, its own Stop rotation button could not be
+ *  reached). Its width is the rotator's, not the contact's: a rotator coming on line (or its point-at button) can
+ *  change the form, once. */
 export function stripLines(form: StripForm, meters: boolean, rotor = false): CellId[][] {
-  const end: CellId[] = [...(meters ? (['meters'] as CellId[]) : []), ...(rotor ? (['rotor'] as CellId[]) : [])]
+  const m: CellId[] = meters ? ['meters'] : []
+  const r: CellId[] = rotor ? ['rotor'] : []
   const own: CellId[][] = [...(meters ? [['meters'] as CellId[]] : []), ...(rotor ? [['rotor'] as CellId[]] : [])]
   switch (form) {
     case 'wide':
-      return [['arm', 'role', 'state', 'msg', 'free', 'period', 'note', ...end]]
+      return [['arm', 'role', ...r, 'state', 'msg', 'free', 'period', 'note', ...m]]
     case 'shared':
-      return [['arm', 'role', 'state', 'msgnote', 'free', 'period', ...end]]
+      return [['arm', 'role', ...r, 'state', 'msgnote', 'free', 'period', ...m]]
     case 'one':
-      return [['arm', 'role', 'state', 'free', 'period', 'note', ...end]]
+      return [['arm', 'role', ...r, 'state', 'free', 'period', 'note', ...m]]
     case 'two':
-      return [['arm', 'role', 'note'], ['state', 'free', 'period'], ...own]
+      return [['arm', 'role', ...r, 'note'], ['state', 'free', 'period', ...m]]
+    case 'twoOwn':
+      return [['arm', 'role', ...r, 'note'], ['state', 'free', 'period'], ...(meters ? [['meters'] as CellId[]] : [])]
     case 'three':
       return [['arm', 'role'], ['note', 'state'], ['free', 'period'], ...own]
     case 'four':
@@ -450,10 +455,13 @@ interface Props {
   nextSlotSec?: number
   /** The active DXpedition badge (HOUND): one of the note cell's notes. */
   specialOpBadge?: ReactNode
-  /** The rotor strip, where the host still draws it in the strip: the last cell of the period's line. */
+  /** The rotor strip, where the host draws it in the strip: right of Call CQ | S&P, or a last line of its own. */
   rotor?: ReactNode
-  /** The TX meters cell's content (Drive and the bars). Absent: no meters cell (the frame option off). */
+  /** The TX meters cell's content (the bars). Absent: no meters cell (the frame option off). */
   telemetry?: ReactNode
+  /** Drive and the amplifier's own controls, at the head of the meters cell (FT's board frame, which has no header).
+   *  Configuration on the transmit path, keying and stopping nothing. Drawn with the meters only. */
+  power?: ReactNode
   /** The frame's dock draws the meters now (its forms below lg have a meters cell): the strip then draws none. */
   metersInDock?: boolean
   /** The station's transmitter alarms (`snap.txAlarms`): the note cell's first entries, with the
@@ -579,6 +587,7 @@ export function OperateQsoStrip({
   specialOpBadge,
   rotor,
   telemetry,
+  power,
   metersInDock = false,
   alarms,
   onSnap,
@@ -1042,16 +1051,21 @@ export function OperateQsoStrip({
     note: () => <NoteCell key="note" cell="note" notes={notes} onSnap={onSnap} className="ftstrip-cell ftstrip-note" />,
     // `has-temps`: the radio or an amplifier reports a temperature, so the meters have a third row. Stable through a
     // contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over.
-    meters: () =>
-      telemetry != null && (
-        <div
-          key="meters"
-          data-cell="meters"
-          className={`ftstrip-cell ftstrip-meters cq-telemetry${meterStyle === 'needle' ? ' needle' : ''}${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`}
-        >
+    meters: () => {
+      if (telemetry == null) return null
+      const bars = `cq-telemetry${meterStyle === 'needle' ? ' needle' : ''}${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`
+      // With Drive and the amplifier at its head, the cell is the pair, the bars at their own fixed width after them.
+      return power != null ? (
+        <div key="meters" data-cell="meters" className="ftstrip-cell ftstrip-meters ftstrip-power">
+          {power}
+          <div className={bars}>{telemetry}</div>
+        </div>
+      ) : (
+        <div key="meters" data-cell="meters" className={`ftstrip-cell ftstrip-meters ${bars}`}>
           {telemetry}
         </div>
-      ),
+      )
+    },
   }
 
   const lines = stripLines(form, meters, rotor != null)
