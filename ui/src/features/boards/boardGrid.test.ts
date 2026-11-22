@@ -186,6 +186,14 @@ describe('a cell is a stack: its role across the grid, and each widget’s role 
     expect(rx).toMatchObject({ role: 'fill', weight: 1, floor: '8em' })
   })
 
+  it('a feed that names a floor knob floors at the larger of its own minimum and the knob', () => {
+    const knobbed: typeof sizing = (w) => (w === 'rxfreq' ? { ...sizing(w), minHeightKnob: '--some-floor' } : sizing(w))
+    const stack = { x: 0, y: 0, w: 1, h: 1, items: [{ key: F1, widget: F1 }, { key: 'rxfreq', widget: 'rxfreq' }] }
+    const [feed, rx] = resolveLayout({ lg: { cols: 1, cells: [stack] } }, { tier: 'lg', width: null, fontPx: 14 }, knobbed).cells[0].items
+    expect(rx.floor).toBe('max(8em, var(--some-floor, 0px))')
+    expect(feed.floor).toBe('var(--board-row-min, 0px)')
+  })
+
   it('in a cell of strips the LAST strip takes the cell’s spare height, so a strip beside a taller one leaves no blank', () => {
     const out = resolveLayout({ lg: { cols: 2, cells: [cell([S1, S2], 0, 0), cell(S3, 1, 0)] } }, { tier: 'lg', width: null, fontPx: 14 }, sizing)
     expect(out.cells[0].items.map((i) => i.stretch)).toEqual([false, true])

@@ -977,7 +977,8 @@
   /* …FT'S, 8.9em FROM AN EFFECTIVE HEIGHT OF 1100 px UP (the tier's step, 2026-11-12; OperateCockpit passes it, no
      other cockpit names it): on a tall window FT's pane is its weight share of the column, and at 1920×1200 the QSO
      strip's own line for the contact's words left it 114.5 px, a dial 44 % of 1.24.0's with the readout 1 px under
-     (txmeterspane-probe holds them to 48–55 % and no smaller). Under 1100 px it is the stock low floor. */
+     (txmeterspane-probe holds them to 48–55 % and no smaller). Under 1100 px it is the stock low floor. FT's board
+     frame names it too, as the pane's floor knob in the widget catalogue (cockpitWidgets `minHeightKnob`). */
   --txmeters-pane-floor-ft: max(var(--txmeters-pane-floor), min(8.9em, 100%, (var(--vh-eff, 100vh) - 1100px) * 100));
 }
 

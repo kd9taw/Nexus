@@ -152,6 +152,7 @@ interface WidgetBase {
   /** Its own floors and useful width in em, for the board engine; absent is the engine's stock. */
   readonly minWidthEm?: number
   readonly minHeightEm?: number
+  readonly minHeightKnob?: string
   readonly usefulWidthEm?: number
 }
 
@@ -211,6 +212,7 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
   const sizes = {
     ...(d.minWidthEm !== undefined ? { minWidthEm: d.minWidthEm } : {}),
     ...(d.minHeightEm !== undefined ? { minHeightEm: d.minHeightEm } : {}),
+    ...(d.minHeightKnob !== undefined ? { minHeightKnob: d.minHeightKnob } : {}),
     ...(d.usefulWidthEm !== undefined ? { usefulWidthEm: d.usefulWidthEm } : {}),
   }
   return {
@@ -240,6 +242,7 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     transmits: w.transmits,
     ...(w.minWidthEm !== undefined ? { minWidthEm: w.minWidthEm } : {}),
     ...(w.minHeightEm !== undefined ? { minHeightEm: w.minHeightEm } : {}),
+    ...(w.minHeightKnob !== undefined ? { minHeightKnob: w.minHeightKnob } : {}),
     ...(w.usefulWidthEm !== undefined ? { usefulWidthEm: w.usefulWidthEm } : {}),
   }
 }

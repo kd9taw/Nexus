@@ -33,7 +33,7 @@ import { StationList, type StationFilter } from '../../../components/StationList
 import { OperateRecall } from '../../../components/OperateRecall'
 import { CallStatsFrame } from '../../../components/CallStatsPane'
 import { RecentQsosFrame } from '../../../components/RecentQsosPane'
-import { TxMetersPane, TX_METERS_PANE_WEIGHT } from '../../../components/TxMeters'
+import { TxMetersPane } from '../../../components/TxMeters'
 import { Waterfall, type WaterfallTag } from '../../../components/Waterfall'
 import { FastGraph } from '../../../components/FastGraph'
 import { RfScopePane } from '../../../components/RfScopePane'
@@ -284,12 +284,13 @@ export function RecentContactsWidget(_: CockpitWidgetProps) {
   return <RecentQsosFrame close={frame.paneClose?.('recent') ?? NO_CLOSE} logTick={log.logTick} active={frame.active ?? true} onOpen={frame.onOpenLogbook} />
 }
 
-/** The large TX meters (bars). */
+/** The large TX meters (bars). It fills its widget frame (weight 1): the board item carries the pane's share of its
+ *  stack, and a pane frame under 1 inside it would leave the rest of the item's room empty under the pane. */
 export function TxMetersWidget(_: CockpitWidgetProps) {
   const radio = useFtRadio()
   const frame = useFtFrame()
   if (!radio) return null
-  return <TxMetersPane radio={radio} weight={TX_METERS_PANE_WEIGHT.operate} lowFloor="--txmeters-pane-floor-ft" close={frame.paneClose?.('txMetersPane')} />
+  return <TxMetersPane radio={radio} weight={1} lowFloor="--txmeters-pane-floor-ft" close={frame.paneClose?.('txMetersPane')} />
 }
 
 /** Whether the waterfall labels its signals with their calls, per window (the cockpit's own key). */

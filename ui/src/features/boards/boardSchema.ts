@@ -68,6 +68,8 @@ export interface BoardWidgetSpec {
   /** A feed's minimum height in em; absent is the sheet's stock (`--board-row-min`). A strip's
    *  minimum is its content, so it names none. */
   readonly minHeightEm?: number
+  /** A custom property that raises that minimum on some windows (a CSS length; unset, no raise). */
+  readonly minHeightKnob?: string
   /** The width past which more room is no use to it, in em (a table's columns, a form). DECLARED
    *  ONLY: nothing caps a cell at it yet; it is here so that every entry can say it from the start. */
   readonly usefulWidthEm?: number
@@ -140,7 +142,7 @@ export function widgetAllowed(spec: BoardWidgetSpec, frame: FrameId): boolean {
 export function sizingOf(catalog: BoardCatalog): SizingOf {
   return (widget) => {
     const s = catalog.get(widget)
-    return s ? { role: s.role, minWidthEm: s.minWidthEm, minHeightEm: s.minHeightEm } : { role: 'content' }
+    return s ? { role: s.role, minWidthEm: s.minWidthEm, minHeightEm: s.minHeightEm, minHeightKnob: s.minHeightKnob } : { role: 'content' }
   }
 }
 

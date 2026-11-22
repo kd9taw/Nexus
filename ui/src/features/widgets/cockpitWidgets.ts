@@ -75,6 +75,8 @@ interface CockpitWidgetBase {
   readonly title: () => string
   readonly minWidthEm?: number
   readonly minHeightEm?: number
+  /** A custom property (cockpit-panes.css) that raises the feed's floor above `minHeightEm` on some windows. */
+  readonly minHeightKnob?: string
   readonly usefulWidthEm?: number
   readonly remote: boolean
   readonly defaults: Readonly<WidgetSettings>
@@ -109,5 +111,5 @@ export const COCKPIT_WIDGETS = [
   { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },
   { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget, ownFrame: true },
-  { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 5, usefulWidthEm: 40, frames: ['ft', 'sstv', 'phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
+  { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'sstv', 'phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]

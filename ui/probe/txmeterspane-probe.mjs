@@ -370,8 +370,9 @@ const BEFORE = {
 }
 
 /** The panes that share the meters pane's column by weight, per view, and so give it room: measured on every page
- *  (FT8's and Phone's give up nothing). Every other pane may give up at most 1 px. */
-const SHARED = { operate: [], phone: [], cw: ['decode'], sstv: ['gallery'] }
+ *  (Phone's give up nothing). FT8's board frame stands the pane at the foot of its last column, under Band Activity
+ *  and Rx Frequency, in that stack by weight. Every other pane may give up at most 1 px. */
+const SHARED = { operate: ['bandActivity', 'rxfreq'], phone: [], cw: ['decode'], sstv: ['gallery'] }
 /** The same page with the pane HIDDEN: the other panes, their floors, Stop TX and the strip (check 3's baseline). */
 const BARE = `(() => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0

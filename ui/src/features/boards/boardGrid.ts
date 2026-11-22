@@ -127,6 +127,8 @@ export interface CellSizing {
   minWidthEm?: number
   /** A feed's minimum height, em. Absent is the sheet's `--board-row-min`. */
   minHeightEm?: number
+  /** A custom property that raises the feed's floor on some windows: the floor is the larger. */
+  minHeightKnob?: string
 }
 export type SizingOf = (widget: string) => CellSizing
 
@@ -450,10 +452,11 @@ export interface ResolvedLayout {
 }
 
 
-/** A feed's floor: its own, or the sheet's stock one. */
+/** A feed's floor: its own, or the sheet's stock one; raised by its knob where it names one. */
 function itemFloor(widget: string, sizing: SizingOf): string {
-  const own = sizing(widget).minHeightEm
-  return own != null ? em(own) : ROW_MIN
+  const { minHeightEm: own, minHeightKnob: knob } = sizing(widget)
+  const floor = own != null ? em(own) : ROW_MIN
+  return knob ? `max(${floor}, var(${knob}, 0px))` : floor
 }
 
 function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, sizing: SizingOf, fillRow?: string): { colTemplate: string; rowTemplate: string } {
