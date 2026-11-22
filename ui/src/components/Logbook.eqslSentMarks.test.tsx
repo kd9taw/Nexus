@@ -4,6 +4,7 @@
 // holding the sent mark an eQSL card left, naming how many, and the only way into the list.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, cleanup, fireEvent, screen, within, act } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import type { LogQuestion } from '../features/logAnswers'
 import { clearEqslSentMarks, eqslSentMarkReview, type EqslSentMark } from '../api'
@@ -74,6 +75,7 @@ async function shown() {
   engineLog.mockResolvedValue(LOG)
   const { container } = render(<Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />)
   await waitFor(() => expect(container.querySelector('.logbook-row:not(.head):not(.placeholder)')).not.toBeNull())
+  await openLogGroup('Sync')
   await waitFor(() => expect(review).toHaveBeenCalled())
   await act(async () => {
     await Promise.resolve()

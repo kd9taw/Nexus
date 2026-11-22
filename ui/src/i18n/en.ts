@@ -1240,6 +1240,23 @@ export const EN = {
   // PLURALS: this view carried nine hand-rolled `n === 1 ? '' : 's'` ternaries. Every one is
   // a `{{count}}` entry below, because English's two forms are not Polish's four.
   'logbook.title': 'Logbook',
+  'logbook.group.import': 'Import',
+  'logbook.group.import.title': 'Bring contacts or confirmations in from a file: an ADIF, ADX or Cabrillo log, a LoTW report, a pota.app export',
+  'logbook.group.export': 'Export',
+  'logbook.group.export.title': 'Save the log, a date range, the contacts you picked or an activation as a file in your Downloads folder',
+  'logbook.group.sync': 'Sync',
+  'logbook.group.sync.title': 'Confirmations and uploads: download from LoTW, eQSL and QRZ, check what came in, mark what is already on LoTW',
+  'logbook.group.tools': 'Tools',
+  'logbook.group.tools.title': 'Check and clean up the log, paper cards to send, recently deleted contacts, purge',
+  'logbook.summary.shown': { one: '{{count}} shown', other: '{{count}} shown' },
+  'logbook.summary.toUpload': { one: '{{count}} to upload to LoTW', other: '{{count}} to upload to LoTW' },
+  'logbook.summary.picked': { one: '{{count}} picked', other: '{{count}} picked' },
+  'logbook.qslKey.label': 'QSL key',
+  'logbook.dock.heading': 'Contact',
+  'logbook.dock.empty': 'Click a contact, or move to one with the arrow keys, to read it here. Double-click or Enter opens its full card.',
+  'logbook.dock.open': 'Open card',
+  'logbook.dock.qsl': 'Confirmations and uploads',
+  'logbook.filters.chip.remove': 'Remove the filter {{filter}}',
   'logbook.subtitle': 'ADIF contacts',
 
   'logbook.import.adif.label': 'Import ADIF',

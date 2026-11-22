@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+//
+// THE LOGBOOK'S FRAME (redesign): the docked contact card, the table's useful width, the day bands, the
+// summary line. The card docks where the window holds the table at its useful width AND the card, and
+// reads the contact the keyboard or a click is on; a narrower window has no card. In time order the
+// first contact of each UTC day carries the day.
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
+import { render, waitFor, cleanup, fireEvent, screen, act } from '@testing-library/react'
+import { Logbook } from './Logbook'
+import type { LogQuestion } from '../features/logAnswers'
+import { logTableUsefulPx, DEFAULT_LOG_COLUMNS, renderedColumns } from '../features/logColumns'
+
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, value: 600 })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, value: 900 })
+})
+
+/** The log the engine holds: `askLog` answers from it as the engine does (features/logAnswers.testkit). */
+const engineLog = vi.hoisted(() => vi.fn())
+vi.mock('../api', () => {
+  const noop = () => vi.fn()
+  return {
+    askLog: vi.fn(async (q: LogQuestion) => (await import('../features/logAnswers.testkit')).answerAs(q, await engineLog())),
+    deleteQsoById: noop(), exportGeneralLog: noop(), importAdif: noop(), editQsoById: noop(),
+    logOperators: vi.fn(() => Promise.resolve([] as string[])), exportLogForOperator: noop(),
+    logActivations: vi.fn(() => Promise.resolve([])), exportLogForActivation: noop(),
+    lotwSatNames: vi.fn(async () => [] as string[]), setSatTagById: vi.fn(async () => ({})),
+    logQso: noop(), purgeLog: noop(), qrzLookup: noop(), markQslSentById: noop(), markQslCardById: noop(),
+    syncLotwReport: noop(), uploadLotwReport: noop(), qrzPushQso: noop(),
+    clublogPushQso: noop(), hrdlogPushQso: noop(), wrlPushQso: noop(),
+    parkStateReview: vi.fn(async () => []), applyParkStates: noop(),
+  }
+})
+vi.mock('../toast', () => ({
+  pushToast: vi.fn(),
+  withErrorToast: vi.fn((run: () => Promise<unknown>) => run()),
+}))
+
+function contact(call: string, when: number, over: Record<string, unknown> = {}) {
+  return {
+    id: `id-${call}`, call, grid: 'FN31', band: '20m', freqMhz: 14.285, mode: 'SSB',
+    rstSent: '59', rstRcvd: '59', name: null, qth: null, comment: null, notes: null,
+    country: 'United States', state: null, whenUnix: when,
+    confirmed: false, awardConfirmed: false, qslRcvd: null, qslSent: null, ota: null, upload: undefined,
+    ...over,
+  }
+}
+const DAY = 86_400
+const D0 = 1_790_035_200 // 2026-09-22 00:00 UTC
+const LOG = [
+  contact('K1AAA', D0 + DAY + 600),
+  contact('K1BBB', D0 + DAY + 300),
+  contact('K1CCC', D0 + 7200),
+  contact('K1DDD', D0 + 3600),
+]
+
+/** The window as useViewport publishes it: its size class and its width in the app's own px. */
+function windowOf(cls: string, width: number) {
+  document.documentElement.setAttribute('data-viewport', cls)
+  document.documentElement.style.setProperty('--vw-eff', String(width))
+  document.documentElement.style.setProperty('--vh-eff', '1000')
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  document.documentElement.removeAttribute('data-viewport')
+  document.documentElement.style.removeProperty('--vw-eff')
+  document.documentElement.style.removeProperty('--vh-eff')
+})
+
+const rows = () => [...document.querySelectorAll<HTMLElement>('.logbook-row:not(.head):not(.placeholder)')]
+const rowOf = (call: string) => rows().find((r) => r.textContent?.includes(call))!
+
+async function open() {
+  engineLog.mockResolvedValue(LOG)
+  render(<Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />)
+  await waitFor(() => expect(rows().length).toBe(4))
+}
+
+describe('the docked contact card', () => {
+  const useful = logTableUsefulPx(renderedColumns(DEFAULT_LOG_COLUMNS, false), DEFAULT_LOG_COLUMNS)
+
+  it('docks where the window holds the table at its useful width and the card, and reads the focused contact', async () => {
+    windowOf('lg', useful + 400)
+    await open()
+    const dock = screen.getByRole('complementary', { name: 'Contact' })
+    expect(dock.querySelector('button'), 'nothing picked: no control').toBeNull()
+    act(() => rowOf('K1CCC').focus())
+    expect(dock.textContent).toContain('K1CCC')
+    fireEvent.click(screen.getByRole('button', { name: 'Open card' }))
+    await waitFor(() => expect(document.querySelector('.contact-card')).not.toBeNull())
+  })
+
+  it('stays away where the card would take a reading width from the table', async () => {
+    windowOf('lg', useful + 100)
+    await open()
+    expect(screen.queryByRole('complementary', { name: 'Contact' })).toBeNull()
+  })
+
+  it('stays away on a narrow window', async () => {
+    windowOf('sm', 4000)
+    await open()
+    expect(screen.queryByRole('complementary', { name: 'Contact' })).toBeNull()
+  })
+
+  it('holds the table to its useful width, the one it is given', async () => {
+    windowOf('lg', useful + 400)
+    await open()
+    const table = document.querySelector<HTMLElement>('.logbook-table')!
+    expect(table.style.getPropertyValue('--log-useful-w')).toBe(`${useful}px`)
+    expect(document.querySelector('.log-body')!.classList.contains('docked')).toBe(true)
+  })
+})
+
+describe('the day bands', () => {
+  it('mark the first contact of each UTC day in time order, and nothing in another order', async () => {
+    await open()
+    const days = () => rows().map((r) => r.dataset.day ?? null)
+    expect(days()).toEqual(['2026-09-23', null, '2026-09-22', null])
+    fireEvent.click(screen.getByRole('columnheader', { name: 'Call' }))
+    await waitFor(() => expect(rows()[0].textContent).toContain('K1AAA'))
+    await waitFor(() => expect(days()).toEqual([null, null, null, null]))
+  })
+})

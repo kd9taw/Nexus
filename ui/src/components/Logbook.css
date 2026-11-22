@@ -1,0 +1,257 @@
+/* THE LOGBOOK'S FRAME (Logbook.tsx): the toolbar and its group trays, the summary line with the QSL key,
+   the QSL glyph column, the day bands, and the table beside the docked contact card.
+
+   Loaded with the Logbook, so BEFORE styles.css: where a rule here meets one there of equal weight,
+   this sheet's selector carries the view's own class (`.logbook`) to win on specificity, never on order.
+
+   The width contract: nothing here may make the page or the panel scroll sideways. The toolbar and
+   the trays wrap; the table and the card share one row (`.log-body`), where the table stands at its
+   useful width (`--log-useful-w`, set by the Logbook from its columns) and never wider while the card
+   is docked, the card taking the rest; a table whose columns need more than it is given scrolls
+   inside its own scroller (`.logbook-table.wide`), as before.
+
+   Colour: only state means colour here. The QSL glyphs: confirmed is the good-state green, a refusal
+   the caution amber, sent and waiting neutral ink of falling weight, nothing at all the faintest ink.
+   The toolbar, the trays, the summary, the day bands and the card are neutral. The accent is the
+   open group's underline (it is a selection) and focus only. */
+
+/* ── The header: toolbar, tray, summary ─────────────────────────────────────────────────────────── */
+.logbook > .log-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.logbook .log-toolbar > .log-searchbar {
+  flex: 1 1 28rem;
+  min-width: 0;
+  padding: 0;
+}
+.logbook .log-toolbar .log-search {
+  flex: 0 1 18rem;
+  min-width: 10rem;
+}
+.logbook .log-toolbar > .log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* A group's button says it opens something (▾), and which one is open: the selection underline. */
+.logbook .log-group::after {
+  content: ' ▾';
+  font-size: 0.85em;
+  color: var(--text-faint);
+}
+.logbook .log-group.open {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.log-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.log-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+.log-summary > h2 {
+  margin: 0;
+  font-size: calc(12px * var(--text-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.log-summary-item::before {
+  content: '·';
+  margin-right: var(--space-3);
+  color: var(--text-faint);
+}
+.log-qsl-key {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  font-size: calc(11px * var(--text-scale));
+  color: var(--text-faint);
+}
+.log-qsl-key-head {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.log-qsl-key-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border-soft);
+}
+
+/* ── The QSL glyphs (table cell, key, card) ─────────────────────────────────────────────────────── */
+.log-qslg {
+  display: flex;
+  gap: 0.2em;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.log-qslg-letter {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+.log-qslg-letter.is-confirmed {
+  color: var(--state-good);
+}
+.log-qslg-letter.is-done {
+  color: var(--text);
+}
+.log-qslg-letter.is-waiting,
+.log-qslg-letter.is-resend {
+  color: var(--text-dim);
+}
+.log-qslg-letter.is-failed {
+  color: var(--state-warn);
+}
+.log-qslg-letter.is-none {
+  color: var(--text-faint);
+  opacity: 0.45;
+}
+
+/* ── The day band: the first contact of each UTC day carries its day above its cells ────────────── */
+.logbook-table .logbook-row[data-day]::before {
+  content: attr(data-day);
+  grid-column: 1 / -1;
+  margin: calc(-1 * var(--density-scale, 1) * var(--log-row-pad-y, 4px)) calc(-1 * var(--space-4)) 0;
+  padding: 2px var(--space-4);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+}
+
+/* ── The table beside the docked card ───────────────────────────────────────────────────────────── */
+.log-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--space-2);
+}
+.log-body > .logbook-table {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.log-body.docked > .logbook-table {
+  flex: 0 1 var(--log-useful-w);
+}
+.log-dock {
+  flex: 1 1 18rem;
+  min-width: 18rem;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border-left: var(--hairline, 1px) solid var(--border-soft);
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+.log-dock-empty {
+  margin: 0;
+  max-width: 28rem;
+  color: var(--text-faint);
+}
+.log-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.log-dock-call {
+  font-size: calc(20px * var(--text-scale));
+  font-weight: 700;
+  color: var(--text);
+}
+.log-dock-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.log-dock-where {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--text);
+}
+/* The facts, and the confirmations under them, in as many columns as the card is wide: a card that
+   takes a wide window's surplus reads across it instead of running one long column. */
+.log-dock-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+.log-dock-facts > div {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.log-dock-facts dt {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: calc(10px * var(--text-scale));
+  color: var(--text-faint);
+}
+.log-dock-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.log-dock-sub {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: calc(10px * var(--text-scale));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+}
+.log-dock-qsl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 2px var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.log-dock-qsl > li {
+  display: flex;
+  gap: var(--space-2);
+}
+.log-dock-qsl > li.is-confirmed > .log-qslg-letter {
+  color: var(--state-good);
+}
+.log-dock-qsl > li.is-failed > .log-qslg-letter {
+  color: var(--state-warn);
+}
+/* An Authenticity Guaranteed eQSL: its E carries a small AG, as the old cell's "AG" said. */
+.log-qslg-letter.ag::after {
+  content: 'AG';
+  font-size: 0.6em;
+  vertical-align: super;
+}

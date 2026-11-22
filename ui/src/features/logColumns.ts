@@ -365,6 +365,26 @@ export function logTableMinWidth(cols: readonly LogColumn[], saved: LogColumnsSa
   return px ? `calc(${rem}rem + ${px}px)` : `${rem}rem`
 }
 
+/** CSS px a column's text reads whole in, per `fr` of its share, at the default text size: a callsign,
+ *  a date, a frequency or a country name is never cut, with no slack beyond it. */
+const USEFUL_PX_PER_FR = 100
+/** The notes cell holds free text, which reads better wider: it counts three times its share. */
+const USEFUL_NOTES_FACTOR = 3
+
+/** The width, in the app's own CSS px, past which the table only spreads its columns apart: each
+ *  column's reading width (a saved width as it is, the action cluster's fixed track, a share as
+ *  `USEFUL_PX_PER_FR`), plus the row's gaps (10 px) and side padding. The docked contact card takes
+ *  what the window has beyond it. */
+export function logTableUsefulPx(cols: readonly LogColumn[], saved: LogColumnsSaved): number {
+  let px = 32 + Math.max(0, cols.length - 1) * 10
+  for (const c of cols) {
+    const w = c.id === 'actions' ? c.minPx : saved.widths[c.id]
+    if (w !== undefined) px += w
+    else px += parseFloat(/([\d.]+)fr\)?$/.exec(c.track)?.[1] ?? '0') * USEFUL_PX_PER_FR * (c.id === 'notes' ? USEFUL_NOTES_FACTOR : 1)
+  }
+  return Math.round(px)
+}
+
 /** The choice with column `id` shown or hidden. A fixed column does not move. */
 export function withColumnShown(saved: LogColumnsSaved, id: string, on: boolean): LogColumnsSaved {
   const c = BY_ID.get(id)
