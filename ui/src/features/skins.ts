@@ -458,7 +458,7 @@ export const SKINS: readonly Skin[] = [
     },
   },
   {
-    // CONSOLE — the restyle's palette (2026-11): a grey-navy canvas, panels one step up, ONE muted cyan
+    // CONSOLE — the restyle's palette (2026-11): a near-black canvas (operator pick 2026-11-21: "way easier to read"), panels one step up, ONE muted cyan
     // accent for selection, the dial's digits in that same accent, and the finish that goes with it: small corners, chips with
     // no border at rest, a selected chip a step-lighter fill with a 2px accent underline, quieter
     // group labels (their tracking stays the standard one: a wider one widens every title and moves what
@@ -471,11 +471,11 @@ export const SKINS: readonly Skin[] = [
     base: 'dark',
     waterfall: 'blue',
     day: {
-      '--bg': '#0c0f15', '--panel': '#11151d', '--bg-elev': '#161b24', '--bg-elev-2': '#1f2833',
-      '--border': '#1c222c', '--border-soft': '#171c25', '--text': '#dde2ea', '--text-dim': '#a0a9b8',
+      '--bg': '#050709', '--panel': '#0b0e13', '--bg-elev': '#12161d', '--bg-elev-2': '#1b222c',
+      '--border': '#1d242e', '--border-soft': '#161b23', '--text': '#e6eaf0', '--text-dim': '#a0a9b8',
       '--text-faint': '#8a95a8', '--accent': '#6cb4c8', '--accent-ink': '#0b1218', '--focus-ring': '#6cb4c8',
-      '--bubble-mine': '#2f5a73', '--bubble-mine-text': '#eef5f7', '--bubble-theirs': '#1f2833',
-      '--bubble-theirs-text': '#dde2ea', '--readout': '#6cb4c8', '--well-bg': '#090c11', '--well-ink': '#dde2ea',
+      '--bubble-mine': '#2f5a73', '--bubble-mine-text': '#eef5f7', '--bubble-theirs': '#1b222c',
+      '--bubble-theirs-text': '#e6eaf0', '--readout': '#6cb4c8', '--well-bg': '#020304', '--well-ink': '#e6eaf0',
       '--well-grid': '#262e3a',
     },
     night: {
@@ -487,14 +487,14 @@ export const SKINS: readonly Skin[] = [
       '--well-grid': '#3a332b',
     },
     map: {
-      '--map-ocean': '#0a0e15',
+      '--map-ocean': '#04060a',
       '--map-land': '#182130',
       '--map-land-globe': '#131a26',
       '--map-coast': '#56657c',
       '--map-state': '#3a4658',
-      '--map-rim': '#1c222c',
-      '--map-ocean-lit': '#121a26',
-      '--map-ocean-deep': '#05070b',
+      '--map-rim': '#1d242e',
+      '--map-ocean-lit': '#0c1220',
+      '--map-ocean-deep': '#020305',
     },
     finish: {
       '--radius-panel': '5px',
