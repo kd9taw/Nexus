@@ -331,21 +331,21 @@ describe('the selection', () => {
     const theme = (decl: string) => rulesOf(RAW + `\n[data-theme='dark'][data-skin='console'], [data-skin='console'] .well { ${decl} }\n`)
     const only: Mode[] = ['dark skin=console']
     expect(paintProblems(theme('--pill-sel-mark: inset 0 -2px 0 var(--bg-elev-2);'), only)).toEqual([
-      'dark skin=console root: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (normal vision)',
-      'dark skin=console root: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (deutan)',
-      'dark skin=console root: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (protan)',
-      'dark skin=console root: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (tritan)',
-      'dark skin=console well: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (normal vision)',
-      'dark skin=console well: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (deutan)',
-      'dark skin=console well: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (protan)',
-      'dark skin=console well: the mark #1f2833 on the selected fill #1f2833 = 1.00:1 < 3:1 (tritan)',
+      'dark skin=console root: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (normal vision)',
+      'dark skin=console root: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (deutan)',
+      'dark skin=console root: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (protan)',
+      'dark skin=console root: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (tritan)',
+      'dark skin=console well: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (normal vision)',
+      'dark skin=console well: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (deutan)',
+      'dark skin=console well: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (protan)',
+      'dark skin=console well: the mark #1b222c on the selected fill #1b222c = 1.00:1 < 3:1 (tritan)',
     ])
     expect(paintProblems(theme('--pill-sel-mark: 0 0 6px var(--accent);'), only)).toEqual([
       'dark skin=console root: the mark "0 0 6px #6cb4c8" is not an inset underline',
       'dark skin=console well: the mark "0 0 6px #6cb4c8" is not an inset underline',
     ])
     expect(paintProblems(theme('--pill-sel-bg: var(--accent);'), only).filter((p) => p.includes('root'))).toEqual([
-      'dark skin=console root: lettering #dde2ea on the selected fill #6cb4c8 = 1.79:1 < 4.5:1',
+      'dark skin=console root: lettering #e6eaf0 on the selected fill #6cb4c8 = 1.93:1 < 4.5:1',
       'dark skin=console root: the selected fill is the accent #6cb4c8',
       'dark skin=console root: the focus ring #6cb4c8 on --sel-bg #6cb4c8 = 1.00:1 < 3:1',
       'dark skin=console root: the mark #6cb4c8 on the selected fill #6cb4c8 = 1.00:1 < 3:1 (normal vision)',
