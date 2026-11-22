@@ -87,27 +87,41 @@ export function FilterShapeWidget(_: CockpitWidgetProps) {
   )
 }
 
+/** How long after a failed read the station's entity is asked for again (ms): the privilege spans' own
+ *  refresh. */
+export const PLAN_RETRY_MS = 30_000
+
 /** The plan the operator's station is read by, as the engine reads a spotted station (bandPlan
  *  `planLinesFor`): the operator's call, resolved to its DXCC entity by the engine's own resolver. A call
- *  nothing places, a failed read, or no call set reads by the IARU lines, as the engine's would. Null only
- *  while the answer for the call on screen is on its way, so a US station never flashes Region 1 lines. */
+ *  nothing places, or no call set, reads by the IARU lines, as the engine's would. Null only while the
+ *  first answer for the call on screen is on its way, so a US station never flashes Region 1 lines.
+ *  A FAILED READ is not an answer: it draws the IARU lines for now and asks again every PLAN_RETRY_MS
+ *  until the engine answers; an answer is final for its call. */
 function useStationPlanLines(): PlanLines | null {
   const call = (useShellChrome()?.mycall ?? '').trim().toUpperCase()
   const [got, setGot] = useState<{ call: string; lines: PlanLines } | null>(null)
   useEffect(() => {
     if (!call) return
     let live = true
-    Promise.resolve()
-      .then(() => resolveEntity(call))
-      .then(
-        (e) => (typeof e === 'string' ? e : null),
-        () => null,
-      )
-      .then((e) => {
-        if (live) setGot({ call, lines: planLinesFor(e) })
-      })
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const ask = () => {
+      Promise.resolve()
+        .then(() => resolveEntity(call))
+        .then(
+          (e) => {
+            if (live) setGot({ call, lines: planLinesFor(typeof e === 'string' ? e : null) })
+          },
+          () => {
+            if (!live) return
+            setGot((prev) => (prev && prev.call === call ? prev : { call, lines: planLinesFor(null) }))
+            retry = setTimeout(ask, PLAN_RETRY_MS)
+          },
+        )
+    }
+    ask()
     return () => {
       live = false
+      clearTimeout(retry)
     }
   }, [call])
   if (!call) return 'iaru'
