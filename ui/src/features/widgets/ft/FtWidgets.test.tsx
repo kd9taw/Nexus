@@ -15,6 +15,7 @@ vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.
 
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../registry'
 import { COCKPIT_WIDGETS } from '../cockpitWidgets'
+import { RADIO_WIDGETS } from '../radio/radioWidgets'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { controlsIn, txControls } from '../txSweep.testkit'
@@ -28,7 +29,8 @@ import { isTransmitCall } from '../../boards/txApi.testkit'
 
 vi.setConfig({ testTimeout: 60_000 })
 
-const FT_IDS = COCKPIT_WIDGETS.map((w) => w.id)
+// FT's own widgets: the cockpit list less the Phone and CW radio readouts it also carries.
+const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id)).map((w) => w.id)
 
 beforeEach(() => {
   localStorage.clear()

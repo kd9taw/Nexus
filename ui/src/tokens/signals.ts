@@ -576,9 +576,11 @@ export function deltaEOf(x: Rgb, y: Rgb): number {
 // ── Data graphics: colours that are not signals ─────────────────────────────────────────────
 
 /** Tokens that colour data graphics (map layers, APRS symbol classes, route lines, the sun and the
- *  moon). They are not meanings of the standard: no decode or station status is ever drawn in one,
- *  and a palette may not declare them either. */
-export const DATA_TOKEN_PREFIXES: readonly string[] = ['--aprs-cat-', '--dxc', '--route-', '--map-sun', '--map-moon-']
+ *  moon, and the band-plan bar's CW, DATA and PHONE segments with their lettering). They are not
+ *  meanings of the standard: no decode or station status is ever drawn in one, and a palette may not
+ *  declare them either. The band-plan tints are categories, held apart from every signal colour by
+ *  tokens/plan.test.ts. */
+export const DATA_TOKEN_PREFIXES: readonly string[] = ['--aprs-cat-', '--dxc', '--route-', '--map-sun', '--map-moon-', '--plan-']
 
 /** Every token the signals own in today's sheet (the meaning colours the standard replaces as each
  *  surface is re-pointed): the need set, the status and decode inks, transmit, receive and on-air,

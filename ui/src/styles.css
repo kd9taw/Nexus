@@ -5582,6 +5582,10 @@ body.resizing-row {
   --snr-weak: #ec5b57;
   --tx: #e64343;
   --rx: #69d98d;
+  --plan-cw: #8aa2b4;
+  --plan-data: #aa94e6;
+  --plan-phone: #bdae88;
+  --plan-ink: #0b0f17;
   --band-open: #69d98d;
   --band-marginal: #f1ca47;
   --band-closed: #747b81;
@@ -5707,6 +5711,10 @@ body.resizing-row {
   --snr-weak: #a20003;
   --tx: #a50000;
   --rx: #007f35;
+  --plan-cw: #7fc2ee;
+  --plan-data: #a99ae6;
+  --plan-phone: #ecdcb4;
+  --plan-ink: #0e1116;
   --band-open: #007f35;
   --band-marginal: #a27000;
   --band-closed: #80878d;

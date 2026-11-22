@@ -1,7 +1,7 @@
 // THE COCKPIT WIDGETS — the second source list of the widget registry (features/widgets/registry),
 // beside the shared list (features/sharedPanes). The shared list is the Conditions boxes, which a
 // board draws through the box body; this list is a cockpit's own panes (FT's feeds, its roster, its
-// waterfall), each drawn by a component of its own. The registry is the union of the two.
+// waterfall; Phone's and CW's radio readouts), each drawn by a component of its own. The registry is the union of the two.
 //
 // WHAT AN ENTRY CARRIES (what the shared list cannot say for a cockpit's pane)
 //   · `id` — what a board file records. A literal, so the registry's compile-time guard reads it: an id
@@ -47,6 +47,7 @@ import {
   WaterfallWidget,
 } from './ft/FtWidgets'
 import { RadioLineWidget } from './ft/RadioLine'
+import { RADIO_WIDGETS } from './radio/radioWidgets'
 
 /** A value on the widgets' selection bus. */
 export type SelectionLink = 'station' | 'band'
@@ -112,4 +113,6 @@ export const COCKPIT_WIDGETS = [
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },
   { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget, ownFrame: true },
   { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'sstv', 'phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
+  // The Phone and CW radio readouts (features/widgets/radio/radioWidgets).
+  ...RADIO_WIDGETS,
 ] as const satisfies readonly CockpitWidgetDef[]
