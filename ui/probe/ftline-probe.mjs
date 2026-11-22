@@ -27,7 +27,7 @@
 // narrow a run.
 //
 // THE CONTROLS, run every time: the note cell planted first on line 1 and growing (`order: -1`) at 2560x1440 100 %:
-// (b) must then catch it; and the strip's ruler made to lie (every fixed width marked at nothing) at 1920x1080 100 %,
+// (b) must then catch it; and the strip's ruler made to lie (every fixed width marked at nothing) at 2560x1440 100 %,
 // so the strip picks a form its cells do not fit: (e) must then find a cell cut. If either is not caught, the probe
 // says so instead of passing.
 //
@@ -52,9 +52,11 @@ const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId
 // The note cell first on line 1, ahead of the ARM cell, growing into its room.
 const PLANT = '.cockpit-ftstrip .ftstrip-note { order: -1 !important; flex: 1 1 0% !important }'
 const CONTROL = ['100', true, [QHD.w, QHD.h]]
-// The ruler marks every fixed width at nothing: the strip believes its widest form fits.
+// The ruler marks every fixed width at nothing: the strip believes its widest form fits. At a window whose honest form
+// is one line (`shared`), so the lie moves it to `wide` — where the honest form is two lines, the cells the ruler
+// does not mark (meters, rotor) already rule out every one-line form and the lie changes nothing.
 const LIAR = '.cockpit-ftstrip .ftstrip-ruler > span { width: 0 !important }'
-const LIAR_AT = ['100', false, [FHD.w, FHD.h]]
+const LIAR_AT = ['100', false, [QHD.w, QHD.h]]
 // Every line under the first moved off the window's left edge, where no scroll reaches (pushed down, it only grew the
 // scroll range): their controls must read as out of reach (f).
 const SUNK = '.cockpit-ftstrip > .ftstrip-line + .ftstrip-line { transform: translateX(-4000px) }'

@@ -189,12 +189,12 @@ const MEASURE = `(async () => {
   return out
 })()`
 
-/** Ticks the large meters pane in the shown screen's ⊞ Panels menu, and closes the menu with its own button (Escape
- *  is the app's halt key). */
+/** Ticks the large meters pane in the shown screen's ⊞ Panels menu (in the screen's own head, or FT's in the shell's
+ *  second row), and closes the menu with its own button (Escape is the app's halt key). */
 const TICK = `(async () => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
   if ([...document.querySelectorAll('[data-pane="txMetersPane"]')].some(vis)) return 'shown'
-  const btn = [...document.querySelectorAll('main .panels-menu-btn')].find(vis)
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
   if (!btn) return null
   btn.click()
   await new Promise((r) => setTimeout(r, 300))
