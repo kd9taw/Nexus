@@ -30,7 +30,8 @@
 // What it walks, and what it cuts (said again in the manifest's own `notes`):
 //   · Every control on the screen at rest is pressed once, except section switches, fields and links.
 //     A control that repeats by name (each row's Edit, ⋯, card button) is pressed on its first row
-//     only, so a list costs what one row costs.
+//     only, so a list costs what one row costs; one whose surface differs by the row's kind (the
+//     memory editor: ROW_VARIED) is pressed once per kind, and its surfaces' counts add up.
 //   · One level below: every control a menu, disclosure, tab or in-place change shows is pressed, and
 //     the surface it opens is read; what it changes in place is not. Nothing else below the second
 //     level is, except inside dialogs.
@@ -119,8 +120,8 @@ const shown = (el: Element): boolean => !el.closest(HIDDEN)
 const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
 
 /** Every reachable control under `root`, in document order. Options of a native <select> are its
- *  value, not controls. */
-function controls(root: ParentNode = document.body): Element[] {
+ *  value, not controls. Exported for its own test. */
+export function controls(root: ParentNode = document.body): Element[] {
   return [...root.querySelectorAll(INTERACTIVE)].filter((el) => !el.closest('select') && shown(el))
 }
 
@@ -132,11 +133,32 @@ function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {
     shortcut: clean(el.getAttribute('aria-keyshortcuts') ?? ''),
   }
 }
+/** The text of what names `el` from outside it: a <label> around it or pointing at it, and the
+ *  elements its aria-labelledby names. A checkbox or a field has no text of its own, so without this
+ *  every one of them would share one signature. */
+const labelText = (el: Element) => {
+  const labels: (Element | null)[] = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.labels ?? [])] : []
+  for (const id of (el.getAttribute('aria-labelledby') ?? '').split(/\s+/)) if (id) labels.push(el.ownerDocument.getElementById(id))
+  return labels.map((l) => l?.textContent ?? '').join(' ')
+}
+/** The attributes and text a control's name is computed from. */
+const sigFields = (el: Element) => [
+  el.tagName,
+  el.getAttribute('role') ?? '',
+  el.getAttribute('aria-label') ?? '',
+  el.getAttribute('aria-labelledby') ?? '',
+  el.getAttribute('title') ?? '',
+  el.getAttribute('placeholder') ?? '',
+  el.textContent ?? '',
+  labelText(el),
+]
 /** A cheap stand-in for a control's identity, from the attributes and text its name is computed
  *  from (computing real names for every control after every press would dominate the run). It is
  *  used only to find a trigger again and to see whether the screen came back, never in the manifest. */
-const sig = (el: Element) =>
-  [el.tagName, el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-labelledby'), el.getAttribute('title'), el.textContent].join('|')
+const sig = (el: Element) => sigFields(el).join('|')
+/** The same, with the fixture's data taken out of each part as a name's is (`normalise`): a row
+ *  control drawn for another row reads the same. */
+const dataFreeSig = (el: Element) => sigFields(el).map(normalise).join('|')
 
 /** Tally described controls into entries for one state (identical controls fold into a count). */
 function tally(section: string, state: string, els: Element[], into: Map<string, Entry>): void {
@@ -229,8 +251,7 @@ export function installCensusEnvironment(): void {
   })
 }
 
-let App: (typeof import('../App'))['default'] | null = null
-async function mount(job: Job, fresh = false): Promise<void> {
+async function mount(job: Job): Promise<void> {
   cleanup()
   localStorage.clear()
   sessionStorage.clear()
@@ -240,19 +261,19 @@ async function mount(job: Job, fresh = false): Promise<void> {
   for (const [k, v] of Object.entries(f.storage)) localStorage.setItem(k, v)
   window.location.hash = `#${job.section}`
   doing = `mounting ${job.section}`
-  // Every job starts from freshly imported app modules, so a module's own state (the memories store,
-  // the durable-storage cache, a feed's last answer) cannot carry from one job to the next and make a
-  // job's census depend on which jobs ran before it in its shard. A remount within the job keeps them.
-  if (fresh || !App) {
-    vi.resetModules()
-    // The toast module is the one the shards mock, and a mocked module outlives the reset: a toast a
-    // previous job raised would still be up when this one mounts. Put every one away first.
-    const toast = await import('../toast')
-    let left: readonly { id: number }[] = []
-    toast.subscribeToasts((l) => (left = l))()
-    for (const { id } of left) toast.dismissToast(id)
-    App = (await import('../App')).default
-  }
+  // Every mount starts from freshly imported app modules, so a module's own state (the memories store,
+  // the durable-storage cache, a feed's last answer) cannot carry from one job to the next, and make a
+  // job's census depend on which jobs ran before it in its shard, nor from one press of a job to the
+  // next: a press that changed a store (a group deleted) would otherwise leave every later press of
+  // the job a screen the fixture never drew, and what those presses show unread.
+  vi.resetModules()
+  // The toast module is the one the shards mock, and a mocked module outlives the reset: a toast a
+  // previous job raised would still be up when this one mounts. Put every one away first.
+  const toast = await import('../toast')
+  let left: readonly { id: number }[] = []
+  toast.subscribeToasts((l) => (left = l))()
+  for (const { id } of left) toast.dismissToast(id)
+  const App = (await import('../App')).default
   render(<App />)
   for (let i = 0; i < 100 && document.querySelector('.app.loading'); i++) await settle(1)
   if (document.querySelector('.app.loading')) throw new Error(`census: ${job.section} never finished loading in the ${job.fixture} fixture`)
@@ -406,37 +427,30 @@ async function closeSurfaces(): Promise<void> {
   }
 }
 
-type Sigs = Map<string, number>
-const sigCounts = (els: Element[]): Sigs => {
-  const m: Sigs = new Map()
-  for (const el of els) m.set(sig(el), (m.get(sig(el)) ?? 0) + 1)
-  return m
+/** The controls on screen now, each with its data-free signature, read before a press so that
+ *  `newControls` can tell afterwards what the press added. Exported for its own test. */
+export function snapshot(): Map<Element, string> {
+  return new Map(controls().map((el) => [el, dataFreeSig(el)]))
 }
-/** The controls on screen now that were not on it before. Compared by signature first, then, for the
- *  ones that changed, by normalised description: a row control drawn for another row (a sort or a
- *  filter brings a different contact into view) reads the same and is not new. */
-function newControls(before: Element[]): Element[] {
-  const left = sigCounts(before)
-  const changed = controls().filter((el) => {
-    const n = left.get(sig(el)) ?? 0
-    left.set(sig(el), n - 1)
-    return n <= 0
-  })
-  if (!changed.length) return []
-  const key = (el: Element) => {
-    const d = describe(el)
-    return `${d.role}|${d.name}|${d.shortcut}`
-  }
-  const gone = new Map<string, number>()
-  const stay = sigCounts(controls())
-  for (const el of before) {
-    const n = stay.get(sig(el)) ?? 0
-    stay.set(sig(el), n - 1)
-    if (n <= 0) gone.set(key(el), (gone.get(key(el)) ?? 0) + 1)
-  }
-  return changed.filter((el) => {
-    const n = gone.get(key(el)) ?? 0
-    gone.set(key(el), n - 1)
+
+/** The controls on screen now that were not on it in `before` (a `snapshot`). An element that was on
+ *  screen before and still is, is that control, whatever other controls look like it: a menu's
+ *  checkboxes are never taken for the screen's own because they look alike. Only the elements that
+ *  are new to the screen are compared with the ones that left it, by their data-free signatures, the
+ *  leaving ones as they read while still on screen (taken out, a field can lose the label that names
+ *  it): a control drawn again as a fresh element (a re-rendered row, a row control drawn for another
+ *  row once a sort or a filter brings a different contact into view) reads the same as one that left
+ *  and is not new. Exported for its own test. */
+export function newControls(before: Map<Element, string>): Element[] {
+  const now = controls()
+  const still = new Set(now)
+  const left = new Map<string, number>()
+  for (const [el, s] of before) if (!still.has(el)) left.set(s, (left.get(s) ?? 0) + 1)
+  return now.filter((el) => {
+    if (before.has(el)) return false
+    const s = dataFreeSig(el)
+    const n = left.get(s) ?? 0
+    left.set(s, n - 1)
     return n <= 0
   })
 }
@@ -484,11 +498,12 @@ const FRAME = '.shell-bar, .shell-row'
 /** An area of the global bar, and the row of section buttons the area it opens shows. */
 const AREA = '.shell-areas .shell-area'
 const AREA_SECTIONS = '.shell-sections'
-/** The jobs that walk the frame's surfaces one level down: FT for the frame a cockpit wears, Logbook
- *  for the one every other section wears. Elsewhere the frame's surfaces are read at the first level
- *  only; walking them again in every section of every fixture would double the census's cost and add
- *  nothing (stated in the manifest's notes). */
-const FRAME_DESCENT = new Set(['operate|capable', 'logbook|capable'])
+/** The jobs that walk the frame's surfaces one level down: FT in every fixture for the frame a cockpit
+ *  wears (a menu of its second row can fold a control away in one fixture and not another, and a
+ *  fold must not hide a capability), Logbook for the one every other section wears. Elsewhere the
+ *  frame's surfaces are read at the first level only; walking them again in every section of every
+ *  fixture would double the census's cost and add nothing (stated in the manifest's notes). */
+const FRAME_DESCENT = new Set(['operate|bare', 'operate|capable', 'operate|contest', 'operate|transmitting', 'logbook|capable'])
 
 /** A surface that opens from a gesture on something that is not a control (no button to press). */
 interface Gesture {
@@ -498,6 +513,23 @@ interface Gesture {
 }
 /** The Logbook's contact card opens on a double-click on a row (or Enter on it), never from a button. */
 const GESTURES: readonly Gesture[] = [{ section: 'logbook', selector: '.logbook-row:not(.head):not(.placeholder)', name: 'double-click a row' }]
+
+/** Controls that repeat by name on rows whose press shows a different surface by the row's kind: the
+ *  walk presses one per kind (`kind` names the row and the attribute its kind is in), not one per name,
+ *  so every variant of the surface is read. The fixture holds a row of each kind. */
+const ROW_VARIED: readonly { selector: string; row: string; kind: string }[] = [
+  // The memory editor: a net's schedule for a net; the offset, tone and callsign for a repeater, a
+  // simplex or a calling channel; neither for the other kinds.
+  { selector: '.mv-row-edit', row: '.mv-row', kind: 'data-kind' },
+]
+
+/** What the walk presses once of: a control's role, name and shortcut, and for a row-varied control
+ *  (ROW_VARIED) its row's kind. Exported for its own test. */
+export function pressKey(el: Element): string {
+  const d = describe(el)
+  const v = ROW_VARIED.find((r) => el.matches(r.selector))
+  return `${d.role}|${d.name}|${d.shortcut}${v ? `|${el.closest(v.row)?.getAttribute(v.kind) ?? ''}` : ''}`
+}
 
 /** One press on the way from the screen at rest to a surface: a control found again by its Ref, on the
  *  whole screen or in the topmost open surface, or a gesture. */
@@ -577,7 +609,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     if (crash) throw new Error(`census: ${job.section} crashed in the ${job.fixture} fixture after pressing ${after} — ${clean(crash.textContent ?? '').slice(0, 400)}`)
   }
 
-  await mount(job, true)
+  await mount(job)
   const rest = controls()
   tally(job.section, job.fixture, rest, out)
   const restText = rest.map(sig).join('\n')
@@ -596,7 +628,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     const name = normalise(clean(computeAccessibleName(el))) || describe(el).role
     const kind = getRole(el) === 'tab' && el.getAttribute('aria-selected') !== 'true' ? 'tab' : el.getAttribute('aria-expanded') === 'false' ? 'disclosure' : 'press'
     const before = new Set(document.querySelectorAll(SURFACE))
-    const prior = controls()
+    const prior = snapshot()
     const section = document.title
     dirty = false
     await press(el, prefix ?? undefined)
@@ -616,12 +648,12 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   }
 
   /** The controls to press of `els`: the clickable ones, one per name (a repeated row's controls are
-   *  pressed on its first row only, so a 40-row list costs what one row costs). */
+   *  pressed on its first row only, so a 40-row list costs what one row costs), and a row-varied one
+   *  once per kind of row (`pressKey`). */
   const firstOfEach = (els: Element[], seen = new Set<string>()) =>
     els.filter((el) => {
       if (!clickable(el)) return false
-      const d = describe(el)
-      const k = `${d.role}|${d.name}|${d.shortcut}`
+      const k = pressKey(el)
       if (seen.has(k)) return false
       seen.add(k)
       return true
@@ -820,7 +852,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
       const name = normalise(clean(computeAccessibleName(it))) || describe(it).role
       const kind = getRole(it) === 'tab' && it.getAttribute('aria-selected') !== 'true' ? 'tab' : it.getAttribute('aria-expanded') === 'false' ? 'open' : 'press'
       const before = new Set(document.querySelectorAll(SURFACE))
-      const prior = controls()
+      const prior = snapshot()
       const page = stepOf(root)
       const section = document.title
       dirty = false
@@ -888,7 +920,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   // that share a title but show different controls are two dialogs, and each is walked.
   const walked = new Set<string>()
   for (const [state, route] of dialogs) {
-    await mount(job, true)
+    await mount(job)
     touched = false
     if (!(await replay(route))) {
       gap(state, 'its route could not be replayed; not walked')
