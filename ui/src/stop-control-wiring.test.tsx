@@ -939,10 +939,9 @@ describe('Esc on Tempo, Phone, SSTV, APRS and Satellites sends the same halt as 
 
 describe('a menu or panel that Esc closes still closes, and the halt is sent on the same press', () => {
   const popover = (): HTMLElement | null => shown('.panels-menu-pop')
-  // FT and CW are the reference: their own Esc, measured with the ⊞ menu open. Phone and SSTV must
-  // do the same.
+  // CW is the reference: its own Esc, measured with the ⊞ menu open. Phone and SSTV must do the same. FT's screen
+  // stands in its board frame, which has no ⊞ Panels menu: its own menu, the radio line's More modes, is the case below.
   it.each([
-    ['operate (the reference)', 'operate', ['halt_tx']],
     ['cw (the reference)', 'cw', ['stop_cw', 'halt_tx']],
     ['rtty', 'rtty', ['rtty_stop', 'halt_tx']],
     ['psk', 'psk', ['psk_stop', 'halt_tx']],
@@ -961,6 +960,16 @@ describe('a menu or panel that Esc closes still closes, and the halt is sent on 
     const sent = await fire(() => pressEsc(inside!))
     await waitFor(() => expect(popover(), 'Esc did not close the ⊞ menu').toBeNull())
     expect(sent).toEqual([...esc])
+  })
+
+  it('operate: the radio line’s More modes menu closes and the halt is sent', async () => {
+    everySectionOn()
+    await mountOn('operate')
+    const trigger = onScreenButton(new RegExp(`^${EN['radioLine.moreModes.label']}`, 'i'))
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const item = (await screen.findAllByRole('menuitem'))[0]
+    expect(await fire(() => pressEsc(item))).toEqual(['halt_tx'])
+    await waitFor(() => expect(screen.queryByRole('menuitem'), 'Esc did not close the More modes menu').toBeNull())
   })
 
   // A Radix menu and a Radix dialog dismiss only an Esc that nothing has cancelled, so these are what
@@ -1014,7 +1023,7 @@ describe('a menu or panel that Esc closes still closes, and the halt is sent on 
 // event inside one script call, so here the field WOULD stop the key: a test of it would show a
 // swallow no browser shows (measured both ways, 2026-10-02).
 const OWN_ESC_SCREENS: EscScreen[] = [
-  { view: 'operate', area: 'dx', drawn: () => shown('main.operate-cockpit'), esc: ['halt_tx'] },
+  { view: 'operate', area: 'dx', drawn: () => shown('main.board-frame[data-frame="ft"]'), esc: ['halt_tx'] },
   { view: 'cw', area: 'dx', drawn: () => shown('main.cw-cockpit'), esc: ['stop_cw', 'halt_tx'] },
   // RTTY and PSK are on the air in this fixture, so their own stop goes first.
   { view: 'rtty', area: 'dx', drawn: () => shown('main.rtty-cockpit'), esc: ['rtty_stop', 'halt_tx'] },

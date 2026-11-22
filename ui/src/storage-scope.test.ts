@@ -53,6 +53,8 @@ export const PER_SURFACE = [
   // FT's radio line: the last other mode used, pinned as a fourth pill (features/widgets/ft/RadioLine) — what
   // THIS window was last switched to, like its tabs.
   'nexus.ft.lastOtherTier',
+  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head.
+  'nexus.ft.headFill',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
