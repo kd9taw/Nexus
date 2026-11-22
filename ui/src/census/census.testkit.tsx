@@ -119,8 +119,8 @@ const shown = (el: Element): boolean => !el.closest(HIDDEN)
 const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
 
 /** Every reachable control under `root`, in document order. Options of a native <select> are its
- *  value, not controls. */
-function controls(root: ParentNode = document.body): Element[] {
+ *  value, not controls. Exported for its own test. */
+export function controls(root: ParentNode = document.body): Element[] {
   return [...root.querySelectorAll(INTERACTIVE)].filter((el) => !el.closest('select') && shown(el))
 }
 
@@ -132,11 +132,20 @@ function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {
     shortcut: clean(el.getAttribute('aria-keyshortcuts') ?? ''),
   }
 }
+/** The text of what names `el` from outside it: a <label> around it or pointing at it, and the
+ *  elements its aria-labelledby names. A checkbox or a field has no text of its own, so without this
+ *  every one of them would share one signature. */
+const labelText = (el: Element) => {
+  const labels: (Element | null)[] = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.labels ?? [])] : []
+  for (const id of (el.getAttribute('aria-labelledby') ?? '').split(/\s+/)) if (id) labels.push(el.ownerDocument.getElementById(id))
+  return labels.map((l) => l?.textContent ?? '').join(' ')
+}
 /** A cheap stand-in for a control's identity, from the attributes and text its name is computed
  *  from (computing real names for every control after every press would dominate the run). It is
- *  used only to find a trigger again and to see whether the screen came back, never in the manifest. */
+ *  used only to find a trigger again, to see whether the screen came back and to match a control
+ *  drawn again as a fresh element, never in the manifest. */
 const sig = (el: Element) =>
-  [el.tagName, el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-labelledby'), el.getAttribute('title'), el.textContent].join('|')
+  [el.tagName, el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-labelledby'), el.getAttribute('title'), el.textContent, labelText(el)].join('|')
 
 /** Tally described controls into entries for one state (identical controls fold into a count). */
 function tally(section: string, state: string, els: Element[], into: Map<string, Entry>): void {
@@ -412,12 +421,22 @@ const sigCounts = (els: Element[]): Sigs => {
   for (const el of els) m.set(sig(el), (m.get(sig(el)) ?? 0) + 1)
   return m
 }
-/** The controls on screen now that were not on it before. Compared by signature first, then, for the
- *  ones that changed, by normalised description: a row control drawn for another row (a sort or a
- *  filter brings a different contact into view) reads the same and is not new. */
-function newControls(before: Element[]): Element[] {
-  const left = sigCounts(before)
-  const changed = controls().filter((el) => {
+/** The controls on screen now that were not on it before. An element that was on screen before and
+ *  still is, is that control, whatever other controls look like it: a menu's checkboxes are never
+ *  taken for the screen's own because they look alike. Only the elements that are new to the screen
+ *  are compared with the ones that left it, by signature first, then, for the ones that changed, by
+ *  normalised description: a control drawn again as a fresh element (a re-rendered row, a row
+ *  control drawn for another row once a sort or a filter brings a different contact into view) reads
+ *  the same as one that left and is not new. Exported for its own test. */
+export function newControls(before: Element[]): Element[] {
+  const now = controls()
+  const kept = new Set(before)
+  const fresh = now.filter((el) => !kept.has(el))
+  if (!fresh.length) return []
+  const still = new Set(now)
+  const went = before.filter((el) => !still.has(el))
+  const left = sigCounts(went)
+  const changed = fresh.filter((el) => {
     const n = left.get(sig(el)) ?? 0
     left.set(sig(el), n - 1)
     return n <= 0
@@ -428,8 +447,8 @@ function newControls(before: Element[]): Element[] {
     return `${d.role}|${d.name}|${d.shortcut}`
   }
   const gone = new Map<string, number>()
-  const stay = sigCounts(controls())
-  for (const el of before) {
+  const stay = sigCounts(fresh)
+  for (const el of went) {
     const n = stay.get(sig(el)) ?? 0
     stay.set(sig(el), n - 1)
     if (n <= 0) gone.set(key(el), (gone.get(key(el)) ?? 0) + 1)
