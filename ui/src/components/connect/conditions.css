@@ -1,0 +1,63 @@
+/* THE CONDITIONS SCREEN'S LOOK (components/ConditionsScreen): the board bar over the board. Its structure (the
+   screen's column, a cell's one grid track) is cockpit-panes.css's, THE CONDITIONS SCREEN; this sheet is look
+   only — the second row's own values (shell/shell.css `.shell-row`, `.shell-section`), so the bar reads as the
+   row Conditions does not otherwise have. Colour only where it means something: the board on screen carries
+   the selection treatment (the accent mark), nothing else is coloured. */
+.conditions-boardbar {
+  display: flex;
+  align-items: center;
+  column-gap: 8px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.conditions-boardbar-lead {
+  flex: none;
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.08em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+  white-space: nowrap;
+}
+.conditions-boards {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.conditions-board {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill, 6px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.conditions-board:hover {
+  background: var(--pill-bg, var(--bg-elev-2));
+  color: var(--text);
+}
+.conditions-board.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+.conditions-boardbar-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}

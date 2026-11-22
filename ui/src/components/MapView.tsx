@@ -172,7 +172,7 @@ const StreetMap = __STREET_MAP__ ? lazy(() => import('./StreetMap')) : null
 /** Connect intent presets — beginner picks a goal once; the map configures
  * itself (projection + default color-by + which layers are on). Soft: the user
  * can still tweak any control afterwards without leaving the intent. */
-export type MapIntent = 'dx' | 'pota' | 'casual' | 'vhf'
+export type MapIntent = 'dx' | 'pota' | 'casual' | 'vhf' | 'contest' | 'sats' | 'prop'
 
 interface Props {
   myGrid: string
@@ -395,6 +395,15 @@ const INTENT_PRESETS: Record<
   casual: { kind: 'globe', colorBy: 'snr', layers: { dxped: false, rings: true, heat: false } },
   // 6m/VHF: heat ON — visualizing the Es/F2 opening footprint IS this intent.
   vhf: { kind: 'globe', colorBy: 'snr', layers: { dxped: false, rings: true, heat: true, openings: true } },
+  // The Conditions boards that came after the four intents (features/conditions/conditionsBoards): each keeps
+  // its own record the way an intent does. Their opening view is the board's (that module's
+  // `boardDefaultMap`), so `kind` here is only the 2-D map's first projection.
+  // Contest: bearings matter — the beam map, need-coloured spots, greyline; no heat or DXpeditions.
+  contest: { kind: 'aeqd', colorBy: 'need', layers: { dxped: false, rings: true, heat: false } },
+  // Satellites: the birds with their footprints, the sun and the moon; nothing that crowds a pass.
+  sats: { kind: 'globe', colorBy: 'snr', layers: { sats: true, dxped: false, rings: false, heat: false, liveSpots: false } },
+  // Propagation: the measured MUF, the aurora oval, the polar cap and the greyline on the flat map.
+  prop: { kind: 'world', colorBy: 'snr', layers: { muf: true, aurora: true, pca: true, daynight: true, heat: true, dxped: false } },
 }
 
 /** A stored map pick as a 2-D projection — `null` for 3D, Street or nothing stored. A 2-D-only map (the

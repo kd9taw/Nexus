@@ -146,7 +146,7 @@ import { DxpeditionsView } from './components/DxpeditionsView'
 import { SatellitesView } from './components/SatellitesView'
 import { RadioProgView } from './components/RadioProgView'
 import { MemoriesView } from './components/MemoriesView'
-import { ConnectView } from './components/ConnectView'
+import { ConditionsScreen } from './components/ConditionsScreen'
 import {
   getPropagation,
   getFeedHealth,
@@ -4127,7 +4127,9 @@ function App() {
       break
     case 'connect':
       workspace = (
-        <ConnectView
+        // THE MAIN WINDOW'S CONDITIONS IS ON BOARDS (components/ConditionsScreen); the dashboard window and the
+        // TV page keep ConnectView's layouts.
+        <ConditionsScreen
           myGrid={settings?.mygrid ?? ''}
           stationPowerW={settings?.stationPowerW ?? null}
           antGainDbi={antGainDbi}
@@ -4174,11 +4176,6 @@ function App() {
               : undefined
           }
           onPopOut={() => void openPanelWindow('connect')}
-          // The top bar is not drawn on Connect, so its clock rides in Connect's header, with the local
-          // clock beside it when Settings ▸ Workspace asks for one, as the top bar's did.
-          showLocalClock={localClock}
-          // Frame + bar's bar shows the station as the dashboard window's bar does: the snapshot's.
-          station={{ call: snap?.mycall ?? '', grid: snap?.mygrid ?? '' }}
         />
       )
       break

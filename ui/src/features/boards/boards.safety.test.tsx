@@ -395,10 +395,11 @@ describe('focus: nothing on a board takes the keyboard by itself', () => {
   /** A canvas the test can resize: the measured width decides the tier (boardGrid `resolveLayout`). */
   function resizableCanvas(start: number) {
     let width = start
-    const notify: Array<() => void> = []
+    // A real observer always hands its callback an array of entries (the map reads the first).
+    const notify: Array<(entries: unknown[]) => void> = []
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
     vi.stubGlobal('ResizeObserver', class {
-      constructor(cb: () => void) {
+      constructor(cb: (entries: unknown[]) => void) {
         notify.push(cb)
       }
       observe() {}
@@ -409,7 +410,7 @@ describe('focus: nothing on a board takes the keyboard by itself', () => {
     vi.stubGlobal('cancelAnimationFrame', () => {})
     return async (w: number) => {
       width = w
-      await act(async () => notify.forEach((n) => n()))
+      await act(async () => notify.forEach((n) => n([])))
       await settle()
     }
   }

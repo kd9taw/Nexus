@@ -1839,3 +1839,32 @@
   overflow-y: auto;
   padding: 6px 10px;
 }
+
+/* THE CONDITIONS SCREEN (components/ConditionsScreen): the board bar over one FREE board frame. Structure only,
+   flat selectors, one rule each; its look is components/connect/conditions.css.
+   · THE SCREEN (`.conditions-screen`) is the shell's screen: a bounded flex column, the bar its own height and
+     the frame (`.board-frame`, above) the one grower, so the frame's own valve is the one scroller.
+   · A CELL'S CONTENT (`.conditions-cell`) is the one box a Conditions board draws in a widget frame, round a
+     box (`.pane-frame`) or the map (`.connect-map`). It fills its widget frame and hands its one child all of
+     it: a one-track grid whose track is named `center`, the area the map's own rule (styles.css `.connect-map`,
+     `grid-area: center`) already asks for, so the map stands in the track and not in an implicit one. A box in
+     a strip's place is its own height (the widget frame's role); a feed's shares the surplus. */
+.conditions-screen {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.conditions-boardbar {
+  flex: 0 0 auto;
+}
+.conditions-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-areas: 'center';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
