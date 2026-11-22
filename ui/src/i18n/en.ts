@@ -11321,6 +11321,12 @@ export const EN = {
   'settings.workspace.scale.cap.aria': 'Maximum UI scale',
   'settings.workspace.scale.cap.unreachable':
     'This window only fits up to {{fits}}% — a larger window or monitor unlocks {{wanted}}%.',
+  // A Manual or cap chip above the comfort-floor ceiling (useScale.ts `scaleCeiling`); {{max}} is the
+  // highest percent this window offers. 1366×768 is the floor's size in CSS pixels.
+  'settings.workspace.scale.overFloor':
+    'Above {{max}}% this window would give the layout less than 1366×768 of room. A larger window or monitor allows more.',
+  // The one-line hint when the window itself gives the layout less than that floor (OS scaling).
+  'settings.workspace.scale.belowFloor': 'Lower your display scaling for the full layout.',
   // Three WHOLE messages rather than a shared opening plus a tail: the second sentence is a
   // different answer in each case, and a translator needs to read the one they are writing.
   'settings.workspace.scale.auto.hint.tooSmall':
