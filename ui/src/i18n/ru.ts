@@ -10898,4 +10898,5 @@ export const RU: PartialCatalog = {
   "conditions.boards.lead": "Я здесь для",
   "conditions.boards.more": "Ещё доски",
   "conditions.map.title": "Карта",
+  "map.style.night": "Ночь",
 }

@@ -1877,7 +1877,7 @@ export function MapView({
     // each token exactly once (the point of the memo), and the first frame
     // after a theme switch can never paint from the old theme's cache.
     // A Dark map is read from the well (see `inkWellRef`); Street is MapLibre's map, in the UI theme.
-    invalidateCssVarCache(mapStyle === 'dark' && kind !== 'street' ? inkWellRef.current : null)
+    invalidateCssVarCache((mapStyle === 'dark' || mapStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
     /** A basemap ink: the picked style's, or the theme's token where nothing is picked. */
     const baseInk = (token: MapToken) => stylePalette?.[token] ?? mapInk(token)
     const canvas = canvasRef.current

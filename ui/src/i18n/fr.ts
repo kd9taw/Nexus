@@ -10935,4 +10935,5 @@ export const FR: PartialCatalog = {
   "conditions.boards.lead": "Je suis là pour",
   "conditions.boards.more": "Autres tableaux",
   "conditions.map.title": "Carte",
+  "map.style.night": "Nuit",
 }

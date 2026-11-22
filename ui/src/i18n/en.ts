@@ -16453,4 +16453,5 @@ export const EN = {
   'conditions.boards.lead': 'I\'m here to',
   'conditions.boards.more': 'More boards',
   'conditions.map.title': 'Map',
+  'map.style.night': 'Night',
 } satisfies Record<string, Message>

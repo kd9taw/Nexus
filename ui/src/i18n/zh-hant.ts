@@ -10891,4 +10891,5 @@ export const ZH_HANT: PartialCatalog = {
   "conditions.boards.lead": "我來是為了",
   "conditions.boards.more": "更多看板",
   "conditions.map.title": "地圖",
+  "map.style.night": "夜間",
 }

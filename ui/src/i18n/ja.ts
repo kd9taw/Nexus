@@ -10918,4 +10918,5 @@ export const JA: PartialCatalog = {
   "conditions.boards.lead": "目的",
   "conditions.boards.more": "その他のボード",
   "conditions.map.title": "地図",
+  "map.style.night": "ナイト",
 }

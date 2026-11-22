@@ -3,9 +3,10 @@
 // themes; until this, the only dark map came with a dark built-in theme, which also changes the whole
 // UI. The 3-D globe keeps its photographs of the Earth and never reads this.
 //
-// ## Two styles, and the precedence
+// ## Three styles, and the precedence
 //
-// Atlas (STANDARD_MAP) and Dark (DARK_MAP, below). The stored PICK is a style or nothing:
+// Atlas (STANDARD_MAP), Dark (DARK_MAP, below) and Night (NIGHT_MAP: the Console theme's map, offered under
+// every theme; under Console itself it is the theme's own map, so choosing it there stores no pick). The stored PICK is a style or nothing:
 //   - a pick paints its own palette, on every theme (`mapPaletteFor`);
 //   - no pick paints the THEME'S map: Atlas on Dark, Light and the light built-in themes, and a dark
 //     built-in theme's own map (its `map` block in features/skins.ts), read from the sheet's tokens as
@@ -32,7 +33,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { STANDARD_MAP, skinOf, type MapToken, type SkinId } from './skins'
 import { surfaceGet, surfaceSet } from './windowScope'
 
-export const MAP_STYLES = ['atlas', 'dark'] as const
+export const MAP_STYLES = ['atlas', 'dark', 'night'] as const
 export type MapStyle = (typeof MAP_STYLES)[number]
 /** What the control lists: a style, or the theme's own map (only where the theme brings one). */
 export type MapStyleOption = 'theme' | MapStyle
@@ -51,9 +52,14 @@ export const DARK_MAP: Readonly<Record<MapToken, string>> = {
   '--map-ocean-deep': '#050a10', // the globe's limb
 }
 
+/** The Night basemap (the operator's pick of 2026-11-21, "the muted Night map"): a near-black sea and grey-navy
+ *  land with quiet steel lines — the Console palette's own map, so it is one palette, held by the same dark-map
+ *  floors (features/mapStyle.test.ts reads every theme's map), and selectable under any theme. */
+export const NIGHT_MAP: Readonly<Record<MapToken, string>> = skinOf('console')!.map!
+
 /** A stored value as a style, or null for anything else (a store from another build included). */
 export function mapStyleOf(v: unknown): MapStyle | null {
-  return v === 'atlas' || v === 'dark' ? v : null
+  return v === 'atlas' || v === 'dark' || v === 'night' ? v : null
 }
 
 const STYLE_KEY = 'nexus.map.style'
@@ -96,25 +102,29 @@ export function useMapStyle(): [MapStyle | null, (style: MapStyle | null) => voi
 
 /** The palette a pick paints, or null: no pick, the theme's tokens paint (see the precedence above). */
 export function mapPaletteFor(pick: MapStyle | null): Readonly<Record<MapToken, string>> | null {
-  return pick === 'dark' ? DARK_MAP : pick === 'atlas' ? STANDARD_MAP : null
+  return pick === 'dark' ? DARK_MAP : pick === 'night' ? NIGHT_MAP : pick === 'atlas' ? STANDARD_MAP : null
 }
 
-/** Whether the theme painting now brings a map of its own (a dark built-in theme). */
-const themeHasMap = (skin: SkinId | null) => skinOf(skin)?.map !== undefined
+/** Whether the theme painting now brings a map of its own (a dark built-in theme). The Console theme's map IS
+ *  Night, so there it is offered once, as Night. */
+const themeMap = (skin: SkinId | null) => skinOf(skin)?.map
+const themeIsNight = (skin: SkinId | null) => themeMap(skin) === NIGHT_MAP
+const themeHasMap = (skin: SkinId | null) => themeMap(skin) !== undefined && !themeIsNight(skin)
 
 /** The control's choices under the theme painting now. */
 export function mapStyleOptions(skin: SkinId | null): MapStyleOption[] {
-  return themeHasMap(skin) ? ['theme', 'atlas', 'dark'] : ['atlas', 'dark']
+  return themeHasMap(skin) ? ['theme', 'atlas', 'dark', 'night'] : ['atlas', 'dark', 'night']
 }
 
 /** The choice the control shows: the pick, or what the theme paints without one. */
 export function mapStyleShown(pick: MapStyle | null, skin: SkinId | null): MapStyleOption {
-  return pick ?? (themeHasMap(skin) ? 'theme' : 'atlas')
+  return pick ?? (themeHasMap(skin) ? 'theme' : themeIsNight(skin) ? 'night' : 'atlas')
 }
 
 /** What choosing `option` stores: no pick where it is what the theme paints anyway. */
 export function mapStylePick(option: MapStyleOption, skin: SkinId | null): MapStyle | null {
   if (option === 'theme') return null
-  if (option === 'atlas' && !themeHasMap(skin)) return null
+  if (option === 'atlas' && themeMap(skin) === undefined) return null
+  if (option === 'night' && themeIsNight(skin)) return null
   return option
 }

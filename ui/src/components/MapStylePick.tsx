@@ -10,6 +10,7 @@ const LABEL: Record<MapStyleOption, () => string> = {
   theme: () => t('map.style.theme'),
   atlas: () => t('map.style.atlas'),
   dark: () => t('map.style.dark'),
+  night: () => t('map.style.night'),
 }
 
 export function MapStylePick({ pick, onPick }: { pick: MapStyle | null; onPick: (pick: MapStyle | null) => void }) {
