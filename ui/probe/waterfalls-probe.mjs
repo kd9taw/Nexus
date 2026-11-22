@@ -52,7 +52,8 @@
 // cannot fail and the probe says so instead of passing.
 // Check 8's: the radio-scope CW page held to 25 % must fail. Check 9's: FT at 1366×768 at 175 % with its waterfall's floor taken off
 // (the shape that shipped) must draw too little picture. RTTY's two (6): a planted ceiling on its strip must fail the
-// Check 11's: RTTY with its strip's height pinned from the sheet (what a re-fit on every frame did) must not follow.
+// Check 11's: RTTY with its strip's height pinned from the sheet for the length of each press (what a re-fit on every
+// frame did) must not follow.
 // common height, and a planted 60 px square must fail the scope's size. The CW switch's (7): a planted cover over
 // it must fail its reach. Check 10's: a planted wide control in RTTY's head must wrap it.
 //
@@ -298,7 +299,10 @@ const dividerY = (i) => `(() => { const r = document.querySelector('[data-drag-p
 const twoFrames = `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`
 
 /** Check 11 for one page: every strip divider dragged with a real mouse, 40 px each way. Returns
- *  `{ dividers: [{ label, reds: [...] , moved }], loops }`, or null when the page never drew. `plant` is a control's CSS. */
+ *  `{ dividers: [{ label, reds: [...] , moved }], loops, planted }`, or null when the page never drew. `plant` is a
+ *  control's CSS, put in force by each press on a divider and taken off at its release — a fault of the DRAG, as the
+ *  re-fit on every frame was, while the divider announces the range it has at rest. `planted` counts the presses where the
+ *  plant's sheet was in the document, its rules parsed, before the pointer moved. */
 async function dragged(hash, size, extra = {}, plant = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -330,7 +334,22 @@ async function dragged(hash, size, extra = {}, plant = null) {
       if (now === last) break
       last = now
     }
-    if (plant) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}; document.head.appendChild(s); return 1 })()`)
+    // Planted at rest, the pin also collapses the range the divider announces (it re-measures its neighbours: min = max =
+    // now), and the check rightly passes a divider that stops at an announced end. That re-measure lands a frame or more
+    // after the sheet, so a plant at rest was caught only while the old range was still on the divider: a race the
+    // control lost on a loaded box. Armed on the press instead, the range read before the drag is the true one, and the
+    // pin is in force (measured, synchronously, inside the press) before the first move.
+    if (plant) await evaluate(`(() => {
+      window.__planted = 0
+      const s = document.createElement('style'); s.textContent = ${JSON.stringify(plant)}
+      addEventListener('pointerdown', (e) => {
+        if (!e.target.closest?.('[data-drag-probe]')) return
+        document.head.appendChild(s)
+        if (s.sheet && s.sheet.cssRules.length > 0) window.__planted++
+      }, true)
+      addEventListener('pointerup', () => s.remove(), true)
+      return 1
+    })()`)
     // A ResizeObserver loop is reported to the window as an error.
     await evaluate(`(() => { window.__roLoops = 0; window.addEventListener('error', (e) => { if (/ResizeObserver loop/.test(String(e.message))) window.__roLoops++ }); return 1 })()`)
     const out = []
@@ -368,7 +387,7 @@ async function dragged(hash, size, extra = {}, plant = null) {
       if (Math.max(...room) >= 12 && moved < 8) reds.push(`it announces ${Math.round(Math.max(...room))} px of room and did not move under the pointer`)
       out.push({ label: d.label, reds, moved })
     }
-    return { dividers: out, loops: await evaluate('window.__roLoops') }
+    return { dividers: out, loops: await evaluate('window.__roLoops'), planted: plant ? await evaluate('window.__planted') : 0 }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -640,9 +659,11 @@ try {
     console.log(`waterfalls-probe: DRAG ${dividers} strip dividers dragged 40 px each way with a real mouse; ${movedOnes} had room and moved`)
     if (movedOnes < dividers / 2) red(`only ${movedOnes} of ${dividers} dividers had room to move: the drag check did not exercise the drag`)
     // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did.
-    const c = await dragged('rtty', FHD, {}, 'main * { --rtty-wf-h: 22% !important }')
+    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main * { --rtty-wf-h: 22% !important }')
     const caught = c ? c.dividers.flatMap((d) => d.reds) : []
-    if (caught.length === 0) red('CONTROL FAILED — RTTY with its strip pinned under the drag passed check 11; the check cannot fail')
+    if (!c || c.dividers.length === 0) red(`CONTROL — RTTY ${c ? 'showed no strip divider' : 'never drew'} for the drag control: it did not run`)
+    else if (c.planted === 0) red('CONTROL — the pin was never in force under a press: the drag control did not run')
+    else if (caught.length === 0) red(`CONTROL FAILED — RTTY with its strip pinned under the drag passed check 11; the check cannot fail (${JSON.stringify(c)})`)
     else console.log(`waterfalls-probe: CONTROL — RTTY with its strip pinned under the drag: ${caught[0]} (caught)`)
   }
 
