@@ -31,7 +31,7 @@
 //      so each one's glyph box is at least 1.24.0's high, and on every face none overlaps another, the needle (which
 //      reads 100 W, so it points straight at "100"), the band, or the drawing's top edge.
 // THE CONTROLS, run every time: Phone at 1920×1080 100 % with 150 px taken from its log beside the pane must fail check
-// 3; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
+// 3; Phone at 1366×768 at 175 % (under the floor) with Stop TX pushed down 40 px must fail check 3's transmit half; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
 // scale taken away) must fail check 1, and FT8 at the floor (1366×768 175 %) with the numbers planted at twice 1.24.0's
 // size must fail check 4, and FT8 at 1920×1080 100 % with the numbers planted at half 1.24.0's size must fail check
 // 4's height. If any passes, its check cannot fail and the probe says so.
@@ -393,9 +393,8 @@ const BARE = `(() => {
   }
 })()`
 
-/** What is wrong with one page: its dial and readout against 1.24.0's (`before`), its room against the same page with
- *  the pane hidden (`bare`); empty when nothing is. */
-/** Check 3's transmit half alone, for a page under the comfort floor. */
+/** Check 3's transmit half alone, for a page under the comfort floor: Stop TX on screen, topmost and where it stood
+ *  with the pane hidden (`bare`), and the TX strip as tall; empty when nothing is wrong. */
 function safetyFaults(tag, m, bare) {
   const f = []
   if (!bare) f.push('the page never drew with the pane hidden')
@@ -407,6 +406,8 @@ function safetyFaults(tag, m, bare) {
   return f.map((s) => `${tag}: ${s}`)
 }
 
+/** What is wrong with one page: its dial and readout against 1.24.0's (`before`), its room against the same page with
+ *  the pane hidden (`bare`); empty when nothing is. */
 function faults(tag, m, before, bare, view = null) {
   const f = []
   for (const face of m.faces) {
@@ -520,6 +521,16 @@ try {
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL the scale's numbers at half 1.24.0's size: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => /scale numbers are .* under 1\.24\.0's/.test(s))) red("CONTROL FAILED: halved scale numbers were not seen; the check cannot fail")
+  }
+  if (!PRINT && !ONLY) {
+    // THE UNDER-THE-FLOOR CONTROL: on a page under the comfort floor, Stop TX pushed down 40 px with the pane
+    // ticked (planted on that measure only) must be caught by the transmit half, or it cannot fail there.
+    const tag = 'Phone 1366×768 @175 % (under the comfort floor)'
+    const bare = await measure('phone', 'phone', [780, 438, 1.75], null, true)
+    const m = await measure('phone', 'phone', [780, 438, 1.75], '.op-btn.stop { position: relative !important; top: 40px !important }')
+    const caught = m ? safetyFaults(tag, m, bare) : []
+    console.log(`txmeterspane-probe: CONTROL Stop TX pushed down under the floor: caught ${JSON.stringify(caught)}`)
+    if (!caught.some((x) => x.includes('Stop TX'))) red('CONTROL FAILED: Stop TX moved under the floor was not seen; the transmit half cannot fail there')
   }
   if (code === 0 && !PRINT) console.log('txmeterspane-probe: PASS — every dial half of 1.24.0\'s with its readout no smaller, whole and in view, in a pane shorter than 1.24.0\'s that takes room only from itself (against the same page with it hidden: no floor changed, no pane outside its column giving up more than 1 px and those in it no more than its own height, the TX strip and Stop TX unmoved), on FT8, Phone, CW and SSTV at every size and zoom; the controls caught')
   process.exitCode = code
