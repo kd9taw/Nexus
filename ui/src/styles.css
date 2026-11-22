@@ -17504,9 +17504,14 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   flex-wrap: wrap;
   row-gap: var(--space-1);
 }
+/* The hint GIVES FIRST, as said above: a line breaks on each item's own width before anything shrinks, so a hint at
+   its full width wrapped the last control (FT's board frame at 1366×768: the pane's ✕ alone on a second line, 25 px
+   taken from the picture). A zero basis that grows back to no more than its own width reads whole wherever there is
+   room, leaves the rest to the palette's auto margin as before, and ellipsises where there is not. */
 .waterfall-wrap > .panel-header .wf-hint {
+  flex: 1 1 0;
+  max-width: max-content;
   min-width: 0;
-  flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
