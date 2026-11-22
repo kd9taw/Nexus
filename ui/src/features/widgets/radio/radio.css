@@ -197,6 +197,13 @@
   text-overflow: clip;
   color: var(--plan-ink);
 }
+/* The name rides above the hatching, so a segment you may not transmit on still says what it is. */
+.rw-plan-name {
+  position: relative;
+  z-index: 1;
+  padding: 0 0.35em;
+  background: inherit;
+}
 .rw-plan-seg[data-kind='cw'] {
   background: var(--plan-cw);
 }
@@ -211,7 +218,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: repeating-linear-gradient(135deg, var(--border) 0 3px, transparent 3px 6px);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--plan-ink) 55%, transparent) 0 2px, transparent 2px 6px);
 }
 .rw-plan-caret {
   position: absolute;
@@ -226,8 +233,8 @@
   background: var(--tx);
 }
 .rw-plan-ticks {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 1.3em;
   margin-top: 0.2em;
   font-family: var(--font-mono);
   font-size: 0.82em;
@@ -278,6 +285,19 @@
 }
 
 /* ── The compass dial ──────────────────────────────────────────────────────────────────────── */
+.rw-plan-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.rw-plan-tick:first-child {
+  transform: none;
+}
+.rw-plan-tick:last-child {
+  transform: translateX(-100%);
+}
+
 .rw-compass {
   min-width: 0;
 }
@@ -347,7 +367,7 @@
 }
 .rw-compass-az {
   font-family: var(--font-mono);
-  font-size: 30px;
+  font-size: 25px;
   font-weight: 600;
   fill: var(--text);
 }

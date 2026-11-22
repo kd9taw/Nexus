@@ -11,9 +11,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { BAND_PLANS, bandPlanFor, hatchedSpans } from './bandPlan'
-import { BandPlanBar } from './BandPlanBar'
+import { BandPlanBar, planTicks } from './BandPlanBar'
 import { phoneOutsideBandPlan } from '../../../bandPlanAdvice'
-import { colourOn, tokenColour } from './radioCascade.testkit'
+import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
 
 afterEach(cleanup)
 
@@ -84,6 +84,21 @@ describe('the band-plan bar', () => {
     const carets = [...container.querySelectorAll('.rw-plan-caret')]
     expect(carets.length).toBe(1)
     expect(carets[0].hasAttribute('data-tx')).toBe(true)
+  })
+
+  it('prints the band edges and round steps between them, never two crowded at the top', () => {
+    expect(planTicks(14, 14.35)).toEqual([14, 14.1, 14.2, 14.35])
+    expect(planTicks(28, 29.7)).toEqual([28, 28.5, 29, 29.7])
+    expect(planTicks(10.1, 10.15)).toEqual([10.1, 10.125, 10.15])
+  })
+
+  it('keeps a segment’s name above the hatching, and the hatching see-through', () => {
+    const { container } = render(<BandPlanBar band="20m" dialMhz={14.25} privileges={GENERAL} />)
+    const label = container.querySelector('.rw-plan-seg[data-kind="cw"] .rw-plan-name')!
+    expect(valueOn(label, 'dark', 'position')).toBe('relative')
+    expect(Number(valueOn(label, 'dark', 'z-index'))).toBeGreaterThan(0)
+    expect(valueOn(container.querySelector('.rw-plan-hatch')!, 'dark', 'z-index')).toBeNull()
+    expect(valueOn(container.querySelector('.rw-plan-hatch')!, 'dark', 'background')).toMatch(/transparent/)
   })
 
   it('says so for a band with no plan', () => {

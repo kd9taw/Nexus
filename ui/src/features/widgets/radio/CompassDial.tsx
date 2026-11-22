@@ -23,7 +23,7 @@ import './radio.css'
 const CX = 150
 const CY = 150
 const R_FACE = 140
-const R_HUB = 52
+const R_HUB = 60
 /** The default beam width, degrees: a typical HF Yagi's half-power width. */
 export const DEFAULT_BEAM_DEG = 60
 /** The path marks, as operators write them. */

@@ -20,6 +20,15 @@ import './radio.css'
 const CW = 'CW'
 const name = (k: PlanKind) => (k === 'cw' ? CW : k === 'data' ? t('radioWidgets.plan.data') : t('radioWidgets.plan.phone'))
 
+/** The frequencies printed under the bar: the band's edges and the round steps between them, at most six. */
+export function planTicks(lo: number, hi: number): number[] {
+  const step = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5].find((st) => (hi - lo) / st <= 5) ?? 1
+  const out = [lo]
+  for (let f = Math.ceil(lo / step - 1e-9) * step; f < hi - step / 2; f += step) if (f - lo > step / 2) out.push(Math.round(f * 1000) / 1000)
+  out.push(hi)
+  return out
+}
+
 export interface BandPlanBarProps {
   /** The band (`'20m'`). */
   band: string
@@ -37,13 +46,13 @@ export function BandPlanBar({ band, dialMhz, txMhz, privileges }: BandPlanBarPro
   const span = plan.hi - plan.lo
   const at = (mhz: number) => `${(((mhz - plan.lo) / span) * 100).toFixed(4)}%`
   const on = (mhz: number | null | undefined): mhz is number => mhz != null && mhz >= plan.lo && mhz <= plan.hi
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => (plan.lo + span * f).toFixed(3))
+  const ticks = planTicks(plan.lo, plan.hi)
   return (
     <div className="rw-plan" title={t('radioWidgets.plan.guide')}>
       <div className="rw-plan-segs">
         {plan.segments.map((s) => (
           <span key={s.kind + s.lo} className="rw-plan-seg" data-kind={s.kind} style={{ left: at(s.lo), width: `${(((s.hi - s.lo) / span) * 100).toFixed(4)}%` }}>
-            {name(s.kind)}
+            <span className="rw-plan-name">{name(s.kind)}</span>
           </span>
         ))}
         {hatchedSpans(plan, privileges).map(([lo, hi]) => (
@@ -54,7 +63,9 @@ export function BandPlanBar({ band, dialMhz, txMhz, privileges }: BandPlanBarPro
       {on(txMhz) && <i className="rw-plan-caret" data-tx="" style={{ left: at(txMhz) }} />}
       <div className="rw-plan-ticks" aria-hidden="true">
         {ticks.map((x) => (
-          <span key={x}>{x}</span>
+          <span key={x} className="rw-plan-tick" style={{ left: at(x) }}>
+            {x.toFixed(3)}
+          </span>
         ))}
       </div>
     </div>
