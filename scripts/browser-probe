@@ -54,8 +54,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
   ruling: 1366×768 to 4K, OS scaling 100-175 % and 200 % on 4K, emulated as the screen divided by
   the scale at that device pixel ratio). "The floor" is the comfort floor, 1366×768 at 100 %
-  (2026-11-21); "under the floor" is 1366×768 at 175 % (a 780×438 window), kept for transmit-safety
-  rows only; "the CORE screens" are the floor, 1440×900, 1920×1080, 2560×1440 and 4K at 200 %
+  (2026-11-21); "under the floor" is 1366×768 at 175 % (a 780×438 window), kept for reach and
+  transmit-safety rows; "the CORE screens" are the floor, 1440×900, 1920×1080, 2560×1440 and 4K at 200 %
   (SAFETY_CORE adds the 780×438 window).
 
   --desktop-shard <n> <of>

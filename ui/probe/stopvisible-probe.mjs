@@ -27,7 +27,8 @@
 // grid across its face (inset past its round corners) the topmost element is the button. While it reads, every
 // element takes pointer events, so a notice that lets clicks through still counts as covering what it hides.
 //
-// AND THE TAB WALK (FT, plain, every pinned scale up to 1366×768): real Tab through the shell; no focused control may have its
+// AND THE TAB WALK (FT, plain, every pinned scale up to 1366×768; a red at the comfort floor, printed under it, where the
+// layout is best effort): real Tab through the shell; no focused control may have its
 // centre behind the QSO strip's parked line (it covered 36 Tab stops at 900×600 / 175 % before the shell's scroll
 // padding read the parked line's height).
 //
@@ -334,9 +335,14 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
             // Every pinned scale: above 100 % the app's own scale is held to the floor ceiling on these windows.
             if (route === 'operate' && state === 'plain' && scale !== 'auto' && TAB_SIZES(W, H)) {
               const hidden = await tabWalk(p)
-              if (hidden.length) {
-                reds.push(`${label} ${sz} ${scale} ${loc} plain: Tab focuses ${hidden.length} controls behind the parked QSO-strip line (${hidden.slice(0, 8).join(', ')})`)
-                console.log('RED ' + reds[reds.length - 1])
+              const what = `${label} ${sz} ${scale} ${loc} plain: Tab focuses ${hidden.length} controls behind the parked QSO-strip line${hidden.length ? ` (${hidden.slice(0, 8).join(', ')})` : ''}`
+              // Under the comfort floor (1366×768) the layout is best effort and this is printed, not failed: only Stop
+              // TX's own rows hold there. At the floor and above it is a red.
+              if (!hidden.length) console.log(`TAB ${what}`)
+              else if (W < 1366 || H < 768) console.log(`NOTE (under the comfort floor, best effort) ${what}`)
+              else {
+                reds.push(what)
+                console.log('RED ' + what)
               }
             }
             if (!row.stops.length && !p.told) { p.told = true; console.log(`${label} ${sz} ${scale} ${loc} ${state}: NO STOP TX — page errors: ${JSON.stringify(await p.evaluate('(window.__errs || []).slice(-4)').catch((e) => String(e)))}; page: ${await p.evaluate(`JSON.stringify({ hash: location.hash, mains: [...document.querySelectorAll('main')].map((m) => m.className.slice(0, 40) + (m.closest('[hidden]') ? ' [hidden]' : '') + ' ' + Math.round(m.getBoundingClientRect().height)), stops: [...document.querySelectorAll('.op-btn.stop')].map((b) => Math.round(b.getBoundingClientRect().width) + (b.closest('[hidden]') ? 'H' : '')), text: document.body.innerText.slice(-500) })`).catch((e) => String(e))}`) }

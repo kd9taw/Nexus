@@ -6,7 +6,7 @@
 // probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for
 // probe/waterfalls-api.ts, opens SSTV with fresh storage at every size class (xs, sm, md, lg, xl) at 100 % and at
 // the largest scale the app offers there, in English and in Russian, and asserts (under the comfort floor, xs and sm,
-// only checks 2 and 4's alarms: the layout is best effort there):
+// checks 2, 3 and 4's alarms: the layout itself is best effort there):
 //   1. THE COMPOSER IS AT THE FOOT. On screen, the composer stands below the gallery (and below the meters pane
 //      when it shows), and the Send/Stop bar is below the composer.
 //   2. NO STOP CONTROL MOVES. Stop TX (the strip) and Stop (the bar) stand where they stood, to the pixel, after the
@@ -42,7 +42,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FHD, LAPTOP, QHD, UHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FHD_175, FLOOR_150, LAPTOP, QHD, UHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -52,11 +52,14 @@ const STUB_API = join(UI, 'probe', '__sstvlayout-api.ts')
  *  largest scale the app offers there (useScale.ts `scaleCeiling`: 125 % on 1920×1080, 175 % from 2560×1440), with
  *  effective width = W / scale. The screens are probe/sizes.mjs's — sm at 100 % is 1366×768 at the OS's 175 %; xs
  *  (700×800) and 4320×2160 are windows off the matrix, the only way to those classes there. xs and sm are under the
- *  comfort floor: there only the transmit-safety checks (2, and 4's alarms) hold (`belowFloor`). */
+ *  comfort floor: there the stop (2), reach (3) and alarm (4) checks hold, the layout ones do not (`belowFloor`). */
 const S = (cls, s, scale) => [cls, s.w, s.h, scale, s.scale]
 const SIZES = [
   ['xs', 700, 800, '100'], S('sm', BELOW_FLOOR, '100'), S('md', LAPTOP, '100'), S('lg', FHD, '100'), S('xl', QHD, '100'),
   S('md', FHD, '125'), S('md', QHD, '175'), S('lg', UHD, '175'), ['xl', 4320, 2160, '175'],
+  // The windows the app's own 175 % and 150 % used to make on small screens, now reached by the OS's scaling (or, for
+  // 900×600 at 175 %, its effective 514×342): under the floor, held to the stop, reach and alarm checks.
+  ['xs', 514, 342, '100'], S('sm', FHD_175, '100'), S('sm', FLOOR_150, '100'),
 ]
 /** Whether a row's window is under the comfort floor (1366×768 CSS px). */
 const belowFloor = ([, W, H]) => W < 1366 || H < 768
@@ -341,8 +344,14 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
 function reds(name, m, best = false) {
   const out = []
   if (m.gone !== undefined) return [`${name}: the SSTV screen went away after the meters pane was ticked: ${JSON.stringify(m.gone)}`]
-  // Under the comfort floor: no stop control moves, and no transmit alarm is hidden. The rest is best effort.
-  if (best) return [...m.moved.map((r) => `${name}: ${r}`), ...m.reach.alarms.map((r) => `${name}: ${r}`)]
+  // Under the comfort floor: no stop control moves, every control stays reachable and no transmit alarm is hidden. The
+  // layout itself (the composer's place, the meters pane whole, the divider, nothing sideways) is best effort.
+  if (best) {
+    const r = [...m.moved, ...m.reach.alarms]
+    if (m.reach.page > 0) r.push(`the page scrolls ${m.reach.page} px`)
+    if (m.reach.unreached.length) r.push(`never on screen and topmost: ${m.reach.unreached.join(', ')}`)
+    return r.map((x) => `${name}: ${x}`)
+  }
   if (m.metersVia === 'none' || !m.meters) out.push(`${name}: the large meters pane could not be ticked (${m.metersVia})`)
   if (!m.dropped) out.push(`${name}: the picture never loaded into the composer`)
   for (const r of m.moved) out.push(`${name}: ${r}`)

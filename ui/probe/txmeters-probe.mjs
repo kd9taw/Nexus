@@ -2,7 +2,7 @@
 // what jsdom cannot see: `scripts/browser-probe --desktop txmeters`.
 //
 // The probe serves src/probe/txmeters.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768, the comfort floor, to 4K at 200 %), in °C and in °F, and asserts, in Phone's dock, the TX strip's meters cell (the
+// (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in °C and in °F, and asserts, in Phone's dock, the TX strip's meters cell (the
 // compact dock, md and up; there the strip must also stay one line, no taller than its own buttons, with
 // Stop TX on top) and Operate's telemetry cell:
 //   · nothing scrolls sideways: the page, the panels and every meter row are no wider than they show;
@@ -35,10 +35,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, CORE, FHD, LAPTOP, QHD, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, SAFETY_CORE, FHD, LAPTOP, QHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = CORE.map((s, i) => ({ ...s, units: i % 2 ? 'imperial' : 'metric' }))
+const SIZES = SAFETY_CORE.map((s, i) => ({ ...s, units: i % 2 ? 'imperial' : 'metric' }))
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {

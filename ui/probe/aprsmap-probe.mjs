@@ -4,8 +4,8 @@
 // Labels, Map on the left, zoom and Centre), a Layers panel, trails and labels, and the station card over the
 // map. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/waterfalls-api.ts with probe/aprsmap-api.ts appended (a small local net, one car with a
-// track), opens APRS with fresh storage at the representative screens (probe/sizes.mjs CORE: 1366×768,
-// the comfort floor, to 4K at 200 %), and asserts:
+// track), opens APRS with fresh storage at the representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %
+// and the comfort floor up, to 4K at 200 %), and asserts:
 //   1. Nothing scrolls sideways: not the page, not the cockpit.
 //   2. Stop TX and the TX latch are on screen and the topmost thing where they stand.
 //   3. Every control of the map's toolbar is inside the map and the topmost thing where it stands, and the
@@ -23,12 +23,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, metrics } from './sizes.mjs'
+import { SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_API = join(UI, 'probe', '__aprsmap-api.ts')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { aprs: true } })
 const PLANT = '.aprs-map-toolbar { flex-wrap: nowrap !important } .aprs-map-toolbar::after { content: ""; flex: 0 0 3000px }'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

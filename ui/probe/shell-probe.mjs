@@ -1,8 +1,7 @@
 // The shell in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop shell`.
 //
 // THE PROMISES (the global bar and its second row, shell/shell.css and shell/useBarFit):
-//   1. NAVIGATION NEVER SCROLLS. At every supported screen and OS scaling from the comfort floor up (probe/sizes.mjs
-//      COMFORT; under the floor the layout is best effort) and at every
+//   1. NAVIGATION NEVER SCROLLS. At every supported screen and OS scaling (probe/sizes.mjs MATRIX) and at every
 //      screen the redesign is drawn and verified at (SPEC), at the app's own fit and pinned at 100 %, every area
 //      and every section of the area on screen is wholly inside the window and the topmost thing where it is
 //      drawn; neither bar scrolls or clips; the page does not scroll sideways; nothing in the bars runs past the
@@ -46,7 +45,7 @@
 // SHELL_ONLY=nav|languages|order|stop|timing narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
 // exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
-import { BELOW_FLOOR, COMFORT, FHD, LAPTOP, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
 import { pool, sleep, startApp } from './realapp.mjs'
 import { NAV } from './nav-measure.mjs'
 
@@ -55,8 +54,8 @@ const want = (part) => ONLY === '' || ONLY === part
 const LOCALES = process.env.SHELL_LOCALES?.split(',') ?? ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 /** Pinned at the app's 100 %: the layout in the window's own px. */
 const PIN = { 'nexus-ui-scale-mode': '100' }
-/** Every screen of COMFORT (the matrix from the comfort floor up) and SPEC, once. */
-const EVERY_SIZE = [...new Map([...COMFORT, ...SPEC.map((e) => e.size)].map((s) => [`${s.w}×${s.h}@${s.scale}`, s])).values()]
+/** Every screen of MATRIX and SPEC, once. */
+const EVERY_SIZE = [...new Map([...MATRIX, ...SPEC.map((e) => e.size)].map((s) => [`${s.w}×${s.h}@${s.scale}`, s])).values()]
 /** The eleven screens with no cockpit whose Stop TX is the second row's (shell/screenChrome.ts holds the list). */
 const ROW_STOP = ['logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'settings']
 

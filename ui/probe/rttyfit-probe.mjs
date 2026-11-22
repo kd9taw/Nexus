@@ -4,8 +4,9 @@
 // had fit before (1.21.0): 117 px at 1920×1080 with the UI pinned at 150 %, and more than before at 1366×768 at
 // 125 % and 150 %. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/waterfalls-api.ts (the waterfalls probe's answers), opens RTTY with fresh storage at the
-// common screens (probe/sizes.mjs: the comfort floor, 1366×768, to 4K at 200 %, OS-scaled where named; at the
-// zoom the app fits there) and at the app's 125 % pinned on 1920×1080 (its ceiling there), with the tuning scope shown (its default) and hidden, and asserts:
+// common screens (probe/sizes.mjs: 1366×768 at 175 %, under the comfort floor, to 4K at 200 %, OS-scaled where named;
+// at the zoom the app fits there) and at stored 125 % and 150 % pins on 1920×1080 and 1366×768 (held to the comfort-floor
+// ceiling), with the tuning scope shown (its default) and hidden, and asserts:
 //   1. THE COCKPIT SCROLLS NO MORE THAN 1.21.0 DID: `main.rtty-cockpit`'s own scroll range (the deficit valve,
 //      which scrolls the header away) is at most BEFORE's for that size, measured with this probe on 1.21.0;
 //      0 wherever it was 0. The page itself never scrolls.
@@ -24,18 +25,18 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FHD_125, FLOOR, MID_1536, QHD, UHD_200, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FHD_125, FHD_150, FLOOR, MID_1536, QHD, UHD_200, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__rttyfit-api.ts')
-/** A screen (probe/sizes.mjs) and the app's pinned UI scale, or null for the app's own fit — from the comfort floor
- *  up (under it the layout is best effort), and pinned only where the app offers the scale (1920×1080 stops at 125 %:
- *  useScale.ts `scaleCeiling`). */
+/** A screen (probe/sizes.mjs) and the app's pinned UI scale, or null for the app's own fit. A stored 150 % pin is held
+ *  to the comfort-floor ceiling (useScale.ts `scaleCeiling`: 125 % on 1920×1080, 100 % on 1366×768), so those rows
+ *  measure what such a pin meets now, under 1.21.0's ceilings for it. */
 const SIZES = [
-  [FLOOR, null], [FHD_125, null], [MID_1536, null], [FHD, null], [QHD, null], [UHD_200, null],
-  [FHD, '125'],
+  [BELOW_FLOOR, null], [FHD_150, null], [FHD_125, null], [FLOOR, null], [MID_1536, null], [FHD, null], [QHD, null], [UHD_200, null],
+  [FHD, '125'], [FHD, '150'], [FLOOR, '125'], [FLOOR, '150'],
 ]
 /** The most the cockpit may scroll at each size, its own CSS px (`scrollHeight - clientHeight` of the shell), with
  *  the tuning scope shown or hidden. Measured with this probe on 1.21.0, in its default layout (scope shown):
@@ -49,7 +50,7 @@ const BEFORE = {
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)
-  [`${FHD_125.name} fit`]: 0, [`${UHD_200.name} fit`]: 0,
+  [`${BELOW_FLOOR.name} fit`]: 0, [`${FHD_150.name} fit`]: 0, [`${FHD_125.name} fit`]: 0, [`${UHD_200.name} fit`]: 0,
   // The control's page (below): the floor pinned at 100 %, the tightest window at or above the comfort floor.
   '1366×768 100 %': 0,
 }

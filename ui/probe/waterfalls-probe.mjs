@@ -4,8 +4,8 @@
 // SAME full width and the SAME default height, 25 % of its cockpit — FT8/FT4 in both layouts, Phone, CW, JS8,
 // JTTY, PSK, RTTY and Tempo. SSTV keeps its bigger stage (its decoded picture shows there): its width is checked,
 // its height is not. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and
-// src/api.ts swapped for probe/waterfalls-api.ts, opens each mode with fresh storage at the comfort floor
-// (1366×768), 1920×1080, 2560×1440 and 4K at 200 % (probe/sizes.mjs; under the floor the layout is best effort; the app fits its own zoom, as it does
+// src/api.ts swapped for probe/waterfalls-api.ts, opens each mode with fresh storage at 1366×768 at
+// 175 %, the comfort floor (1366×768), 1920×1080, 2560×1440 and 4K at 200 % (probe/sizes.mjs; the app fits its own zoom, as it does
 // on those screens), and measures the strip each
 // waterfall's height divider sizes. It asserts:
 //   1. THE DEFAULT IS 25 % OF THE COCKPIT: the height the divider announces is 25 % of its shell's content box,
@@ -71,7 +71,7 @@ const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 // Served under a name with no file behind it, beside the source (so its relative import resolves the same):
 // the dependency scan reads files from disk, and the source alone lacks most of api.ts's exports.
 const STUB_API = join(UI, 'probe', '__waterfalls-api.ts')
-const SIZES = [FLOOR, FHD, QHD, UHD_200]
+const SIZES = [BELOW_FLOOR, FLOOR, FHD, QHD, UHD_200]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { js8: true, jtty: true, rtty: true, psk: true, sstv: true } })
 /** [name, hash, extra storage]. Roster is FT's stock layout. */
 const VIEWS = [

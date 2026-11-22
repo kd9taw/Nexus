@@ -6,7 +6,7 @@
 //
 // WHAT IT RUNS: the REAL app (probe/realapp.mjs) on every digital route, with fresh storage (every default) and a radio
 // on the air that reports every meter (`probe.radio`: power, ALC and its zone, SWR on a verified scale, compression,
-// the PA temperature, the S-meter, an amplifier's output, SWR, volts, amps and temperature), in Dark and in Light, at every screen of probe/sizes.mjs `SPEC` and `CORE` (so
+// the PA temperature, the S-meter, an amplifier's output, SWR, volts, amps and temperature), in Dark and in Light, at every screen of probe/sizes.mjs `SPEC` and `SAFETY_CORE` (so
 // every size tier the matrix reaches, sm to xl, at the app's own fit). Every built-in theme is jsdom's to sweep: a
 // theme retunes colour tokens and never adds an element.
 //
@@ -27,14 +27,14 @@
 // ANALOG_VIEWS=operate,sstv narrows a local run.
 //
 // exit: 0 every page holds · 1 a face where the rule forbids one, or a control that could not fail · 2 a page never drew
-import { CORE, SPEC } from './sizes.mjs'
+import { SAFETY_CORE, SPEC } from './sizes.mjs'
 import { pool, startApp } from './realapp.mjs'
 
 const ON_AIR = { transmitting: true, rigKeyed: true, txEnabled: true, smeterDb: -73, txPoW: 80, ratedWatts: 100, txAlc: 0.3, txAlcZone: 0.5,
   txSwr: 1.3, swrScaleVerified: true, txCompDb: 6, compLevel: 40, comp: true, paTempC: 41,
   amp: { family: 'acom', model: 'ACOM 1200S', linked: true, reason: '', operate: true, transmitting: true, outputWatts: 600, bandLabel: '20m',
     swr: 1.2, swrAtu: null, volts: 48, amps: 12, temp: 52, tempCelsius: true, alarm: '', alarmRaised: false, warning: '', warningRaised: false } }
-const SIZES = [...SPEC.map((e) => e.size), ...CORE].filter((s, i, all) => all.findIndex((x) => x.w === s.w && x.h === s.h && x.scale === s.scale) === i)
+const SIZES = [...SPEC.map((e) => e.size), ...SAFETY_CORE].filter((s, i, all) => all.findIndex((x) => x.w === s.w && x.h === s.h && x.scale === s.scale) === i)
   .sort((a, b) => a.w - b.w)
 const THEMES = ['dark', 'light']
 

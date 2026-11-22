@@ -22,13 +22,14 @@
 // THE COMFORT FLOOR (operator, 2026-11-21): the layout's density and no-clip promises hold from an effective working
 // area of 1366×768 up — `FLOOR`, the floor screen at 100 %. Nexus's own UI scale can no longer take the main window
 // under it (useScale.ts `scaleCeiling`). A window under it (the matrix's 125–175 % entries on the smaller screens:
-// `COMFORT` leaves them out) is BEST EFFORT: only the transmit-safety promises, Stop TX drawn, topmost and reachable,
-// still hold there. So a probe of a comfort promise (no clipping, density, one line) runs from `FLOOR` up, and a
-// TRANSMIT-SAFETY probe keeps the smaller windows, down to `BELOW_FLOOR` (1366×768 at 175 % → 780×438 CSS px, the
-// smallest effective viewport the matrix has, which was "the floor" before this ruling).
+// `COMFORT` leaves them out) is BEST EFFORT for the LAYOUT: density, no clipping, one line, a pane's share. What does
+// NOT relax there (operator: no feature or button may be lost): Stop TX drawn, topmost and reachable, and every control
+// still reachable. So a probe of a layout promise runs from `FLOOR` up, and a probe that checks a control is there and
+// reachable, or a transmit-safety promise, keeps the smaller windows, down to `BELOW_FLOOR` (1366×768 at 175 % →
+// 780×438 CSS px, the smallest effective viewport the matrix has, which was "the floor" before this ruling).
 //
 // THE REPRESENTATIVE SET (`CORE`), and how a probe picks: the floor, a mid laptop, 1080p, 1440p and 4K at 200 %; a
-// safety probe runs `SAFETY_CORE`, the same with `BELOW_FLOOR` in front. A cheap probe runs its set whole; a probe
+// probe of reach or safety runs `SAFETY_CORE`, the same with `BELOW_FLOOR` in front. A cheap probe runs its set whole; a probe
 // whose cost is per size (toastcorner, digishell, stopvisible, alarmcell) runs the ends and says which in its own
 // header. The rest of the matrix is here for the probes that sweep it.
 //
@@ -77,7 +78,7 @@ export const UHD_200 = at(3840, 2160, 200) //    1920×1080 at ratio 2
 
 /** The representative set: the comfort floor, a mid laptop, 1080p, 1440p and 4K at 200 %. */
 export const CORE = [FLOOR, MID, FHD, QHD, UHD_200]
-/** A transmit-safety probe's set: `CORE` with the smallest window under the floor in front. */
+/** A reach or transmit-safety probe's set: `CORE` with the smallest window under the floor in front. */
 export const SAFETY_CORE = [BELOW_FLOOR, ...CORE]
 
 // THE REDESIGN'S SCREENS (the UI redesign spec, "Screens and sizes"). A layout is drawn and accepted at 1366×768,

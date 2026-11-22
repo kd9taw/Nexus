@@ -354,8 +354,9 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   targets hold from there up; Nexus's own UI scale never takes the main window below it
   (`useScale.ts` `scaleCeiling`). Do not contort a layout to fit smaller, and do not reject a
   better design because it is tight below the floor. Smaller windows (heavy OS scaling) are best
-  effort: Stop TX must stay visible and reachable, nothing else is a target. Probe sizes are
-  `ui/probe/sizes.mjs` (`FLOOR`, `COMFORT`; `BELOW_FLOOR`/`SAFETY_CORE` for transmit-safety rows).
+  effort for the layout only: Stop TX must stay visible and reachable, and no control may become
+  unreachable (no feature or button is ever lost). Probe sizes are `ui/probe/sizes.mjs` (`FLOOR`,
+  `COMFORT`; `BELOW_FLOOR`/`SAFETY_CORE` for reach and transmit-safety rows).
 - Auto-following feeds use `usePinnedScroll` (never a bare `scrollTop = scrollHeight`);
   programmatic `focus()` uses `preventScroll` + `scrollIntoView({block:'nearest'})`.
 - Flex/grid growers must point at content that can actually stretch; a container that clips
