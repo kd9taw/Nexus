@@ -1247,7 +1247,7 @@ export const EN = {
   'logbook.group.sync': 'Sync',
   'logbook.group.sync.title': 'Confirmations and uploads: download from LoTW, eQSL and QRZ, check what came in, mark what is already on LoTW',
   'logbook.group.tools': 'Tools',
-  'logbook.group.tools.title': 'Check and clean up the log, paper cards to send, recently deleted contacts, purge',
+  'logbook.group.tools.title': 'Check and clean up the log, the paper cards waiting to go out, recently deleted contacts, purge',
   'logbook.summary.shown': { one: '{{count}} shown', other: '{{count}} shown' },
   'logbook.summary.toUpload': { one: '{{count}} to upload to LoTW', other: '{{count}} to upload to LoTW' },
   'logbook.summary.picked': { one: '{{count}} picked', other: '{{count}} picked' },
