@@ -140,12 +140,24 @@ const labelText = (el: Element) => {
   for (const id of (el.getAttribute('aria-labelledby') ?? '').split(/\s+/)) if (id) labels.push(el.ownerDocument.getElementById(id))
   return labels.map((l) => l?.textContent ?? '').join(' ')
 }
+/** The attributes and text a control's name is computed from. */
+const sigFields = (el: Element) => [
+  el.tagName,
+  el.getAttribute('role') ?? '',
+  el.getAttribute('aria-label') ?? '',
+  el.getAttribute('aria-labelledby') ?? '',
+  el.getAttribute('title') ?? '',
+  el.getAttribute('placeholder') ?? '',
+  el.textContent ?? '',
+  labelText(el),
+]
 /** A cheap stand-in for a control's identity, from the attributes and text its name is computed
  *  from (computing real names for every control after every press would dominate the run). It is
- *  used only to find a trigger again, to see whether the screen came back and to match a control
- *  drawn again as a fresh element, never in the manifest. */
-const sig = (el: Element) =>
-  [el.tagName, el.getAttribute('role'), el.getAttribute('aria-label'), el.getAttribute('aria-labelledby'), el.getAttribute('title'), el.textContent, labelText(el)].join('|')
+ *  used only to find a trigger again and to see whether the screen came back, never in the manifest. */
+const sig = (el: Element) => sigFields(el).join('|')
+/** The same, with the fixture's data taken out of each part as a name's is (`normalise`): a row
+ *  control drawn for another row reads the same. */
+const dataFreeSig = (el: Element) => sigFields(el).map(normalise).join('|')
 
 /** Tally described controls into entries for one state (identical controls fold into a count). */
 function tally(section: string, state: string, els: Element[], into: Map<string, Entry>): void {
@@ -415,47 +427,30 @@ async function closeSurfaces(): Promise<void> {
   }
 }
 
-type Sigs = Map<string, number>
-const sigCounts = (els: Element[]): Sigs => {
-  const m: Sigs = new Map()
-  for (const el of els) m.set(sig(el), (m.get(sig(el)) ?? 0) + 1)
-  return m
+/** The controls on screen now, each with its data-free signature, read before a press so that
+ *  `newControls` can tell afterwards what the press added. Exported for its own test. */
+export function snapshot(): Map<Element, string> {
+  return new Map(controls().map((el) => [el, dataFreeSig(el)]))
 }
-/** The controls on screen now that were not on it before. An element that was on screen before and
- *  still is, is that control, whatever other controls look like it: a menu's checkboxes are never
- *  taken for the screen's own because they look alike. Only the elements that are new to the screen
- *  are compared with the ones that left it, by signature first, then, for the ones that changed, by
- *  normalised description: a control drawn again as a fresh element (a re-rendered row, a row
- *  control drawn for another row once a sort or a filter brings a different contact into view) reads
- *  the same as one that left and is not new. Exported for its own test. */
-export function newControls(before: Element[]): Element[] {
+
+/** The controls on screen now that were not on it in `before` (a `snapshot`). An element that was on
+ *  screen before and still is, is that control, whatever other controls look like it: a menu's
+ *  checkboxes are never taken for the screen's own because they look alike. Only the elements that
+ *  are new to the screen are compared with the ones that left it, by their data-free signatures, the
+ *  leaving ones as they read while still on screen (taken out, a field can lose the label that names
+ *  it): a control drawn again as a fresh element (a re-rendered row, a row control drawn for another
+ *  row once a sort or a filter brings a different contact into view) reads the same as one that left
+ *  and is not new. Exported for its own test. */
+export function newControls(before: Map<Element, string>): Element[] {
   const now = controls()
-  const kept = new Set(before)
-  const fresh = now.filter((el) => !kept.has(el))
-  if (!fresh.length) return []
   const still = new Set(now)
-  const went = before.filter((el) => !still.has(el))
-  const left = sigCounts(went)
-  const changed = fresh.filter((el) => {
-    const n = left.get(sig(el)) ?? 0
-    left.set(sig(el), n - 1)
-    return n <= 0
-  })
-  if (!changed.length) return []
-  const key = (el: Element) => {
-    const d = describe(el)
-    return `${d.role}|${d.name}|${d.shortcut}`
-  }
-  const gone = new Map<string, number>()
-  const stay = sigCounts(fresh)
-  for (const el of went) {
-    const n = stay.get(sig(el)) ?? 0
-    stay.set(sig(el), n - 1)
-    if (n <= 0) gone.set(key(el), (gone.get(key(el)) ?? 0) + 1)
-  }
-  return changed.filter((el) => {
-    const n = gone.get(key(el)) ?? 0
-    gone.set(key(el), n - 1)
+  const left = new Map<string, number>()
+  for (const [el, s] of before) if (!still.has(el)) left.set(s, (left.get(s) ?? 0) + 1)
+  return now.filter((el) => {
+    if (before.has(el)) return false
+    const s = dataFreeSig(el)
+    const n = left.get(s) ?? 0
+    left.set(s, n - 1)
     return n <= 0
   })
 }
@@ -615,7 +610,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
     const name = normalise(clean(computeAccessibleName(el))) || describe(el).role
     const kind = getRole(el) === 'tab' && el.getAttribute('aria-selected') !== 'true' ? 'tab' : el.getAttribute('aria-expanded') === 'false' ? 'disclosure' : 'press'
     const before = new Set(document.querySelectorAll(SURFACE))
-    const prior = controls()
+    const prior = snapshot()
     const section = document.title
     dirty = false
     await press(el, prefix ?? undefined)
@@ -839,7 +834,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
       const name = normalise(clean(computeAccessibleName(it))) || describe(it).role
       const kind = getRole(it) === 'tab' && it.getAttribute('aria-selected') !== 'true' ? 'tab' : it.getAttribute('aria-expanded') === 'false' ? 'open' : 'press'
       const before = new Set(document.querySelectorAll(SURFACE))
-      const prior = controls()
+      const prior = snapshot()
       const page = stepOf(root)
       const section = document.title
       dirty = false

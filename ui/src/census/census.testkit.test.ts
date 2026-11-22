@@ -8,7 +8,7 @@
 // from the manifest unnoticed.
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { controls, newControls } from './census.testkit'
+import { newControls, snapshot } from './census.testkit'
 
 const names = (els: Element[]) => els.map((el) => computeAccessibleName(el))
 
@@ -37,7 +37,7 @@ describe('newControls', () => {
     const header = document.createElement('header')
     const roster = boxes('Hide blocked', 'Hide worked', 'Needed only')
     document.body.append(header, roster)
-    const before = controls()
+    const before = snapshot()
     // The menu opens in the header, before the roster in document order.
     header.append(boxes('Dashboard rail', 'Waterfall', 'TX Meters'))
     expect(names(newControls(before))).toEqual(['Dashboard rail', 'Waterfall', 'TX Meters'])
@@ -46,7 +46,7 @@ describe('newControls', () => {
   it('reports them after the on-screen checkboxes too', () => {
     const roster = boxes('Hide blocked', 'Hide worked')
     document.body.append(roster)
-    const before = controls()
+    const before = snapshot()
     document.body.append(boxes('Dashboard rail'))
     expect(names(newControls(before))).toEqual(['Dashboard rail'])
   })
@@ -54,7 +54,7 @@ describe('newControls', () => {
   it('tells checkboxes named by <label for> and by aria-labelledby apart from the ones already on screen', () => {
     const header = document.createElement('header')
     document.body.append(header, boxes('Hide worked'))
-    const before = controls()
+    const before = snapshot()
     const label = document.createElement('label')
     label.htmlFor = 'menu-waterfall'
     label.textContent = 'Waterfall'
@@ -75,7 +75,7 @@ describe('newControls', () => {
   it('does not report a control drawn again as a fresh element in place of the one that went', () => {
     const roster = boxes('Hide blocked', 'Hide worked')
     document.body.append(roster)
-    const before = controls()
+    const before = snapshot()
     // The roster re-renders its rows as new elements (a re-keyed list), and the menu adds one.
     roster.replaceChildren(wrapped('Hide blocked'), wrapped('Hide worked'))
     document.body.prepend(boxes('Waterfall'))
@@ -85,8 +85,35 @@ describe('newControls', () => {
   it('reports a control drawn in place of one that went when it is not the same control', () => {
     const roster = boxes('Hide blocked', 'Hide worked')
     document.body.append(roster)
-    const before = controls()
+    const before = snapshot()
     roster.replaceChildren(wrapped('Hide blocked'), wrapped('Show worked'))
     expect(names(newControls(before))).toEqual(['Show worked'])
+  })
+
+  it('reads a control that left as it was while on screen, not as it is once taken out', () => {
+    // A row's label stays and the field inside it is replaced: taken out of its label, the old field
+    // has no name, and must not be taken for the new field that has none.
+    const label = wrapped('Callsign')
+    document.body.append(label)
+    const before = snapshot()
+    label.querySelector('input')!.remove()
+    const unnamed = document.createElement('input')
+    document.body.append(unnamed)
+    expect(newControls(before)).toEqual([unnamed])
+  })
+
+  it('does not report a row control drawn again for another row, whose name differs only by its data', () => {
+    const list = document.createElement('div')
+    const row = (f: string) => {
+      const b = document.createElement('button')
+      b.textContent = `Tune to ${f} MHz`
+      return b
+    }
+    list.append(row('14.074'), row('7.074'))
+    document.body.append(list)
+    const before = snapshot()
+    list.replaceChildren(row('21.074'), row('7.074'), row('3.573'))
+    // Three rows where two were: one more row control, the rest drawn again.
+    expect(names(newControls(before))).toEqual(['Tune to 3.573 MHz'])
   })
 })
