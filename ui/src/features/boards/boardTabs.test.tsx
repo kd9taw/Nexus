@@ -158,6 +158,53 @@ describe('the canvas draws one tab at a time and keeps every one mounted', () =>
   })
 })
 
+describe('a tier switch between a tabbed cell and a stack of the same widgets remounts none of them', () => {
+  // The factory boards tab a column at the narrow widths and stack it at the wide ones (FT's Band Activity and Rx
+  // Frequency), so resizing the window across the line must keep the feeds, their scroll and their sorts.
+  const shaped = (): Board => {
+    const res = coerceBoard(
+      {
+        v: 1,
+        id: 'b',
+        name: 'Shapes',
+        frame: 'ft',
+        layouts: {
+          sm: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: F4 }] }, { x: 1, y: 0, w: 1, h: 1, tabs: true, items: [{ widget: F1 }, { widget: F2 }] }] },
+          lg: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: F4 }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ widget: F1 }, { widget: F2 }] }] },
+        },
+      },
+      CATALOG,
+    )
+    if (!res.ok) throw new Error(res.reason)
+    return res.board
+  }
+  afterEach(() => {
+    delete document.documentElement.dataset.viewport
+  })
+
+  it('sm (tabs) → lg (stack) → sm: every widget mounted once, the scrolled feed the same element', () => {
+    document.documentElement.dataset.viewport = 'sm'
+    for (const k of Object.keys(mounts)) delete mounts[k]
+    const b = shaped()
+    const r = render(<BoardCanvas frame="ft" board={b} catalog={CATALOG} renderWidget={draw} tabLabel={(item) => label(item.key)} />)
+    expect(r.container.querySelector('.board-cell[data-tabs]'), 'sm draws the tabbed cell').not.toBeNull()
+    const scroller = r.container.querySelector<HTMLElement>(`[data-feed="${F1}"]`)!
+    scroller.scrollTop = 120
+    act(() => {
+      document.documentElement.dataset.viewport = 'lg'
+    })
+    r.rerender(<BoardCanvas frame="ft" board={{ ...b }} catalog={CATALOG} renderWidget={draw} tabLabel={(item) => label(item.key)} />)
+    expect(r.container.querySelector('.board-cell[data-tabs]'), 'lg draws the plain stack').toBeNull()
+    act(() => {
+      document.documentElement.dataset.viewport = 'sm'
+    })
+    r.rerender(<BoardCanvas frame="ft" board={{ ...b }} catalog={CATALOG} renderWidget={draw} tabLabel={(item) => label(item.key)} />)
+    expect(r.container.querySelector('.board-cell[data-tabs]')).not.toBeNull()
+    expect(r.container.querySelector(`[data-feed="${F1}"]`), 'the feed was remounted').toBe(scroller)
+    expect([F1, F2, F4].map((k) => mounts[k]), JSON.stringify(mounts)).toEqual([1, 1, 1])
+  })
+})
+
 describe('the tab strip is a real tab list', () => {
   it('roving tabindex: the shown tab is the one stop in the tab order', () => {
     const { getAllByRole } = renderBoard()

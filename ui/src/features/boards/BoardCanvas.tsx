@@ -21,7 +21,9 @@
 //     every widget of its stack stays mounted in its widget frame, the ones not shown `hidden` and
 //     out of the layout, so a feed keeps its rows and its scroll and a tab switch remounts nothing.
 //     The tab shown is the window's (features/boards/boardTabs). Keyboard: one tab stop (roving
-//     tabindex), arrows move and wrap, Home and End jump, and the shown tab follows the focus.
+//     tabindex), arrows move and wrap, Home and End jump, and the shown tab follows the focus. A cell
+//     tabbed at one width class and stacked at another is the same tree with the tab list's place held
+//     empty, so the switch between the two remounts none of its widgets.
 import { useMemo, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
@@ -69,8 +71,10 @@ export function BoardPane({ item, title, actions, children }: { item: ResolvedIt
 /** A tab id and its panel's, unique on the page for one board's cell. */
 const tabDomId = (board: string, key: string, part: 'tab' | 'panel') => `board-${part}-${board.replace(/[^A-Za-z0-9_-]/g, '_')}-${key}`
 
-/** One tabbed cell: the tab list, then every widget of its stack, the one not shown hidden. */
-function TabbedCell({
+/** One cell's stack: for a tabbed cell the tab list, then every widget of its stack, the one not shown hidden;
+ *  for a stack, its widgets. ONE component and one tree for both shapes, the tab list's place held empty in a
+ *  stack, so a tier switch between a tabbed cell and a stack of the same widgets keeps every widget mounted. */
+function CellStack({
   boardId,
   cell,
   label,
@@ -79,7 +83,7 @@ function TabbedCell({
   boardId: string
   cell: ResolvedCell
   label: (item: ResolvedItem) => ReactNode
-  children: (item: ResolvedItem, panel: { id: string; tab: string; shown: boolean }) => ReactNode
+  children: (item: ResolvedItem, panel?: { id: string; tab: string; shown: boolean }) => ReactNode
 }) {
   const keys = useMemo(() => cell.items.map((i) => i.key), [cell.items])
   const [shown, show] = useShownTab(boardId, cell.key, keys)
@@ -97,28 +101,32 @@ function TabbedCell({
   }
   return (
     <>
-      <div className="pane-tabs" role="tablist" aria-label={t('connect.box.tabs.aria')}>
-        {cell.items.map((item) => {
-          const on = item.key === shown
-          return (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              id={tabDomId(boardId, item.key, 'tab')}
-              className={`pane-tab${on ? ' active' : ''}`}
-              aria-selected={on}
-              aria-controls={tabDomId(boardId, item.key, 'panel')}
-              tabIndex={on ? 0 : -1}
-              onClick={() => show(item.key)}
-              onKeyDown={onKey}
-            >
-              {label(item)}
-            </button>
-          )
-        })}
-      </div>
-      {cell.items.map((item) => children(item, { id: tabDomId(boardId, item.key, 'panel'), tab: tabDomId(boardId, item.key, 'tab'), shown: item.key === shown }))}
+      {cell.tabs ? (
+        <div className="pane-tabs" role="tablist" aria-label={t('connect.box.tabs.aria')}>
+          {cell.items.map((item) => {
+            const on = item.key === shown
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                id={tabDomId(boardId, item.key, 'tab')}
+                className={`pane-tab${on ? ' active' : ''}`}
+                aria-selected={on}
+                aria-controls={tabDomId(boardId, item.key, 'panel')}
+                tabIndex={on ? 0 : -1}
+                onClick={() => show(item.key)}
+                onKeyDown={onKey}
+              >
+                {label(item)}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+      {cell.items.map((item) =>
+        children(item, cell.tabs ? { id: tabDomId(boardId, item.key, 'panel'), tab: tabDomId(boardId, item.key, 'tab'), shown: item.key === shown } : undefined),
+      )}
     </>
   )
 }
@@ -146,13 +154,9 @@ function Cells({ resolved, safe, renderWidget, tabLabel }: { resolved: ReturnTyp
         )
         return (
           <div className="board-cell" key={cell.key} data-cell={cell.key} data-rigid={cell.rigid || undefined} data-tabs={cell.tabs || undefined} style={cellStyle(cell)}>
-            {cell.tabs ? (
-              <TabbedCell boardId={safe?.id ?? ''} cell={cell} label={tabLabel}>
-                {widget}
-              </TabbedCell>
-            ) : (
-              cell.items.map((item) => widget(item))
-            )}
+            <CellStack boardId={safe?.id ?? ''} cell={cell} label={tabLabel}>
+              {widget}
+            </CellStack>
           </div>
         )
       })}
