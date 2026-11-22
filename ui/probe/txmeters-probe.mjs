@@ -2,7 +2,7 @@
 // what jsdom cannot see: `scripts/browser-probe --desktop txmeters`.
 //
 // The probe serves src/probe/txmeters.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in °C and in °F, and asserts, in Phone's dock, the TX strip's meters cell (the
+// (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in °C and in °F, and asserts, in Phone's dock, the TX strip's meters cell (the
 // compact dock, md and up; there the strip must also stay one line, no taller than its own buttons, with
 // Stop TX on top) and Operate's telemetry cell:
 //   · nothing scrolls sideways: the page, the panels and every meter row are no wider than they show;
@@ -13,9 +13,9 @@
 //   · a real mouse drag on the bar sets the level where the pointer is, and real clicks on PROC and
 //     the chip ask for the processor off and the radio's next step;
 //   · all of that with the needle faces too, whose dials must be as high as the readout and, on the
-//     windows 1920 px and wider, about twice the old face's arc, with the strip still no taller. (The floor's
-//     780 px window is checked for a dial at all: it is below the app's md, where the strip is not drawn. Between,
-//     md windows such as 1440×900 draw it about 6em, which the operator ruled fine, 2026-11-12.)
+//     windows 1920 px and wider, about twice the old face's arc, with the strip still no taller. (md windows such
+//     as 1440×900 draw it about 6em, which the operator ruled fine, 2026-11-12. Under the comfort floor the layout
+//     is best effort; the COMP-silent sweep below still runs there for Stop TX's place at unkey.)
 //
 //   · after an over in which COMP stayed silent, its "⊘ not reported" note whole inside its host, and in
 //     Operate's cell (which clips) inside its row too, at xs through xl and at 100 % and 175 % zoom, with
@@ -35,10 +35,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, FLOOR, LAPTOP, QHD, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, SAFETY_CORE, FHD, LAPTOP, QHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = CORE.map((s, i) => ({ ...s, units: i % 2 ? 'imperial' : 'metric' }))
+const SIZES = SAFETY_CORE.map((s, i) => ({ ...s, units: i % 2 ? 'imperial' : 'metric' }))
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
@@ -295,7 +295,7 @@ async function checkUnreported() {
   const red = []
   const classify = (effW) => (effW < 768 ? 'xs' : effW < 1100 ? 'sm' : effW < 1600 ? 'md' : effW < 2400 ? 'lg' : 'xl')
   // 640×900 is below every supported screen and stays for xs at 100 %; 4480×1440 (a super-wide) for xl at 175 %.
-  const WINDOWS = [{ w: 640, h: 900, scale: 1, name: '640×900' }, FLOOR, LAPTOP, FHD, QHD, { w: 4480, h: 1440, scale: 1, name: '4480×1440' }]
+  const WINDOWS = [{ w: 640, h: 900, scale: 1, name: '640×900' }, BELOW_FLOOR, LAPTOP, FHD, QHD, { w: 4480, h: 1440, scale: 1, name: '4480×1440' }]
   const overFaults = (m, keyed) => {
     const f = []
     if (!m) return ['the meters never drew']

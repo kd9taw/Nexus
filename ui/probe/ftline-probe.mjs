@@ -6,9 +6,10 @@
 // next-over box and pushed it ~620 px in at 2560x1440 (operator report).
 //
 // The probe serves the REAL app (index.html, App, OperateCockpit) with src/api.ts swapped for probe/waterfalls-api.ts,
-// as alarmcell-probe does, on the supported screens (probe/sizes.mjs: the floor, 1366×768 at 175 % (780×438), and 1366×768,
-// 1440×900, 1920×1080 and 2560×1440),
-// each at the app's 65, 100 and 175 % with the dashboard rail off and on, in all nine languages (switched live), and
+// as alarmcell-probe does, on the supported screens (probe/sizes.mjs: 1366×768, 1440×900, 1920×1080 and 2560×1440, and
+// 1366×768 at 175 % (780×438)), each at the app's 65 and 100 %, 2560×1440 at 175 % too, and the other screens' 175 %
+// windows drawn at their effective size at the app's 100 % (JOBS below: the app's own 175 % stops at the comfort-floor
+// ceiling there), with the dashboard rail off and on, in all nine languages (switched live), and
 // again at Larger text (Settings ▸ Text size) with the rail off, and asserts, with no alarm, with an alarm, and with a
 // contact's words filled in:
 //   (a) every line starts at the strip's content edge (its left border and padding), to 1 px;
@@ -38,7 +39,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, MID, QHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, MID, QHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -47,7 +48,15 @@ const STUB_API = join(UI, 'probe', '__ftline-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SCALES = process.env.FTLINE_SCALES ? process.env.FTLINE_SCALES.split(',') : ['65', '100', '175']
 const LOCALES = process.env.FTLINE_LOCALES ? process.env.FTLINE_LOCALES.split(',') : ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
-const SIZES = process.env.FTLINE_SIZES ? process.env.FTLINE_SIZES.split(',').map((s) => s.split('x').map(Number)) : [FLOOR, LAPTOP, MID, FHD, QHD].map((z) => [z.w, z.h])
+const SIZES = process.env.FTLINE_SIZES ? process.env.FTLINE_SIZES.split(',').map((s) => s.split('x').map(Number)) : [BELOW_FLOOR, LAPTOP, MID, FHD, QHD].map((z) => [z.w, z.h])
+/** [the app's pinned scale, windows]. The app's own 175 % stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`:
+ *  100 % on 1366×768 and 1440×900, 125 % on 1920×1080), so 175 % runs where it still applies (2560×1440) and the other
+ *  screens' 175 % windows are drawn at their EFFECTIVE size at 100 % (780×438, 822×514, 1097×617): 1366×768 at 175 % is
+ *  still the size the operator reported from, reached by the OS's scaling now. FTLINE_SCALES / FTLINE_SIZES give the
+ *  plain cross product. */
+const JOBS = process.env.FTLINE_SCALES || process.env.FTLINE_SIZES
+  ? SCALES.map((s) => [s, SIZES])
+  : [['65', SIZES], ['100', [...SIZES, [822, 514], [1097, 617]]], ['175', [[QHD.w, QHD.h]]]]
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
 // The note cell first on line 1, ahead of the ARM cell, growing into its room.
 const PLANT = '.cockpit-ftstrip .ftstrip-note { order: -1 !important; flex: 1 1 0% !important }'
@@ -66,11 +75,9 @@ const SUNK_AT = ['175', false, [LAPTOP.w, LAPTOP.h]]
  *  whole, in any language or text size; this branch shows it except in Russian and at Larger text, in the board frame as in
  *  the cockpit before it. Any OTHER red on such
  *  a row is still a red, and a row whose defining red is gone is a red too, so the entry is removed. */
-const OLD_HOST = 'pre-existing in the old FT host on main, and still red with FT in its board frame at this geometry: owed to the frame'
-const KNOWN = [
-  { match: (r) => r.w === 780 && r.h === 438 && r.scale === '175' && r.loc === 'ru' && !r.textSize, kinds: ['stopBad'], defining: 'stopBad', why: OLD_HOST },
-  { match: (r) => r.w === 780 && r.h === 438 && r.scale === '175' && r.textSize === 'larger', kinds: ['stopBad', 'unreached', 'hidden'], defining: 'stopBad', why: OLD_HOST },
-]
+// Both entries were 780×438 with the app at 175 %, a geometry the UI scale's comfort-floor ceiling no longer draws (the
+// app's own zoom stops at 100 % there; the window runs at its effective size instead), so none is left.
+const KNOWN = []
 const knownSeen = new Set()
 /** A contact with every word of the strip's first lines filled: AUTO-CQ, a long state, a portable call and a report. */
 const RUN = { state: 'AwaitRR73', dxcall: 'VP2V/JA1XYZ', rxReport: -12, running: true, cqRunning: true, txNow: 'VP2V/KD9TAW/QRP JA1XYZ/P RR73', txCount: 12, stalled: false, watchdogStopped: false }
@@ -237,8 +244,8 @@ let code = 0
 try {
   // One zoom at a time: the pages share an origin, so their localStorage (the zoom pin) is one store.
   const all = []
-  for (const s of SCALES) for (const rail of [false, true]) all.push(...await sweep(s, rail, SIZES))
-  for (const s of SCALES) all.push(...await sweep(s, false, SIZES, null, LOCALES, 'larger'))
+  for (const [s, sizes] of JOBS) for (const rail of [false, true]) all.push(...await sweep(s, rail, sizes))
+  for (const [s, sizes] of JOBS) all.push(...await sweep(s, false, sizes, null, LOCALES, 'larger'))
   for (const r of all) {
     const at = `FT at ${r.w ?? '?'}×${r.h ?? '?'} ${r.scale} % rail ${r.rail ? (r.off?.rail ? 'on' : 'on (folded)') : 'off'} ${r.loc ?? '?'}${r.textSize ? ` text ${r.textSize}` : ''}`
     if (r.error) { console.error(`ftline-probe: ${at}: ${r.error}`); code = 2; continue }
@@ -269,7 +276,7 @@ try {
     for (const k of KNOWN) if (!knownSeen.has(k)) { console.error(`ftline-probe: RED — a KNOWN entry matched no row (${k.why}): remove it`); code = code || 1 }
   }
   const ok = all.filter((r) => !r.error)
-  console.log(`ftline-probe: ${ok.length} rows (${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages × rail off/on, and Larger text rail off), ${ok.filter((r) => r.cut.length).length} cut, ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.lines).length} line count changed, ${ok.filter((r) => r.grown).length} height changed, ${ok.filter((r) => !r.unreached || r.unreached.length).length} with a control out of reach, ${ok.filter((r) => r.moved).length} Stop TX moved, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
+  console.log(`ftline-probe: ${ok.length} rows (${JOBS.map(([s, z]) => `${s} % × ${z.length}`).join(', ')} sizes × ${LOCALES.length} languages × rail off/on, and Larger text rail off), ${ok.filter((r) => r.cut.length).length} cut, ${ok.filter((r) => r.offEdge).length} off the edge, ${ok.filter((r) => r.lines).length} line count changed, ${ok.filter((r) => r.grown).length} height changed, ${ok.filter((r) => !r.unreached || r.unreached.length).length} with a control out of reach, ${ok.filter((r) => r.moved).length} Stop TX moved, ${ok.filter((r) => r.stopBad).length} Stop TX bad, ${ok.filter((r) => r.hidden).length} alarm hidden`)
   {
     const [scale, rail, size] = CONTROL
     const [r] = await sweep(scale, rail, [size], PLANT, ['en'])
@@ -291,7 +298,7 @@ try {
     console.log(`ftline-probe: CONTROL FT ${size.join('×')} ${scale} %, the strip's lines under the first moved out of reach: ${r?.error ?? (caught ? `caught (${r.unreached.join(' | ')})` : 'judged reachable')}`)
     if (!caught) { console.error('ftline-probe: CONTROL FAILED — controls out of reach were not caught; (f) cannot fail'); code = code || 1 }
   }
-  if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, Stop TX is on screen and topmost, every strip control can be scrolled to, and the alarm's words are seen, at ${SCALES.join(', ')} % with the dashboard rail off and on, in ${LOCALES.length} languages and at Larger text (${SIZES.map((s) => s.join('×')).join(', ')})`)
+  if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, Stop TX is on screen and topmost, every strip control can be scrolled to, and the alarm's words are seen, at ${JOBS.map(([s, z]) => `${s} % (${z.map((x) => x.join('×')).join(', ')})`).join('; ')} with the dashboard rail off and on, in ${LOCALES.length} languages and at Larger text`)
   process.exitCode = code
 } finally {
   await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })

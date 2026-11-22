@@ -2,8 +2,8 @@
 // `scripts/browser-probe --desktop logbook`.
 //
 // The probe serves src/probe/logbook.tsx (the real Logbook in the app's `.app` > `main.layout single`, at
-// the zoom the app picks for the window) at the representative screens (probe/sizes.mjs CORE: 1366×768 at
-// 175 %, the floor, to 4K at 200 %) and asserts, at each:
+// the zoom the app picks for the window) at the representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at
+// 175 % and the comfort floor up, to 4K at 200 %) and asserts, at each:
 //   · the Logbook's panel spans the content box of the window it is in — no gutter beside it wider than
 //     the layout's own padding — and its table spans the panel;
 //   · nothing scrolls sideways at the page: not the document, not the view's host, not the panel;
@@ -22,10 +22,10 @@
 //     on the middle of a row send the station nothing; the ⋯ menu, opened by a real click on the LAST row on screen, lies
 //     wholly inside the window with 32 px items (scrolling inside itself where the window is too short for
 //     them, its satellite item then reached with the wheel), its satellite submenu too, opening it sends nothing,
-//     and Escape closes it with the keyboard back on the ⋯ — at the floor, 2560×1440 and 4K at 200 % at the
-//     window's own zoom; the floor at 100 %; 1366×768 at the OS's 125 % (1092 px, nearest the 1024 edge);
-//     1366×768 at 150 %; and 1920×1200 at 150 % (a 1280×800 window) and 1920×1080, each at the app's 100%
-//     and 150%; in both themes;
+//     and Escape closes it with the keyboard back on the ⋯ — at 1366×768 at 175 %, 2560×1440 and 4K at 200 % at the
+//     window's own zoom; 1366×768 at 175 % and unscaled at 100 %; 1366×768 at the OS's 125 % (1092 px, nearest the
+//     1024 edge); 1366×768 at 150 %; 1920×1200 at 150 % (a 1280×800 window); and 1920×1080 at 100, 125 and 150 %;
+//     in both themes;
 //   · a 10,000-contact log renders only the rows in view (it stays virtualised), measured while
 //     scrolling.
 //
@@ -44,10 +44,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, FLOOR, FLOOR_125, LAPTOP, QHD, UHD_200, at as screenAt, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, FLOOR_125, LAPTOP, QHD, SAFETY_CORE, UHD_200, at as screenAt, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The view's boxes, in window px, and every sideways scroll that could be the page's or the table's. */
@@ -122,14 +122,16 @@ const ROW = `(() => {
     tableSideways: table.querySelector('.log-scroll').scrollWidth > table.querySelector('.log-scroll').clientWidth + 1,
   }
 })()`
-/** The row sweep: the window's own zoom at the floor and the top, the app's 100% and 150% between. */
+/** The row sweep: the window's own zoom at 1366×768 at 175 % and at the top, the app's 100 % at both ends of the
+ *  floor screen, and 1366×768 at the OS's 125 % (1092 px, the row nearest the 1024 px edge of the call/date/time
+ *  contract, scanFaults). The 150 % rows are the effective windows of the OS's (or, before the comfort-floor ceiling,
+ *  the app's) 150 % on those screens: the row's buttons and menu must stay reachable there too. 1920×1080 also at the
+ *  app's 125 %, its ceiling there. */
 const WUXGA_150 = screenAt(1920, 1200, 150) // a 1280×800 window
 const ROW_SIZES = [
-  // 1366×768 at the OS's 125 % at the app's 100 % is 1092 px: the row nearest the 1024 px edge of the
-  // call/date/time contract (scanFaults), where a cut would show first.
-  { ...FLOOR, zoom: null }, { ...FLOOR, zoom: 1 }, { ...FLOOR_125, zoom: 1 }, { ...LAPTOP, zoom: 1.5 },
-  { ...WUXGA_150, zoom: 1 }, { ...WUXGA_150, zoom: 1.5 },
-  { ...FHD, zoom: 1 }, { ...FHD, zoom: 1.5 }, { ...QHD, zoom: null }, { ...UHD_200, zoom: null },
+  { ...BELOW_FLOOR, zoom: null }, { ...BELOW_FLOOR, zoom: 1 }, { ...FLOOR_125, zoom: 1 }, { ...LAPTOP, zoom: 1.5 },
+  { ...FLOOR, zoom: 1 }, { ...WUXGA_150, zoom: 1 }, { ...WUXGA_150, zoom: 1.5 },
+  { ...FHD, zoom: 1 }, { ...FHD, zoom: 1.25 }, { ...FHD, zoom: 1.5 }, { ...QHD, zoom: null }, { ...UHD_200, zoom: null },
 ]
 /** What a whole screen of rows shows: the contacts wholly in view, whether the callsign, date and
  *  time are cut on any of them (and the width each column has, in window px), and every control a

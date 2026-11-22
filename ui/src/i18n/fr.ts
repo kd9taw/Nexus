@@ -9272,6 +9272,8 @@ export const FR: PartialCatalog = {
   "settings.workspace.scale.cap.aria": "Échelle maximale de l'interface",
   "settings.workspace.scale.cap.label": "Échelle max (l'auto ne dépassera pas)",
   "settings.workspace.scale.cap.unreachable": "Cette fenêtre ne va que jusqu'à {{fits}}% — une fenêtre ou un écran plus grand débloque {{wanted}}%.",
+  "settings.workspace.scale.overFloor": "Au-delà de {{max}}%, cette fenêtre laisserait à l'interface moins de 1366×768 d'espace. Une fenêtre ou un écran plus grand permet davantage.",
+  "settings.workspace.scale.belowFloor": "Réduisez la mise à l'échelle de l'affichage pour la disposition complète.",
   "settings.workspace.scale.label": "Échelle de l'interface",
   "settings.workspace.scale.manual": "Manuel",
   "settings.workspace.scale.manual.hint": "Échelle fixe. Passez en Auto pour ajuster l'interface à la fenêtre automatiquement.",

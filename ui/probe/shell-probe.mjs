@@ -45,7 +45,7 @@
 // SHELL_ONLY=nav|languages|order|stop|timing narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
 // exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
-import { FHD, FLOOR, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
 import { pool, sleep, startApp } from './realapp.mjs'
 import { NAV } from './nav-measure.mjs'
 
@@ -236,7 +236,7 @@ try {
 
   // ── 4. the second row's Stop TX ────────────────────────────────────────────────────────────────────────────────
   if (want('stop')) {
-    const AT = { fit: [FLOOR, LAPTOP, FHD, UWQHD, UW5K], '100 %': [FLOOR, LAPTOP] }
+    const AT = { fit: [BELOW_FLOOR, LAPTOP, FHD, UWQHD, UW5K], '100 %': [BELOW_FLOOR, LAPTOP] }
     const jobs = ROW_STOP.flatMap((view) => Object.entries(AT).map(([scale, sizes]) => async () => [view, scale, await sweep(view, sizes, scale === 'fit' ? {} : PIN)]))
     const places = {}
     for (const [view, scale, res] of await pool(jobs, 4)) {
@@ -289,7 +289,7 @@ try {
     console.log(`shell-probe: CONTROL TX On/Off with no floor: ${offBare && onBare ? `${offBare.width} px as TX Off, ${onBare.width} px as TX On` : 'never drew'}`)
     if (!offBare || !onBare || Math.abs(offBare.left - onBare.left) <= 0.05) { console.error('shell-probe: CONTROL FAILED — with no floor the two words still stood in one box; the latch check cannot fail'); code = code || 1 }
     // CONTROL: the row cut to one clipped line at the floor.
-    const [[, c]] = await sweep('settings', [FLOOR], PIN, '.shell-row{flex-wrap:nowrap!important;justify-content:flex-start!important;overflow:hidden!important}.shell-row>*{flex:none!important}.shell-sections{min-width:60em!important}')
+    const [[, c]] = await sweep('settings', [BELOW_FLOOR], PIN, '.shell-row{flex-wrap:nowrap!important;justify-content:flex-start!important;overflow:hidden!important}.shell-row>*{flex:none!important}.shell-sections{min-width:60em!important}')
     const caught = c && (!c.stop || !c.stop.inside || c.stop.covered > 0)
     console.log(`shell-probe: CONTROL the row clipped to one line at the floor: ${c ? JSON.stringify(c.stop) : 'never drew'}`)
     if (!caught) { console.error('shell-probe: CONTROL FAILED — with the row clipped Stop TX still read as on screen; promise 4 cannot fail'); code = code || 1 }
@@ -428,7 +428,7 @@ try {
 
     // Below md the timing is not drawn on these screens (the top bar dropped it there too). Pinned at 100 %, so
     // the floor is the small size it is on a real screen (at the harness's fit it is zoomed out to md).
-    const [[, small]] = await read('logbook', [FLOOR], { ...REPAIR, ...PIN })
+    const [[, small]] = await read('logbook', [BELOW_FLOOR], { ...REPAIR, ...PIN })
     if (!small || !['sm', 'xs'].includes(small.vp)) never(`logbook at the floor: ${small ? `drew at ${small.vp}, not below md` : 'never drew'}`)
     else if (small.button || Object.values(small.inline).some(Boolean)) red(`logbook at the floor [${small.vp}]: slot timing is drawn below md`)
 
