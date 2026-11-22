@@ -106,7 +106,7 @@
 }
 .rw-needle-s {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   fill: var(--text);
 }
@@ -114,7 +114,7 @@
 .rw-needle-scale,
 .rw-needle-peaktext {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
   fill: var(--text-faint);
 }
 .rw-needle-hand {
@@ -213,12 +213,13 @@
 .rw-plan-seg[data-kind='phone'] {
   background: var(--plan-phone);
 }
-/* Not yours to transmit on in this mode: hatching over whatever lies beneath. */
+/* Not yours to transmit on in this mode: hatching over whatever lies beneath. Each stripe is two inks,
+   the plan's dark ink and the theme's text, so it shows over the light tints and over the bare track. */
 .rw-plan-hatch {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--plan-ink) 55%, transparent) 0 2px, transparent 2px 6px);
+  background: repeating-linear-gradient(135deg, var(--plan-ink) 0 1.5px, var(--text) 1.5px 3px, transparent 3px 7px);
 }
 .rw-plan-caret {
   position: absolute;
@@ -329,7 +330,7 @@
 }
 .rw-compass-num {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   fill: var(--text-dim);
 }
 .rw-compass-card {
@@ -360,10 +361,20 @@
   stroke: var(--text-dim);
   stroke-dasharray: 5 4;
 }
-.rw-compass-pathlabel {
+/* The target's call and bearing, and the path marks, printed on the face over a halo of the face. */
+.rw-compass-label {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   fill: var(--text-dim);
+  stroke: var(--bg);
+  stroke-width: 4px;
+  paint-order: stroke;
+}
+.rw-compass-label[data-for='sp'] {
+  fill: var(--text);
+}
+.rw-compass-label[data-for='target'] {
+  fill: var(--alert-warning);
 }
 .rw-compass-az {
   font-family: var(--font-mono);
@@ -373,8 +384,8 @@
 }
 .rw-compass-sub {
   font-family: var(--font-sans);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
+  font-size: 12px;
+  letter-spacing: 0.04em;
   fill: var(--text-faint);
 }
 .rw-compass-reads {
@@ -408,4 +419,44 @@
 }
 .rw-compass-read[data-target] dd {
   color: var(--alert-warning);
+}
+
+/* The compact face: the same rose at a strip's size, in its host's text colour (it is a readout there,
+   beside the azimuth in words). Strokes keep their pixel width at any size. */
+.rw-compass-compact {
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+}
+.rw-compass-compact .rw-compass-face {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.35;
+}
+.rw-compass-compact .rw-compass-beam {
+  fill: currentColor;
+  fill-opacity: 0.18;
+  stroke: none;
+}
+.rw-compass-compact .rw-compass-tick {
+  stroke: currentColor;
+  stroke-opacity: 0.45;
+  stroke-width: 0.8px;
+}
+.rw-compass-compact .rw-compass-tick[data-major] {
+  stroke-width: 1.2px;
+}
+.rw-compass-compact .rw-compass-tick[data-north] {
+  stroke-opacity: 0.9;
+}
+.rw-compass-compact .rw-compass-needle {
+  stroke: currentColor;
+  stroke-width: 1.6px;
+}
+.rw-compass-compact .rw-compass-hub {
+  fill: currentColor;
+  stroke: none;
+}
+.rw-compass-compact * {
+  vector-effect: non-scaling-stroke;
 }

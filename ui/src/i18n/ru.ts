@@ -10841,4 +10841,5 @@ export const RU: PartialCatalog = {
   "radioWidgets.compass.w": "З",
   "radioWidgets.plan.guide.fcc": "Ориентир по бэнд-плану: план США (поддиапазоны FCC; на 160 м бэнд-план ARRL): CW, цифра, телефон. Он никогда не ограничивает передачу.",
   "radioWidgets.plan.guide.iaru": "Ориентир по бэнд-плану: бэнд-план IARU Района 1: CW, цифра, телефон. Он никогда не ограничивает передачу.",
+  "radioWidgets.compass.grid": "Квадрат",
 }

@@ -363,6 +363,7 @@ describe('#215 text size: EVERY font size in the sheet scales with the pick', ()
       // face's labels, in the drawing's own units, scaled with the face.
       'rw-compass-az',
       'rw-compass-card',
+      'rw-compass-label',
       'rw-compass-num',
       'rw-compass-sub',
       'rw-needle-peaktext',

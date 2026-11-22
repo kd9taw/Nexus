@@ -3,10 +3,18 @@
 //
 // TWO FORMS, ONE ROSE
 //   · LIVE ROTATOR (`azDeg` a number): the needle and the beam wedge on the rotator's heading, the
-//     target marker where the selected station lies, the heading in the centre with the turn still to
-//     go (Δ, the short way), and AZ / TARGET / Δ / BEAM below.
+//     target marker where the selected station lies with its call and bearing printed beside it, the
+//     heading in the centre with the turn still to go (Δ, the short way), and AZ / TARGET / Δ / BEAM
+//     below.
 //   · NO ROTATOR (`azDeg` null): the short-path line to the station and the dashed long-path line
-//     opposite it, the bearing in the centre, and SP / LP / DISTANCE below.
+//     opposite it, each with its mark and bearing printed on it, the bearing in the centre, and SP / LP /
+//     DISTANCE / GRID below.
+//
+// ONE FACE AT EVERY SIZE. `size="compact"` draws the same rose (north up, the beam wedge, the needle)
+// at a strip's size: no words, in its host's text colour, `aria-hidden` because the host prints the
+// azimuth beside it in words. It is the inline dial a rotator strip draws, so a strip and a board show
+// one compass. It holds no state and calls no hook: a host that can stop or point the antenna keeps its
+// own controls (the ■ stop among them) and their handlers beside it.
 //
 // WHAT IT GUARANTEES
 //   · NORTH UP, CLOCKWISE, true bearings as the caller hands them.
@@ -54,7 +62,10 @@ function sector(from: number, to: number, r0: number, r1: number): string {
 }
 
 export interface CompassDialProps {
-  /** The rotator's live heading, or null where no rotator answers (the bearing-only form). */
+  /** The full face (default) or the compact strip glyph. */
+  size?: 'full' | 'compact'
+  /** The rotator's live heading, or null where no rotator answers (the bearing-only form). The compact
+   *  face draws its needle only on a heading. */
   azDeg: number | null
   /** The selected station's short-path bearing, or null. */
   targetDeg?: number | null
@@ -62,11 +73,52 @@ export interface CompassDialProps {
   targetCall?: string | null
   /** The distance to the station, km. */
   km?: number | null
+  /** The station's grid, when its bearing was taken to its grid. */
+  targetGrid?: string | null
   /** The antenna's beam width, degrees. */
   beamDeg?: number
+  /** The compact face's size, CSS px (the strip glyph's own 22 by default). */
+  px?: number
 }
 
-export function CompassDial({ azDeg, targetDeg = null, targetCall = null, km = null, beamDeg = DEFAULT_BEAM_DEG }: CompassDialProps) {
+/** The compass face. No hook here: the full face is its own component, the compact one a plain drawing. */
+export function CompassDial(props: CompassDialProps) {
+  return props.size === 'compact' ? <CompactCompass {...props} /> : <FullCompass {...props} />
+}
+
+/** The compact glyph's default size: the rotator strip's. */
+const COMPACT_PX = 22
+
+/** The compact face: the rose's twelve ticks (the four cardinals longer, north the brightest), the beam
+ *  wedge and the needle, drawn in its host's text colour. Hook-free. */
+function CompactCompass({ azDeg, beamDeg = DEFAULT_BEAM_DEG, px = COMPACT_PX }: CompassDialProps) {
+  const ticks = Array.from({ length: 12 }, (_, i) => i * 30)
+  return (
+    <svg className="rw-compass-compact" width={px} height={px} viewBox="0 0 300 300" aria-hidden="true">
+      <circle className="rw-compass-face" cx={CX} cy={CY} r={R_FACE} />
+      {azDeg != null && (
+        <path
+          className="rw-compass-beam"
+          data-from={azDeg - beamDeg / 2}
+          data-to={azDeg + beamDeg / 2}
+          d={`M${p([CX, CY])} L${p(compassPoint(azDeg - beamDeg / 2, R_FACE - 10))} A${R_FACE - 10} ${R_FACE - 10} 0 0 1 ${p(compassPoint(azDeg + beamDeg / 2, R_FACE - 10))} Z`}
+        />
+      )}
+      {ticks.map((d) => {
+        const [x1, y1] = compassPoint(d, R_FACE * (d % 90 === 0 ? 0.6 : 0.8))
+        const [x2, y2] = compassPoint(d, R_FACE)
+        return <line key={d} className="rw-compass-tick" data-major={d % 90 === 0 ? '' : undefined} data-north={d === 0 ? '' : undefined} x1={x1} y1={y1} x2={x2} y2={y2} />
+      })}
+      {azDeg != null && <line className="rw-compass-needle" x1={CX} y1={CY} x2={compassPoint(azDeg, R_FACE - 15)[0]} y2={compassPoint(azDeg, R_FACE - 15)[1]} />}
+      <circle className="rw-compass-hub" cx={CX} cy={CY} r={18} />
+    </svg>
+  )
+}
+
+/** Where a label sits on the face: just outside the hub, clear of the numbers' ring, along its bearing. */
+const R_LABEL = R_HUB + 22
+
+function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, targetGrid = null, beamDeg = DEFAULT_BEAM_DEG }: CompassDialProps) {
   const units = useUnits()
   const live = azDeg != null
   const ticks = Array.from({ length: 72 }, (_, i) => i * 5)
@@ -101,8 +153,29 @@ export function CompassDial({ azDeg, targetDeg = null, targetCall = null, km = n
           { key: 'sp', dt: SP, dd: `${Math.round(targetDeg)}°` },
           { key: 'lp', dt: LP, dd: `${Math.round(lp!)}°` },
           ...(km != null ? [{ key: 'km', dt: t('radioWidgets.compass.distance'), dd: fmtDistanceKm(km, units) }] : []),
+          ...(targetGrid ? [{ key: 'grid', dt: t('radioWidgets.compass.grid'), dd: targetGrid }] : []),
         ]
       : []
+  // A printed label on the face along `deg`, centred on its bearing between the hub and the numbers: its
+  // name over its bearing, two short lines that fit between the hub and the numbers on every side.
+  const label = (forWhat: string, deg: number, name: string | null) => {
+    const [x, y] = compassPoint(deg, R_LABEL)
+    const bearing = `${Math.round(deg)}°`
+    return (
+      <text className="rw-compass-label" data-for={forWhat} x={x} y={name ? y - 2 : y + 4} textAnchor="middle">
+        {name ? (
+          <>
+            <tspan x={x}>{name}</tspan>
+            <tspan x={x} dy={13}>
+              {bearing}
+            </tspan>
+          </>
+        ) : (
+          bearing
+        )}
+      </text>
+    )
+  }
   return (
     <div className="rw-compass" data-variant={live ? 'live' : 'bearing'}>
       <div className="rw-compass-caption">{live ? t('radioWidgets.compass.live') : t('radioWidgets.compass.bearingOnly')}</div>
@@ -144,6 +217,8 @@ export function CompassDial({ azDeg, targetDeg = null, targetCall = null, km = n
           <>
             <line className="rw-compass-path" data-path="sp" x1={compassPoint(targetDeg, R_HUB)[0]} y1={compassPoint(targetDeg, R_HUB)[1]} x2={compassPoint(targetDeg, R_FACE)[0]} y2={compassPoint(targetDeg, R_FACE)[1]} />
             <line className="rw-compass-path" data-path="lp" x1={compassPoint(lp!, R_HUB)[0]} y1={compassPoint(lp!, R_HUB)[1]} x2={compassPoint(lp!, R_FACE)[0]} y2={compassPoint(lp!, R_FACE)[1]} />
+            {label('sp', targetDeg, SP)}
+            {label('lp', lp!, LP)}
           </>
         )}
         {live && (
@@ -158,6 +233,7 @@ export function CompassDial({ azDeg, targetDeg = null, targetCall = null, km = n
             {targetCall ? <title>{`${targetCall} ${Math.round(targetDeg)}°`}</title> : null}
           </path>
         )}
+        {live && targetDeg != null && label('target', targetDeg, targetCall)}
         <circle className="rw-compass-hub" cx={CX} cy={CY} r={R_HUB} />
         <text className="rw-compass-az" x={CX} y={CY + 8} textAnchor="middle">
           {live ? `${azDeg.toFixed(1)}°` : targetDeg != null ? `${Math.round(targetDeg)}° ${SP}` : '—'}

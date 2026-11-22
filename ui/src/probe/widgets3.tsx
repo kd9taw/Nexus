@@ -132,7 +132,28 @@ function Page() {
           <CompassDial azDeg={118.4} targetDeg={135} targetCall="JA1XYZ" />
         </Box>
         <Box title="VK2ABC" note="no rotator">
-          <CompassDial azDeg={null} targetDeg={78} targetCall="VK2ABC" km={15870} />
+          <CompassDial azDeg={null} targetDeg={78} targetCall="VK2ABC" km={15870} targetGrid="QF56" />
+        </Box>
+        <Box title="Strip glyph" note="the same rose, compact, in the strip's ink">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-mono)' }}>
+            <span style={{ fontSize: '0.65em', opacity: 0.55, fontWeight: 600, letterSpacing: '0.08em' }}>ROT</span>
+            <CompassDial size="compact" azDeg={118} />
+            <span>118°T</span>
+            <CompassDial size="compact" azDeg={300} px={32} />
+            <span>300°T</span>
+          </div>
+        </Box>
+      </div>
+      <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'start' }}>
+        <Box title="Needle at its floor" note="25 em">
+          <div style={{ width: 'calc(25 * 14px - 36px)' }}>
+            <NeedleMeter sDb={22} poW={null} onAir={false} ratedW={100} setW={80} />
+          </div>
+        </Box>
+        <Box title="Compass at its floor" note="23 em">
+          <div style={{ width: 'calc(23 * 14px - 36px)' }}>
+            <CompassDial azDeg={118.4} targetDeg={135} targetCall="JA1XYZ" />
+          </div>
         </Box>
       </div>
     </div>

@@ -159,5 +159,6 @@ export function CompassWidget(_: CockpitWidgetProps) {
   const aims = useCallBearings(station ? [station] : [])
   const aim = station ? aims.get(station) : undefined
   const bearing = aim && 'bearing' in aim ? aim.bearing : null
-  return <CompassDial azDeg={az} targetDeg={bearing?.pointed.bearing ?? null} targetCall={station} km={bearing?.km ?? null} />
+  const grid = bearing?.pointed.to === 'grid' ? bearing.pointed.grid : null
+  return <CompassDial azDeg={az} targetDeg={bearing?.pointed.bearing ?? null} targetCall={station} km={bearing?.km ?? null} targetGrid={grid} />
 }

@@ -5,7 +5,8 @@
 //   · ONE SOURCE. The condition is the band menu's own (bandConditions `useBandConditions`, over the
 //     propagation advisory), so a button can never say "open" while the menu beside it says "closed";
 //     unknown is never green (that module's rule).
-//   · NEVER COLOUR ALONE. Each button's title is the forecast's own words; the tint is a second carrier.
+//   · NEVER COLOUR ALONE. Each cell says its band and the forecast's word to a screen reader (visually
+//     hidden text), and its title is the forecast's own words; the tint is a third carrier.
 //   · THE BAND YOU ARE ON carries the calm selection look (full ink, thin accent underline) over its tint.
 //   · NO DEAD CONTROLS. Given a band handler the cells are buttons that pick the band; without one they
 //     are plain cells, never buttons that do nothing. Picking a band moves the rig; nothing here keys.
@@ -40,13 +41,22 @@ export function BandButtons({ current, condition, onPick }: BandButtonsProps) {
           title: c.title,
           'aria-current': band === current ? ('true' as const) : undefined,
         }
+        // The number is what the eye reads; the band and its forecast word are what a screen reader says.
+        const face = (
+          <>
+            <span className="rw-band-num" aria-hidden="true">
+              {label(band)}
+            </span>
+            <span className="sr-only">{`${band}, ${c.word}`}</span>
+          </>
+        )
         return onPick ? (
           <button key={band} type="button" {...props} onClick={() => onPick(band)}>
-            {label(band)}
+            {face}
           </button>
         ) : (
           <span key={band} {...props}>
-            {label(band)}
+            {face}
           </span>
         )
       })}

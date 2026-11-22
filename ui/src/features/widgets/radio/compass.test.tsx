@@ -6,17 +6,21 @@
 //     where the selected station lies, the heading in the centre, and AZ / TARGET / Δ / BEAM below;
 //   · NO ROTATOR: the short-path and long-path lines to the station, the bearing in the centre, and
 //     SP / LP / DISTANCE below.
+//   · the target's call and bearing printed on the face, beside the marker or on the path lines;
+//   · ONE FACE AT EVERY SIZE: a compact form, hook-free, for a strip's inline dial.
 // It is a display: it draws no control.
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { CompassDial, compassPoint, signedDelta } from './CompassDial'
-import { colourOn, tokenColour } from './radioCascade.testkit'
+import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
 import { setUnitsMirror } from '../../../units'
 
 afterEach(cleanup)
 
 const angleOf = (x: number, y: number) => ((Math.atan2(x - 150, 150 - y) * 180) / Math.PI + 360) % 360
 const lineAngle = (el: Element) => angleOf(Number(el.getAttribute('x2')), Number(el.getAttribute('y2')))
+/** A face label's lines, as printed. */
+const lines = (el: Element | null) => (el ? [...el.querySelectorAll('tspan')].map((x) => x.textContent) : null)
 const reads = (c: HTMLElement) => [...c.querySelectorAll('.rw-compass-read')].map((r) => [r.querySelector('dt')!.textContent, r.querySelector('dd')!.textContent])
 
 describe('the compass geometry', () => {
@@ -53,6 +57,16 @@ describe('the live rotator face', () => {
     expect(container.querySelector('.rw-compass-path')).toBeNull()
   })
 
+  it('prints the target’s call and bearing on the face, on the target’s side of the rose', () => {
+    const { container } = render(<CompassDial azDeg={118.4} targetDeg={135} targetCall="JA1XYZ" />)
+    const label = container.querySelector('.rw-compass-label[data-for="target"]')!
+    expect(lines(label)).toEqual(['JA1XYZ', '135°'])
+    expect(angleOf(Number(label.getAttribute('x')), Number(label.getAttribute('y')))).toBeCloseTo(135, -1)
+    cleanup()
+    const anon = render(<CompassDial azDeg={118.4} targetDeg={135} />).container
+    expect(anon.querySelector('.rw-compass-label[data-for="target"]')!.textContent).toBe('135°')
+  })
+
   it('without a target: no marker, no Δ', () => {
     const { container } = render(<CompassDial azDeg={42} />)
     expect(container.querySelector('.rw-compass-target')).toBeNull()
@@ -78,7 +92,20 @@ describe('the no-rotator face', () => {
       ['LP', '258°'],
       ['Distance', '15870 km'],
     ])
+    expect(lines(container.querySelector('.rw-compass-label[data-for="sp"]'))).toEqual(['SP', '78°'])
+    expect(lines(container.querySelector('.rw-compass-label[data-for="lp"]'))).toEqual(['LP', '258°'])
     expect(container.querySelector('svg')!.getAttribute('aria-label')).toBe('Bearing 78° short path, 258° long path')
+  })
+
+  it('reads the station’s grid when its bearing was taken to its grid', () => {
+    setUnitsMirror('metric')
+    const { container } = render(<CompassDial azDeg={null} targetDeg={78} targetCall="VK2ABC" km={15870} targetGrid="QF56" />)
+    expect(reads(container)).toEqual([
+      ['SP', '78°'],
+      ['LP', '258°'],
+      ['Distance', '15870 km'],
+      ['Grid', 'QF56'],
+    ])
   })
 
   it('with no station either: an empty rose that says there is no bearing', () => {
@@ -107,4 +134,32 @@ describe('the compass is a display', () => {
       expect(colourOn(container.querySelector('.rw-compass-card')!, mode, 'fill')).not.toBe(accent)
     })
   }
+})
+
+describe('the compact face', () => {
+  it('is the same rose at a strip’s size: the needle and the beam wedge on the heading, north up', () => {
+    const { container } = render(<CompassDial size="compact" azDeg={118} beamDeg={60} px={22} />)
+    const svg = container.querySelector('svg')!
+    expect(svg.getAttribute('width')).toBe('22')
+    expect(svg.getAttribute('height')).toBe('22')
+    expect(svg.getAttribute('aria-hidden')).toBe('true')
+    expect(lineAngle(container.querySelector('.rw-compass-needle')!)).toBeCloseTo(118, 0)
+    const wedge = container.querySelector('.rw-compass-beam')!
+    expect(Number(wedge.getAttribute('data-from'))).toBeCloseTo(88, 5)
+    expect(Number(wedge.getAttribute('data-to'))).toBeCloseTo(148, 5)
+    // The rose: twelve ticks, north among them.
+    expect(container.querySelectorAll('.rw-compass-tick').length).toBe(12)
+    expect(container.querySelectorAll('text').length).toBe(0)
+    expect(container.querySelectorAll('button, input, select, [role="button"], a').length).toBe(0)
+  })
+
+  it('is hook-free: a host can draw it as a plain function, with no React render behind it', () => {
+    expect(() => CompassDial({ size: 'compact', azDeg: 42 })).not.toThrow()
+  })
+
+  it('draws in its host’s text colour, as the strip glyph it replaces did', () => {
+    const { container } = render(<CompassDial size="compact" azDeg={42} />)
+    expect(valueOn(container.querySelector('.rw-compass-needle')!, 'dark', 'stroke')).toBe('currentColor')
+    expect(container.querySelector('svg')!.getAttribute('width')).toBe('22')
+  })
 })

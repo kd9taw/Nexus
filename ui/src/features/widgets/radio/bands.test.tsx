@@ -33,7 +33,21 @@ describe('the band buttons', () => {
     expect(by('15m').dataset.cond).toBe('closed')
     expect(by('40m').dataset.cond).toBe('unknown')
     expect(by('20m').getAttribute('title')).toBe('20m open')
-    expect(by('20m').textContent).toBe('20')
+    expect(by('20m').querySelector('.rw-band-num')!.textContent).toBe('20')
+  })
+
+  it('says each band’s forecast in words to a screen reader, not only in the tint and the hover title', () => {
+    for (const onPick of [undefined, () => {}]) {
+      const { container } = render(<BandButtons current="20m" condition={cond} onPick={onPick} />)
+      for (const cell of container.querySelectorAll<HTMLElement>('.rw-band')) {
+        const band = cell.dataset.band!
+        const word = cond(band).word
+        expect(cell.querySelector('.rw-band-num')!.getAttribute('aria-hidden'), band).toBe('true')
+        const spoken = cell.querySelector('.sr-only')
+        expect(spoken?.textContent, band).toBe(`${band}, ${word}`)
+      }
+      cleanup()
+    }
   })
 
   it('marks the band you are on, and only it', () => {

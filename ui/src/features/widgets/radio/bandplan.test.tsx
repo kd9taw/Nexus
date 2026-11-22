@@ -20,6 +20,7 @@ import { BAND_PLANS, FCC_LINES, IARU_LINES, US_ENTITIES, bandPlanFor, hatchedSpa
 import { BandPlanBar, planTicks } from './BandPlanBar'
 import { phoneOutsideBandPlan } from '../../../bandPlanAdvice'
 import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
+import { contrastOf, rgbOf } from '../../../tokens/signals'
 
 afterEach(cleanup)
 
@@ -174,6 +175,19 @@ describe('the band-plan bar', () => {
     expect(r1.querySelector('.rw-plan')!.getAttribute('title')).toMatch(/IARU Region 1/)
     expect(pct(r1.querySelector('.rw-plan-seg[data-kind="phone"]')!, 'left')).toBeCloseTo((0.053 / 0.3) * 100, 3)
   })
+
+  for (const mode of ['dark', 'light'] as const) {
+    it(`draws hatching that shows over every tint and over the bare track (${mode})`, () => {
+      const { container } = render(<BandPlanBar band="20m" lines="fcc" dialMhz={14.25} privileges={GENERAL} />)
+      const hatch = container.querySelector('.rw-plan-hatch')!
+      const stripes = [...valueOn(hatch, mode, 'background')!.matchAll(/var\((--[\w-]+)\)/g)].map((m) => rgbOf(tokenColour(m[1], mode)!))
+      expect(stripes.length, 'the hatching names its stripe colours').toBeGreaterThanOrEqual(2)
+      const shows = (under: string) => Math.max(...stripes.map((c) => contrastOf(c, rgbOf(under))))
+      const track = colourOn(container.querySelector('.rw-plan-segs')!, mode, 'background', 'background-color')!
+      expect(shows(track), 'over the bare track').toBeGreaterThanOrEqual(3)
+      for (const kind of ['cw', 'data', 'phone']) expect(shows(tokenColour(`--plan-${kind}`, mode)!), `over ${kind}`).toBeGreaterThanOrEqual(3)
+    })
+  }
 
   it('says so for a band with no plan', () => {
     const { container } = render(<BandPlanBar band="60m" lines="fcc" dialMhz={5.35} privileges={null} />)

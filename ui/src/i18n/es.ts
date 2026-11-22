@@ -10878,4 +10878,5 @@ export const ES: PartialCatalog = {
   "radioWidgets.compass.w": "O",
   "radioWidgets.plan.guide.fcc": "Guía del plan de banda: el plan de EE. UU. (subbandas de la FCC; en 160 m el plan de banda de la ARRL): CW, datos, fonía. Nunca limita lo que transmite.",
   "radioWidgets.plan.guide.iaru": "Guía del plan de banda: el plan de banda de la IARU Región 1: CW, datos, fonía. Nunca limita lo que transmite.",
+  "radioWidgets.compass.grid": "Cuadrícula",
 }

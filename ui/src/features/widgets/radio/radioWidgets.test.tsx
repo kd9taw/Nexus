@@ -13,12 +13,15 @@ vi.mock('../../../api', async (importOriginal) =>
   (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { WIDGET_CATALOG, excludedWidgetIds, widgetById } from '../registry'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
 import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { RADIO_WIDGETS } from './radioWidgets'
+import { NeedleMeter } from './NeedleMeter'
+import { CompassDial } from './CompassDial'
+import { valueOn } from './radioCascade.testkit'
 import { publishRadio } from '../../selfFed/radio'
 import { setSwrCutoffMirror } from '../../../swrCutoff'
 import { publishShellChrome, type ShellChrome } from '../../selfFed/shell'
@@ -141,6 +144,13 @@ describe('the radio widgets draw alone, from the stores', () => {
     await act(async () => selectStation('DL1ABC'))
     const aimed = (await renderWidgetAlone('compass')).container
     expect(aimed.querySelector('.rw-compass-target')!.getAttribute('data-deg')).toBe('45')
+    cleanup()
+    // No rotator answering: the bearing-only form, with the grid the bearing was taken to.
+    vi.mocked(api.readRotator).mockRejectedValueOnce(new Error('no rotator'))
+    const bearingOnly = (await renderWidgetAlone('compass')).container
+    expect(bearingOnly.querySelector('.rw-compass')!.getAttribute('data-variant')).toBe('bearing')
+    const grid = [...bearingOnly.querySelectorAll('.rw-compass-read')].find((r) => r.querySelector('dt')!.textContent === 'Grid')
+    expect(grid?.querySelector('dd')!.textContent).toBe('JO40')
   })
 
   it('before a radio is staged, a radio widget draws nothing (never a made-up radio)', async () => {
@@ -151,4 +161,34 @@ describe('the radio widgets draw alone, from the stores', () => {
       unmount()
     }
   })
+})
+
+describe('the drawn faces stay readable at their floor', () => {
+  // A face's labels are drawn in its own units and scale with its width, so the widget's floor
+  // (minWidthEm, which the board never squeezes a cell under) is what keeps them readable. At Normal text
+  // size an em on the board is the body's 14 px; the face's box is the floor less the pane body's padding
+  // (2 × 8 px), the frame's border and the face's own border (2 × 1 px each).
+  const EM_PX = 14
+  const INSET_PX = 20
+  const FLOOR_PX = 12
+  const faces: [string, () => ReturnType<typeof render>][] = [
+    ['meterNeedle', () => render(<NeedleMeter sDb={5} poW={null} onAir={false} ratedW={100} setW={80} />)],
+    ['meterNeedle', () => render(<NeedleMeter sDb={null} poW={78} onAir ratedW={100} setW={80} />)],
+    ['compass', () => render(<CompassDial azDeg={118.4} targetDeg={135} targetCall="JA1XYZ" />)],
+    ['compass', () => render(<CompassDial azDeg={null} targetDeg={78} targetCall="VK2ABC" km={15870} targetGrid="QF56" />)],
+  ]
+  for (const [id, draw] of faces)
+    it(`${id}: every label renders at ${FLOOR_PX} px or more at the widget’s floor`, () => {
+      const min = RADIO_WIDGETS.find((w) => w.id === id)!.minWidthEm
+      const svg = draw().container.querySelector('svg')!
+      const viewW = Number(svg.getAttribute('viewBox')!.split(' ')[2])
+      const scale = (min * EM_PX - INSET_PX) / viewW
+      const labels = [...svg.querySelectorAll('text')]
+      expect(labels.length).toBeGreaterThan(0)
+      for (const tx of labels) {
+        const size = parseFloat(valueOn(tx, 'dark', 'font-size') ?? 'NaN')
+        expect(size * scale, `${tx.getAttribute('class')} "${tx.textContent}"`).toBeGreaterThanOrEqual(FLOOR_PX)
+      }
+      cleanup()
+    })
 })

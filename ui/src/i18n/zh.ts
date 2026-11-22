@@ -10832,4 +10832,5 @@ export const ZH: PartialCatalog = {
   "radioWidgets.compass.w": "西",
   "radioWidgets.plan.guide.fcc": "频段规划参考：美国规划（FCC 子频段；160 m 为 ARRL 频段规划）：CW、数据、话音。它从不限制您的发射。",
   "radioWidgets.plan.guide.iaru": "频段规划参考：IARU 第一区频段规划：CW、数据、话音。它从不限制您的发射。",
+  "radioWidgets.compass.grid": "网格",
 }
