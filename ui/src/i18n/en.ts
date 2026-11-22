@@ -16370,7 +16370,6 @@ export const EN = {
   'radioWidgets.plan.title': 'Band plan',
   'radioWidgets.plan.data': 'DATA',
   'radioWidgets.plan.phone': 'PHONE',
-  'radioWidgets.plan.guide': 'Band plan guide: the US sub-band lines (CW, data, phone). It never limits what you transmit.',
   'radioWidgets.plan.hatched': 'Outside your licence privileges for this mode',
   'radioWidgets.plan.none': 'No band plan for this band',
   'radioWidgets.bands.title': 'Bands',
@@ -16391,4 +16390,6 @@ export const EN = {
   'radioWidgets.compass.e': 'E',
   'radioWidgets.compass.s': 'S',
   'radioWidgets.compass.w': 'W',
+  'radioWidgets.plan.guide.fcc': 'Band plan guide: the US plan (FCC sub-bands; the ARRL band plan on 160 m): CW, data, phone. It never limits what you transmit.',
+  'radioWidgets.plan.guide.iaru': 'Band plan guide: the IARU Region 1 band plan: CW, data, phone. It never limits what you transmit.',
 } satisfies Record<string, Message>

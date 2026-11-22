@@ -108,15 +108,23 @@ function Page() {
         </Box>
         <Box title="VFO A · 20 m USB" note="General class: hatching where phone is not yours">
           <div style={S.freq}>14.250.000</div>
-          <BandPlanBar band="20m" dialMhz={14.25} privileges={GENERAL_PHONE} />
+          <BandPlanBar band="20m" lines="fcc" dialMhz={14.25} privileges={GENERAL_PHONE} />
         </Box>
         <Box title="VFO B · TX when split" note="the transmit caret in red">
           <div style={S.freq}>14.255.000</div>
-          <BandPlanBar band="20m" dialMhz={14.25} txMhz={14.255} privileges={GENERAL_PHONE} />
+          <BandPlanBar band="20m" lines="fcc" dialMhz={14.25} txMhz={14.255} privileges={GENERAL_PHONE} />
         </Box>
-        <Box title="VFO A · 40 m CW" note="the FCC lines: CW to 7.070, data to 7.125">
+        <Box title="VFO A · 40 m CW" note="the US plan: CW to 7.070, data to 7.125">
           <div style={S.freq}>7.030.000</div>
-          <BandPlanBar band="40m" dialMhz={7.03} privileges={GENERAL_CW} />
+          <BandPlanBar band="40m" lines="fcc" dialMhz={7.03} privileges={GENERAL_CW} />
+        </Box>
+        <Box title="VFO A · 40 m LSB, a Region 1 station" note="IARU Region 1: phone from 7.053">
+          <div style={S.freq}>7.150.000</div>
+          <BandPlanBar band="40m" lines="iaru" dialMhz={7.15} privileges={null} />
+        </Box>
+        <Box title="VFO A · 160 m CW" note="the US plan on 160 m is the ARRL plan: CW 1.810 to 1.843">
+          <div style={S.freq}>1.825.000</div>
+          <BandPlanBar band="160m" lines="fcc" dialMhz={1.825} privileges={GENERAL_CW} />
         </Box>
       </div>
       <div style={S.col}>

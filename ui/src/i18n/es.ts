@@ -10856,7 +10856,6 @@ export const ES: PartialCatalog = {
   "radioWidgets.plan.title": "Plan de banda",
   "radioWidgets.plan.data": "DATOS",
   "radioWidgets.plan.phone": "FONÍA",
-  "radioWidgets.plan.guide": "Guía del plan de banda: los límites de subbanda de EE. UU. (CW, datos, fonía). Nunca limita lo que transmite.",
   "radioWidgets.plan.hatched": "Fuera de los privilegios de su licencia para este modo",
   "radioWidgets.plan.none": "Sin plan de banda para esta banda",
   "radioWidgets.bands.title": "Bandas",
@@ -10877,4 +10876,6 @@ export const ES: PartialCatalog = {
   "radioWidgets.compass.e": "E",
   "radioWidgets.compass.s": "S",
   "radioWidgets.compass.w": "O",
+  "radioWidgets.plan.guide.fcc": "Guía del plan de banda: el plan de EE. UU. (subbandas de la FCC; en 160 m el plan de banda de la ARRL): CW, datos, fonía. Nunca limita lo que transmite.",
+  "radioWidgets.plan.guide.iaru": "Guía del plan de banda: el plan de banda de la IARU Región 1: CW, datos, fonía. Nunca limita lo que transmite.",
 }

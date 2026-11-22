@@ -1,5 +1,6 @@
-// THE BAND-PLAN BAR — under a VFO's digits: the band's CW, DATA and PHONE segments (bandPlan) in their
-// three tints with their names printed, hatching where the licence class may not transmit this mode,
+// THE BAND-PLAN BAR — under a VFO's digits: the band's CW, DATA and PHONE segments (bandPlan), in the
+// plan the station's own lines are drawn from (the US plan or IARU Region 1, which the tooltip names), in
+// their three tints with their names printed, hatching where the licence class may not transmit this mode,
 // and the dial's position marker. A guide, never a gate: it draws, it decides nothing.
 //
 // WHAT IT GUARANTEES
@@ -13,7 +14,7 @@
 //     transmit red, because that is where the next over goes. A frequency off the band draws no caret.
 import { t } from '../../../i18n'
 import type { PrivilegeSpans } from '../../../types'
-import { bandPlanFor, hatchedSpans, type PlanKind } from './bandPlan'
+import { bandPlanFor, hatchedSpans, type PlanKind, type PlanLines } from './bandPlan'
 import './radio.css'
 
 /** The segment names a front panel and a band plan print. CW is the mode's own name. */
@@ -32,6 +33,8 @@ export function planTicks(lo: number, hi: number): number[] {
 export interface BandPlanBarProps {
   /** The band (`'20m'`). */
   band: string
+  /** The plan the station's lines are drawn from (bandPlan `planLinesFor`). */
+  lines: PlanLines
   /** The dial, MHz. */
   dialMhz: number
   /** Where the next over transmits when it is not the dial (split), MHz. */
@@ -40,15 +43,15 @@ export interface BandPlanBarProps {
   privileges: PrivilegeSpans | null
 }
 
-export function BandPlanBar({ band, dialMhz, txMhz, privileges }: BandPlanBarProps) {
-  const plan = bandPlanFor(band)
+export function BandPlanBar({ band, lines, dialMhz, txMhz, privileges }: BandPlanBarProps) {
+  const plan = bandPlanFor(band, lines)
   if (!plan) return <div className="rw-plan rw-plan-none">{t('radioWidgets.plan.none')}</div>
   const span = plan.hi - plan.lo
   const at = (mhz: number) => `${(((mhz - plan.lo) / span) * 100).toFixed(4)}%`
   const on = (mhz: number | null | undefined): mhz is number => mhz != null && mhz >= plan.lo && mhz <= plan.hi
   const ticks = planTicks(plan.lo, plan.hi)
   return (
-    <div className="rw-plan" title={t('radioWidgets.plan.guide')}>
+    <div className="rw-plan" title={lines === 'fcc' ? t('radioWidgets.plan.guide.fcc') : t('radioWidgets.plan.guide.iaru')}>
       <div className="rw-plan-segs">
         {plan.segments.map((s) => (
           <span key={s.kind + s.lo} className="rw-plan-seg" data-kind={s.kind} style={{ left: at(s.lo), width: `${(((s.hi - s.lo) / span) * 100).toFixed(4)}%` }}>

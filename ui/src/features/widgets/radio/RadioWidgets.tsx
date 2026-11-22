@@ -2,7 +2,7 @@
 // instance and nothing else (features/widgets/cockpitWidgets), so it draws the same wherever a board puts
 // it: the radio status from its slice (features/selfFed/radio), the forecast from the band menu's store,
 // the licence spans from the engine, the selected station from the selection bus, the rotator's heading
-// from its own read.
+// from its own read, the operator's call from the shell's slice.
 //
 // WHAT IT GUARANTEES
 //   · NOTHING IS SHIMMED. Before a radio is staged a radio widget draws nothing, never a made-up radio;
@@ -16,17 +16,19 @@ import { isOnAir } from '../../../types'
 import { useSwrCutoff } from '../../../swrCutoff'
 import { useBandConditions } from '../../../bandConditions'
 import { usePrivilegeSpans } from '../../../spectrum/usePrivilegeSpans'
-import { readRotator } from '../../../api'
+import { readRotator, resolveEntity } from '../../../api'
 import { pollSingleFlight } from '../../../singleFlight'
 import { ROTATOR_POLL_MS } from '../../rotorTargets'
 import { useCallBearings } from '../../callBearing'
 import { useRadio } from '../../selfFed/radio'
+import { useShellChrome } from '../../selfFed/shell'
 import { useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { MeterBars } from './MeterBars'
 import { NeedleMeter } from './NeedleMeter'
 import { FilterShape } from './FilterShape'
 import { BandPlanBar } from './BandPlanBar'
+import { planLinesFor, type PlanLines } from './bandPlan'
 import { BandButtons } from './BandButtons'
 import { CompassDial } from './CompassDial'
 import type { RadioStatus } from '../../../types'
@@ -85,12 +87,41 @@ export function FilterShapeWidget(_: CockpitWidgetProps) {
   )
 }
 
-/** The band-plan bar for the radio's dial, with the licence hatching for the section's emission. */
+/** The plan the operator's station is read by, as the engine reads a spotted station (bandPlan
+ *  `planLinesFor`): the operator's call, resolved to its DXCC entity by the engine's own resolver. A call
+ *  nothing places, a failed read, or no call set reads by the IARU lines, as the engine's would. Null only
+ *  while the answer for the call on screen is on its way, so a US station never flashes Region 1 lines. */
+function useStationPlanLines(): PlanLines | null {
+  const call = (useShellChrome()?.mycall ?? '').trim().toUpperCase()
+  const [got, setGot] = useState<{ call: string; lines: PlanLines } | null>(null)
+  useEffect(() => {
+    if (!call) return
+    let live = true
+    Promise.resolve()
+      .then(() => resolveEntity(call))
+      .then(
+        (e) => (typeof e === 'string' ? e : null),
+        () => null,
+      )
+      .then((e) => {
+        if (live) setGot({ call, lines: planLinesFor(e) })
+      })
+    return () => {
+      live = false
+    }
+  }, [call])
+  if (!call) return 'iaru'
+  return got && got.call === call ? got.lines : null
+}
+
+/** The band-plan bar for the radio's dial, in the station's own plan, with the licence hatching for the
+ *  section's emission. */
 export function BandPlanWidget(_: CockpitWidgetProps) {
   const radio = useRadio()
+  const lines = useStationPlanLines()
   const spans = usePrivilegeSpans(radio?.operatingMode, !!radio)
-  if (!radio) return null
-  return <BandPlanBar band={radio.band} dialMhz={radio.dialMhz} txMhz={radio.splitTxMhz ?? null} privileges={spans} />
+  if (!radio || !lines) return null
+  return <BandPlanBar band={radio.band} lines={lines} dialMhz={radio.dialMhz} txMhz={radio.splitTxMhz ?? null} privileges={spans} />
 }
 
 /** The band grid, tinted by the forecast. Plain cells: no frame hands it a band handler yet. */

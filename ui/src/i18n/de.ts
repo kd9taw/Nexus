@@ -10846,7 +10846,6 @@ export const DE: PartialCatalog = {
   "radioWidgets.plan.title": "Bandplan",
   "radioWidgets.plan.data": "DATEN",
   "radioWidgets.plan.phone": "FONIE",
-  "radioWidgets.plan.guide": "Bandplan-Orientierung: die US-Teilbandgrenzen (CW, Daten, Fonie). Er schränkt Ihr Senden nie ein.",
   "radioWidgets.plan.hatched": "Außerhalb Ihrer Lizenzrechte für diese Betriebsart",
   "radioWidgets.plan.none": "Kein Bandplan für dieses Band",
   "radioWidgets.bands.title": "Bänder",
@@ -10867,4 +10866,6 @@ export const DE: PartialCatalog = {
   "radioWidgets.compass.e": "O",
   "radioWidgets.compass.s": "S",
   "radioWidgets.compass.w": "W",
+  "radioWidgets.plan.guide.fcc": "Bandplan-Orientierung: der US-Plan (FCC-Teilbänder; auf 160 m der ARRL-Bandplan): CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
+  "radioWidgets.plan.guide.iaru": "Bandplan-Orientierung: der IARU-Region-1-Bandplan: CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
 }

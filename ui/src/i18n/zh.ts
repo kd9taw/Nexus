@@ -10810,7 +10810,6 @@ export const ZH: PartialCatalog = {
   "radioWidgets.plan.title": "频段规划",
   "radioWidgets.plan.data": "数据",
   "radioWidgets.plan.phone": "话音",
-  "radioWidgets.plan.guide": "频段规划参考：美国子频段界线（CW、数据、话音）。它从不限制您的发射。",
   "radioWidgets.plan.hatched": "超出您执照在此模式下的权限",
   "radioWidgets.plan.none": "此频段无频段规划",
   "radioWidgets.bands.title": "频段",
@@ -10831,4 +10830,6 @@ export const ZH: PartialCatalog = {
   "radioWidgets.compass.e": "东",
   "radioWidgets.compass.s": "南",
   "radioWidgets.compass.w": "西",
+  "radioWidgets.plan.guide.fcc": "频段规划参考：美国规划（FCC 子频段；160 m 为 ARRL 频段规划）：CW、数据、话音。它从不限制您的发射。",
+  "radioWidgets.plan.guide.iaru": "频段规划参考：IARU 第一区频段规划：CW、数据、话音。它从不限制您的发射。",
 }

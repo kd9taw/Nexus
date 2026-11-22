@@ -10819,7 +10819,6 @@ export const RU: PartialCatalog = {
   "radioWidgets.plan.title": "Бэнд-план",
   "radioWidgets.plan.data": "ЦИФРА",
   "radioWidgets.plan.phone": "ТЕЛЕФОН",
-  "radioWidgets.plan.guide": "Ориентир по бэнд-плану: границы поддиапазонов США (CW, цифра, телефон). Он никогда не ограничивает передачу.",
   "radioWidgets.plan.hatched": "Вне прав вашей лицензии для этого вида излучения",
   "radioWidgets.plan.none": "Для этого диапазона нет бэнд-плана",
   "radioWidgets.bands.title": "Диапазоны",
@@ -10840,4 +10839,6 @@ export const RU: PartialCatalog = {
   "radioWidgets.compass.e": "В",
   "radioWidgets.compass.s": "Ю",
   "radioWidgets.compass.w": "З",
+  "radioWidgets.plan.guide.fcc": "Ориентир по бэнд-плану: план США (поддиапазоны FCC; на 160 м бэнд-план ARRL): CW, цифра, телефон. Он никогда не ограничивает передачу.",
+  "radioWidgets.plan.guide.iaru": "Ориентир по бэнд-плану: бэнд-план IARU Района 1: CW, цифра, телефон. Он никогда не ограничивает передачу.",
 }

@@ -10839,7 +10839,6 @@ export const JA: PartialCatalog = {
   "radioWidgets.plan.title": "バンドプラン",
   "radioWidgets.plan.data": "データ",
   "radioWidgets.plan.phone": "電話",
-  "radioWidgets.plan.guide": "バンドプランの目安：米国のサブバンド区分（CW・データ・電話）。送信を制限することはありません。",
   "radioWidgets.plan.hatched": "このモードでの免許の範囲外",
   "radioWidgets.plan.none": "このバンドのバンドプランはありません",
   "radioWidgets.bands.title": "バンド",
@@ -10860,4 +10859,6 @@ export const JA: PartialCatalog = {
   "radioWidgets.compass.e": "E",
   "radioWidgets.compass.s": "S",
   "radioWidgets.compass.w": "W",
+  "radioWidgets.plan.guide.fcc": "バンドプランの目安：米国のプラン（FCCのサブバンド、160 mはARRLバンドプラン）：CW・データ・電話。送信を制限することはありません。",
+  "radioWidgets.plan.guide.iaru": "バンドプランの目安：IARU第1地域のバンドプラン：CW・データ・電話。送信を制限することはありません。",
 }

@@ -5,6 +5,8 @@
 //     CW frames, the compass anywhere) and is its content's height;
 //   · each draws alone, handed its instance and nothing else, from the stores: the live station's radio,
 //     the rotator's heading, the selected station's bearing;
+//   · the band plan is the operator's station's own: the US plan for a call in the US, IARU Region 1 for
+//     any other call, for one nothing places and for no call at all;
 //   · before a radio is staged a radio widget draws nothing, never a made-up radio;
 //   · none draws a control.
 vi.mock('../../../api', async (importOriginal) =>
@@ -17,8 +19,13 @@ import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
 import { EMPTY_LENT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { RADIO_WIDGETS } from './radioWidgets'
+import { publishShellChrome, type ShellChrome } from '../../selfFed/shell'
+import * as api from '../../../api'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  publishShellChrome(undefined)
+})
 
 const RADIO_IDS = ['meterNeedle', 'meterBars', 'filterShape', 'bandPlan', 'bandGrid']
 const CONTROLS = 'button, input, select, textarea, a[href], [role="button"], [role="slider"], [tabindex]'
@@ -74,6 +81,32 @@ describe('the radio widgets draw alone, from the stores', () => {
     cleanup()
     const filter = (await renderWidgetAlone('filterShape')).container
     expect(filter.querySelector('svg')!.getAttribute('aria-label')).toBe('Passband 2.4 kHz, notch at 1640 Hz')
+  })
+
+  it('draws the band plan the operator’s station is read by: the US plan for a US call, Region 1 for any other', async () => {
+    resetWidgetStores(FULL_LENT)
+    const planFor = async (mycall: string | null, entity: string | null | Error) => {
+      vi.mocked(api.resolveEntity).mockReset()
+      if (entity instanceof Error) vi.mocked(api.resolveEntity).mockRejectedValue(entity)
+      else vi.mocked(api.resolveEntity).mockResolvedValue(entity)
+      publishShellChrome(mycall == null ? undefined : ({ mycall } as unknown as ShellChrome))
+      const c = (await renderWidgetAlone('bandPlan')).container
+      const title = c.querySelector('.rw-plan')!.getAttribute('title')!
+      const asked = vi.mocked(api.resolveEntity).mock.calls.map((x) => x[0])
+      cleanup()
+      return { title, asked }
+    }
+    const us = await planFor('k1abc', 'United States')
+    expect(us.asked).toEqual(['K1ABC'])
+    expect(us.title).toMatch(/FCC/)
+    expect((await planFor('KL7XX', 'Alaska')).title).toMatch(/FCC/)
+    expect((await planFor('DL1ABC', 'Germany')).title).toMatch(/IARU Region 1/)
+    expect((await planFor('KP4XX', 'Puerto Rico')).title).toMatch(/IARU Region 1/)
+    expect((await planFor('XX0XX', null)).title).toMatch(/IARU Region 1/)
+    expect((await planFor('K1ABC', new Error('no bridge'))).title).toMatch(/IARU Region 1/)
+    const none = await planFor(null, 'United States')
+    expect(none.asked).toEqual([])
+    expect(none.title).toMatch(/IARU Region 1/)
   })
 
   it('the compass reads the rotator’s heading, and the selected station’s bearing as its target', async () => {
