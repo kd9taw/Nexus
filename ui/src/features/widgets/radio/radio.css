@@ -242,6 +242,9 @@
   min-width: 0;
 }
 .rw-band {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 28px;
   font: inherit;
   font-family: var(--font-mono);

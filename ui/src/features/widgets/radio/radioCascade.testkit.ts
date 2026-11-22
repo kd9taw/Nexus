@@ -27,3 +27,9 @@ export function tokenColour(token: string, mode: Mode): string | null {
   const c = toRgb(expandWith(tokens, `var(${token})`), [0, 0, 0])
   return c ? hexOf(c as unknown as readonly [number, number, number]) : null
 }
+
+/** The value `props` compute to on `el` under `mode` (its cascade winner or inline style), unresolved. */
+export function valueOn(el: Element, mode: Mode, ...props: string[]): string | null {
+  const inline = props.map((p) => (el as HTMLElement).style?.getPropertyValue(p)).find((v) => v)
+  return inline || winnerAt(RULES, mode, chainOf(el), ...props)?.value || null
+}
