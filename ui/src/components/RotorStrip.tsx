@@ -1,4 +1,4 @@
-// A one-line rotator strip for a cockpit header — the live azimuth at a glance, on the compass dial (RotorDial),
+// A one-line rotator strip for a cockpit header — the live azimuth at a glance, on the compass dial (CompassDial's compact face),
 // plus an instant STOP, sized to sit inline beside the mode/TX badges. It carries
 // its own rotctld poll (readRotator every 2 s, same cadence as RotorPane) and,
 // per the rotor-pane honesty rule, renders NOTHING when no rotator answers: a
@@ -29,7 +29,7 @@ import { magneticDeg } from '../grid'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { pollSingleFlight } from '../singleFlight'
-import { RotorDial } from './RotorDial'
+import { CompassDial } from '../features/widgets/radio/CompassDial'
 
 /** The strip's annunciator plates — what the chip is, in the shortest form that fits a cockpit
  *  header bar. Instrument marks rather than sentences (the CwCockpit `SPLIT ▲` / `REC` class),
@@ -358,7 +358,7 @@ export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSetting
         {ROTOR_PLATE}
       </span>
       {/* Live azimuth on the compass dial — north-up, the needle and the beam's wedge on the true bearing. */}
-      <RotorDial az={deg} size={dialSize} />
+      <CompassDial size="compact" azDeg={deg} px={dialSize} />
       <span className="mono" style={{ fontSize: '0.95em', fontWeight: 600, whiteSpace: 'nowrap' }}>
         {deg}°T{mag != null && ` (${mag}°M)`}
       </span>
