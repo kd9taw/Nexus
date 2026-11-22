@@ -1463,8 +1463,8 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall }
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, onSetTxLevel })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, onSetTxLevel }
   const hasLogbook = onOpenLogbook != null
   const hasSnap = onSnap != null
   const frameActions = useMemo<FtFrameActions>(
@@ -1482,6 +1482,8 @@ export function OperateCockpit({
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
       onSourceChange: (k) => frameLive.current.onSourceChange(k),
       onSnap: hasSnap ? (next) => frameLive.current.onSnap?.(next) : undefined,
+      // Drive: the header's slider in the cockpit, the radio line's in the frame; the same handler.
+      onSetTxLevel: (level) => frameLive.current.onSetTxLevel(level),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
       waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
     }),

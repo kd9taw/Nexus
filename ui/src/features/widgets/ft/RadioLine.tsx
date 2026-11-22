@@ -1,5 +1,6 @@
 // FT'S RADIO LINE — the widget at the top of FT's head: BAND · TIER · DIAL · step ◀ ▶ · SPLIT · [spring] ·
-// DECODE TOOLS (depth, Rx Hz, Tx Hz, Decode) · STATION TOOLS (● Rec, Hound, the receive source, Spot). The
+// DECODE TOOLS (depth, Rx Hz, Tx Hz, Decode) · STATION TOOLS (● Rec, Hound, the receive source, Spot, the
+// amplifier's own controls where one is configured, Drive). The
 // FT cockpit header's own controls, the same components with the same handlers, laid out as one line from
 // md and two below (cockpit-panes.css has no rule for it: it is a content widget, its own height).
 //
@@ -19,11 +20,12 @@ import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
-import { isRxOnly, type AppSnapshot, type Settings, type Tier } from '../../../types'
+import { isOnAir, isRxOnly, type AppSnapshot, type Settings, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
 import { getSettings, redecode, setDecodeDepth, setMsk144Period, setSettings, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
-import { CockpitDial } from '../../../components/CockpitHeader'
+import { CockpitDial, CockpitPower } from '../../../components/CockpitHeader'
+import { AmpStrip } from '../../../components/AmpStrip'
 import { FrequencyControl } from '../../../components/FrequencyControl'
 import { TuningStrip } from '../../../components/TuningStrip'
 import { SplitControl } from '../../../components/SplitControl'
@@ -207,7 +209,8 @@ export function DecodeTools() {
   )
 }
 
-/** THE STATION TOOLS: ● Rec, Hound, the receive source, Spot. */
+/** THE STATION TOOLS: ● Rec, Hound, the receive source, Spot, the amplifier's controls (nothing where none is
+ *  configured, as in the cockpit header; they lock on the ON AIR sign's answer) and Drive. */
 function StationTools() {
   const radio = useFtRadio()
   const line = useFtLine()
@@ -286,6 +289,16 @@ function StationTools() {
       <button type="button" className="cockpit-popout icon" onClick={() => frame.onSpot?.(frame.dxCall || '')} aria-label={t('operate.header.spot.aria')} title={t('operate.header.spot.title')}>
         📢
       </button>
+      <AmpStrip amp={radio.amp ?? null} radioTransmitting={isOnAir(radio)} />
+      <CockpitPower
+        power={{
+          value: radio.txLevel,
+          unit: 'drive',
+          onChange: (v) => frame.onSetTxLevel?.(v),
+          label: t('operate.header.power.label'),
+          title: t('operate.header.power.title'),
+        }}
+      />
     </div>
   )
 }

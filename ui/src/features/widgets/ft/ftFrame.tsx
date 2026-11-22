@@ -11,8 +11,8 @@
 //     transmission (`transmits: 'starts'`) can start one only where the FT frame put it, never on a free
 //     board, in a side stage or in a test host. The board gate already keeps such widgets out of those
 //     places; this makes the same rule hold even for a widget drawn by hand.
-//   · THE RADIO LINE'S HANDLERS MOVE THE RIG AT MOST (the tier, the dial, the receive source, a snapshot
-//     applied); none keys a transmitter.
+//   · THE RADIO LINE'S HANDLERS MOVE THE RIG AT MOST (the tier, the dial, the receive source, Drive, a
+//     snapshot applied); none keys a transmitter.
 //   · NOTHING HERE STOPS A TRANSMISSION OR ARMS ONE. There is no Stop TX, no TX enable, no Tune, no Tx row:
 //     those are the frame's own strip and dock. Working a station is the one sender here, and it is
 //     App's handler unchanged.
@@ -50,6 +50,8 @@ export interface FtFrameActions {
   onSourceChange?: (k: SourceKind) => void
   /** Apply a snapshot a radio-line call returned. */
   onSnap?: (s: AppSnapshot) => void
+  /** Set Drive, the transmit audio level (0..1): configuration on the transmit path; it keys nothing. */
+  onSetTxLevel?: (level: number) => void
 }
 
 const INERT: FtFrameActions = Object.freeze({ onCall: () => {} })

@@ -189,7 +189,6 @@ export function CockpitHeader({
   catStatus,
   pinned = false,
 }: CockpitHeaderProps) {
-  const powerValue = power?.value
   const radio = snap.radio
   const catOk = radio.catOk === true
   const headRef = useRef<HTMLDivElement>(null)
@@ -219,51 +218,7 @@ export function CockpitHeader({
             radioTransmitting={onAir}
           />
 
-          {power && (
-            <label
-              className={`cockpit-pwr${power.unit === '%' ? ' ph-power' : ''}`}
-              title={
-                power.title ??
-                t('cockpit.header.power.title', {
-                  label: power.label ?? t('cockpit.header.power.label'),
-                })
-              }
-            >
-              <span>{power.label ?? t('cockpit.header.power.label')}</span>
-              <WheelRange wheelStep={power.wheelStep} disabled={powerValue == null}
-                type="range"
-                min={0}
-                max={power.unit === '%' ? 100 : 1}
-                step={power.unit === '%' ? 1 : 0.01}
-                // Drive-unit sliders (tx_level, 0-1) use a square-law curve between slider
-                // POSITION and the underlying level: position^2 -> level, sqrt(level) ->
-                // position. The real hardware-usable drive range (0 up to just past where ALC
-                // engages) sits in only the bottom ~15-20% of a linear slider, so this spreads
-                // that critical region across most of the travel. The '%' RF-power sliders
-                // (Phone/SSTV) are a different backend value entirely and stay linear. What
-                // tx_level itself means is completely unchanged - only how far the slider
-                // travels to reach a given level. Rounded to the 0.01 step grid: an unrounded
-                // sqrt() rarely lands on a step boundary, and a step-mismatched range input
-                // value fails HTML5 constraint validation.
-                value={
-                  power.unit === 'drive'
-                    ? Math.round(Math.sqrt(powerValue ?? 0) * 100) / 100
-                    : powerValue ?? 0
-                }
-                style={{ visibility: powerValue == null ? 'hidden' : undefined }}
-                onChange={(e) => {
-                  const raw = Number(e.target.value)
-                  power.onChange(power.unit === 'drive' ? raw ** 2 : raw)
-                }}
-                onPointerDown={() => { power.onPointerDown?.() }}
-                onPointerUp={() => { power.onPointerUp?.() }}
-                aria-label={power.label ?? t('cockpit.header.power.label')}
-              />
-              <span className="cockpit-pwr-val">
-                {powerValue == null ? '—' : power.unit === '%' ? `${Math.round(powerValue)}%` : `${Math.round(powerValue * 100)}%`}
-              </span>
-            </label>
-          )}
+          {power && <CockpitPower power={power} />}
 
           {catStatus ?? (
             <span
@@ -428,5 +383,57 @@ export function CockpitDial({
         // rows) must keep showing the station's own number and nothing else.
       />
     </div>
+  )
+}
+
+/** THE POWER SLIDER: RF power or, in the digital cockpits, Drive (the transmit audio level). A configuration
+ *  control on the transmit path, not a transmit control: it keys nothing. The header's own, and FT's radio
+ *  line's (the FT screen has no header). */
+export function CockpitPower({ power }: { power: CockpitHeaderPower }) {
+  const powerValue = power.value
+  return (
+    <label
+      className={`cockpit-pwr${power.unit === '%' ? ' ph-power' : ''}`}
+      title={
+        power.title ??
+        t('cockpit.header.power.title', {
+          label: power.label ?? t('cockpit.header.power.label'),
+        })
+      }
+    >
+      <span>{power.label ?? t('cockpit.header.power.label')}</span>
+      <WheelRange wheelStep={power.wheelStep} disabled={powerValue == null}
+        type="range"
+        min={0}
+        max={power.unit === '%' ? 100 : 1}
+        step={power.unit === '%' ? 1 : 0.01}
+        // Drive-unit sliders (tx_level, 0-1) use a square-law curve between slider
+        // POSITION and the underlying level: position^2 -> level, sqrt(level) ->
+        // position. The real hardware-usable drive range (0 up to just past where ALC
+        // engages) sits in only the bottom ~15-20% of a linear slider, so this spreads
+        // that critical region across most of the travel. The '%' RF-power sliders
+        // (Phone/SSTV) are a different backend value entirely and stay linear. What
+        // tx_level itself means is completely unchanged - only how far the slider
+        // travels to reach a given level. Rounded to the 0.01 step grid: an unrounded
+        // sqrt() rarely lands on a step boundary, and a step-mismatched range input
+        // value fails HTML5 constraint validation.
+        value={
+          power.unit === 'drive'
+            ? Math.round(Math.sqrt(powerValue ?? 0) * 100) / 100
+            : powerValue ?? 0
+        }
+        style={{ visibility: powerValue == null ? 'hidden' : undefined }}
+        onChange={(e) => {
+          const raw = Number(e.target.value)
+          power.onChange(power.unit === 'drive' ? raw ** 2 : raw)
+        }}
+        onPointerDown={() => { power.onPointerDown?.() }}
+        onPointerUp={() => { power.onPointerUp?.() }}
+        aria-label={power.label ?? t('cockpit.header.power.label')}
+      />
+      <span className="cockpit-pwr-val">
+        {powerValue == null ? '—' : power.unit === '%' ? `${Math.round(powerValue)}%` : `${Math.round(powerValue * 100)}%`}
+      </span>
+    </label>
   )
 }
