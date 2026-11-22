@@ -52,6 +52,7 @@ vi.mock('../api', () => {
 
 import { ActivationOverDialog } from './ActivationOverDialog'
 import { Logbook } from './Logbook'
+import { openLogGroup } from './Logbook.testkit'
 
 const DAY = 86_400
 // A two-fer started at 23:30Z on 2026-10-26 and still running after 0000Z.
@@ -152,6 +153,8 @@ it('no QRT is offered until a spot from here stands', async () => {
 it('exports the same files the Logbook writes: one per park per UTC day of this activation, then ends', async () => {
   // The Logbook's own export, file by file, for this activation's four buckets.
   render(<Logbook defaultBand="20m" defaultFreqMhz={14.285} defaultMode="SSB" />)
+  // The activation's picker and its Export are in the Logbook toolbar's Export group.
+  await openLogGroup('Export')
   const ours = LOG_BUCKETS.slice(0, 4)
   for (const b of ours) {
     const option = await waitFor(() => {
