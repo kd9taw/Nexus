@@ -2800,6 +2800,8 @@ export const RU: PartialCatalog = {
   "radioLine.moreModes.title": "Другие виды этого экрана: WSPR, Q65, MSK144, JT65, FST4 и FST4W. Последний использованный остаётся кнопкой.",
   "radioLine.more.label": "Ещё",
   "radioLine.more.title": "Инструменты строки радио, которым не хватает места при этой ширине",
+  "radioLine.radio.label": "Рация",
+  "radioLine.radio.title": "Инструменты станции: запись, Hound, источник приёма и Spot",
   "radioLine.decodeTools.aria": "Декодирование",
   "radioLine.stationTools.aria": "Инструменты станции",
   "operate.seam.stationsDecodes.label": "Список «Станции» / Активность диапазона",

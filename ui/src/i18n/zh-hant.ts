@@ -2666,6 +2666,8 @@ export const ZH_HANT: PartialCatalog = {
   "radioLine.moreModes.title": "此畫面可用的其他模式：WSPR、Q65、MSK144、JT65、FST4 和 FST4W。最後使用的模式會保留為按鈕。",
   "radioLine.more.label": "更多",
   "radioLine.more.title": "此寬度下電台列放不下的工具",
+  "radioLine.radio.label": "電台",
+  "radioLine.radio.title": "電台的站點工具：錄音、Hound、接收來源和 Spot",
   "radioLine.decodeTools.aria": "解碼",
   "radioLine.stationTools.aria": "電台工具",
   "operate.seam.stationsDecodes.label": "電台名冊 / 頻段活動",

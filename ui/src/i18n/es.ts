@@ -5170,6 +5170,8 @@ export const ES: PartialCatalog = {
   "radioLine.moreModes.title": "Los demás modos de esta pantalla: WSPR, Q65, MSK144, JT65, FST4 y FST4W. El último que usó queda como botón.",
   "radioLine.more.label": "Más",
   "radioLine.more.title": "Las herramientas de la línea de radio que no caben en la línea a este ancho",
+  "radioLine.radio.label": "Radio",
+  "radioLine.radio.title": "Las herramientas de estación de la radio: grabación, Hound, la fuente de recepción y Spot",
   "radioLine.decodeTools.aria": "Decodificación",
   "radioLine.stationTools.aria": "Herramientas de la estación",
   "operate.seam.stationsDecodes.label": "Panel de Estaciones / Actividad de banda",

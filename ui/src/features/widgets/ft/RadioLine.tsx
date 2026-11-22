@@ -294,12 +294,12 @@ function StationTools() {
 }
 
 /** More ▾: the tool groups whose home is the line's menu at this width (the app's non-modal menu). */
-function MoreMenu({ children }: { children: ReactNode }) {
+function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radioLine.more.title') }: { children: ReactNode; label?: string; title?: string }) {
   return (
     <MenuRoot>
       <RM.Trigger asChild>
-        <button type="button" className="theme-chip rl-more" title={t('radioLine.more.title')}>
-          {t('radioLine.more.label')}
+        <button type="button" className="theme-chip rl-more" title={title}>
+          {label}
           <ChevronDown size={12} aria-hidden="true" />
         </button>
       </RM.Trigger>
@@ -383,7 +383,16 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
           </div>
         </>
       )}
-      {homes.station === 'shell' && slot.el ? createPortal(<StationTools />, slot.el) : null}
+      {/* In the shell's row the station tools stand folded behind one Radio ▾ (the row also holds the board tools: at
+          1366 px they did not fit on its one line beside them, measured), in the order they have in the line. */}
+      {homes.station === 'shell' && slot.el
+        ? createPortal(
+            <MoreMenu label={t('radioLine.radio.label')} title={t('radioLine.radio.title')}>
+              <StationTools />
+            </MoreMenu>,
+            slot.el,
+          )
+        : null}
     </div>
   )
 }

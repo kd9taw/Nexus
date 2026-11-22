@@ -12542,6 +12542,8 @@ export const EN = {
   'radioLine.moreModes.title': 'The other modes this screen can run: WSPR, Q65, MSK144, JT65, FST4 and FST4W. The last one you used stays as a pill.',
   'radioLine.more.label': 'More',
   'radioLine.more.title': 'The radio line\'s tools that have no room on the line at this width',
+  'radioLine.radio.label': 'Radio',
+  'radioLine.radio.title': 'The radio\'s station tools: recording, Hound, the receive source and Spot',
   'radioLine.decodeTools.aria': 'Decoding',
   'radioLine.stationTools.aria': 'Station tools',
   'operate.seam.stationsDecodes.label': 'Stations roster / Band Activity',

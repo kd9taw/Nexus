@@ -74,13 +74,16 @@ describe('one home per tool group', () => {
     expect(screen.queryByRole('button', { name: t('radioLine.more.label') })).toBeNull()
   })
 
-  it('at md with a waterfall: decode tools in the waterfall’s title bar, station tools in the shell’s row when it offers its slot', () => {
+  it('at md with a waterfall: decode tools in the waterfall’s title bar, station tools in the shell’s row, folded behind Radio ▾', async () => {
     line('md', {}, ON_BOARD, true)
     expect(groups()).not.toContain(DECODE())
     expect(groups()).not.toContain(STATION())
     const slot = document.querySelector('[data-shell-slot="modeTools"]')!
     expect(slot, 'the line did not take the shell’s slot').not.toBeNull()
-    expect(within(slot as HTMLElement).getByRole('group', { name: STATION() })).toBeTruthy()
+    const radio = within(slot as HTMLElement).getByRole('button', { name: new RegExp(`^${t('radioLine.radio.label')}`) })
+    expect(within(slot as HTMLElement).queryByRole('group', { name: STATION() }), 'folded: not on the row itself').toBeNull()
+    fireEvent.pointerDown(radio, { button: 0, ctrlKey: false })
+    expect(await screen.findByRole('group', { name: STATION() })).toBeTruthy()
     cleanup()
     // The waterfall draws the decode tools in its title bar, because the line stands on the board.
     render(

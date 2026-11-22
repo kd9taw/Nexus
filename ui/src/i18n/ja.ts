@@ -7929,6 +7929,8 @@ export const JA: PartialCatalog = {
   "radioLine.moreModes.title": "この画面で使えるその他のモード：WSPR、Q65、MSK144、JT65、FST4、FST4W。最後に使ったものはボタンとして残ります。",
   "radioLine.more.label": "その他",
   "radioLine.more.title": "この幅では無線ラインに収まらないツール",
+  "radioLine.radio.label": "無線",
+  "radioLine.radio.title": "無線機のステーションツール：録音、Hound、受信ソース、Spot",
   "radioLine.decodeTools.aria": "デコード",
   "radioLine.stationTools.aria": "局のツール",
   "operate.seam.stationsDecodes.label": "局一覧 / バンドアクティビティ",

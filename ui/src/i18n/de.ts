@@ -7328,6 +7328,8 @@ export const DE: PartialCatalog = {
   "radioLine.moreModes.title": "Die anderen Betriebsarten dieses Bildschirms: WSPR, Q65, MSK144, JT65, FST4 und FST4W. Die zuletzt benutzte bleibt als Schaltfläche stehen.",
   "radioLine.more.label": "Mehr",
   "radioLine.more.title": "Die Werkzeuge der Funkzeile, die bei dieser Breite keinen Platz in der Zeile haben",
+  "radioLine.radio.label": "Funk",
+  "radioLine.radio.title": "Die Stationswerkzeuge des Funkgeräts: Aufnahme, Hound, die Empfangsquelle und Spot",
   "radioLine.decodeTools.aria": "Dekodierung",
   "radioLine.stationTools.aria": "Stationswerkzeuge",
   "operate.seam.stationsDecodes.label": "Stationsliste / Bandaktivität",
