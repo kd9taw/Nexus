@@ -10810,7 +10810,7 @@ export const ZH: PartialCatalog = {
   "radioWidgets.plan.title": "频段规划",
   "radioWidgets.plan.data": "数据",
   "radioWidgets.plan.phone": "话音",
-  "radioWidgets.plan.guide": "频段规划参考：仅显示所有 IARU 区域一致的分段。它从不限制您的发射。",
+  "radioWidgets.plan.guide": "频段规划参考：美国子频段界线（CW、数据、话音）。它从不限制您的发射。",
   "radioWidgets.plan.hatched": "超出您执照在此模式下的权限",
   "radioWidgets.plan.none": "此频段无频段规划",
   "radioWidgets.bands.title": "频段",

@@ -10819,7 +10819,7 @@ export const RU: PartialCatalog = {
   "radioWidgets.plan.title": "Бэнд-план",
   "radioWidgets.plan.data": "ЦИФРА",
   "radioWidgets.plan.phone": "ТЕЛЕФОН",
-  "radioWidgets.plan.guide": "Ориентир по бэнд-плану: только участки, общие для всех регионов IARU. Он никогда не ограничивает передачу.",
+  "radioWidgets.plan.guide": "Ориентир по бэнд-плану: границы поддиапазонов США (CW, цифра, телефон). Он никогда не ограничивает передачу.",
   "radioWidgets.plan.hatched": "Вне прав вашей лицензии для этого вида излучения",
   "radioWidgets.plan.none": "Для этого диапазона нет бэнд-плана",
   "radioWidgets.bands.title": "Диапазоны",

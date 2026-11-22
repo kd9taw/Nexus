@@ -2,15 +2,18 @@
 //
 // THE BAND-PLAN BAR (features/widgets/radio/bandPlan, BandPlanBar): CW, DATA and PHONE segments under a
 // VFO, hatching where the licence class may not transmit the mode, and the dial's position marker.
-//   · the table holds only segments every IARU region agrees on: inside the band, in order, never
-//     overlapping, and never a phone segment below the lowest phone line any region draws (the same
-//     worldwide line the band-plan advice judges by);
+//   · the segments are the engine's own FCC lines (model.rs `hf_segment`), read from the Rust source
+//     so the two cannot drift: inside the band, in order, never overlapping, and never a phone segment
+//     below the worldwide phone line the band-plan advice judges by;
 //   · the bar draws each segment to scale with its name printed, in its own tint;
 //   · hatching is exactly the band outside the class's spans for the mode; none when unrestricted;
 //   · the caret sits at the dial, in the readout colour; the transmit caret is the transmit red.
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import { BAND_PLANS, bandPlanFor, hatchedSpans } from './bandPlan'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
+import { BAND_PLANS, FCC_LINES, bandPlanFor, hatchedSpans } from './bandPlan'
 import { BandPlanBar, planTicks } from './BandPlanBar'
 import { phoneOutsideBandPlan } from '../../../bandPlanAdvice'
 import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
@@ -31,6 +34,21 @@ describe('the band-plan table', () => {
         prev = s.hi
       }
     }
+  })
+
+  it('is the engine’s FCC lines, value for value (read from model.rs)', () => {
+    const rs = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../crates/propagation/src/model.rs'), 'utf8')
+    const rows = [...rs.matchAll(/\(HfLines::Fcc, f\) if \(([\d.]+)\.\.([\d.]+)\)\.contains\(&f\) => \(([\d.]+), ([\d.]+)\)/g)].map((m) => [Number(m[3]), Number(m[4])])
+    expect(rows.length, 'the parser read no FCC row').toBe(9)
+    expect(FCC_LINES.map(([, cw, ph]) => [cw, ph])).toEqual(rows)
+    const twenty = bandPlanFor('20m')!
+    expect(twenty.segments).toEqual([
+      { kind: 'cw', lo: 14, hi: 14.07 },
+      { kind: 'data', lo: 14.07, hi: 14.15 },
+      { kind: 'phone', lo: 14.15, hi: 14.35 },
+    ])
+    // 30 m: no phone line inside the band, so no phone segment.
+    expect(bandPlanFor('30m')!.segments.map((x) => x.kind)).toEqual(['cw', 'data'])
   })
 
   it('never starts a phone segment where the worldwide phone line says phone is outside every plan', () => {

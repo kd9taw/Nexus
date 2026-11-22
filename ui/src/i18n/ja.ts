@@ -10839,7 +10839,7 @@ export const JA: PartialCatalog = {
   "radioWidgets.plan.title": "バンドプラン",
   "radioWidgets.plan.data": "データ",
   "radioWidgets.plan.phone": "電話",
-  "radioWidgets.plan.guide": "バンドプランの目安：全IARU地域が一致する区分のみ。送信を制限することはありません。",
+  "radioWidgets.plan.guide": "バンドプランの目安：米国のサブバンド区分（CW・データ・電話）。送信を制限することはありません。",
   "radioWidgets.plan.hatched": "このモードでの免許の範囲外",
   "radioWidgets.plan.none": "このバンドのバンドプランはありません",
   "radioWidgets.bands.title": "バンド",

@@ -10846,7 +10846,7 @@ export const DE: PartialCatalog = {
   "radioWidgets.plan.title": "Bandplan",
   "radioWidgets.plan.data": "DATEN",
   "radioWidgets.plan.phone": "FONIE",
-  "radioWidgets.plan.guide": "Bandplan-Orientierung: nur die Segmente, in denen alle IARU-Regionen übereinstimmen. Er schränkt Ihr Senden nie ein.",
+  "radioWidgets.plan.guide": "Bandplan-Orientierung: die US-Teilbandgrenzen (CW, Daten, Fonie). Er schränkt Ihr Senden nie ein.",
   "radioWidgets.plan.hatched": "Außerhalb Ihrer Lizenzrechte für diese Betriebsart",
   "radioWidgets.plan.none": "Kein Bandplan für dieses Band",
   "radioWidgets.bands.title": "Bänder",

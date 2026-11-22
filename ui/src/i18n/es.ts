@@ -10856,7 +10856,7 @@ export const ES: PartialCatalog = {
   "radioWidgets.plan.title": "Plan de banda",
   "radioWidgets.plan.data": "DATOS",
   "radioWidgets.plan.phone": "FONÍA",
-  "radioWidgets.plan.guide": "Guía del plan de banda: solo los segmentos en que coinciden todas las regiones IARU. Nunca limita lo que transmite.",
+  "radioWidgets.plan.guide": "Guía del plan de banda: los límites de subbanda de EE. UU. (CW, datos, fonía). Nunca limita lo que transmite.",
   "radioWidgets.plan.hatched": "Fuera de los privilegios de su licencia para este modo",
   "radioWidgets.plan.none": "Sin plan de banda para esta banda",
   "radioWidgets.bands.title": "Bandas",

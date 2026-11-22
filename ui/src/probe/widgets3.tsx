@@ -114,7 +114,7 @@ function Page() {
           <div style={S.freq}>14.255.000</div>
           <BandPlanBar band="20m" dialMhz={14.25} txMhz={14.255} privileges={GENERAL_PHONE} />
         </Box>
-        <Box title="VFO A · 40 m CW" note="the regions disagree above 7.025: plain track">
+        <Box title="VFO A · 40 m CW" note="the FCC lines: CW to 7.070, data to 7.125">
           <div style={S.freq}>7.030.000</div>
           <BandPlanBar band="40m" dialMhz={7.03} privileges={GENERAL_CW} />
         </Box>

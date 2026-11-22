@@ -2,20 +2,21 @@
 // DISPLAY ONLY: a guide. It never gates, keys or warns; the licence gate lives in the engine and the
 // phone-line warning in bandPlanAdvice, and neither reads this.
 //
-// ONLY WHAT EVERY REGION AGREES ON. Nexus has no region setting, and the three IARU regional HF band plans
-// (Region 1 HF band plan, 2023 revision; Region 2; Region 3) differ, most on 160, 80 and 40 m. A wrong
-// segment is worse than none, so a segment here is a stretch every region's plan gives that use, and a
-// stretch the regions disagree on is left out: the bar draws it as plain track (on 160, 80 and 40 m that
-// is most of the band, and no DATA segment survives there). The beacon guard bands (the International
-// Beacon Project frequencies) and the mixed-use stretches above the digital windows are left out too.
-// Every phone segment starts at or above the worldwide phone line bandPlanAdvice judges by (a test holds
-// it), so the bar and the advice can never disagree. 60 m is left out: its allocations differ country by
-// country. VHF and up are left out until a plan is chosen for them.
+// NEXUS'S OWN LINES, NOT A NEW TABLE. The segments are the US FCC sub-band lines the engine already
+// classes every spot by (crates/propagation `model.rs` `hf_segment`, `HfLines::Fcc`: CW below the
+// CW/data line, data between it and the phone line, phone from the phone line to the band top), on the
+// band edges the band menu uses (band.ts `bandRangeForLabel`). The operator's station is in the US
+// (IARU Region 2) and the licence gate is the FCC classes', so these are the lines that bind it; a
+// test reads model.rs and fails when the two drift. Nexus has no region setting: the engine's IARU
+// Region 1 lines exist beside the FCC ones and are the place to start when one is added.
+// Bands the engine draws no HF lines for (60 m, VHF and up) have no plan here: the bar says so and
+// draws nothing, never a guessed edge. 30 m has no phone line (none in any plan).
 //
 // THE LICENCE HATCHING is a second, separate layer: the band outside the spans the engine's licence gate
 // allows this class for this emission (`usePrivilegeSpans`), drawn over whatever segment lies there.
 
 import type { PrivilegeSpans } from '../../../types'
+import { bandRangeForLabel } from '../../../band'
 
 export type PlanKind = 'cw' | 'data' | 'phone'
 
@@ -34,20 +35,30 @@ export interface BandPlan {
   readonly segments: readonly PlanSegment[]
 }
 
-const seg = (kind: PlanKind, lo: number, hi: number): PlanSegment => ({ kind, lo, hi })
+/** The engine's FCC lines per HF band, MHz: [band, CW/data line, phone line] (model.rs `hf_segment`).
+ *  A phone line at or above the band top is "no phone on this band". */
+export const FCC_LINES: readonly (readonly [string, number, number])[] = [
+  ['160m', 1.81, 1.843],
+  ['80m', 3.57, 3.6],
+  ['40m', 7.07, 7.125],
+  ['30m', 10.13, 10.151],
+  ['20m', 14.07, 14.15],
+  ['17m', 18.095, 18.11],
+  ['15m', 21.07, 21.2],
+  ['12m', 24.915, 24.93],
+  ['10m', 28.07, 28.3],
+]
+
+function planOf([band, cwTop, phoneBottom]: readonly [string, number, number]): BandPlan | null {
+  const r = bandRangeForLabel(band)
+  if (!r) return null
+  const segments: PlanSegment[] = [{ kind: 'cw', lo: r.lo, hi: cwTop }, { kind: 'data', lo: cwTop, hi: Math.min(phoneBottom, r.hi) }]
+  if (phoneBottom < r.hi) segments.push({ kind: 'phone', lo: phoneBottom, hi: r.hi })
+  return { band, lo: r.lo, hi: r.hi, segments }
+}
 
 /** The HF bands, low to high. */
-export const BAND_PLANS: readonly BandPlan[] = [
-  { band: '160m', lo: 1.8, hi: 2.0, segments: [seg('cw', 1.81, 1.838), seg('phone', 1.843, 2.0)] },
-  { band: '80m', lo: 3.5, hi: 4.0, segments: [seg('cw', 3.5, 3.535), seg('phone', 3.6, 4.0)] },
-  { band: '40m', lo: 7.0, hi: 7.3, segments: [seg('cw', 7.0, 7.025), seg('phone', 7.06, 7.3)] },
-  { band: '30m', lo: 10.1, hi: 10.15, segments: [seg('cw', 10.1, 10.13), seg('data', 10.13, 10.15)] },
-  { band: '20m', lo: 14.0, hi: 14.35, segments: [seg('cw', 14.0, 14.07), seg('data', 14.07, 14.099), seg('phone', 14.112, 14.35)] },
-  { band: '17m', lo: 18.068, hi: 18.168, segments: [seg('cw', 18.068, 18.095), seg('data', 18.095, 18.105), seg('phone', 18.111, 18.168)] },
-  { band: '15m', lo: 21.0, hi: 21.45, segments: [seg('cw', 21.0, 21.07), seg('data', 21.07, 21.11), seg('phone', 21.151, 21.45)] },
-  { band: '12m', lo: 24.89, hi: 24.99, segments: [seg('cw', 24.89, 24.915), seg('data', 24.915, 24.929), seg('phone', 24.931, 24.99)] },
-  { band: '10m', lo: 28.0, hi: 29.7, segments: [seg('cw', 28.0, 28.07), seg('data', 28.07, 28.19), seg('phone', 28.3, 29.0)] },
-]
+export const BAND_PLANS: readonly BandPlan[] = FCC_LINES.map(planOf).filter((p): p is BandPlan => p != null)
 
 const BY_BAND = new Map(BAND_PLANS.map((b) => [b.band, b]))
 

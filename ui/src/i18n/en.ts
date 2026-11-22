@@ -16370,7 +16370,7 @@ export const EN = {
   'radioWidgets.plan.title': 'Band plan',
   'radioWidgets.plan.data': 'DATA',
   'radioWidgets.plan.phone': 'PHONE',
-  'radioWidgets.plan.guide': 'Band plan guide: only the segments every IARU region agrees on. It never limits what you transmit.',
+  'radioWidgets.plan.guide': 'Band plan guide: the US sub-band lines (CW, data, phone). It never limits what you transmit.',
   'radioWidgets.plan.hatched': 'Outside your licence privileges for this mode',
   'radioWidgets.plan.none': 'No band plan for this band',
   'radioWidgets.bands.title': 'Bands',

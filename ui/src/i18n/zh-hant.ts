@@ -10812,7 +10812,7 @@ export const ZH_HANT: PartialCatalog = {
   "radioWidgets.plan.title": "頻段規劃",
   "radioWidgets.plan.data": "數據",
   "radioWidgets.plan.phone": "話音",
-  "radioWidgets.plan.guide": "頻段規劃參考：僅顯示所有 IARU 區域一致的分段。它從不限制您的發射。",
+  "radioWidgets.plan.guide": "頻段規劃參考：美國子頻段界線（CW、數據、話音）。它從不限制您的發射。",
   "radioWidgets.plan.hatched": "超出您執照在此模式下的權限",
   "radioWidgets.plan.none": "此頻段無頻段規劃",
   "radioWidgets.bands.title": "頻段",
