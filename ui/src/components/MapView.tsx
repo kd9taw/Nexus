@@ -114,7 +114,8 @@ import { t, type MessageKey } from '../i18n'
 import { StateBlock } from './StateBlock'
 import { usePaletteKey } from '../usePaletteRoles'
 import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../features/skins'
-import { mapPaletteFor, useMapStyle } from '../features/mapStyle'
+import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
+import { useSkinActive } from '../useSkin'
 import { MapStylePick } from './MapStylePick'
 import { MOON_DISC, SUN_DISC, drawMoon, drawSun } from '../features/skyGlyphs'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, XRAY_LIVE_SECS, type FlareNoaa } from '../flareNow'
@@ -1082,7 +1083,9 @@ export function MapView({
   // marker inks from `inkWellRef`, a display well (the dark palette), so the light theme's dark inks
   // never land on dark land. The 3-D globe does not read it.
   const [mapStyle, setMapStyle] = useMapStyle()
-  const stylePalette = mapPaletteFor(mapStyle)
+  // What the map paints: the pick, else the theme's default (Night under the near-black palette).
+  const paintStyle = effectiveMapStyle(mapStyle, useSkinActive(), theme)
+  const stylePalette = mapPaletteFor(paintStyle)
   const inkWellRef = useRef<HTMLSpanElement>(null)
   // Opening-pulse tick: the main nowMs clock is a 60 s greyline tick, far too
   // coarse to animate the heat pulse (it froze the sine). Run a 1 s tick ONLY
@@ -1877,7 +1880,7 @@ export function MapView({
     // each token exactly once (the point of the memo), and the first frame
     // after a theme switch can never paint from the old theme's cache.
     // A Dark map is read from the well (see `inkWellRef`); Street is MapLibre's map, in the UI theme.
-    invalidateCssVarCache((mapStyle === 'dark' || mapStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
+    invalidateCssVarCache((paintStyle === 'dark' || paintStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
     /** A basemap ink: the picked style's, or the theme's token where nothing is picked. */
     const baseInk = (token: MapToken) => stylePalette?.[token] ?? mapInk(token)
     const canvas = canvasRef.current
@@ -2259,7 +2262,7 @@ export function MapView({
         ctx.globalAlpha = 1
       }
     }
-    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, mapStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones]
+    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones]
     const cache = baseRef.current
     const base = cache.canvas ?? (cache.canvas = document.createElement('canvas'))
     if (
@@ -3393,7 +3396,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, mapStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -4288,7 +4291,7 @@ export function MapView({
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (
             <MapLayersPanel className="map-layers" title={t('map.layers.head')} narrow={size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}>
-              <MapStylePick pick={mapStyle} onPick={setMapStyle} />
+              <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
               {APRS_LAYER_CHOICES.map((k) => (
                 <div
                   className={`map-layer${streetScale && WORLD_SCALE_LAYERS.includes(k) ? ' street-dim' : ''}`}
@@ -4321,7 +4324,7 @@ export function MapView({
               title={t('map.layers.head')}
               narrow={prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}
             >
-              <MapStylePick pick={mapStyle} onPick={setMapStyle} />
+              <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
               {(Object.keys(layers) as LayerKey[]).map((k) => (
                 // At street scale the world-scale fields show no detail: dimmed, saying why. Their
                 // state is the operator's and is never touched here.

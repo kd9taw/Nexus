@@ -111,20 +111,35 @@ const themeMap = (skin: SkinId | null) => skinOf(skin)?.map
 const themeIsNight = (skin: SkinId | null) => themeMap(skin) === NIGHT_MAP
 const themeHasMap = (skin: SkinId | null) => themeMap(skin) !== undefined && !themeIsNight(skin)
 
+/** What a window with no pick paints (the operator's ruling of 2026-11-22: Night is the default 2-D map
+ *  under the near-black palette): Night on the dark UI theme and under Console; a dark built-in theme's own
+ *  map where it brings one (null: the theme's tokens); Atlas (null) on the light themes. */
+export function defaultMapStyle(skin: SkinId | null, theme: 'light' | 'dark' = 'light'): MapStyle | null {
+  if (themeHasMap(skin)) return null
+  if (themeIsNight(skin)) return 'night'
+  return skinOf(skin) === undefined && theme === 'dark' ? 'night' : null
+}
+
+/** The style a 2-D map paints: the window's pick, else the default for its theme. */
+export function effectiveMapStyle(pick: MapStyle | null, skin: SkinId | null, theme: 'light' | 'dark' = 'light'): MapStyle | null {
+  return pick ?? defaultMapStyle(skin, theme)
+}
+
 /** The control's choices under the theme painting now. */
 export function mapStyleOptions(skin: SkinId | null): MapStyleOption[] {
   return themeHasMap(skin) ? ['theme', 'atlas', 'dark', 'night'] : ['atlas', 'dark', 'night']
 }
 
 /** The choice the control shows: the pick, or what the theme paints without one. */
-export function mapStyleShown(pick: MapStyle | null, skin: SkinId | null): MapStyleOption {
-  return pick ?? (themeHasMap(skin) ? 'theme' : themeIsNight(skin) ? 'night' : 'atlas')
+export function mapStyleShown(pick: MapStyle | null, skin: SkinId | null, theme: 'light' | 'dark' = 'light'): MapStyleOption {
+  return pick ?? (themeHasMap(skin) ? 'theme' : defaultMapStyle(skin, theme) ?? 'atlas')
 }
 
 /** What choosing `option` stores: no pick where it is what the theme paints anyway. */
-export function mapStylePick(option: MapStyleOption, skin: SkinId | null): MapStyle | null {
+export function mapStylePick(option: MapStyleOption, skin: SkinId | null, theme: 'light' | 'dark' = 'light'): MapStyle | null {
   if (option === 'theme') return null
-  if (option === 'atlas' && themeMap(skin) === undefined) return null
-  if (option === 'night' && themeIsNight(skin)) return null
+  const def = defaultMapStyle(skin, theme)
+  if (option === 'atlas' && themeMap(skin) === undefined && def === null) return null
+  if (option === 'night' && def === 'night') return null
   return option
 }

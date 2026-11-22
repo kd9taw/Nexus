@@ -13,7 +13,7 @@ const LABEL: Record<MapStyleOption, () => string> = {
   night: () => t('map.style.night'),
 }
 
-export function MapStylePick({ pick, onPick }: { pick: MapStyle | null; onPick: (pick: MapStyle | null) => void }) {
+export function MapStylePick({ pick, onPick, theme = 'light' }: { pick: MapStyle | null; onPick: (pick: MapStyle | null) => void; theme?: 'light' | 'dark' }) {
   const skin = useSkinActive()
   return (
     <div className="map-layer map-style">
@@ -22,8 +22,8 @@ export function MapStylePick({ pick, onPick }: { pick: MapStyle | null; onPick: 
         <span className="map-style-label">{t('map.style.label')}</span>
         <select
           className="map-style-pick"
-          value={mapStyleShown(pick, skin)}
-          onChange={(e) => onPick(mapStylePick(e.target.value as MapStyleOption, skin))}
+          value={mapStyleShown(pick, skin, theme)}
+          onChange={(e) => onPick(mapStylePick(e.target.value as MapStyleOption, skin, theme))}
           title={t('map.style.title')}
         >
           {/* The <option> VALUES are the stored choices; only these labels are read. */}
