@@ -612,8 +612,10 @@ export function OperateCockpit({
   }
 
   // --- DXpedition special-op selector ---
-  // Fetch once on mount (lightweight — just reads the one field). After the
-  // operator picks a chip we patch specialOp + save, then update local state.
+  // Fetched on mount and again whenever the screen is shown or hidden (lightweight — just reads the one field), so a
+  // change made in Settings meanwhile is the one shown. After the operator picks a chip we patch specialOp + save,
+  // then update local state. In the board frame this is the ONE Hound state: the radio line's Hound control is
+  // handed it and `handleSpecialOp` (FtFrameActions), so the strip's HOUND badge follows a toggle made there.
   const [specialOp, setSpecialOp] = useState<NonNullable<Settings['specialOp']>>('none')
   const specialOpLoaded = useRef(false)
   useEffect(() => {
@@ -628,7 +630,7 @@ export function OperateCockpit({
       .catch(() => {})
     void load()
     return () => { alive = false }
-  }, [])
+  }, [active])
 
   const handleSpecialOp = (val: NonNullable<Settings['specialOp']>) => {
     if (val === specialOp) return
@@ -1140,6 +1142,8 @@ export function OperateCockpit({
     if (mode === 'qso-monitor') {
       setDismissedCall(recallCallRef.current)
       onClearSelection?.()
+      // In the frame the card and the rotor's "→ CALL" follow the widgets' selection: S&P leaves that too.
+      if (framed) selectStation(null)
       // This computer's S&P asks for it by its own verb.
       void startSearchAndPounce().then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
       return
@@ -1463,14 +1467,15 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps }
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation }
   const hasLogbook = onOpenLogbook != null
   const hasSnap = onSnap != null
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
       onSelectDecode: (call, grid) => frameLive.current.selectDecode(call, grid),
+      onSelectStation: (call) => frameLive.current.handleSelectStation(call),
       onTune: (hz, target) => frameLive.current.onTune(hz, target),
       dxCall,
       ignoredCalls: ignored,
@@ -1486,8 +1491,11 @@ export function OperateCockpit({
       paneClose: (widget) => frameLive.current.closeProps(widget as OperatePanelId),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
       waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+      // Hound: the cockpit's one state and its one handler, so the strip's HOUND badge follows a toggle made anywhere.
+      specialOp,
+      onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
     }),
-    [dxCall, ignored, active, hasLogbook, hasSnap, wfState],
+    [dxCall, ignored, active, hasLogbook, hasSnap, wfState, specialOp],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.

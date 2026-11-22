@@ -59,3 +59,13 @@
   gap: 8px;
   padding: 8px;
 }
+/* The menu's rows (StationMenuItems, DecodeMenuItems): a group per tool set, a tick column every row lines up on. */
+.rl-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+.rl-menu-tick {
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+}

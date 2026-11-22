@@ -171,7 +171,10 @@ export function CallRosterWidget(_: CockpitWidgetProps) {
       feedMode={r.tier}
       selectedCall={station}
       workingCall={r.workingCall}
-      onSelect={selectStation}
+      onSelect={(call) => {
+        selectStation(call)
+        frame.onSelectStation?.(call)
+      }}
       onCall={frame.onCall}
       ignoredCalls={frame.ignoredCalls}
       onToggleIgnore={frame.onToggleIgnore}
@@ -208,7 +211,10 @@ export function StationsWidget(_: CockpitWidgetProps) {
       needAlertsByCall={needs.needAlertsByCall}
       band={r.band}
       feedMode={r.tier}
-      onSelect={selectStation}
+      onSelect={(call) => {
+        selectStation(call)
+        frame.onSelectStation?.(call)
+      }}
       onCall={frame.onCall}
       conversations={NO_CONVERSATIONS}
       onArchive={nothing}

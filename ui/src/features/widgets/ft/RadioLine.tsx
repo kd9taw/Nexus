@@ -19,9 +19,9 @@ import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
-import { isRxOnly, type AppSnapshot, type Settings, type Tier } from '../../../types'
+import { isRxOnly, type AppSnapshot, type Settings, type SourceKind, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
-import { getSettings, redecode, setDecodeDepth, setMsk144Period, setSettings, startQsoRecording, stopQsoRecording } from '../../../api'
+import { redecode, setDecodeDepth, setMsk144Period, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
 import { FrequencyControl } from '../../../components/FrequencyControl'
@@ -210,24 +210,14 @@ export function DecodeTools() {
   )
 }
 
-/** THE STATION TOOLS: ● Rec, Hound, the receive source, Spot. */
-function StationTools() {
+/** What the station tools act on, and how, for the line's buttons and the menu's rows alike: one set of handlers. */
+function useStationTools() {
   const radio = useFtRadio()
   const line = useFtLine()
   const frame = useFtFrame()
   const [recBusy, setRecBusy] = useState(false)
-  const [specialOp, setSpecialOp] = useState<NonNullable<Settings['specialOp']>>('none')
-  useEffect(() => {
-    let alive = true
-    getSettings()
-      .then((s) => {
-        if (alive) setSpecialOp(s?.specialOp ?? 'none')
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
+  // Hound is the cockpit's one state and its one handler (FtFrameActions): the strip's HOUND badge reads the same.
+  const houndOn = isHound(frame.specialOp ?? 'none')
   if (!radio) return null
   const recording = radio.qsoRecording
   const toggleRecord = () => {
@@ -238,23 +228,37 @@ function StationTools() {
       .catch(() => pushToast(recording ? t('operate.header.record.stopFailed') : t('operate.header.record.startFailed'), 'error'))
       .finally(() => setRecBusy(false))
   }
-  const hound = (val: NonNullable<Settings['specialOp']>) => {
-    if (val === specialOp) return
-    setSpecialOp(val)
-    getSettings()
-      .then((s) => setSettings({ ...s, specialOp: val }))
-      .then((s) => frame.onSnap?.(s))
-      .catch(() => {})
-  }
   const addr = line?.companionAddr || DEFAULT_COMPANION_ADDR
-  const source = radio.source
+  return {
+    radio,
+    recording,
+    recBusy,
+    toggleRecord,
+    houndOn,
+    toggleHound: () => frame.onSpecialOp?.(houndOn ? 'none' : 'hound'),
+    source: radio.source,
+    setSource: (k: SourceKind) => frame.onSourceChange?.(k),
+    sourceTitle:
+      radio.source === 'companion'
+        ? t('operate.header.source.title.listening', { active: radio.sourceLabel || SOURCE_NATIVE, addr })
+        : t('operate.header.source.title', { active: radio.sourceLabel || SOURCE_NATIVE, addr }),
+    addr,
+    spot: () => frame.onSpot?.(frame.dxCall || ''),
+  }
+}
+
+/** THE STATION TOOLS: ● Rec, Hound, the receive source, Spot. */
+function StationTools() {
+  const st = useStationTools()
+  if (!st) return null
+  const { recording, source, addr } = st
   return (
     <div className="rl-station" role="group" aria-label={t('radioLine.stationTools.aria')}>
       <button
         type="button"
         className={`ph-rec${recording ? ' on' : ''}`}
-        onClick={toggleRecord}
-        disabled={recBusy}
+        onClick={st.toggleRecord}
+        disabled={st.recBusy}
         aria-label={recording ? t('operate.header.record.stop.aria') : t('operate.header.record.start.aria')}
         title={recording ? t('operate.header.record.stop.title') : t('operate.header.record.start.title')}
       >
@@ -262,33 +266,155 @@ function StationTools() {
       </button>
       <button
         type="button"
-        className={`cockpit-specialop-btn${isHound(specialOp) ? ' active' : ''}`}
-        aria-pressed={isHound(specialOp)}
-        onClick={() => hound(isHound(specialOp) ? 'none' : 'hound')}
+        className={`cockpit-specialop-btn${st.houndOn ? ' active' : ''}`}
+        aria-pressed={st.houndOn}
+        onClick={st.toggleHound}
         title={t('operate.dxped.hound.title')}
       >
         {HOUND_LABEL}
       </button>
-      <div
-        className="cockpit-source"
-        role="group"
-        aria-label={t('operate.header.source.aria')}
-        title={
-          source === 'companion'
-            ? t('operate.header.source.title.listening', { active: radio.sourceLabel || SOURCE_NATIVE, addr })
-            : t('operate.header.source.title', { active: radio.sourceLabel || SOURCE_NATIVE, addr })
-        }
-      >
-        <button type="button" className={`cs-opt${source === 'native' ? ' active' : ''}`} aria-pressed={source === 'native'} onClick={() => frame.onSourceChange?.('native')} title={t('operate.header.source.native.title')}>
+      <div className="cockpit-source" role="group" aria-label={t('operate.header.source.aria')} title={st.sourceTitle}>
+        <button type="button" className={`cs-opt${source === 'native' ? ' active' : ''}`} aria-pressed={source === 'native'} onClick={() => st.setSource('native')} title={t('operate.header.source.native.title')}>
           ◉ {SOURCE_NATIVE}
         </button>
-        <button type="button" className={`cs-opt${source === 'companion' ? ' active' : ''}`} aria-pressed={source === 'companion'} onClick={() => frame.onSourceChange?.('companion')} title={t('operate.header.source.companion.title', { addr })}>
+        <button type="button" className={`cs-opt${source === 'companion' ? ' active' : ''}`} aria-pressed={source === 'companion'} onClick={() => st.setSource('companion')} title={t('operate.header.source.companion.title', { addr })}>
           ⇄ {SOURCE_COMPANION}
         </button>
       </div>
-      <button type="button" className="cockpit-popout icon" onClick={() => frame.onSpot?.(frame.dxCall || '')} aria-label={t('operate.header.spot.aria')} title={t('operate.header.spot.title')}>
+      <button type="button" className="cockpit-popout icon" onClick={st.spot} aria-label={t('operate.header.spot.aria')} title={t('operate.header.spot.title')}>
         📢
       </button>
+    </div>
+  )
+}
+
+/** A menu row's tick: drawn while its row is on. */
+const Tick = () => (
+  <span className="rl-menu-tick" aria-hidden="true">
+    <RM.ItemIndicator>✓</RM.ItemIndicator>
+  </span>
+)
+
+/** THE STATION TOOLS AS ROWS OF THE MENU THEY FOLD INTO (Radio ▾ in the second row, More ▾ in the line): the same
+ *  handlers as the line's buttons, as menu items, so the keyboard reaches each one (arrows, Enter) where a Radix menu
+ *  cancels Tab. Rec and Hound are ticked rows that leave the menu open; the source is a choice of two; Spot opens its
+ *  dialog. */
+function StationMenuItems() {
+  const st = useStationTools()
+  if (!st) return null
+  return (
+    <div className="rl-menu-group" role="group" aria-label={t('radioLine.stationTools.aria')}>
+      <RM.CheckboxItem
+        className="ui-menu-item rl-menu-item"
+        checked={st.recording}
+        disabled={st.recBusy}
+        onSelect={(e) => e.preventDefault()}
+        onCheckedChange={st.toggleRecord}
+        title={st.recording ? t('operate.header.record.stop.title') : t('operate.header.record.start.title')}
+      >
+        <Tick />
+        {t('operate.header.record.start.aria')}
+      </RM.CheckboxItem>
+      <RM.CheckboxItem
+        className="ui-menu-item rl-menu-item"
+        checked={st.houndOn}
+        onSelect={(e) => e.preventDefault()}
+        onCheckedChange={st.toggleHound}
+        title={t('operate.dxped.hound.title')}
+      >
+        <Tick />
+        {HOUND_LABEL}
+      </RM.CheckboxItem>
+      <RM.RadioGroup value={st.source} onValueChange={(v) => st.setSource(v as SourceKind)} aria-label={t('operate.header.source.aria')} title={st.sourceTitle}>
+        <RM.RadioItem className="ui-menu-item rl-menu-item" value="native" onSelect={(e) => e.preventDefault()} title={t('operate.header.source.native.title')}>
+          <Tick />◉ {SOURCE_NATIVE}
+        </RM.RadioItem>
+        <RM.RadioItem className="ui-menu-item rl-menu-item" value="companion" onSelect={(e) => e.preventDefault()} title={t('operate.header.source.companion.title', { addr: st.addr })}>
+          <Tick />⇄ {SOURCE_COMPANION}
+        </RM.RadioItem>
+      </RM.RadioGroup>
+      <RM.Item className="ui-menu-item rl-menu-item" onSelect={st.spot} title={t('operate.header.spot.title')}>
+        <span className="rl-menu-tick" aria-hidden="true">📢</span>
+        {t('operate.header.spot.aria')}
+      </RM.Item>
+    </div>
+  )
+}
+
+/** An offset field as a menu row: the arrows stop on the row, Enter puts the caret in its field, and while the field
+ *  has the keyboard the menu leaves its keys alone (Esc still closes the menu). The pointer moving over the row does
+ *  not take the caret out of the field. */
+function MenuField({ children }: { children: ReactNode }) {
+  return (
+    <RM.Item
+      className="ui-menu-item rl-menu-item rl-menu-field"
+      onSelect={(e) => {
+        e.preventDefault()
+        ;(e.currentTarget as HTMLElement).querySelector('input')?.focus()
+      }}
+      onPointerMove={(e) => {
+        if ((e.currentTarget as HTMLElement).contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') e.preventDefault()
+      }}
+      onPointerLeave={(e) => {
+        if ((e.currentTarget as HTMLElement).contains(document.activeElement) && document.activeElement?.tagName === 'INPUT') e.preventDefault()
+      }}
+      onKeyDown={(e) => {
+        if ((e.target as HTMLElement).tagName === 'INPUT' && e.key !== 'Escape') e.stopPropagation()
+      }}
+    >
+      {children}
+    </RM.Item>
+  )
+}
+
+/** THE DECODE TOOLS AS ROWS OF THE LINE'S MENU (where a narrow frame with no waterfall folds them into More ▾): the
+ *  depth a choice of three, each offset a row with its field, Decode a row. The same calls as the line's own. */
+function DecodeMenuItems() {
+  const radio = useFtRadio()
+  const frame = useFtFrame()
+  if (!radio) return null
+  const tune = frame.onTune
+  return (
+    <div className="rl-menu-group" role="group" aria-label={t('radioLine.decodeTools.aria')}>
+      <RM.RadioGroup
+        value={String(radio.decodeDepth)}
+        onValueChange={(v) => {
+          void setDecodeDepth(Number(v))
+            .then((s) => frame.onSnap?.(s))
+            .catch(() => {})
+        }}
+        aria-label={t('operate.header.decodeDepth.aria')}
+        title={t('operate.header.decodeDepth.title')}
+      >
+        {([
+          [1, t('operate.header.decodeDepth.fast')],
+          [2, t('operate.header.decodeDepth.norm')],
+          [3, t('operate.header.decodeDepth.deep')],
+        ] as [number, string][]).map(([d, label]) => (
+          <RM.RadioItem key={d} className="ui-menu-item rl-menu-item" value={String(d)} onSelect={(e) => e.preventDefault()}>
+            <Tick />
+            {label}
+          </RM.RadioItem>
+        ))}
+      </RM.RadioGroup>
+      <MenuField>
+        <DfField label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} />
+      </MenuField>
+      <MenuField>
+        <DfField label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />
+      </MenuField>
+      <RM.Item
+        className="ui-menu-item rl-menu-item"
+        onSelect={(e) => {
+          e.preventDefault()
+          redecode()
+            .then((s) => frame.onSnap?.(s))
+            .catch(() => {})
+        }}
+        title={IS_MAC ? t('operate.header.decode.title.mac', { hint: FN_KEY_HINT }) : t('operate.header.decode.title')}
+      >
+        {t('operate.header.decode.label')}
+      </RM.Item>
     </div>
   )
 }
@@ -328,7 +454,7 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
   const rows = radioLineRows(info.tier)
-  const more = [homes.decode === 'more' ? <DecodeTools key="d" /> : null, homes.station === 'more' ? <StationTools key="s" /> : null].filter(Boolean)
+  const more = [homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null, homes.station === 'more' ? <StationMenuItems key="s" /> : null].filter(Boolean)
   const band = (
     <div className="rl-band">
       <FrequencyControl
@@ -388,7 +514,7 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
       {homes.station === 'shell' && slot.el
         ? createPortal(
             <MoreMenu label={t('radioLine.radio.label')} title={t('radioLine.radio.title')}>
-              <StationTools />
+              <StationMenuItems />
             </MoreMenu>,
             slot.el,
           )

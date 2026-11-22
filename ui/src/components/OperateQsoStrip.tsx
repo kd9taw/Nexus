@@ -312,8 +312,10 @@ export interface StripNote {
 
 /** THE NOTE CELL: one line, always drawn at one height, holding the highest-priority entry
  *  (`notes` comes in priority order). With more than one, a "+N" opens the whole list under the
- *  cell. Alarms are announced assertively, the rest politely. */
-function NoteCell({ notes, onSnap, className, cell }: { notes: StripNote[]; onSnap?: (s: AppSnapshot) => void; className: string; cell: CellId }) {
+ *  cell. Alarms are announced assertively, the rest politely. `pin` (the HOUND badge) stays drawn
+ *  beside the top entry whatever stands above it: a DXpedition role that changes what the sequencer
+ *  sends is never folded behind an alarm's "+N"; the words give way first (they ellipsise). */
+function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[]; onSnap?: (s: AppSnapshot) => void; className: string; cell: CellId; pin?: { key: string; node: ReactNode } }) {
   const [open, setOpen] = useState(false)
   const cellRef = useRef<HTMLDivElement>(null)
   const top = notes[0]
@@ -347,6 +349,7 @@ function NoteCell({ notes, onSnap, className, cell }: { notes: StripNote[]; onSn
         {top && top.level === 'alarm' && <span aria-hidden="true">▲ </span>}
         {top && words(top)}
       </span>
+      {pin && top && top.key !== pin.key && <span className="ftstrip-note-pin">{pin.node}</span>}
       {more > 0 && (
         <button
           type="button"
@@ -728,6 +731,7 @@ export function OperateQsoStrip({
     })
   }
   if (specialOpBadge) notes.push({ key: 'hound', level: 'info', text: t('operate.dxped.hound.title'), node: specialOpBadge })
+  const houndPin = specialOpBadge ? { key: 'hound', node: specialOpBadge } : undefined
   // The contest's no-credit note keeps the log line's chip (the operator's pick: the same small chip, the whole sentence
   // on hover, wherever it is said).
   if (noCredit) {
@@ -944,7 +948,7 @@ export function OperateQsoStrip({
     // alarm takes it over for as long as it lasts. The message stays lit in the dock's Tx row meanwhile.
     msgnote: () =>
       notes.length > 0 ? (
-        <NoteCell key="msgnote" cell="msgnote" notes={notes} onSnap={onSnap} className="ftstrip-cell ftstrip-note ftstrip-msgnote" />
+        <NoteCell key="msgnote" cell="msgnote" notes={notes} onSnap={onSnap} pin={houndPin} className="ftstrip-cell ftstrip-note ftstrip-msgnote" />
       ) : (
         <div key="msgnote" data-cell="msgnote" className={`ftstrip-cell ftstrip-msg ftstrip-msgnote cq-now${stalled ? ' stalled' : ''}`} role="status">
           <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
@@ -1048,7 +1052,7 @@ export function OperateQsoStrip({
           {rotor}
         </div>
       ),
-    note: () => <NoteCell key="note" cell="note" notes={notes} onSnap={onSnap} className="ftstrip-cell ftstrip-note" />,
+    note: () => <NoteCell key="note" cell="note" notes={notes} onSnap={onSnap} pin={houndPin} className="ftstrip-cell ftstrip-note" />,
     // `has-temps`: the radio or an amplifier reports a temperature, so the meters have a third row. Stable through a
     // contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over.
     meters: () => {

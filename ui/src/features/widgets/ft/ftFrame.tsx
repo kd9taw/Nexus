@@ -17,11 +17,14 @@
 //     those are the frame's own strip and dock. Working a station is the one sender here, and it is
 //     App's handler unchanged.
 import { createContext, useContext, type ReactNode } from 'react'
-import type { AppSnapshot, SourceKind, Tier } from '../../../types'
+import type { AppSnapshot, Settings, SourceKind, Tier } from '../../../types'
 
 export interface FtFrameActions {
   /** Work a decoded station (a double-click): App's handler, unchanged. THE ONE SENDER. */
   onCall: (call: string, grid?: string, message?: string, snr?: number, freq?: number) => void
+  /** A single click on a station in the roster or the Stations list: the cockpit's own selection, which sets the
+   *  backend's active peer (as the cockpit's roster always did), beside the widgets' selection bus. */
+  onSelectStation?: (call: string) => void
   /** A single click on a decode: fills the dock's DX call (WSJT-X's behaviour). */
   onSelectDecode?: (call: string, grid?: string, message?: string, snr?: number) => void
   /** Click-to-tune: moves the RX and/or TX audio offset; keys nothing. */
@@ -53,6 +56,10 @@ export interface FtFrameActions {
   onSourceChange?: (k: SourceKind) => void
   /** Apply a snapshot a radio-line call returned. */
   onSnap?: (s: AppSnapshot) => void
+  /** The DXpedition role (Hound) and its one handler: the cockpit's own state, the one the strip's HOUND badge reads,
+   *  so a toggle anywhere in the frame is the toggle everywhere. Absent: no Hound control. */
+  specialOp?: NonNullable<Settings['specialOp']>
+  onSpecialOp?: (op: NonNullable<Settings['specialOp']>) => void
 }
 
 const INERT: FtFrameActions = Object.freeze({ onCall: () => {} })
