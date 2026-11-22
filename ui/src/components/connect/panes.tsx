@@ -34,7 +34,7 @@ import { PathRoute } from '../prop/PathRoute'
 import { PathDayPane, PathRegionsPane } from '../prop/PathDayStrip'
 import { BestTimesPane } from '../prop/BestTimesPane'
 import { radioModeOf } from '../../features/bestTimes'
-import { azimuthLabel, azimuthTitle } from '../../grid'
+import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
 import { BandTiles } from '../prop/BandTiles'
@@ -51,7 +51,7 @@ import { OpeningsLogPane } from '../prop/OpeningsLogPane'
 import { KpOutlookPane } from '../prop/KpOutlookPane'
 import { SolarTrends } from '../prop/SolarTrends'
 import { ClockPane } from '../prop/ClockPane'
-import { RotorPane } from '../prop/RotorPane'
+import { RotorPane, type RotorStation } from '../prop/RotorPane'
 import { AmpPane } from '../prop/AmpPane'
 import { MiniSpectrum } from '../MiniSpectrum'
 import { ContestCalendarPane } from '../ContestCalendarPane'
@@ -748,7 +748,7 @@ export const PANES: PaneDef[] = [
     // report its position keeps the pane and its STOP button; the hint used to name the
     // ADVANCED external-rotctld field, which is not where a rotator is set up. Beside a cockpit it
     // also shows the call in that cockpit's log entry, its bearing and a Point (`entryCall`).
-    expert: (c) => <RotorPane entryCall={c.entryCall} />,
+    expert: (c) => <RotorPane entryCall={c.entryCall} station={rotorStation(c)} />,
   },
   {
     id: 'amp',
@@ -927,4 +927,14 @@ export function validatePaneRegistry(): string[] {
   }
   for (const id of PANE_IDS) if (!seen.has(id)) errs.push(`PANE_IDS has ${id} but PANES does not`)
   return errs
+}
+
+/** The selected station as the Rotor box's bearing-only face draws it: its call, the short-path bearing and the
+ *  distance from your grid to its grid. Null without both grids. */
+function rotorStation(c: PaneContext): RotorStation | null {
+  const call = c.selectedCall
+  const me = gridToLatLon(c.myGrid)
+  const there = c.selGrid ? gridToLatLon(c.selGrid) : null
+  if (!call || !me || !there) return null
+  return { call, deg: bearingDeg(me, there), km: haversineKm(me, there), grid: c.selGrid }
 }

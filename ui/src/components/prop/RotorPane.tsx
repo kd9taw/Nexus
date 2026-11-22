@@ -53,6 +53,11 @@
 // the line also gives the next EME window with that station (the Moon above the horizon at both
 // ends). Rotators only: nothing here keys, tunes or corrects Doppler.
 //
+// NO ROTATOR, A STATION SELECTED: the box is the shared compass dial's bearing-only face (features/widgets/radio/
+// CompassDial, the operator's reference: the short-path line and the dashed long-path line with their bearings,
+// the bearing in the centre, SP / LP / DISTANCE / GRID under it), so a rotation direction is shown on the one
+// compass everywhere. It is a drawing with nothing to press: no rotator, nothing to point.
+//
 // IN THE DASHBOARD RAIL the pane is compact in a short box and grows into a taller or wider one: the
 // rose and the readings as big as the box holds, centred (rotorFit.ts measures the box; styles.css draws).
 import { useEffect, useRef, useState } from 'react'
@@ -79,6 +84,7 @@ import { FRESH, observe, shown as liveView, type Liveness } from '../../features
 import { fmtDistanceKm, useUnits } from '../../units'
 import { pointedTo, rotorPointAt } from '../rotorPointAt'
 import { useRotorFit } from './rotorFit'
+import { CompassDial } from '../../features/widgets/radio/CompassDial'
 
 const SIZE = 148
 const R = SIZE / 2 - 10
@@ -128,7 +134,15 @@ function noBearing(e: unknown): NoBearing {
 /** The station's last answer for line 2, and the call it answered for. */
 type EntryAim = { call: string } & ({ bearing: CallBearing } | { why: NoBearing })
 
-export function RotorPane({ entryCall = null }: { entryCall?: string | null } = {}) {
+/** The selected station as the bearing-only face draws it (no rotator configured). */
+export interface RotorStation {
+  call: string
+  deg: number
+  km: number
+  grid: string | null
+}
+
+export function RotorPane({ entryCall = null, station = null }: { entryCall?: string | null; station?: RotorStation | null } = {}) {
   // null = never read (no rotator / daemon down) → pane hides itself.
   const [az, setAz] = useState<number | null>(null)
   const [target, setTarget] = useState<number | null>(null)
@@ -272,7 +286,15 @@ export function RotorPane({ entryCall = null }: { entryCall?: string | null } = 
   // that is configured but not reporting keeps its whole control surface with an honest "—" where
   // the needle would be. A fake needle would be the dishonest half; a missing STOP button is the
   // dangerous one.
-  if (!shown) return <p className="pane-basic">{t('connect.pane.rotor.basic')}</p>
+  if (!shown)
+    return station ? (
+      <section className="rotor-pane rotor-pane--bearing panel">
+        <CompassDial azDeg={null} targetDeg={station.deg} targetCall={station.call} km={station.km} targetGrid={station.grid} />
+        <p className="pane-basic">{t('connect.pane.rotor.basic')}</p>
+      </section>
+    ) : (
+      <p className="pane-basic">{t('connect.pane.rotor.basic')}</p>
+    )
 
   const slew = (deg: number) => {
     const d = ((Math.round(deg) % 360) + 360) % 360
