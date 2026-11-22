@@ -24,7 +24,14 @@ export function QslGlyphCell({ q, extra }: { q: LoggedQso; extra: readonly (stri
   // record says of its cards, then every other service's state.
   const confirmed = glyphs.filter((g) => g.state === 'confirmed').map((g) => g.words)
   const rest = glyphs.filter((g) => g.state !== 'confirmed').map((g) => g.words)
-  const words = [...confirmed, award ? t('logbook.row.qsl.confirmed') : null, ...extra, ...rest]
+  const words = [
+    ...confirmed,
+    award ? t('logbook.row.qsl.confirmed') : null,
+    // Nothing confirmed it: said first, before what was sent where.
+    !confirmed.length && !award ? t('logbook.row.qsl.none') : null,
+    ...extra,
+    ...rest,
+  ]
     .filter(Boolean)
     .join(' · ')
   return (

@@ -212,6 +212,20 @@ interface DraftQso {
 
 /** The word the operator must type to arm the full-log purge. It is COMPARED
  * against what they type, so it is a token and not prose — translating it would move the gate. */
+/** A toolbar group's name, as its button and its tray say it. */
+function groupLabel(g: LogGroup): string {
+  switch (g) {
+    case 'import':
+      return t('logbook.group.import')
+    case 'export':
+      return t('logbook.group.export')
+    case 'sync':
+      return t('logbook.group.sync')
+    case 'tools':
+      return t('logbook.group.tools')
+  }
+}
+
 /** The docked card's least width (`.log-dock` min-width, 18rem) and what the panel's edges, borders and
  *  the gap between table and card take, in the app's own px: the dock needs both beside the table. */
 const DOCK_MIN_PX = 288
@@ -2574,8 +2588,8 @@ export function Logbook({
               style={{ display: 'none' }}
               onChange={onPotaFile}
             />
-            {groupButton('import', t('logbook.group.import'), t('logbook.group.import.title'))}
-            {groupButton('export', t('logbook.group.export'), t('logbook.group.export.title'))}
+            {groupButton('import', groupLabel('import'), t('logbook.group.import.title'))}
+            {groupButton('export', groupLabel('export'), t('logbook.group.export.title'))}
             <button
               type="button"
               className="export-btn"
@@ -2594,8 +2608,8 @@ export function Logbook({
                   ? t('logbook.lotw.upload.labelCount', { count: unsentLotw })
                   : t('logbook.lotw.upload.label')}
             </button>
-            {groupButton('sync', t('logbook.group.sync'), t('logbook.group.sync.title'))}
-            {groupButton('tools', t('logbook.group.tools'), t('logbook.group.tools.title'))}
+            {groupButton('sync', groupLabel('sync'), t('logbook.group.sync.title'))}
+            {groupButton('tools', groupLabel('tools'), t('logbook.group.tools.title'))}
             <button
               type="button"
               className="export-btn"
@@ -2612,7 +2626,7 @@ export function Logbook({
             id={trayId}
             className="log-tray"
             role="group"
-            aria-label={t(`logbook.group.${tray}`)}
+            aria-label={groupLabel(tray)}
             onKeyDown={(e) => {
               if (e.key !== 'Escape') return
               e.preventDefault()

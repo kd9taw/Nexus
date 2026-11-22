@@ -137,6 +137,9 @@
 }
 
 /* ── The day band: the first contact of each UTC day carries its day above its cells ────────────── */
+.logbook-table .logbook-row[data-day] {
+  row-gap: 0;
+}
 .logbook-table .logbook-row[data-day]::before {
   content: attr(data-day);
   grid-column: 1 / -1;
