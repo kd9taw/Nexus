@@ -7142,6 +7142,8 @@ export const JA: PartialCatalog = {
   "settings.workspace.scale.cap.label": "最大拡大率（自動はこれを超えません）",
   "settings.workspace.scale.cap.aria": "UI最大拡大率",
   "settings.workspace.scale.cap.unreachable": "このウィンドウでは{{fits}}%までしか収まりません — より大きなウィンドウやモニターで{{wanted}}%が使えるようになります。",
+  "settings.workspace.scale.overFloor": "{{max}}%を超えると、このウィンドウではレイアウトの領域が1366×768未満になります。より大きなウィンドウやモニターならさらに拡大できます。",
+  "settings.workspace.scale.belowFloor": "完全なレイアウトを表示するには、ディスプレイの拡大率を下げてください。",
   "settings.workspace.scale.auto.hint.tooSmall": "インターフェイス全体が切れずに収まるようウィンドウに合わせます（現在{{scale}}%）。このウィンドウでは{{fits}}%が上限です — ウィンドウを大きくするまで最大値を上げても効果はありません。手動に切り替えれば、より大きな拡大率を強制できます。",
   "settings.workspace.scale.auto.hint.limited": "インターフェイス全体が切れずに収まるようウィンドウに合わせます（現在{{scale}}%）。このウィンドウでは{{fits}}%まで収まります。それ以上はより大きなウィンドウかモニターが必要です。ウォーターフォールの精細さは保たれます。",
   "settings.workspace.scale.auto.hint.full": "インターフェイス全体が切れずに収まるようウィンドウに合わせます（現在{{scale}}%）。ウォーターフォールの精細さは保たれます。大型モニターでは最大値を上げてください。",

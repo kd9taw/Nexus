@@ -92,29 +92,31 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD_150, FLOOR_150, LAPTOP, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__digishell-api.ts')
-/** [window (probe/sizes.mjs), pinned UI scale or null for the app's own fit]. The floor at the app's 100 % is the
- *  smallest supported screen; 1366×768 at the app's 175 % is the same effective window unscaled. 900×600, 700×800,
- *  1280×720 and 1200×750 are windows below any supported screen (dragged small), kept for the xs layout and the
- *  measured faults this probe was written after. */
+/** [window (probe/sizes.mjs), pinned UI scale or null for the app's own fit]. BELOW_FLOOR at the app's 100 % is the
+ *  smallest supported screen; 1366×768 at 100 % is the floor screen (a stored 150 or 175 % pin applies 100 % there). The
+ *  app's own 150 and 175 % stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so the windows this probe was
+ *  written after (900×600, 700×800 and 1280×720 at 175 %, 1366×768 and 1920×1080 at 150 %) are drawn at their EFFECTIVE
+ *  size at the app's 100 % (514×342, 400×457, 731×411, and the OS's 150 % on those screens): the same layouts, kept as
+ *  this transmit-safety probe's rows. 1200×750 is a window below any supported screen (dragged small). */
 const SIZES = [
-  [offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '175'], [LAPTOP, '150'],
-  [FHD, '150'], [offMatrix(1200, 750), null],
+  [offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [LAPTOP, '100'], [FLOOR_150, '100'],
+  [FHD_150, '100'], [offMatrix(1200, 750), null],
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
-const SMALL = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150'], [offMatrix(1200, 750), null]]
+const SMALL = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null]]
 const VIEWS = [['SSTV', 'sstv', 'main.sstv-view', SIZES, true], ['RTTY', 'rtty', 'main.rtty-cockpit', SIZES, true],
   ['PSK', 'psk', 'main.psk-cockpit', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
   ['JS8', 'js8', 'main.js8-cockpit', SMALL, true], ['JTTY', 'jtty', 'main.jtty-cockpit', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screen, which has none of the rest to run (Operate has no `.cockpit-txstrip`). */
 const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]']]
-const COVER_SIZES = [[offMatrix(900, 600), '175'], [offMatrix(700, 800), '175'], [FLOOR, '100'], [offMatrix(1280, 720), '175'], [LAPTOP, '150']]
+const COVER_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60
 const PLANT = ".cockpit-header-pinned, .cockpit-header-pinned[data-pin='off'] { position: sticky !important; top: 0 !important; z-index: 9 !important }"
@@ -134,12 +136,11 @@ const TOAST_LABEL = 'Test CAT'
 const TOAST_SEEN = '.ui-toast { pointer-events: auto !important }'
 /** Check 13's pages: where a pop-up up broke check 4, 9 or 10 (measured); the last, CW at 1366×768, 175 %, is where a notice
  *  raised after a mouse click expired unseen (check 15). */
-const TOASTED = [['CW', 'cw', 'main.cw-cockpit', [FLOOR, '100']], ['CW', 'cw', 'main.cw-cockpit', [LAPTOP, '150']],
-  ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(700, 800), '175']], ['JS8', 'js8', 'main.js8-cockpit', [offMatrix(700, 800), '175']],
-  ['CW', 'cw', 'main.cw-cockpit', [offMatrix(700, 800), '175']], ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(900, 600), '175']],
-  ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(1280, 720), '175']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(900, 600), '175']],
-  ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(700, 800), '175']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(1280, 720), '175']],
-  ['CW', 'cw', 'main.cw-cockpit', [LAPTOP, '175']]]
+const TOASTED = [['CW', 'cw', 'main.cw-cockpit', [BELOW_FLOOR, '100']], ['CW', 'cw', 'main.cw-cockpit', [FLOOR_150, '100']],
+  ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['JS8', 'js8', 'main.js8-cockpit', [offMatrix(400, 457), '100']],
+  ['CW', 'cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(514, 342), '100']],
+  ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(731, 411), '100']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(514, 342), '100']],
+  ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(400, 457), '100']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(731, 411), '100']]]
 /** Check 15: the clicked mode button's centre, the shell at the top and every notice gone (null where none can be clicked). */
 const clickTarget = (sel) => `(async () => {
   const T = await import('/src/toast.ts')
@@ -152,14 +153,16 @@ const clickTarget = (sel) => `(async () => {
   await new Promise((r) => setTimeout(r, 300))
   const hit = (b) => { const q = b.getBoundingClientRect(); if (q.width < 1 || q.height < 1) return null; const x = q.left + q.width / 2, y = q.top + q.height / 2
     const h = document.elementFromPoint(x, y); return h != null && b.contains(h) ? { x, y } : null }
-  const own = [...document.querySelectorAll('button.mode-btn.active')].map(hit).find(Boolean)
-  return own ?? [...document.querySelectorAll('button.mode-btn')].map(hit).find(Boolean) ?? null
+  // The screen's own mode button: the shell's section button in its second row (the old top bar's mode buttons where a
+  // window still draws them).
+  const own = [...document.querySelectorAll('button.mode-btn.active, .shell-sections button.shell-section.active')].map(hit).find(Boolean)
+  return own ?? [...document.querySelectorAll('button.mode-btn, .shell-sections button.shell-section')].map(hit).find(Boolean) ?? null
 })()`
 /** Check 15, after the click: the focus it left, then a timed notice read every 100 ms until it expires. */
 const NOTICE = 'TX was turned back on'
 const noticeSeen = `(async () => {
   const a = document.activeElement
-  const focused = a && a.matches('button.mode-btn') ? (a.matches(':focus-visible') ? 'keyboard' : 'mouse') : 'none'
+  const focused = a && a.matches('button.mode-btn, .shell-sections button.shell-section') ? (a.matches(':focus-visible') ? 'keyboard' : 'mouse') : 'none'
   const T = await import('/src/toast.ts')
   T.pushToast(${JSON.stringify(NOTICE)}, 'info')
   const cut = (a, b) => { const q = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) }; return q.right > q.left && q.bottom > q.top ? q : null }
@@ -881,48 +884,51 @@ try {
     if (m.jump.hits.length) red(`${name}: in the frame a scroll lands, the notice stands over a stop control on ${m.jump.hits.length} of ${m.jump.n} jumps (${m.jump.hits.slice(0, 6).join(', ')})`)
     for (const r of [...reds(name, m), ...coverReds(name, m.cover), ...focusReds(name, m), ...pinReds(name, m)]) red(r)
   }
-  // THE CONTROL.
-  const size = [offMatrix(900, 600), '175']
+  // THE CONTROL. The controls plant their faults on the windows they were measured on; the app's own 150 and 175 % no
+  // longer reach those on a small window (the comfort-floor ceiling), so each is drawn at its EFFECTIVE size at the app's
+  // 100 %: 900×600 at 175 % is a 514×342 window, 700×800 at 175 % a 400×457 one, and 1366×768 at 150 % is the OS's 150 %.
+  const TINY = offMatrix(514, 342)
+  const size = [TINY, '100']
   const m = await measureAt('sstv', 'main.sstv-view', size, PLANT, false)
   const caught = m ? reds(`SSTV at ${tagOf(size)} (planted)`, m).filter((r) => r.includes('the header covers')) : []
   if (caught.length === 0) red('CONTROL FAILED — a header forced to stick on top covered nothing the probe could see; check 1 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught[0]} (caught)`)
-  const size2 = [LAPTOP, '150']
+  const size2 = [LAPTOP, '100']
   const m2 = await measureAt('rtty', 'main.rtty-cockpit', size2, NO_LIFT)
   const caught2 = m2 ? reds(`RTTY at ${tagOf(size2)} (lift removed)`, m2).filter((r) => r.includes('items covered')) : []
   if (caught2.length === 0) red('CONTROL FAILED — a header held under the strip with its menu open covered no item; check 4 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught2[0]} (caught)`)
-  const size3 = [offMatrix(900, 600), '175']
+  const size3 = [TINY, '100']
   const m3 = await measureAt('rtty', 'main.rtty-cockpit', size3, NO_FOLD, false)
   const caught3 = m3 ? reds(`RTTY at ${tagOf(size3)} (fold removed)`, m3).filter((r) => r.includes('stop or send control not reachable')) : []
   if (caught3.length === 0) red('CONTROL FAILED — a dock kept whole where it does not fit covered no stop or send control; check 5 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught3[0]} (caught)`)
-  const size4 = [offMatrix(700, 800), '175']
+  const size4 = [offMatrix(400, 457), '100']
   const m4 = await measureAt('rtty', 'main.rtty-cockpit', size4, NO_CLAMP)
   const caught4 = m4 ? reds(`RTTY at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
   if (caught4.length === 0) red('CONTROL FAILED — an unclamped ⊞ Panels menu stayed inside the window; check 4 cannot see an overhang')
   else console.log(`digishell-probe: CONTROL — ${caught4[0]} (caught)`)
-  const size5 = [LAPTOP, '150']
+  const size5 = [FLOOR_150, '100']
   const m5 = await measureAt('cw', 'main.cw-cockpit', size5, NO_FIT)
   const caught5 = m5 ? reds(`CW at ${tagOf(size5)} (menu sizing removed)`, m5).filter((r) => r.includes('runs past')) : []
   if (caught5.length === 0) red('CONTROL FAILED — a ⊞ Panels menu sized at 0.7 × the window, opening downward, stayed inside it; check 4b cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught5[0]} (caught)`)
-  const size6 = [FLOOR, '100']
+  const size6 = [BELOW_FLOOR, '100']
   const m6 = await measureAt('phone', 'main.phone-cockpit', size6, OVER_STOP, false, true)
   const caught6 = m6 ? coverReds(`Phone at ${tagOf(size6)} (menu planted over the stop)`, m6.cover).filter((r) => r.includes('under the menu')) : []
   if (caught6.length === 0) red('CONTROL FAILED — a menu planted over the whole shell left the stop button clear; check 8 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught6[0]} (caught)`)
-  const size7 = [offMatrix(1280, 720), '175']
+  const size7 = [offMatrix(1280, 720), '100']
   const m7 = await measureAt('cw', 'main.cw-cockpit', size7, TINY_MENU, false, true)
   const caught7 = m7 ? coverReds(`CW at ${tagOf(size7)} (menu held to 20 px)`, m7.cover).filter((r) => r.includes('px tall')) : []
   if (caught7.length === 0) red('CONTROL FAILED — a menu held to 20 px passed as tall enough; the short-menu check cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught7[0]} (caught)`)
-  const size8 = [offMatrix(900, 600), '175']
+  const size8 = [TINY, '100']
   const m8 = await measureAt('rtty', 'main.rtty-cockpit', size8, KEEP_OVER_ALL, false, true)
   const caught8 = m8 ? focusReds(`RTTY at ${tagOf(size8)} (keep row planted over the shell)`, m8).filter((r) => r.includes('hidden on')) : []
   if (caught8.length === 0) red('CONTROL FAILED — a keep row planted over the whole shell hid no focused control; check 9 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught8[0].slice(0, 110)} (caught)`)
-  const size9 = [offMatrix(900, 600), '175']
+  const size9 = [TINY, '100']
   const m9 = await measureAt('jtty', 'main.jtty-cockpit', size9, null, false, true, false, "addEventListener('pointerup', () => setTimeout(() => { shell.scrollTop += 60 }, 0), true); addEventListener('focus', () => { shell.scrollTop += 60 })")
   const caught9 = m9 ? pinReds(`JTTY at ${tagOf(size9)} (a press and a regain planted to scroll)`, m9) : []
   for (const what of ['a press moved', 'a window regain moved']) {
@@ -930,7 +936,7 @@ try {
     if (!c) red(`CONTROL FAILED — a planted scroll passed: "${what}" cannot fail`)
     else console.log(`digishell-probe: CONTROL — ${c.slice(0, 110)} (caught)`)
   }
-  const size10 = [FLOOR, '100']
+  const size10 = [BELOW_FLOOR, '100']
   const m10 = await measureAt('cw', 'main.cw-cockpit', size10, TOAST_EVERYWHERE, true, false, false, null, true)
   const caught10 = m10 ? reds(`CW at ${tagOf(size10)} (a notice column over the whole right side)`, m10).filter((r) => r.includes('items covered') || r.includes('not reachable by the menu')) : []
   if (caught10.length === 0) red('CONTROL FAILED — a notice over the whole right side of the window covered no item of an open menu; check 13 cannot fail')
