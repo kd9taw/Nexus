@@ -10827,7 +10827,7 @@ export const RU: PartialCatalog = {
   "radioWidgets.compass.live": "Поворотное устройство · онлайн",
   "radioWidgets.compass.bearingOnly": "Нет поворотного устройства · только азимут",
   "radioWidgets.compass.currentAz": "Текущий AZ",
-  "radioWidgets.compass.noRotator": "Нет поворотного устройства",
+  "radioWidgets.compass.noRotator": "Нет ОПУ",
   "radioWidgets.compass.target": "Цель",
   "radioWidgets.compass.beam": "Луч",
   "radioWidgets.compass.distance": "Расстояние",
@@ -10840,6 +10840,6 @@ export const RU: PartialCatalog = {
   "radioWidgets.compass.s": "Ю",
   "radioWidgets.compass.w": "З",
   "radioWidgets.plan.guide.fcc": "Ориентир по бэнд-плану: план США (поддиапазоны FCC; на 160 м бэнд-план ARRL): CW, цифра, телефон. Он никогда не ограничивает передачу.",
-  "radioWidgets.plan.guide.iaru": "Ориентир по бэнд-плану: бэнд-план IARU Района 1: CW, цифра, телефон. Он никогда не ограничивает передачу.",
+  "radioWidgets.plan.guide.iaru": "Ориентир по бэнд-плану: бэнд-план IARU Района 1, который Nexus показывает для любой станции за пределами США: CW, цифра, телефон. Он никогда не ограничивает передачу.",
   "radioWidgets.compass.grid": "Квадрат",
 }

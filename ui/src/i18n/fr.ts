@@ -10877,6 +10877,6 @@ export const FR: PartialCatalog = {
   "radioWidgets.compass.s": "S",
   "radioWidgets.compass.w": "O",
   "radioWidgets.plan.guide.fcc": "Repère du plan de bande : le plan des États-Unis (sous-bandes de la FCC ; sur 160 m le plan de bande de l’ARRL) : CW, données, phonie. Il ne limite jamais vos émissions.",
-  "radioWidgets.plan.guide.iaru": "Repère du plan de bande : le plan de bande de l’IARU Région 1 : CW, données, phonie. Il ne limite jamais vos émissions.",
+  "radioWidgets.plan.guide.iaru": "Repère du plan de bande : le plan de bande de l’IARU Région 1, que Nexus affiche pour toute station hors des États-Unis : CW, données, phonie. Il ne limite jamais vos émissions.",
   "radioWidgets.compass.grid": "Locator",
 }

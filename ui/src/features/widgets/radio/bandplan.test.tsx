@@ -172,7 +172,9 @@ describe('the band-plan bar', () => {
     expect(pct(us.querySelector('.rw-plan-seg[data-kind="phone"]')!, 'left')).toBeCloseTo((0.125 / 0.3) * 100, 3)
     cleanup()
     const r1 = render(<BandPlanBar band="40m" lines="iaru" dialMhz={7.2} privileges={null} />).container
-    expect(r1.querySelector('.rw-plan')!.getAttribute('title')).toMatch(/IARU Region 1/)
+    // The engine has only the US lines and Region 1's: the tooltip says Region 1 is drawn for every
+    // station outside the US, a Canadian or a Region 3 station included.
+    expect(r1.querySelector('.rw-plan')!.getAttribute('title')).toMatch(/IARU Region 1 band plan, which Nexus draws for every station outside the US/)
     expect(pct(r1.querySelector('.rw-plan-seg[data-kind="phone"]')!, 'left')).toBeCloseTo((0.053 / 0.3) * 100, 3)
   })
 

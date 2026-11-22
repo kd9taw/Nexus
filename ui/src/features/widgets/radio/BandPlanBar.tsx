@@ -21,11 +21,12 @@ import './radio.css'
 const CW = 'CW'
 const name = (k: PlanKind) => (k === 'cw' ? CW : k === 'data' ? t('radioWidgets.plan.data') : t('radioWidgets.plan.phone'))
 
-/** The frequencies printed under the bar: the band's edges and the round steps between them, at most six. */
+/** The frequencies printed under the bar: the band's edges and the round steps between them, at most
+ *  five, none closer to an edge than three quarters of a step (the labels are six characters wide). */
 export function planTicks(lo: number, hi: number): number[] {
-  const step = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5].find((st) => (hi - lo) / st <= 5) ?? 1
+  const step = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5].find((st) => (hi - lo) / st <= 4) ?? 1
   const out = [lo]
-  for (let f = Math.ceil(lo / step - 1e-9) * step; f < hi - step / 2; f += step) if (f - lo > step / 2) out.push(Math.round(f * 1000) / 1000)
+  for (let f = Math.ceil(lo / step - 1e-9) * step; f < hi - (step * 3) / 4; f += step) if (f - lo > (step * 3) / 4) out.push(Math.round(f * 1000) / 1000)
   out.push(hi)
   return out
 }

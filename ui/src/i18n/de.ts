@@ -10867,6 +10867,6 @@ export const DE: PartialCatalog = {
   "radioWidgets.compass.s": "S",
   "radioWidgets.compass.w": "W",
   "radioWidgets.plan.guide.fcc": "Bandplan-Orientierung: der US-Plan (FCC-Teilbänder; auf 160 m der ARRL-Bandplan): CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
-  "radioWidgets.plan.guide.iaru": "Bandplan-Orientierung: der IARU-Region-1-Bandplan: CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
+  "radioWidgets.plan.guide.iaru": "Bandplan-Orientierung: der IARU-Region-1-Bandplan, den Nexus für jede Station außerhalb der USA zeigt: CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
   "radioWidgets.compass.grid": "Locator",
 }

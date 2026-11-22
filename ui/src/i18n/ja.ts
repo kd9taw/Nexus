@@ -10860,6 +10860,6 @@ export const JA: PartialCatalog = {
   "radioWidgets.compass.s": "S",
   "radioWidgets.compass.w": "W",
   "radioWidgets.plan.guide.fcc": "バンドプランの目安：米国のプラン（FCCのサブバンド、160 mはARRLバンドプラン）：CW・データ・電話。送信を制限することはありません。",
-  "radioWidgets.plan.guide.iaru": "バンドプランの目安：IARU第1地域のバンドプラン：CW・データ・電話。送信を制限することはありません。",
+  "radioWidgets.plan.guide.iaru": "バンドプランの目安：IARU第1地域のバンドプラン（Nexusは米国外のすべての局にこれを表示します）：CW・データ・電話。送信を制限することはありません。",
   "radioWidgets.compass.grid": "グリッド",
 }

@@ -32,14 +32,14 @@
   position: relative;
   display: block;
   min-width: 0;
-  height: 1.6em;
+  height: 1.8em;
 }
 .rw-bar-scale {
   position: absolute;
   inset: 0 0 auto 0;
-  height: 0.9em;
+  height: 1em;
   font-family: var(--font-mono);
-  font-size: 0.8em;
+  font-size: 1em;
   line-height: 1;
   color: var(--text-faint);
 }
@@ -177,7 +177,7 @@
 }
 .rw-plan-segs {
   position: relative;
-  height: 1.1em;
+  height: 1.4em;
   border-radius: 3px;
   overflow: hidden;
   background: var(--bg-elev-2);
@@ -187,10 +187,10 @@
   top: 0;
   bottom: 0;
   font-family: var(--font-sans);
-  font-size: 0.78em;
+  font-size: 1em;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: 1.45;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -225,7 +225,7 @@
   position: absolute;
   top: 0;
   width: 2px;
-  height: 1.6em;
+  height: 1.9em;
   margin-left: -1px;
   background: var(--readout, var(--text));
 }
@@ -238,7 +238,7 @@
   height: 1.3em;
   margin-top: 0.2em;
   font-family: var(--font-mono);
-  font-size: 0.82em;
+  font-size: 1em;
   color: var(--text-faint);
 }
 
@@ -390,7 +390,9 @@
 }
 .rw-compass-reads {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Four in a row where four fit at 8em each, else two: never three and one. The 999 multiplier flips
+     the clamp between its quarter and its half at that width (no size-based @media). */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(calc((100% - 1.2em) / 4), calc((33.2em - 100%) * 999), calc((100% - 0.4em) / 2)), 1fr));
   gap: 0.4em;
   margin-top: 0.4em;
   font-size: var(--fs-label, 12px);
@@ -403,10 +405,12 @@
   background: var(--bg);
 }
 .rw-compass-read dt {
-  font-size: 0.85em;
   color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rw-compass-read dd {
   margin: 0;

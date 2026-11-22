@@ -11,7 +11,7 @@
 // It is a display: it draws no control.
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import { CompassDial, compassPoint, signedDelta } from './CompassDial'
+import { CompassDial, HUB_LINES, compassPoint, signedDelta } from './CompassDial'
 import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
 import { setUnitsMirror } from '../../../units'
 
@@ -134,6 +134,41 @@ describe('the compass is a display', () => {
       expect(colourOn(container.querySelector('.rw-compass-card')!, mode, 'fill')).not.toBe(accent)
     })
   }
+})
+
+describe('the hub', () => {
+  const subs = (c: HTMLElement) => [...c.querySelectorAll('.rw-compass-sub')]
+
+  it('says where the rotator is on one line and the turn still to go on the next, each inside the hub', () => {
+    const { container } = render(<CompassDial azDeg={118.4} targetDeg={135} />)
+    expect(subs(container).map((x) => x.textContent)).toEqual(['CURRENT AZ', 'Δ 16.6°'])
+    for (const [i, line] of subs(container).entries()) {
+      const y = Number(line.getAttribute('y')) - 150
+      // The line's whole height (its baseline and its cap height above it) stays inside the hub circle
+      // over the width it may take.
+      const half = HUB_LINES[i].maxWidth / 2
+      for (const dy of [y, y - 9]) expect(Math.hypot(half, dy), `line ${i}`).toBeLessThanOrEqual(HUB_LINES.r)
+    }
+  })
+
+  it('fits a line the font draws wider than the hub allows, and leaves one that fits alone', () => {
+    const proto = SVGElement.prototype as unknown as { getComputedTextLength?: () => number }
+    const before = proto.getComputedTextLength
+    try {
+      proto.getComputedTextLength = () => 500
+      const wide = render(<CompassDial azDeg={null} targetDeg={78} />).container
+      const line = subs(wide)[0]
+      expect(line.getAttribute('textLength')).toBe(String(HUB_LINES[0].maxWidth))
+      expect(line.getAttribute('lengthAdjust')).toBe('spacingAndGlyphs')
+      cleanup()
+      proto.getComputedTextLength = () => 40
+      const narrow = render(<CompassDial azDeg={null} targetDeg={78} />).container
+      expect(subs(narrow)[0].hasAttribute('textLength')).toBe(false)
+    } finally {
+      if (before) proto.getComputedTextLength = before
+      else delete proto.getComputedTextLength
+    }
+  })
 })
 
 describe('the compact face', () => {

@@ -4,8 +4,8 @@
 // TWO FORMS, ONE ROSE
 //   · LIVE ROTATOR (`azDeg` a number): the needle and the beam wedge on the rotator's heading, the
 //     target marker where the selected station lies with its call and bearing printed beside it, the
-//     heading in the centre with the turn still to go (Δ, the short way), and AZ / TARGET / Δ / BEAM
-//     below.
+//     heading in the centre with the turn still to go (Δ, the short way) on its own line under it, and
+//     AZ / TARGET / Δ / BEAM below. The hub's small lines stay inside the hub (HUB_LINES).
 //   · NO ROTATOR (`azDeg` null): the short-path line to the station and the dashed long-path line
 //     opposite it, each with its mark and bearing printed on it, the bearing in the centre, and SP / LP /
 //     DISTANCE / GRID below.
@@ -24,6 +24,7 @@
 //     dial's caret), the target in amber (pending: where the antenna is going); the rose, the letters,
 //     the paths and the readouts are neutral ink.
 //   · Its words are its accessible name.
+import { useLayoutEffect, useRef } from 'react'
 import { t } from '../../../i18n'
 import { fmtDistanceKm, useUnits } from '../../../units'
 import './radio.css'
@@ -31,7 +32,7 @@ import './radio.css'
 const CX = 150
 const CY = 150
 const R_FACE = 140
-const R_HUB = 60
+const R_HUB = 66
 /** The default beam width, degrees: a typical HF Yagi's half-power width. */
 export const DEFAULT_BEAM_DEG = 60
 /** The path marks, as operators write them. */
@@ -115,8 +116,40 @@ function CompactCompass({ azDeg, beamDeg = DEFAULT_BEAM_DEG, px = COMPACT_PX }: 
   )
 }
 
+/** The hub's two small lines under the heading: where each sits below the centre and the widest it may
+ *  draw while every part of it stays inside the hub circle (`r`). */
+export const HUB_LINES = Object.assign(
+  [
+    { dy: 26, maxWidth: 104 },
+    { dy: 41, maxWidth: 88 },
+  ] as const,
+  { r: R_HUB },
+)
+
+/** A hub line, fitted: where the font draws it wider than the hub allows (a long translation, a wide
+ *  fallback face), it is pressed to the hub's width rather than run over the face. Measured after layout;
+ *  a line that fits is left alone. */
+function HubLine({ line, text }: { line: 0 | 1; text: string }) {
+  const ref = useRef<SVGTextElement>(null)
+  const { dy, maxWidth } = HUB_LINES[line]
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.removeAttribute('textLength')
+    el.removeAttribute('lengthAdjust')
+    if (typeof el.getComputedTextLength !== 'function' || el.getComputedTextLength() <= maxWidth) return
+    el.setAttribute('textLength', String(maxWidth))
+    el.setAttribute('lengthAdjust', 'spacingAndGlyphs')
+  }, [text, maxWidth])
+  return (
+    <text ref={ref} className="rw-compass-sub" x={CX} y={CY + dy} textAnchor="middle">
+      {text}
+    </text>
+  )
+}
+
 /** Where a label sits on the face: just outside the hub, clear of the numbers' ring, along its bearing. */
-const R_LABEL = R_HUB + 22
+const R_LABEL = R_HUB + 19
 
 function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, targetGrid = null, beamDeg = DEFAULT_BEAM_DEG }: CompassDialProps) {
   const units = useUnits()
@@ -217,8 +250,6 @@ function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, ta
           <>
             <line className="rw-compass-path" data-path="sp" x1={compassPoint(targetDeg, R_HUB)[0]} y1={compassPoint(targetDeg, R_HUB)[1]} x2={compassPoint(targetDeg, R_FACE)[0]} y2={compassPoint(targetDeg, R_FACE)[1]} />
             <line className="rw-compass-path" data-path="lp" x1={compassPoint(lp!, R_HUB)[0]} y1={compassPoint(lp!, R_HUB)[1]} x2={compassPoint(lp!, R_FACE)[0]} y2={compassPoint(lp!, R_FACE)[1]} />
-            {label('sp', targetDeg, SP)}
-            {label('lp', lp!, LP)}
           </>
         )}
         {live && (
@@ -233,18 +264,20 @@ function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, ta
             {targetCall ? <title>{`${targetCall} ${Math.round(targetDeg)}°`}</title> : null}
           </path>
         )}
-        {live && targetDeg != null && label('target', targetDeg, targetCall)}
         <circle className="rw-compass-hub" cx={CX} cy={CY} r={R_HUB} />
         <text className="rw-compass-az" x={CX} y={CY + 8} textAnchor="middle">
           {live ? `${azDeg.toFixed(1)}°` : targetDeg != null ? `${Math.round(targetDeg)}° ${SP}` : '—'}
         </text>
-        <text className="rw-compass-sub" x={CX} y={CY + 26} textAnchor="middle">
-          {live
-            ? delta != null
-              ? `${t('radioWidgets.compass.currentAz').toUpperCase()} · ${DELTA} ${Math.abs(delta).toFixed(1)}°`
-              : t('radioWidgets.compass.currentAz').toUpperCase()
-            : t('radioWidgets.compass.noRotator').toUpperCase()}
-        </text>
+        <HubLine line={0} text={live ? t('radioWidgets.compass.currentAz').toUpperCase() : t('radioWidgets.compass.noRotator').toUpperCase()} />
+        {delta != null && <HubLine line={1} text={`${DELTA} ${Math.abs(delta).toFixed(1)}°`} />}
+        {/* The printed labels last, over the hub's rim, on their halo. */}
+        {!live && targetDeg != null && (
+          <>
+            {label('sp', targetDeg, SP)}
+            {label('lp', lp!, LP)}
+          </>
+        )}
+        {live && targetDeg != null && label('target', targetDeg, targetCall)}
       </svg>
       {readouts.length > 0 && (
         <dl className="rw-compass-reads">

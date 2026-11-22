@@ -8,6 +8,9 @@
 // edges the band menu uses (band.ts `bandRangeForLabel`). The engine reads a station in the US (the
 // United States, Alaska, Hawaii: `dxcc::is_us_state_entity`) by the FCC sub-band lines, which bind it by
 // law, and every other station, or one it cannot place, by the IARU Region 1 plan (`classify_spot_mode`).
+// There are only these two: the engine has no Region 2 or Region 3 lines (its `HfLines::Iaru` notes
+// that Region 3 shares Region 1's lines on most bands), so a Canadian or a Region 3 station is drawn
+// Region 1's lines too, and the tooltip says exactly that.
 // This bar reads the OPERATOR'S station the same way (`planLinesFor`, over the operator's call), so a
 // European operator is never shown US edges. A test reads model.rs and dxcc.rs and fails when the two
 // drift.

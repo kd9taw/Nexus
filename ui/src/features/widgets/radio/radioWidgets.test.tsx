@@ -21,7 +21,10 @@ import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores
 import { RADIO_WIDGETS } from './radioWidgets'
 import { NeedleMeter } from './NeedleMeter'
 import { CompassDial } from './CompassDial'
-import { valueOn } from './radioCascade.testkit'
+import { BODY_PX, fontPxOn, valueOn } from './radioCascade.testkit'
+import { MeterBars } from './MeterBars'
+import { BandPlanBar, planTicks } from './BandPlanBar'
+import { BAND_PLANS } from './bandPlan'
 import { publishRadio } from '../../selfFed/radio'
 import { setSwrCutoffMirror } from '../../../swrCutoff'
 import { publishShellChrome, type ShellChrome } from '../../selfFed/shell'
@@ -168,7 +171,7 @@ describe('the drawn faces stay readable at their floor', () => {
   // (minWidthEm, which the board never squeezes a cell under) is what keeps them readable. At Normal text
   // size an em on the board is the body's 14 px; the face's box is the floor less the pane body's padding
   // (2 × 8 px), the frame's border and the face's own border (2 × 1 px each).
-  const EM_PX = 14
+  const EM_PX = BODY_PX
   const INSET_PX = 20
   const FLOOR_PX = 12
   const faces: [string, () => ReturnType<typeof render>][] = [
@@ -191,4 +194,44 @@ describe('the drawn faces stay readable at their floor', () => {
       }
       cleanup()
     })
+})
+
+describe('the printed words are readable', () => {
+  // Words set in the page's own text (not drawn in a face's units) keep their size at any width: each
+  // must compute to 12 px or more at Normal text size, in both themes.
+  const FLOOR_PX = 12
+  const views: [string, () => ReturnType<typeof render>, string][] = [
+    ['the bar stack', () => render(<MeterBars readings={{ sDb: 5, poW: 50, swr: 1.3, alc: 0.4, compDb: 13 }} limits={{ ratedW: 100, setW: 80, swrCutoff: null, swrVerified: true }} />), '.rw-bar-mark, .rw-bar-name, .rw-bar-value'],
+    ['the band-plan bar', () => render(<BandPlanBar band="20m" lines="fcc" dialMhz={14.25} privileges={null} />), '.rw-plan-name, .rw-plan-tick'],
+    ['the band-plan bar, no plan', () => render(<BandPlanBar band="60m" lines="fcc" dialMhz={5.35} privileges={null} />), '.rw-plan-none'],
+    ['the compass', () => render(<CompassDial azDeg={null} targetDeg={78} targetCall="VK2ABC" km={15870} targetGrid="QF56" />), '.rw-compass-caption, .rw-compass-read dt, .rw-compass-read dd'],
+  ]
+  for (const mode of ['dark', 'light'] as const)
+    for (const [what, draw, sel] of views)
+      it(`${what}: every printed word at ${FLOOR_PX} px or more (${mode})`, () => {
+        const els = [...draw().container.querySelectorAll(sel)]
+        expect(els.length, sel).toBeGreaterThan(0)
+        for (const el of els) expect(fontPxOn(el, mode), `${el.className || el.tagName} "${el.textContent}"`).toBeGreaterThanOrEqual(FLOOR_PX)
+        cleanup()
+      })
+
+  it('the band-plan bar’s frequencies never overlap at the widget’s floor, on any band, in either plan', () => {
+    // Monospaced digits: each glyph advances 0.6 em. The first tick hangs right of its mark, the last
+    // left of it, the rest are centred (radio.css .rw-plan-tick).
+    const c = render(<BandPlanBar band="20m" lines="fcc" dialMhz={14.25} privileges={null} />).container
+    const tickPx = fontPxOn(c.querySelector('.rw-plan-tick')!, 'dark')
+    cleanup()
+    const floor = RADIO_WIDGETS.find((w) => w.id === 'bandPlan')!.minWidthEm
+    const width = floor * BODY_PX - 18
+    for (const lines of ['fcc', 'iaru'] as const)
+      for (const b of BAND_PLANS[lines]) {
+        const ticks = planTicks(b.lo, b.hi)
+        const boxes = ticks.map((f, i) => {
+          const w = f.toFixed(3).length * 0.6 * tickPx
+          const x = ((f - b.lo) / (b.hi - b.lo)) * width
+          return i === 0 ? [x, x + w] : i === ticks.length - 1 ? [x - w, x] : [x - w / 2, x + w / 2]
+        })
+        for (let i = 1; i < boxes.length; i++) expect(boxes[i][0] - boxes[i - 1][1], `${lines} ${b.band}: ${ticks[i - 1]} and ${ticks[i]}`).toBeGreaterThanOrEqual(4)
+      }
+  })
 })
