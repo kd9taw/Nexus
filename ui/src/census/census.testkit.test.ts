@@ -116,6 +116,26 @@ describe('newControls', () => {
     // Three rows where two were: one more row control, the rest drawn again.
     expect(names(newControls(before))).toEqual(['Tune to 3.573 MHz'])
   })
+  it('reports a new control identical to one still on screen as new', () => {
+    const roster = boxes('Hide worked')
+    document.body.append(roster)
+    const before = snapshot()
+    // A menu adds a checkbox named exactly as the one on screen: a lookalike, not the same control.
+    const menu = boxes('Hide worked')
+    document.body.append(menu)
+    expect(newControls(before)).toEqual([menu.querySelector('input')])
+  })
+
+  it('returns the new lookalike itself when it opens before the one on screen', () => {
+    const roster = boxes('Hide worked')
+    document.body.append(roster)
+    const before = snapshot()
+    const menu = boxes('Hide worked')
+    document.body.prepend(menu)
+    const got = newControls(before)
+    expect(got).toHaveLength(1)
+    expect(got[0]).toBe(menu.querySelector('input'))
+  })
 })
 
 describe('pressKey', () => {
