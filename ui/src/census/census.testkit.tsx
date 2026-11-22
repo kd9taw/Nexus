@@ -498,11 +498,12 @@ const FRAME = '.shell-bar, .shell-row'
 /** An area of the global bar, and the row of section buttons the area it opens shows. */
 const AREA = '.shell-areas .shell-area'
 const AREA_SECTIONS = '.shell-sections'
-/** The jobs that walk the frame's surfaces one level down: FT for the frame a cockpit wears, Logbook
- *  for the one every other section wears. Elsewhere the frame's surfaces are read at the first level
- *  only; walking them again in every section of every fixture would double the census's cost and add
- *  nothing (stated in the manifest's notes). */
-const FRAME_DESCENT = new Set(['operate|capable', 'logbook|capable'])
+/** The jobs that walk the frame's surfaces one level down: FT in every fixture for the frame a cockpit
+ *  wears (a menu of its second row can fold a control away in one fixture and not another, and a
+ *  fold must not hide a capability), Logbook for the one every other section wears. Elsewhere the
+ *  frame's surfaces are read at the first level only; walking them again in every section of every
+ *  fixture would double the census's cost and add nothing (stated in the manifest's notes). */
+const FRAME_DESCENT = new Set(['operate|bare', 'operate|capable', 'operate|contest', 'operate|transmitting', 'logbook|capable'])
 
 /** A surface that opens from a gesture on something that is not a control (no button to press). */
 interface Gesture {
