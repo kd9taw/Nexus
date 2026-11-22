@@ -236,9 +236,11 @@ const COVERAGE = `(() => {
         mirror: layer != null && layer.querySelector('[data-stop-mirror]') != null }
     })
 })()`
-/** The menu and popover triggers on screen, by their names. */
+/** The menu and popover triggers on screen, by their names. The global bar's areas are not among them: a click on an
+ *  area opens that area (its list of sections opens from the keyboard), and areamenu-probe holds that list off the
+ *  stop controls. */
 const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup]:not([aria-haspopup="false"])')]
-  .filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled)`
+  .filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled && !e.closest('.shell-areas'))`
 /** Clear by the rule: centre its own and at least 90 % of the grid. */
 const clear = (s) => s.centreEff && s.eff >= 90
 
@@ -271,7 +273,7 @@ async function cover(win, k, plant) {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); 1`)
     await call('Page.navigate', { url: `${origin}/#operate` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
