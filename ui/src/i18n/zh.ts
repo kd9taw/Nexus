@@ -10890,4 +10890,13 @@ export const ZH: PartialCatalog = {
   "conditions.boards.more": "更多看板",
   "conditions.map.title": "地图",
   "map.style.night": "夜间",
+  "map.layer.ituzones.label": "ITU 分区",
+  "map.layer.noData": "分区边界尚未内置",
+  "map.layer.only3d": "仅在 3D 视图中",
+  "map.layer.only2d": "仅在 2D 地图上",
+  "map.bar.layers": "图层 {{on}}/{{all}}",
+  "map.bar.group.sky": "太阳与天空",
+  "map.bar.group.prop": "传播",
+  "map.bar.group.stations": "电台",
+  "map.bar.group.reference": "参考",
 }

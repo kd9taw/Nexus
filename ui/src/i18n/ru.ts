@@ -10899,4 +10899,13 @@ export const RU: PartialCatalog = {
   "conditions.boards.more": "Ещё доски",
   "conditions.map.title": "Карта",
   "map.style.night": "Ночь",
+  "map.layer.ituzones.label": "Зоны ITU",
+  "map.layer.noData": "Границы зон пока не включены",
+  "map.layer.only3d": "Только в 3D",
+  "map.layer.only2d": "Только на 2D-картах",
+  "map.bar.layers": "Слои {{on}}/{{all}}",
+  "map.bar.group.sky": "Солнце и небо",
+  "map.bar.group.prop": "Прохождение",
+  "map.bar.group.stations": "Станции",
+  "map.bar.group.reference": "Справка",
 }

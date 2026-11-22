@@ -20,6 +20,7 @@ import { flareNoaaOf } from '../../../flareNow'
 import { snapXray } from '../../../propViz'
 import { surfaceGet } from '../../windowScope'
 import { useAppLentWidgetData } from '../appLent'
+import { DEFAULT_PINS } from '../../conditions/mapLayers'
 import { selectStation, toggleBand, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 
@@ -82,6 +83,7 @@ function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLentWidge
         muf={ctx.muf}
         xrayLong={xrayLong}
         flareNoaa={flareNoaa}
+        pins={DEFAULT_PINS}
       />
     </section>
   )

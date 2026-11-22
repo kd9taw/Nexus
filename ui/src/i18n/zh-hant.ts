@@ -10892,4 +10892,13 @@ export const ZH_HANT: PartialCatalog = {
   "conditions.boards.more": "更多看板",
   "conditions.map.title": "地圖",
   "map.style.night": "夜間",
+  "map.layer.ituzones.label": "ITU 分區",
+  "map.layer.noData": "分區邊界尚未內建",
+  "map.layer.only3d": "僅在 3D 檢視中",
+  "map.layer.only2d": "僅在 2D 地圖上",
+  "map.bar.layers": "圖層 {{on}}/{{all}}",
+  "map.bar.group.sky": "太陽與天空",
+  "map.bar.group.prop": "傳播",
+  "map.bar.group.stations": "電台",
+  "map.bar.group.reference": "參考",
 }

@@ -60,7 +60,8 @@ export interface IntentMapSetup {
 
 type Store = Partial<Record<MapIntent, IntentMapSetup>>
 
-const INTENTS: readonly MapIntent[] = ['dx', 'pota', 'casual', 'vhf']
+// Every intent's record: the four goals, and the Conditions boards that came after them (features/conditions).
+const INTENTS: readonly MapIntent[] = ['dx', 'pota', 'casual', 'vhf', 'contest', 'sats', 'prop']
 const isProjection = (v: unknown): v is Projection => v === 'globe' || v === 'aeqd' || v === 'world'
 const isChoice = (v: unknown): v is MapChoice => v === '3d' || v === 'street' || isProjection(v)
 

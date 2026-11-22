@@ -16454,4 +16454,13 @@ export const EN = {
   'conditions.boards.more': 'More boards',
   'conditions.map.title': 'Map',
   'map.style.night': 'Night',
+  'map.layer.ituzones.label': 'ITU zones',
+  'map.layer.noData': 'Zone outlines not bundled yet',
+  'map.layer.only3d': 'Only in the 3D view',
+  'map.layer.only2d': 'Only on the 2-D maps',
+  'map.bar.layers': 'Layers {{on}}/{{all}}',
+  'map.bar.group.sky': 'Sun & sky',
+  'map.bar.group.prop': 'Propagation',
+  'map.bar.group.stations': 'Stations',
+  'map.bar.group.reference': 'Reference',
 } satisfies Record<string, Message>

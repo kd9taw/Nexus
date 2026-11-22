@@ -470,6 +470,23 @@ export function setIntentMapLayer(intent: MapIntent, key: keyof typeof DEFAULT_L
   return true
 }
 
+/** The layer table an intent's 2-D map shows on this surface: the stored table, or the intent's preset for an
+ *  intent not yet used here (what `setIntentMapLayer` starts from). For a control outside the map (the
+ *  Conditions map bar), which writes through the two setters and bumps the map's `layersRev`. */
+export function intentMapLayers(intent: MapIntent): Record<LayerKey, Layer> {
+  return layersFromValue(loadIntentSetup(intent)?.layers) ?? withIntentPreset(DEFAULT_LAYERS, intent)
+}
+
+/** Set one layer's opacity in an intent's stored map setup on this surface, clamped to [0, 1]. Returns whether
+ *  anything changed. */
+export function setIntentMapLayerOpacity(intent: MapIntent, key: LayerKey, opacity: number): boolean {
+  const table = intentMapLayers(intent)
+  const o = Math.min(1, Math.max(0, opacity))
+  if (!Number.isFinite(o) || table[key].opacity === o) return false
+  saveIntentSetup(intent, { layers: { ...table, [key]: { ...table[key], opacity: o } } })
+  return true
+}
+
 /** `layersFromStored` for an already-parsed value (the per-intent store holds the table as JSON). */
 function layersFromValue(raw: unknown): Record<LayerKey, Layer> | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
@@ -538,7 +555,7 @@ export function needColor(tag: NeedTag | undefined): string | null {
   }
 }
 
-type LayerKey =
+export type LayerKey =
   | 'daynight'
   | 'sunMoon'
   | 'relief'
@@ -564,7 +581,7 @@ type LayerKey =
   | 'rxPaths'
   | 'dxped'
   | 'ota'
-interface Layer {
+export interface Layer {
   visible: boolean
   opacity: number
 }

@@ -117,6 +117,8 @@ const MIGRATED = [
   'features/conditions/conditionsBoards.ts',
   'features/conditions/conditionsMigrate.ts',
   'features/widgets/conditions/ConditionsMapWidget.tsx',
+  'components/connect/MapLayersMenu.tsx',
+  'features/conditions/mapLayers.ts',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',

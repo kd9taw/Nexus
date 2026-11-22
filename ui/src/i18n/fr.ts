@@ -10936,4 +10936,13 @@ export const FR: PartialCatalog = {
   "conditions.boards.more": "Autres tableaux",
   "conditions.map.title": "Carte",
   "map.style.night": "Nuit",
+  "map.layer.ituzones.label": "Zones UIT",
+  "map.layer.noData": "Contours des zones pas encore inclus",
+  "map.layer.only3d": "Uniquement en vue 3D",
+  "map.layer.only2d": "Uniquement sur les cartes 2D",
+  "map.bar.layers": "Calques {{on}}/{{all}}",
+  "map.bar.group.sky": "Soleil et ciel",
+  "map.bar.group.prop": "Propagation",
+  "map.bar.group.stations": "Stations",
+  "map.bar.group.reference": "Référence",
 }

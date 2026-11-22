@@ -66,6 +66,7 @@ const DX: StockBoard = {
   name: () => t('conditions.board.dx'),
   title: () => t('conditions.board.dx.title'),
   settings: {
+    [MAP_KEY]: { pins: ['daynight', 'liveSpots', 'txPaths'] },
     chase: tabs('chase', 'chaseFeed', 'selection'),
     bandTiles: tabs('bandTiles', 'bandAdvisor', 'bestband'),
     spacewx: tabs('spacewx', 'kpOutlook'),
@@ -85,6 +86,7 @@ const POTA: StockBoard = {
   name: () => t('conditions.board.pota'),
   title: () => t('conditions.board.pota.title'),
   settings: {
+    [MAP_KEY]: { pins: ['ota', 'daynight', 'rings'] },
     pota: tabs('pota', 'spotsBoard'),
     bandTiles: tabs('bandTiles', 'bandAdvisor'),
     spacewx: tabs('spacewx', 'kpOutlook'),
@@ -102,6 +104,7 @@ const CONTEST: StockBoard = {
   name: () => t('conditions.board.contest'),
   title: () => t('conditions.board.contest.title'),
   settings: {
+    [MAP_KEY]: { pins: ['liveSpots', 'daynight', 'rings'] },
     bandTiles: tabs('bandTiles', 'openings'),
     activityMatrix: tabs('activityMatrix', 'bestband'),
     spacewx: tabs('spacewx', 'kpOutlook'),
@@ -119,6 +122,7 @@ const SATS: StockBoard = {
   name: () => t('conditions.board.sats'),
   title: () => t('conditions.board.sats.title'),
   settings: {
+    [MAP_KEY]: { pins: ['sats', 'pass', 'daynight'] },
     spacewx: tabs('spacewx', 'kpOutlook'),
   },
   layouts: {
@@ -134,6 +138,7 @@ const BANDWATCH: StockBoard = {
   name: () => t('conditions.board.bandwatch'),
   title: () => t('conditions.board.bandwatch.title'),
   settings: {
+    [MAP_KEY]: { pins: ['heat', 'openings', 'daynight'] },
     activityMatrix: tabs('activityMatrix', 'bandHours'),
     openingsLog: tabs('openingsLog', 'openings'),
   },
@@ -152,6 +157,7 @@ const PROP: StockBoard = {
   name: () => t('conditions.board.prop'),
   title: () => t('conditions.board.prop.title'),
   settings: {
+    [MAP_KEY]: { pins: ['daynight', 'muf', 'txPaths'] },
     spacewx: tabs('spacewx', 'kpOutlook'),
     // The drawing's Openings box, with its log a tab away: the log is a feed, so it holds its column's foot.
     openingsLog: { tabs: ['openings', 'openingsLog', 'esNowcast'], shown: 'openings' },
@@ -172,6 +178,7 @@ const VHF: StockBoard = {
   name: () => t('conditions.board.vhf'),
   title: () => t('conditions.board.vhf.title'),
   settings: {
+    [MAP_KEY]: { pins: ['heat', 'openings', 'liveSpots'] },
     esNowcast: tabs('esNowcast', 'openings'),
   },
   layouts: {
@@ -186,7 +193,8 @@ const ROVE: StockBoard = {
   intent: 'pota',
   name: () => t('conditions.board.rove'),
   title: () => t('conditions.board.rove.title'),
-  settings: {},
+  settings: {
+    [MAP_KEY]: { pins: ['rings', 'gridLabels', 'liveSpots'] },},
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'bandTiles', 'activation'], 1, 2), cell(0, 1, ['getout']), cell(1, 1, ['amp', 'spacewx'])], [1.2, 1.2, 1.1], [2.4, 1]),
   },

@@ -10898,4 +10898,13 @@ export const IT: PartialCatalog = {
   "conditions.boards.more": "Altre bacheche",
   "conditions.map.title": "Mappa",
   "map.style.night": "Notte",
+  "map.layer.ituzones.label": "Zone ITU",
+  "map.layer.noData": "Contorni delle zone non ancora inclusi",
+  "map.layer.only3d": "Solo nella vista 3D",
+  "map.layer.only2d": "Solo sulle mappe 2D",
+  "map.bar.layers": "Livelli {{on}}/{{all}}",
+  "map.bar.group.sky": "Sole e cielo",
+  "map.bar.group.prop": "Propagazione",
+  "map.bar.group.stations": "Stazioni",
+  "map.bar.group.reference": "Riferimento",
 }

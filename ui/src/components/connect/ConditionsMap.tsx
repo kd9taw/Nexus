@@ -37,6 +37,7 @@ import { GlobeGuard } from '../GlobeGuard'
 import { MapView, type MapIntent } from '../MapView'
 import { MapPicker, ALL_MAP_CHOICES, STREET_MAP_CHOICES } from '../MapPicker'
 import { StreetDownloadSheet } from '../StreetDownloadSheet'
+import { MapLayersMenu } from './MapLayersMenu'
 import type { PaneContext } from './paneContext'
 import { t } from '../../i18n'
 // The 3-D WebGL globe is LAZY-loaded: three.js only downloads when an operator turns on 3-D mode, so the
@@ -72,6 +73,9 @@ export interface ConditionsMapProps {
   layersRev?: number
   /** Whether the 3-D globe is the map on screen. */
   onMap3d?: (on: boolean) => void
+  /** The board's pinned layers: given, the bar carries them and the Layers menu (a board host); absent, the
+   *  map keeps only its own Layers panel (the dashboard window's and the TV page's layouts). */
+  pins?: readonly string[]
 }
 
 export function ConditionsMap({
@@ -97,7 +101,11 @@ export function ConditionsMap({
   onFullChange,
   layersRev = 0,
   onMap3d,
+  pins,
 }: ConditionsMapProps) {
+  // The bar's own writes into the map's record: added to the host's revision, so the map reads them again.
+  const [ownRev, setOwnRev] = useState(0)
+  const rev = layersRev + ownRev
   const [gpuOk] = useState(() => gpuCapableForGlobe() && webgl2ForGlobe())
   const [mapPick, setMapPick] = useState<MapChoice>(() => loadIntentSetup(intent)?.map ?? defaultMap)
   // PER-INTENT MAP PICK: every pick is stored as it is made, so the intent being left already has its own;
@@ -163,6 +171,7 @@ export function ConditionsMap({
               : undefined
           }
         />
+        {pins && <MapLayersMenu intent={intent} on3d={map3d} pins={pins} onChanged={() => setOwnRev((n) => n + 1)} />}
         {/* The 3-D globe draws now only, so the note (and the scrubbed map) is the 2-D map's. */}
         {dayScrub && !map3d && (
           <span className="connect-map-note pd-map-note" role="status">
@@ -201,7 +210,7 @@ export function ConditionsMap({
               xrayLong={xrayLong}
               flareNoaa={flareNoaa}
               stations={stations}
-              layersRev={layersRev}
+              layersRev={rev}
             />
           </Suspense>
         </GlobeGuard>
@@ -228,7 +237,7 @@ export function ConditionsMap({
           xrayLong={xrayLong}
           flareNoaa={flareNoaa}
           onFullChange={onFullChange}
-          layersRev={layersRev}
+          layersRev={rev}
         />
       )}
       {streetOffered && (

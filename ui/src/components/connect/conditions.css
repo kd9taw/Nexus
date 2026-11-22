@@ -61,3 +61,80 @@
   gap: 6px;
   flex: none;
 }
+
+/* THE MAP BAR'S LAYERS (components/connect/MapLayersMenu): pinned layer chips, then Layers ▾ and its menu over the
+   map. A layer the map on screen cannot draw is DASHED (its outline), its switch disabled and its reason said. */
+.map-bar-layers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-bar-pin,
+.map-bar-layers-btn {
+  min-height: 24px;
+  padding: 0 8px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-pill, 6px);
+  background: var(--pill-bg, transparent);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-bar-pin.active,
+.map-bar-layers-btn.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+.map-bar-pin[data-unavailable] {
+  border-style: dashed;
+  cursor: default;
+  opacity: 0.6;
+}
+.map-bar-layers-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(14em, 1fr));
+  gap: 8px 16px;
+  max-height: calc(0.7 * var(--vh-eff));
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, 8px);
+}
+.map-bar-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.map-bar-group > legend {
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.08em);
+  color: var(--label-color, var(--text-faint));
+}
+.map-bar-layer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: calc(12.5px * var(--text-scale));
+}
+.map-bar-layer[data-unavailable] > label {
+  border-bottom: var(--hairline, 1px) dashed var(--border);
+  color: var(--text-faint);
+}
+.map-bar-layer-why {
+  font-size: calc(11px * var(--text-scale));
+  color: var(--text-faint);
+}
+.map-bar-layer > input[type='range'] {
+  width: 6em;
+}

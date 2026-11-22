@@ -73,6 +73,7 @@ import {
   type ConditionsBoardsRecord,
 } from '../features/conditions/conditionsBoardState'
 import { migrate, MINE_ID, readOldConditions } from '../features/conditions/conditionsMigrate'
+import { pinsOf } from '../features/conditions/mapLayers'
 import { t } from '../i18n'
 import './connect/conditions.css'
 
@@ -266,6 +267,7 @@ export function ConditionsScreen(props: Props) {
               onDayScrub={setDayScrub}
               onFullChange={setMapFull}
               onMap3d={setMap3d}
+              pins={pinsOf(active.settings?.map?.pins)}
             />
           </div>
         </div>

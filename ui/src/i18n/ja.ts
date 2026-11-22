@@ -10919,4 +10919,13 @@ export const JA: PartialCatalog = {
   "conditions.boards.more": "その他のボード",
   "conditions.map.title": "地図",
   "map.style.night": "ナイト",
+  "map.layer.ituzones.label": "ITUゾーン",
+  "map.layer.noData": "ゾーン境界はまだ同梱されていません",
+  "map.layer.only3d": "3D表示のみ",
+  "map.layer.only2d": "2D地図のみ",
+  "map.bar.layers": "レイヤー {{on}}/{{all}}",
+  "map.bar.group.sky": "太陽と空",
+  "map.bar.group.prop": "伝搬",
+  "map.bar.group.stations": "局",
+  "map.bar.group.reference": "参照",
 }
