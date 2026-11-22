@@ -42,7 +42,7 @@ import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/
 import { OPERATING_FRAME_IDS, type OperatingFrameId } from '../features/boards/frames'
 import { REGISTRY_CATALOG, gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
 import { isTransmitCall } from '../features/boards/txApi.testkit'
-import { WIDGETS, widgetById } from '../features/widgets/registry'
+import { WIDGETS, boardSpecOf, widgetById } from '../features/widgets/registry'
 import { WidgetView } from '../features/widgets/WidgetView'
 import { lendAppWidgetData } from '../features/widgets/appLent'
 import { publishFeedBoards } from '../features/selfFed/feeds'
@@ -169,7 +169,7 @@ function PlantedMenu() {
   )
 }
 
-const catalog: BoardCatalog = plant === 'portal' ? boardCatalog([...WIDGETS.map(specOf), specOf({ id: 'plantedMenu', role: 'content', transmits: 'never' })]) : REGISTRY_CATALOG
+const catalog: BoardCatalog = plant === 'portal' ? boardCatalog([...WIDGETS.map(boardSpecOf), specOf({ id: 'plantedMenu', role: 'content', transmits: 'never' })]) : REGISTRY_CATALOG
 
 const st = (x: number, y: number, ...widgets: string[]) => ({ x, y, w: 1, h: 1, items: widgets.map((widget) => ({ widget })) })
 function board(name: string): Board {
