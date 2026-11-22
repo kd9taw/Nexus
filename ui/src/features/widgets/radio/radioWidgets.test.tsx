@@ -19,6 +19,7 @@ import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
 import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { RADIO_WIDGETS } from './radioWidgets'
+import { PLAN_RETRY_MS } from './RadioWidgets'
 import { NeedleMeter } from './NeedleMeter'
 import { CompassDial } from './CompassDial'
 import { BODY_PX, fontPxOn, valueOn } from './radioCascade.testkit'
@@ -135,6 +136,42 @@ describe('the radio widgets draw alone, from the stores', () => {
     const none = await planFor(null, 'United States')
     expect(none.asked).toEqual([])
     expect(none.title).toMatch(/IARU Region 1/)
+  })
+
+  it('draws no plan at all while the call’s entity is still being resolved, never Region 1 in the meantime', async () => {
+    resetWidgetStores(FULL_LENT)
+    vi.mocked(api.resolveEntity).mockReset()
+    vi.mocked(api.resolveEntity).mockReturnValue(new Promise<string | null>(() => {}))
+    publishShellChrome({ mycall: 'K1ABC' } as unknown as ShellChrome)
+    const c = (await renderWidgetAlone('bandPlan')).container
+    expect(vi.mocked(api.resolveEntity)).toHaveBeenCalledWith('K1ABC')
+    expect(c.querySelector('.pane-frame[data-widget="bandPlan"] > .pane-body')!.innerHTML).toBe('')
+  })
+
+  it('asks again on the next poll after a failed read, and stops asking once the call is placed', async () => {
+    vi.useFakeTimers()
+    try {
+      resetWidgetStores(FULL_LENT)
+      vi.mocked(api.resolveEntity).mockReset()
+      vi.mocked(api.resolveEntity).mockRejectedValueOnce(new Error('bridge busy')).mockResolvedValue('United States')
+      publishShellChrome({ mycall: 'K1ABC' } as unknown as ShellChrome)
+      const c = (await renderWidgetAlone('bandPlan')).container
+      const title = () => c.querySelector('.rw-plan')?.getAttribute('title') ?? ''
+      // A failed read draws what the engine draws for a station it cannot place, for now.
+      expect(title()).toMatch(/IARU Region 1/)
+      expect(vi.mocked(api.resolveEntity)).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PLAN_RETRY_MS)
+      })
+      expect(vi.mocked(api.resolveEntity)).toHaveBeenCalledTimes(2)
+      expect(title()).toMatch(/FCC/)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PLAN_RETRY_MS * 3)
+      })
+      expect(vi.mocked(api.resolveEntity), 'an answer is final for its call').toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the compass reads the rotator’s heading, and the selected station’s bearing as its target', async () => {
