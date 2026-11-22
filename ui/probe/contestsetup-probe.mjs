@@ -3,9 +3,8 @@
 //
 // The probe serves src/probe/contestsetup.tsx (the real `ContestSetupWizard`, the station answered at the
 // IPC bridge: every shipped contest on the pick list plus three of the operator's own, one with a long
-// name) with the app's own Vite config, in the dark theme at the app's 100 %, at the comfort floor
-// (1366×768) and 2560×1440 (probe/sizes.mjs); under the floor the layout is best effort and nothing here is a transmit
-// control. On the pick step and on EVERY step
+// name) with the app's own Vite config, in the dark theme at the app's 100 %, at the floor (1366×768 at
+// 175 %, a 780×438 window), 1366×768 and 2560×1440 (probe/sizes.mjs). On the pick step and on EVERY step
 // of the builder (Basics; Exchange with the RTTY Roundup question, then with five fields; Rules; Check
 // with a wide Cabrillo line) it asserts:
 //   1. the dialog is inside the window, and nothing in it or the page scrolls sideways;
@@ -33,10 +32,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, QHD, metrics } from './sizes.mjs'
+import { FLOOR, LAPTOP, QHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = [FLOOR, QHD]
+const SIZES = [FLOOR, LAPTOP, QHD]
 const PICK_ONLY = process.env.CONTESTSETUP_PICK_ONLY === '1'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
