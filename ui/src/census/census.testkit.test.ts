@@ -8,7 +8,7 @@
 // from the manifest unnoticed.
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { newControls, snapshot } from './census.testkit'
+import { newControls, pressKey, snapshot } from './census.testkit'
 
 const names = (els: Element[]) => els.map((el) => computeAccessibleName(el))
 
@@ -115,5 +115,39 @@ describe('newControls', () => {
     list.replaceChildren(row('21.074'), row('7.074'), row('3.573'))
     // Three rows where two were: one more row control, the rest drawn again.
     expect(names(newControls(before))).toEqual(['Tune to 3.573 MHz'])
+  })
+})
+
+describe('pressKey', () => {
+  /** A memory row of a kind, with its ✎, as the Memories screen draws it. */
+  const edit = (kind: string) => {
+    const row = document.createElement('li')
+    row.className = 'mv-row'
+    row.dataset.kind = kind
+    const b = document.createElement('button')
+    b.className = 'mv-row-edit'
+    b.title = 'Edit'
+    b.textContent = '✎'
+    row.append(b)
+    document.body.append(row)
+    return b
+  }
+
+  it("presses a memory's ✎ once per kind of memory, so every variant of the editor is read", () => {
+    const [net, repeater, other, net2] = ['hfnet', 'repeater', 'other', 'hfnet'].map(edit)
+    expect(new Set([net, repeater, other].map(pressKey)).size).toBe(3)
+    expect(pressKey(net2)).toBe(pressKey(net))
+  })
+
+  it('presses any other repeated control once per name, whatever row it is on', () => {
+    const a = document.createElement('button')
+    a.textContent = '✎'
+    const b = a.cloneNode(true) as Element
+    const row = document.createElement('li')
+    row.className = 'mv-row'
+    row.dataset.kind = 'repeater'
+    row.append(b)
+    document.body.append(a, row)
+    expect(pressKey(a)).toBe(pressKey(b))
   })
 })

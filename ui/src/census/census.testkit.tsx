@@ -30,7 +30,8 @@
 // What it walks, and what it cuts (said again in the manifest's own `notes`):
 //   · Every control on the screen at rest is pressed once, except section switches, fields and links.
 //     A control that repeats by name (each row's Edit, ⋯, card button) is pressed on its first row
-//     only, so a list costs what one row costs.
+//     only, so a list costs what one row costs; one whose surface differs by the row's kind (the
+//     memory editor: ROW_VARIED) is pressed once per kind, and its surfaces' counts add up.
 //   · One level below: every control a menu, disclosure, tab or in-place change shows is pressed, and
 //     the surface it opens is read; what it changes in place is not. Nothing else below the second
 //     level is, except inside dialogs.
@@ -512,6 +513,23 @@ interface Gesture {
 /** The Logbook's contact card opens on a double-click on a row (or Enter on it), never from a button. */
 const GESTURES: readonly Gesture[] = [{ section: 'logbook', selector: '.logbook-row:not(.head):not(.placeholder)', name: 'double-click a row' }]
 
+/** Controls that repeat by name on rows whose press shows a different surface by the row's kind: the
+ *  walk presses one per kind (`kind` names the row and the attribute its kind is in), not one per name,
+ *  so every variant of the surface is read. The fixture holds a row of each kind. */
+const ROW_VARIED: readonly { selector: string; row: string; kind: string }[] = [
+  // The memory editor: a net's schedule for a net; the offset, tone and callsign for a repeater, a
+  // simplex or a calling channel; neither for the other kinds.
+  { selector: '.mv-row-edit', row: '.mv-row', kind: 'data-kind' },
+]
+
+/** What the walk presses once of: a control's role, name and shortcut, and for a row-varied control
+ *  (ROW_VARIED) its row's kind. Exported for its own test. */
+export function pressKey(el: Element): string {
+  const d = describe(el)
+  const v = ROW_VARIED.find((r) => el.matches(r.selector))
+  return `${d.role}|${d.name}|${d.shortcut}${v ? `|${el.closest(v.row)?.getAttribute(v.kind) ?? ''}` : ''}`
+}
+
 /** One press on the way from the screen at rest to a surface: a control found again by its Ref, on the
  *  whole screen or in the topmost open surface, or a gesture. */
 type Hop = { ref: Ref; within: 'body' | 'surface' } | { gesture: Gesture }
@@ -629,12 +647,12 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   }
 
   /** The controls to press of `els`: the clickable ones, one per name (a repeated row's controls are
-   *  pressed on its first row only, so a 40-row list costs what one row costs). */
+   *  pressed on its first row only, so a 40-row list costs what one row costs), and a row-varied one
+   *  once per kind of row (`pressKey`). */
   const firstOfEach = (els: Element[], seen = new Set<string>()) =>
     els.filter((el) => {
       if (!clickable(el)) return false
-      const d = describe(el)
-      const k = `${d.role}|${d.name}|${d.shortcut}`
+      const k = pressKey(el)
       if (seen.has(k)) return false
       seen.add(k)
       return true

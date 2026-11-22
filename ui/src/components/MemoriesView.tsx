@@ -1484,6 +1484,7 @@ function MemoriesContent({
               return (
               <li
                 key={m.id}
+                data-kind={m.kind}
                 className={`mv-row${invalidRow(m) ? ' invalid' : ''}${
                   m.id === addingId ? ' adding' : ''
                 }${selected.has(m.id) ? ' picked' : ''}`}
