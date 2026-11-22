@@ -8,8 +8,10 @@
 //
 // The probe serves the REAL app (index.html, App, every cockpit) with src/api.ts swapped for probe/waterfalls-api.ts,
 // as digishell-probe does, with a snapshot it can push live. On FT, Phone, CW, RTTY, PSK, JTTY, SSTV and JS8, at
-// the app's 150 and 175 % (the xs and sm tiers) at 700×800 and 900×600 (windows dragged below any supported screen)
-// and 1366×768 (the floor screen, probe/sizes.mjs), in ALL EIGHT languages (switched
+// the windows that were 700×800, 900×600 (dragged below any supported screen) and 1366×768 at the app's 150 and 175 %
+// (the xs and sm tiers). The app's own scale now stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so
+// each is drawn at its EFFECTIVE size at the app's 100 % (467×533, 400×457, 600×400, 514×342, 910×512, 780×438): the
+// same layouts, kept as this transmit-safety probe's rows under the floor. In ALL EIGHT languages (switched
 // live, so one page serves a screen and a zoom), it pushes a transmitter alarm and takes it away again, and asserts:
 // the strip is the same height and Stop TX at the same place with the alarm as without, and the alarm's words are on
 // screen and topmost at their centre.
@@ -38,7 +40,7 @@
 // THE CONTROL, run every time: the cell's one height taken off (`height: auto`, the shape that shipped the second
 // break) on the screens and languages where that break was measured. There an alarm must move Stop TX; if it does
 // not, the check cannot fail and the probe says so instead of passing.
-// THE REACH CONTROL: the words left unpainted (`visibility: hidden`) on FT at 900×600 175 %, the screen whose strip
+// THE REACH CONTROL: the words left unpainted (`visibility: hidden`) on FT at 514×342 (900×600 at 175 %), whose strip
 // is reached by scrolling. Every position of the shell's scroll is tried, so the words must then be judged hidden;
 // if they are not, the reach check cannot fail.
 //
@@ -49,7 +51,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, BELOW_FLOOR, LAPTOP, MID, QHD, UHD_200 } from './sizes.mjs'
+import { FHD, BELOW_FLOOR, MID, QHD, UHD_200 } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -60,17 +62,19 @@ const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk:
 const ALL_SCREENS = [['FT', 'operate'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['JS8', 'js8']]
 // `ALARMCELL_SCREENS=FT,RTTY` narrows a local run to those screens (CI runs them all).
 const SCREENS = process.env.ALARMCELL_SCREENS ? ALL_SCREENS.filter(([n]) => process.env.ALARMCELL_SCREENS.split(',').includes(n)) : ALL_SCREENS
-const SCALES = process.env.ALARMCELL_SCALES ? process.env.ALARMCELL_SCALES.split(',') : ['150', '175']
+const SCALES = process.env.ALARMCELL_SCALES ? process.env.ALARMCELL_SCALES.split(',') : ['100']
 // The old floor row, 1024 wide (683 / 585 px at 150 / 175 %), went with the 2026-11-11 ruling; it was NOT the same window as
 // 1366×768 there (910 / 780 px, sm). xs stays covered by 700×800 and 900×600, which is why this one could go.
-const SIZES = process.env.ALARMCELL_SIZES ? process.env.ALARMCELL_SIZES.split(',').map((s) => s.split('x').map(Number)) : [[700, 800], [900, 600], [LAPTOP.w, LAPTOP.h]]
+// The effective windows of 700×800, 900×600 and 1366×768 at the app's 150 and 175 % (see the header).
+const SIZES = process.env.ALARMCELL_SIZES ? process.env.ALARMCELL_SIZES.split(',').map((s) => s.split('x').map(Number)) : [[467, 533], [400, 457], [600, 400], [514, 342], [910, 512], [780, 438]]
 const LOCALES = process.env.ALARMCELL_LOCALES ? process.env.ALARMCELL_LOCALES.split(',') : ['en', 'ru', 'de', 'fr', 'es', 'it', 'ja', 'zh', 'zh-hant']
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
 const NO_HEIGHT = '.ch-txalarm{height:auto!important}'
-// Where the cell stands on a line of its own and its missing height was measured to move Stop TX (700x800 150 %).
-const CONTROL = [['RTTY', 'rtty', '150', 'es', [700, 800]], ['CW', 'cw', '150', 'de', [700, 800]]]
+// Where the cell stands on a line of its own and its missing height was measured to move Stop TX (700x800 150 %, drawn
+// at its effective 467×533).
+const CONTROL = [['RTTY', 'rtty', '100', 'es', [467, 533]], ['CW', 'cw', '100', 'de', [467, 533]]]
 const UNPAINTED = '.ch-txalarm-text{visibility:hidden!important}'
-const REACH_CONTROL = ['FT', 'operate', '175', 'en', [900, 600]]
+const REACH_CONTROL = ['FT', 'operate', '100', 'en', [514, 342]]
 /** FT's contact, step by step: [name, radio fields, snapshot fields]. Each step is settled before it is measured. */
 const Q = (o) => ({ state: 'Idle', dxcall: null, rxReport: null, running: false, cqRunning: false, txNow: null, stalled: false, txCount: 0, watchdogStopped: false, ...o })
 const CQ = { running: true, cqRunning: true }
@@ -87,10 +91,11 @@ const CONTACT_STEPS = [
 ]
 /** [name, window, app scale, device scale]. */
 const CONTACT_PAGES = [
-  ['1366×768 175 %', [LAPTOP.w, LAPTOP.h], '175', 1],
-  ['1366×768 150 %', [LAPTOP.w, LAPTOP.h], '150', 1],
+  // 1366×768 at the app's 175 and 150 %, drawn at their effective windows (the app's own scale stops at 100 % there now).
+  ['1366×768 175 % (780×438)', [780, 438], '100', 1],
+  ['1366×768 150 % (910×512)', [910, 512], '100', 1],
   [`${BELOW_FLOOR.name} (fit)`, [BELOW_FLOOR.w, BELOW_FLOOR.h], 'auto', BELOW_FLOOR.scale],
-  [`${MID.name} 150 %`, [MID.w, MID.h], '150', 1],
+  [`${MID.name} 150 % (960×600)`, [960, 600], '100', 1],
   [`${FHD.name} 100 %`, [FHD.w, FHD.h], '100', 1],
   // NOT 1920×1080 at 150 % OS scaling: there the TOP BAR's now-bar fits its first line while transmitting and takes a
   // second line otherwise, so the whole cockpit, Stop TX with it, moves 18.9 px on the first transmit (1.24.0 too). A

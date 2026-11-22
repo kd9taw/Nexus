@@ -14,7 +14,7 @@
 //      still there).
 //   3. The tuning scope's nudges and words are on screen and its column does not scroll, wherever the cockpit
 //      does not scroll.
-// THE CONTROL, run every time: a planted 120 px margin under the waterfall strip at 1920×1080 / 125 % must
+// THE CONTROL, run every time: a planted 120 px margin under the waterfall strip at 1366×768 / 100 % must
 // make check 1 fail. If it passes, the check cannot fail and the probe says so instead of passing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the page never drew RTTY
@@ -50,6 +50,8 @@ const BEFORE = {
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)
   [`${FHD_125.name} fit`]: 0, [`${UHD_200.name} fit`]: 0,
+  // The control's page (below): the floor pinned at 100 %, the tightest window at or above the comfort floor.
+  '1366×768 100 %': 0,
 }
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true } })
 const NO_TUNING = { 'nexus.panels.rtty.main': JSON.stringify({ v: 1, state: { tuning: 'removed' }, share: {} }) }
@@ -204,7 +206,7 @@ try {
     console.log(`rttyfit-probe: ${tag.padEnd(22)} tuning scope ${row.join(' · tuning scope ')}`)
   }
   // THE CONTROL.
-  const size = [FHD, '125']
+  const size = [FLOOR, '100']
   const m = await measure(size, {}, PLANT)
   const caught = m ? reds(tagOf(size), 0, m).filter((r) => r.includes('cockpit scrolls')) : []
   if (caught.length === 0) red(`CONTROL FAILED — a planted 120 px margin under the strip passed check 1 (cockpit scrolls ${m?.valve}); the check cannot fail`)
