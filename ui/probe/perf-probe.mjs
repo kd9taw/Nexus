@@ -37,11 +37,12 @@ const RECORD = process.env.PERF_RECORD === '1'
 const REPORT_ONLY = process.env.PERF_REPORT_ONLY === '1'
 const SAMPLE_S = 8
 const CASES = [['FT, waterfall and RF scope', 'operate', UHD], ['FT, waterfall and RF scope', 'operate', UHD_150_MAX]]
-/** Ticks FT's RF scope pane in the ⊞ Panels menu (it ships hidden), and closes the menu with its own button. */
+/** Ticks FT's RF scope pane in the ⊞ Panels menu (it ships hidden; FT's stands in the shell's second row), and closes the
+ *  menu with its own button. */
 const TICK = `(async () => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
   if ([...document.querySelectorAll('[data-pane="rfScope"]')].some(vis)) return 'shown'
-  const btn = [...document.querySelectorAll('main .panels-menu-btn')].find(vis)
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
   if (!btn) return null
   btn.click()
   await new Promise((r) => setTimeout(r, 300))
