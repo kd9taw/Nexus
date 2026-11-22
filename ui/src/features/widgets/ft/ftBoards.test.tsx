@@ -9,6 +9,7 @@
 //   · the waterfall leads its cell at every width class (a tier switch never remounts it);
 //   · ONE FRAME PER WIDGET: a widget that draws its own frame is drawn bare, every other one in one pane box,
 //     and no title bar is drawn over a pane's own head.
+import { CARD_LINE_KEY } from './FtWidgets'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 
@@ -201,11 +202,14 @@ describe('the board as the ⊞ Panels list has it', () => {
     const md = layoutForTier(on.layouts, 'md')!
     const at = (l: typeof md, w: string) => l.cells.find((c) => c.items[0].widget === w)!
     expect([at(md, 'recall').x, at(md, 'recall').y]).toEqual([0, 0])
+    // The board says the card is one line there (the card reads its instance): only at md, only over the roster.
+    expect(at(md, 'recall').items[0].key).toBe(CARD_LINE_KEY)
     expect([at(md, 'callRoster').x, at(md, 'callRoster').y]).toEqual([0, 1])
     expect(at(md, 'bandActivity').items.map((i) => i.widget)).toEqual(['bandActivity', 'rxfreq'])
     expect(at(md, 'bandActivity').h).toBe(2)
     const lg = layoutForTier(on.layouts, 'lg')!
     expect([at(lg, 'recall').x, at(lg, 'recall').y]).toEqual([lg.cols - 1, 0])
+    expect(at(lg, 'recall').items[0].key).toBe('recall')
     // The card alone in its cell: every other cell leads with the same widget at every class (no remount across).
     for (const l of [md, lg]) expect(l.cells.map((c) => c.items[0].widget).sort()).toEqual(['bandActivity', 'callRoster', 'recall'])
     expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)

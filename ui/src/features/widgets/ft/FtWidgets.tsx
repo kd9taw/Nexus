@@ -231,16 +231,20 @@ function useCardCall(): string | null {
   return station || qso?.dxcall || null
 }
 
+/** The callsign card's key where a board draws it as ONE LINE (FT's board over the roster at md, ftBoards
+ *  `withExtras`): the card reads its instance, so the board, not the width alone, says which form it is. */
+export const CARD_LINE_KEY = 'recallLine'
+
 /** The callsign card. */
-export function CallsignCardWidget(_: CockpitWidgetProps) {
+export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
   const r = useFtRoster()
   const radio = useFtRadio()
   const log = useFtLog()
   const frame = useFtFrame()
   const call = useCardCall()
-  // At the 1366-class width the card is one line at the top of the roster's column (ftBoards), its whole self
-  // behind its ⤢; from the wide classes up it is whole.
-  const tier = useFrameInfo().tier
+  // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
+  // whole self behind its ⤢; everywhere else it is whole.
+  const line = instance.endsWith(`.${CARD_LINE_KEY}`)
   if (!r || !radio || !log || !call) return null
   const snap = {
     stations: r.stations,
@@ -262,7 +266,7 @@ export function CallsignCardWidget(_: CockpitWidgetProps) {
       onShowCall={selectStation}
       kept
       board
-      line={tier === 'md'}
+      line={line}
       {...frame.paneClose?.('recall')}
       paneTitle={t('operate.panel.recall')}
     />

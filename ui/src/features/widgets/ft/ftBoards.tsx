@@ -26,6 +26,7 @@ import type { BoardCell, BoardItem, BoardLayout, BoardTier, ResolvedItem } from 
 import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
+import { CARD_LINE_KEY } from './FtWidgets'
 
 const item = (widget: string, weight?: number): BoardItem => (weight === undefined ? { key: widget, widget } : { key: widget, widget, weight })
 const cell = (x: number, y: number, items: BoardItem[], tabs = false): BoardCell => ({ x, y, w: 1, h: 1, items, ...(tabs ? { tabs: true as const } : {}) })
@@ -124,7 +125,7 @@ function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier)
   if (!ownCell) return { ...l, cells }
   return {
     ...l,
-    cells: [cell(cardX, 0, [item('recall')]), ...cells.map((c) => (c.x === cardX ? { ...c, y: 1 } : { ...c, h: 2 }))],
+    cells: [cell(cardX, 0, [tier === 'md' ? { key: CARD_LINE_KEY, widget: 'recall' } : item('recall')]), ...cells.map((c) => (c.x === cardX ? { ...c, y: 1 } : { ...c, h: 2 }))],
   }
 }
 
