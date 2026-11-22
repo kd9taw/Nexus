@@ -16,13 +16,16 @@ describe('toolHomes', () => {
       const wide = ['lg', 'xl', 'xxl', 'xxxl'].includes(r.tier)
       const at = JSON.stringify(r)
       expect(r.decode, at).toBe(wide ? 'line' : r.wf ? 'waterfall' : 'more')
-      expect(r.station, at).toBe(wide ? 'line' : r.tier === 'md' && r.slot ? 'shell' : 'more')
+      const widest = ['xl', 'xxl', 'xxxl'].includes(r.tier)
+      expect(r.station, at).toBe(widest ? 'line' : (r.tier === 'md' || r.tier === 'lg') && r.slot ? 'shell' : 'more')
     }
     // Spot checks of the design's own rows.
     expect(toolHomes('md', WF, true)).toEqual({ decode: 'waterfall', station: 'shell' })
     expect(toolHomes('md', WF, false)).toEqual({ decode: 'waterfall', station: 'more' })
     expect(toolHomes('sm', NO_WF, true)).toEqual({ decode: 'more', station: 'more' })
-    expect(toolHomes('lg', NO_WF, false)).toEqual({ decode: 'line', station: 'line' })
+    expect(toolHomes('lg', NO_WF, false)).toEqual({ decode: 'line', station: 'more' })
+    expect(toolHomes('lg', WF, true)).toEqual({ decode: 'line', station: 'shell' })
+    expect(toolHomes('xl', NO_WF, false)).toEqual({ decode: 'line', station: 'line' })
   })
 
   it('an unknown width class places nothing on the line', () => {

@@ -67,8 +67,8 @@ describe('rows by the frame’s width class alone', () => {
 })
 
 describe('one home per tool group', () => {
-  it('from lg both groups stand in the line and there is no More', () => {
-    line('lg')
+  it('from xl both groups stand in the line and there is no More', () => {
+    line('xl')
     expect(groups()).toContain(DECODE())
     expect(groups()).toContain(STATION())
     expect(screen.queryByRole('button', { name: t('radioLine.more.label') })).toBeNull()
@@ -111,7 +111,7 @@ describe('one home per tool group', () => {
 describe('Drive, in the station tools (the FT screen has no header)', () => {
   it('the slider sets Drive through the frame’s handler, on the header’s square law', () => {
     const onSetTxLevel = vi.fn()
-    line('lg', { onSetTxLevel })
+    line('xl', { onSetTxLevel })
     const station = lineEl().querySelector<HTMLElement>('.rl-station')!
     const drive = within(station).getByRole('slider', { name: t('operate.header.power.label') }) as HTMLInputElement
     fireEvent.change(drive, { target: { value: '0.5' } })
@@ -134,8 +134,8 @@ describe('the shell’s slot', () => {
     expect(document.querySelector('[data-shell-slot="modeTools"]')).toBeNull()
   })
 
-  it('a line that does not need it (lg) never takes it', () => {
-    line('lg', {}, ON_BOARD, true)
+  it('a line that does not need it (xl) never takes it', () => {
+    line('xl', {}, ON_BOARD, true)
     expect(document.querySelector('[data-shell-slot]')).toBeNull()
   })
 
@@ -191,7 +191,7 @@ describe('the handlers are the frame’s, and nothing comes and goes with the ra
   it('a tier pill and the source buttons call the frame’s handlers', () => {
     const onTierChange = vi.fn()
     const onSourceChange = vi.fn()
-    line('lg', { onTierChange, onSourceChange })
+    line('xl', { onTierChange, onSourceChange })
     fireEvent.click(within(lineEl()).getByRole('button', { name: 'FT4' }))
     expect(onTierChange).toHaveBeenCalledWith('FT4')
     fireEvent.click(within(lineEl()).getByRole('button', { name: /Companion/ }))
@@ -200,7 +200,7 @@ describe('the handlers are the frame’s, and nothing comes and goes with the ra
 
   it('the same groups and controls with CAT down, transmitting, or on MSK144', () => {
     const shape = () => [...lineEl().querySelectorAll('[role="group"], button, select, input')].map((e) => e.tagName + (e.getAttribute('role') ?? '')).length
-    line('lg')
+    line('xl')
     const base = groups()
     const n = shape()
     for (const radio of [{ catOk: false }, { transmitting: true, txBusyReason: 'slot' }, { tuning: true }]) {

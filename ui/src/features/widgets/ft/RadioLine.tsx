@@ -41,7 +41,7 @@ import type { BoardTier } from '../../boards/boardGrid'
 import { useShellSlot } from '../../../shell/shellSlots'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
-import { toolHomes, type ToolHomes } from './toolHomes'
+import { SHELL_TIERS, toolHomes, type ToolHomes } from './toolHomes'
 // Its own sheet, loaded with it wherever it is drawn (the app, a pop-out, a probe page).
 import './radioLine.css'
 
@@ -331,9 +331,9 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   const info = useFrameInfo()
   const decodes = useFtDecodes()
   const [tuneStep, setTuneStep] = useTuneStep()
-  // The shell's slot is held only at md, the one width class whose station tools stand there, and only while the
-  // frame is the screen on screen: a hidden FT never draws into another screen's row.
-  const slot = useShellSlot('modeTools', info.tier === 'md' && frame.active !== false)
+  // The shell's slot is held only at md and lg, the width classes whose station tools stand there, and only while
+  // the frame is the screen on screen: a hidden FT never draws into another screen's row.
+  const slot = useShellSlot('modeTools', info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
   const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available)
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
