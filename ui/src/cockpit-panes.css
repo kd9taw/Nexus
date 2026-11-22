@@ -1721,6 +1721,10 @@
        neither written (nothing laid out yet) it is one column of content-height rows that scrolls:
        the failure direction is "scrolls", never "clips".
 
+   BAND FIRST, THEN MODE, AT THE TOP LEFT (the operating screens' contract): an operating frame's head opens with
+   its radio line (or radio strip) alone on the first row, full width, and that line's first control is the band,
+   its next group the mode. Held for FT's factory boards by features/widgets/ft/ftBoards.test.tsx.
+
    THE HEAD (`.board-head`) is an operating frame's second region, above its transmit strip: the same
    grid as the canvas (the engine's `--board-cols` / `--board-rows`, cells, stacks), with three
    differences. It is its OWN HEIGHT (`flex: 0 0 auto`), so the strip's place is the head's height and
