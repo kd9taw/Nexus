@@ -59,7 +59,8 @@ import { BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame } from './BoardFrame'
 import { boardCatalog, coerceBoard, importBoard, namesTxControl, type Board, type BoardCatalog } from './boardSchema'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
-import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsOn, type NamedBoard } from './boardGen.testkit'
+import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsFor, widgetsOn, type NamedBoard } from './boardGen.testkit'
+import { COCKPIT_WIDGETS } from '../widgets/cockpitWidgets'
 import { BOARD_TIERS, MAX_ITEMS } from './boardGrid'
 import { TX_CALLS_REVIEWED, isTransmitCall } from './txApi.testkit'
 
@@ -298,10 +299,10 @@ describe('the transmit calls the sweep holds at zero', () => {
 
 describe('the boards swept are what the sweep claims', () => {
   it('every frame gets the empty board, the fullest and the seeded ones, all valid, in stacks, from the real registry', () => {
-    // The catalogue is the whole shared list: an entry left out of the registry for naming a transmit control
-    // would shrink it, and is a red here as well as in the registry's own test.
+    // The catalogue is the whole shared list and the whole cockpit list: an entry left out of the registry for
+    // naming a transmit control would shrink it, and is a red here as well as in the registry's own test.
     expect(REGISTRY_CATALOG.ids).toEqual(WIDGETS.map((w) => w.id))
-    expect(REGISTRY_CATALOG.ids).toEqual(SHARED_PANES.map((p) => p.id))
+    expect(REGISTRY_CATALOG.ids).toEqual([...SHARED_PANES.map((p) => p.id), ...COCKPIT_WIDGETS.map((w) => w.id)])
     for (const frame of OPERATING_FRAME_IDS) {
       const boards = frameBoards(frame, SEEDS)
       expect(boards.map((b) => b.name)).toEqual(['empty', 'full', ...Array.from({ length: SEEDS }, (_, i) => `seed${i + 1}`)])
@@ -310,7 +311,7 @@ describe('the boards swept are what the sweep claims', () => {
       // fills to the engine's item limit.
       const items = Object.values(boards[1].board.layouts).map((l) => l!.cells.reduce((n, c) => n + c.items.length, 0))
       if (REGISTRY_CATALOG.ids.some((id) => REGISTRY_CATALOG.get(id)!.multiple)) expect(Math.max(...items), `${frame}: the fullest board fills to the limit`).toBe(MAX_ITEMS)
-      else expect(widgetsOn(boards[1].board).sort(), `${frame}: the fullest board holds every widget`).toEqual([...REGISTRY_CATALOG.ids].sort())
+      else expect(widgetsOn(boards[1].board).sort(), `${frame}: the fullest board holds every widget it may host`).toEqual(widgetsFor(frame).sort())
       // Stacks: some generated cell holds more than one widget, so the stack path is swept.
       expect(boards.slice(2).some((b) => Object.values(b.board.layouts).some((l) => l!.cells.some((c) => c.items.length > 1))), frame).toBe(true)
       // Distinct boards, reproducible from their seeds.

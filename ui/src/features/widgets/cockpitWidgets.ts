@@ -30,6 +30,7 @@
 import type { ComponentType } from 'react'
 import type { FrameId, OperatingFrameId } from '../boards/frames'
 import type { WidgetSettings } from './settings'
+import { RADIO_WIDGETS } from './radio/radioWidgets'
 
 /** A value on the widgets' selection bus. */
 export type SelectionLink = 'station' | 'band'
@@ -68,5 +69,6 @@ interface CockpitWidgetBase {
 /** One entry of the list (see the header). */
 export type CockpitWidgetDef = CockpitWidgetBase & WidgetRoleSpec & WidgetPlacement
 
-/** Every cockpit widget. Typed `as const` so the registry's compile-time guard reads each id as written. */
-export const COCKPIT_WIDGETS = [] as const satisfies readonly CockpitWidgetDef[]
+/** Every cockpit widget. Typed `as const` so the registry's compile-time guard reads each id as written.
+ *  The Phone and CW radio readouts (features/widgets/radio/radioWidgets). */
+export const COCKPIT_WIDGETS = [...RADIO_WIDGETS] as const satisfies readonly CockpitWidgetDef[]

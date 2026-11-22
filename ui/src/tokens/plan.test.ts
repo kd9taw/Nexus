@@ -54,9 +54,10 @@ function resolver(mode: Mode) {
 }
 
 const chromatic = (hex: string) => oklchOf(rgbOf(hex)).C >= GREY_CHROMA
-const PRESET_ON = DEFAULT_PRESET.enabled.map((id) => [`signal ${id}`, DEFAULT_PRESET.colours[id]?.bg ?? DEFAULT_PRESET.colours[id]?.fg] as const).filter(
-  (x): x is readonly [string, string] => !!x[1],
-)
+const PRESET_ON: (readonly [string, string])[] = DEFAULT_PRESET.enabled.flatMap((id) => {
+  const c = DEFAULT_PRESET.colours[id]?.bg ?? DEFAULT_PRESET.colours[id]?.fg
+  return c ? [[`signal ${id}`, c] as const] : []
+})
 
 describe('the band-plan tints', () => {
   it('are declared in both themes', () => {

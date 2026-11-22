@@ -105,6 +105,7 @@ export function CompassDial({ azDeg, targetDeg = null, targetCall = null, km = n
       : []
   return (
     <div className="rw-compass" data-variant={live ? 'live' : 'bearing'}>
+      <div className="rw-compass-caption">{live ? t('radioWidgets.compass.live') : t('radioWidgets.compass.bearingOnly')}</div>
       <svg viewBox="0 0 300 300" role="img" aria-label={name}>
         <circle className="rw-compass-face" cx={CX} cy={CY} r={R_FACE} />
         {live && (

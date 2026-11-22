@@ -16,8 +16,9 @@ import { lendAppWidgetData, type AppLentWidgetData } from './appLent'
 import { clearWidgetSelection } from './selectionBus'
 import { hydrateWidgetSettings } from './settings'
 import { publishFeedBoards, type FeedBoards } from '../selfFed/feeds'
+import { publishRadio } from '../selfFed/radio'
 import { APP_SNAPSHOT } from '../../appCockpits.testkit'
-import type { AmpStatus, AppSnapshot, FieldDayStatus, NeedAlert, PropagationSnapshot, SpotRow, Station } from '../../types'
+import type { AmpStatus, AppSnapshot, FieldDayStatus, NeedAlert, PropagationSnapshot, RadioStatus, SpotRow, Station } from '../../types'
 
 const NOW = Math.floor(Date.now() / 1000)
 
@@ -111,6 +112,28 @@ export const FULL_FEEDS: FeedBoards = {
   neededBoard: { alerts: [NEED], bandPlan: [], selectedCall: null, myGrid: 'EN52', onQsy: noop, onSelect: noop, onWork: noop },
 }
 
+/** A live station's radio (self-fed, features/selfFed/radio): on 20 m with a split, the manual notch on and
+ *  every meter reading, so the Phone/CW radio widgets draw everything they draw. It rides with FULL_LENT. */
+export const FULL_RADIO: RadioStatus = {
+  ...(APP_SNAPSHOT as unknown as AppSnapshot).radio,
+  band: '20m',
+  dialMhz: 14.25,
+  splitTxMhz: 14.255,
+  operatingMode: 'phone',
+  rigMode: 'USB',
+  smeterDb: 5,
+  filterWidthHz: 2400,
+  manualNotch: true,
+  notchFreqHz: 1640,
+  rfPower: 0.8,
+  ratedWatts: 100,
+  txPoW: 78,
+  txSwr: 1.3,
+  txAlc: 0.4,
+  txCompDb: 13,
+  swrScaleVerified: true,
+}
+
 /** Empty every store a widget reads, then lend `lent` (null lends nothing) and publish `feeds` (none by
  *  default: EMPTY's station has no feeds). */
 export function resetWidgetStores(lent: AppLentWidgetData | null, feeds: FeedBoards = {}): void {
@@ -118,6 +141,8 @@ export function resetWidgetStores(lent: AppLentWidgetData | null, feeds: FeedBoa
   hydrateWidgetSettings(null)
   lendAppWidgetData(lent)
   publishFeedBoards(feeds)
+  // A live station's radio rides with the live station; anything else has none.
+  publishRadio(lent === FULL_LENT ? FULL_RADIO : undefined)
 }
 
 /** One widget alone — its id and its instance, nothing else — settled, every mocked fetch landed. */

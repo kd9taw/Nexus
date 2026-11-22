@@ -281,6 +281,13 @@
 .rw-compass {
   min-width: 0;
 }
+.rw-compass-caption {
+  font-size: var(--fs-micro, 11px);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
 .rw-compass svg {
   display: block;
   width: 100%;

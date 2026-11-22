@@ -858,6 +858,16 @@ const MIGRATED = [
   // The JS8 sounds from any screen, and a sound file's notice when it cannot play — migrated from birth.
   'components/Js8SoundPlayer.tsx',
   'features/js8Sounds.ts',
+  // The Phone/CW radio widgets (features/widgets/radio): born migrated. The meter names (S, PO, SWR, ALC,
+  // COMP), CW, SP, LP, AZ and the delta sign are the instruments' own tokens, written as constants; every
+  // reading is a measurement built there.
+  'features/widgets/radio/MeterBars.tsx',
+  'features/widgets/radio/NeedleMeter.tsx',
+  'features/widgets/radio/FilterShape.tsx',
+  'features/widgets/radio/BandPlanBar.tsx',
+  'features/widgets/radio/BandButtons.tsx',
+  'features/widgets/radio/CompassDial.tsx',
+  'features/widgets/radio/radioWidgets.ts',
 ]
 
 /**
