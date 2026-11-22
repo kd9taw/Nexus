@@ -49,6 +49,8 @@ export function MeterBarsWidget(_: CockpitWidgetProps) {
         swr: radio.txSwr,
         alc: radio.txAlc,
         compDb: radio.txCompDb,
+        poDerived: radio.txPoDerived === true,
+        onAir,
       }}
       limits={{
         ratedW: rated(radio),

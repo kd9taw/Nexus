@@ -18,6 +18,7 @@
 //     text and the printed scale carry the meaning too, so colour is never the only carrier.
 //
 // DISPLAY ONLY. Nothing here gates, keys or stops anything; the engine's cutoff reads its own setting.
+import { S9_FRAC, sFrac, sLabel } from '../../../components/SMeter'
 
 /** A reading's zone; `none` is the absence of a zone (a scale Nexus cannot vouch for). */
 export type MeterZone = 'ok' | 'warn' | 'hot' | 'none'
@@ -38,41 +39,30 @@ export function zoneColour(z: MeterZone): string | null {
 export const DEFAULT_SWR_CUTOFF = 2.5
 
 // ── S ───────────────────────────────────────────────────────────────────────────────────────
+// ONE S MAPPING. The fraction and the words are the S-meter's own (components/SMeter `sFrac`, `sLabel`:
+// S0 at −54 dB, 6 dB per unit, +60 over S9), the mapping PhoneScope's strip uses too, so this face and
+// every other S reading in the app put S9 at the same place and print the same unit for one number.
 
-/** Where S9 sits on the printed scale (S1 at 0, S9+60 at 1). */
-export const S9_AT = 0.56
-/** dB per S unit, below S9. */
-const DB_PER_S = 6
-/** S1 in dB relative to S9. */
-const S1_DB = -48
-/** The top of the scale, dB over S9. */
-const S_TOP_DB = 60
+/** Where S9 sits on the printed scale. */
+export const S9_AT = S9_FRAC
 
-/** The S scale's printed marks, as fractions of the scale. */
+/** The S scale's printed marks, as fractions of the scale: the S-meter's own ticks. */
 export const S_MARKS: readonly (readonly [string, number])[] = [
-  ['1', 0],
-  ['3', S9_AT * (2 / 8)],
-  ['5', S9_AT * (4 / 8)],
-  ['7', S9_AT * (6 / 8)],
-  ['9', S9_AT],
-  ['+20', S9_AT + (1 - S9_AT) * (20 / S_TOP_DB)],
-  ['+40', S9_AT + (1 - S9_AT) * (40 / S_TOP_DB)],
-  ['+60', 1],
+  ['1', sFrac(-48)],
+  ['3', sFrac(-36)],
+  ['5', sFrac(-24)],
+  ['7', sFrac(-12)],
+  ['9', sFrac(0)],
+  ['+20', sFrac(20)],
+  ['+40', sFrac(40)],
+  ['+60', sFrac(60)],
 ]
 
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+/** An S reading (dB relative to S9) as a fraction of the scale (SMeter `sFrac`). */
+export const sFraction = sFrac
 
-/** An S reading (dB relative to S9) as a fraction of the scale. */
-export function sFraction(db: number): number {
-  if (db <= 0) return clamp01(((db - S1_DB) / -S1_DB) * S9_AT)
-  return clamp01(S9_AT + (1 - S9_AT) * (db / S_TOP_DB))
-}
-
-/** An S reading in the radio's own words: `S7`, `S9`, `S9+12`. */
-export function sLabel(db: number): string {
-  if (db > 0) return `S9+${Math.round(db)}`
-  return `S${Math.max(0, Math.min(9, Math.round(9 + db / DB_PER_S)))}`
-}
+/** An S reading in the radio's own words (SMeter `sLabel`): `S7`, `S9`, `S9+12`. */
+export { sLabel }
 
 /** S: green to S9, amber to S9+40, red above. */
 export function sZone(db: number): MeterZone {

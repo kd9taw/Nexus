@@ -11,6 +11,8 @@
 //   · NO ZONE WITHOUT A SCALE. An SWR on a scale Nexus cannot vouch for is drawn neutral under the
 //     `SWR?` mark (the TX meters' honesty rule); a power with no set power is neutral.
 //   · CW greys COMP in place with its reason, so nothing moves between Phone and CW.
+//   · THE SAME WORDS AS THE METERS IT STANDS FOR: the S-meter's and the TX meters' own tooltips (the
+//     cutoff the engine acts on, the unverified scale, PO≈ for derived watts, S paused on the air).
 //   · READOUTS ONLY: nothing here is a control.
 import type { CSSProperties } from 'react'
 import { t } from '../../../i18n'
@@ -23,10 +25,12 @@ const S = 'S'
 const PO = 'PO'
 const SWR = 'SWR'
 const SWR_UNSCALED = 'SWR?'
+/** PO with the mark that says the watts are derived from the radio's meter share, not its own (TxMeters). */
+const PO_DERIVED = 'PO≈'
 const ALC = 'ALC'
 const COMP = 'COMP'
 /** An empty reading. */
-const DASH = '–'
+const DASH = '—'
 
 /** What the bars read. Absent or null is no reading. */
 export interface MeterReadings {
@@ -36,6 +40,10 @@ export interface MeterReadings {
   swr?: number | null
   alc?: number | null
   compDb?: number | null
+  /** The watts are derived from the radio's meter share (`txPoDerived`): PO≈, as the TX meters mark it. */
+  poDerived?: boolean
+  /** On the air: the S meter is paused, not zeroed, and says so. */
+  onAir?: boolean
 }
 
 /** What the zones are judged against. */
@@ -73,13 +81,30 @@ export function meterRows(r: MeterReadings, l: MeterLimits): Row[] {
   const rows: Row[] = []
   rows.push(
     r.sDb == null
-      ? { key: 's', name: S, frac: null, value: DASH, zone: 'none', marks: S_MARKS }
-      : { key: 's', name: S, frac: sFraction(r.sDb), value: sLabel(r.sDb), zone: sZone(r.sDb), marks: S_MARKS },
+      ? { key: 's', name: S, frac: null, value: DASH, zone: 'none', marks: S_MARKS, title: r.onAir ? t('scope.smeter.title.tx') : t('scope.smeter.title.none') }
+      : {
+          key: 's',
+          name: S,
+          frac: sFraction(r.sDb),
+          value: sLabel(r.sDb),
+          zone: sZone(r.sDb),
+          marks: S_MARKS,
+          title: t('scope.smeter.title', { reading: sLabel(r.sDb), db: Math.round(r.sDb) }),
+        },
   )
   {
     const marks = [0, 0.25, 0.5, 0.75, 1].map((f) => [String(Math.round(rated * f)), f] as const)
     const b = r.poW == null ? null : poBar(r.poW, rated)
-    rows.push({ key: 'po', name: PO, frac: b?.frac ?? null, value: b?.value ?? DASH, zone: b ? poZone(r.poW!, l.setW) : 'none', marks })
+    const derived = b != null && r.poDerived === true
+    rows.push({
+      key: 'po',
+      name: derived ? PO_DERIVED : PO,
+      frac: b?.frac ?? null,
+      value: b?.value ?? DASH,
+      zone: b ? poZone(r.poW!, l.setW) : 'none',
+      marks,
+      title: derived ? t('meters.tx.po.derived') : t('meters.tx.po.title'),
+    })
   }
   {
     const b = r.swr == null ? null : swrBar(r.swr)
@@ -96,7 +121,7 @@ export function meterRows(r: MeterReadings, l: MeterLimits): Row[] {
       value: b ? r.swr!.toFixed(1) : DASH,
       zone: b ? swrZone(r.swr!, l.swrCutoff, l.swrVerified) : 'none',
       marks,
-      title: b && !l.swrVerified ? t('meters.tx.swr.unverified') : undefined,
+      title: !l.swrVerified ? t('meters.tx.swr.unverified') : l.swrCutoff != null ? t('meters.tx.swr.cutoff', { ratio: l.swrCutoff.toFixed(1) }) : t('meters.tx.swr.title'),
     })
   }
   {
@@ -107,7 +132,7 @@ export function meterRows(r: MeterReadings, l: MeterLimits): Row[] {
       ['50', 0.5],
       ['100', 1],
     ] as const
-    rows.push({ key: 'alc', name: ALC, frac: b?.frac ?? null, value: b?.value ?? DASH, zone: b ? alcZone(r.alc!, top) : 'none', marks })
+    rows.push({ key: 'alc', name: ALC, frac: b?.frac ?? null, value: b?.value ?? DASH, zone: b ? alcZone(r.alc!, top) : 'none', marks, title: t('meters.tx.alc.title') })
   }
   {
     const b = l.cw || r.compDb == null ? null : compBar(r.compDb)
@@ -124,6 +149,7 @@ export function meterRows(r: MeterReadings, l: MeterLimits): Row[] {
       zone: b ? compZone(r.compDb!) : 'none',
       marks,
       off: l.cw ? t('radioWidgets.meters.phoneOnly') : undefined,
+      title: t('meters.tx.comp.title'),
     })
   }
   return rows

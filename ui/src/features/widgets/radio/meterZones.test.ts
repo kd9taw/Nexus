@@ -14,6 +14,7 @@ import {
   sZone,
   swrZone,
 } from './meterZones'
+import { S9_FRAC as SMETER_S9, sFrac, sLabel as smeterLabel } from '../../../components/SMeter'
 
 describe('the S meter', () => {
   it('reads S units below S9 and dB over S9 above it', () => {
@@ -23,6 +24,7 @@ describe('the S meter', () => {
     expect(sLabel(5)).toBe('S9+5')
     expect(sLabel(40)).toBe('S9+40')
     expect(sLabel(-80)).toBe('S0')
+    expect(sLabel(-12)).toBe(smeterLabel(-12))
   })
 
   it('is green to S9, amber to S9+40 and the classic red only above S9+40', () => {
@@ -33,13 +35,13 @@ describe('the S meter', () => {
     expect(sZone(40.5)).toBe('hot')
   })
 
-  it('puts S9 at the printed scale’s S9 mark and S9+60 at the end, never outside the bar', () => {
-    expect(sFraction(-48)).toBeCloseTo(0, 5)
-    expect(sFraction(0)).toBeCloseTo(0.56, 5)
+  it('is the S-meter’s own mapping: S9 where the S-meter puts it, S9+60 at the end, never outside the bar', () => {
+    expect(sFraction(0)).toBeCloseTo(SMETER_S9, 5)
+    expect(sFraction(-48)).toBeCloseTo(sFrac(-48), 5)
     expect(sFraction(60)).toBeCloseTo(1, 5)
     expect(sFraction(-200)).toBe(0)
     expect(sFraction(200)).toBe(1)
-    expect(sFraction(20)).toBeGreaterThan(sFraction(10))
+    expect(sLabel(0.4)).toBe('S9')
   })
 })
 

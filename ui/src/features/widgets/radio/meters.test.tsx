@@ -38,7 +38,7 @@ describe('the bar stack', () => {
     for (const k of ['po', 'swr', 'alc', 'comp']) {
       expect(row(container, k).dataset.zone, k).toBe('empty')
       expect(fillOf(container, k), `${k} has no fill`).toBeNull()
-      expect(valueOf(container, k).textContent).toBe('–')
+      expect(valueOf(container, k).textContent).toBe('—')
       expect(valueOf(container, k).style.color).toBe('')
     }
   })
@@ -89,6 +89,16 @@ describe('the bar stack', () => {
     const r = render(<MeterBars readings={{ alc: 0.97, compDb: 25 }} limits={LIMITS} />).container
     expect(row(r, 'alc').dataset.zone).toBe('hot')
     expect(row(r, 'comp').dataset.zone).toBe('hot')
+  })
+
+  it('keeps the old meters’ words: the S-meter’s tooltip, S paused on the air, PO≈ for derived watts, the cutoff the engine acts on', () => {
+    const rx = render(<MeterBars readings={{ sDb: -12 }} limits={LIMITS} />).container
+    expect(row(rx, 's').getAttribute('title')).toBe('S-meter S7 (-12 dB rel S9, via CAT)')
+    cleanup()
+    const tx = render(<MeterBars readings={{ poW: 50, poDerived: true, swr: 1.2, onAir: true }} limits={{ ...LIMITS, swrCutoff: 2.0 }} />).container
+    expect(row(tx, 's').getAttribute('title')).toBe('S-meter paused during transmit')
+    expect(row(tx, 'po').querySelector('.rw-bar-name')!.textContent).toBe('PO≈')
+    expect(row(tx, 'swr').getAttribute('title')).toContain('2.0')
   })
 
   it('in CW, COMP is greyed in place with its reason, never moved', () => {

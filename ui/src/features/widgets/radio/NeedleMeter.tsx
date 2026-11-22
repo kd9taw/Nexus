@@ -8,13 +8,14 @@
 //     zone is drawn only where the scale is known.
 //   · RECEIVE READS S, TRANSMIT READS PO. The needle and the readout follow the meter that has a
 //     reading; on the air with no power reading yet the needle rests at zero, never on a stale S.
-//   · THE PEAK MARK holds the highest reading for two seconds, then follows the needle down.
+//   · THE PEAK MARK is the S-meter's and the TX needles' own: it holds the highest reading, then falls.
 //   · ACCESSIBLE THROUGH THE BARS. A needle cannot be read by a screen reader, so the face is one image
 //     with its reading as its name; the bar stack beside it carries every value.
 //   · A READOUT, NOT A CONTROL. It sizes to the width it is given (its viewBox), never to the window.
 import { useId, useRef } from 'react'
 import { t } from '../../../i18n'
 import { poBar } from '../../../components/TxMeters'
+import { peakAt, peakStep, type Peak } from '../../../components/TxNeedles'
 import { S9_AT, S_MARKS, sFraction, sLabel, ZONE_TOKEN } from './meterZones'
 import './radio.css'
 
@@ -32,8 +33,6 @@ const R = 250
 const R_PO = R - 26
 const A0 = -33
 const A1 = 33
-/** How long the peak mark holds, in ms. */
-export const PEAK_HOLD_MS = 2000
 
 const at = (f: number) => A0 + (A1 - A0) * Math.max(0, Math.min(1, f))
 function pt(deg: number, rad: number): [number, number] {
@@ -77,16 +76,13 @@ export function poStops(setFrac: number | null): Stops | null {
   ]
 }
 
-/** The highest of the readings in the last PEAK_HOLD_MS. */
-function usePeak(v: number | null, now: () => number = Date.now): number | null {
-  const held = useRef<{ v: number; at: number } | null>(null)
-  if (v == null) {
-    held.current = null
-    return null
-  }
-  const n = now()
-  if (!held.current || v >= held.current.v || n - held.current.at > PEAK_HOLD_MS) held.current = { v, at: n }
-  return held.current.v
+/** The held peak, the TX needles' and the S-meter's own (TxNeedles `peakStep` / `peakAt`: jump to any
+ *  reading above the mark, hold it, then fall). A ref: holding a peak never itself causes a render;
+ *  dropped while there is no reading, so a burst from before an over is not still marked after it. */
+function usePeak(frac: number | null, value: string): Peak | null {
+  const held = useRef<Peak | null>(null)
+  held.current = frac == null ? null : peakStep(held.current, frac, value, Date.now())
+  return held.current
 }
 
 export interface NeedleProps {
@@ -106,7 +102,8 @@ export function NeedleMeter({ sDb, poW, onAir, ratedW, setW }: NeedleProps) {
   const rated = ratedW > 0 ? ratedW : 100
   const frac = onAir ? (poW == null ? 0 : poBar(poW, rated).frac) : sDb == null ? null : sFraction(sDb)
   const reading = onAir ? (poW == null ? null : `${Math.round(poW)} ${W}`) : sDb == null ? null : sLabel(sDb)
-  const peakFrac = usePeak(frac)
+  const peakHeld = usePeak(frac, reading ?? '')
+  const peakFrac = peakHeld == null ? null : peakAt(peakHeld, Date.now())
   const po = poStops(setW == null ? null : setW / rated)
   const poMarks = [0, 0.25, 0.5, 0.75, 1].map((f) => [String(Math.round(rated * f)), f] as const)
   const [gx0] = pt(A0, R)
@@ -161,20 +158,14 @@ export function NeedleMeter({ sDb, poW, onAir, ratedW, setW }: NeedleProps) {
         {peak && <line className="rw-needle-peak" x1={peak[0][0]} y1={peak[0][1]} x2={peak[1][0]} y2={peak[1][1]} />}
         {needle && <line className="rw-needle-hand" x1={needle[0][0]} y1={needle[0][1]} x2={needle[1][0]} y2={needle[1][1]} />}
         <text className="rw-needle-reading" x={8} y={19}>
-          {reading ?? '–'}
+          {reading ?? '—'}
         </text>
         {peakFrac != null && frac != null && !onAir && sDb != null && (
           <text className="rw-needle-peaktext" x={VB_W - 8} y={17} textAnchor="end">
-            {t('radioWidgets.needle.peak', { value: sLabel(peakDb(peakFrac)) })}
+            {t('radioWidgets.needle.peak', { value: peakHeld!.value })}
           </text>
         )}
       </svg>
     </div>
   )
-}
-
-/** A scale fraction back to dB over S9 (the inverse of `sFraction`), for the peak's words. */
-export function peakDb(f: number): number {
-  if (f <= S9_AT) return (f / S9_AT) * 48 - 48
-  return ((f - S9_AT) / (1 - S9_AT)) * 60
 }
