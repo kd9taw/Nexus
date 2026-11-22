@@ -116,6 +116,7 @@ import { usePaletteKey } from '../usePaletteRoles'
 import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../features/skins'
 import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
 import { useSkinActive } from '../useSkin'
+import { mufRings } from '../features/conditions/mufContours'
 import { MapStylePick } from './MapStylePick'
 import { MOON_DISC, SUN_DISC, drawMoon, drawSun } from '../features/skyGlyphs'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, XRAY_LIVE_SECS, type FlareNoaa } from '../flareNow'
@@ -404,7 +405,7 @@ const INTENT_PRESETS: Record<
   // Satellites: the birds with their footprints, the sun and the moon; nothing that crowds a pass.
   sats: { kind: 'globe', colorBy: 'snr', layers: { sats: true, dxped: false, rings: false, heat: false, liveSpots: false } },
   // Propagation: the measured MUF, the aurora oval, the polar cap and the greyline on the flat map.
-  prop: { kind: 'world', colorBy: 'snr', layers: { muf: true, aurora: true, pca: true, daynight: true, heat: true, dxped: false } },
+  prop: { kind: 'world', colorBy: 'snr', layers: { muf: true, mufBands: true, aurora: true, pca: true, daynight: true, heat: true, dxped: false } },
 }
 
 /** A stored map pick as a 2-D projection — `null` for 3D, Street or nothing stored. A 2-D-only map (the
@@ -560,6 +561,7 @@ export type LayerKey =
   | 'sunMoon'
   | 'relief'
   | 'muf'
+  | 'mufBands'
   | 'aurora'
   | 'flare'
   | 'pca'
@@ -593,6 +595,7 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   sunMoon: { labelKey: 'map.layer.sunMoon.label' },
   relief: { labelKey: 'map.layer.relief.label' },
   muf: { labelKey: 'map.layer.muf.label' },
+  mufBands: { labelKey: 'map.layer.mufBands.label' },
   aurora: { labelKey: 'map.layer.aurora.label' },
   flare: { labelKey: 'map.layer.flare.label' },
   pca: { labelKey: 'map.layer.pca.label' },
@@ -623,6 +626,9 @@ export const DEFAULT_LAYERS: Record<LayerKey, Layer> = {
   sunMoon: { visible: true, opacity: 1 },
   relief: { visible: true, opacity: 1 },
   muf: { visible: true, opacity: 0.9 },
+  // The MUF rings (features/conditions/mufContours): the measured MUF interpolated between sounders and cut at
+  // each band's edge. Off by default; the Propagation board turns it on.
+  mufBands: { visible: false, opacity: 0.85 },
   aurora: { visible: false, opacity: 0.85 },
   // Visible by default and FREE until a real event: the layer only draws during
   // an M/X flare (R1+, the same onset as the flare insight + toast) — so the
@@ -1000,6 +1006,8 @@ export function MapView({
         .map((s) => ({ lat: s.lat, lon: s.lon, muf: s.mufMhz as number })),
     [muf],
   )
+  // THE MUF RINGS, one per band, from the same sounders (features/conditions/mufContours).
+  const mufRingLines = useMemo(() => mufRings(muf ?? []), [muf])
   // THE OPERATOR'S SETUP FOR THIS INTENT (features/intentMapSettings): what they left here, or —
   // the first time this intent is used on this surface — its preset, over what was chosen on this
   // window's 3-D globe (`withOwnGlobePicks`). The embedded detail/APRS maps
@@ -2842,6 +2850,28 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
+    // MUF RINGS: where each band's MUF edge lies (inside the ring the band is open over a 3000 km hop), in the
+    // band's own colour, with its name where the ring starts.
+    if (layers.mufBands.visible && mufRingLines.length > 0) {
+      ctx.globalAlpha = layers.mufBands.opacity
+      ctx.lineWidth = 1.6 * ms
+      ctx.font = `${Math.round(10 * ms)}px ${cssVar('--font-mono') || 'monospace'}`
+      for (const ring of mufRingLines) {
+        if (ring.lines.length === 0) continue
+        ctx.strokeStyle = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        ctx.beginPath()
+        path({ type: 'MultiLineString', coordinates: ring.lines.map((l) => l.map(([la, lo]) => [lo, la])) })
+        ctx.stroke()
+        const first = ring.lines[0][Math.floor(ring.lines[0].length / 2)]
+        const at = first ? placePoint(kind, proj, { lat: first[0], lon: first[1] }) : null
+        if (at) {
+          ctx.fillStyle = BAND_COLOR[ring.band] ?? GREYLINE_INK
+          ctx.fillText(ring.band, at[0] + 3, at[1] - 3)
+        }
+      }
+      ctx.globalAlpha = 1
+    }
+
     // Aurora oval (OVATION forecast, labelled with its time on the layer row) — green (low) →
     // red (high) by probability.
     // High aurora = degraded high-lat/polar HF paths, so it's both pretty and
@@ -3413,7 +3443,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the

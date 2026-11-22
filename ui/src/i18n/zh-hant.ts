@@ -10901,4 +10901,9 @@ export const ZH_HANT: PartialCatalog = {
   "map.bar.group.prop": "傳播",
   "map.bar.group.stations": "電台",
   "map.bar.group.reference": "參考",
+  "map.layer.mufBands.label": "MUF 波段(環)",
+  "map.muf.qth.head": "MUF (3000 km) · 你的 QTH",
+  "map.muf.qth.value": "{{mhz}} MHz",
+  "map.muf.qth.edge": "{{band}} 是開通的最高波段 · 開通 {{open}} 個",
+  "map.muf.qth.none": "3000 km 跳距下 7 MHz 以上無開通波段",
 }

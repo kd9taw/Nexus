@@ -138,3 +138,39 @@
 .map-bar-layer > input[type='range'] {
   width: 6em;
 }
+
+/* THE MUF AT YOUR QTH (components/connect/ConditionsMap): a card over the map's top right while the MUF rings are
+   drawn. The figure is a reading, so it is in the readout ink; nothing else is coloured. */
+.connect-map:has(> .map-muf-card) {
+  position: relative;
+}
+.map-muf-card {
+  position: absolute;
+  top: 44px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 18em;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, 8px);
+  pointer-events: none;
+}
+.map-muf-card-head {
+  font-size: var(--label-size, calc(11px * var(--text-scale)));
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.08em);
+  color: var(--label-color, var(--text-faint));
+}
+.map-muf-card-value {
+  font-family: var(--font-readout, var(--font-mono));
+  font-size: calc(24px * var(--text-scale));
+  color: var(--readout, var(--text));
+}
+.map-muf-card-line {
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}

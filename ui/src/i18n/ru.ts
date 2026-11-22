@@ -10908,4 +10908,9 @@ export const RU: PartialCatalog = {
   "map.bar.group.prop": "Прохождение",
   "map.bar.group.stations": "Станции",
   "map.bar.group.reference": "Справка",
+  "map.layer.mufBands.label": "Диапазоны МПЧ (кольца)",
+  "map.muf.qth.head": "МПЧ (3000 км) · у вашего QTH",
+  "map.muf.qth.value": "{{mhz}} МГц",
+  "map.muf.qth.edge": "{{band}} — самый высокий открытый диапазон · открыто {{open}}",
+  "map.muf.qth.none": "Нет открытых диапазонов выше 7 МГц на скачке 3000 км",
 }

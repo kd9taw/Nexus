@@ -16463,4 +16463,9 @@ export const EN = {
   'map.bar.group.prop': 'Propagation',
   'map.bar.group.stations': 'Stations',
   'map.bar.group.reference': 'Reference',
+  'map.layer.mufBands.label': 'MUF bands (rings)',
+  'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
+  'map.muf.qth.value': '{{mhz}} MHz',
+  'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',
+  'map.muf.qth.none': 'No band above 7 MHz open over a 3000 km hop',
 } satisfies Record<string, Message>

@@ -157,7 +157,7 @@ const PROP: StockBoard = {
   name: () => t('conditions.board.prop'),
   title: () => t('conditions.board.prop.title'),
   settings: {
-    [MAP_KEY]: { pins: ['daynight', 'muf', 'txPaths'] },
+    [MAP_KEY]: { pins: ['daynight', 'mufBands', 'muf', 'txPaths'] },
     spacewx: tabs('spacewx', 'kpOutlook'),
     // The drawing's Openings box, with its log a tab away: the log is a feed, so it holds its column's foot.
     openingsLog: { tabs: ['openings', 'openingsLog', 'esNowcast'], shown: 'openings' },

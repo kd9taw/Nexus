@@ -34,10 +34,12 @@ import { keepIntentSetup, loadIntentSetup, saveIntentSetup, type MapChoice } fro
 import { surfaceId } from '../../features/windowScope'
 import { fmtZ } from '../../propViz'
 import { GlobeGuard } from '../GlobeGuard'
-import { MapView, type MapIntent } from '../MapView'
+import { MapView, intentMapLayers, type MapIntent } from '../MapView'
 import { MapPicker, ALL_MAP_CHOICES, STREET_MAP_CHOICES } from '../MapPicker'
 import { StreetDownloadSheet } from '../StreetDownloadSheet'
 import { MapLayersMenu } from './MapLayersMenu'
+import './conditions.css'
+import { mufAt } from '../../features/conditions/mufContours'
 import type { PaneContext } from './paneContext'
 import { t } from '../../i18n'
 // The 3-D WebGL globe is LAZY-loaded: three.js only downloads when an operator turns on 3-D mode, so the
@@ -153,8 +155,21 @@ export function ConditionsMap({
     if (surfaceId() === 'main') return
     keepIntentSetup(intent, mapPick)
   }, [intent, mapPick])
+  // THE MUF AT YOUR QTH (the operator's drawing): the MUF rings' field read at the station, with the bands it
+  // opens, while the rings are drawn on the 2-D map. Nothing where the field has no value there.
+  const me = gridToLatLon(myGrid)
+  const qthMuf = pins && !map3d && me && intentMapLayers(intent).mufBands.visible ? mufAt(muf, me.lat, me.lon) : null
   return (
     <>
+      {qthMuf && (
+        <div className="map-muf-card" role="status" data-rev={rev}>
+          <span className="map-muf-card-head">{t('map.muf.qth.head')}</span>
+          <span className="map-muf-card-value">{t('map.muf.qth.value', { mhz: qthMuf.mhz.toFixed(1) })}</span>
+          <span className="map-muf-card-line">
+            {qthMuf.edge ? t('map.muf.qth.edge', { band: qthMuf.edge, open: qthMuf.open.length }) : t('map.muf.qth.none')}
+          </span>
+        </div>
+      )}
       <div className="connect-map-bar">
         <MapPicker
           choices={streetOffered ? STREET_MAP_CHOICES : ALL_MAP_CHOICES}

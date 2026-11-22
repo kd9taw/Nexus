@@ -10928,4 +10928,9 @@ export const JA: PartialCatalog = {
   "map.bar.group.prop": "伝搬",
   "map.bar.group.stations": "局",
   "map.bar.group.reference": "参照",
+  "map.layer.mufBands.label": "MUFバンド(リング)",
+  "map.muf.qth.head": "MUF (3000 km) · 自局",
+  "map.muf.qth.value": "{{mhz}} MHz",
+  "map.muf.qth.edge": "{{band}} が開いている最高バンド · {{open}} バンド",
+  "map.muf.qth.none": "3000 kmホップで7 MHz以上のバンドは開いていません",
 }

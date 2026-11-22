@@ -10935,4 +10935,9 @@ export const DE: PartialCatalog = {
   "map.bar.group.prop": "Ausbreitung",
   "map.bar.group.stations": "Stationen",
   "map.bar.group.reference": "Referenz",
+  "map.layer.mufBands.label": "MUF-Bänder (Ringe)",
+  "map.muf.qth.head": "MUF (3000 km) · an Ihrem QTH",
+  "map.muf.qth.value": "{{mhz}} MHz",
+  "map.muf.qth.edge": "{{band}} ist das höchste offene Band · {{open}} offen",
+  "map.muf.qth.none": "Kein Band über 7 MHz offen für einen 3000-km-Sprung",
 }
