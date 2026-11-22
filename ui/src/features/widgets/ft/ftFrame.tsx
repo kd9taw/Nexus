@@ -35,6 +35,9 @@ export interface FtFrameActions {
   onSpot?: (call: string) => void
   /** Open the Logbook at a call (the card's and the recent list's rows). */
   onOpenLogbook?: (call: string, id?: string | null) => void
+  /** A pane's ✕: hides that widget from this window's board (the ⊞ Panels list's own untick), with the note a hide
+   *  that ends something carries. Absent: no ✕. */
+  paneClose?: (widget: string) => { onRemove?: () => void; hideNote?: string }
   /** Whether the frame is the view on screen: a hidden one pauses its waterfall and asks the log less. */
   active?: boolean
   /** The waterfall's own window: whether it is out in one (a re-dock bar stands in its place), or was taken off

@@ -14,7 +14,7 @@ import { cleanup, render } from '@testing-library/react'
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
-import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, ftFactoryBoard, renderFtWidget } from './ftBoards'
+import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_TOGGLED, ftBoardShown, ftFactoryBoard, renderFtWidget } from './ftBoards'
 import { RadioLineWidget } from './RadioLine'
 import { FtFrameProvider } from './ftFrame'
 import { FrameInfoProvider } from '../../boards/BoardFrame'
@@ -153,5 +153,46 @@ describe('one frame per widget', () => {
     const { container } = draw('radioLine')
     expect(container.querySelector('.radio-line')).not.toBeNull()
     expect(container.querySelector('.board-pane, .pane-frame')).toBeNull()
+  })
+})
+
+describe('the board as the ⊞ Panels list has it', () => {
+  const ids = (b: Board, tier: BoardTier, region: 'layouts' | 'head' = 'layouts') =>
+    (layoutForTier(b[region] ?? {}, tier)?.cells ?? []).flatMap((c) => c.items.map((i) => i.widget))
+  const all = (b: Board) => new Set([...Object.values(b.layouts), ...Object.values(b.head ?? {})].flatMap((l) => l!.cells.flatMap((c) => c.items.map((i) => i.widget))))
+  const stock = (b: Board) => (id: string) => all(b).has(id)
+
+  it('everything ticked that the board holds, and nothing else: the factory board itself', () => {
+    for (const [, b] of BOARDS) expect(ftBoardShown(b, stock(b))).toEqual({ ...b, head: b.head })
+  })
+
+  it('an unticked widget leaves every width class, its column closed up, and the gate still takes the board whole', () => {
+    const off = ftBoardShown(FT_ROSTER_BOARD, (id) => id !== 'callRoster' && stock(FT_ROSTER_BOARD)(id))
+    for (const tier of BOARD_TIERS) {
+      expect(ids(off, tier), tier).not.toContain('callRoster')
+      const l = layoutForTier(off.layouts, tier)!
+      expect(l.cells.every((c) => c.x < l.cols), tier).toBe(true)
+    }
+    const res = coerceBoard(off, WIDGET_CATALOG, { factory: true })
+    expect(res.ok && res.dropped).toEqual([])
+  })
+
+  it('a ticked widget the board lacks joins: the card at the top of the last column, a feed at its foot, the scope beside the waterfall', () => {
+    const on = ftBoardShown(FT_ROSTER_BOARD, (id) => stock(FT_ROSTER_BOARD)(id) || ['recall', 'stations', 'rfScope'].includes(id))
+    const lg = layoutForTier(on.layouts, 'lg')!
+    const last = lg.cells.find((c) => c.x === lg.cols - 1)!
+    expect(last.items[0].widget).toBe('recall')
+    expect(last.items[last.items.length - 1].widget).toBe('stations')
+    const head = layoutForTier(on.head!, 'lg')!
+    const wf = head.cells.find((c) => c.items[0].widget === 'waterfall')!
+    const rf = head.cells.find((c) => c.items[0].widget === 'rfScope')!
+    expect([rf.y, rf.x]).toEqual([wf.y, wf.x + 1])
+    expect(head.cells.find((c) => c.items[0].widget === 'radioLine')!.w).toBe(head.cols)
+    expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
+  })
+
+  it('the list it reads is the panes the old ⊞ Panels menu listed, less the Tx messages (always in the dock)', () => {
+    expect(FT_TOGGLED).not.toContain('txmsgs')
+    for (const id of FT_TOGGLED) expect(WIDGET_CATALOG.get(id), id).toBeDefined()
   })
 })

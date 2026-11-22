@@ -91,11 +91,13 @@ function useDecodeShared() {
 /** Band Activity: every decode of the band, newest period first or last as the operator sorts it. */
 export function BandActivityWidget(_: CockpitWidgetProps) {
   const { d, shared } = useDecodeShared()
+  const frame = useFtFrame()
   const [sort, setSort] = useState<DecodeSort>('time')
   const [search, setSearch] = useState('')
   if (!d) return null
   return (
     <OperateDecodes
+      {...frame.paneClose?.('bandActivity')}
       paneTitle={t('operate.panel.bandActivity')}
       history={ftHistory('band')}
       sort={sort}
@@ -121,9 +123,11 @@ export function BandActivityWidget(_: CockpitWidgetProps) {
 /** Rx Frequency: the decodes on the RX offset, the QSO's own window. */
 export function RxFrequencyWidget(_: CockpitWidgetProps) {
   const { d, shared } = useDecodeShared()
+  const frame = useFtFrame()
   if (!d) return null
   return (
     <OperateDecodes
+      {...frame.paneClose?.('rxfreq')}
       paneTitle={t('operate.panel.rxfreq')}
       history={ftHistory('rx')}
       decodes={d.decodes}
@@ -156,6 +160,7 @@ export function CallRosterWidget(_: CockpitWidgetProps) {
   if (!r || !needs) return null
   return (
     <OperateRoster
+      {...frame.paneClose?.('callRoster')}
       paneTitle={t('operate.panel.callRoster')}
       stations={r.stations}
       myGrid={r.myGrid}
@@ -192,6 +197,7 @@ export function StationsWidget(_: CockpitWidgetProps) {
   if (!r || !needs) return null
   return (
     <StationList
+      {...frame.paneClose?.('stations')}
       paneTitle={t('operate.panel.stations')}
       stations={r.stations}
       myGrid={r.myGrid}
@@ -252,6 +258,7 @@ export function CallsignCardWidget(_: CockpitWidgetProps) {
       onOpenLog={frame.onOpenLogbook}
       onShowCall={selectStation}
       kept
+      {...frame.paneClose?.('recall')}
       paneTitle={t('operate.panel.recall')}
     />
   )
@@ -261,11 +268,12 @@ const NO_CLOSE = {}
 
 /** What the log holds for the card's station on this band and mode. */
 export function CallStatsWidget(_: CockpitWidgetProps) {
+  const frame = useFtFrame()
   const r = useFtRoster()
   const log = useFtLog()
   const call = useCardCall()
   if (!r || !log) return null
-  return <CallStatsFrame close={NO_CLOSE} call={call && lookupCall(call)} band={r.band} mode={r.tier} logTick={log.logTick} empty={t('callStats.emptyPicked')} />
+  return <CallStatsFrame close={frame.paneClose?.('stats') ?? NO_CLOSE} call={call && lookupCall(call)} band={r.band} mode={r.tier} logTick={log.logTick} empty={t('callStats.emptyPicked')} />
 }
 
 /** The last few contacts in the log. */
@@ -273,14 +281,15 @@ export function RecentContactsWidget(_: CockpitWidgetProps) {
   const log = useFtLog()
   const frame = useFtFrame()
   if (!log) return null
-  return <RecentQsosFrame close={NO_CLOSE} logTick={log.logTick} active={frame.active ?? true} onOpen={frame.onOpenLogbook} />
+  return <RecentQsosFrame close={frame.paneClose?.('recent') ?? NO_CLOSE} logTick={log.logTick} active={frame.active ?? true} onOpen={frame.onOpenLogbook} />
 }
 
 /** The large TX meters (bars). */
 export function TxMetersWidget(_: CockpitWidgetProps) {
   const radio = useFtRadio()
+  const frame = useFtFrame()
   if (!radio) return null
-  return <TxMetersPane radio={radio} weight={TX_METERS_PANE_WEIGHT.operate} lowFloor="--txmeters-pane-floor-ft" />
+  return <TxMetersPane radio={radio} weight={TX_METERS_PANE_WEIGHT.operate} lowFloor="--txmeters-pane-floor-ft" close={frame.paneClose?.('txMetersPane')} />
 }
 
 /** Whether the waterfall labels its signals with their calls, per window (the cockpit's own key). */
@@ -335,6 +344,7 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
   if (wf.tier === 'MSK144') return <FastGraph periodS={d.periodSecs || 15} decodes={d.decodes?.filter((x) => x.tier === 'MSK144')} theme={wf.theme} />
   return (
     <Waterfall
+      {...frame.paneClose?.('waterfall')}
       paneTitle={t('operate.panel.waterfall')}
       onPopOut={own?.onPopOut}
       fixedWindow={wf.tier === 'WSPR' ? WSPR_WATERFALL_WINDOW : undefined}
@@ -384,7 +394,7 @@ export function RfScopeWidget(_: CockpitWidgetProps) {
   if (!radio || !wf) return null
   return (
     <RfScopePane
-      closeProps={NO_CLOSE}
+      closeProps={frame.paneClose?.('rfScope') ?? NO_CLOSE}
       dialMhz={radio.dialMhz}
       keyed={radio.transmitting || radio.tuning}
       theme={wf.theme}

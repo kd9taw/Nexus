@@ -7,13 +7,13 @@
 //     the cockpit's strip render (whether the dock draws the meters at this width), so the strip in the frame
 //     has the same props and handlers as the strip in the cockpit; it adds no wrapper, so the strip is still
 //     a direct child of the frame and parks at its edges.
-//   · THE BOARD TOOLS NEITHER KEY NOR STOP ANYTHING: the layout picker (Roster | Classic), the map and the
-//     pop-out. They stand in the shell's second row (shell/shellSlots `boardTools`) only while the FT screen is
+//   · THE BOARD TOOLS NEITHER KEY NOR STOP ANYTHING: the layout picker (Roster | Classic), ⊞ Panels (which panes the
+//     board shows, and Reset back to the factory board), the map and the pop-out. They stand in the shell's second row (shell/shellSlots `boardTools`) only while the FT screen is
 //     the one on screen, so a hidden FT never draws into another screen's row. The layout picker is disabled
 //     while the station is on the air, with the reason: changing the board moves Stop TX with the head.
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, and read back through the board gate's
 //     own clamp (boardSchema `headFillValue`); the sheet clamps it again against the window on every resize.
-import { useState, type ReactElement } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import { openPanelWindow } from '../api'
@@ -99,6 +99,7 @@ export function FtBoardTools({
   onLayout,
   onAir,
   onPopOut,
+  panels,
 }: {
   /** The FT screen is the one on screen: only then does it draw into the row. */
   active: boolean
@@ -108,6 +109,8 @@ export function FtBoardTools({
   onAir: boolean
   /** Open the FT screen in its own window. Absent: no button. */
   onPopOut?: () => void
+  /** The ⊞ Panels menu: which panes this window's board shows, and the way back to the factory board. */
+  panels?: ReactNode
 }) {
   const slot = useShellSlot('boardTools', active)
   if (!slot.el) return null
@@ -129,6 +132,7 @@ export function FtBoardTools({
         {pick('classic', t('operate.header.layout.classic.label'), t('operate.header.layout.classic.title'))}
         {pick('roster', t('operate.header.layout.roster.label'), t('operate.header.layout.roster.title'))}
       </div>
+      {panels}
       <button type="button" className="cockpit-map-btn" onClick={() => void openPanelWindow('operatemap')} title={t('operate.header.map.title')}>
         {t('operate.header.map.label')}
       </button>

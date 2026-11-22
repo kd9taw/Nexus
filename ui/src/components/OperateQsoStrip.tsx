@@ -602,7 +602,7 @@ export function OperateQsoStrip({
   // The frame folds its dock into the flow: the strip then stands last in the frame (cockpit-panes.css
   // `.cockpit-ftstrip[data-fold='on']`), so its first line parks at the foot at every scroll position.
   const { fold } = useFrameInfo()
-  const meters = telemetry != null && !metersInDock
+  const meters = (telemetry != null || power != null) && !metersInDock
   const form = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
   const short = form !== 'wide' && form !== 'shared'
   const critical = useCriticalLane()
@@ -1052,13 +1052,13 @@ export function OperateQsoStrip({
     // `has-temps`: the radio or an amplifier reports a temperature, so the meters have a third row. Stable through a
     // contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over.
     meters: () => {
-      if (telemetry == null) return null
+      if (telemetry == null && power == null) return null
       const bars = `cq-telemetry${meterStyle === 'needle' ? ' needle' : ''}${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`
       // With Drive and the amplifier at its head, the cell is the pair, the bars at their own fixed width after them.
       return power != null ? (
         <div key="meters" data-cell="meters" className="ftstrip-cell ftstrip-meters ftstrip-power">
           {power}
-          <div className={bars}>{telemetry}</div>
+          {telemetry != null && <div className={bars}>{telemetry}</div>}
         </div>
       ) : (
         <div key="meters" data-cell="meters" className={`ftstrip-cell ftstrip-meters ${bars}`}>

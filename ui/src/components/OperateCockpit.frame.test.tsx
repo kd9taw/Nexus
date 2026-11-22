@@ -26,7 +26,7 @@ import { ShellSlotHost } from '../shell/shellSlots'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../features/widgets/widgets.testkit'
 import { t } from '../i18n'
 import type { AppSnapshot } from '../types'
-import type { OperatePanelId } from '../features/panelState'
+import { OPERATE_PANELS, type OperatePanelId, type PanelLayoutApi } from '../features/panelState'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -82,7 +82,7 @@ const snapOf = (over: Record<string, unknown> = {}) =>
     radio: { ...radio, ...over },
   }) as unknown as AppSnapshot
 
-function screenOf(opts: { framed: boolean; layout: 'classic' | 'roster'; active?: boolean; transmitting?: boolean; onLayoutMode?: (m: 'classic' | 'roster') => void; shell?: boolean }) {
+function screenOf(opts: { framed: boolean; layout: 'classic' | 'roster'; active?: boolean; transmitting?: boolean; onLayoutMode?: (m: 'classic' | 'roster') => void; shell?: boolean; panels?: PanelLayoutApi<OperatePanelId> }) {
   return render(
     <>
       {opts.shell && <ShellSlotHost name="boardTools" className="shell-group board-tools" />}
@@ -114,7 +114,7 @@ function screenOf(opts: { framed: boolean; layout: 'classic' | 'roster'; active?
         onSelect={() => {}}
         layoutMode={opts.layout}
         onLayoutMode={opts.onLayoutMode ?? (() => {})}
-        panels={panelsWith<OperatePanelId>([])}
+        panels={opts.panels ?? panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])}
         active={opts.active ?? true}
         framed={opts.framed}
       />
@@ -212,5 +212,37 @@ describe('the board tools in the shell’s row', () => {
     expect(pick.title).toBe(t('operate.board.onAir.title'))
     fireEvent.click(pick)
     expect(onLayoutMode).not.toHaveBeenCalled()
+  })
+})
+
+describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕, and Reset', () => {
+  const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
+  it('the list ticks what the board shows; an untick and a pane’s ✕ write the same record; Reset is there', async () => {
+    const set = vi.fn()
+    const reset = vi.fn()
+    const removed: OperatePanelId[] = [...(OPERATE_PANELS.defaultRemoved ?? [])]
+    const panels = { ...panelsWith<OperatePanelId>(removed), setPanelState: set, reset }
+    screenOf({ framed: true, layout: 'roster', shell: true, panels })
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    const tick = screen.getByRole('checkbox', { name: 'Band Activity' }) as HTMLInputElement
+    expect(tick.checked).toBe(true)
+    expect(screen.queryByRole('checkbox', { name: 'Tx Messages' }), 'a tick for the Tx rows, which are always in the dock').toBeNull()
+    fireEvent.click(tick)
+    expect(set).toHaveBeenLastCalledWith('bandActivity', 'removed')
+    expect(screen.getByRole('button', { name: t('panels.reset') })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: t('panels.reset') }))
+    expect(reset).toHaveBeenCalledTimes(1)
+    set.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ }))
+    expect(set).toHaveBeenLastCalledWith('callRoster', 'removed')
+  })
+
+  it('what the record hides is off the board, and what it ticks on is on it', async () => {
+    const removed: OperatePanelId[] = ['bandActivity', 'recent', 'stats', 'txMetersPane', ...((OPERATE_PANELS.defaultRemoved ?? []).filter((id) => id !== 'rfScope'))]
+    screenOf({ framed: true, layout: 'roster', panels: panelsWith<OperatePanelId>(removed) })
+    await act(async () => {})
+    expect(widgets()).not.toContain('bandActivity')
+    expect(widgets()).toContain('rfScope')
   })
 })

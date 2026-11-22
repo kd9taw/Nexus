@@ -52,7 +52,7 @@ export const FT_ROSTER_BOARD: Board = {
   layouts: {
     xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq')], true)]),
     sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq')], true)], [1.2, 1]),
-    md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 3), item('rxfreq')])], [1.5, 1]),
+    md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.5, 1]),
     lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.2, 1]),
   },
 }
@@ -81,6 +81,66 @@ export function ftFactoryBoard(mode: FtLayoutMode): Board {
   return mode === 'classic'
     ? { ...FT_CLASSIC_BOARD, name: t('operate.header.layout.classic.label') }
     : { ...FT_ROSTER_BOARD, name: t('operate.header.layout.roster.label') }
+}
+
+/** The widgets FT's ⊞ Panels list shows and hides (its ticks and each pane's ✕), by the ids the board names. */
+export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
+/** Where a widget the factory board lacks stands when it is ticked on: the card, the stats and the recent contacts at
+ *  the top of the last column (they are their own height, so the column still ends in a feed), the feeds at its foot. */
+const CONTENT_EXTRAS = new Set(['recall', 'stats', 'recent'])
+
+/** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. */
+function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayout | null {
+  const cells = l.cells
+    .map((c) => ({ ...c, items: c.items.filter((i) => keep(i.widget)) }))
+    .filter((c) => c.items.length > 0)
+    .map((c) => (c.tabs && c.items.length < 2 ? { ...c, tabs: undefined } : c))
+  if (cells.length === 0) return null
+  const xs = [...new Set(cells.map((c) => c.x))].sort((a, b) => a - b)
+  const ys = [...new Set(cells.map((c) => c.y))].sort((a, b) => a - b)
+  const out: BoardLayout = { cols: xs.length, cells: cells.map((c) => ({ ...c, x: xs.indexOf(c.x), y: ys.indexOf(c.y), w: 1 })) }
+  if (l.colWeights) out.colWeights = xs.map((x) => l.colWeights![x] ?? 1)
+  for (const c of out.cells) if (c.tabs === undefined) delete c.tabs
+  return out
+}
+
+/** One width class's canvas with the extras ticked on: in the last column's first cell. */
+function withExtras(l: BoardLayout, extras: readonly string[]): BoardLayout {
+  if (extras.length === 0) return l
+  const lastX = Math.max(...l.cells.map((c) => c.x))
+  const target = l.cells.filter((c) => c.x === lastX).sort((a, b) => a.y - b.y)[0]
+  const top = extras.filter((e) => CONTENT_EXTRAS.has(e)).map((e) => item(e))
+  const foot = extras.filter((e) => !CONTENT_EXTRAS.has(e)).map((e) => item(e))
+  return { ...l, cells: l.cells.map((c) => (c === target ? { ...c, items: c.tabs ? [...c.items, ...top, ...foot] : [...top, ...c.items, ...foot] } : c)) }
+}
+
+/** The factory board as the operator's ⊞ Panels list has it: every widget it unticked (or closed with its ✕) left
+ *  out, and every one it ticked that the board lacks put in (the RF scope beside the waterfall, the rest in the last
+ *  column). The list is the window's own panel record, which the operator's FT layout already kept; the factory board
+ *  itself is never written. */
+export function ftBoardShown(base: Board, shown: (widget: string) => boolean): Board {
+  const on = new Set([...Object.values(base.layouts), ...Object.values(base.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? []))
+  const keep = (w: string) => !FT_TOGGLED.includes(w) || shown(w)
+  const extras = FT_TOGGLED.filter((w) => w !== 'waterfall' && w !== 'rfScope' && !on.has(w) && shown(w))
+  const layouts: Board['layouts'] = {}
+  for (const [tier, l] of Object.entries(base.layouts) as [BoardTier, BoardLayout][]) {
+    const kept = keepOnly(l, keep)
+    const next = kept ? withExtras(kept, extras) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
+    if (next) layouts[tier] = next
+  }
+  const head: NonNullable<Board['head']> = {}
+  for (const [tier, l] of Object.entries(base.head ?? {}) as [BoardTier, BoardLayout][]) {
+    let h = keepOnly(l, keep)
+    if (h && shown('rfScope') && !on.has('rfScope')) {
+      const wf = h.cells.find((c) => c.items.some((i) => i.widget === 'waterfall'))
+      // Beside the waterfall, in its row; with no waterfall, in that row alone.
+      h = wf
+        ? { cols: 2, cells: [...h.cells.map((c) => (c === wf ? c : { ...c, w: 2 })), cell(1, wf.y, [item('rfScope')])] }
+        : { ...h, cells: [...h.cells, cell(0, Math.max(...h.cells.map((c) => c.y)) + 1, [item('rfScope')])] }
+    }
+    if (h) head[tier] = h
+  }
+  return { ...base, layouts: Object.keys(layouts).length ? layouts : { xs: { cols: 1, cells: [] } }, head }
 }
 
 /** One widget as FT's frame draws it (see the header). `instance` is the widget's place on this screen. */

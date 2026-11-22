@@ -100,7 +100,7 @@ import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { ftFactoryBoard, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
@@ -1463,8 +1463,8 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall }
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps }
   const hasLogbook = onOpenLogbook != null
   const hasSnap = onSnap != null
   const frameActions = useMemo<FtFrameActions>(
@@ -1482,15 +1482,22 @@ export function OperateCockpit({
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
       onSourceChange: (k) => frameLive.current.onSourceChange(k),
       onSnap: hasSnap ? (next) => frameLive.current.onSnap?.(next) : undefined,
+      // A pane's ✕: the ⊞ Panels list's untick for that pane, as each cockpit pane's ✕ always was.
+      paneClose: (widget) => frameLive.current.closeProps(widget as OperatePanelId),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
       waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
     }),
     [dxCall, ignored, active, hasLogbook, hasSnap, wfState],
   )
-  // The board: the layout pick's factory board, named in the language on screen, with the window's own head height.
+  // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
+  // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
   const [headFill, setHeadFill] = useFtHeadFill()
   const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
-  const board = useMemo(() => withHeadFill(ftFactoryBoard(layoutMode), headFill), [layoutMode, boardName, headFill])
+  const shownKey = FT_TOGGLED.filter((id) => shown(id as OperatePanelId)).join(',')
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    return withHeadFill(ftBoardShown(ftFactoryBoard(layoutMode), (id) => on.has(id)), headFill)
+  }, [layoutMode, boardName, headFill, shownKey])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1597,6 +1604,13 @@ export function OperateCockpit({
   // strip and the dock are this cockpit's own, on the same Tx machine, keys and handlers as the cockpit below.
   // Log QSO is the dock's here (the strip is given none), and the meters stand in the dock below lg.
   if (framed) {
+    // The meters cell's bars, as the ⊞ Panels list has them (TX Meters), with the way to the larger pane.
+    const ftMeters = shown('txmeters') ? (
+      <TxMetersCell
+        radio={snap.radio}
+        pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
+      />
+    ) : undefined
     return (
       <FtFrameProvider actions={frameActions}>
         <BoardFrame
@@ -1610,7 +1624,7 @@ export function OperateCockpit({
           strip={
             <FtFrameStrip
               render={(metersInDock) =>
-                renderStrip({ telemetry: <TxMetersCell radio={snap.radio} />, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock })
+                renderStrip({ telemetry: ftMeters, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock })
               }
             />
           }
@@ -1619,7 +1633,7 @@ export function OperateCockpit({
               tx={txMachine}
               qso={snap.qso}
               qsoMacros={qsoMacros}
-              meters={<TxMetersCell radio={snap.radio} />}
+              meters={ftMeters}
               power={<FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />}
               metersTemps={snap.radio.paTempC != null || snap.radio.paTempMeter != null || snap.radio.amp != null}
               onLog={onLog}
@@ -1627,7 +1641,24 @@ export function OperateCockpit({
             />
           }
         />
-        <FtBoardTools active={active} layout={layoutMode} onLayout={onLayoutMode} onAir={snap.radio.transmitting || snap.radio.tuning} onPopOut={onPopOut} />
+        <FtBoardTools
+          active={active}
+          layout={layoutMode}
+          onLayout={onLayoutMode}
+          onAir={snap.radio.transmitting || snap.radio.tuning}
+          onPopOut={onPopOut}
+          panels={
+            <PanelsMenu
+              // Tx1–Tx6 are always in the dock: no tick for them.
+              items={menuItems.filter((i) => i.id !== 'txmsgs')}
+              onToggle={(id, show) => layoutSetPanelState(id as OperatePanelId, show ? 'docked' : 'removed')}
+              onUndo={panels.undo}
+              canUndo={panels.canUndo}
+              onReset={panels.reset}
+              stopRoot='main.board-frame[data-frame="ft"]'
+            />
+          }
+        />
         <SpotDialog
           open={spotOpen}
           onClose={() => setSpotOpen(false)}
