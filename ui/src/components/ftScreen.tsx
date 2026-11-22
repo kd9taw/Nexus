@@ -1,0 +1,119 @@
+// FT'S SCREEN IN ITS BOARD FRAME — the host's own parts around the frame (components/OperateCockpit draws the
+// frame itself): the strip as the frame's width class wants it, the board tools in the shell's second row, and
+// the head's stored height.
+//
+// WHAT IT GUARANTEES
+//   · THE STRIP IS THE COCKPIT'S OWN ELEMENT. `FtFrameStrip` only reads the frame's width class and hands it to
+//     the cockpit's strip render (whether the dock draws the meters at this width), so the strip in the frame
+//     has the same props and handlers as the strip in the cockpit; it adds no wrapper, so the strip is still
+//     a direct child of the frame and parks at its edges.
+//   · THE BOARD TOOLS NEITHER KEY NOR STOP ANYTHING: the layout picker (Roster | Classic), the map and the
+//     pop-out. They stand in the shell's second row (shell/shellSlots `boardTools`) only while the FT screen is
+//     the one on screen, so a hidden FT never draws into another screen's row. The layout picker is disabled
+//     while the station is on the air, with the reason: changing the board moves Stop TX with the head.
+//   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, and read back through the board gate's
+//     own clamp (boardSchema `headFillValue`); the sheet clamps it again against the window on every resize.
+import { useState, type ReactElement } from 'react'
+import { createPortal } from 'react-dom'
+import { t } from '../i18n'
+import { openPanelWindow } from '../api'
+import { useFrameInfo } from '../features/boards/BoardFrame'
+import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
+import { headFillValue, type Board } from '../features/boards/boardSchema'
+import type { FtLayoutMode } from '../features/widgets/ft/ftBoards'
+import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { useShellSlot } from '../shell/shellSlots'
+import { dockHasMeters } from './FtDock'
+
+/** The cockpit's strip, given whether the dock draws the meters at the frame's width class. */
+export function FtFrameStrip({ render }: { render: (metersInDock: boolean) => ReactElement }) {
+  const { tier } = useFrameInfo()
+  return render(dockHasMeters(tier))
+}
+
+/** Where the head's heights are kept, per window: one record for both boards, whose heads are the same. */
+const HEAD_FILL_KEY = 'nexus.ft.headFill'
+
+function readHeadFill(): Partial<Record<BoardTier, number>> {
+  try {
+    const raw = JSON.parse(surfaceGet(HEAD_FILL_KEY) ?? '{}') as unknown
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+    const out: Partial<Record<BoardTier, number>> = {}
+    for (const tier of BOARD_TIERS) {
+      const v = headFillValue((raw as Record<string, unknown>)[tier])
+      if (v != null) out[tier] = v
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** The head's stored heights, and the divider's setter (null: the factory height back). */
+export function useFtHeadFill(): [Partial<Record<BoardTier, number>>, (tier: BoardTier, em: number | null) => void] {
+  const [fill, setFill] = useState(readHeadFill)
+  const set = (tier: BoardTier, em: number | null) => {
+    const next = { ...readHeadFill() }
+    const v = em == null ? null : headFillValue(em)
+    if (v == null) delete next[tier]
+    else next[tier] = v
+    surfaceSet(HEAD_FILL_KEY, JSON.stringify(next))
+    setFill(next)
+  }
+  return [fill, set]
+}
+
+/** A board with the window's stored head heights over its own. */
+export function withHeadFill(board: Board, fill: Partial<Record<BoardTier, number>>): Board {
+  return Object.keys(fill).length === 0 ? board : { ...board, headFill: { ...board.headFill, ...fill } }
+}
+
+/** The board tools in the shell's second row (see the header). */
+export function FtBoardTools({
+  active,
+  layout,
+  onLayout,
+  onAir,
+  onPopOut,
+}: {
+  /** The FT screen is the one on screen: only then does it draw into the row. */
+  active: boolean
+  layout: FtLayoutMode
+  onLayout: (mode: FtLayoutMode) => void
+  /** The station is on the air: the board cannot be changed. */
+  onAir: boolean
+  /** Open the FT screen in its own window. Absent: no button. */
+  onPopOut?: () => void
+}) {
+  const slot = useShellSlot('boardTools', active)
+  if (!slot.el) return null
+  const pick = (mode: FtLayoutMode, label: string, title: string) => (
+    <button
+      type="button"
+      className={`clt-opt${layout === mode ? ' active' : ''}`}
+      aria-pressed={layout === mode}
+      disabled={onAir}
+      onClick={() => onLayout(mode)}
+      title={onAir ? t('operate.board.onAir.title') : title}
+    >
+      {label}
+    </button>
+  )
+  return createPortal(
+    <>
+      <div className="cockpit-layout-toggle" role="group" aria-label={t('operate.header.layout.aria')}>
+        {pick('classic', t('operate.header.layout.classic.label'), t('operate.header.layout.classic.title'))}
+        {pick('roster', t('operate.header.layout.roster.label'), t('operate.header.layout.roster.title'))}
+      </div>
+      <button type="button" className="cockpit-map-btn" onClick={() => void openPanelWindow('operatemap')} title={t('operate.header.map.title')}>
+        {t('operate.header.map.label')}
+      </button>
+      {onPopOut && (
+        <button type="button" className="cockpit-popout icon" onClick={onPopOut} aria-label={t('operate.header.popOut.aria')} title={t('operate.header.popOut.title')}>
+          ⧉
+        </button>
+      )}
+    </>,
+    slot.el,
+  )
+}

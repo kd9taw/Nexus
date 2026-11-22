@@ -485,16 +485,18 @@ function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }
   )
 }
 
-/** THE SLOT TIMING: the countdown to the next slot, the clock chip (Repair clock beside it when the
- *  clock check found a fault Windows can fix) and DT. The top bar's own, in its order. */
-function SlotTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
-  const countdown = (radio.nextSlotMs / 1000).toFixed(1)
+/** THE SLOT TIMING: the countdown to the next slot (where the screen has none of its own), the clock chip
+ *  (Repair clock beside it when the clock check found a fault Windows can fix) and DT. The top bar's own, in
+ *  its order. */
+function SlotTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; dtSec: number; countdown?: boolean }) {
   return (
     <>
-      <div className="slot-clock" title={t('topbar.slotClock.title')}>
-        <span className="slot-count">{countdown}s</span>
-        <span className="slot-label">{t('topbar.slotClock.label')}</span>
-      </div>
+      {countdown && (
+        <div className="slot-clock" title={t('topbar.slotClock.title')}>
+          <span className="slot-count">{(radio.nextSlotMs / 1000).toFixed(1)}s</span>
+          <span className="slot-label">{t('topbar.slotClock.label')}</span>
+        </div>
+      )}
       {radio.clockRepairAvailable ? (
         <span className="clock-stack">
           <ClockChip radio={radio} />
@@ -516,7 +518,7 @@ function SlotTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
  *  read from the row (on the tightest line, the chip's dot alone: the sheet clips the words, and the
  *  button keeps them as its name); it opens the whole of the timing in a panel under the row, each part exactly as
  *  it is in the line. Esc or a press outside closes it and the keyboard goes back to the button. */
-function FoldedTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
+function FoldedTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; dtSec: number; countdown?: boolean }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -556,7 +558,7 @@ function FoldedTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
         // A dialog to the stop layer, as the NOW panel is: a stop control it covers gets its mirror
         // above it. Not modal: the page behind stays live.
         <div id={panelId} className="shell-timing-panel" role="dialog" aria-label={t('frame.timing.title')}>
-          <SlotTiming radio={radio} dtSec={dtSec} />
+          <SlotTiming radio={radio} dtSec={dtSec} countdown={countdown} />
         </div>
       )}
     </div>
@@ -926,8 +928,8 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
           </button>
         )}
 
-        {/* The mode tier and the Tx cycle: whole on the FT screens, and in their compact form on the
-            screens with no cockpit, where the top bar drew them too. */}
+        {/* The mode tier and the Tx cycle: whole on Tempo, and in their compact form on the screens with no
+            cockpit, where the top bar drew them too. FT draws them in its radio line and its strip. */}
         {screen.tierTools && (
           <>
             <TierGroup tier={c.tier} onTierChange={c.onTierChange} menuOnly={!screen.ft} />
@@ -937,10 +939,17 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
         {/* The slot timing (the countdown, Sync with Repair clock beside it, DT): on the FT screens, and
             on the screens with no cockpit from md up, where the top bar drew it too. There it gives
             way before the transmit buttons would be pushed off the line: it folds behind its button. */}
-        {screen.tierTools && (fit >= ROW_FIT.fold ? <FoldedTiming radio={radio} dtSec={link.dtSec} /> : <SlotTiming radio={radio} dtSec={link.dtSec} />)}
+        {screen.slotTiming &&
+          (fit >= ROW_FIT.fold ? (
+            <FoldedTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
+          ) : (
+            <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
+          ))}
         {/* The FT screen's slot (shell/shellSlots): where the radio line's station tools stand at md. Draws
             nothing until a radio line holds it. */}
         {screen.ft && <ShellSlotHost name="modeTools" className="shell-group mode-tools" />}
+        {/* FT's board tools (the layout picker, the map, the pop-out): drawn only while FT's frame holds the slot. */}
+        {screen.ft && <ShellSlotHost name="boardTools" className="shell-group board-tools" />}
 
         {/* Live-polled meter (100 ms, lock-free backend) — the meter's own title carries the
             live dB readout, so the wrapper title stays static. While receive audio plays here, the

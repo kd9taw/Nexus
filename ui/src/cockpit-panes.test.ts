@@ -286,9 +286,9 @@ describe('the fence: styles.css never names a structural class', () => {
     // SSTV's bar and FT's parked strip (2026-11-08): stop surfaces parked in the scrollport, and squeezed or parked
     // short so that nothing covers Stop TX. A styles.css offset, height or overflow on one would undo that.
     'sstv-tx-bar', 'cockpit-ftstrip',
-    // The board grid (features/boards): the frame, the head, the canvas, a cell and the widget frame, one class each. A
-    // styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
-    'board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget']) {
+    // The board grid (features/boards): the frame, the head, the canvas, a cell, the widget frame and the pane box, one
+    // class each. A styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
+    'board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)

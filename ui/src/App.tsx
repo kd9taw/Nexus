@@ -4668,6 +4668,8 @@ function App() {
             onPopOut={popOutOperate}
             active={effectiveView === 'operate'}
             boxes={boxesFor('operate')}
+            // The main window's FT screen stands in its board frame; the pop-out keeps the cockpit (DetachedPanel).
+            framed
           />
         </div>
         {/* RTTY + SSTV keep-alive hosts (same pattern as .operate-host): the decoded

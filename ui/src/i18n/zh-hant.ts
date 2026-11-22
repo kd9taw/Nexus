@@ -2646,6 +2646,7 @@ export const ZH_HANT: PartialCatalog = {
   "operate.header.layout.classic.title": "經典 —— WSJT-X 佈局（波段活動 + 接收頻率成對，名冊在側）",
   "operate.header.layout.roster.label": "名冊",
   "operate.header.layout.roster.title": "名冊 —— 呼號名冊佈局（名冊為主，波段活動 + 接收頻率在側）",
+  "operate.board.onAir.title": "請先結束或停止發射，再切換佈局。",
   "operate.header.map.label": "地圖",
   "operate.header.map.title": "在獨立視窗中開啟 POTA 活動地圖",
   "operate.header.spot.aria": "向 DX 叢集報點呼號",

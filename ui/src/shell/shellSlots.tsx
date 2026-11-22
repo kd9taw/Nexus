@@ -10,10 +10,13 @@
 //   · A WINDOW WITH NO SHELL HAS NO SLOT. A pop-out or a hosted page mounts no host: `useShellSlot` answers
 //     that the slot is unavailable, and the widget keeps its tools in its own More menu.
 //   · NOTHING THAT TRANSMITS IS EVER PUT IN A SLOT: the radio line's station tools key nothing (Rec, Hound,
-//     the signal source, Spot). The slot is a place, and what stands in it is the widget's own code.
+//     the signal source, Spot), nor do FT's board tools (the layout picker, the map, the pop-out). The slot is
+//     a place, and what stands in it is the widget's own code.
+//   · A SCREEN KEPT MOUNTED WHILE HIDDEN HOLDS NO SLOT: FT's frame claims its slots only while it is the screen
+//     on screen (the FT frame's `active`), so it never draws into another screen's row.
 import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react'
 
-export type ShellSlotName = 'modeTools'
+export type ShellSlotName = 'modeTools' | 'boardTools'
 
 interface SlotState {
   /** The shell has mounted the host. */

@@ -99,8 +99,8 @@ describe('the shell’s two bars', () => {
     }
   })
 
-  it('the second row on the FT screens: the mode tier, the Tx cycle and slot timing ride the tools; no transmit buttons (the cockpit has its own)', () => {
-    const { container } = renderBar({ view: 'operate' })
+  it('the second row on Tempo: the mode tier, the Tx cycle and slot timing ride the tools; no transmit buttons (the cockpit has its own)', () => {
+    const { container } = renderBar({ view: 'chat' })
     const row = container.querySelector('.shell-row')!
     expect(order(row)).toEqual(['shell-row-label', 'shell-sections', 'shell-tools'])
     const tools = [...row.querySelector('.shell-tools')!.children].map((c) => c.className)
@@ -109,6 +109,15 @@ describe('the shell’s two bars', () => {
     expect(iPills, 'the mode tier').toBeGreaterThanOrEqual(0)
     expect(iTx, 'the Tx cycle after it').toBeGreaterThan(iPills)
     for (const cls of ['slot-clock', 'timesync', 'dt-readout', 'rx-level']) expect(tools.some((c) => c.includes(cls)), cls).toBe(true)
+  })
+
+  it('the second row on FT: no mode tier, no Tx cycle, no countdown (its radio line and strip carry them); the clock check, DT and the level stay', () => {
+    const { container } = renderBar({ view: 'operate' })
+    const row = container.querySelector('.shell-row')!
+    const tools = [...row.querySelector('.shell-tools')!.children].map((c) => c.className)
+    expect(tools.some((c) => c.includes('tier-toggle')), 'a tier or cycle group in FT’s row').toBe(false)
+    expect(tools.some((c) => c.includes('slot-clock')), 'the countdown in FT’s row').toBe(false)
+    for (const cls of ['timesync', 'dt-readout', 'rx-level']) expect(tools.some((c) => c.includes(cls)), cls).toBe(true)
   })
 
   it('Conditions has the bar and no second row', () => {

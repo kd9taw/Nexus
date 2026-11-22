@@ -108,6 +108,8 @@ const MIGRATED = [
   'features/widgets/ft/RadioLine.tsx',
   // The cockpit widget list (features/widgets/cockpitWidgets): each widget's title, through the catalogue.
   'features/widgets/cockpitWidgets.ts',
+  // FT's factory boards (features/widgets/ft/ftBoards): born migrated, each board named by the layout picker's words.
+  'features/widgets/ft/ftBoards.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
@@ -667,6 +669,8 @@ const MIGRATED = [
   'components/useFtTxMachine.ts',
   // FT's dock: the Tx1–Tx6 rows re-housed; their tokens as TxPanel's.
   'components/FtDock.tsx',
+  // FT's screen in its board frame: the board tools (the layout picker, the map, the pop-out), as the cockpit drew them.
+  'components/ftScreen.tsx',
   'components/OperateDecodes.tsx',
   'components/OperateRoster.tsx',
   'components/TxPanel.tsx',

@@ -10,7 +10,7 @@ import { useEscStop } from '../useEscStop'
 // Nothing that stops or keys a transmission is in this file: Operate's stop line is Stop TX
 // and Tune in `OperateQsoStrip.tsx` (both deferred, see that file's header) plus the Esc
 // binding below, which is a keyboard handler with no string of its own.
-import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { contestName, contestShortName } from '../fdEvent'
 import { engagedInQso } from '../alerts'
@@ -98,6 +98,13 @@ import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { FrequencyControl } from './FrequencyControl'
 import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { ftFactoryBoard, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
+import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
+import { FtDock } from './FtDock'
+import { FtBoardTools, FtFrameStrip, useFtHeadFill, withHeadFill } from './ftScreen'
 
 interface Props {
   /** Configured companion UDP listen address (Settings) — shown instead of a
@@ -226,6 +233,12 @@ interface Props {
    *  rail. Absent ⇒ no box is drawn or offered, whatever the record says (Phone's rule): the hosted
    *  Remote page and the pop-out lend none. */
   boxes?: BoxSource
+  /** Draw the FT screen in its board frame: the radio line and the waterfall in the head, the strip, the
+   *  board's feeds, and the dock with Tx1–Tx6 and the log box (the main window's FT screen). Absent: the
+   *  cockpit as it stood before the frame (the pop-out window), whose Classic layout draws the Tx messages
+   *  pane. The two forms never draw together: the frame draws the dock and no Tx messages pane, the
+   *  cockpit the pane and no dock. */
+  framed?: boolean
 }
 
 /** Mode chips, in the order the cockpit presents them (popular modes first). */
@@ -445,6 +458,7 @@ export function OperateCockpit({
   onOpenSettings,
   wheelSensitivity,
   boxes,
+  framed = false,
 }: Props) {
   // The waterfall strip its height divider sizes: the divider sets its CSS var on the strip's
   // parent (.cockpit-body, a box-less `.cockpit-flat` wrapper) and measures the range the layout
@@ -904,6 +918,22 @@ export function OperateCockpit({
   // so the card is dismissed for THAT call and comes back by itself the
   // moment the card would be about a different station. `recallCallRef` carries the value
   // because the machine's clear is created once, the same way `keyRef` does for the key handler.
+  // The bus's station: what the frame's widgets select (a roster or Stations row's click), never App's peer.
+  const { station: busStation } = useWidgetSelection()
+  const txMachine = useFtTxMachine({
+    snap,
+    tier,
+    preferRrr,
+    dxClearTick,
+    onOverrideTx,
+    onSnap,
+    onCleared: () => {
+      setDismissedCall(recallCallRef.current)
+      onClearSelection?.()
+      // In the frame the card and the rotor follow the widgets' selection, so a clear leaves that too.
+      if (framed) selectStation(null)
+    },
+  })
   const {
     dxCall,
     dxGrid,
@@ -923,18 +953,7 @@ export function OperateCockpit({
     handleGenerate,
     clearDxAndContact,
     selectDecode,
-  } = useFtTxMachine({
-    snap,
-    tier,
-    preferRrr,
-    dxClearTick,
-    onOverrideTx,
-    onSnap,
-    onCleared: () => {
-      setDismissedCall(recallCallRef.current)
-      onClearSelection?.()
-    },
-  })
+  } = txMachine
 
   // #312 — the last period's decodes as callsign tags along the top of the waterfall, each over
   // its own audio frequency, the RF scope's set (`rfFt`). The DX call is red, as WSJT-X marks it;
@@ -1441,6 +1460,177 @@ export function OperateCockpit({
       </button>
     ) : null
 
+  // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
+  // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
+  // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall }
+  const hasLogbook = onOpenLogbook != null
+  const hasSnap = onSnap != null
+  const frameActions = useMemo<FtFrameActions>(
+    () => ({
+      onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
+      onSelectDecode: (call, grid) => frameLive.current.selectDecode(call, grid),
+      onTune: (hz, target) => frameLive.current.onTune(hz, target),
+      dxCall,
+      ignoredCalls: ignored,
+      onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
+      onSpot: (call) => frameLive.current.openSpot(call),
+      onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
+      active,
+      onTierChange: (next) => frameLive.current.onTierChange(next),
+      onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
+      onSourceChange: (k) => frameLive.current.onSourceChange(k),
+      onSnap: hasSnap ? (next) => frameLive.current.onSnap?.(next) : undefined,
+      // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
+      waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+    }),
+    [dxCall, ignored, active, hasLogbook, hasSnap, wfState],
+  )
+  // The board: the layout pick's factory board, named in the language on screen, with the window's own head height.
+  const [headFill, setHeadFill] = useFtHeadFill()
+  const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
+  const board = useMemo(() => withHeadFill(ftFactoryBoard(layoutMode), headFill), [layoutMode, boardName, headFill])
+
+  // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
+  // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
+  // and whether the dock draws the meters instead (the frame below lg).
+  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'metersInDock'>) => (
+    <OperateQsoStrip
+      // The note cell (one line, the highest first): the transmitter alarms, and what the header said
+      // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
+      alarms={snap.txAlarms}
+      onSnap={onSnap}
+      superFoxCalls={superFoxCalls}
+      noCredit={noCreditNote(fdActive, fdRuleset, tier)}
+      contestChip={contestChip}
+      qso={snap.qso}
+      contestRunning={snap.fieldDay?.running}
+      contest={
+        snap.fieldDay
+          ? { state: snap.fieldDay.state, dxcall: snap.fieldDay.dxcall, txNow: snap.contestTxNow }
+          : null
+      }
+      radio={snap.radio}
+      rxOnly={isRxOnly(tier)}
+      beacon={isBeacon(tier)}
+      onSetTxEnabled={onSetTxEnabled}
+      onSetTune={onSetTune}
+      onAtuTune={() =>
+        // A control that keys the transmitter must never fail silently: the backend
+        // returns every refusal (TX off, busy, lockout) WITH ITS REASON — show it.
+        void atuTune()
+          .then((s) => onSnap?.(s))
+          .catch((e) => pushToast(String(e), 'error'))
+      }
+      onAtuBypass={() =>
+        void atuBypass()
+          .then((s) => onSnap?.(s))
+          .catch((e) => pushToast(String(e), 'error'))
+      }
+      onHaltTx={onHaltTx}
+      onSetHoldTxFreq={onSetHoldTxFreq}
+      onSetMode={onSetModeFromStrip}
+      onCallCq={() => {
+        // The labelled "Call CQ" is always a PLAIN run — it also clears a
+        // sticky directed token so a leftover "CQ DX" can't surprise.
+        // This computer's strip asks for it by its own verb: the contest's Running while a
+        // contest runs, which the station refuses with its reason when the contest cannot
+        // start. A control that keys must not fail silently, so the reason is shown.
+        //
+        // Where WSJT-X has no activity for the running contest, Call CQ calls the CQ typed in
+        // Tx6, as WSJT-X's CQ is its Tx6 then: the direction rides along, and a Tx6 that is no
+        // CQ is refused as Tx 6 refuses it.
+        let dir: string | null = null
+        if (contestCqTyped) {
+          const typed = cqDirFromText(tx6, snap.mycall)
+          if (typed === undefined) {
+            refuseMalformedCq()
+            return
+          }
+          dir = typed
+        }
+        void startRunning(dir).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+      }}
+      onResend={onResend}
+      onFreetext={onFreetext}
+      logWaiting={snap.logQsoWaiting ?? 0}
+      onSetTxEven={onSetTxEven}
+      onSetTxCycleAuto={onSetTxCycleAuto}
+      skipTx1={skipTx1}
+      onSkipTx1={handleSkipTx1}
+      nextSlotSec={nextSlotSec}
+      specialOpBadge={specialOpBadge}
+      rotor={
+        <RotorStrip
+          active={active}
+          onOpenSettings={onOpenSettings}
+          // In the frame a roster click selects on the widgets' bus, so the rotor points at that station.
+          targetCall={framed ? busStation || selectedCall : selectedCall}
+          // The path is forwarded, and the LP toast names it: see `rotorPointAt`, which the
+          // other cockpits share. This one keeps its own `operate.rotor.*` wording.
+          onPointAt={(call, longPath) =>
+            pointRotatorAtCall(call, longPath)
+              .then((pointed: PointedAt | null | undefined) =>
+                // A browser gets nothing back: the station resolves it. The toast names what
+                // the bearing was taken to, as every point-at-call's does (`pointedTo`).
+                pushToast(pointed == null ? t('remote.b1.rotatorPointing', { call }) : longPath ? t('shell.rotator.pointedLong', { bearing: Math.round(pointed.bearing), call, to: pointedTo(pointed) }) : t('operate.rotor.pointed', { call, deg: Math.round(pointed.bearing), to: pointedTo(pointed) }), 'info'),
+              )
+              // `{{error}}` is the backend's own refusal, passed through as a value.
+              .catch((e) =>
+                pushToast(
+                  t('operate.rotor.failed', {
+                    error: e instanceof Error ? e.message : String(e),
+                  }),
+                  'error',
+                ),
+              )
+          }
+        />
+      }
+      {...extra}
+    />
+  )
+
+  // THE FT SCREEN IN ITS BOARD FRAME: the head (radio line, waterfall) and the feeds are the board's widgets; the
+  // strip and the dock are this cockpit's own, on the same Tx machine, keys and handlers as the cockpit below.
+  // Log QSO is the dock's here (the strip is given none), and the meters stand in the dock below lg.
+  if (framed) {
+    return (
+      <FtFrameProvider actions={frameActions}>
+        <BoardFrame
+          frame="ft"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={renderFtWidget}
+          tabLabel={ftTabLabel}
+          onHeadFill={setHeadFill}
+          strip={<FtFrameStrip render={(metersInDock) => renderStrip({ telemetry: <TxMetersCell radio={snap.radio} />, metersInDock })} />}
+          dock={
+            <FtDock
+              tx={txMachine}
+              qso={snap.qso}
+              qsoMacros={qsoMacros}
+              meters={<TxMetersCell radio={snap.radio} />}
+              metersTemps={snap.radio.paTempC != null || snap.radio.paTempMeter != null || snap.radio.amp != null}
+              onLog={onLog}
+              logWaiting={snap.logQsoWaiting ?? 0}
+            />
+          }
+        />
+        <FtBoardTools active={active} layout={layoutMode} onLayout={onLayoutMode} onAir={snap.radio.transmitting || snap.radio.tuning} onPopOut={onPopOut} />
+        <SpotDialog
+          open={spotOpen}
+          onClose={() => setSpotOpen(false)}
+          initialCall={spotSeedCall}
+          freqMhz={snap.radio.dialMhz}
+          defaultComment={String(snap.link.tier).toUpperCase()}
+        />
+      </FtFrameProvider>
+    )
+  }
+
   return (
     <main className="layout single operate-cockpit" ref={cockpitRef} data-pane-drag={dropPane ? '' : undefined}>
       <CockpitHeader
@@ -1873,113 +2063,21 @@ export function OperateCockpit({
             Call CQ / S&P + the TX cluster + now-sending + Tx5 free text, PLUS the
             controls absorbed from the deleted status row (period, Skip Tx1, next-Ns,
             HOUND badge, rotor) and the fixed-width TX telemetry cell. */}
-        <OperateQsoStrip
-          // The note cell (one line, the highest first): the transmitter alarms, and what the header said
-          // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
-          alarms={snap.txAlarms}
-          onSnap={onSnap}
-          superFoxCalls={superFoxCalls}
-          noCredit={noCreditNote(fdActive, fdRuleset, tier)}
-          contestChip={contestChip}
-          qso={snap.qso}
-          contestRunning={snap.fieldDay?.running}
-          contest={
-            snap.fieldDay
-              ? { state: snap.fieldDay.state, dxcall: snap.fieldDay.dxcall, txNow: snap.contestTxNow }
-              : null
-          }
-          radio={snap.radio}
-          rxOnly={isRxOnly(tier)}
-          beacon={isBeacon(tier)}
-          onSetTxEnabled={onSetTxEnabled}
-          onSetTune={onSetTune}
-          onAtuTune={() =>
-            // A control that keys the transmitter must never fail silently: the backend
-            // returns every refusal (TX off, busy, lockout) WITH ITS REASON — show it.
-            void atuTune()
-              .then((s) => onSnap?.(s))
-              .catch((e) => pushToast(String(e), 'error'))
-          }
-          onAtuBypass={() =>
-            void atuBypass()
-              .then((s) => onSnap?.(s))
-              .catch((e) => pushToast(String(e), 'error'))
-          }
-          onHaltTx={onHaltTx}
-          onSetHoldTxFreq={onSetHoldTxFreq}
-          onSetMode={onSetModeFromStrip}
-          onCallCq={() => {
-            // The labelled "Call CQ" is always a PLAIN run — it also clears a
-            // sticky directed token so a leftover "CQ DX" can't surprise.
-            // This computer's strip asks for it by its own verb: the contest's Running while a
-            // contest runs, which the station refuses with its reason when the contest cannot
-            // start. A control that keys must not fail silently, so the reason is shown.
-            //
-            // Where WSJT-X has no activity for the running contest, Call CQ calls the CQ typed in
-            // Tx6, as WSJT-X's CQ is its Tx6 then: the direction rides along, and a Tx6 that is no
-            // CQ is refused as Tx 6 refuses it.
-            let dir: string | null = null
-            if (contestCqTyped) {
-              const typed = cqDirFromText(tx6, snap.mycall)
-              if (typed === undefined) {
-                refuseMalformedCq()
-                return
-              }
-              dir = typed
-            }
-            void startRunning(dir).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-          }}
-          onResend={onResend}
-          onFreetext={onFreetext}
-          onLog={onLog}
-          logWaiting={snap.logQsoWaiting ?? 0}
-          onSetTxEven={onSetTxEven}
-          onSetTxCycleAuto={onSetTxCycleAuto}
-          skipTx1={skipTx1}
-          onSkipTx1={handleSkipTx1}
-          nextSlotSec={nextSlotSec}
-          specialOpBadge={specialOpBadge}
-          rotor={
-            <RotorStrip
-              active={active}
-              onOpenSettings={onOpenSettings}
-              targetCall={selectedCall}
-              // The path is forwarded, and the LP toast names it: see `rotorPointAt`, which the
-              // other cockpits share. This one keeps its own `operate.rotor.*` wording.
-              onPointAt={(call, longPath) =>
-                pointRotatorAtCall(call, longPath)
-                  .then((pointed: PointedAt | null | undefined) =>
-                    // A browser gets nothing back: the station resolves it. The toast names what
-                    // the bearing was taken to, as every point-at-call's does (`pointedTo`).
-                    pushToast(pointed == null ? t('remote.b1.rotatorPointing', { call }) : longPath ? t('shell.rotator.pointedLong', { bearing: Math.round(pointed.bearing), call, to: pointedTo(pointed) }) : t('operate.rotor.pointed', { call, deg: Math.round(pointed.bearing), to: pointedTo(pointed) }), 'info'),
-                  )
-                  // `{{error}}` is the backend's own refusal, passed through as a value.
-                  .catch((e) =>
-                    pushToast(
-                      t('operate.rotor.failed', {
-                        error: e instanceof Error ? e.message : String(e),
-                      }),
-                      'error',
-                    ),
-                  )
-              }
-            />
-          }
+        {renderStrip({
+          onLog,
           // Transmit meters (SWR / ALC / Po / COMP): the old PERMANENT body row is
           // gone (the operator's "eating up a whole line" complaint) — the same
           // pinned semantics (live while keyed, last readings dimmed between overs)
           // now render into the strip's fixed-width telemetry cell, so the FT TX
           // cycle still cannot bounce the layout. Still a ⊞ Panels entry. #446: the cell opens
           // the same live meters at full size in a dialog (TxMetersCell), a readout as the cell is.
-          telemetry={
-            shown('txmeters') ? (
-              <TxMetersCell
-                radio={snap.radio}
-                pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
-              />
-            ) : undefined
-          }
-        />
+          telemetry: shown('txmeters') ? (
+            <TxMetersCell
+              radio={snap.radio}
+              pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
+            />
+          ) : undefined,
+        })}
 
         {/* data-cols collapses the grid to ONE column once the main cell or the whole
             side rail is gone — otherwise the survivor keeps its 2fr/1fr track and the

@@ -37,6 +37,10 @@ export interface FtFrameActions {
   onOpenLogbook?: (call: string, id?: string | null) => void
   /** Whether the frame is the view on screen: a hidden one pauses its waterfall and asks the log less. */
   active?: boolean
+  /** The waterfall's own window: whether it is out in one (a re-dock bar stands in its place), or was taken off
+   *  the screen, and the two moves. The window's (the cockpit's record and its listeners), never the board's.
+   *  Absent: no ⧉, and the waterfall always drawn. */
+  waterfall?: { state: 'docked' | 'popped' | 'removed'; onPopOut: () => void; onRedock: () => void }
   // ── the radio line's: each moves the rig at most, and keys nothing ──────────────────────────────
   /** Change the mode tier. */
   onTierChange?: (t: Tier) => void

@@ -190,7 +190,7 @@ describe('never on a small window', () => {
 })
 
 describe('on a window too small for the rail, its boxes stand in the cockpit’s columns', () => {
-  // The operator's "They move into the columns" (2026-10-07): beside FT, Phone, CW and JS8, below `lg` the rail's
+  // The operator's "They move into the columns" (2026-10-07): beside Phone, CW and JS8 (not FT, a board frame), below `lg` the rail's
   // boxes stand at the foot of the column the cockpit's own boxes stand in until placed, until the window is wide
   // enough again; the record is never rewritten by a width. Their picker is the rail's; they carry no ✕ (a slot
   // closed there could come back only from the rail's own ⊞, which a window this size does not show).
@@ -236,33 +236,25 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!), 'a width rewrote the rail’s record').toEqual({ slots: SLOTS })
   })
 
-  it('FT: at the foot of the side rail, in FT’s arranged columns; turned off, FT draws today’s tree again', async () => {
+  it('FT: its board takes no boxes, so below lg the rail stays hidden beside it and none of its boxes stands in FT’s board', async () => {
     localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ operate: true }))
     localStorage.setItem('nexus.dashrail.config', JSON.stringify({ slots: SLOTS }))
     windowOf(1280, 800)
     await mountOn('operate')
-    const lower = () => document.querySelector<HTMLElement>('.operate-host:not([hidden]) main.operate-cockpit .cockpit-lower')!
-    await waitFor(() => expect(foldedIn('.operate-host:not([hidden]) main.operate-cockpit')).toHaveLength(4))
-    expect(lower().hasAttribute('data-arranged')).toBe(true)
-    const side = lower().querySelector<HTMLElement>(':scope > aside.op-stack')!
-    expect(side, 'FT’s side rail is not drawn').not.toBeNull()
-    expect([...side.querySelectorAll<HTMLElement>(':scope > .pane-frame[data-pane^="rail"]')].map((f) => f.dataset.pane)).toEqual(['rail1', 'rail2', 'rail3', 'rail4'])
-    // A pick in a folded box is the rail's: its slot takes it.
-    const pick = side.querySelector<HTMLSelectElement>('.pane-frame[data-pane="rail2"] select.pane-pick')!
-    fireEvent.change(pick, { target: { value: 'bandTiles' } })
-    await act(async () => {})
-    expect(foldedIn('.operate-host:not([hidden]) main.operate-cockpit')[1]).toBe('rail2:bandTiles')
-    expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!).sections.operate.rail2).toBe('bandTiles')
-    // Off from the NOW bar: the boxes go, and with nothing else arranged FT is today's tree.
-    fireEvent.click(nowSwitch()!)
-    await act(async () => {})
-    expect(foldedIn('.operate-host:not([hidden]) main.operate-cockpit')).toEqual([])
-    expect(lower().hasAttribute('data-arranged')).toBe(false)
+    const FT = '.operate-host:not([hidden]) main.board-frame[data-frame="ft"]'
+    await waitFor(() => expect(document.querySelector(FT), 'the FT screen did not render').not.toBeNull())
+    expect(document.documentElement.getAttribute('data-viewport')).toBe('md')
+    expect(railEl(), 'the rail rendered below lg').toBeNull()
+    expect(foldedIn(FT), 'a rail box stands in FT’s board').toEqual([])
+    // A larger window: the rail stands beside FT again, its record as it was.
+    await resize(1366, 768)
+    await waitFor(() => expect(railEl()).not.toBeNull())
+    expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!), 'a width rewrote the rail’s record').toEqual({ slots: SLOTS })
   })
 
-  // FT draws today's tree while the rail stands beside it and its arranged columns while the rail's boxes stand in it, so
-  // crossing the line remounts FT's panes, once each way. What the operator set in them must be what they set, by value,
-  // on both sides — none of it the pane's default, or a reset would look the same.
+  // Crossing the line changes the FT frame's width class and the rail beside it (FT's board takes none of its boxes).
+  // What the operator set in FT's panes must be what they set, by value, on both sides — none of it the pane's default,
+  // or a reset would look the same.
   describe('FT keeps what the operator set in its panes, each way across the line', () => {
     const station = (call: string, snr: number, heardCount: number) => ({
       call, grid: 'EN52', snr, lastHeardSlot: 0, heardCount, presence: 'heard', worked: false,
@@ -276,9 +268,8 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
       // Heard in this order, so Time (the default) reads K1AAA, W2BBB, N3CCC.
       recentDecodes: [decode('K1AAA', -20, 900), decode('W2BBB', -5, 1700), decode('N3CCC', -12, 1300)],
     }
-    const FT = '.operate-host:not([hidden]) main.operate-cockpit'
+    const FT = '.operate-host:not([hidden]) main.board-frame[data-frame="ft"]'
     const ft = () => document.querySelector<HTMLElement>(FT)!
-    const arranged = () => ft().querySelector('.cockpit-lower')!.hasAttribute('data-arranged')
     const firstWord = (el: Element) => el.getAttribute('aria-label')?.split(/[ ,]/)[0]
     // Band Activity is the full decode window; Rx Frequency is the compact one, with no sort.
     const bandSort = () => ft().querySelector<HTMLSelectElement>('.operate-decodes:not(.compact) .od-sort select')!
@@ -293,12 +284,11 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     /** Across the line to 1280×800 and back to 1366×768, checking `seen()` against what the operator set at each stop. */
     const across = async (seen: () => unknown, set: unknown) => {
       await resize(1280, 800)
-      await waitFor(() => expect(foldedIn(FT)).toHaveLength(4))
-      expect(arranged(), 'below lg FT draws its arranged columns').toBe(true)
+      await waitFor(() => expect(railEl()).toBeNull())
+      expect(foldedIn(FT), 'below lg').toEqual([])
       expect(seen(), 'below lg').toEqual(set)
       await resize(1366, 768)
       await waitFor(() => expect(railEl()).not.toBeNull())
-      expect(arranged(), 'beside the rail FT draws today’s tree').toBe(false)
       expect(seen(), 'back beside the rail').toEqual(set)
     }
 
@@ -319,7 +309,6 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
       localStorage.setItem('nexus.operateLayout', 'roster')
       await mountOn('operate')
       await waitFor(() => expect(railEl()).not.toBeNull())
-      expect(arranged()).toBe(false)
       await waitFor(() => expect(rosterRows()).toHaveLength(3))
       expect(rosterSort(), 'the Call Roster’s default').toBe('Need ▼')
       expect(bandSort().value, 'Band Activity’s default').toBe('time')
@@ -337,7 +326,6 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
       localStorage.setItem('nexus.operateLayout', 'classic')
       await mountOn('operate')
       await waitFor(() => expect(railEl()).not.toBeNull())
-      expect(arranged()).toBe(false)
       await waitFor(() => expect(stationsRows()).toHaveLength(3))
       expect(stationsChip(), 'the Stations list’s default').toBe('All')
       fireEvent.change(bandSort(), { target: { value: 'freq' } })

@@ -322,10 +322,21 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
   }, [calls, overlay, dx])
   if (!radio || !d || !wf) return null
   const tune = frame.onTune
+  // Out in its own window: the re-dock bar in its place (the same height: the head's row is the board's). Taken
+  // off the screen: nothing.
+  const own = frame.waterfall
+  if (own?.state === 'removed') return null
+  if (own?.state === 'popped')
+    return (
+      <button type="button" className="wf-redock" onClick={own.onRedock} title={t('operate.waterfall.redock.title')}>
+        {t('operate.waterfall.redock.label')}
+      </button>
+    )
   if (wf.tier === 'MSK144') return <FastGraph periodS={d.periodSecs || 15} decodes={d.decodes?.filter((x) => x.tier === 'MSK144')} theme={wf.theme} />
   return (
     <Waterfall
       paneTitle={t('operate.panel.waterfall')}
+      onPopOut={own?.onPopOut}
       fixedWindow={wf.tier === 'WSPR' ? WSPR_WATERFALL_WINDOW : undefined}
       transmitting={radio.transmitting}
       passbandHz={radio.filterWidthHz ?? null}

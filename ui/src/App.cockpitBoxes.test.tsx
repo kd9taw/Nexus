@@ -7,7 +7,10 @@
 //     display — the dashboard rail's rule (App.dashRail.test.tsx), here inside the CW cockpit itself.
 //   · A Spots box's row click works the spot through the board's own Work and keys nothing.
 //   · The hosted Remote page keeps its own panes: the same stored record draws no box there.
-//   · FT (2026-10-07) gets the same boxes, in its arranged columns, with the same selection rule.
+//   · FT (2026-10-07) got the same boxes in its arranged columns. FT's screen is a board frame now: its board
+//     holds widgets, not the stored boxes, which the migration of FT's stored layout turns into widgets on the
+//     operator's board. Until then the frame draws none of them, and nothing it draws is a box (held here, so
+//     the migration has to turn this case round on purpose).
 // Each case asserts the cockpit itself rendered, so nothing here can pass over a crash panel.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, waitFor, within, fireEvent } from '@testing-library/react'
@@ -112,20 +115,16 @@ describe('⛔ a click in a box never changes the station the cockpit is working'
   })
 })
 
-describe('FT’s boxes (2026-10-07): App lends them to the FT cockpit as to the others', () => {
-  const ft = () => document.querySelector<HTMLElement>('main.operate-cockpit')
-  const ftBox = (b: string) => ft()?.querySelector<HTMLElement>(`.pane-frame[data-pane="${b}"]`) ?? null
-  it('a stored box stands in FT’s side rail, and a click in it selects in the boxes only — never app-wide', async () => {
-    localStorage.setItem('nexus.panels.operate.main', cwBoxes('getout'))
+describe('FT’s stored boxes: its board frame draws none of them until the migration makes them widgets', () => {
+  const ft = () => document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
+  it('a stored box is not drawn in FT’s frame, and the record is left as it was', async () => {
+    const stored = cwBoxes('getout')
+    localStorage.setItem('nexus.panels.operate.main', stored)
     await mountOn('operate')
-    expect(ft(), 'the FT cockpit did not render').not.toBeNull()
-    await waitFor(() => expect(within(ftBox('box2')!).getByText('K1ABC')).toBeTruthy())
-    expect(ftBox('box1')!.closest('.op-stack'), 'the box is not in FT’s arranged columns').not.toBeNull()
-    vi.mocked(api.selectPeer).mockClear()
-    fireEvent.click(within(ftBox('box2')!).getByText('K1ABC'))
-    await act(async () => {})
-    expect(api.selectPeer, 'a click in a box selected a station app-wide').not.toHaveBeenCalled()
-    expect(ftBox('box1')!.querySelector('.cs-call')?.textContent, 'the boxes’ own selection').toBe('K1ABC')
+    await waitFor(() => expect(ft(), 'the FT screen did not render').not.toBeNull())
+    await waitFor(() => expect(ft()!.querySelector('.board-canvas .board-widget'), 'control: FT’s board drew its widgets').not.toBeNull())
+    expect(ft()!.querySelector('.pane-frame[data-pane^="box"]'), 'a stored box drew in FT’s frame').toBeNull()
+    expect(localStorage.getItem('nexus.panels.operate.main'), 'the frame rewrote FT’s stored record').toBe(stored)
   })
 })
 

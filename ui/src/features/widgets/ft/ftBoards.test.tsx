@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+//
+// FT'S FACTORY BOARDS AND THE ONE WAY FT DRAWS A WIDGET (features/widgets/ft/ftBoards):
+//   · both boards pass the real registry's gate whole, as factory boards, for the FT frame only;
+//   · every column of every width class ends in a feed (the engine's own column check, and the bottom widget);
+//   · BAND FIRST, THEN MODE, AT THE TOP LEFT: the head's first cell is the radio line, alone and full width, at
+//     every width class, and in the line the band picker is the first control and the mode group the next
+//     group (on the band's line from md; leading the second line, after More ▾, below md);
+//   · the waterfall leads its cell at every width class (a tier switch never remounts it);
+//   · ONE FRAME PER WIDGET: a widget that draws its own frame is drawn bare, every other one in one pane box,
+//     and no title bar is drawn over a pane's own head.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render } from '@testing-library/react'
+
+vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
+
+import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, ftFactoryBoard, renderFtWidget } from './ftBoards'
+import { RadioLineWidget } from './RadioLine'
+import { FtFrameProvider } from './ftFrame'
+import { FrameInfoProvider } from '../../boards/BoardFrame'
+import { BOARD_TIERS, columnsWithNoFeed, layoutForTier, resolveLayout, type BoardLayout, type BoardTier } from '../../boards/boardGrid'
+import { coerceBoard, sizingOf, type Board } from '../../boards/boardSchema'
+import { WIDGET_CATALOG, widgetById } from '../registry'
+import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.testkit'
+
+const BOARDS: Array<[string, Board]> = [
+  ['Roster', FT_ROSTER_BOARD],
+  ['Classic', FT_CLASSIC_BOARD],
+]
+const sizing = sizingOf(WIDGET_CATALOG)
+const at = (layouts: Partial<Record<BoardTier, BoardLayout>> | undefined, tier: BoardTier) => layoutForTier(layouts ?? {}, tier)!
+
+beforeEach(() => {
+  localStorage.clear()
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement['getContext']
+  resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
+})
+afterEach(() => {
+  cleanup()
+  resetWidgetStores(null)
+})
+
+describe('the gate takes both boards whole', () => {
+  it.each(BOARDS)('%s: a factory board of the FT frame, nothing dropped, nothing renamed', (_, board) => {
+    const res = coerceBoard(board, WIDGET_CATALOG, { factory: true })
+    expect(res.ok).toBe(true)
+    const r = res as Extract<typeof res, { ok: true }>
+    expect([r.board.id, r.board.frame, r.dropped, r.droppedKeys]).toEqual([board.id, 'ft', [], []])
+    expect(r.board.layouts).toEqual(board.layouts)
+    expect(r.board.head).toEqual(board.head)
+  })
+
+  it('a layout pick names its board in the language on screen', () => {
+    expect(ftFactoryBoard('roster').id).toBe(FT_ROSTER_BOARD.id)
+    expect(ftFactoryBoard('classic').id).toBe(FT_CLASSIC_BOARD.id)
+    expect(ftFactoryBoard('roster').name).toBe('Roster')
+  })
+})
+
+describe('every column ends in a feed, at every width class', () => {
+  it.each(BOARDS)('%s', (_, board) => {
+    for (const tier of BOARD_TIERS) {
+      const layout = at(board.layouts, tier)
+      expect(columnsWithNoFeed(layout, sizing), `${tier}`).toEqual([])
+      for (let x = 0; x < layout.cols; x++) {
+        const bottom = layout.cells.filter((c) => c.x === x).sort((a, b) => b.y + b.h - (a.y + a.h))[0]
+        const last = bottom.items[bottom.items.length - 1]
+        if (!bottom.tabs) expect(WIDGET_CATALOG.get(last.widget)?.role, `${tier} column ${x} ends in ${last.widget}`).toBe('fill')
+      }
+    }
+  })
+
+  it('the check bites: a column that ends in the card is seen (control)', () => {
+    const lg = at(FT_CLASSIC_BOARD.layouts, 'lg')
+    const flipped: BoardLayout = { ...lg, cells: lg.cells.map((c) => (c.x === 2 ? { ...c, items: [...c.items].reverse() } : c)) }
+    const bottom = flipped.cells.find((c) => c.x === 2)!
+    expect(WIDGET_CATALOG.get(bottom.items[bottom.items.length - 1].widget)?.role).toBe('content')
+  })
+})
+
+describe('band first, then mode, at the top left of the head', () => {
+  it.each(BOARDS)('%s: the head’s first cell is the radio line, alone and full width, at every width class', (_, board) => {
+    for (const tier of BOARD_TIERS) {
+      const head = resolveLayout(board.head ?? {}, { tier, width: null, fontPx: 16 }, sizing)
+      const first = head.cells[0]
+      expect([first.x, first.y, first.w], tier).toEqual([0, 0, head.cols])
+      expect(first.items.map((i) => i.widget), tier).toEqual(['radioLine'])
+    }
+  })
+
+  it('in the line the band picker is the first control and the mode group the next group, at every width class', () => {
+    for (const tier of BOARD_TIERS) {
+      const { container, unmount } = render(
+        <FrameInfoProvider value={{ tier, widgets: new Set(['radioLine', 'waterfall']) }}>
+          <FtFrameProvider actions={{ onCall: () => {} }}>
+            <RadioLineWidget instance="t" />
+          </FtFrameProvider>
+        </FrameInfoProvider>,
+      )
+      const rows = [...container.querySelectorAll<HTMLElement>('.radio-line > .rl-row')]
+      const kids = (row: HTMLElement) => [...row.children].filter((k) => !k.classList.contains('rl-more'))
+      expect(kids(rows[0])[0].classList.contains('rl-band'), `${tier}: the band leads the line`).toBe(true)
+      const modeRow = rows.length === 1 ? kids(rows[0]).slice(1) : kids(rows[1])
+      expect(modeRow[0].classList.contains('rl-tiers'), `${tier}: the mode group comes next`).toBe(true)
+      unmount()
+    }
+  })
+
+  it.each(BOARDS)('%s: the waterfall leads its cell at every width class', (_, board) => {
+    for (const tier of BOARD_TIERS) {
+      const cell = at(board.head, tier).cells.find((c) => c.items.some((i) => i.widget === 'waterfall'))!
+      expect(cell.items[0].widget, tier).toBe('waterfall')
+    }
+  })
+})
+
+describe('one frame per widget', () => {
+  const draw = (widget: string) => {
+    const item = { key: widget, widget, role: WIDGET_CATALOG.get(widget)!.role, weight: 1 } as never
+    return render(
+      <FrameInfoProvider value={{ tier: 'lg', widgets: new Set([widget]) }}>
+        <FtFrameProvider actions={{ onCall: () => {} }}>{renderFtWidget({ item, cell: {} as never, settings: undefined })}</FtFrameProvider>
+      </FrameInfoProvider>,
+    )
+  }
+
+  it('a feed is drawn in exactly one box, with its own head and no frame title over it', () => {
+    for (const widget of ['callRoster', 'bandActivity', 'rxfreq', 'stations', 'waterfall']) {
+      const { container, unmount } = draw(widget)
+      expect(container.querySelectorAll('.board-pane').length, widget).toBe(1)
+      expect(container.querySelector('.board-pane .pane-frame, .pane-frame .board-pane'), `${widget}: a frame inside or around the box`).toBeNull()
+      unmount()
+    }
+  })
+
+  it('a widget that draws its own frame is drawn bare: one frame, no box around it', () => {
+    for (const widget of ['stats', 'recent', 'txMetersPane', 'rfScope']) {
+      const entry = widgetById(widget)
+      expect(entry?.source === 'cockpit' && entry.ownFrame, widget).toBe(true)
+      const { container, unmount } = draw(widget)
+      expect(container.querySelector('.board-pane'), widget).toBeNull()
+      expect(container.querySelectorAll('.pane-frame').length, widget).toBe(1)
+      unmount()
+    }
+  })
+
+  it('the radio line stands in no frame at all', () => {
+    const { container } = draw('radioLine')
+    expect(container.querySelector('.radio-line')).not.toBeNull()
+    expect(container.querySelector('.board-pane, .pane-frame')).toBeNull()
+  })
+})

@@ -2780,6 +2780,7 @@ export const RU: PartialCatalog = {
   "operate.header.layout.classic.title": "Классический — компоновка WSJT-X (пара «Активность диапазона» + «Частота приёма», список станций сбоку)",
   "operate.header.layout.roster.label": "Список станций",
   "operate.header.layout.roster.title": "Список станций — компоновка Call Roster (главное — список станций, «Активность диапазона» + «Частота приёма» сбоку)",
+  "operate.board.onAir.title": "Чтобы сменить компоновку, завершите или остановите передачу.",
   "operate.header.map.label": "Карта",
   "operate.header.map.title": "Открыть карту активности POTA в отдельном окне",
   "operate.header.spot.aria": "Отспотить позывной в DX-кластер",

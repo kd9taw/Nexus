@@ -186,7 +186,8 @@ export function appApiAnswers(): Record<string, unknown> {
 
 /** The main element each operating cockpit renders, for "did it really mount?". */
 export const COCKPIT_MAIN: Record<string, string> = {
-  operate: 'main.operate-cockpit',
+  // FT's screen stands in its board frame (OperateCockpit `framed`), which is its <main>.
+  operate: 'main.board-frame[data-frame="ft"]',
   phone: 'main.phone-cockpit',
   cw: 'main.cw-cockpit',
   rtty: 'main.rtty-cockpit',

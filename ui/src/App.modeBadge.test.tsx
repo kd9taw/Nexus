@@ -209,7 +209,7 @@ describe('the mode badge in the global bar, in the app', () => {
   it('switch on in plain QSO mode: the badge reads NYQP, FT names the contest in its transmit strip, and the chip opens the Contest screen', async () => {
     mode = 'qso'
     fieldDay = null
-    const ft = await mount('operate', 'main.operate-cockpit')
+    const ft = await mount('operate', 'main.board-frame[data-frame="ft"]')
     await waitFor(() => expect(badge()).toBe('NYQP'))
     const chip = await waitFor(() => {
       // In the transmit strip's note cell (its last note): nothing drawn by state stands in the header.
@@ -225,7 +225,7 @@ describe('the mode badge in the global bar, in the app', () => {
     mode = 'qso'
     fieldDay = null
     settingsAnswer = { ...settingsAnswer, fdActive: false }
-    const ft = await mount('operate', 'main.operate-cockpit')
+    const ft = await mount('operate', 'main.board-frame[data-frame="ft"]')
     // The settings have landed before anything is read: they were asked for and answered, and App has
     // rendered with them (the twin case above shows what they change when the switch is on).
     await waitFor(() => expect(settingsAsks).toBeGreaterThan(0))

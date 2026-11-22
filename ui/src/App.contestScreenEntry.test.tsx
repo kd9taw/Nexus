@@ -411,20 +411,20 @@ describe('a mode the contest does not permit', () => {
 describe('the FT screen’s transmit strip: a mode the contest does not permit', () => {
   const banned = (mode: string) =>
     t('fieldDay.advisory.banned', { mode, event: contestName('ilqp'), year: 2026 })
-  /** The FT screen's header, in the real App. */
+  /** The FT screen's header — the head of its board frame, the radio line in it — in the real App. */
   async function ftHeader(): Promise<HTMLElement> {
     await mountOn('operate')
     return waitFor(
       () => {
-        const h = document.querySelector<HTMLElement>('.operate-cockpit .cockpit-header')
-        expect(h?.querySelector('.cockpit-specialop'), 'control: the FT screen’s header is on show').toBeTruthy()
+        const h = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"] > .board-head')
+        expect(h?.querySelector('.radio-line'), 'control: the FT screen’s header is on show').toBeTruthy()
         return h!
       },
       { timeout: 15_000 },
     )
   }
   /** The chip in the strip's note cell (null where there is none). */
-  const noteChip = () => document.querySelector<HTMLElement>('.operate-cockpit .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')
+  const noteChip = () => document.querySelector<HTMLElement>('[data-frame="ft"] .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')
 
   it('on FT8 it says "FT8 · no credit", the sentence on hover; the amber line is gone', async () => {
     operatingMode = 'digital'
@@ -1091,7 +1091,7 @@ describe('the chip in the screen’s banner and the FT screen’s header: its lo
         await mountOn('operate')
         return waitFor(
           () => {
-            const c = document.querySelector('.operate-cockpit .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')!
+            const c = document.querySelector('[data-frame="ft"] .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')!
             expect(c.textContent, 'control: the chip is on show').toBe('FT8 · no credit')
             return c
           },

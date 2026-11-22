@@ -318,8 +318,9 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   const info = useFrameInfo()
   const decodes = useFtDecodes()
   const [tuneStep, setTuneStep] = useTuneStep()
-  // The shell's slot is held only at md, the one width class whose station tools stand there.
-  const slot = useShellSlot('modeTools', info.tier === 'md')
+  // The shell's slot is held only at md, the one width class whose station tools stand there, and only while the
+  // frame is the screen on screen: a hidden FT never draws into another screen's row.
+  const slot = useShellSlot('modeTools', info.tier === 'md' && frame.active !== false)
   const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available)
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')

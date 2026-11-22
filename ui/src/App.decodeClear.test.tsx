@@ -229,8 +229,8 @@ describe('a UDP Clear on the FT decode panes', () => {
     await send(poll(later))
     await send(poll(later))
     await go('FT')
-    await waitFor(() => expect(shownIn('.cockpit-rxfreq', 'CQ K1ABC FN42')).toBe(true))
-    expect(shownIn('.cockpit-rxfreq', 'CQ JA1XYZ PM95')).toBe(true)
+    await waitFor(() => expect(shownIn('[data-widget="rxfreq"]', 'CQ K1ABC FN42')).toBe(true))
+    expect(shownIn('[data-widget="rxfreq"]', 'CQ JA1XYZ PM95')).toBe(true)
   })
 
   // Leaving FT within one poll of a wipe made ON SCREEN: the next poll, unchanged, arrives with FT

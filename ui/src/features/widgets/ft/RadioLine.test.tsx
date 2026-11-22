@@ -127,6 +127,23 @@ describe('the shell’s slot', () => {
     line('lg', {}, ON_BOARD, true)
     expect(document.querySelector('[data-shell-slot]')).toBeNull()
   })
+
+  it('a hidden FT (its frame not the screen on screen) never takes it: it would draw into another screen’s row', () => {
+    const r = line('md', { active: false }, ON_BOARD, true)
+    expect(document.querySelector('[data-shell-slot]')).toBeNull()
+    // …and takes it the moment FT is the screen again.
+    r.rerender(
+      <>
+        <ShellSlotHost name="modeTools" className="shell-group mode-tools" />
+        <FrameInfoProvider value={{ tier: 'md', widgets: ON_BOARD }}>
+          <FtFrameProvider actions={{ onCall: () => {}, active: true }}>
+            <RadioLineWidget instance="t" />
+          </FtFrameProvider>
+        </FrameInfoProvider>
+      </>,
+    )
+    expect(document.querySelector('[data-shell-slot="modeTools"]')).not.toBeNull()
+  })
 })
 
 describe('the tier group', () => {

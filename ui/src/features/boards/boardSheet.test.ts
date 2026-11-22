@@ -79,7 +79,7 @@ function winner(block: Array<[string, string]>, prop: string): string | null {
   return v
 }
 
-const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget'] as const
+const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane'] as const
 const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
 
 /** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
@@ -91,7 +91,7 @@ function broken(cls: string, from: string, to: string): string {
   return SHEET.slice(0, at) + body.replace(from, to) + SHEET.slice(end)
 }
 
-describe('five classes, one rule each', () => {
+describe('six classes, one rule each', () => {
   it.each(BOARD)('.%s is declared exactly once, as a bare class', (cls) => {
     expect(() => block(SHEET, cls)).not.toThrow()
   })
@@ -375,5 +375,28 @@ describe('THE WIDGET FRAME declares no size: its role arrives inline, from the c
     expect(of('board-widget', 'min-height', css)).toBe('10em')
     const flexed = broken('board-widget', 'min-width: 0', 'min-width: 0;\n  flex: 1 1 0')
     expect(of('board-widget', 'flex-grow', flexed)).toBe('1')
+  })
+})
+
+describe('THE PANE BOX fills its widget frame and hands the pane all of it, scrolling, never clipping', () => {
+  it('it grows into its widget frame and may shrink to it', () => {
+    expect(of('board-pane', 'flex-grow')).toBe('1')
+    expect(of('board-pane', 'min-height')).toBe('0')
+    expect(of('board-pane', 'min-width')).toBe('0')
+  })
+
+  it('it is a one-track grid whose track is its whole content box, so the pane in it fills it both ways', () => {
+    expect(of('board-pane', 'display')).toBe('grid')
+    expect(of('board-pane', 'grid-template-columns')).toBe('minmax(0, 1fr)')
+    expect(of('board-pane', 'grid-template-rows')).toBe('minmax(0, 1fr)')
+  })
+
+  it('the winning overflow-y is auto: a head taller than a short box scrolls into view', () => {
+    expect(of('board-pane', 'overflow-y')).toBe('auto')
+  })
+
+  it('the fill guard bites: a pane box that clips, or that keeps a content-height track, is seen (controls)', () => {
+    expect(of('board-pane', 'overflow-y', broken('board-pane', 'overflow-y: auto', 'overflow-y: hidden'))).toBe('hidden')
+    expect(of('board-pane', 'grid-template-rows', broken('board-pane', 'grid-template-rows: minmax(0, 1fr)', 'grid-template-rows: auto'))).toBe('auto')
   })
 })

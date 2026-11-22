@@ -399,7 +399,18 @@ describe('the shell’s bars at every size class', () => {
     }
   })
 
-  it.each(['operate', 'chat'] as const)(
+  it('FT draws none of them in its row (its radio line and strip do) and keeps the clock check and DT at every size', () => {
+    const { container } = bar('operate')
+    expect(q(container, '.shell-tools > .tier-toggle')).toEqual([])
+    expect(q(container, '.shell-row .slot-clock')).toEqual([])
+    const kept = [one(container, '.shell-row .timesync'), one(container, '.shell-row .clock-repair'), one(container, '.shell-row .dt-readout')]
+    for (const vp of VIEWPORTS) {
+      document.documentElement.dataset.viewport = vp
+      for (const el of kept) expect(hidden(el), `${vp}: ${el.className}`).toBe(false)
+    }
+  })
+
+  it.each(['chat'] as const)(
     '%s keeps them: one mode button for the eleven pills, the Tx cycle without its captions, at sm and xs only',
     (screenName) => {
       const { container } = bar(screenName)
@@ -450,7 +461,7 @@ describe('the mode button', () => {
   // JT65 transmits, so its mode button carries no receive-only tag or style (it once did, from a
   // per-pill flag). A tier that really cannot transmit is pinned in TopBar.rxOnlyPill.test.tsx.
   it('names JT65 as its pill does: no receive-only tag, it transmits', () => {
-    const { container } = bar('operate', { tier: 'JT65' })
+    const { container } = bar('chat', { tier: 'JT65' })
     const menu = one(container, '.tier-menu-btn')
     expect(menu.textContent).toBe('JT65')
     expect(menu.classList.contains('rx-only')).toBe(false)
