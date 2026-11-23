@@ -4,7 +4,8 @@
 // WHAT IT GUARANTEES
 //   · A KEY IS A CONTROL'S CLICK. Every action here is something a control on the FT screen already does when
 //     clicked (TX On, Stop TX, Tune, Decode, Erase, Generate, Log QSO, QRZ, the Tx period, the free-text box, a
-//     Tx row, the Rx offset). The cockpit carries each out by clicking that control or calling its own click
+//     Tx row, the Rx offset), or a setting the Settings screen already sets (Alt+R: Tx4's RR73, which only changes
+//     the message and keys nothing). The cockpit carries each out by clicking that control or calling its own click
 //     handler, so a key adds no transmit path, and a control that is disabled is a key that does nothing.
 //   · BOUND ON THE PHYSICAL KEY (`code`), WITH EXACT MODIFIERS. The Alt set is Alt alone (AltGr, which a
 //     browser reports as Ctrl+Alt, never matches); the Ctrl set is Ctrl alone; nothing here answers ⌘.
@@ -23,6 +24,7 @@ export type FtKeyAction =
   | { kind: 'erase' }
   | { kind: 'generate' }
   | { kind: 'log' }
+  | { kind: 'rr73' }
   | { kind: 'lookup' }
   | { kind: 'evenOn' }
   | { kind: 'evenOff' }
@@ -48,6 +50,7 @@ const ALT: Readonly<Record<string, FtKeyAction>> = {
   KeyE: { kind: 'erase' },
   KeyG: { kind: 'generate' },
   KeyQ: { kind: 'log' },
+  KeyR: { kind: 'rr73' },
 }
 const CTRL: Readonly<Record<string, FtKeyAction>> = {
   KeyL: { kind: 'lookup' },

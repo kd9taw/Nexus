@@ -186,6 +186,8 @@ interface Props {
   onSnap?: (s: AppSnapshot) => void
   /** Roger the final with RRR instead of RR73 (Settings preferRrr). */
   preferRrr?: boolean
+  /** Saves Settings preferRrr (Alt+R in the board frame sets it off: Tx4 is RR73). */
+  onSetPreferRrr?: (on: boolean) => void
   /** Bumps when a QSO was logged with "Clear DX call after logging" on — the
    * panel's DX fields wipe (stock WSJT-X option). */
   dxClearTick?: number
@@ -443,6 +445,7 @@ export function OperateCockpit({
   onSetHoldTxFreq,
   onSnap,
   preferRrr = false,
+  onSetPreferRrr,
   dxClearTick = 0,
   qsoMacros = NO_MACROS,
   roster,
@@ -1075,6 +1078,10 @@ export function OperateCockpit({
         return click('.ft-dock .ftdock-keys .ftdock-key')
       case 'log':
         return click('.ft-dock .ftdock-logbtn')
+      case 'rr73':
+        // WSJT-X 3.0.2's Alt+R (keyPressEvent, Key_R): Tx4 becomes RR73 when it is RRR, and nothing when it is
+        // RR73 already. Only the message changes; nothing keys.
+        return void (preferRrr && onSetPreferRrr?.(false))
       case 'lookup':
         return click('.ft-dock .ftdock-qrz')
       case 'evenOn':
@@ -1140,7 +1147,8 @@ export function OperateCockpit({
       const m = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey ? /^Digit([1-6])$/.exec(e.code) : null
       if (m) {
         e.preventDefault()
-        keyRef.current.doTx(Number(m[1]))
+        // A held Alt+digit fires its row once, as a click does: auto-repeat would start the CQ again and again.
+        if (!e.repeat) keyRef.current.doTx(Number(m[1]))
       }
     }
     window.addEventListener('keydown', onKey)

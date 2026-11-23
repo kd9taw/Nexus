@@ -17,6 +17,7 @@ describe('the bindings', () => {
     [key('KeyE', ALT), 'erase', true],
     [key('KeyG', ALT), 'generate', true],
     [key('KeyQ', ALT), 'log', true],
+    [key('KeyR', ALT), 'rr73', true],
     [key('KeyL', CTRL), 'lookup', true],
     [key('KeyE', CTRL), 'evenOn', true],
     [key('KeyE', { shiftKey: true }), 'evenOff', false],
@@ -59,7 +60,7 @@ describe('the bindings', () => {
       if (ftKeyAction(key(code, CTRL), false, false)) bound.push(`Ctrl+${code.slice(3)}`)
       if (ftKeyAction(key(code, { shiftKey: true }), false, false)) bound.push(`Shift+${code.slice(3)}`)
     }
-    expect(bound.sort()).toEqual(['Alt+D', 'Alt+E', 'Alt+G', 'Alt+H', 'Alt+N', 'Alt+Q', 'Alt+T', 'Ctrl+E', 'Ctrl+F', 'Ctrl+L', 'Shift+E'])
+    expect(bound.sort()).toEqual(['Alt+D', 'Alt+E', 'Alt+G', 'Alt+H', 'Alt+N', 'Alt+Q', 'Alt+R', 'Alt+T', 'Ctrl+E', 'Ctrl+F', 'Ctrl+L', 'Shift+E'])
   })
 
   it('on macOS no letter key acts in a text field (Option composes, Ctrl moves the cursor); outside one they all do', () => {

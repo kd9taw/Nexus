@@ -107,19 +107,22 @@ function spies() {
     onSetMode: vi.fn(),
     onTierChange: vi.fn(),
     onSetFrequency: vi.fn(),
+    onSetPreferRrr: vi.fn(),
   }
 }
 type Spies = ReturnType<typeof spies>
 
-function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; panels?: OperatePanelId[] } = {}) {
+type Opts = { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; panels?: OperatePanelId[]; preferRrr?: boolean; tier?: string }
+function screenOf(s: Spies, opts: Opts = {}) {
   return render(el(s, opts))
 }
-function el(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: Record<string, unknown>; panels?: OperatePanelId[] } = {}) {
+function el(s: Spies, opts: Opts = {}) {
   return (
     <OperateCockpit
       snap={snapOf(opts.snap)}
       theme="dark"
-      tier="FT8"
+      tier={(opts.tier ?? 'FT8') as never}
+      preferRrr={opts.preferRrr ?? false}
       bandPlan={[]}
       onSourceChange={() => {}}
       onSetTxLevel={() => {}}
@@ -258,6 +261,70 @@ describe('the frame keys under a held key, a latch, extra modifiers and every fo
       for (let d = 1; d <= 6; d++) await press(`Digit${d}`, { alt: true, shift: true })
       expect(called(s), framed ? 'framed' : 'pop-out').toEqual({})
       cleanup()
+    }
+  })
+
+  // WSJT-X 3.0.2 (mainwindow.cpp keyPressEvent, Key_R): Alt+R sets Tx4 to RR73 when it is RRR, and does nothing
+  // when it is RR73 already (FT4 is always RR73 there, so Alt+R is a no-op in FT4).
+  it('Alt+R: Tx4 RRR becomes RR73 (FT8), once on a held key, and nothing keys', async () => {
+    const s = spies()
+    screenOf(s, { preferRrr: true })
+    await act(async () => {})
+    await press('KeyR', { alt: true })
+    await press('KeyR', { alt: true, repeat: true })
+    expect(called(s)).toEqual({ onSetPreferRrr: 1 })
+    expect(s.onSetPreferRrr).toHaveBeenCalledWith(false)
+  })
+
+  it('Alt+R: Tx4 already RR73 (FT8), or FT4, changes nothing that is RR73 already', async () => {
+    for (const tier of ['FT8', 'FT4']) {
+      const s = spies()
+      screenOf(s, { preferRrr: false, tier })
+      await act(async () => {})
+      await press('KeyR', { alt: true })
+      expect(called(s), tier).toEqual({})
+      cleanup()
+    }
+  })
+
+  it('Alt+R: FT4 with RRR set becomes RR73, as WSJT-X always sends in FT4', async () => {
+    const s = spies()
+    screenOf(s, { preferRrr: true, tier: 'FT4' })
+    await act(async () => {})
+    await press('KeyR', { alt: true })
+    expect(called(s)).toEqual({ onSetPreferRrr: 1 })
+  })
+
+  it('Alt+R is inert with FT hidden, in the pop-out, under AltGr and with extra modifiers', async () => {
+    for (const o of [{ active: false }, { framed: false }]) {
+      const s = spies()
+      screenOf(s, { preferRrr: true, ...o })
+      await act(async () => {})
+      await press('KeyR', { alt: true })
+      expect(called(s), JSON.stringify(o)).toEqual({})
+      cleanup()
+    }
+    const s = spies()
+    screenOf(s, { preferRrr: true })
+    await act(async () => {})
+    await press('KeyR', { alt: true, ctrl: true })
+    await press('KeyR', { alt: true, shift: true })
+    await press('KeyR', { alt: true, meta: true })
+    await press('KeyR', { ctrl: true })
+    expect(called(s)).toEqual({})
+  })
+
+  it('HELD KEY: a held Alt+6 starts one CQ, framed and in the pop-out', async () => {
+    for (const framed of [true, false]) {
+      const s = spies()
+      screenOf(s, { framed })
+      await act(async () => {})
+      await press('Digit6', { alt: true })
+      await press('Digit6', { alt: true, repeat: true })
+      await press('Digit6', { alt: true, repeat: true })
+      expect(called(s), framed ? 'framed' : 'pop-out').toEqual({ startCq: 1 })
+      cleanup()
+      vi.clearAllMocks()
     }
   })
 

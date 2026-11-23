@@ -3100,6 +3100,11 @@ function App() {
     if (!saved) throw new Error('not saved')
     setSettings(await getSettings())
   }, [])
+  // FT's Alt+R (WSJT-X: Tx4 to RR73) saves the one setting Tx4's RRR/RR73 follows, the same field Settings sets.
+  const handleSetPreferRrr = useCallback(async (on: boolean) => {
+    const saved = await withErrorToast(() => patchSettings(() => ({ preferRrr: on })), t('settings.save.failed'))
+    if (saved) setSettings(await getSettings())
+  }, [])
 
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
@@ -4662,6 +4667,7 @@ function App() {
             onOpenSettings={openSettingsAt}
             wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
             preferRrr={settings?.preferRrr ?? false}
+            onSetPreferRrr={handleSetPreferRrr}
             qsoMacros={macros.qso}
             roster={operateStationsPanel}
             needByCall={needByCall}
