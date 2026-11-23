@@ -69,6 +69,7 @@ import { t } from './i18n'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
+import { useLogPromptSound } from './useLogPromptSound'
 import { openingToastSpec } from './openingAlert'
 import { announce } from './announce'
 import { Announcer } from './components/Announcer'
@@ -108,6 +109,7 @@ import type { BoxSource, RailLink } from './components/panes/CockpitBox'
 import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRailSwitch'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
+import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { usePaneWidths, LEFT_MIN, RIGHT_MIN } from './usePaneWidths'
 import { PaneSeam } from './components/PaneSeam'
 import { WATERFALL_SPLIT_MAX, WATERFALL_SPLIT_MIN } from './features/paneSeam'
@@ -1939,6 +1941,10 @@ function App() {
     }
   }, [snap?.loggedTick, settings?.clearDxAfterLog, refreshNeeds])
 
+  // The log prompt's sound (#541, off by default): the popup coming up, or a contact Auto-log
+  // wrote with no popup to show it. Once each, never on a re-render (useLogPromptSound).
+  useLogPromptSound(snap ? (snap.pendingLog ?? null) : undefined, snap?.autoLoggedTick, settings?.soundLogPrompt === true)
+
   // The station refused the answer (its `expectedKey` is not the head's any more) or the call
   // failed: RE-READ rather than leave the operator looking at a hold that has moved on. Nothing
   // is logged or discarded on this path — the engine already refused it.
@@ -3663,6 +3669,9 @@ function App() {
     otaBoard: { snap, onHunt: handleHuntSpot, onSnap: setSnap },
     neededBoard,
   })
+  // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
+  // them. The FT cockpit still reads its props; nothing reads these yet.
+  stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
   const cockpitBoxes = boxSource
   // ONCE PER SCREEN, ACROSS THE COCKPIT AND THE RAIL BESIDE IT (the operator's "Once per screen"): one reading
   // of what the two show, made here, where both records live. The cockpit's own Spots and Needed panes come
@@ -4663,6 +4672,8 @@ function App() {
             onPopOut={popOutOperate}
             active={effectiveView === 'operate'}
             boxes={boxesFor('operate')}
+            // The main window's FT screen stands in its board frame; the pop-out keeps the cockpit (DetachedPanel).
+            framed
           />
         </div>
         {/* RTTY + SSTV keep-alive hosts (same pattern as .operate-host): the decoded
@@ -4685,6 +4696,7 @@ function App() {
               wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
               panels={rttyPanels}
               macros={settings?.macros}
+              opName={settings?.opName}
               onMacrosSaved={saveMacrosMirror}
               onOpenSettings={openSettingsAt}
             />
@@ -4704,6 +4716,7 @@ function App() {
               wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
               panels={pskPanels}
               macros={settings?.macros}
+              opName={settings?.opName}
               onMacrosSaved={saveMacrosMirror}
               onOpenSettings={openSettingsAt}
             />

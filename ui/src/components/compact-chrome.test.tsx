@@ -415,7 +415,7 @@ describe('the second row at md and lg: one menu button for the eleven tiers on t
   const noop = () => {}
   const TIERS = ['Fast', 'Deep', 'FT4', 'FT8', 'FT2', 'WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W']
 
-  function bar(screenName: 'fieldDay' | 'operate', over: Record<string, unknown> = {}) {
+  function bar(screenName: 'fieldDay' | 'operate' | 'chat', over: Record<string, unknown> = {}) {
     return render(
       <div className="app">
         <TopBar
@@ -445,7 +445,7 @@ describe('the second row at md and lg: one menu button for the eleven tiers on t
   }
   const pills = (c: HTMLElement) => [...c.querySelectorAll('.tier-toggle:not(.tx-period) > .tier-btn[aria-pressed]')]
 
-  it.each(['fieldDay', 'operate'] as const)('%s: at md and lg the pills are one button named by the mode in use; at xl and wider the pills', (name) => {
+  it.each(['fieldDay', 'chat'] as const)('%s: at md and lg the pills are one button named by the mode in use; at xl and wider the pills', (name) => {
     for (const vp of ['md', 'lg', 'xl', 'xxl', 'xxxl'] as const) {
       at(vp)
       const { container } = bar(name)
@@ -480,7 +480,7 @@ describe('the second row at md and lg: one menu button for the eleven tiers on t
   it('the keyboard opens it, reaches all eleven in the pills’ order, picks one and comes back to the button', async () => {
     at('lg')
     const picked: Tier[] = []
-    const { container } = bar('operate', { onTierChange: (tier: Tier) => picked.push(tier) })
+    const { container } = bar('chat', { onTierChange: (tier: Tier) => picked.push(tier) })
     const button = container.querySelector('.tier-menu-folded') as HTMLButtonElement
     button.focus()
     fireEvent.keyDown(button, { key: 'Enter' })
@@ -500,7 +500,7 @@ describe('the second row at md and lg: one menu button for the eleven tiers on t
   it('Escape closes it without picking anything', async () => {
     at('md')
     const picked: Tier[] = []
-    const { container } = bar('operate', { onTierChange: (tier: Tier) => picked.push(tier) })
+    const { container } = bar('chat', { onTierChange: (tier: Tier) => picked.push(tier) })
     const button = container.querySelector('.tier-menu-folded') as HTMLButtonElement
     fireEvent.keyDown(button, { key: 'ArrowDown' })
     await screen.findByRole('menu')

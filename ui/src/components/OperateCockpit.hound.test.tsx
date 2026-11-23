@@ -211,7 +211,11 @@ describe('Hound is one click from the cockpit, and it is wired', () => {
 })
 
 describe('SuperFox is named before the operator calls', () => {
-  const superFoxNote = () => document.querySelector('.cockpit-superfox-note')
+  // The strip's note cell says it (its highest note: nothing else is up in these tests).
+  const superFoxNote = () => {
+    const words = document.querySelector('.cockpit-ftstrip .ftstrip-note-words')
+    return words && /SuperFox/i.test(words.textContent ?? '') ? words : null
+  }
 
   it('says nothing when no operation on the air is running SuperFox', async () => {
     renderCockpit({ superFoxCalls: [] })
@@ -231,9 +235,11 @@ describe('SuperFox is named before the operator calls', () => {
     expect(text, 'do not hard-code "never"').not.toMatch(/\bnever\b/i)
   })
 
-  it('is a HEADER notice, beside the Hound button the operator is about to press', async () => {
+  it("is a note in the transmit strip's note cell, on Stop TX's line, with the reason on hover", async () => {
     renderCockpit({ superFoxCalls: ['3Y0X'] })
     await waitFor(() => expect(superFoxNote()).not.toBeNull())
-    expect(superFoxNote()!.closest('.cockpit-specialop')).not.toBeNull()
+    expect(superFoxNote()!.closest('.ftstrip-note')!.getAttribute('data-level')).toBe('info')
+    expect(superFoxNote()!.getAttribute('title')).toBeTruthy()
+    expect(document.querySelector('.cockpit-header .cockpit-superfox-note'), 'no longer in the header').toBeNull()
   })
 })

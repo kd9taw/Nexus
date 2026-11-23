@@ -81,7 +81,9 @@ const SIZES = process.env.SPACE_SIZES ? SPEC.filter((e) => process.env.SPACE_SIZ
 
 // The dead-space audit's classification, verbatim: which boxes are chrome and which are content.
 const CFG = {
-  chrome: ['.shell-bar', '.shell-row', '.cockpit-header', '.cockpit-txstrip', '.cockpit-qso', '.cockpit-txdock'],
+  // FT's radio line is a widget in its board's head, and chrome all the same: counting it as content would raise the
+  // number without giving the operator anything.
+  chrome: ['.shell-bar', '.shell-row', '.cockpit-header', '.radio-line', '.cockpit-txstrip', '.cockpit-qso', '.cockpit-txdock'],
   content: ['.pane-frame', '.panel', '.cockpit-waterfall', 'canvas'],
 }
 const measureOf = (kind) => `((cfg) => {

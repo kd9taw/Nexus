@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -94,9 +94,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         with a control below the smallest that must come back clipped
                         (ui/probe/spots-probe.mjs; it builds nothing)
   --desktop callcard    the station card and the Best times card beside the transmit controls: a call just above
-                        the TX strip and dock, and one above FT's QSO strip, clicked at
-                        1366×768 and 1366×768 at 175 %, asserting the card is drawn and covers no
-                        point of the strip, Stop TX, the dock or the QSO strip, with a
+                        the TX strip and dock, one above FT's QSO strip, and one above a
+                        folded keyboard dock's sequencer Abort, clicked at 1366×768 and
+                        1366×768 at 175 %, asserting the card is drawn and covers no point of
+                        the strip, Stop TX, the dock, the QSO strip, Abort or the keep row, with a
                         control (the transmit classes removed) where it must cover one
                         (ui/probe/callcard-probe.mjs; it builds nothing)
   --desktop recallcard  FT's callsign card in the real app, Classic and Roster, at the app's fit and 100 %,
@@ -183,7 +184,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         1366×768 at 175 %, 1920×1080 and 4K at 200 %, in each corner, with a burst of nine (which
                         covers the lone toast's place too): no toast covers a transmit
                         control (TX strip, TX dock, FT's QSO strip, the top bar's cluster,
-                        any Stop) and the column is inside the window, with the column
+                        any Stop) and the column is inside the window; and RTTY and JTTY
+                        with the dock folded under one large notice (RTTY also with an auto
+                        QSO running), where no toast covers the keep row (Send, Esc/Stop,
+                        the TX latch) or any stop control, Abort included, at any scroll
+                        position; with the column
                         forced back to the bare corner as a control that must be caught
                         (ui/probe/toastcorner-probe.mjs; it builds nothing)
   --desktop radiosetup  the radio setup ("Set up radios…") in the real app, at the CORE
@@ -220,7 +225,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on the Logbook and on Operate at 700×800 (xs) and 2560×1440 (xl): one
                         real click on Stop TX stops once, closes the menu and leaves the keyboard
                         on Stop TX, with the modal menu's pointer lock planted as the control
-                        that must swallow the click (ui/probe/menustop-probe.mjs; it builds nothing)
+                        that must swallow the click; then on FT at 1366×768 @175 %, 1920×1080 and
+                        2560×1440, every menu and popover opened in turn leaves every stop control
+                        clear (its centre and 90 % of a 9 × 5 grid its own or its mirror's), and a
+                        menu planted over a third of Stop TX gets a mirror that stops once, with the
+                        same plant minus the stop layer as the control (ui/probe/menustop-probe.mjs;
+                        it builds nothing)
   --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
                         asserting the message changes neither the bar's height nor the line any
@@ -285,13 +295,22 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         stop once. A canvas planted over the dock, a widget menu portaled over Stop TX and
                         the scope second in its cell must each be caught (controls)
                         (ui/probe/boardsafety-probe.mjs; it builds nothing)
-  --desktop ftline      FT's QSO strip in the real app at 1024×768, 1366×768, 1920×1080 and 2560×1440, at
+  --desktop ftline      FT's QSO strip in the real app at 780×438, 1366×768, 1440×900, 1920×1080 and 2560×1440, at
                         65, 100 and 175 %, with the dashboard rail off and on: the next-over box ("TX CQ …",
                         Free text, Send, Log) starts where its line does, the strip's left edge on the second
                         line, with and without a transmitter alarm; Stop TX is on screen and topmost, and the
                         alarm's words are seen. The empty alarm cell planted before the box must be caught
                         (control). FTLINE_OUT=<file> writes the geometry (ui/probe/ftline-probe.mjs; it builds
                         nothing)
+  --desktop ftdock      FT's board frame with its real strip and its real dock (ui/probe/boardsafety.html,
+                        frame=ft) on the empty and the fullest board, at 780×438, 910×512, 700×800 and 900×600 at
+                        the app's 100, 150 and 175 %, at 1920×1080, 2560×1440, 3440×1440 and 4K at 200 % (100 and
+                        175 %), and with a head taller than the window: Stop TX holds still, whole and topmost
+                        through 9 strip and dock states at both ends of the scroll and at every 6 px of it, no
+                        point of its line lands off the strip, and every strip and dock control can be scrolled
+                        to. A content-width TX On/Off, an ATU drawn only with a tuner, the fold taken away and the
+                        strip left in its place in a folded frame must each be caught (controls)
+                        (ui/probe/ftdock-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -429,13 +448,13 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe) and `areamenu` (its quick lists) are APPENDED, so no probe before them changed
+# `shell` (the redesign's shell probe), `areamenu` (its quick lists) and `ftdock` are APPENDED, so no probe before them changed
 # shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu)
+  callcard rotor jtty shell areamenu ftdock)
 
 SCENARIO='stream'
 SHARD=''
@@ -548,6 +567,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = digishell ] && exec node "$ROOT/ui/probe/digishell-probe.mjs"
   [ "$DESKTOP" = alarmcell ] && exec node "$ROOT/ui/probe/alarmcell-probe.mjs"
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"
+  [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

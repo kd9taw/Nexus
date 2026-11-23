@@ -5,7 +5,9 @@
 //
 // `ChromeBars` takes the screen as a `view`, or, for the tests written against the old top bar, as
 // that bar's four flags, which it turns into a screen of the same kind:
-//   ftScreen → Operate · hideDigitalChrome → Phone · hideTxControls alone → Operate · none → Logbook
+//   ftScreen → Tempo · hideDigitalChrome → Phone · hideTxControls alone → Operate · none → Logbook
+// (`ftScreen` was Operate until FT's radio line and strip took its tier and Tx cycle out of the row; Tempo is the FT
+// screen whose row still carries them whole, so the tests of that presentation read it there.)
 import type { ReactNode } from 'react'
 import type { BandChannel, LinkState, OpMode, RadioStatus, RadioSummary, StationProfileChoice, Tier } from '../types'
 import type { FeatureId, View } from '../features/registry'
@@ -74,7 +76,7 @@ interface BarsProps extends Partial<ShellTx> {
 
 function viewOf(p: BarsProps): View {
   if (p.view) return p.view
-  if (p.ftScreen) return 'operate'
+  if (p.ftScreen) return 'chat'
   if (p.hideDigitalChrome) return 'phone'
   if (p.hideTxControls) return 'operate'
   return 'logbook'

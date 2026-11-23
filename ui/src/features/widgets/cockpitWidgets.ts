@@ -1,7 +1,7 @@
 // THE COCKPIT WIDGETS — the second source list of the widget registry (features/widgets/registry),
 // beside the shared list (features/sharedPanes). The shared list is the Conditions boxes, which a
 // board draws through the box body; this list is a cockpit's own panes (FT's feeds, its roster, its
-// waterfall), each drawn by a component of its own. The registry is the union of the two.
+// waterfall; Phone's and CW's radio readouts), each drawn by a component of its own. The registry is the union of the two.
 //
 // WHAT AN ENTRY CARRIES (what the shared list cannot say for a cockpit's pane)
 //   · `id` — what a board file records. A literal, so the registry's compile-time guard reads it: an id
@@ -17,6 +17,9 @@
 //     STOP a transmission: a stop control has no id anywhere.
 //   · `remote` — whether the hosted Remote page has everything it draws.
 //   · `defaults` — the per-instance settings a fresh placement starts with (features/widgets/settings).
+//   · `ownFrame` — the widget draws its own pane frame (a title bar and a box), or none at all (the radio
+//     line), so a host draws it bare. Absent: the pane draws its head and its body only, and the host
+//     gives it the one box it stands in. Either way a widget is drawn in exactly one frame.
 //   · `links` — the selection-bus values it reads and publishes (features/widgets/selectionBus). Declared;
 //     the widget itself does the reading and publishing.
 //   · `component` — the widget, SELF-FED: it reads its data from stores (features/selfFed, the selection
@@ -29,7 +32,21 @@
 // catalogue.
 import type { ComponentType } from 'react'
 import type { FrameId, OperatingFrameId } from '../boards/frames'
-import type { WidgetSettings } from './settings'
+import { t } from '../../i18n'
+import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
+import {
+  BandActivityWidget,
+  CallRosterWidget,
+  CallStatsWidget,
+  CallsignCardWidget,
+  RecentContactsWidget,
+  RfScopeWidget,
+  RxFrequencyWidget,
+  StationsWidget,
+  TxMetersWidget,
+  WaterfallWidget,
+} from './ft/FtWidgets'
+import { RadioLineWidget } from './ft/RadioLine'
 import { RADIO_WIDGETS } from './radio/radioWidgets'
 
 /** A value on the widgets' selection bus. */
@@ -59,16 +76,43 @@ interface CockpitWidgetBase {
   readonly title: () => string
   readonly minWidthEm?: number
   readonly minHeightEm?: number
+  /** A custom property (cockpit-panes.css) that raises the feed's floor above `minHeightEm` on some windows. */
+  readonly minHeightKnob?: string
   readonly usefulWidthEm?: number
   readonly remote: boolean
   readonly defaults: Readonly<WidgetSettings>
   readonly links: WidgetLinks
   readonly component: ComponentType<CockpitWidgetProps>
+  /** Draws its own frame, or none (see the header): the host adds no box. */
+  readonly ownFrame?: true
 }
 
 /** One entry of the list (see the header). */
 export type CockpitWidgetDef = CockpitWidgetBase & WidgetRoleSpec & WidgetPlacement
 
+const SETTINGS = WIDGET_DEFAULT_SETTINGS
+const NO_LINKS: WidgetLinks = { reads: [], publishes: [] }
+const STATION: WidgetLinks = { reads: ['station'], publishes: ['station'] }
+const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
+
 /** Every cockpit widget. Typed `as const` so the registry's compile-time guard reads each id as written.
- *  The Phone and CW radio readouts (features/widgets/radio/radioWidgets). */
-export const COCKPIT_WIDGETS = [...RADIO_WIDGETS] as const satisfies readonly CockpitWidgetDef[]
+ *
+ *  FT's panes (features/widgets/ft/FtWidgets), with the ids the FT cockpit's panel record already uses.
+ *  The five that work a station on a double-click are senders and stand in the FT frame only. The links
+ *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
+ *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
+export const COCKPIT_WIDGETS = [
+  { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true },
+  { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget },
+  { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget, ownFrame: true },
+  { id: 'callRoster', title: () => t('operate.panel.callRoster'), role: 'fill', weight: 1.2, minWidthEm: 30, minHeightEm: 8, usefulWidthEm: 62, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: CallRosterWidget },
+  { id: 'bandActivity', title: () => t('operate.panel.bandActivity'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandActivityWidget },
+  { id: 'rxfreq', title: () => t('operate.panel.rxfreq'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RxFrequencyWidget },
+  { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
+  { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
+  { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },
+  { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget, ownFrame: true },
+  { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'sstv', 'phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
+  // The Phone and CW radio readouts (features/widgets/radio/radioWidgets).
+  ...RADIO_WIDGETS,
+] as const satisfies readonly CockpitWidgetDef[]

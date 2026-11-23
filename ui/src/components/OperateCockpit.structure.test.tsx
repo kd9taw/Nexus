@@ -374,8 +374,9 @@ describe('the merged operating strip is the un-removable TX surface', () => {
           'the one un-removable host for TX/sequencer controls',
       ).not.toBeNull()
     }
-    // The next-slot countdown moved into the strip with the period controls.
-    const next = screen.getByText(/next \d+s/)
+    // The next-slot countdown moved into the strip with the period controls. Its first face is the one seen
+    // (the second, hidden, reserves two digits).
+    const next = screen.getAllByText(/next \d+s/)[0]
     expect(next.closest('.cockpit-qso')).not.toBeNull()
     // The old status row is gone as a DOM element, not just restyled.
     expect(container.querySelector('.cockpit-status')).toBeNull()
@@ -438,9 +439,12 @@ describe('the merged operating strip is the un-removable TX surface', () => {
     expect(cap.closest('.cockpit-qso')).not.toBeNull()
   })
 
-  it('a rig with no tuner gets NO ATU button (an ATU button on a radio with no ATU is worse than no button)', () => {
+  it('a rig with no tuner still gets its ATU button, disabled, with the reason: Stop TX’s place never depends on the rig', () => {
     renderCockpit({}, { atu: null })
-    expect(screen.queryByRole('button', { name: /^atu( on)?$/i })).toBeNull()
+    const atu = screen.getByRole<HTMLButtonElement>('button', { name: /^atu$/i })
+    expect(atu.disabled).toBe(true)
+    expect(atu.title).toBe('No tuner reported by this radio.')
+    expect(atu.closest('.ftstrip-arm')).not.toBeNull()
   })
 })
 
@@ -628,23 +632,20 @@ describe('the warn-only FD banned-mode chip in the header (a status line, never 
     enforcement: 'warn',
   }
 
-  it('renders in the header for a banned tier (FT8 at WFD), outside every ⊞-removable pane', () => {
-    // EVERY vocabulary id removed: the chip lives in the header shell child, so
-    // the screen that remains still carries it — and it is a passive span, so the
-    // stop-line census is untouched.
+  it("renders in the transmit strip's note cell for a banned tier (FT8 at WFD), outside every ⊞-removable pane", () => {
+    // EVERY vocabulary id removed: the note lives in the strip, which no board or panel menu can remove, and
+    // it is passive words, so the stop-line census is untouched. Formerly a header chip: the header stands
+    // above Stop TX, and nothing drawn by state may stand there.
     const { container } = renderCockpit(ALL_REMOVED, { fdActive: true, fdRuleset: WFD })
-    const header = container.querySelector<HTMLElement>('.cockpit-header')!
-    // Right after Hound, where the amber line stood: the log line's chip (2026-10-12, the operator's
-    // pick: "Same small chip with the full sentence on hover, in the Contest banner and the FT screen
-    // header").
-    const chip = header.querySelector('.cockpit-specialop')!.nextElementSibling!
-    expect(chip.textContent).toBe('FT8 · no credit')
+    const words = container.querySelector<HTMLElement>('.cockpit-ftstrip .ftstrip-note-words')!
+    expect(words.textContent).toBe('FT8 · no credit')
     const sentence = 'FT8 is not permitted at Winter Field Day (2026 rules) — you can still log it, but it will not count'
-    expect(chip.getAttribute('title')).toBe(sentence)
-    expect(within(header).getByRole('status', { name: 'FT8 · no credit', description: sentence })).toBe(chip)
-    expect(header.querySelector('.fd-advisory'), 'the amber line is gone').toBeNull()
+    expect(words.getAttribute('title')).toBe(sentence)
+    expect(words.closest('.ftstrip-note')!.getAttribute('data-level')).toBe('caution')
+    const header = container.querySelector<HTMLElement>('.cockpit-header')!
+    expect(header.querySelector('.fd-advisory, .le-fd-nocredit'), 'no longer in the header').toBeNull()
     expect(header.textContent).not.toContain(sentence)
-    expect(chip.closest('button, a, [role="button"]'), 'the chip must be passive').toBeNull()
+    expect(words.closest('button, a, [role="button"]'), 'the note must be passive').toBeNull()
   })
 
   it('absent at a contest that credits the mode', () => {

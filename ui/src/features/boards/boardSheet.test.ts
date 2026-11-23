@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { BOARD_GAP_PX, CELL_MIN_EM } from './boardGrid'
+import { BOARD_GAP_PX, CELL_MIN_EM, HEAD_FILL_ROW } from './boardGrid'
+import { HEAD_FILL_MIN_EM } from './boardSchema'
 
 // THE BOARD GRID'S STRUCTURAL RULES, COMPUTED (cockpit-panes.css, THE BOARD GRID).
 //
@@ -78,7 +79,7 @@ function winner(block: Array<[string, string]>, prop: string): string | null {
   return v
 }
 
-const BOARD = ['board-frame', 'board-canvas', 'board-cell', 'board-widget'] as const
+const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane'] as const
 const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
 
 /** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
@@ -90,7 +91,7 @@ function broken(cls: string, from: string, to: string): string {
   return SHEET.slice(0, at) + body.replace(from, to) + SHEET.slice(end)
 }
 
-describe('four classes, one rule each', () => {
+describe('six classes, one rule each', () => {
   it.each(BOARD)('.%s is declared exactly once, as a bare class', (cls) => {
     expect(() => block(SHEET, cls)).not.toThrow()
   })
@@ -281,6 +282,49 @@ describe('THE CANVAS is the frame’s one grower, and its floor is legal', () =>
   })
 })
 
+describe('THE HEAD is its own height, above the strip, and its fill rows are clamped to the window', () => {
+  it('it is its own height: neither grows nor shrinks, so the strip’s place is the head’s height and nothing else', () => {
+    expect([of('board-head', 'flex-grow'), of('board-head', 'flex-shrink'), of('board-head', 'flex-basis')]).toEqual(['0', '0', 'auto'])
+    expect(of('board-head', 'min-width')).toBe('0')
+  })
+
+  it('it is the canvas’s grid: the engine’s two custom properties, the board’s gap, the content-height knob reset', () => {
+    expect(of('board-head', 'display')).toBe('grid')
+    for (const prop of ['grid-template-columns', 'grid-template-rows', 'grid-auto-rows', 'gap', '--cockpit-pane-flex']) {
+      expect(of('board-head', prop), prop).toBe(of('board-canvas', prop))
+    }
+    // No floor knob: a floor is legal only where something scrolls behind it, and the head does not scroll.
+    expect(of('board-head', '--cockpit-fill-min')).toBeNull()
+  })
+
+  it('it never scrolls itself (its deficit is the frame’s valve) and clips only sideways, making no scroller', () => {
+    expect(of('board-head', 'overflow-y')).toBe('visible')
+    expect(of('board-head', 'overflow-x')).toBe('clip')
+  })
+
+  it('it is a stacking context at level 0, under every surface that holds a stop control', () => {
+    expect([of('board-head', 'isolation'), of('board-head', 'z-index'), of('board-head', 'position')]).toEqual(['isolate', '0', 'relative'])
+    for (const surface of ['cockpit-txstrip', 'cockpit-txdock', 'cockpit-ftstrip']) {
+      expect(Number(inFrame(of(surface, 'z-index'))), surface).toBeGreaterThan(0)
+    }
+  })
+
+  it('its fill row is the stored height clamped on every resize: at least 5em, at most the cap’s share of the effective height', () => {
+    const m = /^clamp\((\d+)em, var\(--board-head-fill, [\d.]+em\), calc\(var\(--board-head-fill-cap, (0?\.\d+)\) \* var\(--vh-eff\)\)\)$/.exec(of('board-head', '--board-head-fill-h') ?? '')
+    expect(m, 'a clamp of the stored em between 5em and a share of --vh-eff').not.toBeNull()
+    expect(Number(m![1])).toBe(HEAD_FILL_MIN_EM)
+    expect(Number(m![2])).toBeLessThanOrEqual(0.3)
+    // The engine writes the fill rows as this variable, so the clamp is what every fill row is.
+    expect(HEAD_FILL_ROW).toBe('var(--board-head-fill-h)')
+  })
+
+  it('the guard bites: a head that grows, scrolls or is lifted fails (controls)', () => {
+    expect(of('board-head', 'flex-grow', broken('board-head', 'flex: 0 0 auto', 'flex: 1 1 0'))).toBe('1')
+    expect(of('board-head', 'overflow-y', broken('board-head', 'overflow-y: visible', 'overflow-y: auto'))).toBe('auto')
+    expect(of('board-head', 'z-index', broken('board-head', 'z-index: 0', 'z-index: 9'))).toBe('9')
+  })
+})
+
 describe('THE CELL is a rectangle of tracks and the interposed scroller', () => {
   it('its placement is the engine’s two custom properties', () => {
     expect(of('board-cell', 'grid-column')).toBe('var(--board-cell-col, auto)')
@@ -331,5 +375,28 @@ describe('THE WIDGET FRAME declares no size: its role arrives inline, from the c
     expect(of('board-widget', 'min-height', css)).toBe('10em')
     const flexed = broken('board-widget', 'min-width: 0', 'min-width: 0;\n  flex: 1 1 0')
     expect(of('board-widget', 'flex-grow', flexed)).toBe('1')
+  })
+})
+
+describe('THE PANE BOX fills its widget frame and hands the pane all of it, scrolling, never clipping', () => {
+  it('it grows into its widget frame and may shrink to it', () => {
+    expect(of('board-pane', 'flex-grow')).toBe('1')
+    expect(of('board-pane', 'min-height')).toBe('0')
+    expect(of('board-pane', 'min-width')).toBe('0')
+  })
+
+  it('it is a one-track grid whose track is its whole content box, so the pane in it fills it both ways', () => {
+    expect(of('board-pane', 'display')).toBe('grid')
+    expect(of('board-pane', 'grid-template-columns')).toBe('minmax(0, 1fr)')
+    expect(of('board-pane', 'grid-template-rows')).toBe('minmax(0, 1fr)')
+  })
+
+  it('the winning overflow-y is auto: a head taller than a short box scrolls into view', () => {
+    expect(of('board-pane', 'overflow-y')).toBe('auto')
+  })
+
+  it('the fill guard bites: a pane box that clips, or that keeps a content-height track, is seen (controls)', () => {
+    expect(of('board-pane', 'overflow-y', broken('board-pane', 'overflow-y: auto', 'overflow-y: hidden'))).toBe('hidden')
+    expect(of('board-pane', 'grid-template-rows', broken('board-pane', 'grid-template-rows: minmax(0, 1fr)', 'grid-template-rows: auto'))).toBe('auto')
   })
 })

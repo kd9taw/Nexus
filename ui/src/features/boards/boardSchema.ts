@@ -3,6 +3,7 @@
 // unit-tested without React.
 //
 //   Board = id + name + frame + one snap-grid layout per size tier + per-widget settings + version
+//           (+ for an operating frame: one HEAD layout per tier and the head's fill height per tier)
 //
 // WHAT THIS MODULE GUARANTEES
 //   · READING IS VALIDATION, NOT TRUST. `coerceBoard` takes anything (a stored record, an imported
@@ -21,8 +22,16 @@
 //     key) is dropped and reported, so that a label does not cost the operator a whole board; and
 //     the frame's parts come from code by the frame's id, so nothing a board carries can describe,
 //     move or hide them.
-//   · ONE KEY IS ONE WIDGET on a board, in every tier: a key that names another widget in another
-//     tier's layout is renumbered, so settings and React keys never cross widgets.
+//   · ONE KEY IS ONE WIDGET on a board, in every tier and across both regions (the head and the
+//     canvas): a key that names another widget elsewhere is renumbered, so settings and React keys
+//     never cross widgets. A widget that stands once stands once PER TIER ACROSS BOTH REGIONS: the
+//     head is read first, so a second copy in the canvas is the one dropped.
+//   · THE HEAD (`head`, `headFill`) is the second region of an operating frame, above its transmit
+//     strip (features/boards/frames): its layouts pass the same gate as the canvas's, and its fill
+//     height per tier, in em, is clamped to [HEAD_FILL_MIN_EM, HEAD_FILL_MAX_EM] here and against the
+//     window by the sheet on every resize (cockpit-panes.css `.board-head`). A free frame has no head.
+//     Adding the head did not bump the version: version 1 has still never been written for an
+//     operator (the rule below), and a version-1 record without a head reads as it did.
 //   · NOTHING IS LOST SILENTLY. Whatever the gate does not keep as it was written is named in its
 //     answer: `dropped` (widgets: unknown, not allowed in the frame, or a second copy of one that
 //     stands once) and `droppedKeys` (names: a key that was a transmit control's word or not a key
@@ -59,6 +68,8 @@ export interface BoardWidgetSpec {
   /** A feed's minimum height in em; absent is the sheet's stock (`--board-row-min`). A strip's
    *  minimum is its content, so it names none. */
   readonly minHeightEm?: number
+  /** A custom property that raises that minimum on some windows (a CSS length; unset, no raise). */
+  readonly minHeightKnob?: string
   /** The width past which more room is no use to it, in em (a table's columns, a form). DECLARED
    *  ONLY: nothing caps a cell at it yet; it is here so that every entry can say it from the start. */
   readonly usefulWidthEm?: number
@@ -131,7 +142,7 @@ export function widgetAllowed(spec: BoardWidgetSpec, frame: FrameId): boolean {
 export function sizingOf(catalog: BoardCatalog): SizingOf {
   return (widget) => {
     const s = catalog.get(widget)
-    return s ? { role: s.role, minWidthEm: s.minWidthEm, minHeightEm: s.minHeightEm } : { role: 'content' }
+    return s ? { role: s.role, minWidthEm: s.minWidthEm, minHeightEm: s.minHeightEm, minHeightKnob: s.minHeightKnob } : { role: 'content' }
   }
 }
 
@@ -152,6 +163,28 @@ export interface Board {
   /** Per-widget options, by the widget's key on this board: opaque to the engine, the widget's to
    *  interpret. */
   settings?: Record<string, BoardSettings>
+  /** An operating frame's HEAD: one layout per tier, the region above its transmit strip. */
+  head?: Partial<Record<BoardTier, BoardLayout>>
+  /** The head's fill-row height per tier, em (`headFillEm` reads it with the factory values). */
+  headFill?: Partial<Record<BoardTier, number>>
+}
+
+/** The head's fill height's range in em, as the gate keeps it. The window's own cap is the sheet's. */
+export const HEAD_FILL_MIN_EM = 5
+export const HEAD_FILL_MAX_EM = 60
+/** The head's fill height where a board names none, by tier: the waterfall's height in the mocks. */
+export const HEAD_FILL_FACTORY_EM: Readonly<Record<BoardTier, number>> = { xs: 6, sm: 6, md: 8.5, lg: 11, xl: 14, xxl: 14, xxxl: 14 }
+
+/** The head's fill height at a tier: the board's own for that tier, else the factory value. */
+export function headFillEm(board: Pick<Board, 'headFill'>, tier: BoardTier | null): number {
+  const t = tier ?? 'lg'
+  return board.headFill?.[t] ?? HEAD_FILL_FACTORY_EM[t]
+}
+
+/** A head fill height from any input: clamped into range, or null for one no writer could produce. */
+export function headFillValue(v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return null
+  return Math.round(Math.min(HEAD_FILL_MAX_EM, Math.max(HEAD_FILL_MIN_EM, v)) * 100) / 100
 }
 
 const WIDGET_ID = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/
@@ -236,11 +269,11 @@ function cleanSettings(v: Record<string, unknown>, depth: number): BoardSettings
   return out
 }
 
-/** Every widget id a raw board asks for, in any tier. */
+/** Every widget id a raw board asks for, in any tier, in either region. */
 function widgetsNamedIn(raw: Record<string, unknown>): string[] {
   const out: string[] = []
-  if (!isObject(raw.layouts)) return out
-  for (const layout of Object.values(raw.layouts)) {
+  const layouts = [raw.layouts, raw.head].flatMap((r) => (isObject(r) ? Object.values(r) : []))
+  for (const layout of layouts) {
     if (!isObject(layout) || !Array.isArray(layout.cells)) continue
     for (const cell of layout.cells) {
       if (!isObject(cell) || !Array.isArray(cell.items)) continue
@@ -263,11 +296,16 @@ interface ReadState {
   renamed: Map<string, string>
 }
 
-function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: ReadState): BoardLayout | null {
+/** What one tier's two regions share while they are read: the keys taken and the widgets standing. */
+interface TierState {
+  keys: Set<string>
+  seen: Set<string>
+}
+
+function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: ReadState, tier: TierState = { keys: new Set(), seen: new Set() }): BoardLayout | null {
   if (!isObject(raw) || !Array.isArray(raw.cells)) return null
   const cells: BoardCell[] = []
-  const keys = new Set<string>()
-  const seen = new Set<string>()
+  const { keys, seen } = tier
   let count = 0
   for (const c of raw.cells.slice(0, MAX_ITEMS * 4)) {
     if (count >= MAX_ITEMS) break
@@ -312,7 +350,7 @@ function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: R
       const weight = spec.role === 'fill' ? trackWeight(it.weight) : null
       items.push(weight != null && weight !== 1 ? { key, widget: spec.id, weight } : { key, widget: spec.id })
     }
-    if (items.length > 0) cells.push({ x: num(c.x, 0), y: num(c.y, cells.length), w: num(c.w, 1), h: num(c.h, 1), items })
+    if (items.length > 0) cells.push({ x: num(c.x, 0), y: num(c.y, cells.length), w: num(c.w, 1), h: num(c.h, 1), items, ...(c.tabs === true ? { tabs: true as const } : {}) })
   }
   return normalizeLayout(
     {
@@ -344,9 +382,22 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
   const frame = raw.frame
   const st: ReadState = { dropped: new Set(), droppedKeys: new Set(), widgetOf: new Map(), renamed: new Map() }
   const layouts: Partial<Record<BoardTier, BoardLayout>> = {}
-  if (isObject(raw.layouts)) {
-    for (const tier of BOARD_TIERS) {
-      const layout = coerceLayout(raw.layouts[tier], frame, catalog, st)
+  const head: Partial<Record<BoardTier, BoardLayout>> = {}
+  const operating = FRAMES[frame].kind === 'operating'
+  for (const tier of BOARD_TIERS) {
+    // The head first, then the canvas, sharing the tier's keys and the widgets standing.
+    const shared: TierState = { keys: new Set(), seen: new Set() }
+    if (isObject(raw.head) && raw.head[tier] !== undefined) {
+      if (operating) {
+        const h = coerceLayout(raw.head[tier], frame, catalog, st, shared)
+        if (h && h.cells.length > 0) head[tier] = h
+      } else {
+        // A free frame has no head: whatever it names there is dropped, and said.
+        for (const id of widgetsNamedIn({ layouts: { [tier]: raw.head[tier] } })) st.dropped.add(id.slice(0, 64))
+      }
+    }
+    if (isObject(raw.layouts)) {
+      const layout = coerceLayout(raw.layouts[tier], frame, catalog, st, shared)
       if (layout) layouts[tier] = layout
     }
   }
@@ -360,10 +411,19 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
     frame,
     layouts,
   }
+  if (Object.keys(head).length > 0) board.head = head
+  if (operating && isObject(raw.headFill)) {
+    const fill: Partial<Record<BoardTier, number>> = {}
+    for (const tier of BOARD_TIERS) {
+      const v = headFillValue(raw.headFill[tier])
+      if (v != null) fill[tier] = v
+    }
+    if (Object.keys(fill).length > 0) board.headFill = fill
+  }
   if (isObject(raw.settings)) {
     const src = raw.settings
     const own = (k: string) => (Object.prototype.hasOwnProperty.call(src, k) && isObject(src[k]) ? (src[k] as Record<string, unknown>) : null)
-    const keys = new Set(Object.values(layouts).flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.key))))
+    const keys = new Set([...Object.values(layouts), ...Object.values(head)].flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.key))))
     // A renamed widget's settings, by the key it stands under now.
     const movedTo = new Map<string, string>()
     for (const [was, now] of st.renamed) if (!movedTo.has(now) && own(was)) movedTo.set(now, was)

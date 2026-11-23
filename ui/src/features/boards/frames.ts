@@ -3,11 +3,13 @@
 // from a board, an import or a stored record.
 //
 // WHAT THIS MODULE GUARANTEES
-//   · An OPERATING frame (one per operating section) always has, top to bottom: the radio strip or
-//     radio line, the scope where the section has one, the transmit strip, THE CANVAS, the dock. The
-//     canvas is the only part a board arranges. The transmit strip and the dock are frame, drawn by
-//     the section's own code (features/boards/BoardFrame takes them as required props), so a board
-//     cannot exist in an operating frame without them and cannot say anything about them.
+//   · An OPERATING frame (one per operating section) always has, top to bottom: THE HEAD, the
+//     transmit strip, THE CANVAS, the dock. The head and the canvas are the two parts a board
+//     arranges: the head holds what stands above the strip (the radio line, the waterfall, a
+//     scope), the canvas the feeds. The transmit strip and the dock are frame, drawn by the
+//     section's own code (features/boards/BoardFrame takes them as required props), so a board
+//     cannot exist in an operating frame without them and cannot say anything about them. The
+//     strip's place is "after the head", whatever the head holds: an empty head puts it at the top.
 //   · A FREE frame is a canvas and nothing else. It has no transmit strip and no dock, and only
 //     widgets that never transmit may stand in it (features/boards/boardSchema `widgetAllowed`).
 //   · THE STOP LINE, BY CONSTRUCTION. No frame part has an id in any widget catalogue, so no board
@@ -24,8 +26,8 @@ export type FrameId = OperatingFrameId | typeof FREE_FRAME_ID
 
 export const FRAME_IDS: readonly FrameId[] = [...OPERATING_FRAME_IDS, FREE_FRAME_ID]
 
-/** The parts of a frame, in the order they stand. `canvas` is the only one a board arranges. */
-export type FramePart = 'radio' | 'scope' | 'strip' | 'canvas' | 'dock'
+/** The parts of a frame, in the order they stand. `head` and `canvas` are the ones a board arranges. */
+export type FramePart = 'head' | 'strip' | 'canvas' | 'dock'
 
 export interface FrameSpec {
   readonly id: FrameId
@@ -34,13 +36,12 @@ export interface FrameSpec {
   readonly kind: 'operating' | 'free'
   /** The frame's parts, top to bottom. */
   readonly parts: readonly FramePart[]
-  /** Phone and CW share the radio strip; the digital sections have the one-line radio line. */
+  /** Phone and CW share the radio strip; the digital sections have the one-line radio line. Which
+   *  radio widget the section's head shows; the head itself is the board's. */
   readonly radio?: 'strip' | 'line'
 }
 
-const OPERATING_PARTS: readonly FramePart[] = ['radio', 'scope', 'strip', 'canvas', 'dock']
-/** APRS has no scope: the radio line stands directly on the transmit strip. */
-const NO_SCOPE_PARTS: readonly FramePart[] = ['radio', 'strip', 'canvas', 'dock']
+const OPERATING_PARTS: readonly FramePart[] = ['head', 'strip', 'canvas', 'dock']
 
 const operating = (id: OperatingFrameId, radio: 'strip' | 'line', parts = OPERATING_PARTS): FrameSpec => ({
   id,
@@ -58,7 +59,7 @@ export const FRAMES: Readonly<Record<FrameId, FrameSpec>> = {
   psk: operating('psk', 'line'),
   jtty: operating('jtty', 'line'),
   sstv: operating('sstv', 'line'),
-  aprs: operating('aprs', 'line', NO_SCOPE_PARTS),
+  aprs: operating('aprs', 'line'),
   js8: operating('js8', 'line'),
   free: { id: 'free', kind: 'free', parts: ['canvas'] },
 }

@@ -26,12 +26,14 @@
 // And on each of those pages, at the end of the contact, every position of FT's own scroll (every 6 px, top to end)
 // leaves Stop TX wholly on screen and the topmost thing at its centre (the operator accepted FT scrolling on the floor
 // screen so its waterfall draws, on exactly this condition, 2026-11-12; at the 15 % lower floor it no longer needs to).
-// Every word of the contact (`.cq-status`) must stand whole in every state, inside its box, the strip and the window.
+// Every one of FT's strip cells (`[data-cell]`, fixed widths: a cell's own words end in an ellipsis by design) must stand
+// whole inside the strip and the window in every state: a cell pushed past the strip's end is a line too long for its width.
 // AT LARGER TEXT (Settings ▸ Text size, 1.25) too, both layouts, every one of those pages: the TX state's word ("▲
 // TRANSMITTING") on Stop TX's line wrapped to a line of its own on the first transmit at 1366×768 with the app at 175 %,
 // and Stop TX moved 41.8 px (2026-11-13); the word now stands in the contact's box, so it is held to the same.
-// THE CONTACT CONTROLS: the contact's words given back their own width and height (`.cq-status` loose) at 1366×768
-// 175 %, where they were measured to wrap: Stop TX must then move; and the box clipped to 40 px: a word must read as cut.
+// THE CONTACT CONTROLS: FT's state cell made content-width and put before the ARM cell on its line at 2560×1440 100 %
+// (the one-line strip, where the state shares Stop TX's line): the contact's words must then move Stop TX; and a cell
+// pushed past the strip's end must read as cut.
 //
 // THE FIRST-RUN NUDGE: every screen and zoom again, in English, with no callsign set, so the first-run nudge to set one
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
@@ -73,7 +75,7 @@ const NO_HEIGHT = '.ch-txalarm{height:auto!important}'
 // Where the cell stands on a line of its own and its missing height was measured to move Stop TX (700x800 150 %, drawn
 // at its effective 467×533).
 const CONTROL = [['RTTY', 'rtty', '100', 'es', [467, 533]], ['CW', 'cw', '100', 'de', [467, 533]]]
-const UNPAINTED = '.ch-txalarm-text{visibility:hidden!important}'
+const UNPAINTED = '.ch-txalarm-text,.ftstrip-note-words{visibility:hidden!important}'
 const REACH_CONTROL = ['FT', 'operate', '100', 'en', [514, 342]]
 /** FT's contact, step by step: [name, radio fields, snapshot fields]. Each step is settled before it is measured. */
 const Q = (o) => ({ state: 'Idle', dxcall: null, rxReport: null, running: false, cqRunning: false, txNow: null, stalled: false, txCount: 0, watchdogStopped: false, ...o })
@@ -103,9 +105,14 @@ const CONTACT_PAGES = [
   [`${QHD.name} 100 %`, [QHD.w, QHD.h], '100', 1],
   [`${UHD_200.name} (fit)`, [UHD_200.w, UHD_200.h], 'auto', UHD_200.scale],
 ]
-const CONTACT_LOOSE = '.cq-status{flex:none!important;height:auto!important}'
-/** The words control: the box clipped narrow, as the first zero-basis try left it at 1366×768 at 175 %. */
-const CONTACT_CLIPPED = '.cq-status{flex:0 1 0!important;max-width:40px!important;overflow:hidden!important}'
+/** The state cell of a content width, before the ARM cell: what the fixed cells and the ARM-first order prevent. */
+const CONTACT_LOOSE = '.cockpit-ftstrip [data-cell=state]{order:-1!important;width:auto!important}.cockpit-ftstrip .ftstrip-state-words{flex:none!important}'
+/** The page the contact controls run on: the one-line strip, where the state shares Stop TX's line. 2560×1440, not
+ *  1920×1080: there the rotor's held width (OperateQsoStrip useStripForm) gives it a line of its own below two lines,
+ *  and the state no longer shares Stop TX's line, so loose words could not move it. */
+const CONTACT_CONTROL_PAGE = 5
+/** The cells control: one cell pushed past the strip's end. */
+const CONTACT_CLIPPED = '.cockpit-ftstrip [data-cell=period]{margin-inline-start:4000px!important}'
 
 const realSrc = await readFile(REAL_API, 'utf8')
 let stubSrc = await readFile(STUB_SRC, 'utf8')
@@ -148,7 +155,8 @@ const MEASURE = `(() => {
   if (!Number.isFinite(vw) || !Number.isFinite(vh) || Math.abs(vw * z - innerWidth) > 1 || Math.abs(vh * z - innerHeight) > 1) return null
   const stop = [...strip.querySelectorAll('button')].find((b) => /^stop tx$/i.test(b.textContent.trim()) && vis(b))
   const s = strip.getBoundingClientRect(), st = stop?.getBoundingClientRect()
-  const w = strip.querySelector('.ch-txalarm-text')
+  // FT's strip says the alarm in its note cell (its highest note); every other screen's in its alarm cell.
+  const w = strip.querySelector('.ch-txalarm-text, .ftstrip-note[data-level="alarm"] > .ftstrip-note-words')
   // Geometry above is taken first. Where the words are off the window (FT at 150-175 %, whose strip scrolls with
   // its screen, Stop TX with it) the operator scrolls to them, as to Stop TX: they are judged scrolled into
   // view, where nothing may cover them. The scroll is put back before returning, so it never reads as a move.
@@ -173,14 +181,12 @@ const MEASURE = `(() => {
     why = { y: Math.round(y), vh: innerHeight, hit: hit ? (hit.className?.toString?.() || hit.tagName).slice(0, 50) : null }
     if (sc && saved != null) sc.scrollTop = saved
   }
-  // FT's contact words (\`.cq-status\`): each one drawn whole — wider than nothing, its text not cut inside it, and inside
-  // its box, the strip and the window. Clipping them to keep Stop TX still was the first try, and it hid the state.
-  const box = strip.querySelector('.cq-status')
-  const cut = box ? [...box.children].filter((e) => {
-    const r = e.getBoundingClientRect(), b = box.getBoundingClientRect()
-    return !(r.width > 0 && r.height > 0 && e.scrollWidth <= e.clientWidth + 1 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 &&
-      r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)
-  }).map((e) => (e.className.toString().split(' ')[0] || e.tagName) + ' "' + e.textContent.trim().slice(0, 30) + '"') : null
+  // FT's cells (\`[data-cell]\`), each whole inside the strip and the window: a line too long for its width clips at its end.
+  const cells = [...strip.querySelectorAll('[data-cell]')]
+  const cut = strip.matches('.cockpit-ftstrip') ? cells.filter((e) => {
+    const r = e.getBoundingClientRect()
+    return !(r.width > 0 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)
+  }).map((e) => e.getAttribute('data-cell')) : null
   return { lang: document.documentElement.lang, h: Math.round(s.height * 10) / 10, top: Math.round(s.top * 10) / 10, cut,
     stop: st ? [Math.round(st.left * 10) / 10, Math.round(st.top * 10) / 10] : null, words: !!w, seen, why }
 })()`
@@ -285,7 +291,7 @@ async function contactSweep([name, size, scale, dpr], layout, css, temps = false
     }
     const span = (i) => Math.max(...at.map(([, s]) => s[i])) - Math.min(...at.map(([, s]) => s[i]))
     const scroll = await p.evaluate(`(() => {
-      const shell = document.querySelector('main.operate-cockpit')
+      const shell = document.querySelector('main.board-frame[data-frame="ft"]')
       const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
       const stop = [...shell.querySelectorAll('.cockpit-qso button')].find((b) => /^stop tx$/i.test(b.textContent.trim()) && vis(b))
       if (!stop) return { error: 'no Stop TX' }
@@ -335,15 +341,15 @@ try {
     }
   }
   {
-    const r = await contactSweep(CONTACT_PAGES[0], 'Roster', CONTACT_LOOSE)
+    const r = await contactSweep(CONTACT_PAGES[CONTACT_CONTROL_PAGE], 'Roster', CONTACT_LOOSE)
     const caught = r && !r.error && r.moved > 0.5
-    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[0][0]}, the contact's words loose: ${r?.error ?? `Stop TX moves ${r.moved} px${caught ? ' (caught)' : ''}`}`)
+    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[CONTACT_CONTROL_PAGE][0]}, the state cell loose before the ARM cell: ${r?.error ?? `Stop TX moves ${r.moved} px${caught ? ' (caught)' : ''}`}`)
     if (!caught) { console.error('alarmcell-probe: CONTACT CONTROL FAILED — with the words loose Stop TX did not move; the contact check cannot fail'); code = code || 1 }
   }
   {
-    const r = await contactSweep(CONTACT_PAGES[0], 'Roster', CONTACT_CLIPPED)
+    const r = await contactSweep(CONTACT_PAGES[CONTACT_CONTROL_PAGE], 'Roster', CONTACT_CLIPPED)
     const caught = r && !r.error && r.cuts.length > 0
-    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[0][0]}, the contact's words clipped: ${r?.error ?? (caught ? `cut (caught): ${r.cuts[0]}` : 'judged whole')}`)
+    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[CONTACT_CONTROL_PAGE][0]}, a cell past the strip's end: ${r?.error ?? (caught ? `cut (caught): ${r.cuts[0]}` : 'judged whole')}`)
     if (!caught) { console.error('alarmcell-probe: CONTACT CONTROL FAILED — clipped words were judged whole; the words check cannot fail'); code = code || 1 }
   }
   // THE CONTROL: the cell's one height taken off must make an alarm move Stop TX somewhere it was measured to.

@@ -47,7 +47,6 @@ import { DashboardSwitch, NowBar } from '../components/NowBar'
 import { appVersion, repairClock } from '../api'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
-import type { MessageKey } from '../i18n'
 import { useLocale } from '../i18n/useLocale'
 import { T } from '../i18n/T'
 import { UtcClock } from '../components/UtcClock'
@@ -61,6 +60,8 @@ import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
 import { FIT, ROW_FIT, ROW_FIT_MAX, useBarFit } from './useBarFit'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
+import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
+import { ShellSlotHost } from './shellSlots'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -73,47 +74,6 @@ const REC = 'REC'
 const CAT_OK = 'CAT ✓'
 const CAT_BAD = 'CAT ✗'
 const CAT_NA = 'CAT —'
-
-/** The tier pills in the top bar. Order is deliberate: the two Tempo tiers, then the
- *  production FT modes, then the other WSJT-X modes roughly by how often they get used.
- *  A tier that cannot transmit (`isRxOnly`, the one list mirroring the modes' declared
- *  capability) is marked RX with a receive-only style and tooltip, so that is visible before
- *  the operator tries to call CQ rather than after. The mark is read from that list, never
- *  set per pill: a per-pill flag kept JT65 marked receive-only long after it could transmit.
- *
- *  Where a title points into Settings it names the SECTION, never the tab: a pill is a tier
- *  selector, so these five cannot become deep links, and a tab name in a sentence nobody can
- *  click goes stale the next time the rail is rearranged (this said "Settings ▸ Modes").
- *
- *  The NAMES are the modes' and tiers' own — tokens, and they stay written here. The titles are
- *  prose and resolve through the catalog when the pill renders (a resolved constant would
- *  freeze the first locale loaded). */
-/** A pill's tooltip, read where it renders: the pill's own, and its item in the folded menu. */
-const tierTitle = (p: { tier: Tier; titleKey: MessageKey }) => {
-  const title = t(p.titleKey)
-  return isRxOnly(p.tier) ? `${title}\n${t('topbar.rxOnly.why')}` : title
-}
-/** A pill's tag: RX on a tier that cannot transmit, else its own. */
-const pillSmall = (p: { tier: Tier; small?: string }) => (isRxOnly(p.tier) ? 'RX' : p.small)
-
-const TIER_PILLS: {
-  tier: Tier
-  small?: string
-  name: string
-  titleKey: MessageKey
-}[] = [
-  { tier: 'TempoFast', small: 'Tempo', name: 'Fast', titleKey: 'topbar.tier.tempoFast.title' },
-  { tier: 'TempoDeep', small: 'Tempo', name: 'Deep', titleKey: 'topbar.tier.tempoDeep.title' },
-  { tier: 'FT4', name: 'FT4', titleKey: 'topbar.tier.ft4.title' },
-  { tier: 'FT8', name: 'FT8', titleKey: 'topbar.tier.ft8.title' },
-  { tier: 'FT2', name: 'FT2', titleKey: 'topbar.tier.ft2.title' },
-  { tier: 'WSPR', name: 'WSPR', small: 'BCN', titleKey: 'topbar.tier.wspr.title' },
-  { tier: 'Q65', name: 'Q65', titleKey: 'topbar.tier.q65.title' },
-  { tier: 'MSK144', name: 'MSK144', titleKey: 'topbar.tier.msk144.title' },
-  { tier: 'JT65', name: 'JT65', titleKey: 'topbar.tier.jt65.title' },
-  { tier: 'FST4', name: 'FST4', titleKey: 'topbar.tier.fst4.title' },
-  { tier: 'FST4W', name: 'FST4W', small: 'BCN', titleKey: 'topbar.tier.fst4w.title' },
-]
 
 // The robust tier is TempoDeep — a non-coherent, fading-resilient 15 s mode that
 // holds up where TempoFast (and FT8) collapse under multipath/Doppler. FT8 itself is
@@ -525,16 +485,18 @@ function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }
   )
 }
 
-/** THE SLOT TIMING: the countdown to the next slot, the clock chip (Repair clock beside it when the
- *  clock check found a fault Windows can fix) and DT. The top bar's own, in its order. */
-function SlotTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
-  const countdown = (radio.nextSlotMs / 1000).toFixed(1)
+/** THE SLOT TIMING: the countdown to the next slot (where the screen has none of its own), the clock chip
+ *  (Repair clock beside it when the clock check found a fault Windows can fix) and DT. The top bar's own, in
+ *  its order. */
+function SlotTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; dtSec: number; countdown?: boolean }) {
   return (
     <>
-      <div className="slot-clock" title={t('topbar.slotClock.title')}>
-        <span className="slot-count">{countdown}s</span>
-        <span className="slot-label">{t('topbar.slotClock.label')}</span>
-      </div>
+      {countdown && (
+        <div className="slot-clock" title={t('topbar.slotClock.title')}>
+          <span className="slot-count">{(radio.nextSlotMs / 1000).toFixed(1)}s</span>
+          <span className="slot-label">{t('topbar.slotClock.label')}</span>
+        </div>
+      )}
       {radio.clockRepairAvailable ? (
         <span className="clock-stack">
           <ClockChip radio={radio} />
@@ -556,7 +518,7 @@ function SlotTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
  *  read from the row (on the tightest line, the chip's dot alone: the sheet clips the words, and the
  *  button keeps them as its name); it opens the whole of the timing in a panel under the row, each part exactly as
  *  it is in the line. Esc or a press outside closes it and the keyboard goes back to the button. */
-function FoldedTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
+function FoldedTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; dtSec: number; countdown?: boolean }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -596,7 +558,7 @@ function FoldedTiming({ radio, dtSec }: { radio: RadioStatus; dtSec: number }) {
         // A dialog to the stop layer, as the NOW panel is: a stop control it covers gets its mirror
         // above it. Not modal: the page behind stays live.
         <div id={panelId} className="shell-timing-panel" role="dialog" aria-label={t('frame.timing.title')}>
-          <SlotTiming radio={radio} dtSec={dtSec} />
+          <SlotTiming radio={radio} dtSec={dtSec} countdown={countdown} />
         </div>
       )}
     </div>
@@ -966,8 +928,8 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
           </button>
         )}
 
-        {/* The mode tier and the Tx cycle: whole on the FT screens, and in their compact form on the
-            screens with no cockpit, where the top bar drew them too. */}
+        {/* The mode tier and the Tx cycle: whole on Tempo, and in their compact form on the screens with no
+            cockpit, where the top bar drew them too. FT draws them in its radio line and its strip. */}
         {screen.tierTools && (
           <>
             <TierGroup tier={c.tier} onTierChange={c.onTierChange} menuOnly={!screen.ft} />
@@ -977,7 +939,17 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
         {/* The slot timing (the countdown, Sync with Repair clock beside it, DT): on the FT screens, and
             on the screens with no cockpit from md up, where the top bar drew it too. There it gives
             way before the transmit buttons would be pushed off the line: it folds behind its button. */}
-        {screen.tierTools && (fit >= ROW_FIT.fold ? <FoldedTiming radio={radio} dtSec={link.dtSec} /> : <SlotTiming radio={radio} dtSec={link.dtSec} />)}
+        {screen.slotTiming &&
+          (fit >= ROW_FIT.fold ? (
+            <FoldedTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
+          ) : (
+            <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
+          ))}
+        {/* The FT screen's slot (shell/shellSlots): where the radio line's station tools stand at md. Draws
+            nothing until a radio line holds it. */}
+        {screen.ft && <ShellSlotHost name="modeTools" className="shell-group mode-tools" />}
+        {/* FT's board tools (the layout picker, the map, the pop-out): drawn only while FT's frame holds the slot. */}
+        {screen.ft && <ShellSlotHost name="boardTools" className="shell-group board-tools" />}
 
         {/* Live-polled meter (100 ms, lock-free backend) — the meter's own title carries the
             live dB readout, so the wrapper title stays static. While receive audio plays here, the

@@ -53,7 +53,7 @@ import type { RadioStatus } from '../../types'
 import { SHARED_PANES } from '../sharedPanes'
 import { WIDGETS, boardSpecOf, buildWidgets, widgetById } from '../widgets/registry'
 import { WidgetView } from '../widgets/WidgetView'
-import { EMPTY_LENT, FULL_FEEDS, FULL_LENT, resetWidgetStores } from '../widgets/widgets.testkit'
+import { EMPTY_LENT, FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets/widgets.testkit'
 import { controlsIn, nameOf, txControls } from '../widgets/txSweep.testkit'
 import { BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame } from './BoardFrame'
@@ -61,6 +61,7 @@ import { boardCatalog, coerceBoard, importBoard, namesTxControl, type Board, typ
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
 import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsFor, widgetsOn, type NamedBoard } from './boardGen.testkit'
 import { COCKPIT_WIDGETS } from '../widgets/cockpitWidgets'
+import { t } from '../../i18n'
 import { BOARD_TIERS, MAX_ITEMS } from './boardGrid'
 import { TX_CALLS_REVIEWED, isTransmitCall } from './txApi.testkit'
 
@@ -158,7 +159,7 @@ function Frame({ frame, board, s, catalog = REGISTRY_CATALOG, draw = renderWidge
   draw?: (ctx: BoardItemContext) => ReactNode
 }) {
   return (
-    <BoardFrame frame={frame} radio={<div className="radio-line" />} scope={<div className="scope" />} strip={<Strip frame={frame} s={s} />}
+    <BoardFrame frame={frame} strip={<Strip frame={frame} s={s} />}
       dock={<Dock frame={frame} s={s} />} board={board} catalog={catalog} renderWidget={draw} />
   )
 }
@@ -274,7 +275,7 @@ beforeEach(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver
   HTMLCanvasElement.prototype.getContext = (() => null) as unknown as HTMLCanvasElement['getContext']
-  resetWidgetStores(FULL_LENT, FULL_FEEDS)
+  resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
   clearTxApi()
 })
 afterEach(() => {
@@ -344,7 +345,8 @@ describe('every operating frame, every generated board: the stop line holds', ()
         const at = `${frame} / ${name}`
         expect(q('.board-frame')!.getAttribute('data-frame'), at).toBe(frame)
         expect([...q('.board-frame')!.children].map((el) => el.className.split(' ')[0]), at).toEqual(
-          FRAMES[frame].parts.map((p) => ({ radio: 'radio-line', scope: 'scope', strip: frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip', canvas: 'board-canvas', dock: 'cockpit-txdock' })[p]),
+          // The generated boards have no head, so the head draws nothing and the strip stands first.
+          FRAMES[frame].parts.flatMap((p) => ({ head: [], strip: [frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip'], canvas: ['board-canvas'], dock: ['cockpit-txdock'] })[p]),
         )
         // Every widget of the board is drawn, in its own frame, and drew something.
         const drawn = [...document.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget)
@@ -430,7 +432,7 @@ describe('focus: nothing on a board takes the keyboard by itself', () => {
         expect(document.activeElement, `${frame}: switching to the fullest board took the keyboard`).toBe(holder)
         // The stores a widget reads update (a live station's data arriving after an empty one).
         await act(async () => resetWidgetStores(EMPTY_LENT))
-        await act(async () => resetWidgetStores(FULL_LENT, FULL_FEEDS))
+        await act(async () => resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT))
         await settle()
         expect(document.activeElement, `${frame}: the stores updating took the keyboard`).toBe(holder)
         // The canvas narrows to another tier, and back.
@@ -468,7 +470,7 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     cleanup()
     localStorage.clear()
     sessionStorage.clear()
-    resetWidgetStores(FULL_LENT, FULL_FEEDS)
+    resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     clearTxApi()
     const r = await mount(<WidgetView id={id} instance={`open.${id}`} />)
     expect(txApiCalls(), `${id}: mounting it called the backend to transmit`).toEqual([])
@@ -479,6 +481,14 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     }
     return r
   }
+
+  /** The portal FT's Band Activity leaves open (see the expectation below): its Hide calls menu, the popper
+   *  and its focus guard, by the chip that opens it. Any other portal, or this one from another opener, is a red. */
+  const FT_FILTER_MENU_PORTALS = [
+    ...[t('hideCalls.chip.label')].flatMap((n) => [`bandActivity: div.- under "${n.slice(0, 20)}"`, `bandActivity: span.- under "${n.slice(0, 20)}"`]),
+    // FT's radio line: its More modes ▾ and its More ▾, the same non-modal menu.
+    ...[t('radioLine.moreModes.label'), t('radioLine.more.label')].flatMap((n) => [`radioLine: div.- under "${n.slice(0, 20)}"`, `radioLine: span.- under "${n.slice(0, 20)}"`]),
+  ].sort()
 
   it('no widget, opened every way it opens, draws a transmit or stop control anywhere in the document', async () => {
     const found = new Set<string>()
@@ -496,14 +506,21 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
         // Every child <body> holds now: whatever the presses add beside them is a portal, empty or not (an
         // empty backdrop is still a cover).
         const roots = new Set<Element>(document.body.children)
-        await press(el)
+        // Which press added each new child of <body>: a portal is named by the control that opened it.
+        const openedBy = new Map<Element, string>()
+        const pressAndNote = async (x: Element) => {
+          const before = new Set<Element>(document.body.children)
+          await press(x)
+          for (const root of document.body.children) if (!before.has(root) && !openedBy.has(root)) openedBy.set(root, nameOf(x).slice(0, 20))
+        }
+        await pressAndNote(el)
         const pressed = new Set<Element>([el])
         for (let round = 0; round < 3; round++) {
           const next = [...document.body.querySelectorAll(OPENERS)].filter((o) => !pressed.has(o))
           if (next.length === 0) break
           for (const o of next) {
             pressed.add(o)
-            if (o.isConnected) await press(o)
+            if (o.isConnected) await pressAndNote(o)
             for (const x of txControls(w.id, document.body)) found.add(x)
           }
         }
@@ -512,17 +529,18 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
         for (const x of txApiCalls()) found.add(`${w.id} called ${x}`)
         clearTxApi()
         // Anything added to <body> beside what was there before the press is a portal.
-        for (const root of document.body.children) if (!roots.has(root) && root !== container) portals.add(`${w.id}: ${root.tagName.toLowerCase()}${root.getAttribute('role') ? `[role=${root.getAttribute('role')}]` : ''}.${root.className || '-'} under "${nameOf(el).slice(0, 20)}"`)
+        for (const root of document.body.children) if (!roots.has(root) && root !== container) portals.add(`${w.id}: ${root.tagName.toLowerCase()}${root.getAttribute('role') ? `[role=${root.getAttribute('role')}]` : ''}.${root.className || '-'} under "${openedBy.get(root) ?? nameOf(el).slice(0, 20)}"`)
       }
     }
     // The sweep opened things, or it read nothing new over the registry's own default-state sweep.
     expect(opened.length, 'no press opened anything: the sweep read only what the registry sweep reads').toBeGreaterThan(3)
     expect(opened.some((o) => o.startsWith('spotsBoard')) && opened.some((o) => o.startsWith('neededBoard')) && opened.some((o) => o.startsWith('pota'))).toBe(true)
     expect([...found]).toEqual([])
-    // No widget portals anything when pressed in jsdom today: nothing is added to <body>, not even an empty
-    // box. A portal that appears is a red here until it is opened over Stop TX in Chrome
-    // (ui/probe/boardsafety-probe.mjs) and listed.
-    expect([...portals]).toEqual([])
+    // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:
+    // FT Band Activity's Hide calls filter menu and the radio line's two menus (each a Radix menu with its focus
+    // guard), opened through the app's one non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and
+    // in Chrome the menustop probe and the stop layer that stands Stop TX above every overlay).
+    expect([...portals].sort()).toEqual(FT_FILTER_MENU_PORTALS)
   })
 
   it('FIRES: a control drawn only once a menu is opened, into a portal, is caught over the document and only there', async () => {
@@ -670,7 +688,7 @@ describe('PLANTED: each breach is caught', () => {
     // The dock drawn inside a wrapper and a second strip in the canvas: what a host refactor could do.
     const draw = (ctx: BoardItemContext) => <BoardPane item={ctx.item} title="x"><Strip frame="psk" s={s} /></BoardPane>
     await mount(
-      <BoardFrame frame="psk" radio={<div className="radio-line" />} scope={<div className="scope" />} strip={<Strip frame="psk" s={s} />}
+      <BoardFrame frame="psk" strip={<Strip frame="psk" s={s} />}
         dock={<div className="wrapper"><Dock frame="psk" s={s} /></div>} board={board} catalog={REGISTRY_CATALOG} renderWidget={draw} />,
     )
     const problems = stopLineProblems('psk', board)
@@ -705,7 +723,7 @@ describe('PLANTED: each breach is caught', () => {
     const s = spies()
     const board = frameBoards('jtty', 0)[0].board
     await mount(
-      <BoardFrame frame="jtty" radio={<div className="radio-line" />} scope={<div className="scope" />}
+      <BoardFrame frame="jtty"
         strip={<CockpitTxStrip radio={radio} onSetTxEnabled={s.txEnable} onTune={s.tune} onStopTx={() => {}} />}
         dock={<Dock frame="jtty" s={s} />} board={board} catalog={REGISTRY_CATALOG} renderWidget={renderWidget('jtty')} />,
     )

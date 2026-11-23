@@ -191,12 +191,12 @@ const MEASURE = `(async () => {
   return out
 })()`
 
-/** Ticks the large meters pane in the shown screen's ⊞ Panels menu, and closes the menu with its own button (Escape
- *  is the app's halt key). */
+/** Ticks the large meters pane in the shown screen's ⊞ Panels menu (in the screen's own head, or FT's in the shell's
+ *  second row), and closes the menu with its own button (Escape is the app's halt key). */
 const TICK = `(async () => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
   if ([...document.querySelectorAll('[data-pane="txMetersPane"]')].some(vis)) return 'shown'
-  const btn = [...document.querySelectorAll('main .panels-menu-btn')].find(vis)
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
   if (!btn) return null
   btn.click()
   await new Promise((r) => setTimeout(r, 300))
@@ -372,8 +372,9 @@ const BEFORE = {
 }
 
 /** The panes that share the meters pane's column by weight, per view, and so give it room: measured on every page
- *  (FT8's and Phone's give up nothing). Every other pane may give up at most 1 px. */
-const SHARED = { operate: [], phone: [], cw: ['decode'], sstv: ['gallery'] }
+ *  (Phone's give up nothing). FT8's board frame stands the pane at the foot of its last column, under Band Activity
+ *  and Rx Frequency, in that stack by weight. Every other pane may give up at most 1 px. */
+const SHARED = { operate: ['bandActivity', 'rxfreq'], phone: [], cw: ['decode'], sstv: ['gallery'] }
 /** The same page with the pane HIDDEN: the other panes, their floors, Stop TX and the strip (check 3's baseline). */
 const BARE = `(() => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0

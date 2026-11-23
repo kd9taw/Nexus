@@ -411,6 +411,14 @@ html {
   overflow-y: auto;
   z-index: 80;
 }
+/* STEPPING ASIDE (Toasts.tsx, features/toastRoom.ts `toastPlace`): where no room clear of both the transmit surfaces and
+   what the operator is using (an open menu, the notice parked on a folded dock, the control with keyboard focus) is tall
+   enough, the column keeps its room clear of the transmit surfaces and is not drawn while it would stand over that. Hidden,
+   its buttons take no clicks either, and no notice's time runs out. It is drawn again as soon as the menu closes or the
+   focus moves on. */
+.ui-toast-viewport[data-step-aside] {
+  visibility: hidden;
+}
 /* While the update banner is up it sits in the same bottom-right corner at z 8000 and
    totally covers the NEWEST toast (z 80, column-appended) — including its `Work →` button.
    Lift the whole toast stack above the banner's ~60px + a gap for that window; both live
@@ -9641,8 +9649,15 @@ select optgroup {
   background: color-mix(in srgb, var(--raw-000000) 55%, transparent);
   backdrop-filter: blur(2px);
 }
+/* The card and its edge handle (#551). The card scrolls; the frame round it does not, so the handle
+   stays on the card's edge however far it is scrolled. */
+.logconfirm-frame {
+  position: relative;
+}
+/* The width the operator dragged it to (`--log-prompt-w`, set by LogConfirm: 420 px stock, the saved
+   width fitted into the window on open), still never past the window. */
 .logconfirm {
-  width: min(420px, calc(0.92 * var(--vw-eff, 100vw)));
+  width: min(var(--log-prompt-w, 420px), calc(0.92 * var(--vw-eff, 100vw)));
   /* Zoom-corrected cap + internal scroll: uncapped under the centering backdrop, a short
      window pushed the head/actions symmetrically past both edges with nothing scrollable
      (same class as `.mv-packs`; --vh-eff because raw vh is zoom-blind). */
@@ -9657,6 +9672,32 @@ select optgroup {
   border: 1px solid var(--border);
   background: var(--bg-elev);
   box-shadow: 0 18px 48px var(--raw-000000-a45);
+}
+.logconfirm-widen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* Outside the card but for its 1 px border, so it never sits over the card's scrollbar; and no further
+     out than the 8 px the card keeps from a stop control (LogConfirm's CLEAR), so a card widened to fill
+     its room never puts the handle over a stop's edge. */
+  right: -8px;
+  width: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.logconfirm-widen::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 3px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--border);
+}
+.logconfirm-widen:hover::after {
+  background: var(--accent);
 }
 .logconfirm-head {
   display: flex;
@@ -12235,6 +12276,33 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .recall-name-row > .recall-badges {
   justify-content: flex-start;
   max-width: none;
+  align-self: center;
+}
+/* THE ONE-LINE CARD (RecallPanel `line`): the head's words on one line, never wrapping into a second: the name, the
+   call, the country and the badges give way by ellipsis (each says itself whole in its tooltip), its ✕ and ⤢ beside. */
+.recall-card.recall-line {
+  margin-top: 0;
+  padding: var(--space-1) var(--space-2);
+}
+.recall-line .recall-head {
+  align-items: center;
+}
+.recall-line .recall-name {
+  font-size: 1rem;
+}
+.recall-line .recall-name-row {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.recall-line .recall-line-country {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+.recall-line .recall-acts {
+  flex-direction: row;
   align-self: center;
 }
 .recall-rail .recall-badges:empty {
@@ -17463,9 +17531,14 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   flex-wrap: wrap;
   row-gap: var(--space-1);
 }
+/* The hint GIVES FIRST, as said above: a line breaks on each item's own width before anything shrinks, so a hint at
+   its full width wrapped the last control (FT's board frame at 1366×768: the pane's ✕ alone on a second line, 25 px
+   taken from the picture). A zero basis that grows back to no more than its own width reads whole wherever there is
+   room, leaves the rest to the palette's auto margin as before, and ellipsises where there is not. */
 .waterfall-wrap > .panel-header .wf-hint {
+  flex: 1 1 0;
+  max-width: max-content;
   min-width: 0;
-  flex-shrink: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -21304,40 +21377,10 @@ body.pane-dragging {
   background: color-mix(in srgb, var(--alert-warning, var(--raw-f7c243)) 14%, transparent);
   border-color: color-mix(in srgb, var(--alert-warning, var(--raw-f7c243)) 45%, transparent);
 }
-/* A SuperFox operation is on the air and this build cannot decode it. A STATUS line, not a
-   control: no id, nothing to click, and it only exists while such an operation is up. */
-.cockpit-superfox-note {
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--alert-warning, var(--raw-f7c243));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 34ch;
-}
 /* "Contest: NYQP" — the contest switch is on (OperateCockpit `contestChip`). A BUTTON (it opens the
    Contest screen), so it wears an outline, in the accent the rail badge's dot wears for the same
    state, and a tinted face; the words stay in the body ink. Tokens only, both themes.
-   ⭐ IT CANNOT ADD A HEADER LINE. It rides a ZERO-COST SLOT at the head of the actions box: an inline-size
-   container (so its content adds nothing to the actions' width), basis 0, and a negative margin that
-   cancels the one `gap` it brings. The header therefore wraps into exactly the lines it has with the
-   switch off, at every width and text size, and Stop TX stays put. While the slot is there the actions
-   box grows into the empty room on its line instead of being pushed there by its auto margin: the slot
-   takes that room and the actions' own controls end at the right edge, where they always stood. The chip
-   sits at the slot's right end, just left of the actions; in a tight slot it drops its words and keeps
-   the name (its title has the whole sentence), and in a slot too narrow even for that it is not drawn. */
-.ch-actions:has(> .cockpit-contest-slot) {
-  flex-grow: 1;
-}
-.cockpit-contest-slot {
-  flex: 1 1 0;
-  min-width: 0;
-  container-type: inline-size;
-  display: flex;
-  justify-content: flex-end;
-  overflow: hidden;
-  margin-right: calc(-1 * var(--space-2));
-}
+   It is one of the notes of FT's transmit strip (components/ftStrip.css), the last of them. */
 .cockpit-contest-chip {
   flex: 0 1 auto;
   min-width: 0;
@@ -21381,11 +21424,6 @@ body.pane-dragging {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-@container (width < 3em) {
-  .cockpit-contest-chip {
-    display: none;
-  }
 }
 
 /* Active DXpedition mode badge — shown in the merged operating strip. */
@@ -21832,29 +21870,6 @@ body.pane-dragging {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* THE merged operating strip (decode-first rebuild 2026-08): ONE ~36px row at
-   xl — Call CQ/S&P · TX cluster · TX/RX state cap · sequencer state/DX call ·
-   now-sending · capped free text · HOUND/rotor · period/Skip Tx1 · next-Ns ·
-   telemetry cell. The button clusters come FIRST (position stability: the six
-   panic-adjacent controls must not move as QSO/TX state changes — every member
-   sharing their row edge resolves a state-independent width, see
-   operate-classic-grid.test.ts + OperateQsoStrip.geometry.test). It absorbed
-   the deleted .cockpit-status row (whose TX-state + txNow display duplicated
-   this strip's) — merging rows WITHIN the always-visible protected strip is
-   arrangement, not hiding. Wraps below xl at the deliberate .cq-break point,
-   never at a content-dependent spot mid-QSO. */
-.cockpit-qso {
-  flex: none;
-  padding: 3px 10px;
-  display: flex;
-  /* Explicit row: the strip also carries .panel, whose flex-direction: column
-     would otherwise win the cascade and stack the one-row strip into a clipped
-     column jumble. Pinned by operate-classic-grid.test.ts (computed winner). */
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px var(--space-2);
-}
 /* The ▲ TRANSMITTING pulse moved here from the deleted status row — the strip
    goes loud while keyed (the double-click feedback), same animation. */
 .cockpit-qso.tx {
@@ -21888,33 +21903,6 @@ body.pane-dragging {
   color: var(--on-air-ink);
   background: var(--on-air-bg);
   border-color: var(--on-air-rim);
-}
-/* Deliberate wrap point (graft of the two-row discipline): hidden at xl ONLY,
-   where the one row always fits; everywhere below it forces the break BETWEEN
-   the buttons+readout and the sending/free-text/period tail — a stable second
-   row instead of a content-dependent wrap mid-QSO. lg is deliberate too: it
-   spans effective 1600–2400 and includes the 1366x768 laptop (85 % auto-fit →
-   effective 1607), where the one-row minimum plus the HOUND badge or rotor
-   strip overflows and wrapped at an arbitrary member — measured 38→70 px
-   mid-QSO before this rule. Tier decision pinned by operate-classic-grid.test. */
-.cq-break {
-  flex-basis: 100%;
-  height: 0;
-}
-[data-viewport='xl'] .cq-break,
-[data-viewport='xxl'] .cq-break,
-[data-viewport='xxxl'] .cq-break {
-  display: none;
-}
-/* …EXCEPT BESIDE THE DASHBOARD RAIL. "The one row always fits at xl" is a claim about a cockpit as
-   wide as an xl WINDOW (≥ 2400 effective px, the cockpit ~2312), and the rail takes up to 720 px of
-   it: at 2560×1440, an ordinary xl monitor, the strip beside a default rail is ~2172 px, under the
-   width the one-row decision was measured for, and it would wrap wherever a long member happened to
-   fall — the mid-QSO jump this break point exists to prevent. So while the rail is on screen
-   (App stamps `data-dash-rail='on'` on the shell) the strip keeps the lg arrangement at every width: the
-   same two stable rows the 1366×768 laptop has always had. operate-classic-grid.test.ts computes it. */
-.shell[data-dash-rail='on'] .cq-break {
-  display: block;
 }
 /* Transmit-period + Skip Tx1 + next-slot countdown — absorbed from the status row
    (cs-* → cq-*), enablement unchanged (they never disabled on rx-only tiers). */
@@ -24109,56 +24097,9 @@ button.cq-skiptx1.on {
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
-.cq-spacer {
-  flex: 1;
-}
-/* THE CONTACT'S WORDS (OperateQsoStrip `.cq-status`: the rig-mode and filter chips, AUTO-CQ, the sequencer
-   state, the DX call, the report), one box whose place is the same in every state (2026-11-12).
-   As loose members on Stop TX's line they wrapped onto a line of their own when Auto-CQ came on (1366×768 at
-   150–175 %), the strip parked at the shell's foot grew upward, and Stop TX moved 29–35 px.
-   WHEREVER THE STRIP BREAKS (`.cq-break` shown: below xl, and beside the dashboard rail) the box HAS that line:
-   a whole line of the strip (basis 100 %) at one fixed height, so it is there, empty or full, and the words
-   have the strip's width to stand whole in. ON THE ONE-ROW xl STRIP it is a content-sized member, as they were:
-   that row always has room (the break's own premise), and Stop TX opens it. Its rules mirror `.cq-break`'s.
-   THE TX STATE OPENS IT (2026-11-13): on Stop TX's line "▲ TRANSMITTING" took a line of its own at Larger text (1366×768,
-   app 175 %) and moved Stop TX 41.8 px. Its height follows Text size, so the tallest word (the TX state's pill) stands
-   inside it at Larger (22 px held it only at Normal), and its gap is the small one, so the state, the rig chips, AUTO-CQ,
-   the call and the report share the line with it. alarmcell-probe holds every word whole at every text size. */
-.cq-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  white-space: nowrap;
-  flex: 0 0 100%;
-  height: calc(22px * var(--text-scale));
-  min-width: 0;
-}
-[data-viewport='xl'] .cq-status,
-[data-viewport='xxl'] .cq-status,
-[data-viewport='xxxl'] .cq-status {
-  flex: none;
-  height: auto;
-}
-.shell[data-dash-rail='on'] .cq-status {
-  flex: 0 0 100%;
-  height: calc(22px * var(--text-scale));
-}
-/* The rig-mode and filter chips in the line take the small side padding: with both up, the TX state, AUTO-CQ, a long
-   call and the report at Larger text on 1366×768 at the app's 175 %, the line was 14 px short (Chrome). The top bar's
-   own rig chip keeps its padding. */
-.cq-status .cq-rigdiverge {
-  padding-inline: var(--space-1);
-}
 .cq-roles {
   display: inline-flex;
   gap: 6px;
-}
-/* STOP TX'S LINE IS ITS OWN TOP, not the middle of whatever is tallest on it (2026-11-12). On the one-row xl strip the
-   meters cell with a temperature row (46 px) set the line's height, and when the contact's words wrapped it to a line
-   of its own the cluster, centred, rose 5 px (2560×1440, alarmcell-probe). Top-aligned, the cluster stands where the
-   line starts whatever shares the line; it is the line's tallest member everywhere else, so nothing else moves. */
-.cockpit-qso > .cq-txctl {
-  align-self: flex-start;
 }
 .cq-role {
   /* Density pass (operator: "huge buttons that could be far smaller") — ~24px

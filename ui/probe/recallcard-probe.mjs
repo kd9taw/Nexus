@@ -111,7 +111,7 @@ const swap = {
 /** The card as it stands, nothing scrolled: its box, the name's lines and whether it is cut short, whether the
  *  avatar and the identity row are inside the card's visible box, and whether the card scrolls. */
 const MEASURE = `(() => {
-  const card = [...document.querySelectorAll('main.operate-cockpit .recall-card')].find((c) => c.closest('[hidden]') == null && c.getBoundingClientRect().width > 0)
+  const card = [...document.querySelectorAll('main.board-frame[data-frame="ft"] .recall-card')].find((c) => c.closest('[hidden]') == null && c.getBoundingClientRect().width > 0)
   if (!card) return null
   card.scrollTop = 0
   // In the narrow stack (sm/xs) the card's column can stand below the window, and at the floor the region's view is
@@ -128,7 +128,8 @@ const MEASURE = `(() => {
   const seen = (el) => { if (!el || !inside(el)) return false; const q = el.getBoundingClientRect(); const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
     const ok = !!t && (t === el || el.contains(t)); if (!ok) over[el.className.split(' ')[0]] = t ? String(t.className || t.tagName).split(' ')[0] + '@' + Math.round(q.top + q.height / 2) + '/' + innerHeight : 'off-window'; return ok }
   const callEl = card.querySelector('.recall-call')
-  const rail = card.parentElement
+  // The rail the card shares: on FT's board frame its cell (the card's own box, the board item, is its own height).
+  const rail = card.closest('.board-cell') ?? card.parentElement
   // What the badges add to the identity row's height: the row as drawn, less the row with the badges taken out.
   // Main stood them beside the identity, where they added nothing; read and undone in one task, nothing paints it.
   const badgeGrowth = (() => { const b = card.querySelector('.recall-badges'); if (!b) return 0; const h1 = head.getBoundingClientRect().height
@@ -275,7 +276,7 @@ function judge(tag, m, ordinary, red = redAt) {
 
 /** THE ⤢: open, check the box and every transmit surface, the QRZ button, Esc and a click outside. */
 async function expandChecks(p, tag) {
-  const at = await p.evaluate(centre('main.operate-cockpit .recall-expand'))
+  const at = await p.evaluate(centre('main.board-frame[data-frame="ft"] .recall-expand'))
   if (!at) return red(`${tag}: no ⤢ on the card`)
   const before = await p.evaluate(TX)
   await p.click(at)
@@ -304,7 +305,7 @@ async function expandChecks(p, tag) {
   await frames(p)
   if (await p.evaluate(FULL)) red(`${tag}: Esc did not close the whole card`)
   // A click outside closes it: a corner of the window outside the box.
-  const again = await p.evaluate(centre('main.operate-cockpit .recall-expand'))
+  const again = await p.evaluate(centre('main.board-frame[data-frame="ft"] .recall-expand'))
   if (!again) return red(`${tag}: the ⤢ was gone after Esc`)
   await p.click(again)
   for (let i = 0; i < 10 && !(await p.evaluate(FULL)); i++) await frames(p)
@@ -318,7 +319,7 @@ async function expandChecks(p, tag) {
 for (const scale of SCALES) for (const layout of LAYOUTS) {
   const p = await openPage(layout, MATRIX[0], scale)
   try {
-    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.operate-cockpit .op-btn.stop')`).catch(() => false)) break }
+    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.board-frame[data-frame="ft"] .op-btn.stop')`).catch(() => false)) break }
     for (const s of SIZES) {
       await p.size(s)
       const tag = `${layout} ${scale} ${s.name} (${css(s)})`
@@ -348,7 +349,7 @@ let seenCaught = null
 {
   const p = await openPage('classic', LAPTOP, '100')
   try {
-    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.operate-cockpit .op-btn.stop')`).catch(() => false)) break }
+    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.board-frame[data-frame="ft"] .op-btn.stop')`).catch(() => false)) break }
     await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'ctl'; s.textContent = '.recall-name{white-space:normal!important;max-width:3.5em!important}'; document.head.appendChild(s); return 1 })()`)
     const m = await showCall(p, 'N9BNE', 'Barry N Evans')
     const caught = []
@@ -357,7 +358,7 @@ let seenCaught = null
     console.log(`CONTROL — the name forced to wrap: ${m?.lines} lines${squeezeCaught ? ' (caught)' : ''}`)
     await p.evaluate(`document.getElementById('ctl').remove()`)
     // The visibility control: the name, the call and the avatar each covered by a planted box must all be caught.
-    await p.evaluate(`(() => { for (const sel of ['.recall-name', '.recall-call', '.recall-avatar']) { const e = document.querySelector('main.operate-cockpit ' + sel); const q = e.getBoundingClientRect(); const d = document.createElement('div'); d.className = 'ctl-cover'
+    await p.evaluate(`(() => { for (const sel of ['.recall-name', '.recall-call', '.recall-avatar']) { const e = document.querySelector('main.board-frame[data-frame="ft"] ' + sel); const q = e.getBoundingClientRect(); const d = document.createElement('div'); d.className = 'ctl-cover'
       d.style.cssText = 'position:fixed;z-index:99999;background:#000;left:' + q.left + 'px;top:' + q.top + 'px;width:' + q.width + 'px;height:' + q.height + 'px'; document.body.appendChild(d) } return 1 })()`)
     const v = await p.evaluate(MEASURE)
     const hid = []
@@ -365,11 +366,11 @@ let seenCaught = null
     seenCaught = ['the name is not', 'the call is not', 'the avatar is not'].every((k) => hid.some((x) => x.includes(k)))
     console.log(`CONTROL — the name, call and avatar covered: ${seenCaught ? 'all three caught' : 'NOT all caught'}`)
     await p.evaluate(`(() => { document.querySelectorAll('.ctl-cover').forEach((d) => d.remove()); return 1 })()`)
-    const at = await p.evaluate(centre('main.operate-cockpit .recall-expand'))
+    const at = await p.evaluate(centre('main.board-frame[data-frame="ft"] .recall-expand'))
     if (at) {
       await p.click(at)
       for (let i = 0; i < 20 && (await p.evaluate(FULL))?.placed !== 'yes'; i++) await frames(p)
-      await p.evaluate(`(() => { const b = document.querySelector('main.operate-cockpit .op-btn.stop').getBoundingClientRect(); const d = document.querySelector('.recall-full'); d.style.left = b.left + 'px'; d.style.top = b.top + 'px'; return 1 })()`)
+      await p.evaluate(`(() => { const b = document.querySelector('main.board-frame[data-frame="ft"] .op-btn.stop').getBoundingClientRect(); const d = document.querySelector('.recall-full'); d.style.left = b.left + 'px'; d.style.top = b.top + 'px'; return 1 })()`)
       await frames(p)
       const tx = await p.evaluate(TX)
       coverCaught = tx.some((t) => t.under > 0)

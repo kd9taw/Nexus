@@ -25,8 +25,8 @@
 // THE FLOOR THE WORDS GET (cockpit-panes.css): beside the TX state the cell's minimum is 4.5em, the room
 // that line has at 900x600 175 %, so it never takes a line of its own (a 13em floor did, and the taller sticky strip
 // covered controls at 900x600 175 %). That keeps the ⚠, the ✕ and the start of the words; the cell grows
-// into the line's room, which is far more at most sizes. On FT's second line (`ownLine`, after Log) the minimum is 13em:
-// the name or nearly all of it. The count and the ✕ never shrink. Dismiss clears exactly the transmitter alarm shown (by its id), never one raised
+// into the line's room, which is far more at most sizes. (FT's strip says its alarms in its own note cell, with
+// these words: `alarmWords`.) The count and the ✕ never shrink. Dismiss clears exactly the transmitter alarm shown (by its id), never one raised
 // since; a lane item clears when its condition does. The Remote shows it without the button: the
 // dismissal is the station's.
 //
@@ -44,7 +44,7 @@ import type { AppSnapshot, TxAlarm } from '../types'
 const utc = (atMs: number) => new Date(atMs).toISOString().slice(11, 19)
 
 /** The words of one transmitter alarm, its lead first. */
-function alarmWords(a: TxAlarm): string {
+export function alarmWords(a: TxAlarm): string {
   const time = utc(a.atMs)
   const lead = a.radioName
     ? t('cockpit.txAlarm.lead.radio', { radio: a.radioName, time })
@@ -62,14 +62,10 @@ export function useCriticalLane(): StatusItem[] {
 export function TxAlarmBanner({
   alarms,
   onSnap,
-  ownLine = false,
 }: {
   alarms?: TxAlarm[]
   /** Takes the snapshot the dismissal answers with. */
   onSnap?: (s: AppSnapshot) => void
-  /** The cell stands on a line of its own (FT's strip): the name's floor and a fixed height
-   *  (cockpit-panes.css `.ch-txalarm-own`). Beside a TX state it does not. */
-  ownLine?: boolean
 }) {
   const critical = useCriticalLane()
   const shown = alarms?.[0]
@@ -85,7 +81,7 @@ export function TxAlarmBanner({
   return (
     // The always-drawn cell is no alert itself (an empty one would be a standing alert region); the words
     // are, so each alarm is announced as it arrives.
-    <div className={ownLine ? 'ch-txalarm ch-txalarm-own' : 'ch-txalarm'}>
+    <div className="ch-txalarm">
       {first != null && (
         <span className="ch-txalarm-text" role="alert" title={first.whole}>
           <span aria-hidden="true">⚠ </span>

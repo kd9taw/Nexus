@@ -35,8 +35,6 @@ const renderWidget = ({ item }: BoardItemContext) => (
 )
 
 /** The section's own chrome, as its cockpit draws it: the strip carries Stop TX, the dock the keys. */
-const radio = <div data-testid="radio">radio</div>
-const scope = <div data-testid="scope">scope</div>
 const stripEl = (
   <div className="cockpit-txstrip" data-testid="strip">
     <button type="button">TX On</button>
@@ -50,18 +48,23 @@ const dockEl = (
 )
 
 function renderOperating(frame: OperatingFrameId, b: Board) {
-  return render(<BoardFrame frame={frame} radio={radio} scope={scope} strip={stripEl} dock={dockEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />)
+  return render(<BoardFrame frame={frame} strip={stripEl} dock={dockEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />)
 }
 
 const frameEl = (c: HTMLElement) => c.querySelector('.board-frame') as HTMLElement
 const canvasEl = (c: HTMLElement) => c.querySelector('.board-canvas') as HTMLElement
 
-describe('an operating frame: radio, scope, transmit strip, canvas, dock, in that order', () => {
+describe('an operating frame: head, transmit strip, canvas, dock, in that order', () => {
   it('draws its parts as direct children of the frame, in the order the frame table gives', () => {
-    const { container } = renderOperating('ft', board('ft', [{ widget: F1, x: 0, y: 0 }]))
+    const { container } = renderOperating('ft', board('ft', [{ widget: F1, x: 0, y: 0 }], 4, { head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: F2 }] }] } } }))
     const kids = [...frameEl(container).children].map((el) => el.getAttribute('data-testid') ?? el.className)
-    expect(kids).toEqual(['radio', 'scope', 'strip', 'board-canvas', 'dock'])
-    expect(FRAMES.ft.parts).toEqual(['radio', 'scope', 'strip', 'canvas', 'dock'])
+    expect(kids).toEqual(['board-head', 'strip', 'board-canvas', 'dock'])
+    for (const f of OPERATING_FRAME_IDS) expect(FRAMES[f].parts).toEqual(['head', 'strip', 'canvas', 'dock'])
+  })
+
+  it('an empty head draws nothing: the strip stands at the top of the frame', () => {
+    const { container } = renderOperating('ft', board('ft', [{ widget: F1, x: 0, y: 0 }]))
+    expect([...frameEl(container).children].map((el) => el.getAttribute('data-testid') ?? el.className)).toEqual(['strip', 'board-canvas', 'dock'])
   })
 
   it('the strip and the dock are the frame’s own children: no wrapper stands between them and the box they park in', () => {
@@ -70,11 +73,6 @@ describe('an operating frame: radio, scope, transmit strip, canvas, dock, in tha
     expect(screen.getByTestId('dock').parentElement).toBe(frameEl(container))
   })
 
-  it('a frame with no scope draws none, whatever it is handed', () => {
-    const { container } = renderOperating('aprs', board('aprs', [{ widget: F1, x: 0, y: 0 }]))
-    expect(screen.queryByTestId('scope')).toBeNull()
-    expect([...frameEl(container).children].map((el) => el.getAttribute('data-testid') ?? el.className)).toEqual(['radio', 'strip', 'board-canvas', 'dock'])
-  })
 
   it('there is exactly one canvas, between the strip and the dock', () => {
     for (const frame of OPERATING_FRAME_IDS) {
@@ -158,9 +156,9 @@ describe('THE STOP LINE: whatever the board, Stop TX is outside the canvas and a
   it('the frame takes no id for the strip or the dock, and hands the board neither (the types say so)', () => {
     const b = board('ft', [])
     // @ts-expect-error an operating frame cannot be drawn without its dock
-    const noDock = <BoardFrame frame="ft" radio={radio} strip={stripEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />
+    const noDock = <BoardFrame frame="ft" strip={stripEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />
     // @ts-expect-error …or without its transmit strip
-    const noStrip = <BoardFrame frame="ft" radio={radio} dock={dockEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />
+    const noStrip = <BoardFrame frame="ft" dock={dockEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />
     // @ts-expect-error a free frame cannot be given a dock
     const freeDock = <BoardFrame frame="free" dock={dockEl} board={b} catalog={CATALOG} renderWidget={renderWidget} />
     // @ts-expect-error …or a transmit strip
@@ -240,7 +238,7 @@ describe('the canvas: cells, widget frames and the two roles', () => {
     expect(feed.settings).toEqual({ filter: 'needed' })
     expect(Object.keys(feed).sort()).toEqual(['cell', 'item', 'settings'])
     expect(Object.keys(feed.item).sort()).toEqual(['floor', 'key', 'role', 'stretch', 'weight', 'widget'])
-    expect(Object.keys(feed.cell).sort()).toEqual(['h', 'items', 'key', 'rigid', 'role', 'w', 'x', 'y'])
+    expect(Object.keys(feed.cell).sort()).toEqual(['h', 'items', 'key', 'rigid', 'role', 'tabs', 'w', 'x', 'y'])
   })
 
   it('a widget the catalogue lacks is never rendered, even from a board handed in raw', () => {

@@ -39,6 +39,12 @@
 // anything holding something in flight, put it FIRST in its cell in every tier's layout (or alone
 // in one), so that its cell, and so its mount, is the same at every width.
 //
+// A TABBED CELL (`tabs`) shows one widget of its stack at a time, under a tab strip, for a column too
+// narrow to hold two feeds. It is a FEED'S cell whatever it holds, so its row shares the surplus and
+// its height never depends on which tab is shown (a cell of strips would be its shown strip's height).
+// The engine keeps the flag on a stack of two or more and drops it from a single widget; which tab is
+// shown is the window's (features/boards/boardTabs), never the board's.
+//
 // The numbers a browser needs come out as two track templates, one placement per cell and one role
 // per widget (`gridStyle`, `cellStyle`, `itemPaneRole`): custom properties and the pane frame's own
 // inline placement, read by the flat structural sheet (cockpit-panes.css, THE BOARD GRID). No size
@@ -98,6 +104,8 @@ export interface BoardCell {
   w: number
   h: number
   items: BoardItem[]
+  /** A tabbed cell: one widget of the stack shown at a time (see the header). Only on two or more. */
+  tabs?: true
 }
 
 export interface BoardLayout {
@@ -119,6 +127,8 @@ export interface CellSizing {
   minWidthEm?: number
   /** A feed's minimum height, em. Absent is the sheet's `--board-row-min`. */
   minHeightEm?: number
+  /** A custom property that raises the feed's floor on some windows: the floor is the larger. */
+  minHeightKnob?: string
 }
 export type SizingOf = (widget: string) => CellSizing
 
@@ -152,9 +162,10 @@ export function cellKey(cell: BoardCell): string {
   return cell.items[0]?.key ?? ''
 }
 
-/** A cell's role across the grid: content height only if every widget in it is a strip. */
+/** A cell's role across the grid: content height only if every widget in it is a strip, and it is
+ *  not tabbed (a tabbed cell is a feed's: see the header). */
 export function cellRole(cell: BoardCell, sizing: SizingOf): WidgetRole {
-  return cell.items.every((i) => sizing(i.widget).role === 'content') ? 'content' : 'fill'
+  return !cell.tabs && cell.items.every((i) => sizing(i.widget).role === 'content') ? 'content' : 'fill'
 }
 
 /** Every widget of a layout, in reading order and stack order. */
@@ -182,6 +193,7 @@ function settle(layout: BoardLayout, sizing: SizingOf): BoardLayout {
     room -= items.length
     const w = int(c.w, 1, cols)
     const cell: BoardCell = { x: int(c.x, 0, cols - w), y: int(c.y, 0, MAX_ITEMS * MAX_SPAN), w, h: 1, items }
+    if (c.tabs === true && items.length > 1) cell.tabs = true
     // A cell of strips is one row: it cannot use a second.
     if (cellRole(cell, sizing) === 'fill') cell.h = int(c.h, 1, MAX_SPAN)
     wanted.push({ i, cell })
@@ -412,9 +424,11 @@ export interface ResolvedItem extends BoardItem {
 }
 
 /** One cell as it stands on this canvas. */
-export interface ResolvedCell extends Omit<BoardCell, 'items'> {
+export interface ResolvedCell extends Omit<BoardCell, 'items' | 'tabs'> {
   /** `cellKey`: the React key of its box. */
   key: string
+  /** One widget shown at a time, under a tab strip (see the header). */
+  tabs: boolean
   role: WidgetRole
   /** A cell of strips in a content-height row: its row is at least its content (see `rowKinds`). */
   rigid: boolean
@@ -438,13 +452,14 @@ export interface ResolvedLayout {
 }
 
 
-/** A feed's floor: its own, or the sheet's stock one. */
+/** A feed's floor: its own, or the sheet's stock one; raised by its knob where it names one. */
 function itemFloor(widget: string, sizing: SizingOf): string {
-  const own = sizing(widget).minHeightEm
-  return own != null ? em(own) : ROW_MIN
+  const { minHeightEm: own, minHeightKnob: knob } = sizing(widget)
+  const floor = own != null ? em(own) : ROW_MIN
+  return knob ? `max(${floor}, var(${knob}, 0px))` : floor
 }
 
-function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, sizing: SizingOf): { colTemplate: string; rowTemplate: string } {
+function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, sizing: SizingOf, fillRow?: string): { colTemplate: string; rowTemplate: string } {
   const n = layout.cols
   const floors = colFloors(layout, sizing)
   // The column floor YIELDS: the useful minimum, or the track's even share of the canvas where
@@ -462,15 +477,21 @@ function templates(layout: BoardLayout, kinds: ReadonlyArray<'auto' | 'fr'>, siz
     const own = [...new Set(feeds.map((i) => itemFloor(i.widget, sizing)))]
     return own.length === 0 ? ROW_MIN : own.length === 1 ? own[0] : `max(${own.join(', ')})`
   }
-  const rowTemplate = kinds.map((k, y) => (k === 'auto' ? 'max-content' : `minmax(${rowFloor(y)}, ${fr(layout.rowWeights?.[y] ?? 1)})`)).join(' ')
+  const rowTemplate = kinds.map((k, y) => (k === 'auto' ? 'max-content' : (fillRow ?? `minmax(${rowFloor(y)}, ${fr(layout.rowWeights?.[y] ?? 1)})`))).join(' ')
   return { colTemplate, rowTemplate: rowTemplate || 'none' }
 }
+
+/** The row a frame's HEAD gives every sharing row: one height for the whole head, the sheet's
+ *  clamped `--board-head-fill-h` (cockpit-panes.css `.board-head`), never a share of a surplus,
+ *  since the head is its own height and stands above the transmit strip. */
+export const HEAD_FILL_ROW = 'var(--board-head-fill-h)'
 
 /**
  * A board's layout for THIS canvas (see the header). Total: any layouts and any window give a
  * layout whose every cell is inside its grid. With no layout at all it is the empty canvas.
+ * `fillRow`: what every sharing row is instead of a share (the head's `HEAD_FILL_ROW`).
  */
-export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, win: BoardWindow, sizing: SizingOf): ResolvedLayout {
+export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, win: BoardWindow, sizing: SizingOf, fillRow?: string): ResolvedLayout {
   const measured = win.width != null && win.width > 0 && win.fontPx > 0
   const tier = measured ? classifyViewport(win.width!) : win.tier
   const picked = layoutForTier(layouts, tier)
@@ -498,6 +519,7 @@ export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, 
         w: c.w,
         h: c.h,
         key: cellKey(c),
+        tabs: c.tabs === true,
         role,
         rigid: rigid.has(cellKey(c)),
         items: c.items.map((it, i) => {
@@ -513,7 +535,7 @@ export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, 
         }),
       }
     }),
-    ...templates(layout, kinds, sizing),
+    ...templates(layout, kinds, sizing, fillRow),
     reflowed: layout.cols !== authored,
   }
 }

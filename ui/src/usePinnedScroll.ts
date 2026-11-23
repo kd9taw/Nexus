@@ -143,6 +143,11 @@ export function usePinnedScroll<T extends HTMLElement>(
       snapToTop(el)
       return
     }
+    // A hidden feed (display:none: a keep-alive host, a board tab not shown) lays nothing out: its rows read
+    // 0×0 and its scrollTop reads 0. Measuring the reader's row then would lose it, so wait to be shown; the
+    // browser hands the scroll position back with the box (measured in Chrome), and the next pass holds it.
+    // (The two snaps above need no such guard: on a hidden box they are no-ops.)
+    if (el.clientWidth === 0 && el.clientHeight === 0) return
     if (anchorRef.current) restoreAnchor(el, anchorRef.current)
     anchorRef.current = captureAnchor(el)
   }, [])

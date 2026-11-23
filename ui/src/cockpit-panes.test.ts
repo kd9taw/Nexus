@@ -286,9 +286,9 @@ describe('the fence: styles.css never names a structural class', () => {
     // SSTV's bar and FT's parked strip (2026-11-08): stop surfaces parked in the scrollport, and squeezed or parked
     // short so that nothing covers Stop TX. A styles.css offset, height or overflow on one would undo that.
     'sstv-tx-bar', 'cockpit-ftstrip',
-    // The board grid (features/boards): the frame, the canvas, a cell and the widget frame, one class each. A
-    // styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
-    'board-frame', 'board-canvas', 'board-cell', 'board-widget']) {
+    // The board grid (features/boards): the frame, the head, the canvas, a cell, the widget frame and the pane box, one
+    // class each. A styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
+    'board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)
@@ -1929,11 +1929,9 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
   // leaves every line of the strip where it was. (Padding is counted: the CAT words leaked 8 px of it.)
   // Where the floor does not fit beside the TX state the cell stands on a line of its own, so it has ONE
   // HEIGHT whatever it holds: an empty cell's own line was 0 px tall and an alarm grew the strip (Stop TX
-  // -26.5 px, Russian at 900x600 175 %). FT's cell stands on a line of its own by design (`ch-txalarm-own`).
-  const STRIPS: Array<[string, string[][], string[]]> = [
-    ['the TX strip', [['cockpit-txstrip']], ['ch-txalarm']],
-    ['FT’s QSO strip', [['cockpit-qso', 'panel']], ['ch-txalarm', 'ch-txalarm-own']],
-  ]
+  // -26.5 px, Russian at 900x600 175 %). FT's strip has no such cell: its note cell holds the alarms, on a line of
+  // fixed cells (components/OperateQsoStrip.sheet.test.tsx computes it).
+  const STRIPS: Array<[string, string[][], string[]]> = [['the TX strip', [['cockpit-txstrip']], ['ch-txalarm']]]
   const columnGap = (gap: string) => {
     const parts = gap.trim().split(/\s+(?![^(]*\))/)
     return parts[parts.length - 1]
@@ -1941,7 +1939,6 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
   const first = (v: string, vh: number) => lengthsAt(v.replace(/\bcalc\(/g, '('), vh)
   it.each(STRIPS)('in %s: gap + margin + padding + border is 0, and the rest is a fixed em floor', (_name, strip, classes) => {
     const cell = [...strip, classes]
-    const own = classes.includes('ch-txalarm-own')
     const gap = classChainWinner(strip, 'gap')
     expect(gap, 'the strip has a gap').not.toBeNull()
     expect(classChainWinner(cell, 'flex')?.value).toBe('1 1 0')
@@ -1963,19 +1960,15 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     expect(floorEm).toBeGreaterThan(0)
     const height = classChainWinner(cell, 'height')
     expect(height, 'one height, empty or full: its own line is never 0 px tall').not.toBeNull()
-    if (own) {
-      expect(height!.value).toMatch(/^\d+(\.\d+)?em$/)
-    } else {
-      // Its one height is exactly its content line: line-height-1 words (and "+N") plus the words' padding and
-      // border, top and bottom. So the cell is never taller than what it holds, beside the buttons it is
-      // shorter than they are, and alone on a line that line is the same height alarm or none.
-      expect(height!.value).toBe('calc(1em + 4px)')
-      for (const part of ['ch-txalarm-text', 'ch-txalarm-queue'])
-        expect(classChainWinner([...cell, [part]], 'line-height')?.value, `${part} is line-height 1`).toBe('1')
-      const pad = classChainWinner([...cell, ['ch-txalarm-text']], 'padding')!.value.split(/\s+/)[0]
-      const border = classChainWinner([...cell, ['ch-txalarm-text']], 'border')!.value.match(/(\d+)px/)![1]
-      expect(2 * parseFloat(pad) + 2 * parseFloat(border), 'the words\u2019 padding and border, top and bottom').toBe(4)
-    }
+    // Its one height is exactly its content line: line-height-1 words (and "+N") plus the words' padding and
+    // border, top and bottom. So the cell is never taller than what it holds, beside the buttons it is
+    // shorter than they are, and alone on a line that line is the same height alarm or none.
+    expect(height!.value).toBe('calc(1em + 4px)')
+    for (const part of ['ch-txalarm-text', 'ch-txalarm-queue'])
+      expect(classChainWinner([...cell, [part]], 'line-height')?.value, `${part} is line-height 1`).toBe('1')
+    const pad = classChainWinner([...cell, ['ch-txalarm-text']], 'padding')!.value.split(/\s+/)[0]
+    const border = classChainWinner([...cell, ['ch-txalarm-text']], 'border')!.value.match(/(\d+)px/)![1]
+    expect(2 * parseFloat(pad) + 2 * parseFloat(border), 'the words\u2019 padding and border, top and bottom').toBe(4)
     expect(classChainWinner(cell, 'overflow')?.value).toBe('hidden')
   })
   it('within the floor the words shorten; the count and the ✕ never do', () => {

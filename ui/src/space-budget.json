@@ -26,99 +26,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 66.3,
-          "unalloc": 1.6,
-          "top": 152,
-          "bottom": 10,
+          "content": 64.6,
+          "unalloc": 0,
+          "top": 120,
+          "bottom": 76,
           "strips": {
-            ".cockpit-header": 68,
-            ".cockpit-qso": 91,
+            ".cockpit-qso": 69,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44,
+            ".cockpit-txdock": 66
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 71,
-          "unalloc": 2.4,
-          "top": 179,
-          "bottom": 12,
+          "content": 70,
+          "unalloc": 1.1,
+          "top": 141,
+          "bottom": 89,
           "strips": {
-            ".cockpit-header": 81,
-            ".cockpit-qso": 106,
+            ".cockpit-qso": 81,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 77
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 82.6,
-          "unalloc": 1.9,
-          "top": 183,
-          "bottom": 12,
+          "content": 82.2,
+          "unalloc": 0,
+          "top": 141,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 85,
-            ".cockpit-qso": 44,
+            ".cockpit-qso": 46,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 49
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 85,
-          "unalloc": 2.2,
-          "top": 144,
-          "bottom": 12,
+          "content": 82.8,
+          "unalloc": 0,
+          "top": 141,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-qso": 44,
+            ".cockpit-qso": 46,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 49
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 86.5,
-          "unalloc": 2,
-          "top": 144,
-          "bottom": 12,
+          "content": 84.5,
+          "unalloc": 0,
+          "top": 141,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-qso": 44,
+            ".cockpit-qso": 46,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 49
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 89.8,
-          "unalloc": 2,
-          "top": 144,
-          "bottom": 12,
+          "content": 88.5,
+          "unalloc": 0,
+          "top": 141,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-qso": 44,
+            ".cockpit-qso": 46,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 49
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 90.1,
-          "unalloc": 1.8,
-          "top": 144,
-          "bottom": 12,
+          "content": 88.5,
+          "unalloc": 0,
+          "top": 141,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-qso": 44,
+            ".cockpit-qso": 46,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 49
           },
           "tails": 0,
           "tailPx": 0
@@ -5277,6 +5284,270 @@
       "from": 0,
       "to": 34,
       "reason": "The second row is a new strip, 34 px tall at this size, on every screen but Conditions: it carries the sections of the area on screen and the screen's tools. It is listed as a lowering only because the strip did not exist before (from 0)."
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 66,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "content",
+      "from": 66.3,
+      "to": 64.6,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 10,
+      "to": 76,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 77,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 71,
+      "to": 70,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 12,
+      "to": 89,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-qso",
+      "from": 44,
+      "to": 46,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 49,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 82.6,
+      "to": 82.2,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "strips..cockpit-qso",
+      "from": 44,
+      "to": 46,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 49,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 85,
+      "to": 82.8,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "strips..cockpit-qso",
+      "from": 44,
+      "to": 46,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 49,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 86.5,
+      "to": 84.5,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "strips..cockpit-qso",
+      "from": 44,
+      "to": 46,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 49,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 89.8,
+      "to": 88.5,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "strips..cockpit-qso",
+      "from": 44,
+      "to": 46,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 49,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 90.1,
+      "to": 88.5,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
     }
   ]
 }

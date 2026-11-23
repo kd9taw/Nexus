@@ -659,6 +659,16 @@
   bottom: calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px));
   z-index: var(--board-ftstrip-z, 4);
 }
+/* …AND LAST IN A FRAME THAT FOLDS ITS DOCK (`data-fold="on"`, written by the strip from the frame's FrameInfo.fold).
+   Folded, the dock's parts are the frame's flow after the canvas, and nothing of it is parked. Standing where the frame
+   draws it, before the canvas, the strip parks only while its own place is below the foot: scrolled down to the folded
+   dock, its place passed the top and Stop TX went with it (measured in Chrome at 780×438: off the window at the end of
+   the scroll; at 175 % for two thirds of it). So, folded, the strip is the frame's LAST flow item (`order`), as the
+   keyboard docks' keep row is: its place is always at or below the foot, its first line parks there at every scroll
+   position, and the rest of it comes into view at the end of the scroll. Unfolded, and outside a frame, nothing changes. */
+.cockpit-ftstrip[data-fold='on'] {
+  order: 1;
+}
 /* THE PINNED HEADER (SSTV, RTTY, PSK; CockpitHeader `pinned`). The header is the shell's first child
    and carries the mode, the dial, the band, ⊞ Panels, power and the CAT pill. In a shell whose
    deficit valve scrolls (a laptop at 150–175 %), an unpinned header scrolls out of the window with
@@ -818,9 +828,7 @@
    room is short the words end in an ellipsis, and where there is none they are not seen: the whole
    sentence is the TX state's hover and the CAT status. A strip WITH a meters cell holds the words in
    that cell instead (#489), as its one block in place of the meters, so the line gains no item.
-   `.cq-catnote` (FT's strip): the words ride inside `.cq-spacer`, the strip's one absorber, which is
-   already a zero-basis grower on its line. Its min-width is the only thing to add: without it a
-   flex item cannot shrink below its text, and the absorber would push the line. */
+ */
 .cockpit-txstrip-catnote {
   flex-grow: 1;
   flex-shrink: 1;
@@ -829,12 +837,6 @@
   margin-left: calc(-1 * var(--space-2));
   padding-left: 0;
   text-indent: var(--space-2);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.cq-catnote {
-  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -975,7 +977,8 @@
   /* …FT'S, 8.9em FROM AN EFFECTIVE HEIGHT OF 1100 px UP (the tier's step, 2026-11-12; OperateCockpit passes it, no
      other cockpit names it): on a tall window FT's pane is its weight share of the column, and at 1920×1200 the QSO
      strip's own line for the contact's words left it 114.5 px, a dial 44 % of 1.24.0's with the readout 1 px under
-     (txmeterspane-probe holds them to 48–55 % and no smaller). Under 1100 px it is the stock low floor. */
+     (txmeterspane-probe holds them to 48–55 % and no smaller). Under 1100 px it is the stock low floor. FT's board
+     frame names it too, as the pane's floor knob in the widget catalogue (cockpitWidgets `minHeightKnob`). */
   --txmeters-pane-floor-ft: max(var(--txmeters-pane-floor), min(8.9em, 100%, (var(--vh-eff, 100vh) - 1100px) * 100));
 }
 
@@ -1077,7 +1080,7 @@
    1 px border, top and bottom): that line is the same height with an alarm or without one, so an alarm
    arriving never changes the strip's height, and beside the controls it is shorter than their buttons. An
    empty cell without it was 0 px tall on its own line, and an alarm grew the strip 26.5 px and moved Stop
-   TX. FT's cell stands on a line of its own by design (`.ch-txalarm-own`, below). */
+   TX. FT's strip has no such cell: its note cell (components/ftStrip.css) says the alarms. */
 .ch-txalarm {
   flex: 1 1 0;
   min-width: 4.5em;
@@ -1090,16 +1093,6 @@
   gap: var(--space-1);
   overflow: hidden;
   font-size: var(--fs-label);
-}
-/* FT's cell (OperateQsoStrip, TxAlarmBanner `ownLine`): on the strip's second line after the next-over box, Free
-   text, Send and Log, in the room they leave (never before the box: an empty cell there took half the line's
-   room and moved the box 600 px right at 2560x1440, 1.24.0). Where that room is short it wraps with the line's
-   tail, onto a line under them. There the floor is the alarm's name with the count and the ✕, and ONE HEIGHT:
-   an empty cell's own line was 0 px tall, so an alarm grew the strip (FT, 1366x768); fixed, its line is the
-   same height empty or full. */
-.ch-txalarm-own {
-  min-width: 13em;
-  height: 1.6em;
 }
 /* The words: first, after the gap the cell gave back, and the one part that shortens. Line height 1, so a
    cell beside the controls is never taller than they are. */
@@ -1425,6 +1418,13 @@
   flex: 0 0 auto;
 }
 
+/* THE CARD ON A BOARD (FT's frame, RecallPanel `board`): a board item is its own content's height, so the share of
+   `.cockpit-recall`'s ceiling read against the card's own box and cut it to its head at every size (28 px of a 76 px
+   body). On a board the card is capped by its em ceiling alone; the column around it is what scrolls. */
+.cockpit-recall-board {
+  max-height: 14em;
+}
+
 /* FT'S STOCK RAIL WITH THE RECENT CONTACTS PANE AT ITS FOOT. Ticking the pane keeps FT's stock layout:
    Classic's Rx/Tx column, its Tx1–Tx6 machine and the divider between them are exactly as unticked. The
    pane is its own height (fit="content"), and the stock rail's feeds (Classic's Stations, Roster's Band
@@ -1683,17 +1683,19 @@
 }
 
 /* ══ THE BOARD GRID ═══════════════════════════════════════════════════════════════════════════════
-   The frame a board is drawn in, and the three boxes of its canvas (features/boards). FOUR CLASSES,
-   ONE RULE EACH, no state variants: every number that differs from one board or one window to the
+   The frame a board is drawn in, its head, and the three boxes of its canvas (features/boards). FIVE
+   CLASSES, ONE RULE EACH, no state variants: every number that differs from one board or one window to the
    next is DATA, written inline by the engine as a custom property (features/boards/boardGrid
    `gridStyle`, `cellStyle`; BoardCanvas `itemStyle`), the way the column dividers write theirs. So this section obeys the
-   file's one law with nothing to spare: uniform (0,1,0), and styles.css may not name any of the four
+   file's one law with nothing to spare: uniform (0,1,0), and styles.css may not name any of the five
    (the fence, cockpit-panes.test.ts). The winners are computed in features/boards/boardSheet.test.ts.
 
    THE FRAME (`.board-frame`) is the cockpit shell's successor and is built the same way: a bounded
-   flex column whose own `overflow-y: auto` is the deficit valve. Its children, in an order fixed in
-   code (features/boards/frames): the radio strip or line, the scope, the TRANSMIT STRIP, the CANVAS,
-   the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
+   flex column whose own `overflow-y: auto` is the deficit valve, inset from the window's top and bottom by the
+   board's own gap and from its sides by the cockpits' own inset (`--board-inset`, 16 px: the operator's "width and
+   height to be consistent", so FT's waterfall and feeds stand as wide as every other mode's). Its children, in an order fixed in
+   code (features/boards/frames): the HEAD (the radio line, the waterfall: widgets), the TRANSMIT
+   STRIP, the CANVAS, the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
    `.cockpit-txdock` above, drawn as direct children of the frame: nothing here restyles them, so
    everything that keeps Stop TX parked and on top in a shell holds in a frame, and the scroll
    padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
@@ -1728,6 +1730,22 @@
        neither written (nothing laid out yet) it is one column of content-height rows that scrolls:
        the failure direction is "scrolls", never "clips".
 
+   BAND FIRST, THEN MODE, AT THE TOP LEFT (the operating screens' contract): an operating frame's head opens with
+   its radio line (or radio strip) alone on the first row, full width, and that line's first control is the band,
+   its next group the mode. Held for FT's factory boards by features/widgets/ft/ftBoards.test.tsx.
+
+   THE HEAD (`.board-head`) is an operating frame's second region, above its transmit strip: the same
+   grid as the canvas (the engine's `--board-cols` / `--board-rows`, cells, stacks), with three
+   differences. It is its OWN HEIGHT (`flex: 0 0 auto`), so the strip's place is the head's height and
+   nothing else. Every sharing row is ONE height for the whole head, `--board-head-fill-h` (the engine
+   writes it into `--board-rows`, boardGrid `HEAD_FILL_ROW`): the board's stored fill height for this
+   width class (`--board-head-fill`, em, inline) CLAMPED HERE on every resize to at least 5em and at
+   most a share of the window's effective height (`--board-head-fill-cap`, 0.30, or 0.22 on a narrow
+   frame, inline), so a stored size can never push the strip off a smaller window; the 5em floor wins
+   on a window too short for both. It does not scroll: what it does not fit goes to the frame's valve.
+   It clips sideways only (`clip`, which makes no scroller), as the canvas does, and it is the same
+   stacking context at level 0, under the strip.
+
    THE CELL (`.board-cell`) is a rectangle of tracks holding a STACK of widget frames, top to bottom
    (a flex column with the board's gap): a column of panes is one cell, so its strips owe nothing to
    the column beside it. Its placement is the two custom properties and nothing else. It is THE
@@ -1740,7 +1758,15 @@
    its own height (the last strip of a cell of strips also takes the cell's spare, so a strip beside a
    taller one leaves no blank under it), a feed shares the stack's surplus by weight over its own floor. What
    it does declare is containment: it is the containing block and the stacking context of whatever
-   the widget positions, so a widget's own layers stay in its own box. */
+   the widget positions, so a widget's own layers stay in its own box.
+
+   THE PANE BOX (`.board-pane`) is the one box a host draws round a widget that draws only its head and
+   body (FT's feeds and the waterfall: features/widgets/ft/ftBoards `renderFtWidget`); a widget that draws
+   its own frame is drawn bare, so no widget stands in two frames. It fills its widget frame and hands the
+   pane all of it: a one-track grid whose only track is the box's whole content box, so the pane's own
+   root fills it with no rule naming the pane. It scrolls rather than clips, as the feeds' boxes always
+   have: a head taller than a short box scrolls into view. Its look is `.panel`'s (styles.css), which it
+   carries beside it; this rule, later in the cascade, decides its display and its overflow. */
 .board-frame {
   flex: 1 1 0;
   min-width: 0;
@@ -1750,9 +1776,11 @@
   gap: var(--board-gap);
   overflow-x: hidden;
   overflow-y: auto;
+  padding: var(--board-gap) var(--board-inset);
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
   scroll-padding-bottom: var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)));
   --board-gap: 6px;
+  --board-inset: 16px;
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
 }
@@ -1773,6 +1801,22 @@
   --cockpit-pane-flex: initial;
   --cockpit-fill-min: initial;
 }
+.board-head {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--board-cols, minmax(0, 1fr));
+  grid-template-rows: var(--board-rows, none);
+  grid-auto-rows: auto;
+  gap: var(--board-gap, 6px);
+  overflow-x: clip;
+  overflow-y: visible;
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  --cockpit-pane-flex: initial;
+  --board-head-fill-h: clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff)));
+}
 .board-cell {
   grid-column: var(--board-cell-col, auto);
   grid-row: var(--board-cell-row, auto);
@@ -1790,4 +1834,15 @@
   flex-direction: column;
   position: relative;
   isolation: isolate;
+}
+.board-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px 10px;
 }

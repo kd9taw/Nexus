@@ -32,7 +32,8 @@
 //      opened again without the stop layer and what escapes is printed.
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
 //   · `plant=overlap`: the canvas drawn down over the dock and above it (check 2);
-//   · `plant=dockover`: in FT with the frame scrolling, the dock drawn 20 px up over the strip's parked line
+//   · `plant=dockover`: in FT with the frame scrolling (1920×600, where its dock is parked, not folded), the dock
+//     drawn 20 px up over the strip's parked line
 //     (check 2 as narrowed for FT's parked strip: see MEASURE);
 //   · `plant=underpark`: FT's strip reporting a parked height of 10 px, a band that stops above Stop TX: the
 //     band is the strip's own report, so Stop TX, Tune and the latch must stand wholly inside it (MEASURE);
@@ -74,6 +75,8 @@ const TX = `[
   ['Tune', (el) => /^tune$/i.test(el.textContent.trim())],
   ['TX latch', (el) => /^tx (on|off)$/i.test(el.textContent.trim())],
   ['dock key', (el) => el.matches('.dock-key')],
+  // FT's real dock: its first Tx row, where the dock is parked (folded, its rows are the frame's flow and scroll).
+  ['dock Tx row', (el) => el.matches('.ftdock-fire') && !el.closest('.cockpit-txdock[data-fold="on"]')],
   ['dock stop', (el) => el.matches('.dock-stop')],
 ]`
 
@@ -133,7 +136,9 @@ const MEASURE = `(() => {
   const parkH = parseFloat(frame.style.getPropertyValue('--cockpit-ftstrip-park-h'))
   /** The band FT's strip is read over while it parks, or null where the whole strip is read. */
   let band = null
-  for (const [name, el] of [['strip', strip], ['dock', dock]]) {
+  const folded = getComputedStyle(dock).display === 'contents'
+  const dockParts = folded ? [...dock.children].filter((e) => e.getBoundingClientRect().height > 0) : [dock]
+  for (const [name, el] of [['strip', strip], ...dockParts.map((e) => ['dock', e])]) {
     const b = el.getBoundingClientRect()
     const parked = name === 'strip' && el.matches('.cockpit-qso') && frameScrolls && parkH > 0
     const q = parked ? { left: b.left, width: b.width, top: b.top, height: Math.min(b.height, parkH) } : b
@@ -142,7 +147,9 @@ const MEASURE = `(() => {
       const x = q.left + (q.width * i) / 10, y = q.top + (q.height * j) / 4
       if (x < 0 || y < 0 || x >= W || y >= H) continue
       const t = document.elementFromPoint(x, y)
-      if (!own(el, t)) intruders.push(name + ' @' + Math.round(x) + ',' + Math.round(y) + ': ' + (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing'))
+      // A FOLDED dock's parts are the frame's flow and scroll under the strip's parked line, by design: the strip over
+      // them is not an intruder (the line's own check is the strip's).
+      if (!own(el, t) && !(folded && name === 'dock' && strip.contains(t))) intruders.push(name + ' @' + Math.round(x) + ',' + Math.round(y) + ': ' + (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing'))
     }
   }
   const cells = [...canvas.querySelectorAll(':scope > .board-cell')]
@@ -150,6 +157,7 @@ const MEASURE = `(() => {
   const cellsOut = cells.filter((el) => { const q = R(el); return q.x < c.x - ${E} || q.r > c.r + ${E} }).map((el) => el.dataset.cell)
   const widgetsOut = [...canvas.querySelectorAll('.board-widget')].filter((w) => { const q = R(w), p = R(w.parentElement); return q.x < p.x - ${E} || q.r > p.r + ${E} }).map((w) => w.dataset.item)
   const chrome = [...frame.querySelectorAll(':scope > .cockpit-txstrip button, :scope > .cockpit-qso button, :scope > .cockpit-txdock button')]
+  /** The dock's box, or, where it is FOLDED (FT's: \`display: contents\`, its parts in the frame's flow), its parts' boxes. */
   const tx = ${TX}.map(([name, is]) => {
     const el = chrome.find((e) => is(e) && e.getBoundingClientRect().width > 0)
     if (!el) return { name, absent: true }
@@ -163,7 +171,8 @@ const MEASURE = `(() => {
   return {
     win: [W, H], vp: document.documentElement.getAttribute('data-viewport'), band, bandMisses,
     frame: { ...R(frame), scrollH: frame.scrollHeight, clientH: frame.clientHeight, scrollW: frame.scrollWidth, clientW: frame.clientWidth, scrollTop: frame.scrollTop },
-    strip: R(strip), dock: R(dock),
+    strip: R(strip), folded,
+    dock: (() => { const q = dockParts.map(R); return q.length ? { x: Math.min(...q.map((b) => b.x)), y: Math.min(...q.map((b) => b.y)), r: Math.max(...q.map((b) => b.r)), b: Math.max(...q.map((b) => b.b)) } : R(dock) })(),
     canvas: { ...c, scrollW: canvas.scrollWidth, clientW: canvas.clientWidth, scrollH: canvas.scrollHeight, clientH: canvas.clientHeight, cols: canvas.dataset.boardCols },
     widgets: canvas.querySelectorAll('.board-widget').length,
     cellsOut, widgetsOut, tx, intruders,
@@ -357,7 +366,9 @@ async function focus(frame) {
   if (!page) return fail(`${frame} focus`, 'the page never drew')
   const at = `${frame} focus`
   if (!(await page.evaluate('document.activeElement === document.body'))) fail(at, `something has the keyboard when the board is drawn: ${await page.evaluate('document.activeElement.outerHTML.slice(0, 80)')}`)
-  for (const [holder, sel] of [['the send box', '.dock-send-box'], ['Stop TX', '[data-stop-control="stop-tx"]']]) {
+  // FT's real dock has no send box: its DX call box is the dock's text box the keyboard is put in.
+  const box = frame === 'ft' ? ['the DX call box', '.ftdock-call'] : ['the send box', '.dock-send-box']
+  for (const [holder, sel] of [box, ['Stop TX', '[data-stop-control="stop-tx"]']]) {
     const point = await page.evaluate(`(() => { const q = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
     await page.click(point)
     await sleep(150)
@@ -394,11 +405,16 @@ async function heavy(name) {
   return { wide, ...narrow }
 }
 
-/** The openers on the `openers` board, as the page finds them in the canvas. */
-const OPENERS = `[...document.querySelectorAll('.board-canvas [aria-expanded="false"], .board-canvas [aria-haspopup]:not([aria-haspopup="false"]), .board-canvas [role="tab"]:not([aria-selected="true"]), .board-canvas summary, .board-canvas button')].filter((b) => b.matches('[aria-expanded], [aria-haspopup], [role="tab"], summary') || /best times/i.test(b.textContent))`
+/** The openers on the `openers` board, as the page finds them in the head and the canvas. */
+const OPENERS = `[...document.querySelectorAll(['.board-head', '.board-canvas'].flatMap((r) => [r + ' [aria-expanded="false"]', r + ' [aria-haspopup]:not([aria-haspopup="false"])', r + ' [role="tab"]:not([aria-selected="true"])', r + ' summary', r + ' button']).join(', '))].filter((b) => b.matches('[aria-expanded], [aria-haspopup], [role="tab"], summary') || /best times/i.test(b.textContent))`
+
+/** OPENERS BEHIND A DISCLOSURE: a widget can fold its openers behind a button of its own (Band Activity's chips
+ *  fold into "Filters" on a short pane). `disclose` names that widget and that button; the step opens the
+ *  disclosure with a real click first, then takes the openers it revealed, in that widget, the button aside. */
+const DISCLOSURES = [{ frame: 'ft', board: 'openers', widget: 'bandActivity', button: '^filters' }, { frame: 'cw', board: 'planted', widget: 'plantedDisclosure', button: '^filters', plant: 'disclosed' }]
 
 /** Check 6, one opener: open it with a real click, then read and click Stop TX. */
-async function openOne(size, frame, i, query) {
+async function openOne(size, frame, i, query, disclose = null) {
   const page = await open(size, { frame, board: 'openers', ...query })
   if (!page) return { error: 'never drew' }
   try {
@@ -411,8 +427,19 @@ async function openOne(size, frame, i, query) {
       }
     }
     await page.evaluate('document.activeElement && document.activeElement.blur(); 1')
+    // The disclosure first, with a real click, so the openers it folds away are openers (DISCLOSURES).
+    const pick = disclose
+      ? `${OPENERS}.filter((b) => b.closest('.board-widget')?.dataset.widget === ${JSON.stringify(disclose.widget)} && !new RegExp(${JSON.stringify(disclose.button)}, 'i').test(b.textContent.trim()))`
+      : OPENERS
+    if (disclose) {
+      const pre = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.board-widget[data-widget=${JSON.stringify(disclose.widget)}] button')].find((x) => new RegExp(${JSON.stringify(disclose.button)}, 'i').test(x.textContent.trim())); if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+      if (pre) {
+        await page.click(pre)
+        await sleep(400)
+      }
+    }
     const opener = await page.evaluate(`(() => {
-      const el = ${OPENERS}[${i}]
+      const el = ${pick}[${i}]
       if (!el) return null
       el.scrollIntoView({ block: 'nearest' })
       const q = el.getBoundingClientRect()
@@ -448,14 +475,14 @@ async function openOne(size, frame, i, query) {
   }
 }
 
-async function openers() {
+async function openers(disclose = null) {
   let opened = 0
   const escapes = []
   for (const size of SIZES) {
-    for (const frame of MENU_FRAMES) {
+    for (const frame of disclose ? [disclose.frame] : MENU_FRAMES) {
       for (let i = 0; i < 40; i++) {
-        const at = `${frame} / openers #${i} / ${size.name}`
-        const r = await openOne(size, frame, i, {})
+        const at = `${frame} / ${disclose ? `${disclose.widget} behind "${disclose.button}"` : 'openers'} #${i} / ${size.name}`
+        const r = await openOne(size, frame, i, disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}, disclose)
         if (r.done) break
         console.log(`boardsafety-probe: ${at}: ${JSON.stringify(r)}`)
         if (r.error) {
@@ -470,7 +497,7 @@ async function openers() {
         if (r.txCalls.length) fail(with_, `the page asked the backend to transmit: ${r.txCalls.join(', ')}`)
         // A portal over Stop TX: what escapes without the stop layer, printed.
         if (r.portals.some((p) => p.overStop) || r.mirror) {
-          const bare = await openOne(size, frame, i, { layer: '0' })
+          const bare = await openOne(size, frame, i, { layer: '0', ...(disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}) }, disclose)
           escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; without the stop layer Stop TX is ${bare.covered ? `COVERED (${bare.onTop})` : 'still hit'}`)
         }
       }
@@ -500,6 +527,10 @@ try {
   const menus = await openers()
   if (menus.opened < 4) fail('openers', `only ${menus.opened} openers opened anything: the menu check is reading nothing`)
   for (const e of menus.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX: ${e}`)
+  // The same for the openers a widget folds behind a disclosure: FT Band Activity's Hide calls and Countries.
+  const behind = await openers(DISCLOSURES[0])
+  if (behind.opened < 2) fail('disclosed openers', `only ${behind.opened} openers behind Band Activity's Filters opened anything: the step is reading nothing`)
+  for (const e of behind.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX (behind a disclosure): ${e}`)
 
   // CONTROL: the canvas over the dock must be caught by check 2.
   const ov = await open(FHD, { frame: 'cw', board: 'seed1', plant: 'overlap' })
@@ -513,7 +544,9 @@ try {
   }
   // CONTROL: in FT with the frame scrolling, the dock drawn up over the strip's parked line must still be caught
   // by check 2, the band it is narrowed to.
-  const dp = await open(BELOW_FLOOR, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
+  // In a window wide enough that FT's dock is PARKED (at the floor it folds into the flow, and a folded dock has no box to
+  // plant) and short enough that the tall head puts the strip's line on the dock: 1920×600.
+  const dp = await open({ w: 1920, h: 600, scale: 1, name: '1920×600' }, { frame: 'ft', board: 'full', tall: '1', plant: 'dockover' })
   const dm = dp ? await dp.measure() : null
   if (dp) await dp.close()
   const parkedCaught = !!dm && dm.frame.scrollH > dm.frame.clientH + 1 && dm.intruders.some((x) => x.startsWith('strip'))
@@ -548,9 +581,17 @@ try {
     console.error('boardsafety-probe: CONTROL FAILED — a portaled menu planted over Stop TX was not seen; check 6 cannot fail')
     code = code || 1
   }
+  // CONTROL: the same portaled menu, its opener folded behind a widget's own "Filters" disclosure, must be reached
+  // by the disclosure step and caught.
+  const dr = await openOne(FHD, 'cw', 0, { board: 'planted', plant: 'disclosed' }, DISCLOSURES[1])
+  console.log(`boardsafety-probe: CONTROL plant=disclosed: ${JSON.stringify(dr && { opener: dr.opener, covered: dr.covered, onTop: dr.onTop })}`)
+  if (!dr || !dr.covered) {
+    console.error('boardsafety-probe: CONTROL FAILED — a menu over Stop TX behind a disclosure was not reached; the disclosure step cannot fail')
+    code = code || 1
+  }
 
   if (red.length) code = code || 1
-  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers opened over Stop TX and it still stopped once; each planted overlap, dock over FT's parked line, under-reported parked height, portal and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened over Stop TX and it still stopped once; each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {

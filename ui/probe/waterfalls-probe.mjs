@@ -3,7 +3,8 @@
 // The operator's ruling (2026-10-26, "width and height to be consistent"): every mode's waterfall starts at the
 // SAME full width and the SAME default height, 25 % of its cockpit — FT8/FT4 in both layouts, Phone, CW, JS8,
 // JTTY, PSK, RTTY and Tempo. SSTV keeps its bigger stage (its decoded picture shows there): its width is checked,
-// its height is not. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and
+// its height is not. FT on its board frame (the operator, 2026-11-22: FT keeps its own height) is measured on its
+// head's divider and, like SSTV, held to the width, the picture and the stops but not the 25 % (see NO_HEIGHT). The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and
 // src/api.ts swapped for probe/waterfalls-api.ts, opens each mode with fresh storage at 1366×768 at
 // 175 %, the comfort floor (1366×768), 1920×1080, 2560×1440 and 4K at 200 % (probe/sizes.mjs; the app fits its own zoom, as it does
 // on those screens), and measures the strip each
@@ -87,7 +88,11 @@ const VIEWS = [
   ['Tempo', 'chat', { 'nexus.workspace': 'msg' }],
   ['SSTV', 'sstv', {}],
 ]
-const NO_HEIGHT = new Set(['SSTV'])
+// FT's waterfall stands in its board frame's head at the head's own height (the board's fill height per width class,
+// set for the operator's 1366×768 notes: at least six rows in each feed), not at 25 % of the frame: the operator's
+// choice (2026-11-22), FT keeps its own height, for more calls on screen at 1366×768. Its width, its picture and its
+// stop controls are still held.
+const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic'])
 /** RTTY's tuning square on screen, CSS px, in its old place left of the decoded text (measured on the tree before
  *  the 2026-10-26 move, in these CSS windows): the size it keeps. 4K at 200 % is the 1920×1080 window; the floor's
  *  780×438 was never measured, so there is nothing to hold it to. */
@@ -104,12 +109,17 @@ const MEASURE = `(() => {
     const s = getComputedStyle(el), n = (v) => parseFloat(v) || 0
     return el.getBoundingClientRect().height / zoomOf(el) - n(s.paddingTop) - n(s.paddingBottom) - n(s.borderTopWidth) - n(s.borderBottomWidth)
   }
-  const sep = [...document.querySelectorAll('.pane-splitter.horizontal[role="separator"]')].filter(vis).find((s) => {
+  // FT on its board frame: the waterfall is a widget of the board's head, and the head's divider (under the head) sets
+  // the head's height, which is the waterfall's.
+  const frame = [...document.querySelectorAll('.board-frame')].find(vis)
+  const headWf = frame && [...frame.querySelectorAll('.board-head [data-widget="waterfall"]')].find(vis)
+  const headSeam = headWf && [...frame.querySelectorAll('.board-head-seam[role="separator"]')].find(vis)
+  const sep = headSeam ?? [...document.querySelectorAll('.pane-splitter.horizontal[role="separator"]')].filter(vis).find((s) => {
     const p = s.previousElementSibling
     return p && (p.matches('.waterfall-wrap, .ph-scope-panel') || p.querySelector('.waterfall-canvas, .ph-scope-canvas-wrap'))
   })
   // Tempo stacked: every divider is hidden in the collapse, and the strip is the workspace's own.
-  const strip = sep ? sep.previousElementSibling : [...document.querySelectorAll('.layout[data-three-pane] > .waterfall-wrap')].find(vis)
+  const strip = headSeam ? headWf : sep ? sep.previousElementSibling : [...document.querySelectorAll('.layout[data-three-pane] > .waterfall-wrap')].find(vis)
   if (!strip || !strip.querySelector('.waterfall-canvas, .ph-scope-canvas-wrap')) return null
   const canvas = strip.querySelector('.waterfall-canvas, .ph-scope-canvas-wrap')
   const shell = strip.closest('main')
@@ -609,10 +619,11 @@ try {
     else console.log(`waterfalls-probe: CONTROL — RTTY with ${what}: ${caught[0]} (caught)`)
   }
 
-  // Check 9's control: FT at 1366×768 at 175 % as it shipped in 1.24.0 (no waterfall floor, the lower region's at 35 %).
+  // Check 9's control: FT at 1366×768 at 175 % as it shipped in 1.24.0 (no waterfall floor, the lower region's at 35 %);
+  // on its board frame, the head's fill row (the waterfall's height) with its floor taken off and nothing left above it.
   {
     const m = await measure('operate', BELOW_FLOOR, {}, async (evaluate) => {
-      await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-waterfall { min-height: 0 !important } .cockpit-lower { min-height: min(18em, calc(0.35 * var(--vh-eff))) !important }'; document.head.appendChild(s); return 1 })()`)
+      await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-waterfall { min-height: 0 !important } .cockpit-lower { min-height: min(18em, calc(0.35 * var(--vh-eff))) !important } .board-head { --board-head-fill-h: 0px !important }'; document.head.appendChild(s); return 1 })()`)
     })
     const r = m ? pictureRed(`FT at ${BELOW_FLOOR.name} (its floor taken off)`, m) : null
     if (r == null) red('CONTROL FAILED — FT with its waterfall floor taken off passed check 9; the check cannot fail')

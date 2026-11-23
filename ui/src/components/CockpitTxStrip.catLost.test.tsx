@@ -55,7 +55,8 @@ function other(over: Partial<RadioStatus>): Element {
 
 /** What the strip says: its TX state, and the words beside it (null when there are none). */
 const says = (strip: Element) => {
-  const words = strip.querySelector('.cat-txoff-note')
+  // FT's strip says it in its note cell; every other screen's beside its TX state.
+  const words = strip.querySelector('.cat-txoff-note') ?? strip.querySelector(".ftstrip-note[data-note='catoff'] > .ftstrip-note-words")
   return {
     state: strip.querySelector('.cq-statecap')!.textContent,
     words: words?.textContent ?? null,

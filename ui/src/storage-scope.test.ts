@@ -47,6 +47,14 @@ export const PER_SURFACE = [
   // The boards each frame keeps and which one it shows (features/boards/boardStore): what THIS window is
   // arranged as. A pop-out opens on the main window's boards and keeps its own from its first change.
   'nexus.boards',
+  // Which tab each tabbed cell of a board shows (features/boards/boardTabs): UI state of THIS window, never
+  // the board's, like the Awards view's tab below.
+  'nexus.boards.tabs',
+  // FT's radio line: the last other mode used, pinned as a fourth pill (features/widgets/ft/RadioLine) — what
+  // THIS window was last switched to, like its tabs.
+  'nexus.ft.lastOtherTier',
+  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head.
+  'nexus.ft.headFill',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -135,6 +143,9 @@ export const PER_SURFACE = [
   'nexus.jtty.includeTime',
   'nexus.jtty.lowerCase',
   'nexus.logbook.globespin',
+  // The width the operator dragged the log prompt to (#551, LogConfirm): a size in THIS window, fitted
+  // into it when the prompt opens, like the rail widths.
+  'nexus.logPrompt.width',
   // The 2-D maps' style, Atlas or Dark (features/mapStyle): how THIS window's flat map and 2-D globe
   // look, one record for Connect's map and the APRS map, like the Layers panel's fold.
   'nexus.map.style',

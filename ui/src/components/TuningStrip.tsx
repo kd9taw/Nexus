@@ -47,7 +47,7 @@ export function TuningStrip({
   sensitivity,
   showReadout = true,
 }: {
-  snap: AppSnapshot
+  snap: Pick<AppSnapshot, 'radio'>
   onSnap?: (s: AppSnapshot) => void
   /** Controlled tuning step (Hz), shared with scope wheel-tuning; falls back to internal state. */
   step?: number

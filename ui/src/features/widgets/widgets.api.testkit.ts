@@ -50,5 +50,10 @@ export function widgetApi(actual: Record<string, unknown>): Record<string, unkno
     getActivation: vi.fn(async () => ({ program: null, reference: null, qsoCount: 0 })),
     parksCount: vi.fn(async () => 0),
     huntedParksCount: vi.fn(async () => 0),
+    // FT's callsign card: the entity cty.dat gives the call, and no callbook answer.
+    resolveEntity: vi.fn(async () => 'United States'),
+    qrzLookup: vi.fn(async () => null),
+    // The log is not asked here: every log answer stays the empty log's (features/logAnswers `emptyAnswer`).
+    askLog: vi.fn(() => Promise.reject(new Error('no log here'))),
   }
 }

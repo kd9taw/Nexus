@@ -842,3 +842,20 @@
   justify-content: flex-end;
   margin-top: var(--space-3);
 }
+/* The FT screen's slots in the row (shell/shellSlots): the radio line's station tools and FT's board tools. Each is
+   one rigid group on the line, its controls side by side; as a block it shrank and stacked its own controls. */
+.shell-row .mode-tools,
+.shell-row .board-tools {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* FT's board tools at the row's own chip size: the cockpit header's pill metrics made the row wrap in Spanish,
+   Italian and Russian at 1366 px (shell-probe). */
+.shell-row .board-tools .clt-opt,
+.shell-row .board-tools .cockpit-map-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: calc(12px * var(--text-scale));
+}
