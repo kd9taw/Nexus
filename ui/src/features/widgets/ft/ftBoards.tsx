@@ -121,7 +121,8 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
   return out
 }
 
-/** One width class's canvas with the extras ticked on: in the last column's first cell. The callsign card stands
+/** One width class's canvas with the extras ticked on: in the last column's first cell (never Needed on this band's
+ *  own narrow column). The callsign card stands
  *  ALONE in a cell of its own at the top of its column, and the cells beside it span its row, so every cell keeps
  *  the same first widget (its React identity, boardGrid `cellKey`) at every width class: the roster and Band
  *  Activity are not remounted, and keep their sorts and filters, when the window crosses a class. At md the card,
@@ -131,7 +132,11 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
 function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier): BoardLayout {
   if (extras.length === 0) return l
   const firstCell = (x: number) => l.cells.filter((c) => c.x === x).sort((a, b) => a.y - b.y)[0]
-  const lastX = Math.max(...l.cells.map((c) => c.x))
+  // The last column that is not Needed on this band's own narrow one (the Roster board's third from lg): the extras
+  // join the decode windows' column, as they did before that column existed.
+  const cols = [...new Set(l.cells.map((c) => c.x))].sort((a, b) => b - a)
+  const neededOnly = (x: number) => l.cells.filter((c) => c.x === x).every((c) => c.items.every((i) => i.widget === 'neededBand'))
+  const lastX = cols.find((x) => !neededOnly(x)) ?? cols[0]
   const target = firstCell(lastX)
   const cardX = tier === 'md' ? Math.min(...l.cells.map((c) => c.x)) : lastX
   const ownCell = extras.includes('recall') && l.cells.every((c) => c.y === 0 && c.h === 1) && !firstCell(cardX).tabs
