@@ -179,7 +179,8 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
 - **📻 Repeaters and Memories.** Search the repeaters around any location, see them on a map, and **save
   one straight from the results**: it goes into Memories as a proper FM channel with the machine's
   shift, offset, access tone, town and links; star it there and it lands on the quick-recall strip in
-  the Phone, Operate and CW cockpits, where one click or **Ctrl+1** through **Ctrl+9** tunes it. Saved
+  the Phone, Operate and CW cockpits, where one click or **Ctrl+Shift+1** through **Ctrl+Shift+9** (**Cmd+Shift**
+  on a Mac) tunes it; on the FT screen **Ctrl+1** through **Ctrl+6** send the Tx messages, as in WSJT-X. Saved
   repeaters remember where the machine
   physically is, so Memories shows distance and bearing measured from your current grid each time,
   which means the numbers follow you when you operate portable. A per-repeater **Tune** names FM
