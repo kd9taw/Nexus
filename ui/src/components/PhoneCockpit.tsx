@@ -3699,10 +3699,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           })()}
           {/* THE VIEW CHIP: the radio's scope or the audio view, on a radio whose own scope has been
               seen here. A display choice; it sends the radio nothing. */}
-          {/* In the frame the span controls and the scope's own toolbar stand in this row (one row of chrome over the
-              picture, not three): the toolbar is the scope's, drawn here through its own host. */}
-          {inFrame && scopeSpanEl}
-          {inFrame && <div className="radio-scope-tools" ref={setScopeTools} />}
+          {/* In the frame, from 1100 px, the span controls and the scope's own toolbar stand in this row (one row of
+              chrome over the picture, not three): the toolbar is the scope's, drawn here through its own host. Below
+              it the row has no room for them, and they stand over the picture as in the cockpit. */}
+          {inFrame && chrome.wide && scopeSpanEl}
+          {inFrame && chrome.wide && <div className="radio-scope-tools" ref={setScopeTools} />}
           {rigScope && <ScopeViewChips views={PHONE_SCOPE_VIEWS} value={scopeView} onChange={setScopeView} />}
           {/* No 'Colors' label: PalettePicker is a <select> that already carries
               aria-label="Waterfall color palette (applies to all modes)" and the matching
@@ -3715,13 +3716,13 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           <PaneCloseButton title={phonePanelLabels().scope} {...closeProps('scope')} />
         </div>
         <div className="ph-scope-wrap" ref={scopeRef} title={t('phone.scope.tuneHint')}>
-          {!inFrame && scopeSpanEl}
+          {!(inFrame && chrome.wide) && scopeSpanEl}
           <PhoneScope
             // The Audio view reads the audio only, so the radio's scope never replaces it; the feed
             // is fixed for a scope's life, so the key remounts it when the view changes.
             key={audioOnlyView ? 'audio' : 'scope'}
             feed={audioOnlyView ? 'audio' : 'scope'}
-            toolbarHost={inFrame ? scopeTools : undefined}
+            toolbarHost={inFrame && chrome.wide ? scopeTools : undefined}
             hideSmeter
             wheelSliders
             active={active}
@@ -3927,6 +3928,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 {!chrome.wide && shown('txmeters') && <TxMeters radio={snap.radio} pinned controls={txMeterControls} />}
               </div>
                 {pttRow}
+              {/* The keyer and the log: the dock's cells in its row; on a narrow frame one box of one height that
+                  scrolls (cockpit-panes.css `.radio-dock-body`). */}
+              <div className="radio-dock-body">
                 <VoiceKeyerFold
                   open={hasKeyerPane}
                   onToggle={
@@ -3948,6 +3952,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   />
                 </VoiceKeyerFold>
                 <RadioDockLog pinned={!!fieldDay}>{logPane}</RadioDockLog>
+              </div>
             </RadioDock>
           }
         />

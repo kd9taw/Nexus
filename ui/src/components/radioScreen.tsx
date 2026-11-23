@@ -265,7 +265,7 @@ export function RadioDock({
   const stack = tier === 'xs' || tier === 'sm'
   return (
     <div
-      className={`cockpit-txdock radio-dock${form === 'cw' ? ' radio-dock-cw' : ''}${stack ? ` radio-dock-stack${form === 'cw' ? ' radio-dock-cw-stack' : ''}` : ''}${className ? ` ${className}` : ''}`}
+      className={`cockpit-txdock radio-dock${form === 'cw' ? ' radio-dock-cw' : ''}${stack ? ' radio-dock-stack' : ''}${className ? ` ${className}` : ''}`}
       ref={dockRef}
     >
       {children}

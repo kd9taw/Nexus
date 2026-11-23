@@ -173,8 +173,8 @@ describe('the log form is one element in the dock, one line or the whole form be
   it('Form opens and closes it without remounting the form', async () => {
     render(<PhoneCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panelsWith<string>([]) as never} framed />)
     await settle()
-    const log = frame('phone')!.querySelector<HTMLElement>(':scope > .cockpit-txdock > .radio-dock-log')!
-    expect(log, 'the log is the dock’s own child').not.toBeNull()
+    const log = frame('phone')!.querySelector<HTMLElement>(':scope > .cockpit-txdock .radio-dock-log')!
+    expect(log, 'the log is in the dock').not.toBeNull()
     const form = log.querySelector('[data-testid="log-stub"]')
     expect(log.getAttribute('data-form')).toBe('line')
     const btn = log.querySelector<HTMLButtonElement>('.radio-dock-formbtn')!
@@ -193,7 +193,7 @@ describe('the log form is one element in the dock, one line or the whole form be
     it(`${view}: while a contest runs the form stays open, and Form says so instead of closing it`, async () => {
       c.render(panelsWith<string>([]))
       await settle()
-      const log = frame(view)!.querySelector<HTMLElement>(':scope > .cockpit-txdock > .radio-dock-log')!
+      const log = frame(view)!.querySelector<HTMLElement>(':scope > .cockpit-txdock .radio-dock-log')!
       expect(log.getAttribute('data-form')).toBe('open')
       expect(log.querySelector<HTMLButtonElement>('.radio-dock-formbtn')!.disabled).toBe(true)
     })

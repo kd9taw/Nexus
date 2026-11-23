@@ -113,6 +113,12 @@
   font-size: calc(34px * var(--text-scale));
   line-height: 1.15;
 }
+/* A narrow frame: the digits one step smaller, so the dial is no taller than the room a parked strip leaves a
+   focused control. */
+.board-frame[data-frame-tier='xs'] .radio-vfo .readout.hero .readout-val,
+.board-frame[data-frame-tier='sm'] .radio-vfo .readout.hero .readout-val {
+  font-size: calc(26px * var(--text-scale));
+}
 .board-frame[data-frame-tier='lg'] .radio-vfo .readout.hero .readout-val,
 .board-frame[data-frame-tier='xl'] .radio-vfo .readout.hero .readout-val,
 .board-frame[data-frame-tier='xxl'] .radio-vfo .readout.hero .readout-val,
