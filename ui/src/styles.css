@@ -1536,58 +1536,12 @@ button.nb-chip:hover {
   cursor: crosshair;
   flex-shrink: 0;
 }
-.rotor-ring {
-  fill: none;
-  stroke: var(--border);
-  stroke-width: 1.5;
-}
-.rotor-tick {
-  stroke: var(--border-soft);
-  stroke-width: 1;
-}
-.rotor-cardinal {
-  fill: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-.rotor-needle {
-  stroke: var(--accent);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-}
-.rotor-needle.target {
-  stroke: var(--text-faint);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-}
 /* A stale reading (features/rotorLiveness): the last bearing the rotator reported, kept through a missed
    poll or two, drawn in the dim ink so it does not read as live. */
-.rotor-needle.stale {
-  stroke: var(--text-dim);
-}
 .rotor-az.stale,
 .rotor-el.stale,
 .rotor-aim-off.stale {
   color: var(--text-dim);
-}
-/* The station's bearing (line 2's call; RotorPane's header): told from the needle and the dashed target
-   needle by its shape, dotted with a bug on the rim, and by its colour, the amber role in either theme.
-   Drawn under both needles, and never a click's target, so a click on it slews as the rose does.
-   RotorPane.contrast.test.tsx measures its colour in every mode and skin. */
-.rotor-bearing {
-  pointer-events: none;
-}
-.rotor-bearing-line {
-  stroke: var(--alert-warning);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-dasharray: 0 4;
-}
-.rotor-bearing-bug {
-  fill: var(--alert-warning);
-}
-.rotor-hub {
-  fill: var(--accent);
 }
 .rotor-side {
   display: flex;
@@ -1740,15 +1694,6 @@ button.nb-chip:hover {
   width: clamp(36px, calc(36px + (var(--dash-rail-w, 300px) - 200px) * 0.2), 56px);
   height: auto;
 }
-.dash-boxes .pane-body .rotor-ring,
-.dash-boxes .pane-body .rotor-tick,
-.dash-boxes .pane-body .rotor-needle,
-.dash-boxes .pane-body .rotor-bearing-line {
-  vector-effect: non-scaling-stroke;
-}
-.dash-boxes .pane-body .rotor-cardinal {
-  font-size: 22px;
-}
 .dash-boxes .pane-body .rotor-az,
 .dash-boxes .pane-body .rotor-el,
 .dash-boxes .pane-body .rotor-entry {
@@ -1802,24 +1747,6 @@ button.nb-chip:hover {
   grid-column: 2;
   min-width: var(--rotor-rose, 0px);
   margin-right: var(--space-2);
-}
-/* Its lines thicken with it, from the widths the pane draws them at on its own 148 px rose. */
-.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-ring {
-  stroke-width: max(1.5px, calc(var(--rotor-rose, 0px) * 0.01));
-}
-.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-tick {
-  stroke-width: max(1px, calc(var(--rotor-rose, 0px) * 0.007));
-}
-.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-needle {
-  stroke-width: max(2.5px, calc(var(--rotor-rose, 0px) * 0.017));
-}
-.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-needle.target {
-  stroke-width: max(1px, calc(var(--rotor-rose, 0px) * 0.007));
-}
-/* The station's dots grow apart with them, or a big rose's would run together into a solid line. */
-.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-bearing-line {
-  stroke-width: max(1.5px, calc(var(--rotor-rose, 0px) * 0.01));
-  stroke-dasharray: 0 max(4px, calc(var(--rotor-rose, 0px) * 0.027));
 }
 .dash-boxes .pane-body .rotor-pane[data-fit] .rotor-az,
 .dash-boxes .pane-body .rotor-pane[data-fit] .rotor-el,
