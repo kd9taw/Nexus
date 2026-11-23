@@ -9,7 +9,8 @@
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, one record per screen (ftScreen `useHeadFill`).
 //   · THE VOICE KEYER'S FOLD NEVER HAPPENS BY ITSELF and never moves PTT: it is the operator's press on its own button,
 //     its state is the screen's panel record (today's ⊞ "Voice keyer" tick: hidden is folded), and the keyer stands
-//     above the PTT row in a dock that grows upward, so PTT is where it was folded or not. Folding unmounts the keyer,
+//     above the PTT row in the dock's fixed-height body (cockpit-panes.css `.radio-dock-body`), whose log form takes
+//     the room a fold frees, so the dock is one height and PTT and Stop TX are where they were. Folding unmounts the keyer,
 //     which stops a message that is playing and drops a recording in progress, exactly as hiding its pane did; the
 //     button says so before the press.
 import type { ReactNode } from 'react'

@@ -1853,19 +1853,30 @@
    THE SCOPE'S CELL (`.radio-scope-cell`): in the cockpit the scope's height is its splitter's (`--ph-scope-h`,
    `--cw-scope-h`, on the cockpit's own class); in a frame it stands in the head's scope row, whose height is the
    board's (the head divider), so it fills its widget frame and can shrink to it.
-   THE DOCK'S LOG FORM (`.ph-dock-log`): the form stands in the dock above the PTT row (or the send row), and the dock
-   grows upward, so what the form holds never moves PTT or Send; capped at a share of the window, past which it
-   scrolls its own content, so a tall callbook card can never push the dock over the canvas.
+   THE DOCK'S BODY (`.radio-dock-body`): what stands in the dock between its keys and its keep row (Phone's voice keyer
+   and log form, CW's keyer notices and log form) in ONE FIXED HEIGHT, a share of the window. So the dock's height
+   never depends on the radio, the contact or the keyer's fold: the frame's fold is judged on it and the strip parks
+   above it, and a dock that changed height with a callbook card or a fold moved Stop TX on a short window (measured,
+   radiofold probe). The log form (`.radio-dock-log`) takes what is left and scrolls its own content; the body itself
+   scrolls where the keyer alone is taller than it.
    THE STRIP'S TRANSMIT-PATH SETTINGS (`.cockpit-txstrip-extras`, CockpitTxStrip `extras`): Phone's VOX and Split,
    CW's Split, one group after the TX state, its own width, never shrunk below it. */
 .radio-scope-cell {
   flex: 1 1 0;
   min-height: 0;
 }
-.ph-dock-log {
+.radio-dock-body {
   flex: 0 0 auto;
+  height: calc(0.28 * var(--vh-eff, 100vh));
   min-height: 0;
-  max-height: calc(0.2 * var(--vh-eff, 100vh));
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  overflow-y: auto;
+}
+.radio-dock-log {
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
 }
 .cockpit-txstrip-extras {

@@ -3229,15 +3229,19 @@ export function CwCockpit({
           strip={renderTxStrip(splitEl)}
           dock={
             <div className={`cockpit-txdock${editingMacro ? ' cockpit-txdock-editing' : ''}`} ref={dockRef}>
-              {keyerNotes}
               {!chrome.wide && shown('txmeters') && <TxMeters radio={snap.radio} pinned />}
               <div className="cw-dock-settings">
                 {keyerSelect}
                 {profileSelect}
               </div>
               {dockKeys}
-              {/* THE LOG FORM, above the send row: it grows with what it holds, and the dock grows upward. */}
-              <div className="ph-dock-log">{logPane}</div>
+              {/* THE DOCK'S BODY, one fixed height (cockpit-panes.css `.radio-dock-body`): the keyer's notices and the log
+                  form, which takes what they leave and scrolls. Neither a notice coming or going nor what the form holds
+                  changes the dock's height, so neither moves Send, the frame's fold or the strip parked above the dock. */}
+              <div className="radio-dock-body">
+                {keyerNotes}
+                <div className="radio-dock-log">{logPane}</div>
+              </div>
               {sendRow}
             </div>
           }

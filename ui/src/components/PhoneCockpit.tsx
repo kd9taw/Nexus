@@ -3668,7 +3668,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             <div className="cockpit-txdock">
               {!chrome.wide && txContract}
               {!chrome.wide && shown('txmeters') && <TxMeters radio={snap.radio} pinned controls={txMeterControls} />}
-              {/* THE VOICE KEYER, folded to one button or open, above the PTT row so neither form moves PTT. */}
+              {/* THE DOCK'S BODY, one fixed height (cockpit-panes.css `.radio-dock-body`): the voice keyer, folded to one
+                  button or open, and the log form under it, which takes what the keyer leaves and scrolls. Neither the
+                  fold nor what the form holds changes the dock's height, so neither moves PTT, the frame's fold or the
+                  strip parked above the dock. */}
+              <div className="radio-dock-body">
               <VoiceKeyerFold
                 open={hasKeyerPane}
                 onToggle={
@@ -3689,8 +3693,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   }}
                 />
               </VoiceKeyerFold>
-              {/* THE LOG FORM, above the PTT row: it grows with what it holds, and the dock grows upward. */}
-              <div className="ph-dock-log">{logPane}</div>
+              <div className="radio-dock-log">{logPane}</div>
+              </div>
               {pttRow}
             </div>
           }
