@@ -33,7 +33,10 @@ describe('the frame panes are registered', () => {
       expect(e!.transmits, id).toBe('never')
       expect(e!.title.length, `${id} has a title`).toBeGreaterThan(0)
     }
-    for (const id of OWN) expect(widgetById(id)!.source === 'cockpit' && widgetById(id)!.ownFrame, id).toBe(true)
+    for (const id of OWN) {
+      const e = widgetById(id)!
+      expect(e.source === 'cockpit' && e.ownFrame === true, id).toBe(true)
+    }
   })
 
   it('stand in the Phone and CW frames only, each in its own screen', () => {

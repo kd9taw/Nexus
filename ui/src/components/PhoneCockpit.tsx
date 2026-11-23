@@ -3694,8 +3694,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           panels={
             host && panels ? (
               <PanelsMenu
-                // The voice keyer folds in the dock (its own button): no tick for it here.
-                items={host.menuItems.filter((i) => i.id !== 'voiceKeyer')}
+                // The Voice Keyer tick stays: in the frame it folds and unfolds the keyer in the dock, as the dock's
+                // own fold button does (one state, the panel record's), and carries the same note.
+                items={host.menuItems}
                 onToggle={(id, show) => panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
