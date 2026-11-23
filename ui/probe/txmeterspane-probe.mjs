@@ -6,7 +6,8 @@
 // smaller than it was, in a shorter pane. The probe serves the REAL app
 // (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for probe/waterfalls-api.ts,
 // keys the radio with readings (100 W, ALC 30 %, SWR 1.2:1), opens FT8, Phone, CW and SSTV with the large meters
-// pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768, the
+// pane ticked (FT8 and SSTV are digital: their pane is bars and numbers, held to having no face and to check 3 alone;
+// the dial's checks are Phone's and CW's) and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768, the
 // comfort floor, to 4K at 200 %, the app's own scale left to fit itself), and asserts:
 //   1. THE DIAL IS HALF: each face's scale arc on screen is 50 % ± 5 points (± 10 % of the half) of 1.24.0's on the
 //      same page (BEFORE), in width and in height. ON THE ONE PAGE WHERE 1.24.0'S OWN FACE WAS SQUEEZED (UNSQUEEZED,
@@ -78,6 +79,9 @@ const VIEWS = [
   ['CW', 'cw', 'cw'],
   ['SSTV', 'sstv', 'sstv'],
 ]
+/** The digital cockpits among them: their pane draws bars and numbers and no face (the operator, 2026-11-22: no analog
+ *  element in a digital cockpit, src/analogFaces.ts), so they are held to that and to check 3, not to the dial's checks. */
+const DIGITAL = new Set(['FT8', 'SSTV'])
 const RADIO = { rigKeyed: true, transmitting: true, txPoW: 100, txAlc: 0.3, txSwr: 1.2, swrScaleVerified: true, ratedWatts: Number(process.env.PROBE_TXMETERSPANE_RATED ?? 100) }
 const PRINT = process.env.PROBE_TXMETERSPANE_PRINT === '1'
 const ONLY = process.env.PROBE_TXMETERSPANE_ONLY ?? null
@@ -90,7 +94,9 @@ const MEASURE = `(async () => {
   const pane = [...document.querySelectorAll('[data-pane="txMetersPane"]')].find(vis)
   if (!pane) return null
   const faces = [...pane.querySelectorAll('.txmeters-pane-meter')]
-  if (faces.length !== 3) return null
+  // A digital cockpit's pane (FT, SSTV) is bars and numbers, no face at all; Phone's and CW's has the three faces.
+  const bars = pane.querySelector('.ph-txmeters') != null
+  if (faces.length !== 3 && !bars) return null
   const shell = pane.closest('main')
   const body = pane.querySelector('.pane-body') ?? pane
   const R = (q) => ({ l: q.left, t: q.top, r: q.right, b: q.bottom, w: q.width, h: q.height })
@@ -114,6 +120,8 @@ const MEASURE = `(async () => {
   // Where everything stands with no scroll moved, then the pane brought into view (the operator scrolls to it
   // where it stands below the fold) for its faces, and every scroller put back.
   const layout = {
+    bars,
+    faceCount: faces.length,
     vp: document.documentElement.getAttribute('data-viewport'),
     pane: round(rect(pane)),
     panes: [...shell.querySelectorAll('[data-pane]')].filter((p) => vis(p) && p !== pane && !p.contains(pane) && !pane.contains(p))
@@ -169,7 +177,7 @@ const MEASURE = `(async () => {
   const out = {
     ...layout,
     seenAt: round(rect(pane)),
-    faces: faces.map((f) => {
+    faces: (faces.length === 3 ? faces : []).map((f) => {
       const box = rect(f)
       const arc = rect(f.querySelector('.ph-txneedle-scale'))
       const label = glyph(f.querySelector('.txmeters-pane-label'))
@@ -256,7 +264,7 @@ const browser = await chrome()
 
 /** One page: `hash` in a W×H window at `zoom`, the meters pane ticked, measured once it settles. `css` is planted
  *  once the pane has drawn. */
-async function measure(hash, view, [W, H, dpr = 1], css = null, hidden = false) {
+async function measure(hash, view, [W, H, dpr = 1], css = null, hidden = false, plant = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -299,6 +307,7 @@ async function measure(hash, view, [W, H, dpr = 1], css = null, hidden = false) 
     }
     if (!m) return null
     if (css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    if (plant) await evaluate(`(() => { ${plant}; return 1 })()`)
     let last = null
     for (let i = 0; i < 40; i++) {
       await sleep(250)
@@ -407,6 +416,33 @@ function safetyFaults(tag, m, bare) {
   return f.map((s) => `${tag}: ${s}`)
 }
 
+/** What is wrong with a digital cockpit's page: a face drawn at all, the pane not bars, and check 3 (its room against
+ *  the same page with the pane hidden: no floor changed, nothing outside its column giving up room, the TX strip and
+ *  Stop TX unmoved); under the comfort floor, the transmit half alone. Empty when nothing is. */
+function digitalFaults(tag, m, bare, view, under) {
+  const f = []
+  if (!m.bars || m.faceCount) f.push(`the pane draws ${m.faceCount} needle face(s): a digital cockpit's is bars and numbers`)
+  if (under) return [...f.map((s) => `${tag}: ${s}`), ...safetyFaults(tag, m, bare)]
+  if (!bare) f.push('the page never drew with the pane hidden')
+  else {
+    const was = Object.fromEntries(bare.floors)
+    for (const [id, v] of m.floors) if (was[id] != null && v !== was[id]) f.push(`the ${id} pane's computed floor is ${v} with the pane, ${was[id]} without`)
+    const h0 = Object.fromEntries(bare.panes)
+    const shared = new Set(SHARED[view] ?? [])
+    let given = 0
+    for (const [id, h] of m.panes) {
+      const lost = Math.max(0, (h0[id] ?? h) - h)
+      if (shared.has(id)) given += lost
+      else if (lost > 1) f.push(`the ${id} pane gives up ${lost} px to the pane (it shares no column with it)`)
+    }
+    if (given > m.pane.h + 16) f.push(`the panes sharing its column give up ${given} px for a ${m.pane.h} px pane`)
+    if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
+    else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
+    if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
+  }
+  return f.map((s) => `${tag}: ${s}`)
+}
+
 /** What is wrong with one page: its dial and readout against 1.24.0's (`before`), its room against the same page with
  *  the pane hidden (`bare`); empty when nothing is. */
 function faults(tag, m, before, bare, view = null) {
@@ -472,6 +508,11 @@ try {
     }
     const before = BEFORE[tag]
     const bare = await measure(hash, view, [w, h, dpr], null, true)
+    if (DIGITAL.has(name)) {
+      console.log(`txmeterspane-probe: ${tag} (${m.vp}): pane ${m.pane.h} px of bars (${m.faceCount} faces); Stop TX at ${m.stop?.at} (hidden: ${bare?.stop.at})`)
+      for (const r of digitalFaults(`${tag}${w < 1366 || h < 768 ? ' (under the comfort floor)' : ''}`, m, bare, view, w < 1366 || h < 768)) red(r)
+      continue
+    }
     const face = m.faces[0]
     const h0 = Object.fromEntries(bare?.panes ?? [])
     const gains = m.panes.filter(([id, h]) => h0[id] != null && h !== h0[id]).map(([id, h]) => `${id} ${h - h0[id] > 0 ? '+' : ''}${h - h0[id]}`)
@@ -482,20 +523,21 @@ try {
   }
   if (!PRINT && !ONLY) {
     // THE CONTROL: 1.24.0's dial drawn back (the dial's own scale planted away) must fail check 1.
-    const tag = 'FT8 1920×1080 @100 %'
-    const m = await measure('operate', 'operate', [1920, 1080, 1], '.txmeters-pane-dial { transform: none !important }')
+    const tag = 'Phone 1920×1080 @100 %'
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '.txmeters-pane-dial { transform: none !important }')
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL 1.24.0's dial drawn back: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => s.includes('dial is'))) red("CONTROL FAILED: 1.24.0's dial drawn back was not seen; the check cannot fail")
   }
   if (!PRINT && !ONLY) {
-    // THE SAME CONTROL ON THE PAGE WHOSE UPPER BOUND IS THE UNSQUEEZED FACE (FT at the floor): 1.24.0's dial drawn back
-    // there must fail check 1 too, or the wider bound would have made the page unable to fail.
-    const tag = 'FT8 1366×768 @175 %'
-    const m = await measure('operate', 'operate', [780, 438, 1.75], '.txmeters-pane-dial { transform: none !important }')
-    const caught = m ? faults(tag, m, BEFORE[tag]) : []
-    console.log(`txmeterspane-probe: CONTROL 1.24.0's dial drawn back on FT at the floor: caught ${JSON.stringify(caught.filter((s) => s.includes('dial is')))}`)
-    if (!caught.some((s) => s.includes('dial is'))) red("CONTROL FAILED: 1.24.0's dial drawn back on FT at the floor was not seen; the check cannot fail there")
+    // THE DIGITAL PANE'S CONTROL: a needle face planted in FT's pane must be caught (FT draws no dial of its own now, so
+    // the unsqueezed-face control that stood here has nothing to hold).
+    const tag = 'FT8 1920×1080 @100 %'
+    const bare = await measure('operate', 'operate', [1920, 1080, 1], null, true)
+    const m = await measure('operate', 'operate', [1920, 1080, 1], null, false, `const f = document.createElement('div'); f.className = 'txmeters-pane-meter'; document.querySelector('[data-pane="txMetersPane"] .pane-body')?.appendChild(f)`)
+    const caught = m ? digitalFaults(tag, m, bare, 'operate', false) : ['the page never drew']
+    console.log(`txmeterspane-probe: CONTROL a face planted in FT's pane: caught ${JSON.stringify(caught.filter((x) => x.includes('face')))}`)
+    if (!caught.some((x) => x.includes('needle face'))) red("CONTROL FAILED: a face in FT's pane was not seen; the digital check cannot fail")
   }
   if (!PRINT && !ONLY) {
     // CHECK 3'S CONTROL: 150 px stolen from Phone's log by the pane's page alone (a planted margin under the log, which
@@ -509,16 +551,16 @@ try {
   }
   if (!PRINT && !ONLY) {
     // THE NUMBERS' CONTROL: the scale's numbers planted at twice 1.24.0's size must be caught crowding one another.
-    const tag = 'FT8 1366×768 @175 %'
-    const m = await measure('operate', 'operate', [780, 438, 1.75], '.txmeters-pane-scale { font-size: 9.2px !important }')
+    const tag = 'Phone 1366×768 @175 %'
+    const m = await measure('phone', 'phone', [780, 438, 1.75], '.txmeters-pane-scale { font-size: 9.2px !important }')
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL the scale's numbers at twice 1.24.0's size: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => s.includes('scale numbers overlap') || s.includes('needle crosses'))) red("CONTROL FAILED: crowded scale numbers were not seen; the check cannot fail")
   }
   if (!PRINT && !ONLY) {
     // THE NUMBERS' HEIGHT CONTROL: the scale's numbers planted at half 1.24.0's size must be caught as smaller.
-    const tag = 'FT8 1920×1080 @100 %'
-    const m = await measure('operate', 'operate', [1920, 1080, 1], '.txmeters-pane-scale { font-size: 2.3px !important }')
+    const tag = 'Phone 1920×1080 @100 %'
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '.txmeters-pane-scale { font-size: 2.3px !important }')
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL the scale's numbers at half 1.24.0's size: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => /scale numbers are .* under 1\.24\.0's/.test(s))) red("CONTROL FAILED: halved scale numbers were not seen; the check cannot fail")
