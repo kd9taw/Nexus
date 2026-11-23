@@ -16442,4 +16442,6 @@ export const EN = {
   'frame.moved.memKeys.what': 'Recalling a favourite memory by key',
   'frame.moved.memKeys.from': 'Ctrl+1 to Ctrl+9',
   'frame.moved.memKeys.to': 'Ctrl+Shift+1 to Ctrl+Shift+9 (Ctrl+1 to Ctrl+6 now send FT\'s Tx rows)',
+  'signals.list.classic.label': 'Classic highlighting',
+  'signals.list.classic.hint': 'Fill the whole row in its meaning\'s colour, as WSJT-X does, instead of a bar at its edge and a faint wash. One switch for every feed that uses this list; Needed on this band keeps its bars.',
 } satisfies Record<string, Message>

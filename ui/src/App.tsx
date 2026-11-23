@@ -79,6 +79,7 @@ import { foldRetiredWantedList } from './features/watchlistFold'
 import { useTheme } from './useTheme'
 import { useContrastPrefs } from './useFieldMode'
 import { usePaletteRoles } from './usePaletteRoles'
+import { useSignalTokens } from './features/signalTokens'
 import { useSkin } from './useSkin'
 import { useNight } from './useNight'
 import { useScale } from './useScale'
@@ -403,6 +404,9 @@ function App() {
   // The colour roles (Settings ▸ Appearance ▸ Colours): App is their one writer, and Settings is
   // handed the picks and the setter, the same way it gets the theme.
   const { palette, setPreset: setPalettePreset } = usePaletteRoles()
+  // The decode highlighting list's colours, fitted to the theme on screen: App is the one writer of the
+  // `--sig-*` tokens on <html> (features/signalTokens), which FT's feeds read.
+  useSignalTokens()
   const {
     scale,
     mode: scaleMode,

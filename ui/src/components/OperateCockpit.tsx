@@ -101,6 +101,8 @@ import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
+import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
+import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -1573,6 +1575,10 @@ export function OperateCockpit({
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
   const [headFill, setHeadFill] = useFtHeadFill()
   const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
+  // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
+  // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
+  const signalOrder = useHighlightOrder()
+  const classicHighlight = useSignalHighlights().classic
   // Needed on this band is kept unless unticked, and placed at every width once ticked (see `neededHere` above).
   const shownKey = FT_TOGGLED.filter((id) => (id === 'neededBand' ? !neededOff : shown(id as OperatePanelId))).join(',')
   const board = useMemo(() => {
@@ -1694,11 +1700,13 @@ export function OperateCockpit({
     ) : undefined
     return (
       <FtFrameProvider actions={frameActions}>
+        <SignalOrderProvider value={signalOrder}>
         <BoardFrame
           frame="ft"
           board={board}
           factory
           catalog={WIDGET_CATALOG}
+          highlight={classicHighlight ? 'classic' : undefined}
           renderWidget={renderFtWidget}
           tabLabel={ftTabLabel}
           onCanvasTier={setCanvasTier}
@@ -1723,6 +1731,7 @@ export function OperateCockpit({
             />
           }
         />
+        </SignalOrderProvider>
         <FtBoardTools
           active={active}
           layout={layoutMode}

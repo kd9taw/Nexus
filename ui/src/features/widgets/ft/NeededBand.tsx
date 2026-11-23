@@ -28,6 +28,8 @@ import { selectStation, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
 import { neededOnBand, type NeededCard } from './neededBand'
+import { useSignalOrder } from '../../signalOrder'
+import { leadSignal, stationSignals } from '../../needSignals'
 import './neededBand.css'
 
 const NO_IGNORES: ReadonlySet<string> = new Set()
@@ -67,6 +69,7 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
   const { station } = useWidgetSelection()
   const got = useNeededCards()
   const cards = got?.cards ?? []
+  const signalOrder = useSignalOrder()
   const select = (call: string) => {
     selectStation(call)
     frame.onSelectStation?.(call)
@@ -99,11 +102,13 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
           {cards.map((c, i) => {
             const chip = c.lead ? NEED_CHIP[c.lead] : NEED_CHIP.Wanted
             const rp = roving.rowProps(i)
+            const signal = signalOrder ? leadSignal(stationSignals(c.tags, c.watch), signalOrder) : null
             const meta = [c.grid, c.entity, `${c.snr > 0 ? '+' : ''}${c.snr}`].filter(Boolean).join(' · ')
             return (
               <div
                 key={c.call}
                 role="option"
+                data-signal={signal ?? undefined}
                 aria-selected={c.call === station}
                 aria-label={t('neededBand.card.aria', { call: c.call, need: chip.label, meta })}
                 className={`nb-card need-${chip.cls}${c.call === station ? ' selected' : ''}`}

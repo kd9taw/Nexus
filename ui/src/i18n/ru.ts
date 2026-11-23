@@ -10887,4 +10887,6 @@ export const RU: PartialCatalog = {
   "frame.moved.memKeys.what": "Вызов избранной ячейки памяти клавишей",
   "frame.moved.memKeys.from": "Ctrl+1 – Ctrl+9",
   "frame.moved.memKeys.to": "Ctrl+Shift+1 – Ctrl+Shift+9 (Ctrl+1 – Ctrl+6 теперь передают строки Tx в FT)",
+  "signals.list.classic.label": "Классическая подсветка",
+  "signals.list.classic.hint": "Заливать всю строку цветом её значения, как WSJT-X, вместо полосы у края и лёгкого фона. Один переключатель для всех списков, которые используют эту подсветку; «Нужные на этом диапазоне» сохраняет полосы.",
 }

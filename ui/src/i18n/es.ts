@@ -10924,4 +10924,6 @@ export const ES: PartialCatalog = {
   "frame.moved.memKeys.what": "Recuperar una memoria favorita con una tecla",
   "frame.moved.memKeys.from": "Ctrl+1 a Ctrl+9",
   "frame.moved.memKeys.to": "Ctrl+Mayús+1 a Ctrl+Mayús+9 (Ctrl+1 a Ctrl+6 envían ahora las filas Tx de FT)",
+  "signals.list.classic.label": "Resaltado clásico",
+  "signals.list.classic.hint": "Rellenar toda la fila con el color de su significado, como WSJT-X, en lugar de una barra en el borde y un tinte suave. Un interruptor para todas las listas que usan esta lista; Necesarios en esta banda conserva sus barras.",
 }

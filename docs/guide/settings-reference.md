@@ -2950,6 +2950,26 @@ colour already is. The transmit red (including the ON AIR sign), the alert
 orange and the Needed colours stay fixed and have no setting, so a keyed
 transmitter and an alert always look the same.
 
+### Decode highlighting
+
+Which meanings colour a decode row, in what colour, and which one wins when
+several apply, the way WSJT-X's own highlighting list works. Start from a
+preset: **Nexus standard** (CQ green, a message to your call red, your own
+transmission yellow, a new DXCC magenta, a new CQ zone violet, a new grid
+orange, a new US state teal), **WSJT-X** and **WSJT-X Default 2** (WSJT-X's two
+factory tables, colour for colour), **GridTracker** (its roster colours) or
+**Nexus classic** (the colours Nexus used before). Then switch any meaning on or
+off, pick its colour, and move it up or down with the arrows: a row takes the
+colour of the highest meaning that applies to it, and every other one still
+shows as its text tag. A paler shade is the same meaning on this band or mode.
+A row says so when its colour cannot be made readable in the theme you use.
+Picking a preset again starts over from it. By default a row shows its colour
+as a bar at its left edge and a faint wash, with the text in the theme's own
+ink; **Classic highlighting** fills the whole row in the colour instead, as
+WSJT-X does (Needed on this band keeps its bars). The FT screen's Band
+Activity, Rx Frequency, Call Roster, Stations and Needed on this band follow
+this list. Remembered per computer.
+
 ### Waterfall & scopes
 
 The colours of the waterfalls and scopes, the same two settings as the palette

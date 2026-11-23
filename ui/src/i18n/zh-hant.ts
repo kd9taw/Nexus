@@ -10880,4 +10880,6 @@ export const ZH_HANT: PartialCatalog = {
   "frame.moved.memKeys.what": "用按鍵呼叫收藏的儲存頻道",
   "frame.moved.memKeys.from": "Ctrl+1 至 Ctrl+9",
   "frame.moved.memKeys.to": "Ctrl+Shift+1 至 Ctrl+Shift+9（Ctrl+1 至 Ctrl+6 現在發送 FT 的 Tx 行）",
+  "signals.list.classic.label": "經典醒目提示",
+  "signals.list.classic.hint": "像 WSJT-X 那樣用其含義的顏色填滿整行，而不是邊緣的色條和淡淡的底色。對所有使用此清單的清單統一生效；「本波段需求」保留色條。",
 }

@@ -6,6 +6,8 @@
 //     canvas are the board's two regions (BoardCanvas `BoardHead`, `BoardCanvas`); the radio line and
 //     the waterfall are widgets in the head, so nothing above the strip is a frame prop. An empty head
 //     draws nothing and the strip stands at the top.
+//   · HOW ITS FEEDS PAINT A ROW'S MEANING (`data-highlight`): absent the calm look, 'classic' full-row fills.
+//     The host passes it; it changes colours only (features/widgets/ft/ftSignals.css).
 //   · THE FRAME'S OWN WIDTH CLASS (`data-frame-tier`): the size class of the frame's own measured
 //     width (useViewport `classifyViewport`), not the window's, because a side column can stand
 //     beside the frame at any size. With nothing beside it, it is the window's `data-viewport`.
@@ -56,6 +58,9 @@ interface CanvasProps {
   tabLabel?: (item: ResolvedItem) => ReactNode
   /** Told the width class the canvas draws (see `BoardCanvas`). */
   onCanvasTier?: (tier: BoardTier | null) => void
+  /** How the feeds in the frame paint their rows' meanings (`data-highlight`): 'classic' for full-row fills;
+   *  absent, the calm bar and wash (features/signalHighlights `classic`). Colour only: no box changes with it. */
+  highlight?: 'classic'
 }
 
 export type BoardFrameProps =
@@ -144,13 +149,13 @@ export function BoardFrame(props: BoardFrameProps) {
   const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} />
   if (props.frame === 'free') {
     return (
-      <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>
+      <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined} data-highlight={props.highlight}>
         <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
       </main>
     )
   }
   return (
-    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>
+    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined} data-highlight={props.highlight}>
       {/* Keyed by the board: a board with a head after one without measures its own head from the start. */}
       <FrameCtx.Provider value={info}>
         <BoardHead key={props.board.id} {...region} onHeadFill={props.onHeadFill} />

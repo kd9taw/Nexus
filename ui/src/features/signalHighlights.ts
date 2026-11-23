@@ -9,11 +9,13 @@
 //     dropped, a meaning the stored order lacks (one added by a later release) joins at its preset's
 //     place, and a colour that is not a plain #rrggbb is ignored;
 //   · every write goes through `useSignalHighlights`, the list's one writer per document, and a write
-//     tells every other window (the storage event), so a pop-out agrees.
+//     tells every other window (the storage event), so a pop-out agrees;
+//   · CLASSIC HIGHLIGHTING (`classic`) is kept with the list, one switch for every feed: the rows paint
+//     their meaning's colour as a full-row fill, as WSJT-X does, instead of the calm bar and wash. Picking a
+//     preset keeps it, as it is how the rows are drawn, not a colour.
 //
-// Nothing renders from the list yet: the feeds take it when the redesign re-points them at the
-// signals module.
-import { useCallback, useEffect, useState } from 'react'
+// FT's feeds in its board frame render from the list (features/needSignals, features/signalTokens).
+import { useSyncExternalStore } from 'react'
 import { DEFAULT_PRESET, SIGNALS, SIGNAL_PRESETS, type SignalId, type SignalPreset } from '../tokens/signals'
 
 // ⚠️ The localStorage calls name HIGHLIGHTS_KEY directly: storage-scope.test.ts resolves a key only
@@ -29,6 +31,8 @@ export interface StoredHighlights {
   enabled?: SignalId[]
   /** Colours picked by hand, by meaning (the fill, #rrggbb). */
   colours?: Partial<Record<SignalId, string>>
+  /** Classic highlighting: full-row fills (see the header). Absent is the calm look. */
+  classic?: boolean
 }
 
 /** One row of the list as the operator sees it. */
@@ -80,6 +84,7 @@ function read(): StoredHighlights | null {
       order: Array.isArray(o.order) ? o.order.filter(isId) : undefined,
       enabled: Array.isArray(o.enabled) ? o.enabled.filter(isId) : undefined,
       colours: colours ? Object.fromEntries(Object.entries(colours).filter(([id, c]) => isId(id) && isHex(c))) : undefined,
+      ...(o.classic === true ? { classic: true } : {}),
     }
   } catch {
     return null
@@ -98,6 +103,9 @@ function write(next: StoredHighlights | null): void {
 export interface SignalHighlights {
   preset: PresetId
   rows: HighlightRow[]
+  /** Classic highlighting is on (see the header). */
+  classic: boolean
+  setClassic: (on: boolean) => void
   /** Start again from a preset: its order, its switches, its colours. The standard stores nothing. */
   pickPreset: (id: PresetId) => void
   setEnabled: (id: SignalId, on: boolean) => void
@@ -107,35 +115,67 @@ export interface SignalHighlights {
   setColour: (id: SignalId, hex: string | null) => void
 }
 
+// ONE LIST PER DOCUMENT. Every reader in this window (the Settings section, the feeds, the token writer) shares
+// one copy, so a change made in Settings reaches the feeds at once; another window's change arrives by the
+// storage event. Read when the first reader subscribes, and forgotten when the last one goes.
+let cached: StoredHighlights | null | undefined
+const readers = new Set<() => void>()
+const snapshot = (): StoredHighlights | null => {
+  if (cached === undefined) cached = read()
+  return cached
+}
+const tell = () => {
+  for (const r of readers) r()
+}
+const onStorage = (e: StorageEvent) => {
+  if (e.key !== HIGHLIGHTS_KEY) return
+  cached = read()
+  tell()
+}
+function subscribe(r: () => void): () => void {
+  readers.add(r)
+  if (readers.size === 1) window.addEventListener('storage', onStorage)
+  return () => {
+    readers.delete(r)
+    if (readers.size > 0) return
+    window.removeEventListener('storage', onStorage)
+    cached = undefined
+  }
+}
+function commit(next: StoredHighlights | null): void {
+  write(next)
+  cached = next
+  tell()
+}
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
+  cached = undefined
+})
+
 export function useSignalHighlights(): SignalHighlights {
-  const [stored, setStored] = useState<StoredHighlights | null>(read)
-
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === HIGHLIGHTS_KEY) setStored(read())
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [])
-
-  const commit = useCallback((next: StoredHighlights | null) => {
-    write(next)
-    setStored(next)
-  }, [])
+  const stored = useSyncExternalStore(subscribe, snapshot, () => null)
 
   const rows = rowsOf(stored)
   const preset = presetOf(stored?.preset).id
+  const classic = stored?.classic === true
   const base = (): StoredHighlights => ({
     preset,
     order: rows.map((r) => r.id),
     enabled: rows.filter((r) => r.enabled).map((r) => r.id),
     colours: { ...(stored?.colours ?? {}) },
+    ...(classic ? { classic: true } : {}),
   })
 
   return {
     preset,
     rows,
-    pickPreset: (id) => commit(id === DEFAULT_PRESET.id ? null : { preset: id }),
+    classic,
+    setClassic: (on) => {
+      const { classic: _was, ...rest } = stored ?? { preset }
+      const next: StoredHighlights = on ? { ...rest, classic: true } : rest
+      // The standard with nothing changed stores nothing, as a preset pick does.
+      commit(next.preset === DEFAULT_PRESET.id && Object.values(next).filter((v) => v !== undefined).length === 1 ? null : next)
+    },
+    pickPreset: (id) => commit(id === DEFAULT_PRESET.id && !classic ? null : { preset: id, ...(classic ? { classic: true } : {}) }),
     setEnabled: (id, on) => {
       const next = base()
       next.enabled = on ? [...next.enabled!, id] : next.enabled!.filter((x) => x !== id)

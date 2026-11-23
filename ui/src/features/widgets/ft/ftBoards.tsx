@@ -28,6 +28,7 @@ import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
 import { CARD_LINE_KEY } from './FtWidgets'
+import './ftSignals.css'
 
 const item = (widget: string, weight?: number): BoardItem => (weight === undefined ? { key: widget, widget } : { key: widget, widget, weight })
 const cell = (x: number, y: number, items: BoardItem[], tabs = false): BoardCell => ({ x, y, w: 1, h: 1, items, ...(tabs ? { tabs: true as const } : {}) })

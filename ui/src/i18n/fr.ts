@@ -10924,4 +10924,6 @@ export const FR: PartialCatalog = {
   "frame.moved.memKeys.what": "Rappeler une mémoire favorite au clavier",
   "frame.moved.memKeys.from": "Ctrl+1 à Ctrl+9",
   "frame.moved.memKeys.to": "Ctrl+Maj+1 à Ctrl+Maj+9 (Ctrl+1 à Ctrl+6 envoient maintenant les lignes Tx de FT)",
+  "signals.list.classic.label": "Surlignage classique",
+  "signals.list.classic.hint": "Remplir toute la ligne de la couleur de sa signification, comme WSJT-X, au lieu d’une barre sur le bord et d’une teinte légère. Un seul réglage pour toutes les listes qui l’utilisent ; Manquants sur cette bande garde ses barres.",
 }

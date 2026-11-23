@@ -10914,4 +10914,6 @@ export const DE: PartialCatalog = {
   "frame.moved.memKeys.what": "Einen Favoriten-Speicher per Taste abrufen",
   "frame.moved.memKeys.from": "Strg+1 bis Strg+9",
   "frame.moved.memKeys.to": "Strg+Umschalt+1 bis Strg+Umschalt+9 (Strg+1 bis Strg+6 senden jetzt die Tx-Zeilen von FT)",
+  "signals.list.classic.label": "Klassische Hervorhebung",
+  "signals.list.classic.hint": "Die ganze Zeile in der Farbe ihrer Bedeutung füllen, wie WSJT-X, statt eines Balkens am Rand und eines zarten Hintergrunds. Ein Schalter für jede Liste, die diese Hervorhebung nutzt; „Auf diesem Band benötigt“ behält seine Balken.",
 }

@@ -10886,4 +10886,6 @@ export const IT: PartialCatalog = {
   "frame.moved.memKeys.what": "Richiamare una memoria preferita da tastiera",
   "frame.moved.memKeys.from": "Ctrl+1 – Ctrl+9",
   "frame.moved.memKeys.to": "Ctrl+Maiusc+1 – Ctrl+Maiusc+9 (Ctrl+1 – Ctrl+6 ora inviano le righe Tx di FT)",
+  "signals.list.classic.label": "Evidenziazione classica",
+  "signals.list.classic.hint": "Riempire tutta la riga con il colore del suo significato, come WSJT-X, invece di una barra sul bordo e di una tinta leggera. Un solo interruttore per ogni elenco che usa questa lista; Mancanti su questa banda mantiene le barre.",
 }

@@ -10907,4 +10907,6 @@ export const JA: PartialCatalog = {
   "frame.moved.memKeys.what": "キーでお気に入りメモリーを呼び出す",
   "frame.moved.memKeys.from": "Ctrl+1～Ctrl+9",
   "frame.moved.memKeys.to": "Ctrl+Shift+1～Ctrl+Shift+9（Ctrl+1～Ctrl+6 は FT の Tx 行の送信になりました）",
+  "signals.list.classic.label": "クラシック表示",
+  "signals.list.classic.hint": "WSJT-X のように、端のバーと淡い背景の代わりに、行全体をその意味の色で塗りつぶします。このリストを使うすべての一覧に共通の設定です。「このバンドの未交信」はバー表示のままです。",
 }
