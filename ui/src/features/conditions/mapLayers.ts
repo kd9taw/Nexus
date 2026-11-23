@@ -10,7 +10,7 @@
 //   · EVERY LAYER EITHER ENGINE HAS IS HERE (mapLayers.test.ts reads both engines' own key lists), so a layer
 //     added to a map without an entry here is a red test, never a layer the bar cannot reach.
 import { t } from '../../i18n'
-import type { LayerKey } from '../../components/MapView'
+import type { LayerKey } from '../mapLayerTable'
 import type { GlobeLayers } from '../globeLayers'
 
 export type MapLayerGroup = 'sky' | 'prop' | 'stations' | 'reference'

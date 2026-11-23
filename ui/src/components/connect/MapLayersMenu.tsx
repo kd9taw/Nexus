@@ -14,7 +14,7 @@
 //   · Nothing here transmits.
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MapIntent } from '../MapView'
-import { intentMapLayers, setIntentMapLayer, setIntentMapLayerOpacity } from '../MapView'
+import { intentMapLayers, setIntentMapLayer, setIntentMapLayerOpacity } from '../../features/mapLayerTable'
 import { loadGlobeLayers, setGlobeLayer } from '../../features/globeLayers'
 import { MAP_LAYERS, MAP_LAYER_GROUPS, layerUnavailable, type MapLayerEntry, type MapLayerGroup } from '../../features/conditions/mapLayers'
 import { t } from '../../i18n'

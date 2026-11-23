@@ -60,7 +60,7 @@ export interface OldConditions {
 
 /** Whether this window (or the main window it inherits from) ever stored any part of a Conditions layout. */
 function storedAnything(): boolean {
-  return ['nexus.connect.config', 'nexus.connect.railWidths', BAR_KEY].some((k) => surfaceGet(k) != null) || loadPanelRecordStored()
+  return surfaceGet('nexus.connect.config') != null || surfaceGet('nexus.connect.railWidths') != null || surfaceGet(BAR_KEY) != null || loadPanelRecordStored()
 }
 
 /** The panel record's own key, stored for this window or the main one. */

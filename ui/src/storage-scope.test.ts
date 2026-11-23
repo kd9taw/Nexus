@@ -47,6 +47,9 @@ export const PER_SURFACE = [
   // The boards each frame keeps and which one it shows (features/boards/boardStore): what THIS window is
   // arranged as. A pop-out opens on the main window's boards and keeps its own from its first change.
   'nexus.boards',
+  // Conditions' board record (features/conditions/conditionsBoardState): the board THIS window shows, the
+  // operator's changes beside each factory board and the personal board migrated from its old layout.
+  'nexus.conditions.boards',
   // Which tab each tabbed cell of a board shows (features/boards/boardTabs): UI state of THIS window, never
   // the board's, like the Awards view's tab below.
   'nexus.boards.tabs',
