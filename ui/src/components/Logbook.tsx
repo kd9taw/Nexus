@@ -2488,6 +2488,429 @@ export function Logbook({
     </button>
   )
 
+  // THE OPEN GROUP'S TRAY. It stands in the toolbar right after its own group button, so Tab from the
+  // button reaches the tray's buttons next and then goes on along the toolbar; the sheet draws it on a
+  // line of its own under the toolbar's buttons. The file inputs stay in the toolbar, so a file picked
+  // after the tray closed still lands.
+  const trayBox =
+    tray === null ? null : (
+      <div
+        id={trayId}
+        className="log-tray"
+        role="group"
+        aria-label={groupLabel(tray)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          e.preventDefault()
+          closeTray()
+        }}
+      >
+        {tray === 'import' && (
+          <>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => fileRef.current?.click()}
+            title={t('logbook.import.title')}
+          >
+            {t('logbook.import.adif.label')}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => syncRef.current?.click()}
+            title={t('logbook.sync.title')}
+          >
+            {t('logbook.sync.label')}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => potaRef.current?.click()}
+            title={t('logbook.pota.title')}
+          >
+            {t('logbook.pota.label')}
+          </button>
+          </>
+        )}
+        {tray === 'export' && (
+          <>
+          {/* Export date range (#98): bounds the ADIF/CSV exports below by UTC QSO date,
+              inclusive. Empty = unbounded — no dates at all is the whole log, as before.
+              The per-operator export stays deliberately unfiltered: it is the compliance
+              path (POTA/FD submissions), and a stray leftover date silently truncating an
+              uploaded log is the worse failure. */}
+          <label className="log-export-range" title={t('logbook.export.from.title')}>
+            <span>{t('logbook.export.from.label')}</span>
+            <input
+              className={`settings-input mono log-export-date${exportFromBad ? ' invalid' : ''}`}
+              value={exportFrom}
+              onChange={(e) => setExportFrom(e.target.value)}
+              placeholder={UTC_DATE_FORMAT}
+              maxLength={10}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={exportFromBad}
+            />
+          </label>
+          <label className="log-export-range" title={t('logbook.export.to.title')}>
+            <span>{t('logbook.export.to.label')}</span>
+            <input
+              className={`settings-input mono log-export-date${exportToBad ? ' invalid' : ''}`}
+              value={exportTo}
+              onChange={(e) => setExportTo(e.target.value)}
+              placeholder={UTC_DATE_FORMAT}
+              maxLength={10}
+              spellCheck={false}
+              autoComplete="off"
+              aria-invalid={exportToBad}
+            />
+          </label>
+          <button
+            type="button"
+            className="export-btn"
+            disabled={logSize === 0 || exportRangeBad}
+            onClick={() =>
+              withErrorToast(async () => {
+                const exported = await exportGeneralLog('adif', exportFrom, exportTo)
+                const text = exported.text
+                // Count what the file actually holds — with a date range the log length lies.
+                const n = (text.match(/<eor>/gi) ?? []).length
+                if (n === 0) {
+                  pushToast(t('logbook.export.nothing'), 'info')
+                  sayExportLacks([exported])
+                  return
+                }
+                const stamp = new Date().toISOString().slice(0, 10)
+                const path = await saveTextToDownloads(`nexus-log-${stamp}.adi`, text)
+                pushToast(t('logbook.export.done', { count: n, path }), 'success')
+                sayExportLacks([exported])
+              }, t('logbook.export.failed'))
+            }
+            title={
+              exportRangeBad
+                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                : exportFrom || exportTo
+                  ? t('logbook.export.adif.titleRange')
+                  : t('logbook.export.adif.title')
+            }
+          >
+            {t('logbook.export.adif.label')}
+          </button>
+          {/* The rows picked in the list — Ctrl/⌘-click, Shift-click, Space — written as the
+              whole-log export writes each one. Beside the date range, not bounded by it. */}
+          <button
+            type="button"
+            className="export-btn"
+            disabled={picked.size === 0}
+            onClick={() =>
+              withErrorToast(async () => {
+                const exported = await exportSelectedLog([...picked])
+                const text = exported.text
+                const n = (text.match(/<eor>/gi) ?? []).length
+                if (n === 0) {
+                  pushToast(t('logbook.export.nothing'), 'info')
+                  sayExportLacks([exported])
+                  return
+                }
+                const stamp = new Date().toISOString().slice(0, 10)
+                const path = await saveTextToDownloads(`nexus-log-selected-${stamp}.adi`, text)
+                pushToast(t('logbook.export.done', { count: n, path }), 'success')
+                sayExportLacks([exported])
+              }, t('logbook.export.failed'))
+            }
+            title={t('logbook.export.selected.title')}
+          >
+            {t('logbook.export.selected.label', { count: picked.size })}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            disabled={logSize === 0 || exportRangeBad}
+            onClick={() =>
+              withErrorToast(async () => {
+                const exported = await exportGeneralLog('csv', exportFrom, exportTo)
+                const text = exported.text
+                // Rows minus the header — with a date range the log length lies.
+                const n = Math.max(0, text.trim().split('\n').length - 1)
+                if (n === 0) {
+                  pushToast(t('logbook.export.nothing'), 'info')
+                  sayExportLacks([exported])
+                  return
+                }
+                const stamp = new Date().toISOString().slice(0, 10)
+                const path = await saveTextToDownloads(`nexus-log-${stamp}.csv`, text)
+                pushToast(t('logbook.export.done', { count: n, path }), 'success')
+                sayExportLacks([exported])
+              }, t('logbook.export.failed'))
+            }
+            title={
+              exportRangeBad
+                ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                : exportFrom || exportTo
+                  ? t('logbook.export.csv.titleRange')
+                  : t('logbook.export.csv.title')
+            }
+          >
+            {t('logbook.export.csv.label')}
+          </button>
+          {/* Per-activation export — the file POTA actually asks for. The date range above
+              cannot produce it: an activator who worked a park in the afternoon and ragchewed
+              from home in the morning has both in one UTC day, and "today to today" exports
+              both (2026-09-09 report). The unit here is (your park) × (UTC day) × (the callsign
+              you signed), which is what POTA credits and what its filename names — so two parks
+              in one day are simply two rows and two files.
+
+              ⚠️ Choosing an activation SUPERSEDES the date range; it does not intersect with it.
+              An activation is already a bounded thing, so an intersection could only ever make
+              the file SHORTER than the activation — silently, and after upload. That is the same
+              ruling the per-operator export below already carries, for the same reason. Shown
+              only when the log holds an activation at all: for a hunter-only station this button
+              has nothing to offer. */}
+          {activations.length > 0 && (
+            <>
+              <label className="log-export-range" title={t('logbook.export.activation.title')}>
+                <span>{t('logbook.export.activation.label')}</span>
+                <select
+                  className="settings-input log-export-activation"
+                  value={activationKey}
+                  onChange={(e) => setActivationKey(e.target.value)}
+                >
+                  <option value="">{t('logbook.export.activation.none')}</option>
+                  {activations.map((a) => (
+                    <option key={activationKeyOf(a)} value={activationKeyOf(a)}>
+                      {t('logbook.export.activation.option', {
+                        // Callsign · park · date — the filename's own three fields, in the order
+                        // POTA writes them, so the operator can see which file they will get.
+                        activation: [a.callsign, a.reference, a.date].filter(Boolean).join(' · '),
+                        count: a.qsos,
+                      }) +
+                        (a.qsos < POTA_MIN_QSOS
+                          ? t('logbook.export.activation.short', { min: POTA_MIN_QSOS })
+                          : '')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="export-btn"
+                disabled={!activationKey}
+                onClick={() =>
+                  withErrorToast(async () => {
+                    const a = activations.find((x) => activationKeyOf(x) === activationKey)
+                    if (!a) return
+                    const { path } = await exportActivation(a)
+                    setPotaFile(
+                      isPotaActivation(a)
+                        ? { key: activationKeyOf(a), filename: activationFilename(a), path }
+                        : null,
+                    )
+                  }, t('logbook.export.failed'))
+                }
+                title={t('logbook.export.activation.buttonTitle')}
+              >
+                {t('logbook.export.activation.button')}
+              </button>
+              {/* Only once this activation's file exists, and only for the one the picker names:
+                  shown beside another park it would take the operator to the wrong file. */}
+              {potaFile?.key === activationKey && (
+                <button
+                  type="button"
+                  className="export-btn"
+                  onClick={() => void openPotaUpload(potaFile)}
+                  title={t('logbook.export.potaUpload.title')}
+                >
+                  {t('logbook.export.potaUpload.button')}
+                </button>
+              )}
+            </>
+          )}
+          {/* Per-operator export (#25). Shown only when the log actually HAS more than one
+              operator in it — for the single-op station that is nearly everyone, a button that
+              would produce exactly one file identical to Export ADIF is noise. POTA and Field
+              Day both require each operator to submit their own log, and these get uploaded
+              from a phone in a car park, so the filenames carry the callsign. */}
+          {operators.length > 1 && (
+            <button
+              type="button"
+              className="export-btn"
+              onClick={() =>
+                withErrorToast(async () => {
+                  const stamp = new Date().toISOString().slice(0, 10)
+                  const saved: string[] = []
+                  const exported: LogExport[] = []
+                  for (const op of operators) {
+                    const file = await exportLogForOperator(op)
+                    exported.push(file)
+                    const safe = op.replace(/[^A-Za-z0-9]+/g, '-')
+                    saved.push(await saveTextToDownloads(`nexus-log-${stamp}-${safe}.adi`, file.text))
+                  }
+                  // The combined file as well, always: it is the only one that carries contacts
+                  // logged with no operator set, and it is what the station itself uploads.
+                  const all = await exportGeneralLog('adif')
+                  exported.push(all)
+                  saved.push(await saveTextToDownloads(`nexus-log-${stamp}.adi`, all.text))
+                  pushToast(t('logbook.export.perOperator.done', { count: saved.length }), 'success')
+                  sayExportLacks(exported)
+                }, t('logbook.export.failed'))
+              }
+              title={t('logbook.export.perOperator.title', { operators: operators.join(', ') })}
+            >
+              {t('logbook.export.perOperator.label')}
+            </button>
+          )}
+          </>
+        )}
+        {tray === 'sync' && (
+          <>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => void onDownloadConfirmations()}
+            disabled={fetching !== null}
+            title={t('logbook.confirmations.all.title')}
+          >
+            {fetchingAll ? t('logbook.confirmations.all.busy') : t('logbook.confirmations.all.label')}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            disabled={fetching !== null}
+            onClick={async () => {
+              // The authenticated in-app LoTW download also existed but hid in Settings
+              // (same story as QRZ, same day): fetches lotwreport.adi with the keychain
+              // credentials + the incremental high-water cursor, merges confirmations.
+              if (fetching) return
+              setFetching('lotw')
+              const r = await withErrorToast(
+                () => downloadLotwReport(),
+                t('logbook.fetchLotw.failed'),
+              ).finally(() => setFetching(null))
+              if (r) {
+                pushToast(
+                  t('logbook.fetchLotw.done', {
+                    confirmed: r.newlyConfirmed,
+                    credited: r.newlyCredited,
+                  }),
+                  'success',
+                )
+                load()
+              }
+            }}
+            title={t('logbook.fetchLotw.title')}
+          >
+            {t('logbook.fetchLotw.label')}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={async () => {
+              // Two-way QRZ Logbook sync existed but hid in Settings — the operator asked
+              // for exactly this and couldn't find it (2026-07-21). Same command, surfaced
+              // where log work happens; needs the per-logbook API key from Settings.
+              const r = await withErrorToast(() => syncQrz(), t('logbook.qrzSync.failed'))
+              if (r) {
+                pushToast(
+                  t('logbook.qrzSync.done', {
+                    // `added` is optional on the shared sync result (0 for every sync but
+                    // this one). It was interpolated straight into the old template, so an
+                    // absent field printed the word "undefined"; the count is what selects
+                    // the plural form now, and it has to be a number.
+                    count: r.added ?? 0,
+                    confirmed: r.newlyConfirmedAny,
+                  }),
+                  'success',
+                )
+                load()
+              }
+            }}
+            title={t('logbook.qrzSync.title')}
+          >
+            {t('logbook.qrzSync.label')}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => setShowConfirmations(true)}
+            title={t('logbook.confirmations.buttonTitle')}
+          >
+            {t('logbook.confirmations.button')}
+          </button>
+          {sentMarks.length > 0 && (
+            <button
+              type="button"
+              className="export-btn"
+              onClick={() => setShowSentMarks(true)}
+              title={t('logbook.eqslSentMarks.buttonTitle')}
+            >
+              {t('logbook.eqslSentMarks.button', { count: sentMarks.length })}
+            </button>
+          )}
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => setShowMarkLotw(true)}
+            disabled={unsentLotw === 0}
+            title={t('logbook.markLotw.title')}
+          >
+            {t('logbook.markLotw.label')}
+          </button>
+          {satFixIds.length > 0 && (
+            <button
+              type="button"
+              className="export-btn"
+              onClick={() => void onFixSatBands()}
+              disabled={uploading}
+              title={t('logbook.lotw.satFix.title')}
+            >
+              {t('logbook.lotw.satFix.label', { count: satFixIds.length })}
+            </button>
+          )}
+          </>
+        )}
+        {tray === 'tools' && (
+          <>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => setShowParkStates(true)}
+            title={t('logbook.parkStates.buttonTitle')}
+          >
+            {t('logbook.parkStates.button')}
+          </button>
+          <button
+            type="button"
+            className="export-btn"
+            onClick={() => setShowCards(true)}
+            title={t('logbook.qslCards.buttonTitle')}
+          >
+            {t('logbook.qslCards.button')}
+          </button>
+          <button type="button" className="export-btn" onClick={() => setShowDeleted(true)}>
+            {t('logbook.deleted.button')}
+          </button>
+          <button type="button" className="export-btn" onClick={() => setTools('dupes')}>
+            {t('logbook.tools.button')}
+          </button>
+          <button type="button" className="export-btn" onClick={() => setTools('callbook')}>
+            {t('logbook.tools.callbook.button')}
+          </button>
+          <button
+            type="button"
+            className="export-btn danger"
+            onClick={() => setShowPurge(true)}
+            disabled={logSize === 0}
+            title={t('logbook.purge.title')}
+          >
+            {t('logbook.purge.label')}
+          </button>
+          </>
+        )}
+      </div>
+    )
+  const trayAfter = (g: LogGroup) => (tray === g ? trayBox : null)
+
   // A clickable, sort-toggling column header. Clicking the active column flips direction;
   // clicking a new column jumps to its sensible default direction; Shift adds it as the next key.
   const th = (c: LogColumn, k: SortKey) => {
@@ -2530,7 +2953,7 @@ export function Logbook({
       <div className="panel-header log-header">
         {/* THE TOOLBAR: finding (search, the filter chips, the columns) on the left; the log's work on the
             right, the everyday two as buttons (Upload to LoTW, Log QSO) and the rest in four groups —
-            Import, Export, Sync, Tools — each opening its tray below the toolbar. Every button a group
+            Import, Export, Sync, Tools — each opening its tray under the work buttons. Every button a group
             holds is the one this header always carried, with its own handler. */}
         <div className="log-toolbar">
         <div className="log-searchbar">
@@ -2605,7 +3028,9 @@ export function Logbook({
               onChange={onPotaFile}
             />
             {groupButton('import', groupLabel('import'), t('logbook.group.import.title'))}
+            {trayAfter('import')}
             {groupButton('export', groupLabel('export'), t('logbook.group.export.title'))}
+            {trayAfter('export')}
             <button
               type="button"
               className="export-btn"
@@ -2625,7 +3050,9 @@ export function Logbook({
                   : t('logbook.lotw.upload.label')}
             </button>
             {groupButton('sync', groupLabel('sync'), t('logbook.group.sync.title'))}
+            {trayAfter('sync')}
             {groupButton('tools', groupLabel('tools'), t('logbook.group.tools.title'))}
+            {trayAfter('tools')}
             <button
               type="button"
               className="export-btn"
@@ -2635,424 +3062,6 @@ export function Logbook({
             </button>
           </div>
         </div>
-        {/* The open group's tray. The file inputs stay in the toolbar, so a file picked after the tray
-            closed still lands. */}
-        {tray !== null && (
-          <div
-            id={trayId}
-            className="log-tray"
-            role="group"
-            aria-label={groupLabel(tray)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape') return
-              e.preventDefault()
-              closeTray()
-            }}
-          >
-            {tray === 'import' && (
-              <>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => fileRef.current?.click()}
-                title={t('logbook.import.title')}
-              >
-                {t('logbook.import.adif.label')}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => syncRef.current?.click()}
-                title={t('logbook.sync.title')}
-              >
-                {t('logbook.sync.label')}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => potaRef.current?.click()}
-                title={t('logbook.pota.title')}
-              >
-                {t('logbook.pota.label')}
-              </button>
-              </>
-            )}
-            {tray === 'export' && (
-              <>
-              {/* Export date range (#98): bounds the ADIF/CSV exports below by UTC QSO date,
-                  inclusive. Empty = unbounded — no dates at all is the whole log, as before.
-                  The per-operator export stays deliberately unfiltered: it is the compliance
-                  path (POTA/FD submissions), and a stray leftover date silently truncating an
-                  uploaded log is the worse failure. */}
-              <label className="log-export-range" title={t('logbook.export.from.title')}>
-                <span>{t('logbook.export.from.label')}</span>
-                <input
-                  className={`settings-input mono log-export-date${exportFromBad ? ' invalid' : ''}`}
-                  value={exportFrom}
-                  onChange={(e) => setExportFrom(e.target.value)}
-                  placeholder={UTC_DATE_FORMAT}
-                  maxLength={10}
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-invalid={exportFromBad}
-                />
-              </label>
-              <label className="log-export-range" title={t('logbook.export.to.title')}>
-                <span>{t('logbook.export.to.label')}</span>
-                <input
-                  className={`settings-input mono log-export-date${exportToBad ? ' invalid' : ''}`}
-                  value={exportTo}
-                  onChange={(e) => setExportTo(e.target.value)}
-                  placeholder={UTC_DATE_FORMAT}
-                  maxLength={10}
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-invalid={exportToBad}
-                />
-              </label>
-              <button
-                type="button"
-                className="export-btn"
-                disabled={logSize === 0 || exportRangeBad}
-                onClick={() =>
-                  withErrorToast(async () => {
-                    const exported = await exportGeneralLog('adif', exportFrom, exportTo)
-                    const text = exported.text
-                    // Count what the file actually holds — with a date range the log length lies.
-                    const n = (text.match(/<eor>/gi) ?? []).length
-                    if (n === 0) {
-                      pushToast(t('logbook.export.nothing'), 'info')
-                      sayExportLacks([exported])
-                      return
-                    }
-                    const stamp = new Date().toISOString().slice(0, 10)
-                    const path = await saveTextToDownloads(`nexus-log-${stamp}.adi`, text)
-                    pushToast(t('logbook.export.done', { count: n, path }), 'success')
-                    sayExportLacks([exported])
-                  }, t('logbook.export.failed'))
-                }
-                title={
-                  exportRangeBad
-                    ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
-                    : exportFrom || exportTo
-                      ? t('logbook.export.adif.titleRange')
-                      : t('logbook.export.adif.title')
-                }
-              >
-                {t('logbook.export.adif.label')}
-              </button>
-              {/* The rows picked in the list — Ctrl/⌘-click, Shift-click, Space — written as the
-                  whole-log export writes each one. Beside the date range, not bounded by it. */}
-              <button
-                type="button"
-                className="export-btn"
-                disabled={picked.size === 0}
-                onClick={() =>
-                  withErrorToast(async () => {
-                    const exported = await exportSelectedLog([...picked])
-                    const text = exported.text
-                    const n = (text.match(/<eor>/gi) ?? []).length
-                    if (n === 0) {
-                      pushToast(t('logbook.export.nothing'), 'info')
-                      sayExportLacks([exported])
-                      return
-                    }
-                    const stamp = new Date().toISOString().slice(0, 10)
-                    const path = await saveTextToDownloads(`nexus-log-selected-${stamp}.adi`, text)
-                    pushToast(t('logbook.export.done', { count: n, path }), 'success')
-                    sayExportLacks([exported])
-                  }, t('logbook.export.failed'))
-                }
-                title={t('logbook.export.selected.title')}
-              >
-                {t('logbook.export.selected.label', { count: picked.size })}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                disabled={logSize === 0 || exportRangeBad}
-                onClick={() =>
-                  withErrorToast(async () => {
-                    const exported = await exportGeneralLog('csv', exportFrom, exportTo)
-                    const text = exported.text
-                    // Rows minus the header — with a date range the log length lies.
-                    const n = Math.max(0, text.trim().split('\n').length - 1)
-                    if (n === 0) {
-                      pushToast(t('logbook.export.nothing'), 'info')
-                      sayExportLacks([exported])
-                      return
-                    }
-                    const stamp = new Date().toISOString().slice(0, 10)
-                    const path = await saveTextToDownloads(`nexus-log-${stamp}.csv`, text)
-                    pushToast(t('logbook.export.done', { count: n, path }), 'success')
-                    sayExportLacks([exported])
-                  }, t('logbook.export.failed'))
-                }
-                title={
-                  exportRangeBad
-                    ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
-                    : exportFrom || exportTo
-                      ? t('logbook.export.csv.titleRange')
-                      : t('logbook.export.csv.title')
-                }
-              >
-                {t('logbook.export.csv.label')}
-              </button>
-              {/* Per-activation export — the file POTA actually asks for. The date range above
-                  cannot produce it: an activator who worked a park in the afternoon and ragchewed
-                  from home in the morning has both in one UTC day, and "today to today" exports
-                  both (2026-09-09 report). The unit here is (your park) × (UTC day) × (the callsign
-                  you signed), which is what POTA credits and what its filename names — so two parks
-                  in one day are simply two rows and two files.
-
-                  ⚠️ Choosing an activation SUPERSEDES the date range; it does not intersect with it.
-                  An activation is already a bounded thing, so an intersection could only ever make
-                  the file SHORTER than the activation — silently, and after upload. That is the same
-                  ruling the per-operator export below already carries, for the same reason. Shown
-                  only when the log holds an activation at all: for a hunter-only station this button
-                  has nothing to offer. */}
-              {activations.length > 0 && (
-                <>
-                  <label className="log-export-range" title={t('logbook.export.activation.title')}>
-                    <span>{t('logbook.export.activation.label')}</span>
-                    <select
-                      className="settings-input log-export-activation"
-                      value={activationKey}
-                      onChange={(e) => setActivationKey(e.target.value)}
-                    >
-                      <option value="">{t('logbook.export.activation.none')}</option>
-                      {activations.map((a) => (
-                        <option key={activationKeyOf(a)} value={activationKeyOf(a)}>
-                          {t('logbook.export.activation.option', {
-                            // Callsign · park · date — the filename's own three fields, in the order
-                            // POTA writes them, so the operator can see which file they will get.
-                            activation: [a.callsign, a.reference, a.date].filter(Boolean).join(' · '),
-                            count: a.qsos,
-                          }) +
-                            (a.qsos < POTA_MIN_QSOS
-                              ? t('logbook.export.activation.short', { min: POTA_MIN_QSOS })
-                              : '')}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    className="export-btn"
-                    disabled={!activationKey}
-                    onClick={() =>
-                      withErrorToast(async () => {
-                        const a = activations.find((x) => activationKeyOf(x) === activationKey)
-                        if (!a) return
-                        const { path } = await exportActivation(a)
-                        setPotaFile(
-                          isPotaActivation(a)
-                            ? { key: activationKeyOf(a), filename: activationFilename(a), path }
-                            : null,
-                        )
-                      }, t('logbook.export.failed'))
-                    }
-                    title={t('logbook.export.activation.buttonTitle')}
-                  >
-                    {t('logbook.export.activation.button')}
-                  </button>
-                  {/* Only once this activation's file exists, and only for the one the picker names:
-                      shown beside another park it would take the operator to the wrong file. */}
-                  {potaFile?.key === activationKey && (
-                    <button
-                      type="button"
-                      className="export-btn"
-                      onClick={() => void openPotaUpload(potaFile)}
-                      title={t('logbook.export.potaUpload.title')}
-                    >
-                      {t('logbook.export.potaUpload.button')}
-                    </button>
-                  )}
-                </>
-              )}
-              {/* Per-operator export (#25). Shown only when the log actually HAS more than one
-                  operator in it — for the single-op station that is nearly everyone, a button that
-                  would produce exactly one file identical to Export ADIF is noise. POTA and Field
-                  Day both require each operator to submit their own log, and these get uploaded
-                  from a phone in a car park, so the filenames carry the callsign. */}
-              {operators.length > 1 && (
-                <button
-                  type="button"
-                  className="export-btn"
-                  onClick={() =>
-                    withErrorToast(async () => {
-                      const stamp = new Date().toISOString().slice(0, 10)
-                      const saved: string[] = []
-                      const exported: LogExport[] = []
-                      for (const op of operators) {
-                        const file = await exportLogForOperator(op)
-                        exported.push(file)
-                        const safe = op.replace(/[^A-Za-z0-9]+/g, '-')
-                        saved.push(await saveTextToDownloads(`nexus-log-${stamp}-${safe}.adi`, file.text))
-                      }
-                      // The combined file as well, always: it is the only one that carries contacts
-                      // logged with no operator set, and it is what the station itself uploads.
-                      const all = await exportGeneralLog('adif')
-                      exported.push(all)
-                      saved.push(await saveTextToDownloads(`nexus-log-${stamp}.adi`, all.text))
-                      pushToast(t('logbook.export.perOperator.done', { count: saved.length }), 'success')
-                      sayExportLacks(exported)
-                    }, t('logbook.export.failed'))
-                  }
-                  title={t('logbook.export.perOperator.title', { operators: operators.join(', ') })}
-                >
-                  {t('logbook.export.perOperator.label')}
-                </button>
-              )}
-              </>
-            )}
-            {tray === 'sync' && (
-              <>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => void onDownloadConfirmations()}
-                disabled={fetching !== null}
-                title={t('logbook.confirmations.all.title')}
-              >
-                {fetchingAll ? t('logbook.confirmations.all.busy') : t('logbook.confirmations.all.label')}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                disabled={fetching !== null}
-                onClick={async () => {
-                  // The authenticated in-app LoTW download also existed but hid in Settings
-                  // (same story as QRZ, same day): fetches lotwreport.adi with the keychain
-                  // credentials + the incremental high-water cursor, merges confirmations.
-                  if (fetching) return
-                  setFetching('lotw')
-                  const r = await withErrorToast(
-                    () => downloadLotwReport(),
-                    t('logbook.fetchLotw.failed'),
-                  ).finally(() => setFetching(null))
-                  if (r) {
-                    pushToast(
-                      t('logbook.fetchLotw.done', {
-                        confirmed: r.newlyConfirmed,
-                        credited: r.newlyCredited,
-                      }),
-                      'success',
-                    )
-                    load()
-                  }
-                }}
-                title={t('logbook.fetchLotw.title')}
-              >
-                {t('logbook.fetchLotw.label')}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={async () => {
-                  // Two-way QRZ Logbook sync existed but hid in Settings — the operator asked
-                  // for exactly this and couldn't find it (2026-07-21). Same command, surfaced
-                  // where log work happens; needs the per-logbook API key from Settings.
-                  const r = await withErrorToast(() => syncQrz(), t('logbook.qrzSync.failed'))
-                  if (r) {
-                    pushToast(
-                      t('logbook.qrzSync.done', {
-                        // `added` is optional on the shared sync result (0 for every sync but
-                        // this one). It was interpolated straight into the old template, so an
-                        // absent field printed the word "undefined"; the count is what selects
-                        // the plural form now, and it has to be a number.
-                        count: r.added ?? 0,
-                        confirmed: r.newlyConfirmedAny,
-                      }),
-                      'success',
-                    )
-                    load()
-                  }
-                }}
-                title={t('logbook.qrzSync.title')}
-              >
-                {t('logbook.qrzSync.label')}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => setShowConfirmations(true)}
-                title={t('logbook.confirmations.buttonTitle')}
-              >
-                {t('logbook.confirmations.button')}
-              </button>
-              {sentMarks.length > 0 && (
-                <button
-                  type="button"
-                  className="export-btn"
-                  onClick={() => setShowSentMarks(true)}
-                  title={t('logbook.eqslSentMarks.buttonTitle')}
-                >
-                  {t('logbook.eqslSentMarks.button', { count: sentMarks.length })}
-                </button>
-              )}
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => setShowMarkLotw(true)}
-                disabled={unsentLotw === 0}
-                title={t('logbook.markLotw.title')}
-              >
-                {t('logbook.markLotw.label')}
-              </button>
-              {satFixIds.length > 0 && (
-                <button
-                  type="button"
-                  className="export-btn"
-                  onClick={() => void onFixSatBands()}
-                  disabled={uploading}
-                  title={t('logbook.lotw.satFix.title')}
-                >
-                  {t('logbook.lotw.satFix.label', { count: satFixIds.length })}
-                </button>
-              )}
-              </>
-            )}
-            {tray === 'tools' && (
-              <>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => setShowParkStates(true)}
-                title={t('logbook.parkStates.buttonTitle')}
-              >
-                {t('logbook.parkStates.button')}
-              </button>
-              <button
-                type="button"
-                className="export-btn"
-                onClick={() => setShowCards(true)}
-                title={t('logbook.qslCards.buttonTitle')}
-              >
-                {t('logbook.qslCards.button')}
-              </button>
-              <button type="button" className="export-btn" onClick={() => setShowDeleted(true)}>
-                {t('logbook.deleted.button')}
-              </button>
-              <button type="button" className="export-btn" onClick={() => setTools('dupes')}>
-                {t('logbook.tools.button')}
-              </button>
-              <button type="button" className="export-btn" onClick={() => setTools('callbook')}>
-                {t('logbook.tools.callbook.button')}
-              </button>
-              <button
-                type="button"
-                className="export-btn danger"
-                onClick={() => setShowPurge(true)}
-                disabled={logSize === 0}
-                title={t('logbook.purge.title')}
-              >
-                {t('logbook.purge.label')}
-              </button>
-              </>
-            )}
-          </div>
-        )}
         {/* THE SUMMARY LINE: the log, what the list shows of it, what waits to go out; then the QSL key. */}
         <div className="log-summary">
           <h2>{t('logbook.title')}</h2>

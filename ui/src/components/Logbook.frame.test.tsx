@@ -184,6 +184,41 @@ describe('the docked card at each Text size', () => {
   })
 })
 
+describe('the toolbar trays in the Tab order', () => {
+  /** What Tab walks, in document order: every enabled control a key can reach (the hidden file inputs not). */
+  const tabbables = () =>
+    [...document.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')].filter(
+      (el) =>
+        !(el as HTMLButtonElement).disabled &&
+        el.tabIndex >= 0 &&
+        el.style.display !== 'none' &&
+        !el.closest('[hidden], [inert]'),
+    )
+
+  it.each(['Import', 'Export', 'Sync', 'Tools'])(
+    "%s's tray comes right after its button, and Tab goes on along the toolbar after it",
+    async (name) => {
+      await open()
+      const button = screen.getByRole('button', { name })
+      const closed = tabbables()
+      const after = closed[closed.indexOf(button) + 1]
+      fireEvent.click(button)
+      const tray = screen.getByRole('group', { name })
+      const inTray = [...tray.querySelectorAll<HTMLElement>('*')].filter((el) => tabbables().includes(el))
+      expect(inTray.length, 'the tray holds controls').toBeGreaterThan(0)
+      const walk = tabbables()
+      const at = walk.indexOf(button)
+      expect(walk.slice(at + 1, at + 1 + inTray.length), 'Tab from the button walks the tray first').toEqual(inTray)
+      expect(walk[at + 1 + inTray.length], 'then on to what followed the button').toBe(after)
+      // Esc in the tray closes it and gives the keyboard back to its button.
+      act(() => inTray[0].focus())
+      fireEvent.keyDown(inTray[0], { key: 'Escape' })
+      expect(screen.queryByRole('group', { name })).toBeNull()
+      expect(document.activeElement).toBe(button)
+    },
+  )
+})
+
 describe('the day bands', () => {
   it('mark the first contact of each UTC day in time order, and nothing in another order', async () => {
     await open()

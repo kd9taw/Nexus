@@ -114,6 +114,20 @@
 .logbook .log-group.open::after {
   content: ' ▴';
 }
+/* THE OPEN GROUP'S TRAY stands in the work half right after its group button (so the Tab order runs
+   from the button into the tray), and is drawn last there, on a line of its own under the buttons, as
+   wide as the work half. The finding half then stands at the bar's top, not centred on button and tray. */
+.logbook .log-toolbar:has(> .log-actions > .log-tray) {
+  align-items: flex-start;
+}
+.logbook .log-actions > .log-tray {
+  order: 1;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  /* Its own buttons never widen the work half: the tray takes the half's width and wraps inside it,
+     so opening it never moves the toolbar's buttons. */
+  contain: inline-size;
+}
 .log-tray {
   display: flex;
   flex-wrap: wrap;
