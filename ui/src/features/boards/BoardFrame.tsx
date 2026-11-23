@@ -74,9 +74,6 @@ export type BoardFrameProps =
       /** Drawn inside another landmark (the side stage beside a cockpit): a plain box, since the page's
        *  `<main>` is the screen's. */
       nested?: boolean
-      /** The tight gutter (cockpit-panes.css `.board-frame-dense`): a screen that is all boxes, with no strip
-       *  or dock to stand clear of, gives its window to them. */
-      dense?: boolean
     })
 
 /** What a widget may know of the frame it stands in: the frame's own width class, its width (layout px,
@@ -152,7 +149,7 @@ export function BoardFrame(props: BoardFrameProps) {
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
   const canvas = <BoardCanvas {...region} />
   if (props.frame === 'free') {
-    const attrs = { className: props.dense ? 'board-frame board-frame-dense' : 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined }
+    const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined }
     const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
     return props.nested ? (
       <div ref={ref as RefObject<HTMLDivElement>} {...attrs}>

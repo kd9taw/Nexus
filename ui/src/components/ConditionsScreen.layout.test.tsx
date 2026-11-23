@@ -8,8 +8,8 @@
 //
 //   · THE BAR GIVES WAY IN ORDER (ConditionsScreen BAR_FIT): the two leads, then the pinned layer chips,
 //     then the map style; the views, the Layers menu and every board never leave it.
-//   · A FREE BOARD'S TIGHT GUTTER: 4 px between the boxes and round them (BoardFrame `dense`), the
-//     cockpits' frame untouched.
+//   · THE SCREEN'S TIGHT GUTTER: 4 px between the boxes and round them, handed to the frame's one rule as
+//     two inputs; a cockpit's frame, which is handed none, keeps its own.
 //   · A BOX ON A BOARD reads as in Connect's layouts: the Space Wx gauges are a grid (three to a row),
 //     not the panel's single column.
 //   · THE COMPACT COLUMN (`data-compact`): a box's picker is its arrow alone and its head is one line;
@@ -107,15 +107,29 @@ describe('the Conditions bar gives way in order, and never loses a view, the Lay
   })
 })
 
-describe('a free board’s tight gutter', () => {
-  const frame = (cls: string) => render(<div className={cls} />).container.firstElementChild!
-  it('is 4 px between the boxes and round them on the dense frame', () => {
-    const f = frame('board-frame board-frame-dense')
-    expect([won(f, '--board-gap'), won(f, '--board-inset')]).toEqual(['4px', '4px'])
+describe('the Conditions screen’s tight gutter', () => {
+  /** A frame's gap and inset as its one rule resolves them under `host`: the frame's own declaration, with
+   *  the host's input where it hands one, else the declaration's fallback. */
+  const gutter = (host: string) => {
+    const { container } = render(
+      <div className={host}>
+        <div className="board-frame" />
+      </div>,
+    )
+    const screen = container.firstElementChild!
+    const frame = screen.firstElementChild!
+    return ['gap', 'inset'].map((k) => {
+      const decl = won(frame, `--board-${k}`) ?? ''
+      const m = /^var\((--[\w-]+),\s*([^)]+)\)$/.exec(decl)
+      expect(m, `the frame reads --board-${k} from an input with a fallback (got "${decl}")`).not.toBeNull()
+      return won(screen, m![1]) ?? m![2]
+    })
+  }
+  it('is 4 px between the boxes and round them', () => {
+    expect(gutter('conditions-screen')).toEqual(['4px', '4px'])
   })
   it('control: a cockpit’s frame keeps its 6 px gap and 16 px inset', () => {
-    const f = frame('board-frame')
-    expect([won(f, '--board-gap'), won(f, '--board-inset')]).toEqual(['6px', '16px'])
+    expect(gutter('cw-cockpit')).toEqual(['6px', '16px'])
   })
 })
 

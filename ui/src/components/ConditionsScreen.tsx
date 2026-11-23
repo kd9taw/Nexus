@@ -398,7 +398,7 @@ export function ConditionsScreen(props: Props) {
           </div>
         </div>
       )}
-      <BoardFrame frame="free" dense nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      <BoardFrame frame="free" nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
     </div>
   )
 }

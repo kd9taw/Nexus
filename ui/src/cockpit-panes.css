@@ -1789,19 +1789,10 @@
   padding: var(--board-gap) var(--board-inset);
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
   scroll-padding-bottom: var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)));
-  --board-gap: 6px;
-  --board-inset: 16px;
+  --board-gap: var(--free-board-gap, 6px);
+  --board-inset: var(--free-board-inset, 16px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
-}
-/* THE TIGHT GUTTER (BoardFrame `dense`, the Conditions screen): one 4 px gutter between the boxes and round
-   them, in place of the cockpits' 6 px gap and 16 px inset. A cockpit's inset lines its panes up with its strip
-   and dock; a free board has neither, and the screen's budget (content at least 87 / 91 / 93 % of the window at
-   1366×768 / 1920×1080 / 3440×1440) leaves under 2 % of the window for every gutter once the two bars are
-   paid. After the base rule, so at equal weight these two win. */
-.board-frame-dense {
-  --board-gap: 4px;
-  --board-inset: 4px;
 }
 .board-canvas {
   flex: 1 1 0;
@@ -1875,12 +1866,20 @@
      it: a one-track grid whose track is named `center`, the area the map's own rule (styles.css `.connect-map`,
      `grid-area: center`) already asks for, so the map stands in the track and not in an implicit one. A box in
      a strip's place is its own height (the widget frame's role); a feed's shares the surplus. */
+/* THE SCREEN'S TIGHT GUTTER: one 4 px gutter between the boxes and round them, in place of the cockpits' 6 px
+   gap and 16 px inset. The frame has one rule and no variant, so the screen hands it these two inputs (the
+   frame reads them with the cockpits' values as its fallbacks). A cockpit's inset lines its panes up with its
+   strip and dock; a free board has neither, and the screen's budget (content at least 87 / 91 / 93 % of the
+   window at 1366×768 / 1920×1080 / 3440×1440) leaves under 2 % of the window for every gutter once the two
+   bars are paid. */
 .conditions-screen {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  --free-board-gap: 4px;
+  --free-board-inset: 4px;
 }
 .conditions-boardbar {
   flex: 0 0 auto;
