@@ -54,6 +54,7 @@ import { usePathGradingStatus, validationLines } from '../features/pathGrade'
 import { clickSort, filterKey, sortPlace, type LogFilter, type LogSort } from '../features/logFilter'
 import { activationFilter } from '../features/potaActivation'
 import { useViewportClass, useViewportSize } from '../useViewport'
+import { useRootFontPx } from '../useTextSize'
 import {
   addedColumnText,
   adifDate,
@@ -227,9 +228,12 @@ function groupLabel(g: LogGroup): string {
   }
 }
 
-/** The docked card's least width (`.log-dock` min-width, 18rem) and what the panel's edges, borders and
- *  the gap between table and card take, in the app's own px: the dock needs both beside the table. */
-const DOCK_MIN_PX = 288
+/** The docked card's least width, in rem: the ONE number both sides read. The sheet's `.log-dock`
+ *  takes it as its min-width (`--log-dock-min`, set on `.log-body` below) and the dock decision turns
+ *  it into px at the root's font size, so Text size grows both alike and the card docks only where its
+ *  least width, at that text size, still fits beside the table at its useful width. Then what the
+ *  panel's edges, borders and the gap between table and card take, in the app's own px. */
+const DOCK_MIN_REM = 18
 const DOCK_EDGES_PX = 56
 
 /** The toolbar's groups, each a tray of the header's buttons. */
@@ -490,6 +494,7 @@ export function Logbook({
   const [madeColumns, setMadeColumns] = useState<LogColumnsSaved | null>(null)
   const viewport = useViewportClass()
   const windowPx = useViewportSize()?.width ?? null
+  const remPx = useRootFontPx()
   const narrowWindow = viewport === 'sm' || viewport === 'xs'
   const colChoice = useMemo(
     () => clampLogColumns(madeColumns ?? columns ?? legacyLogColumns(loadLegacyMoreColumns()), windowPx),
@@ -520,10 +525,11 @@ export function Logbook({
   const gridTemplate = logGridTemplate(cols, colChoice, narrowWindow)
   const tableMinW = logTableMinWidth(cols, colChoice)
   // The card docks where the window holds the table at its useful width AND the card at its least
-  // (`.log-dock` min-width, 18rem, with the panel's own edges): it never takes a column's reading
-  // width from the table. Elsewhere the table keeps the whole width and the full card a double-click.
+  // (`.log-dock` min-width, DOCK_MIN_REM at this text size, with the panel's own edges): it never
+  // takes a column's reading width from the table. Elsewhere the table keeps the whole width and the
+  // full card a double-click.
   const tableUsefulPx = logTableUsefulPx(cols, colChoice)
-  const dockShown = !narrowWindow && windowPx !== null && windowPx >= tableUsefulPx + DOCK_MIN_PX + DOCK_EDGES_PX
+  const dockShown = !narrowWindow && windowPx !== null && windowPx >= tableUsefulPx + DOCK_MIN_REM * remPx + DOCK_EDGES_PX
   const changeColumns = (next: LogColumnsSaved) => {
     setMadeColumns(next)
     onColumnsChange?.(next)
@@ -3367,7 +3373,10 @@ export function Logbook({
       {/* THE TABLE AND THE DOCKED CARD. The table stands at its useful width (the columns' reading
           widths, features/logColumns `logTableUsefulWidth`) and never wider while the card is docked:
           the card takes the rest. Below lg there is no card and the table takes the whole width. */}
-      <div className={`log-body${dockShown ? ' docked' : ''}`}>
+      <div
+        className={`log-body${dockShown ? ' docked' : ''}`}
+        style={{ '--log-dock-min': `${DOCK_MIN_REM}rem` } as React.CSSProperties}
+      >
       <div
         className={`log-table logbook-table${tableMinW ? ' wide' : ''}`}
         // The one template the header and every row take (`.logbook-table .logbook-row`), and a

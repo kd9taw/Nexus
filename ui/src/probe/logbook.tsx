@@ -17,7 +17,10 @@
 // the row sweep's CONTROL: the old 22 px row buttons put back, which the probe must see fail the
 // target size, `?control=padded` is the row height's: the row's padding put back round the buttons'
 // cell, which the probe must see make the row taller than its targets, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
-// rows hid theirs (opacity 0, still clickable), which the probe must see reported.
+// rows hid theirs (opacity 0, still clickable), which the probe must see reported. `?text=larger` (or
+// `large`) is the Text size setting, applied as the app applies it (`data-text-size` on <html>), and
+// `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
+// dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -33,6 +36,12 @@ import type { LoggedQso } from '../types'
 const params = new URLSearchParams(location.search)
 document.documentElement.setAttribute('data-theme', params.get('theme') === 'light' ? 'light' : 'dark')
 localStorage.clear()
+document.documentElement.setAttribute('data-text-size', params.get('text') || 'normal')
+if (params.get('control') === 'widecard') {
+  const s = document.createElement('style')
+  s.textContent = '.log-dock { min-width: 22.5rem !important; flex-basis: 22.5rem !important; }'
+  document.head.appendChild(s)
+}
 if (params.get('control') === 'cap') {
   const s = document.createElement('style')
   s.textContent = '.layout.single > .panel.log-view { max-width: 1100px !important; margin: 0 auto !important; }'

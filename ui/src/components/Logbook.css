@@ -325,8 +325,10 @@
    card holds two of them and stacked where it does not. Nothing in it stretches to the card's
    width; the room it does not need stays plain. */
 .log-dock {
-  flex: 1 1 18rem;
-  min-width: 18rem;
+  /* The least width is the Logbook's own number (`--log-dock-min` on `.log-body`), the one its dock
+     decision reads, so the card docks only where this width fits. */
+  flex: 1 1 var(--log-dock-min);
+  min-width: var(--log-dock-min);
   overflow-y: auto;
   padding: var(--space-3) var(--space-4) var(--space-4);
   border-left: var(--hairline, 1px) solid var(--border-soft);

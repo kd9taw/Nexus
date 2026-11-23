@@ -30,6 +30,9 @@
 //     in both themes;
 //   · where the contact card docks, the table stands at exactly its useful width and the card takes the
 //     rest of the row to the panel's edge; with no card the table spans the panel;
+//   · at Normal and at Larger text, across the windows either side of where the card docks (1880 to 2560 px
+//     at 100 %): a docked card is never under its least width and never squeezes the table under its useful
+//     width, a window that holds both docks it, and one that does not keeps the table alone;
 //   · a 20,000-contact log renders only the rows in view (it stays virtualised), measured while
 //     scrolling.
 //
@@ -38,7 +41,9 @@
 // width check cannot fail and the probe says so instead of passing. And the row sweep's own: the old
 // 22 px row buttons put back (`?control=thin`), which the target-size check must catch by name, the row's
 // padding put back round its buttons (`?control=padded`), which the row-height check must catch, and a row
-// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch.
+// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch. And the
+// dock sweep's: the card's least width in the sheet put out of step with the dock decision
+// (`?control=widecard`), which must squeeze the table beside the card and be caught.
 //
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
 //
@@ -82,6 +87,20 @@ const MEASURE = `(() => {
     docked: !!dock,
     body: b,
     dock: dock ? box(dock) : null,
+    // The card's least width as the sheet resolves it (--log-dock-min, at this text size), and the gap
+    // between table and card, in window px: what a window must hold beside the table for the card.
+    dockMin: (() => {
+      if (!body) return null
+      const t = document.createElement('div')
+      t.style.cssText = 'position:absolute;visibility:hidden;width:var(--log-dock-min)'
+      body.appendChild(t)
+      const w = t.getBoundingClientRect().width
+      t.remove()
+      return Math.round(w)
+    })(),
+    dockCssMin: dock ? Math.round(parseFloat(getComputedStyle(dock).minWidth) * z) : null,
+    gap: body ? Math.round((parseFloat(getComputedStyle(body).columnGap) || 0) * z) : 0,
+    rootFont: getComputedStyle(document.documentElement).fontSize,
     // The table's useful width as the Logbook set it, in window px.
     usefulPx: Math.round((parseFloat(table.style.getPropertyValue('--log-useful-w')) || 0) * z),
     panelMaxWidth: getComputedStyle(panel).maxWidth,
@@ -319,7 +338,42 @@ const dockFaults = (m) => {
   } else if (Math.abs(m.table.width - m.body.width) > 2) out.push(`no card, yet the table (${m.table.width} px) does not span the body (${m.body.width} px)`)
   return out
 }
+/** The dock sweep's checks, on top of `dockFaults`: a docked card at no less than its least width; and
+ *  where there is no card, a body with no room for one beside the table at its useful width (so the
+ *  card is kept away only where it would not fit). Room is measured on the body, the card's own row; the
+ *  decision keeps a margin for the panel's edges a little wider than this wrapper's (22 px at 100 %), so
+ *  a card kept away is a fault only where the body holds it with DOCK_SLACK_PX to spare. */
+const dockFitFaults = (m) => {
+  const out = [...dockFaults(m)]
+  if (m.dockMin === null || !(m.dockMin > 0)) out.push('the card\'s least width (--log-dock-min) does not resolve')
+  else if (m.docked) {
+    if (m.dock.width < m.dockMin - 2) out.push(`the card is ${m.dock.width} px, under its least ${m.dockMin} px`)
+    if (Math.abs(m.dockCssMin - m.dockMin) > 2) out.push(`the card's min-width (${m.dockCssMin} px) is not its least width (${m.dockMin} px)`)
+  } else if (m.body.width - m.usefulPx - m.gap >= m.dockMin + DOCK_SLACK_PX) out.push(`no card, yet the body (${m.body.width} px) holds the table at ${m.usefulPx} px and the card at ${m.dockMin} px`)
+  return out
+}
+const DOCK_SLACK_PX = 30
+const DOCK_WINDOWS = [1880, 1906, 1920, 1960, 1978, 2000, 2560]
 try {
+  // THE DOCK SWEEP: Normal and Larger text, the windows either side of where the card docks at each.
+  for (const text of ['normal', 'larger']) {
+    let docks = 0
+    for (const w of DOCK_WINDOWS) {
+      const page = await open(screenAt(w, 1000, 100), `?zoom=1&text=${text}`)
+      const m = page.first
+      await page.close()
+      if (!m) {
+        console.error(`logbook-probe: the table never drew at ${w}×1000, ${text} text`)
+        code = 2
+        continue
+      }
+      console.log(`logbook-probe: dock sweep ${w}×1000 ${text} text (root ${m.rootFont}): docked ${m.docked} · table ${m.table.width}/${m.usefulPx} useful · card ${m.dock?.width ?? '-'}/${m.dockMin} least · body ${m.body.width}`)
+      if (m.docked) docks++
+      for (const f of dockFitFaults(m)) red(`${w}×1000, ${text} text: ${f}`)
+    }
+    if (!docks) red(`${text} text: the card docked at none of ${DOCK_WINDOWS.join(', ')} px — the sweep read no card`)
+  }
+
   for (const size of SIZES) {
     // The default columns: the width, no sideways scroll anywhere, then a real drag and a real click.
     const page = await open(size, '')
@@ -590,6 +644,17 @@ try {
     code = code || 1
   }
   await wideCtl.close()
+  // The dock sweep's control: at 1920×1000, Normal text (where the 18rem card docks) the sheet's card made
+  // 22.5rem wide behind the decision's back, as the old fixed threshold was at Larger text. It must squeeze
+  // the table under its useful width, and the sweep's checks must say so.
+  const cardCtl = await open(screenAt(1920, 1000, 100), '?zoom=1&control=widecard')
+  const cm = cardCtl.first
+  console.log(`logbook-probe: CONTROL the card's least width out of step with the dock decision, window 1920×1000: ${JSON.stringify(cm && { docked: cm.docked, table: cm.table.width, useful: cm.usefulPx, card: cm.dock?.width })}`)
+  if (!cm || !cm.docked || !dockFitFaults(cm).some((f) => /narrower than its useful/.test(f))) {
+    console.error('logbook-probe: CONTROL FAILED — with the card wider than the dock decision allows the dock sweep still passed; it cannot fail')
+    code = code || 1
+  }
+  await cardCtl.close()
   const ctl = await open(FHD, '?control=cap')
   console.log(`logbook-probe: CONTROL the old centred measure, window 1920×1080: ${JSON.stringify(ctl.first)}`)
   if (!ctl.first || widthOk(ctl.first)) {
@@ -597,7 +662,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, a 20,000-contact log stays virtualised; the uncapped table beside the card, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised; the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

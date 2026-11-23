@@ -118,6 +118,72 @@ describe('the docked contact card', () => {
   })
 })
 
+describe('the docked card at each Text size', () => {
+  // The card's least width is 18rem in the sheet (`--log-dock-min`), and a rem follows Text size: the
+  // dock decision must ask for the same width, or a larger text docks a card the window cannot hold
+  // beside the table at its useful width (the card's min-width then squeezes the table).
+  const useful = logTableUsefulPx(renderedColumns(DEFAULT_LOG_COLUMNS, false), DEFAULT_LOG_COLUMNS)
+  const EDGES = 56
+  let sheet: HTMLStyleElement | null = null
+  /** Text size as the app applies it: the attribute on <html>, and the root's font size it gives. */
+  function textSize(size: 'normal' | 'larger') {
+    sheet?.remove()
+    sheet = document.createElement('style')
+    sheet.textContent = `html { font-size: ${size === 'larger' ? 20 : 16}px; }`
+    document.head.appendChild(sheet)
+    document.documentElement.setAttribute('data-text-size', size)
+  }
+  afterEach(() => {
+    sheet?.remove()
+    sheet = null
+    document.documentElement.removeAttribute('data-text-size')
+  })
+  const docked = () => document.querySelector('.log-body')!.classList.contains('docked')
+
+  it('gives the sheet its least width in rem, the number the decision reads', async () => {
+    windowOf('lg', useful + 400)
+    await open()
+    expect(document.querySelector<HTMLElement>('.log-body')!.style.getPropertyValue('--log-dock-min')).toBe('18rem')
+  })
+
+  it('at Normal docks from the table, 18 × 16 px and the edges, and not a px short of it', async () => {
+    textSize('normal')
+    windowOf('lg', useful + 288 + EDGES)
+    await open()
+    expect(docked()).toBe(true)
+    cleanup()
+    windowOf('lg', useful + 288 + EDGES - 1)
+    await open()
+    expect(docked()).toBe(false)
+  })
+
+  it('at Larger asks for 18 × 20 px: no card where only the Normal card fits, a card where the larger one does', async () => {
+    textSize('larger')
+    windowOf('lg', useful + 288 + EDGES)
+    await open()
+    expect(docked(), 'the 360 px card would squeeze the table').toBe(false)
+    cleanup()
+    windowOf('lg', useful + 360 + EDGES - 1)
+    await open()
+    expect(docked()).toBe(false)
+    cleanup()
+    windowOf('lg', useful + 360 + EDGES)
+    await open()
+    expect(docked()).toBe(true)
+  })
+
+  it('follows a Text size change made while the Logbook is open', async () => {
+    textSize('normal')
+    windowOf('lg', useful + 300 + EDGES)
+    await open()
+    expect(docked()).toBe(true)
+    act(() => textSize('larger'))
+    await waitFor(() => expect(docked()).toBe(false))
+    act(() => textSize('normal'))
+    await waitFor(() => expect(docked()).toBe(true))
+  })
+})
+
 describe('the day bands', () => {
   it('mark the first contact of each UTC day in time order, and nothing in another order', async () => {
     await open()
