@@ -130,7 +130,7 @@ function screenOf(s: Spies, opts: { framed?: boolean; active?: boolean; snap?: R
   )
 }
 
-const press = async (code: string, mods: { alt?: boolean; ctrl?: boolean; shift?: boolean } = {}, target: EventTarget = window) => {
+const press = async (code: string, mods: { alt?: boolean; ctrl?: boolean; shift?: boolean } = {}, target: Window | Element = window) => {
   await act(async () => {
     fireEvent.keyDown(target, { code, key: code.replace(/^Key|^Digit/, ''), altKey: !!mods.alt, ctrlKey: !!mods.ctrl, shiftKey: !!mods.shift, bubbles: true })
   })
