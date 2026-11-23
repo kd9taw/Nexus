@@ -1831,7 +1831,7 @@ export function Js8Cockpit({
           }
           // md and up, the read-only TX meters beside the cluster (SSTV's and Phone's arrangement):
           // the header's Drive slider is set against the radio's ALC, so the ALC reads here.
-          meters={chrome.wide ? <TxMeters radio={snap.radio} strip /> : undefined}
+          meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
         />
       )}
 

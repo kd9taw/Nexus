@@ -555,7 +555,9 @@ describe('#479: the composer at the bottom, the meters pane, Open folder', () =>
     await renderView({ panels: fakePanels(['rfScope']) })
     expect(frames()).toEqual(['txMetersPane', 'gallery', 'txcompose'])
     expect(document.querySelector('[data-pane="txMetersPane"]')!.getAttribute('data-fit')).toBe('fill')
-    expect(document.querySelector('[data-pane="txMetersPane"] .txmeters-pane'), 'the pane holds no meters').not.toBeNull()
+    // SSTV is digital: the pane's meters are bars and numbers, never the needle faces (analogFaces.ts).
+    expect(document.querySelector('[data-pane="txMetersPane"] .ph-txmeters'), 'the pane holds no meters').not.toBeNull()
+    expect(document.querySelector('[data-pane="txMetersPane"] .txmeters-pane'), 'the pane drew needle faces').toBeNull()
   })
 
   it('from md up the strip opens it beside its meters; below md the strip has no meters and no toggle', async () => {

@@ -13616,7 +13616,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
      phone (`xs`) the line is too short for a readout beside a dial, so a face is drawn whole there, as
      in the dialog, from the old 5em up: the line wraps nowhere it did not, and the dock is the taller
      for it, the same height keyed and between overs.
-   - Operate's cell (`inline`, `.cq-telemetry.needle`): the faces take the first row of its grid.
    - The TX strip (`strip`, `.cockpit-txstrip-meters-needle`): the faces take a first column across
      both of its rows. */
 .ph-txmeters.needle {
@@ -21978,21 +21977,6 @@ button.cq-skiptx1.on {
 }
 .cq-telemetry.has-temps {
   height: calc(46px * var(--text-scale));
-}
-/* With needles (OperateQsoStrip): faces need the room bars do not, and the row has it to give. A fixed
-   basis and no shrink, so the line breaks in one place; a grow that outbids .cq-spacer up to the three
-   largest faces. Nothing on this row changes width with the TX cycle (see .cq-now), so the cell does
-   not either: the anti-bounce invariant above still holds, only at a size set by the row. */
-.cq-telemetry.needle {
-  /* The faces set their own height (the floor below); the bars' fixed heights are not theirs. */
-  height: auto;
-  flex: 1000 0 24em;
-  width: auto;
-  max-width: min(43em, 100%);
-  /* A face's height (its two lines of type and its border) before the first over too, while the cell
-     holds only the hint: in this wider cell the hint is one line, and the first key-down would raise
-     the strip by the difference. */
-  min-height: calc(26.4px * var(--text-scale) + 2px);
 }
 /* THE TX CLUSTER, ONE SIZE ON EVERY SCREEN — FT's strip and every other screen's TX strip
    (CockpitTxStrip) draw it, so it is SCOPED to `.cq-txctl`: .op-btn/.op-controls are shared with

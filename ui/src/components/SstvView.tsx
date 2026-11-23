@@ -2162,7 +2162,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               .catch((e) => pushToast(String(e), 'error'))
           }
           onStopTx={() => { void haltTx() }}
-          meters={chrome.wide ? <TxMeters radio={snap.radio} strip /> : undefined}
+          meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
           // The way to the large meters, after the strip's meters (CW's and Phone's button): it opens a
           // readout and moves no control in the strip.
           metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
@@ -2197,7 +2197,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       {/* THE LARGE TX METERS PANE (#479): FT's, Phone's and CW's readout, hidden until ticked, here or
           from the strip's button. A fill pane under the RF scope pane and over the gallery, sharing the
           spare height with it. Display only: it keys nothing, stops nothing, and its hide ends nothing. */}
-      {hasMetersPane && snap && <TxMetersPane radio={snap.radio} weight={TX_METERS_PANE_WEIGHT.sstv} close={closeProps('txMetersPane')} />}
+      {hasMetersPane && snap && <TxMetersPane radio={snap.radio} weight={TX_METERS_PANE_WEIGHT.sstv} close={closeProps('txMetersPane')} digital />}
 
       {shown('gallery') && (
         <CockpitPaneFrame

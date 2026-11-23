@@ -267,15 +267,12 @@ describe('the faces’ cells make room for them, with Needle only', () => {
   const txStrip = () =>
     render(<CockpitTxStrip radio={IDLE} onStopTx={noop} meters={<span />} />).container.querySelector('.cockpit-txstrip-meters')!
 
-  it('Operate’s cell breaks the line where it always did, then takes the row’s surplus', () => {
+  it('FT is digital: with Needle stored, Operate’s cell is still the bars’ fixed width (no analog face in a digital cockpit)', () => {
     localStorage.setItem(TX_METER_STYLE_KEY, 'needle')
     const cell = operate()
-    // Grows, never shrinks, from a fixed basis: nothing on the row changes width with the TX cycle,
-    // so neither does the cell. It outbids the row's spacer until it reaches its ceiling.
-    expect(win(cell, 'flex')).toBe('1000 0 24em')
-    expect(win(cell, 'max-width')).toBe('min(43em, 100%)')
-    // As tall as a face before the first over, so the first key-down does not raise the strip.
-    expect(win(cell, 'min-height')).toBe('calc(26.4px * var(--text-scale) + 2px)')
+    expect(cell.classList.contains('needle')).toBe(false)
+    expect(win(cell, 'flex')).toBe('none')
+    expect(win(cell, 'width')).toBe('21em')
   })
 
   it('the control: with bars Operate’s cell is the fixed width it was', () => {

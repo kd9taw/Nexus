@@ -1375,6 +1375,7 @@ export function OperateCockpit({
             share={split != null && share != null ? share * split : undefined}
             close={closeProps(id)}
             lowFloor="--txmeters-pane-floor-ft"
+            digital
           />
         )
       case 'recall':

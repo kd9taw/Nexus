@@ -305,7 +305,7 @@ export function TxMetersWidget(_: CockpitWidgetProps) {
   const radio = useFtRadio()
   const frame = useFtFrame()
   if (!radio) return null
-  return <TxMetersPane radio={radio} weight={1} lowFloor="--txmeters-pane-floor-ft" close={frame.paneClose?.('txMetersPane')} />
+  return <TxMetersPane radio={radio} weight={1} lowFloor="--txmeters-pane-floor-ft" close={frame.paneClose?.('txMetersPane')} digital />
 }
 
 /** Whether the waterfall labels its signals with their calls, per window (the cockpit's own key). */

@@ -1271,7 +1271,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
               .then((s) => onSnap?.(s))
               .catch((e) => pushToast(String(e), 'error'))
           }
-          meters={chrome.wide ? <TxMeters radio={snap.radio} strip /> : undefined}
+          meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
         />
       )}
 
