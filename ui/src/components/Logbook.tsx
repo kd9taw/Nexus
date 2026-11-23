@@ -2510,7 +2510,8 @@ export function Logbook({
         onKeyDown={(e) => resizeByKey(e, c)}
       >
         {columnLabel(c)}
-        {at ? (at.asc ? ' ▲' : ' ▼') : ''}
+        {/* A no-break space: a header that breaks onto a second line never leaves its mark there alone. */}
+        {at ? (at.asc ? '\u00a0▲' : '\u00a0▼') : ''}
         {at && (sort.then.length > 0) && <span className="log-th-place">{at.place}</span>}
         {resizeHandle(c)}
       </button>
@@ -3519,7 +3520,7 @@ export function Logbook({
                     case 'call':
                       return (
                         <>
-                          <span className="log-cell mono">
+                          <span className="log-cell mono log-call">
                             {/* The station card (its QRZ button opens the page this button used to). */}
                             <button
                               type="button"
@@ -3588,7 +3589,7 @@ export function Logbook({
                     case 'date':
                       return (
                         <>
-                          <span className="log-cell mono" title={utcDate(q.whenUnix)}>
+                          <span className="log-cell mono log-date" title={utcDate(q.whenUnix)}>
                             {utcDate(q.whenUnix)}
                           </span>
                         </>
@@ -3605,7 +3606,7 @@ export function Logbook({
                               a bare 00:00 read as fact is what leaves those contacts unmatched at LoTW
                               and eQSL forever. */}
                           <span
-                            className="log-cell mono"
+                            className="log-cell mono log-time"
                             title={q.timeKnown === false ? t('logbook.row.time.dateOnly') : utcTime(q.whenUnix)}
                           >
                             {q.timeKnown === false ? '—' : utcTime(q.whenUnix)}
@@ -3813,7 +3814,9 @@ export function Logbook({
                 }
                 return (
                   <div
-                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}`}
+                    // `in-card`: the contact the docked card is reading, marked on its row for as long
+                    // as the card shows it (the keyboard's ring leaves with the focus; this stays).
+                    className={`log-row logbook-row${editingKey === key ? ' editing' : ''}${dockShown && dockedNow?.key === key ? ' in-card' : ''}`}
                     // ⛔ DOUBLE-CLICK, NOT A TENTH BUTTON. A view button in the action cluster
                     // was built first and MEASURED: ten controls need ~318 px of button plus
                     // nine gaps against a 336 px track floor, and the harness reported

@@ -6,7 +6,10 @@
 //     deletes nothing. Its two buttons hand the contact to what the row already offers: the full
 //     contact card (as a double-click or Enter opens it) and the edit form (as the row's ✎ opens it);
 //   · the QSL section is the same five glyphs as the table's QSL column (features/qslGlyphs), in words;
-//   · with no contact picked it says how to pick one, and draws no control.
+//   · with no contact picked it says how to pick one, and draws no control;
+//   · it is headed in words (the heading is its accessible name too), and its two reading blocks, the
+//     contact's facts and its confirmations, are separate boxes, so the sheet can stand them side by
+//     side where the card is wide and stack them where it is not.
 // It is a plain component fed by props: the Logbook decides which contact it shows.
 import { t } from '../i18n'
 import type { LoggedQso } from '../types'
@@ -27,6 +30,7 @@ export function LogContactDock({ q, onOpen, onEdit }: Props) {
   if (!q)
     return (
       <aside className="log-dock" aria-label={t('logbook.dock.heading')}>
+        <h3 className="log-dock-title">{t('logbook.dock.heading')}</h3>
         <p className="log-dock-empty">{t('logbook.dock.empty')}</p>
       </aside>
     )
@@ -44,6 +48,7 @@ export function LogContactDock({ q, onOpen, onEdit }: Props) {
   const where = [q.entity ?? q.country, q.grid?.trim(), addedColumnText(q, 'distance')].filter(Boolean).join(' · ')
   return (
     <aside className="log-dock" aria-label={t('logbook.dock.heading')}>
+      <h3 className="log-dock-title">{t('logbook.dock.heading')}</h3>
       <div className="log-dock-head">
         <span className="log-dock-call mono">{q.call}</span>
         <span className="log-dock-actions">
@@ -56,6 +61,7 @@ export function LogContactDock({ q, onOpen, onEdit }: Props) {
         </span>
       </div>
       {where && <p className="log-dock-where">{where}</p>}
+      <div className="log-dock-body">
       <dl className="log-dock-facts">
         {facts
           .filter(([, v]) => v)
@@ -66,6 +72,7 @@ export function LogContactDock({ q, onOpen, onEdit }: Props) {
             </div>
           ))}
       </dl>
+      <section className="log-dock-block">
       <h3 className="log-dock-sub">{t('logbook.dock.qsl')}</h3>
       <ul className="log-dock-qsl">
         {qslGlyphs(q).map((g) => (
@@ -77,6 +84,8 @@ export function LogContactDock({ q, onOpen, onEdit }: Props) {
           </li>
         ))}
       </ul>
+      </section>
+      </div>
     </aside>
   )
 }
