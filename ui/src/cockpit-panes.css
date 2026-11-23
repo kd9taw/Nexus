@@ -1882,9 +1882,9 @@
   border-top: 0;
   background: var(--bg);
   --radio-dock-row: 4.6em;
-  --radio-dock-keys: 18em;
-  --radio-dock-cell: 1.1 1 0;
-  --radio-dock-logcell: 1 1 0;
+  --radio-dock-keys: 16em;
+  --radio-dock-cell: 1 1 0;
+  --radio-dock-logcell: 1.15 1 0;
 }
 /* …FOLDED (`data-fold`, written by the strip): the dock is no box, its parts rows of the frame's flow, each its own
    height and the frame's width. */
