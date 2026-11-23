@@ -22,6 +22,7 @@
 //   · The host learns whether the 3-D globe is on screen (`onMap3d`): full screen is the 2-D map's, and a
 //     layout that turns a layer on writes it into the record of the map on screen.
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { NeedTag, PropagationSnapshot, Station } from '../../types'
 import type { Theme } from '../../useTheme'
 import type { LatLon } from '../../grid'
@@ -39,6 +40,8 @@ import { intentMapLayers } from '../../features/mapLayerTable'
 import { MapPicker, ALL_MAP_CHOICES, STREET_MAP_CHOICES } from '../MapPicker'
 import { StreetDownloadSheet } from '../StreetDownloadSheet'
 import { MapLayersMenu } from './MapLayersMenu'
+import { MapStylePick } from '../MapStylePick'
+import { useMapStyle } from '../../features/mapStyle'
 import './conditions.css'
 import { mufAt } from '../../features/conditions/mufContours'
 import type { PaneContext } from './paneContext'
@@ -79,6 +82,11 @@ export interface ConditionsMapProps {
   /** The board's pinned layers: given, the bar carries them and the Layers menu (a board host); absent, the
    *  map keeps only its own Layers panel (the dashboard window's and the TV page's layouts). */
   pins?: readonly string[]
+  /** The host's own bar (the Conditions screen's one top bar): given, the map's controls (the views, the map
+   *  style, the pinned layers and the Layers menu) are drawn THERE, the same controls with the same handlers,
+   *  and the cell keeps only what the map has to say (a stand-in's reason, the scrubbed hour). `null` while
+   *  the host's bar is not mounted yet: nothing is drawn for that frame. Absent, the bar stands over the map. */
+  barSlot?: HTMLElement | null
 }
 
 export function ConditionsMap({
@@ -105,7 +113,9 @@ export function ConditionsMap({
   layersRev = 0,
   onMap3d,
   pins,
+  barSlot,
 }: ConditionsMapProps) {
+  const [mapStyle, setMapStyle] = useMapStyle()
   // The bar's own writes into the map's record: added to the host's revision, so the map reads them again.
   const [ownRev, setOwnRev] = useState(0)
   const rev = layersRev + ownRev
@@ -160,34 +170,28 @@ export function ConditionsMap({
   // opens, while the rings are drawn on the 2-D map. Nothing where the field has no value there.
   const me = gridToLatLon(myGrid)
   const qthMuf = pins && !map3d && me && intentMapLayers(intent).mufBands.visible ? mufAt(muf, me.lat, me.lon) : null
-  return (
+  const inBar = barSlot !== undefined
+  const hasNote = (dayScrub != null && !map3d) || streetWhy != null || (mapPick === '3d' && !gpuOk)
+  const controls = (
+    <MapPicker
+      choices={streetOffered ? STREET_MAP_CHOICES : ALL_MAP_CHOICES}
+      value={shownPick}
+      onPick={chooseMap}
+      threeDUnavailable={!gpuOk}
+      street={
+        streetOffered
+          ? {
+              installed: streetPack != null,
+              percent: streetMaps.download.state === 'running' ? streetMaps.download.percent : null,
+              unavailable: streetMaps.webgl2 ? null : t('map.street.noWebgl2'),
+            }
+          : undefined
+      }
+    />
+  )
+  const layersMenu = pins && <MapLayersMenu intent={intent} on3d={map3d} pins={pins} onChanged={() => setOwnRev((n) => n + 1)} />
+  const notes = (
     <>
-      {qthMuf && (
-        <div className="map-muf-card" role="status" data-rev={rev}>
-          <span className="map-muf-card-head">{t('map.muf.qth.head')}</span>
-          <span className="map-muf-card-value">{t('map.muf.qth.value', { mhz: qthMuf.mhz.toFixed(1) })}</span>
-          <span className="map-muf-card-line">
-            {qthMuf.edge ? t('map.muf.qth.edge', { band: qthMuf.edge, open: qthMuf.open.length }) : t('map.muf.qth.none')}
-          </span>
-        </div>
-      )}
-      <div className="connect-map-bar">
-        <MapPicker
-          choices={streetOffered ? STREET_MAP_CHOICES : ALL_MAP_CHOICES}
-          value={shownPick}
-          onPick={chooseMap}
-          threeDUnavailable={!gpuOk}
-          street={
-            streetOffered
-              ? {
-                  installed: streetPack != null,
-                  percent: streetMaps.download.state === 'running' ? streetMaps.download.percent : null,
-                  unavailable: streetMaps.webgl2 ? null : t('map.street.noWebgl2'),
-                }
-              : undefined
-          }
-        />
-        {pins && <MapLayersMenu intent={intent} on3d={map3d} pins={pins} onChanged={() => setOwnRev((n) => n + 1)} />}
         {/* The 3-D globe draws now only, so the note (and the scrubbed map) is the 2-D map's. */}
         {dayScrub && !map3d && (
           <span className="connect-map-note pd-map-note" role="status">
@@ -209,7 +213,41 @@ export function ConditionsMap({
             {t('connect.globe3d.standIn')}
           </span>
         )}
-      </div>
+    </>
+  )
+  return (
+    <>
+      {qthMuf && (
+        <div className="map-muf-card" role="status" data-rev={rev}>
+          <span className="map-muf-card-head">{t('map.muf.qth.head')}</span>
+          <span className="map-muf-card-value">{t('map.muf.qth.value', { mhz: qthMuf.mhz.toFixed(1) })}</span>
+          <span className="map-muf-card-line">
+            {qthMuf.edge ? t('map.muf.qth.edge', { band: qthMuf.edge, open: qthMuf.open.length }) : t('map.muf.qth.none')}
+          </span>
+        </div>
+      )}
+      {inBar ? (
+        <>
+          {barSlot &&
+            createPortal(
+              <>
+                <span className="map-bar-lead">{t('conditions.map.title')}</span>
+                {controls}
+                {/* The 2-D map's style, beside its views: the same pick the map's own Layers panel offers. */}
+                {!map3d && <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} segments />}
+                {layersMenu}
+              </>,
+              barSlot,
+            )}
+          {hasNote && <div className="connect-map-bar connect-map-notes">{notes}</div>}
+        </>
+      ) : (
+        <div className="connect-map-bar">
+          {controls}
+          {layersMenu}
+          {notes}
+        </div>
+      )}
       {map3d ? (
         // A globe that fails once drawn leaves the cell to a note; the picker above still works.
         <GlobeGuard noWebgl2={t('globe.unsupported')} failed={t('globe.failed')}>
@@ -254,6 +292,7 @@ export function ConditionsMap({
           flareNoaa={flareNoaa}
           onFullChange={onFullChange}
           layersRev={rev}
+          boardHost={inBar}
         />
       )}
       {streetOffered && (

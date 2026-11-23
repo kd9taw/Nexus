@@ -20,6 +20,9 @@
 // Dashboard (these four slots) or the Conditions boards (components/ConditionsScreen on its stage record).
 // Every Conditions board is a free board, so nothing on it transmits, and it reads the rail's OWN selection
 // (below), never the app's. Below xxl the column always shows the Dashboard; the stored pick waits.
+// On the full stage the Dashboard's boxes stand in TWO COLUMNS (the first half, then the rest), so a box is
+// a readable shape on a stage a third of a wide screen; a divider splits two boxes of one column, so the
+// boundary between the two columns has none.
 //
 // WHAT IT IS MADE OF — nothing a second system: Connect's `PaneFrame`s and registry (every box is
 // pickable in every slot), Connect's pane context built by the same code (connect/usePaneContext, the
@@ -89,6 +92,12 @@ import type { PaneId } from '../features/connectConfig'
 import { RAIL_MIN } from '../features/connectRails'
 import { surfaceGet, windowInstance } from '../features/windowScope'
 import { effWidth } from '../usePaneWidths'
+import './DashRail.css'
+
+/** The rail width under which a box head cannot hold its title beside a worded picker, ⋯ and ✕ on one line
+ *  (measured: a 175 px box at the 200 px floor wrapped every head; at 260 the four fit in every language's
+ *  short titles). Under it the heads are drawn compact. */
+const RAIL_COMPACT_PX = 260
 
 /** Where each slot sits, in words — a ⊞ entry names the box AND where it comes back. */
 const SLOT_WHERE: Record<DashSlotId, () => string> = {
@@ -272,6 +281,8 @@ export function DashRail(props: DashRailProps) {
       ref={railRef}
       className="dash-rail"
       aria-label={t('dashRail.name')}
+      // At the column's narrow end every box head is one line: the picker is its arrow alone (DashRail.css).
+      data-compact={width.px < RAIL_COMPACT_PX ? '' : undefined}
       style={{ '--dash-rail-w': `${width.px}px` } as CSSProperties}
     >
       {/* The rail's LEFT edge: moving it left widens the rail (grows −1). */}
@@ -379,6 +390,51 @@ function DashRailBody(p: DashRailProps) {
     saveStageBoard(b)
   }
   const shownBoard: StageBoard = p.full ? board : 'dashboard'
+  // The full stage's two columns: the first half of the shown boxes, then the rest.
+  const columns = [shown.slice(0, Math.ceil(shown.length / 2)), shown.slice(Math.ceil(shown.length / 2))].filter((c) => c.length > 0)
+  const column = (col: readonly DashSlotId[]) =>
+    col.map((s, i) => {
+          const above = i > 0 ? col[i - 1] : null
+          // A divider moves only the boundary between its two boxes: it redistributes their CURRENT
+          // total (PaneSeam `scale`), so the boxes it does not touch stay exactly where they are.
+          const scale = above ? (panels.shareOf(above) + panels.shareOf(s)) / 2 : 1
+          return (
+            <Fragment key={s}>
+              {above && (
+                <PaneSeam
+                  above={frames[above]}
+                  below={frames[s]}
+                  varName="--connect-share"
+                  className="in-column"
+                  scale={scale}
+                  label={t('dashRail.split.label', {
+                    above: paneById(slots[above])?.title ?? '',
+                    below: paneById(slots[s])?.title ?? '',
+                  })}
+                  onCommit={change((a: number, b: number) =>
+                    panels.setShares({ [above]: keepShare(a * scale), [s]: keepShare(b * scale) }),
+                  )}
+                  onReset={change(() => panels.setShares({ [above]: null, [s]: null }))}
+                />
+              )}
+              <PaneFrame
+                slotId={s}
+                slotName={SLOT_WHERE[s]()}
+                paneId={slots[s]}
+                ctx={ctx}
+                onAssign={change(assignPane)}
+                share={panels.shareOf(s)}
+                onHide={change(() => panels.setPanelState(s, 'removed'))}
+                frameRef={frames[s]}
+                // A box's own text size (⋯ ▸ A− / A+), kept in the rail's own record as Connect keeps
+                // its own: one Undo step, and the rail's Reset puts every box back at the app's size.
+                textScale={panels.scaleOf(s)}
+                onTextScale={change((f: number) => panels.setScale(s, f))}
+                marked={marked}
+              />
+            </Fragment>
+          )
+        })
   return (
     <>
       {/* `dash-head` is the head's content hook for styles.css, which may not name the structural
@@ -386,12 +442,12 @@ function DashRailBody(p: DashRailProps) {
           wraps they go under the title together. */}
       <header className="dash-rail-head dash-head">
         {p.full ? (
-          <div className="conditions-boards" role="group" aria-label={t('stage.boards.aria')}>
+          <div className="stage-switch" role="group" aria-label={t('stage.boards.aria')}>
             {(['dashboard', 'conditions'] as const).map((b) => (
               <button
                 key={b}
                 type="button"
-                className={`conditions-board${shownBoard === b ? ' active' : ''}`}
+                className={shownBoard === b ? 'active' : ''}
                 aria-pressed={shownBoard === b}
                 title={b === 'dashboard' ? t('stage.board.dashboard.title') : t('stage.board.conditions.title')}
                 onClick={() => pickBoard(b)}
@@ -464,51 +520,17 @@ function DashRailBody(p: DashRailProps) {
           otaBoard={otaBoard}
           neededBoard={neededBoard || undefined}
         />
+      ) : p.full ? (
+        // THE FULL STAGE: the boxes in two columns, each split by its own dividers (see the header).
+        <div className="dash-rail-cols dash-boxes">
+          {columns.map((col, i) => (
+            <div key={i} className="dash-rail-col">
+              {column(col)}
+            </div>
+          ))}
+        </div>
       ) : (
-      <div className="dash-rail-col dash-boxes">
-        {shown.map((s, i) => {
-          const above = i > 0 ? shown[i - 1] : null
-          // A divider moves only the boundary between its two boxes: it redistributes their CURRENT
-          // total (PaneSeam `scale`), so the boxes it does not touch stay exactly where they are.
-          const scale = above ? (panels.shareOf(above) + panels.shareOf(s)) / 2 : 1
-          return (
-            <Fragment key={s}>
-              {above && (
-                <PaneSeam
-                  above={frames[above]}
-                  below={frames[s]}
-                  varName="--connect-share"
-                  className="in-column"
-                  scale={scale}
-                  label={t('dashRail.split.label', {
-                    above: paneById(slots[above])?.title ?? '',
-                    below: paneById(slots[s])?.title ?? '',
-                  })}
-                  onCommit={change((a: number, b: number) =>
-                    panels.setShares({ [above]: keepShare(a * scale), [s]: keepShare(b * scale) }),
-                  )}
-                  onReset={change(() => panels.setShares({ [above]: null, [s]: null }))}
-                />
-              )}
-              <PaneFrame
-                slotId={s}
-                slotName={SLOT_WHERE[s]()}
-                paneId={slots[s]}
-                ctx={ctx}
-                onAssign={change(assignPane)}
-                share={panels.shareOf(s)}
-                onHide={change(() => panels.setPanelState(s, 'removed'))}
-                frameRef={frames[s]}
-                // A box's own text size (⋯ ▸ A− / A+), kept in the rail's own record as Connect keeps
-                // its own: one Undo step, and the rail's Reset puts every box back at the app's size.
-                textScale={panels.scaleOf(s)}
-                onTextScale={change((f: number) => panels.setScale(s, f))}
-                marked={marked}
-              />
-            </Fragment>
-          )
-        })}
-      </div>
+        <div className="dash-rail-col dash-boxes">{column(shown)}</div>
       )}
     </>
   )

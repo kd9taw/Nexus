@@ -22,7 +22,7 @@
 //     first opens on a copy of the screen's record and keeps its own from its first change, so a board picked
 //     beside a cockpit never moves the Conditions screen. There it is not the window's goal (it writes no intent)
 //     and does not answer Best times (the screen does), and its frame is a plain box inside the stage's landmark.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NeedAlert, NeedTag, PropagationSnapshot, Station, AmpStatus, FieldDayStatus } from '../types'
 import type { ActivationBoard } from './ActivationPane'
 import type { Theme } from '../useTheme'
@@ -80,7 +80,16 @@ import {
 import { migrate, MINE_ID, readOldConditions } from '../features/conditions/conditionsMigrate'
 import { pinsOf } from '../features/conditions/mapLayers'
 import { t } from '../i18n'
+import { useLocale } from '../i18n/useLocale'
+import { useBarFit } from '../shell/useBarFit'
 import './connect/conditions.css'
+
+/** WHAT LEAVES THE TOP BAR WHEN ITS LINE IS FULL, in order (shell/useBarFit: the lowest level that fits, found
+ *  before paint): 1 the two leads ("I'm here to", "Map"), which are words and not controls; 2 the pinned
+ *  layer chips (each is a row of the Layers menu beside them); 3 the map style (it is the first row of the map's own Layers panel); 4 the
+ *  spacing is tightened. Past that the bar wraps: it is never cut. Nothing is removed from the screen at any
+ *  level: every view, style and layer stays one click away. */
+export const BAR_FIT = { noLeads: 1, noPins: 2, noStyle: 3, tight: 4 } as const
 
 const INTENTS: readonly MapIntent[] = ['dx', 'pota', 'casual', 'vhf', 'contest', 'sats', 'prop']
 
@@ -247,6 +256,10 @@ export function ConditionsScreen(props: Props) {
   const [mapFull, setMapFull] = useState(false)
   const [map3d, setMap3d] = useState(false)
   const full = mapFull && !map3d
+  // THE ONE TOP BAR: the boards, then the map's own controls, drawn by the map into this slot.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [mapSlot, setMapSlot] = useState<HTMLDivElement | null>(null)
+  const fit = useBarFit(barRef, `${useLocale()}|${rec.active}`, BAR_FIT.tight)
   // In full screen the board is the map alone, in its own cell under its own key, so it is not remounted.
   const drawn = useMemo<Board>(() => {
     if (!full) return shownBoard
@@ -282,6 +295,7 @@ export function ConditionsScreen(props: Props) {
               onFullChange={setMapFull}
               onMap3d={setMap3d}
               pins={pinsOf(active.settings?.map?.pins)}
+              barSlot={full ? undefined : mapSlot}
             />
           </div>
         </div>
@@ -344,9 +358,9 @@ export function ConditionsScreen(props: Props) {
   return (
     <div className="conditions-screen" data-map-full={full ? '' : undefined}>
       {!full && (
-        <div className="conditions-boardbar" role="group" aria-label={t('conditions.boards.aria')}>
+        <div className="conditions-boardbar" ref={barRef} data-fit={fit}>
           <span className="conditions-boardbar-lead">{t('conditions.boards.lead')}</span>
-          <div className="conditions-boards">
+          <div className="conditions-boards" role="group" aria-label={t('conditions.boards.aria')}>
             {CONDITIONS_BOARD_IDS.map((id) => boardButton(conditionsFactoryBoard(id), conditionsFactoryBoard(id).name, stockTitle(id)))}
             {mine && boardButton(mine, t('conditions.board.mine'), t('conditions.board.mine.title'))}
             <Menu
@@ -358,6 +372,8 @@ export function ConditionsScreen(props: Props) {
               items={GALLERY_BOARD_IDS.map((id) => ({ label: conditionsFactoryBoard(id).name, title: stockTitle(id), onSelect: () => pickBoard(stock(id)) }))}
             />
           </div>
+          {/* The map's views, style and layers (connect/ConditionsMap draws them here). */}
+          <div className="conditions-mapbar" ref={setMapSlot} />
           <div className="conditions-boardbar-end">
             <PanelsMenu
               items={panelItems}
@@ -382,7 +398,7 @@ export function ConditionsScreen(props: Props) {
           </div>
         </div>
       )}
-      <BoardFrame frame="free" nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      <BoardFrame frame="free" dense nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
     </div>
   )
 }

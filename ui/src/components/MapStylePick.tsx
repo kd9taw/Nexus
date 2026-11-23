@@ -13,8 +13,32 @@ const LABEL: Record<MapStyleOption, () => string> = {
   night: () => t('map.style.night'),
 }
 
-export function MapStylePick({ pick, onPick, theme = 'light' }: { pick: MapStyle | null; onPick: (pick: MapStyle | null) => void; theme?: 'light' | 'dark' }) {
+export function MapStylePick({
+  pick,
+  onPick,
+  theme = 'light',
+  segments = false,
+}: {
+  pick: MapStyle | null
+  onPick: (pick: MapStyle | null) => void
+  theme?: 'light' | 'dark'
+  /** Drawn as one button per style (a host's bar) instead of the Layers panel's row: the same options, the
+   *  same stored pick. */
+  segments?: boolean
+}) {
   const skin = useSkinActive()
+  if (segments) {
+    const shown = mapStyleShown(pick, skin, theme)
+    return (
+      <div className="map-proj map-style-segments" role="group" aria-label={t('map.style.label')} title={t('map.style.title')}>
+        {mapStyleOptions(skin).map((o) => (
+          <button key={o} type="button" className={shown === o ? 'active' : ''} aria-pressed={shown === o} onClick={() => onPick(mapStylePick(o, skin, theme))}>
+            {LABEL[o]()}
+          </button>
+        ))}
+      </div>
+    )
+  }
   return (
     <div className="map-layer map-style">
       <label>

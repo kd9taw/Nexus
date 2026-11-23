@@ -165,7 +165,7 @@ const PROP: StockBoard = {
   },
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'bandTiles', 'openingsLog']), cell(0, 1, ['bestTimes']), cell(1, 1, ['getout']), cell(2, 1, ['greyline'])], [1.2, 1.2, 1.15], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'bandTiles', 'openingsLog']), cell(0, 1, ['bestTimes']), cell(1, 1, ['getout']), cell(2, 1, ['greyline'])], [1.25, 1, 1], [2.2, 1]),
+    lg: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'bandTiles', 'openingsLog']), cell(0, 1, ['bestTimes']), cell(1, 1, ['getout']), cell(2, 1, ['greyline'])], [1.5, 1, 1], [2.45, 1]),
     xl: layout(4, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'bandTiles', 'openingsLog']), cell(3, 0, ['measuredMuf', 'pathRegions'], 1, 2), cell(0, 1, ['bestTimes']), cell(1, 1, ['getout']), cell(2, 1, ['greyline'])], [1.3, 1.1, 1.1, 1], [2.2, 1]),
   },
 }

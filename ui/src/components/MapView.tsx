@@ -314,6 +314,10 @@ interface Props {
    *  features/connectPresets `mapLayers`, through `setIntentMapLayer`): the map reads its layers
    *  again. */
   layersRev?: number
+  /** The map stands on a board whose bar carries its Layers menu and whose boxes stand beside it (the
+   *  Conditions boards): its own Layers panel and its Conditions rail start FOLDED, each still one click
+   *  away, and an operator's own fold or unfold on record decides from then on. */
+  boardHost?: boolean
 }
 
 /** Where a POINT lands on the map, or null where the map cannot show it: off the projection, or on
@@ -804,6 +808,7 @@ export function MapView({
   flareNoaa = null,
   embedded,
   layersRev = 0,
+  boardHost = false,
 }: Props) {
   // The roster, CONTENT-keyed. App sends a new array on every 300 ms snapshot whether or not
   // anything was decoded; `placed`, `rxLines`, `selStation` and the draw effect all key on this,
@@ -4250,7 +4255,7 @@ export function MapView({
             <MapLayersPanel
               className="map-layers"
               title={t('map.layers.head')}
-              narrow={prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}
+              narrow={boardHost || (prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX)}
             >
               <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
               {(Object.keys(layers) as LayerKey[]).map((k) => (
@@ -4441,6 +4446,7 @@ export function MapView({
               outlook={outlook}
               onBandClick={onFocusBand}
               activeBand={focusBand}
+              foldedByDefault={boardHost}
             />
           )}
           {/* The dark palette's scope, never shown: a Dark map reads its marker inks here (`inkWellRef`). */}

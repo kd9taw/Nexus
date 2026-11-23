@@ -1560,6 +1560,16 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+/* The full stage's two columns (DashRail, from xxl): a row of two `.dash-rail-col`s, each the column the
+   narrow rail is, sharing the stage's width equally. */
+.dash-rail-cols {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-3);
+}
 
 /* RTTY'S FLOORS ON A SHORT COCKPIT (2026-10-27). RTTY's decoded text and log strip stood as bare fill frames
    under the waterfall strip until they moved into the cockpit's pane region (2026-11-04), so their floors and
@@ -1783,6 +1793,15 @@
   --board-inset: 16px;
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
+}
+/* THE TIGHT GUTTER (BoardFrame `dense`, the Conditions screen): one 4 px gutter between the boxes and round
+   them, in place of the cockpits' 6 px gap and 16 px inset. A cockpit's inset lines its panes up with its strip
+   and dock; a free board has neither, and the screen's budget (content at least 87 / 91 / 93 % of the window at
+   1366×768 / 1920×1080 / 3440×1440) leaves under 2 % of the window for every gutter once the two bars are
+   paid. After the base rule, so at equal weight these two win. */
+.board-frame-dense {
+  --board-gap: 4px;
+  --board-inset: 4px;
 }
 .board-canvas {
   flex: 1 1 0;

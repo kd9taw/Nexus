@@ -460,6 +460,9 @@
   min-width: 28px;
   padding-left: 6px;
   padding-right: 6px;
+  /* A square cell, not the chips' round end: pressed, the selection mark under it is a straight rule, as
+     under every other selected control (on a circle it read as an arc). */
+  border-radius: var(--radius-pill, 6px);
 }
 
 /* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */

@@ -72,6 +72,18 @@ export function MapLayersMenu({ intent, on3d, pins, onChanged }: { intent: MapIn
   const pinned = pins.map((p) => MAP_LAYERS.find((l) => l.id === p)).filter((l): l is MapLayerEntry => l != null)
   return (
     <div className="map-bar-layers" ref={rootRef}>
+      {/* The menu first: its face ("Layers 16/27") names the group the chips after it belong to. */}
+      <button
+        type="button"
+        ref={btnRef}
+        className={`map-bar-layers-btn${open ? ' active' : ''}`}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls={open ? `${id}-pop` : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t('map.bar.layers', { on: onCount, all: drawable.length })}
+      </button>
       {pinned.map((l) => {
         const why = layerUnavailable(l, on3d)
         const on = why == null && isOn(l, intent, on3d)
@@ -90,17 +102,6 @@ export function MapLayersMenu({ intent, on3d, pins, onChanged }: { intent: MapIn
           </button>
         )
       })}
-      <button
-        type="button"
-        ref={btnRef}
-        className={`map-bar-layers-btn${open ? ' active' : ''}`}
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-controls={open ? `${id}-pop` : undefined}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {t('map.bar.layers', { on: onCount, all: drawable.length })}
-      </button>
       {open && (
         <div
           className="map-bar-layers-pop"
