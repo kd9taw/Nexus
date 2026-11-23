@@ -607,3 +607,57 @@ fn tx4_follows_wsjtxs_rule_when_calling_a_station() {
         "FT4 with RRR set"
     );
 }
+
+/// The same rule for the next caller in a CQ run, where the engine starts a fresh CQ station: after F4 / Clear DX
+/// (`clear_dx_call`) and after a completed contact (the run resumes calling CQ). The second caller answers with its
+/// grid, then its roger and report, and our Tx4 to it is read off the air.
+#[test]
+fn tx4_follows_wsjtxs_rule_for_the_next_caller_in_a_cq_run() {
+    let next_tx4 = |me: &str, prefer_rrr: bool, clear: bool| -> String {
+        let mut e = Engine::new(me, MY_GRID, 0);
+        let mut s = e.settings().clone();
+        s.prefer_rrr = prefer_rrr;
+        // The run goes on after a contact (Settings: Disable Tx after 73 off).
+        s.disable_tx_after_73 = false;
+        e.apply_settings(s);
+        e.set_tier(Tier::Ft8);
+        e.start_cq(None).expect("Call CQ");
+        let to_me = if me.contains('/') {
+            format!("<{me}>")
+        } else {
+            me.to_string()
+        };
+        let (at, _) = key_next(&mut e, 0);
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ EN37")))], at + 1);
+        let (mut at, _) = key_next(&mut e, at + 2);
+        if clear {
+            // WSJT-X's Clear DX also turns Enable Tx off (`auto_tx_mode(false)`); the operator turns it back on.
+            e.clear_dx_call();
+            e.set_tx_enabled(true);
+        } else {
+            e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ R-07")))], at + 1);
+            let (a, _) = key_next(&mut e, at + 2);
+            e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ 73")))], a + 1);
+            at = a + 2;
+        }
+        let (at, cq) = key_next(&mut e, at + 2);
+        assert!(
+            cq.starts_with("CQ"),
+            "{me} clear={clear}: back to CQ, sent {cq:?}"
+        );
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W8ABC EN61")))], at + 1);
+        let (at, _) = key_next(&mut e, at + 2);
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W8ABC R-05")))], at + 1);
+        let tx4 = key_next(&mut e, at + 2).1;
+        tx4.rsplit(' ').next().unwrap_or("").to_string()
+    };
+    for clear in [true, false] {
+        assert_eq!(next_tx4("K1ABC", false, clear), "RR73", "clear={clear}");
+        assert_eq!(next_tx4("K1ABC", true, clear), "RRR", "clear={clear}");
+        assert_eq!(
+            next_tx4("K1ABC/MM", false, clear),
+            "RRR",
+            "K1ABC/MM clear={clear}"
+        );
+    }
+}
