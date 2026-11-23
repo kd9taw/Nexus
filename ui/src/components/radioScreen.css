@@ -806,11 +806,19 @@ button.rw-band {
 }
 
 /* ── The meters and the scope in the head ──────────────────────────────────────────────────── */
-/* The needle is no wider than its labels need to stay 12 px: in a wider column it stands centred. */
+/* The needle is no wider than its labels need to stay 12 px: in a wider column it stands centred. Its box is ONE
+   HEIGHT (the face's height at that width), and the face is drawn whole inside it: in a column a little narrower
+   (the Dashboard open beside the frame) the face is a little smaller in the same box, so the meters' row, and
+   Stop TX under the head, do not move. */
 .board-head .rw-needle {
   width: 100%;
   max-width: calc(350px * var(--text-scale));
+  height: calc(140px * var(--text-scale));
   margin: auto;
+}
+.board-head .rw-needle svg {
+  width: 100%;
+  height: 100%;
 }
 /* The scope's title row holds its span controls and its toolbar (one row of chrome over the picture); it wraps
    on a frame too narrow for one row. Its cell is the head's fill row, a fixed height, so a wrap takes from the
