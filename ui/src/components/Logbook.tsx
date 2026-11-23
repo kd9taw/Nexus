@@ -41,6 +41,7 @@ import { ConfirmationReview } from './ConfirmationReview'
 import { EqslSentMarkReview } from './EqslSentMarkReview'
 import { LogCountryPicker } from './LogCountryPicker'
 import { LogColumnsMenu } from './LogColumnsMenu'
+import { Tooltip, TooltipProvider } from './ui/Tooltip'
 import { LogContactDock } from './LogContactDock'
 import { QslGlyphCell, QslKey } from './QslGlyphs'
 import './Logbook.css'
@@ -2527,17 +2528,22 @@ export function Logbook({
             holds is the one this header always carried, with its own handler. */}
         <div className="log-toolbar">
         <div className="log-searchbar">
-          <input
-            className="settings-input log-search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t('logbook.search.placeholder')}
-            // The same words as a tooltip: a longer translation of the placeholder is cut by the box
-            // on a narrow window, and what the search looks through must still be readable.
-            title={t('logbook.search.placeholder')}
-            autoComplete="off"
-            spellCheck={false}
-          />
+          {/* The placeholder's words again as a tooltip (pointer or keyboard): a longer translation of
+              them is cut by the box on a narrow window, and what the search looks through must still
+              be readable. A tooltip of the app's own, not a `title`: it describes the box and leaves
+              its name alone. */}
+          <TooltipProvider>
+            <Tooltip side="top" content={t('logbook.search.placeholder')}>
+              <input
+                className="settings-input log-search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('logbook.search.placeholder')}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Tooltip>
+          </TooltipProvider>
           <button
             type="button"
             className={`log-filter-chip${needsConfirmOnly ? ' active' : ''}`}

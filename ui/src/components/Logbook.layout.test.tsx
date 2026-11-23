@@ -10,7 +10,8 @@
 //   · the open filter panel takes the toolbar's width, not the search half's;
 //   · a row is as tall as its buttons: their cell reaches into the row's padding by the padding itself;
 //   · the form's call field takes two tracks from md up (box and QRZ button on one line) and one below;
-//   · the search box says what it looks through as a tooltip too, for a translation its box cuts.
+//   · the search box says what it looks through in a tooltip too, for a translation its box cuts, without
+//     taking a new name.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, cleanup, fireEvent, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -191,10 +192,16 @@ describe('the Logbook form and search box', () => {
     }
   })
 
-  it('says what the search looks through as a tooltip, in the placeholder’s own words', async () => {
+  it('says what the search looks through as a tooltip, in the placeholder’s own words, and leaves the box’s name alone', async () => {
     await open()
     const search = q<HTMLInputElement>('.log-toolbar .log-search')
     expect(search.placeholder.length).toBeGreaterThan(0)
-    expect(search.title).toBe(search.placeholder)
+    // Not a `title`: that would rename the box. The tooltip opens for the keyboard's focus, and describes it.
+    expect(search.hasAttribute('title')).toBe(false)
+    expect(search.hasAttribute('aria-label')).toBe(false)
+    fireEvent.focus(search)
+    const tip = await screen.findByRole('tooltip')
+    expect(tip.textContent).toBe(search.placeholder)
+    expect(search.getAttribute('aria-describedby')).toBe(tip.id)
   })
 })
