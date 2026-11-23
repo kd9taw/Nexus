@@ -9622,6 +9622,8 @@ export const RU: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "Записывать переданные и принятые рапорты в комментарий записанного QSO, например «FT8  Sent: -07  Rcvd: -12» — в том же формате, что и WSJT-X.",
   "settings.digital.preferRrr.label": "Подтверждение RRR (не RR73)",
   "settings.digital.preferRrr.hint": "Подтверждать финальный рапорт простым RRR (корреспондент ещё должен 73) вместо совмещённого RR73. Выкл = RR73 (современная практика FT8).",
+  "settings.digital.preferRrr.ft4": "FT4 всегда передаёт RR73, как WSJT-X.",
+  "settings.digital.preferRrr.compound": "{{call}} — составной позывной, которого нет в коротком списке префиксов и суффиксов WSJT-X, поэтому, как в WSJT-X, он всегда передаёт RRR (FT4 по-прежнему передаёт RR73).",
   "settings.digital.clearDxAfterLog.label": "Очищать позывной DX после записи",
   "settings.digital.clearDxAfterLog.hint": "Очищать поля DX Call / DX Grid после записи связи (опция WSJT-X, по умолчанию выключена).",
   "settings.digital.decoder.title": "Декодер",

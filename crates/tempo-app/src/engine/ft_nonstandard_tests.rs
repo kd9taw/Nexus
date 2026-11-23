@@ -573,3 +573,37 @@ fn tx4_follows_wsjtxs_compound_call_rule_and_ft4s_rr73() {
         "K1ABC/MM in FT4"
     );
 }
+
+/// The same rule when this station calls the partner (`call_station`, the other place a station starts): the partner
+/// answers with its roger and report straight away, and our Tx4 is read off the air.
+#[test]
+fn tx4_follows_wsjtxs_rule_when_calling_a_station() {
+    let tx4 = |me: &str, tier: Tier, prefer_rrr: bool| -> String {
+        let mut e = Engine::new(me, MY_GRID, 0);
+        let mut s = e.settings().clone();
+        s.prefer_rrr = prefer_rrr;
+        e.apply_settings(s);
+        e.set_tier(tier);
+        e.call_station("W9XYZ");
+        let to_me = if me.contains('/') {
+            format!("<{me}>")
+        } else {
+            me.to_string()
+        };
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ R-07")))], 3);
+        key_next(&mut e, 4).1
+    };
+    let last = |t: &str| t.rsplit(' ').next().unwrap_or("").to_string();
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, false)), "RR73");
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, true)), "RRR");
+    assert_eq!(
+        last(&tx4("K1ABC/MM", Tier::Ft8, false)),
+        "RRR",
+        "K1ABC/MM in FT8"
+    );
+    assert_eq!(
+        last(&tx4("K1ABC", Tier::Ft4, true)),
+        "RR73",
+        "FT4 with RRR set"
+    );
+}

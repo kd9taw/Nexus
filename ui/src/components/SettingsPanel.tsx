@@ -351,6 +351,7 @@ import { normaliseTyped, upperTyped } from '../typedInput'
 import { IotaListSettings } from './Iota'
 import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
+import { rr73Refused } from './tx4Final'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -9749,17 +9750,25 @@ export function SettingsPanel({
                 <div className="settings-field">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.digital.preferRrr.label')}</span>
+                    {/* Tx4 as sent (components/tx4Final, WSJT-X's rule): a compound call off WSJT-X's short list
+                        always sends RRR, so the switch reads on and is not the operator's to change. */}
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={!!form.preferRrr}
-                      className={`toggle${form.preferRrr ? ' on' : ''}`}
+                      disabled={rr73Refused(form.mycall)}
+                      aria-checked={rr73Refused(form.mycall) || !!form.preferRrr}
+                      className={`toggle${rr73Refused(form.mycall) || form.preferRrr ? ' on' : ''}`}
                       onClick={() => updateBool('preferRrr', !form.preferRrr)}
                     >
                       <span className="toggle-knob" />
                     </button>
                   </label>
                   <span className="settings-hint">{t('settings.digital.preferRrr.hint')}</span>
+                  <span className="settings-hint">
+                    {rr73Refused(form.mycall)
+                      ? t('settings.digital.preferRrr.compound', { call: form.mycall.trim().toUpperCase() })
+                      : t('settings.digital.preferRrr.ft4')}
+                  </span>
                 </div>
 
                 <div className="settings-field">

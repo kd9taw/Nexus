@@ -6708,6 +6708,8 @@ export const DE: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "Die ausgetauschten Rapporte in den Kommentar des geloggten QSOs schreiben, z. B. „FT8  Sent: -07  Rcvd: -12“ — dasselbe Format wie WSJT-X.",
   "settings.digital.preferRrr.label": "Mit RRR bestätigen (statt RR73)",
   "settings.digital.preferRrr.hint": "Bestätigt den letzten Rapport mit einem einfachen RRR (die Gegenstation schuldet dann noch ein 73) statt mit dem kombinierten RR73. Aus = RR73 (heutige FT8-Praxis).",
+  "settings.digital.preferRrr.ft4": "FT4 sendet immer RR73, wie WSJT-X.",
+  "settings.digital.preferRrr.compound": "{{call}} ist ein zusammengesetztes Rufzeichen, das nicht auf der Kurzliste der Präfixe und Suffixe von WSJT-X steht; daher sendet es wie in WSJT-X immer RRR (FT4 sendet weiterhin RR73).",
   "settings.digital.clearDxAfterLog.label": "DX-Rufzeichen nach dem Loggen leeren",
   "settings.digital.clearDxAfterLog.hint": "Leert die Felder für DX-Rufzeichen und DX-Locator, sobald ein QSO geloggt ist (WSJT-X-Option, standardmäßig aus).",
   "settings.digital.decoder.title": "Dekoder",

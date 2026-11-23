@@ -19,7 +19,7 @@ describe('Alt+R and Ctrl+R', () => {
     for (const p of [false, true]) for (const k of ['rr73', 'rrr'] as const) expect(tx4AfterKey(k, p, 'KD9TAW/MM', 'FT8'), `${k} ${p}`).toBeNull()
   })
   it('a compound call on the short list keeps RR73', () => {
-    for (const c of ['KD9TAW/P', 'W1ABC/7', 'DL/KD9TAW', 'kh6/kd9taw']) expect(tx4AfterKey('rr73', true, c, 'FT8'), c).toBe(false)
+    for (const c of ['KD9TAW/P', 'W1ABC/7', 'DL/KD9TAW', 'kh6/kd9taw', 'MM/KD9TAW']) expect(tx4AfterKey('rr73', true, c, 'FT8'), c).toBe(false)
   })
 })
 
@@ -31,6 +31,7 @@ describe('the compound-call rule (WSJT-X shortList)', () => {
     ['KD9TAW/9', false],
     ['DL/KD9TAW', false],
     ['VP2V/KD9TAW', false],
+    ['MM/KD9TAW', false],
     ['KD9TAW/MM', true],
     ['KD9TAW/QRP', true],
     ['XX/KD9TAW', true],

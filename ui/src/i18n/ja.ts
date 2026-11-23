@@ -6168,6 +6168,8 @@ export const JA: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "交換したレポートをログのコメント欄に記録します（例: 「FT8  Sent: -07  Rcvd: -12」）。WSJT-Xと同じ形式です。",
   "settings.digital.preferRrr.label": "RRRで応答（RR73ではなく）",
   "settings.digital.preferRrr.hint": "最後のレポートへの応答を、結合形のRR73ではなく単独のRRRで返します（相手局からの73が残ります）。オフ = RR73（現代のFT8の慣行）。",
+  "settings.digital.preferRrr.ft4": "FT4は、WSJT-Xと同じく常にRR73を送信します。",
+  "settings.digital.preferRrr.compound": "{{call}}はWSJT-Xの短いプレフィックス/サフィックス一覧にない複合コールサインのため、WSJT-Xと同じく常にRRRを送信します（FT4では引き続きRR73）。",
   "settings.digital.clearDxAfterLog.label": "記録後にDXコールをクリア",
   "settings.digital.clearDxAfterLog.hint": "交信を記録したらDX Call / DX Grid欄を消去します（WSJT-Xのオプション。デフォルトはオフ）。",
   "settings.digital.decoder.title": "デコーダー",

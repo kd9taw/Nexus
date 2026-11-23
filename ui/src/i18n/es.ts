@@ -7935,6 +7935,8 @@ export const ES: PartialCatalog = {
   "settings.digital.passband.low": "F baja",
   "settings.digital.passband.low.aria": "F baja del decodificador (Hz)",
   "settings.digital.preferRrr.hint": "Acusa el reporte final con un RRR simple (el corresponsal aún debe un 73) en vez del RR73 combinado. Desactivado = RR73 (práctica moderna en FT8).",
+  "settings.digital.preferRrr.ft4": "FT4 siempre envía RR73, como WSJT-X.",
+  "settings.digital.preferRrr.compound": "{{call}} es un indicativo compuesto que no está en la lista corta de prefijos y sufijos de WSJT-X, así que, como en WSJT-X, siempre envía RRR (FT4 sigue enviando RR73).",
   "settings.digital.preferRrr.label": "Acusar con RRR (no RR73)",
   "settings.digital.promptToLog.hint": "Abre una ventana para revisar y editar cada contacto completado (opción “Prompt me to log QSO” de WSJT-X). Se abre sola, con el anotado automático activado o desactivado, y guarda cada contacto hasta que lo anotes o lo descartes; si quedan 64 esperando, se anota el más antiguo, nunca uno que iniciaste al hacer clic en su RR73 o RRR. Con ambos desactivados, no se anota nada hasta que pulses “Anotar”.",
   "settings.digital.reportsToComments.label": "Reportes dB en comentarios",

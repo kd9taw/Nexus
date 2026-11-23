@@ -9843,6 +9843,9 @@ export const EN = {
   'settings.digital.preferRrr.label': 'Roger with RRR (not RR73)',
   'settings.digital.preferRrr.hint':
     'Acknowledge the final report with a bare RRR (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8 practice).',
+  'settings.digital.preferRrr.ft4': 'FT4 always sends RR73, as WSJT-X does.',
+  'settings.digital.preferRrr.compound':
+    '{{call}} is a compound call that is not on WSJT-X\'s short list of prefixes and suffixes, so, as in WSJT-X, it always sends RRR (FT4 still sends RR73).',
   'settings.digital.clearDxAfterLog.label': 'Clear DX call after logging',
   'settings.digital.clearDxAfterLog.hint':
     'Wipe the DX Call / DX Grid fields once a contact is logged (WSJT-X option, off by default).',

@@ -9121,6 +9121,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "把交換的報告寫入已記錄 QSO 的備註，例如「FT8  Sent: -07  Rcvd: -12」— 與 WSJT-X 使用的格式相同。",
   "settings.digital.preferRrr.label": "用 RRR 確認收到（不用 RR73）",
   "settings.digital.preferRrr.hint": "用單獨的 RRR 確認最終報告（對方還欠一個 73），而不是合併的 RR73。關閉 = 使用 RR73（現代 FT8 做法）。",
+  "settings.digital.preferRrr.ft4": "與 WSJT-X 相同，FT4 一律發送 RR73。",
+  "settings.digital.preferRrr.compound": "{{call}} 是複合呼號，且不在 WSJT-X 的前綴/後綴短清單中，因此與 WSJT-X 相同，一律發送 RRR（FT4 仍發送 RR73）。",
   "settings.digital.clearDxAfterLog.label": "記錄後清除 DX 呼號",
   "settings.digital.clearDxAfterLog.hint": "聯絡記錄後清空 DX Call / DX Grid 欄位（WSJT-X 選項，預設關閉）。",
   "settings.digital.decoder.title": "解碼器",

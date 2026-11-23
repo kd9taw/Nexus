@@ -88,6 +88,7 @@ mod tests {
             ("kd9taw/9", false),
             ("DL/KD9TAW", false),
             ("VP2V/KD9TAW", false),
+            ("MM/KD9TAW", false),
             ("KD9TAW/MM", true),
             ("KD9TAW/QRP", true),
             ("XX/KD9TAW", true),
@@ -95,6 +96,23 @@ mod tests {
         ] {
             assert_eq!(rr73_refused(call), refused, "{call}");
         }
+    }
+
+    /// FNV-1a 64 over the entries joined by commas, in order.
+    fn fnv(xs: &[&str]) -> u64 {
+        xs.join(",").bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        })
+    }
+
+    /// THE TABLES ARE WSJT-X 3.0.2'S, ENTRY FOR ENTRY: counted and checksummed as diffed against `m_pfx` / `m_sfx`
+    /// in `widgets/mainwindow.cpp`, so dropping, adding or reordering one entry fails here (the UI's copy is held
+    /// equal to this one by `tx4Final.test.ts`).
+    #[test]
+    fn the_tables_are_wsjtxs_339_prefixes_and_12_suffixes() {
+        assert_eq!((PFX.len(), SFX.len()), (339, 12));
+        assert_eq!(fnv(&PFX), 0x9078_96f3_3d09_a832, "m_pfx changed");
+        assert_eq!(fnv(&SFX), 0xd534_2b54_f0d2_5893, "m_sfx changed");
     }
 
     #[test]

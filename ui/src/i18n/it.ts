@@ -9541,6 +9541,8 @@ export const IT: PartialCatalog = {
   "settings.digital.reportsToComments.hint": "Scrive i rapporti scambiati nel commento del QSO registrato, ad es. «FT8  Sent: -07  Rcvd: -12»: lo stesso formato usato da WSJT-X.",
   "settings.digital.preferRrr.label": "Conferma con RRR (non RR73)",
   "settings.digital.preferRrr.hint": "Conferma il rapporto finale con un semplice RRR (il corrispondente ti deve ancora un 73) invece del combinato RR73. Off = RR73 (pratica FT8 moderna).",
+  "settings.digital.preferRrr.ft4": "FT4 invia sempre RR73, come WSJT-X.",
+  "settings.digital.preferRrr.compound": "{{call}} è un nominativo composto che non è nella lista breve di prefissi e suffissi di WSJT-X, quindi, come in WSJT-X, invia sempre RRR (FT4 invia comunque RR73).",
   "settings.digital.clearDxAfterLog.label": "Svuota il nominativo DX dopo la registrazione",
   "settings.digital.clearDxAfterLog.hint": "Svuota i campi DX Call / DX Grid dopo la registrazione di un collegamento (opzione WSJT-X, disattivata per impostazione predefinita).",
   "settings.digital.decoder.title": "Decodificatore",
