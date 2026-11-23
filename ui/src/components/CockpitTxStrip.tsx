@@ -604,6 +604,15 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
       getComputedStyle(strip).position === 'sticky'
         ? `${Math.ceil(strip.getBoundingClientRect().height + (head ? head.getBoundingClientRect().height : 0))}px`
         : '0px')
+    // IN A BOARD FRAME (Phone, CW): what can stand parked at the frame's foot, for its scroll padding — the folded dock's
+    // keep row or the whole sticky dock, and the strip itself, which parks right above it where its place is below the
+    // window. A focus scrolled into view lands clear of all of it (`.board-frame`, cockpit-panes.css). Only a frame reads
+    // it, so every cockpit shell's document is unchanged.
+    if (shell.classList.contains('board-frame')) {
+      const foot = keep ? parkedTop(keep).height : dock && getComputedStyle(dock).position === 'sticky' ? dock.getBoundingClientRect().height : 0
+      const own = getComputedStyle(strip).position === 'sticky' ? strip.getBoundingClientRect().height : 0
+      shell.style.setProperty('--cockpit-txstrip-foot-h', `${Math.ceil(foot + own)}px`)
+    }
   }
   useLayoutEffect(apply)
   useLayoutEffect(() => {
@@ -686,6 +695,7 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
       window.removeEventListener('pointercancel', onRelease, true)
       shell.style.removeProperty('--cockpit-txstrip-h')
       shell.style.removeProperty('--cockpit-txdock-keep-h')
+      shell.style.removeProperty('--cockpit-txstrip-foot-h')
     }
     // `apply` reads only refs and the DOM; the observer is set up once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps

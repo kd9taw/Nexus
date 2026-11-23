@@ -1701,7 +1701,9 @@
    padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
    control clear of what is parked at the top (the strip) and at the bottom (a folded dock's keep row,
    or, in FT, the parked line of its QSO strip AND the dock it parks above, `--board-dock-clear`, which the
-   frame measures: features/boards/useDockPark, see `.cockpit-ftstrip` above). The frame is rendered as the section's `<main>`,
+   frame measures: features/boards/useDockPark, see `.cockpit-ftstrip` above; on Phone and CW, whose transmit strip parks right
+   above the dock where its place is below the window, the strip writes what can stand at the foot, itself and the dock or
+   its keep row, `--cockpit-txstrip-foot-h`, CockpitTxStrip). The frame is rendered as the section's `<main>`,
    which is the element the strips write those heights on.
 
    THE CANVAS (`.board-canvas`) is the frame's one grower and the only part a board arranges.
@@ -1778,7 +1780,7 @@
   overflow-y: auto;
   padding: var(--board-gap) var(--board-inset);
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
-  scroll-padding-bottom: var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)));
+  scroll-padding-bottom: var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))));
   --board-gap: 6px;
   --board-inset: 16px;
   --board-col-min: 16em;
@@ -1857,8 +1859,9 @@
    and log form, CW's keyer notices and log form) in ONE FIXED HEIGHT, a share of the window. So the dock's height
    never depends on the radio, the contact or the keyer's fold: the frame's fold is judged on it and the strip parks
    above it, and a dock that changed height with a callbook card or a fold moved Stop TX on a short window (measured,
-   radiofold probe). The log form (`.radio-dock-log`) takes what is left and scrolls its own content; the body itself
-   scrolls where the keyer alone is taller than it.
+   radioframe probe). The log form (`.radio-dock-log`) takes what is left and scrolls its own content; its basis is
+   6em and it does not shrink below it (on a small window the keyer left it nothing, and its fields could not be
+   reached), which is no clip: the body it stands in scrolls where the keyer and that basis are taller than it.
    THE STRIP'S TRANSMIT-PATH SETTINGS (`.cockpit-txstrip-extras`, CockpitTxStrip `extras`): Phone's VOX and Split,
    CW's Split, one group after the TX state, its own width, never shrunk below it. */
 .radio-scope-cell {
@@ -1875,7 +1878,7 @@
   overflow-y: auto;
 }
 .radio-dock-log {
-  flex: 1 1 0;
+  flex: 1 0 6em;
   min-height: 0;
   overflow-y: auto;
 }
