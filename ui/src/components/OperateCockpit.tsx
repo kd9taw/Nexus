@@ -99,8 +99,9 @@ import { FrequencyControl } from './FrequencyControl'
 import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
@@ -120,6 +121,8 @@ interface Props {
    *  needs both; the pop-out passes neither switch nor screen, and draws none. */
   fdEvent?: string
   onOpenContest?: () => void
+  /** Open the Needed section (Hunt ▸ Needed): the Board button of the frame's Needed on this band. Absent: no button. */
+  onOpenNeeded?: () => void
   /** Calls of DXpeditions that are ON THE AIR NOW and announced SuperFox (the propagation
    * snapshot's workable-now cards, `ft8Mode === 'SuperFox'`). Nexus does not decode SuperFox
    * in this version, so the header names them beside the Hound button — an operator has to
@@ -320,6 +323,7 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   bandActivity: t('operate.panel.bandActivity'),
   callRoster: t('operate.panel.callRoster'),
   rxfreq: t('operate.panel.rxfreq'),
+  neededBand: t('neededBand.title'),
   txmsgs: t('operate.panel.txmsgs'),
   stations: t('operate.panel.stations'),
   txmeters: t('operate.panel.txmeters'),
@@ -454,6 +458,7 @@ export function OperateCockpit({
   fdRuleset = null,
   fdEvent = '',
   onOpenContest,
+  onOpenNeeded,
   superFoxCalls = NO_CALLS,
   onOpenSettings,
   wheelSensitivity,
@@ -727,7 +732,15 @@ export function OperateCockpit({
   // is. A hide in either layout still hides it, as for every FT pane. Every other pane reads and writes as
   // ever, so with nothing added each layout's menu and screen are what they always were.
   const extra: readonly OperatePanelId[] = OPERATE_ARRANGE[layoutMode].extra ?? []
-  const layoutStateOf = (id: OperatePanelId) => extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
+  // NEEDED ON THIS BAND (the frame's only; ftBoards `FT_SOME_WIDTHS`): with no entry in the record it follows the
+  // factory board at the width the canvas draws, so its tick says whether it stands on screen; ticked on it stands
+  // at every width, unticked at none.
+  const [canvasTier, setCanvasTier] = useState<BoardTier | null>(null)
+  const neededOff = stateOf('neededBand') === 'removed'
+  const neededTicked = !neededOff && panels.layout.state?.neededBand != null
+  const neededHere = !neededOff && (neededTicked || ftFactoryHas(ftFactoryBoard(layoutMode), canvasTier, 'neededBand'))
+  const layoutStateOf = (id: OperatePanelId): PanelState =>
+    id === 'neededBand' ? (neededHere ? 'docked' : 'removed') : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) =>
     extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
   // THE BOXES (2026-10-07): what each box on screen shows — none where the window lends them nothing
@@ -737,7 +750,8 @@ export function OperateCockpit({
   const entries = boxes && active ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
   const labels = { ...panelLabels(), ...boxLabels(entries) }
   const panelSpec: PanelHostSpec<OperatePanelId> = {
-    menu: LAYOUT_PANELS[layoutMode],
+    // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
+    menu: framed ? LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id])) : LAYOUT_PANELS[layoutMode],
     side: sidePanels,
     main: layoutMode === 'roster' ? 'callRoster' : 'bandActivity',
     labels,
@@ -1467,9 +1481,10 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation }
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation }
   const hasLogbook = onOpenLogbook != null
+  const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
   const frameActions = useMemo<FtFrameActions>(
     () => ({
@@ -1482,6 +1497,7 @@ export function OperateCockpit({
       onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
       onSpot: (call) => frameLive.current.openSpot(call),
       onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
+      onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
       active,
       onTierChange: (next) => frameLive.current.onTierChange(next),
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
@@ -1495,17 +1511,18 @@ export function OperateCockpit({
       specialOp,
       onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
     }),
-    [dxCall, ignored, active, hasLogbook, hasSnap, wfState, specialOp],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
   const [headFill, setHeadFill] = useFtHeadFill()
   const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
-  const shownKey = FT_TOGGLED.filter((id) => shown(id as OperatePanelId)).join(',')
+  // Needed on this band is kept unless unticked, and placed at every width once ticked (see `neededHere` above).
+  const shownKey = FT_TOGGLED.filter((id) => (id === 'neededBand' ? !neededOff : shown(id as OperatePanelId))).join(',')
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))
-    return withHeadFill(ftBoardShown(ftFactoryBoard(layoutMode), (id) => on.has(id)), headFill)
-  }, [layoutMode, boardName, headFill, shownKey])
+    return withHeadFill(ftBoardShown(ftFactoryBoard(layoutMode), (id) => on.has(id), (id) => id === 'neededBand' && neededTicked), headFill)
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1628,6 +1645,7 @@ export function OperateCockpit({
           catalog={WIDGET_CATALOG}
           renderWidget={renderFtWidget}
           tabLabel={ftTabLabel}
+          onCanvasTier={setCanvasTier}
           onHeadFill={setHeadFill}
           strip={
             <FtFrameStrip

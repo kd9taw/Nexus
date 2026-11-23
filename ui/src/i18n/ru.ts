@@ -10876,4 +10876,12 @@ export const RU: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Ориентир по бэнд-плану: план США (поддиапазоны FCC; на 160 м бэнд-план ARRL): CW, цифра, телефон. Он никогда не ограничивает передачу.",
   "radioWidgets.plan.guide.iaru": "Ориентир по бэнд-плану: бэнд-план IARU Района 1, который Nexus показывает для любой станции за пределами США: CW, цифра, телефон. Он никогда не ограничивает передачу.",
   "radioWidgets.compass.grid": "Квадрат",
+  "neededBand.title": "Нужные на этом диапазоне",
+  "neededBand.count": "сейчас {{count}}",
+  "neededBand.empty": "Сейчас на {{band}} ничего нужного",
+  "neededBand.board.label": "Доска",
+  "neededBand.board.title": "Открыть доску нужных (Охота ▸ Нужные)",
+  "neededBand.list.aria": "Станции, слышимые сейчас, которые нужны на этом диапазоне",
+  "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
+  "neededBand.card.title": "Щелчок выбирает {{call}}, двойной щелчок — провести связь",
 }

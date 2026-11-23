@@ -49,8 +49,8 @@ afterEach(() => {
 const html = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
 
 describe('every FT widget renders alone, from the stores', () => {
-  it('the eleven are registered, each a cockpit widget with its component', () => {
-    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
+  it('the twelve are registered, each a cockpit widget with its component', () => {
+    expect(FT_IDS).toEqual(['radioLine', 'waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane'])
     for (const id of FT_IDS) expect(widgetById(id)?.source, id).toBe('cockpit')
   })
 
@@ -130,7 +130,7 @@ describe('every FT widget renders alone, from the stores', () => {
 })
 
 describe('no FT widget draws a stop control', () => {
-  it('sweeps all eleven over a live station: no control named for a stop, and the sweep reads controls', async () => {
+  it('sweeps all twelve over a live station: no control named for a stop, and the sweep reads controls', async () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     const found: string[] = []
     let controls = 0
@@ -213,7 +213,7 @@ describe('only an FT frame makes one send', () => {
     expect(txApi, 'the rule reads no transmit call at all: the check is reading nothing').toContain('callStation')
     for (const k of txApi) api[k].mockClear()
     let rows = 0
-    for (const id of ['callRoster', 'bandActivity', 'rxfreq', 'stations']) {
+    for (const id of ['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations']) {
       const r = await inFrame(id)
       // Every element with a double-click (a row), double-clicked; then every button, clicked.
       for (const el of r.container.querySelectorAll<HTMLElement>('*')) {
@@ -236,7 +236,7 @@ describe('only an FT frame makes one send', () => {
 
   it('the senders stand in the FT frame only; the card, the stats and the recent list anywhere', () => {
     const senders = WIDGETS.filter((w) => w.transmits === 'starts').map((w) => w.id)
-    expect(senders).toEqual(['callRoster', 'bandActivity', 'rxfreq', 'stations'])
+    expect(senders).toEqual(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations'])
     for (const id of senders) {
       const spec = WIDGET_CATALOG.get(id)!
       expect(widgetAllowed(spec, 'ft'), id).toBe(true)

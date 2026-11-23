@@ -54,6 +54,8 @@ interface CanvasProps {
   renderWidget: (ctx: BoardItemContext) => ReactNode
   /** A tabbed cell's tab label (see `BoardCanvas`). */
   tabLabel?: (item: ResolvedItem) => ReactNode
+  /** Told the width class the canvas draws (see `BoardCanvas`). */
+  onCanvasTier?: (tier: BoardTier | null) => void
 }
 
 export type BoardFrameProps =
@@ -139,7 +141,7 @@ export function BoardFrame(props: BoardFrameProps) {
     return { tier, width: win.width, widgets: new Set(ids), fold }
   }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
-  const canvas = <BoardCanvas {...region} />
+  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} />
   if (props.frame === 'free') {
     return (
       <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>

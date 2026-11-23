@@ -10903,4 +10903,12 @@ export const DE: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Bandplan-Orientierung: der US-Plan (FCC-Teilbänder; auf 160 m der ARRL-Bandplan): CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
   "radioWidgets.plan.guide.iaru": "Bandplan-Orientierung: der IARU-Region-1-Bandplan, den Nexus für jede Station außerhalb der USA zeigt: CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
   "radioWidgets.compass.grid": "Locator",
+  "neededBand.title": "Auf diesem Band benötigt",
+  "neededBand.count": "{{count}} jetzt",
+  "neededBand.empty": "Auf {{band}} wird gerade nichts benötigt",
+  "neededBand.board.label": "Übersicht",
+  "neededBand.board.title": "Die Benötigt-Übersicht öffnen (Jagd ▸ Benötigt)",
+  "neededBand.list.aria": "Jetzt gehörte Stationen, die auf diesem Band etwas Benötigtes bringen",
+  "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
+  "neededBand.card.title": "Klicken wählt {{call}} aus, Doppelklick ruft die Station",
 }

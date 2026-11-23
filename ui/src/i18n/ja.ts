@@ -10896,4 +10896,12 @@ export const JA: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "バンドプランの目安：米国のプラン（FCCのサブバンド、160 mはARRLバンドプラン）：CW・データ・電話。送信を制限することはありません。",
   "radioWidgets.plan.guide.iaru": "バンドプランの目安：IARU第1地域のバンドプラン（Nexusは米国外のすべての局にこれを表示します）：CW・データ・電話。送信を制限することはありません。",
   "radioWidgets.compass.grid": "グリッド",
+  "neededBand.title": "このバンドの未交信",
+  "neededBand.count": "現在 {{count}}",
+  "neededBand.empty": "現在 {{band}} に未交信局はありません",
+  "neededBand.board.label": "一覧",
+  "neededBand.board.title": "未交信の一覧を開く（ハント ▸ 未交信）",
+  "neededBand.list.aria": "このバンドで今受信中の未交信局",
+  "neededBand.card.aria": "{{call}}、{{need}}、{{meta}}",
+  "neededBand.card.title": "クリックで {{call}} を選択、ダブルクリックで交信",
 }

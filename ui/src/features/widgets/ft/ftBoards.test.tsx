@@ -15,7 +15,7 @@ import { cleanup, render } from '@testing-library/react'
 
 vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
-import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_TOGGLED, ftBoardShown, ftFactoryBoard, renderFtWidget } from './ftBoards'
+import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, renderFtWidget } from './ftBoards'
 import { RadioLineWidget } from './RadioLine'
 import { FtFrameProvider } from './ftFrame'
 import { FrameInfoProvider } from '../../boards/BoardFrame'
@@ -210,9 +210,37 @@ describe('the board as the ⊞ Panels list has it', () => {
     const lg = layoutForTier(on.layouts, 'lg')!
     expect([at(lg, 'recall').x, at(lg, 'recall').y]).toEqual([lg.cols - 1, 0])
     expect(at(lg, 'recall').items[0].key).toBe('recall')
-    // The card alone in its cell: every other cell leads with the same widget at every class (no remount across).
-    for (const l of [md, lg]) expect(l.cells.map((c) => c.items[0].widget).sort()).toEqual(['bandActivity', 'callRoster', 'recall'])
+    // The card alone in its cell: every other cell leads with the same widget at every class (no remount across);
+    // Needed on this band is not on the board at md and leads a cell of its own from lg.
+    expect(md.cells.map((c) => c.items[0].widget).sort()).toEqual(['bandActivity', 'callRoster', 'recall'])
+    expect(lg.cells.map((c) => c.items[0].widget).sort()).toEqual(['bandActivity', 'callRoster', 'neededBand', 'recall'])
     expect(coerceBoard(on, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
+  })
+
+  it('Needed on this band follows the board width by width; ticked on it stands at every width; unticked at none', () => {
+    const has = (b: Board, tier: BoardTier) => at(b.layouts, tier).cells.some((c) => c.items.some((i) => i.widget === 'neededBand'))
+    // With no choice made it is the factory board's: a tab below md, absent at md, the third column from lg.
+    const stockRoster = ftBoardShown(FT_ROSTER_BOARD, stock(FT_ROSTER_BOARD))
+    expect(BOARD_TIERS.filter((tier) => has(stockRoster, tier))).toEqual(['xs', 'sm', 'lg', 'xl', 'xxl', 'xxxl'])
+    expect(ftFactoryHas(FT_ROSTER_BOARD, 'md', 'neededBand')).toBe(false)
+    expect(ftFactoryHas(FT_ROSTER_BOARD, 'lg', 'neededBand')).toBe(true)
+    const lg = at(stockRoster.layouts, 'lg')
+    expect(lg.cols).toBe(3)
+    expect(lg.cells.find((c) => c.x === 2)!.items.map((i) => i.widget)).toEqual(['neededBand'])
+    // Classic does not hold it, and nothing the record leaves unsaid adds it there.
+    const stockClassic = ftBoardShown(FT_CLASSIC_BOARD, () => true)
+    expect(BOARD_TIERS.filter((tier) => has(stockClassic, tier))).toEqual([])
+    // Ticked on: at md it joins the second column, at the foot of its stack; in Classic, every width.
+    const ticked = (w: string) => w === 'neededBand'
+    const roster = ftBoardShown(FT_ROSTER_BOARD, stock(FT_ROSTER_BOARD), ticked)
+    const md = at(roster.layouts, 'md')
+    expect(md.cells.find((c) => c.x === 1)!.items.map((i) => i.widget)).toEqual(['bandActivity', 'rxfreq', 'neededBand'])
+    expect(BOARD_TIERS.filter((tier) => has(roster, tier))).toEqual([...BOARD_TIERS])
+    expect(BOARD_TIERS.filter((tier) => has(ftBoardShown(FT_CLASSIC_BOARD, () => true, ticked), tier))).toEqual([...BOARD_TIERS])
+    // Unticked: nowhere, whatever `ticked` says.
+    const off = ftBoardShown(FT_ROSTER_BOARD, (w) => w !== 'neededBand' && stock(FT_ROSTER_BOARD)(w), ticked)
+    expect(BOARD_TIERS.filter((tier) => has(off, tier))).toEqual([])
+    for (const b of [roster, off]) expect(coerceBoard(b, WIDGET_CATALOG, { factory: true }).ok).toBe(true)
   })
 
   it('the list it reads is the panes the old ⊞ Panels menu listed, less the Tx messages (always in the dock)', () => {

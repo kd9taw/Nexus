@@ -18,11 +18,12 @@
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take, and
 //     their names are the layout picker's own words, in the language on screen.
 //
-// Needed on this band joins the Roster board's third column with its widget; until then the Roster board has
-// two columns at every width.
+// NEEDED ON THIS BAND stands where the board has room for it: the Roster board's third column from lg, and a tab
+// of the tabbed cell below md. At md (the 1366-class laptop) it is not on the board; one tick adds it to the second
+// column (`FT_SOME_WIDTHS`).
 import type { ReactNode } from 'react'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
-import type { BoardCell, BoardItem, BoardLayout, BoardTier, ResolvedItem } from '../../boards/boardGrid'
+import { layoutForTier, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type ResolvedItem } from '../../boards/boardGrid'
 import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
@@ -41,8 +42,9 @@ const FT_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
  *  carries the decode tools, and the stock height left its picture a few rows tall. */
 const FT_HEAD_FILL: Board['headFill'] = { md: 10.5 }
 
-/** The stock board: the call roster first, the decode windows beside it. At md the roster's column is the wider
- *  share: narrower, its ten columns ran into each other (measured at 1366×768). */
+/** The stock board: the call roster first, the decode windows beside it, and from lg Needed on this band in a
+ *  narrow third column. At md the roster's column is the wider share: narrower, its ten columns ran into each
+ *  other (measured at 1366×768). */
 export const FT_ROSTER_BOARD: Board = {
   v: 1,
   id: 'factory:ft-roster',
@@ -51,10 +53,10 @@ export const FT_ROSTER_BOARD: Board = {
   head: FT_HEAD,
   headFill: FT_HEAD_FILL,
   layouts: {
-    xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq')], true)]),
-    sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq')], true)], [1.2, 1]),
+    xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq'), item('neededBand')], true)]),
+    sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq'), item('neededBand')], true)], [1.2, 1]),
     md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.5, 1]),
-    lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.2, 1]),
+    lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')]), cell(2, 0, [item('neededBand')])], [1.2, 1, 0.5]),
   },
 }
 
@@ -85,7 +87,17 @@ export function ftFactoryBoard(mode: FtLayoutMode): Board {
 }
 
 /** The widgets FT's ⊞ Panels list shows and hides (its ticks and each pane's ✕), by the ids the board names. */
-export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
+export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
+/** The widgets a factory board places at some width classes only (Needed on this band: not at md). With no choice
+ *  of the operator's they follow the board, width by width; ticked on, they stand at every width, as an extra where
+ *  the board lacks them; unticked, nowhere. So their tick in ⊞ Panels says whether one stands at the width on
+ *  screen (the cockpit's `ftShownHere`), and is never a tick that changes nothing. */
+export const FT_SOME_WIDTHS: readonly string[] = ['neededBand']
+
+/** Whether a widget stands on the factory board at a width class (the nearest narrower one authored). */
+export function ftFactoryHas(base: Board, tier: BoardTier | null, widget: string): boolean {
+  return layoutForTier(base.layouts, tier)?.cells.some((c) => c.items.some((i) => i.widget === widget)) ?? false
+}
 /** Where a widget the factory board lacks stands when it is ticked on: the card, the stats and the recent contacts at
  *  the top of the last column (they are their own height, so the column still ends in a feed), the feeds at its foot. */
 const CONTENT_EXTRAS = new Set(['recall', 'stats', 'recent'])
@@ -132,15 +144,19 @@ function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier)
 /** The factory board as the operator's ⊞ Panels list has it: every widget it unticked (or closed with its ✕) left
  *  out, and every one it ticked that the board lacks put in (the RF scope beside the waterfall, the rest in the last
  *  column). The list is the window's own panel record, which the operator's FT layout already kept; the factory board
- *  itself is never written. */
-export function ftBoardShown(base: Board, shown: (widget: string) => boolean): Board {
+ *  itself is never written. `ticked` says which of `FT_SOME_WIDTHS` the operator ticked on (the record names it shown),
+ *  rather than leaving it to the board. */
+export function ftBoardShown(base: Board, shown: (widget: string) => boolean, ticked: (widget: string) => boolean = () => false): Board {
   const on = new Set([...Object.values(base.layouts), ...Object.values(base.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? []))
   const keep = (w: string) => !FT_TOGGLED.includes(w) || shown(w)
-  const extras = FT_TOGGLED.filter((w) => w !== 'waterfall' && w !== 'rfScope' && !on.has(w) && shown(w))
+  const extras = FT_TOGGLED.filter((w) => w !== 'waterfall' && w !== 'rfScope' && !on.has(w) && shown(w) && !FT_SOME_WIDTHS.includes(w))
+  const forced = FT_SOME_WIDTHS.filter((w) => shown(w) && ticked(w))
   const layouts: Board['layouts'] = {}
   for (const [tier, l] of Object.entries(base.layouts) as [BoardTier, BoardLayout][]) {
     const kept = keepOnly(l, keep)
-    const next = kept ? withExtras(kept, extras, tier) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
+    const here = new Set(kept?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
+    const all = [...extras, ...forced.filter((w) => !here.has(w))]
+    const next = kept ? withExtras(kept, all, tier) : all.length ? { cols: 1, cells: [cell(0, 0, all.map((e) => item(e)))] } : null
     if (next) layouts[tier] = next
   }
   const head: NonNullable<Board['head']> = {}

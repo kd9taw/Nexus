@@ -3244,6 +3244,8 @@ function App() {
   // FT's "Contest: …" chip opens the Contest screen. A stable function: the hidden FT cockpit is
   // memoised on its props, and a fresh arrow each poll would re-render it on every one.
   const openContestScreen = useCallback(() => handleView('fieldDay'), [handleView])
+  // FT's Needed on this band: its Board button opens the Needed section.
+  const openNeededScreen = useCallback(() => handleView('needed'), [handleView])
 
   // Defense in depth: if the current view's feature got disabled (e.g. toggled
   // off in Settings while viewing it), fall back to the profile's landing view.
@@ -4625,6 +4627,7 @@ function App() {
             fdRuleset={fdRuleset}
             fdEvent={settings?.fdEvent}
             onOpenContest={openContestScreen}
+            onOpenNeeded={openNeededScreen}
             superFoxCalls={superFoxCalls}
             blockedCalls={settings?.blockedCalls ?? NO_CALLS}
             onToggleBlocked={handleToggleBlocked}

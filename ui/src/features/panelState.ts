@@ -1108,6 +1108,12 @@ export const OPERATE_PANEL_IDS = [
   'bandActivity',
   'callRoster',
   'rxfreq',
+  // Needed on this band (features/widgets/ft/NeededBand): the stations decoded now that fill a need on the
+  // dial's band. A SENDER like the decode windows (a double-click works a card, the roster's own call), and
+  // its hide ends nothing, so it carries no note. Only FT's board frame draws it (features/widgets/ft/ftBoards):
+  // with no entry in the record it follows the factory board width by width, and the cockpit's pop-out, which
+  // keeps the old cockpit, lists it nowhere.
+  'neededBand',
   'txmsgs',
   'stations',
   'txmeters',

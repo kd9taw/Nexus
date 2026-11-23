@@ -10875,4 +10875,12 @@ export const IT: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Guida al band plan: il piano USA (sottobande FCC; sui 160 m il band plan ARRL): CW, dati, fonia. Non limita mai ciò che trasmetti.",
   "radioWidgets.plan.guide.iaru": "Guida al band plan: il band plan IARU Regione 1, che Nexus mostra per ogni stazione fuori dagli USA: CW, dati, fonia. Non limita mai ciò che trasmetti.",
   "radioWidgets.compass.grid": "Locatore",
+  "neededBand.title": "Mancanti su questa banda",
+  "neededBand.count": "{{count}} ora",
+  "neededBand.empty": "Niente di mancante su {{band}} in questo momento",
+  "neededBand.board.label": "Tabella",
+  "neededBand.board.title": "Apri la tabella dei mancanti (Caccia ▸ Mancanti)",
+  "neededBand.list.aria": "Stazioni ascoltate ora che coprono un mancante su questa banda",
+  "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
+  "neededBand.card.title": "Clic per selezionare {{call}}; doppio clic per collegarla",
 }

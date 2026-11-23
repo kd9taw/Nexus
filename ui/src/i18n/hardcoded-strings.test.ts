@@ -110,6 +110,9 @@ const MIGRATED = [
   'features/widgets/cockpitWidgets.ts',
   // FT's factory boards (features/widgets/ft/ftBoards): born migrated, each board named by the layout picker's words.
   'features/widgets/ft/ftBoards.tsx',
+  // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
+  // the SNR and the need tags are data.
+  'features/widgets/ft/NeededBand.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',

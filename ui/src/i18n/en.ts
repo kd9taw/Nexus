@@ -16431,4 +16431,12 @@ export const EN = {
   'radioWidgets.plan.guide.fcc': 'Band plan guide: the US plan (FCC sub-bands; the ARRL band plan on 160 m): CW, data, phone. It never limits what you transmit.',
   'radioWidgets.plan.guide.iaru': 'Band plan guide: the IARU Region 1 band plan, which Nexus draws for every station outside the US: CW, data, phone. It never limits what you transmit.',
   'radioWidgets.compass.grid': 'Grid',
+  'neededBand.title': 'Needed on this band',
+  'neededBand.count': '{{count}} now',
+  'neededBand.empty': 'Nothing needed on {{band}} right now',
+  'neededBand.board.label': 'Board',
+  'neededBand.board.title': 'Open the Needed board (Hunt ▸ Needed)',
+  'neededBand.list.aria': 'Stations heard now that fill a need on this band',
+  'neededBand.card.aria': '{{call}}, {{need}}, {{meta}}',
+  'neededBand.card.title': 'Click to select {{call}}; double-click to work it',
 } satisfies Record<string, Message>

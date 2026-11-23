@@ -10913,4 +10913,12 @@ export const FR: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Repère du plan de bande : le plan des États-Unis (sous-bandes de la FCC ; sur 160 m le plan de bande de l’ARRL) : CW, données, phonie. Il ne limite jamais vos émissions.",
   "radioWidgets.plan.guide.iaru": "Repère du plan de bande : le plan de bande de l’IARU Région 1, que Nexus affiche pour toute station hors des États-Unis : CW, données, phonie. Il ne limite jamais vos émissions.",
   "radioWidgets.compass.grid": "Locator",
+  "neededBand.title": "Manquants sur cette bande",
+  "neededBand.count": "{{count}} maintenant",
+  "neededBand.empty": "Rien de manquant sur {{band}} pour l’instant",
+  "neededBand.board.label": "Tableau",
+  "neededBand.board.title": "Ouvrir le tableau des manquants (Chasse ▸ Manquants)",
+  "neededBand.list.aria": "Stations entendues maintenant qui comblent un manque sur cette bande",
+  "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
+  "neededBand.card.title": "Clic pour sélectionner {{call}} ; double-clic pour la contacter",
 }

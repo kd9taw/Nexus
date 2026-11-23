@@ -10867,4 +10867,12 @@ export const ZH: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "频段规划参考：美国规划（FCC 子频段；160 m 为 ARRL 频段规划）：CW、数据、话音。它从不限制您的发射。",
   "radioWidgets.plan.guide.iaru": "频段规划参考：IARU 第一区频段规划（Nexus 对美国以外的所有电台显示此规划）：CW、数据、话音。它从不限制您的发射。",
   "radioWidgets.compass.grid": "网格",
+  "neededBand.title": "本波段需求",
+  "neededBand.count": "当前 {{count}}",
+  "neededBand.empty": "{{band}} 目前没有需求电台",
+  "neededBand.board.label": "看板",
+  "neededBand.board.title": "打开需求看板（狩猎 ▸ 需求）",
+  "neededBand.list.aria": "本波段当前收到的需求电台",
+  "neededBand.card.aria": "{{call}}，{{need}}，{{meta}}",
+  "neededBand.card.title": "单击选择 {{call}}；双击开始通联",
 }
