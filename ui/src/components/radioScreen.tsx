@@ -37,7 +37,11 @@ import { useLicensedBandPick } from './BandPicker'
 import { BandButtons } from '../features/widgets/radio/BandButtons'
 import { useBandConditions } from '../bandConditions'
 import type { AppSnapshot } from '../types'
+import { classifyViewport } from '../useViewport'
 import './radioScreen.css'
+
+/** The board frame's inset on each side (cockpit-panes.css `--board-inset`). */
+const FRAME_INSET_PX = 16
 
 /** A screen's stored arrangement (per window), and its setter. */
 export function useRadioArrangement(screen: 'phone' | 'cw'): [RadioArrangement, (a: RadioArrangement) => void] {
@@ -152,7 +156,10 @@ export function FrameNarrow({ children }: { children: ReactNode }) {
  *  its own (`display: contents`); it reads the frame it is drawn in, so it is right in a pop-out or beside a side
  *  column too. */
 export function RadioArranged({ arrangement, children }: { arrangement: RadioArrangement; children: ReactNode }) {
-  const { tier } = useFrameInfo()
+  const { tier: frameTier, width } = useFrameInfo()
+  // The head's own width class, which is what picks its layout: the frame's width less its two insets (a frame
+  // 1600 to 1632 px wide is `lg` and its head `md`).
+  const tier = width != null ? classifyViewport(width - 2 * FRAME_INSET_PX) : frameTier
   const narrow = tier === 'xs' || tier === 'sm'
   const form = narrow ? 'narrow' : arrangement === 'auto' ? (tier === 'md' ? 'strip' : 'console') : arrangement
   return (
