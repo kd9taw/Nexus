@@ -426,15 +426,17 @@ function App() {
   // Publishes the zoom-aware `data-viewport` size class on <html> (live on resize
   // AND on scale change) so the layout adapts to the EFFECTIVE width.
   useViewport(scale)
-  // THE DASHBOARD RAIL beside the operating cockpits (components/DashRail): the published class says
-  // whether this window can show it (`lg` and up — never a size query), and each section remembers
-  // whether it does. Off everywhere until the operator turns it on.
+  // THE DASHBOARD RAIL beside the operating cockpits (components/DashRail), on the side stage: the published
+  // class says whether this window can show it (`md` and up, the operator's "at EVERY size" down to the
+  // supported 1366×768 floor — never a size query) and which stage it is (the full stage from `xxl`), and each
+  // section remembers whether it does. Off everywhere until the operator turns it on.
   const viewportClass = useViewportClass()
   const dashRail = useDashRailSections()
   // Its contents, per cockpit (each starting from the rail every cockpit shared before), owned here with the
   // cockpits' own records, so the two can share one reading of what is on screen.
   const dashRailRec = useDashRail()
-  const railFits = viewportAtLeast(viewportClass, 'lg')
+  const railFits = viewportAtLeast(viewportClass, 'md')
+  const stageFull = viewportAtLeast(viewportClass, 'xxl')
   // Density (row heights / padding) and text size (#215) — both chosen in Settings ▸ Workspace.
   const [density, setDensity] = useDensity()
   const [textSize, setTextSize] = useTextSize()
@@ -4439,6 +4441,33 @@ function App() {
     },
   })
 
+  // THE SIDE STAGE'S BOARD: the dashboard rail, in the shell's side stage after the cockpit (shell/SideStage) —
+  // never inside a cockpit shell (components/DashRail). Only where the window can show it and the operator turned
+  // it on for this section; its switches are in the cockpit's ⊞ Panels and on the global bar. The full stage from
+  // xxl, the narrow column below.
+  const stageBoard =
+    railShown && railSection ? (
+      <DashRail
+        section={railSection}
+        // Everything its boxes are lent, exactly as the cockpits' boxes are (`boxSource`, above).
+        {...boxSource}
+        entryCall={entryCallOf(railSection)}
+        rail={{
+          ...dashRailRecords(dashRailRec, railSection),
+          // What this screen shows in each slot (once per screen), and the pick that moves an entry here.
+          slots: { ...railRecords!.slots, ...Object.fromEntries(railBoxes.map((b) => [b.slot, b.pane])) },
+          stored: railRecords!.slots,
+          assignPane: railPick,
+          marked: new Set(
+            [...hostOwn, ...Object.values(hostEntries)].flatMap((e) => (e != null ? (sharedPaneById(e)?.pane ?? []) : [])),
+          ),
+        }}
+        onHide={() => setRailOn(railSection, false)}
+        scale={scale}
+        full={stageFull}
+      />
+    ) : null
+
   return (
     <AppShell
       // ⛔ THE TRANSMIT HANDLERS, as props, each the one the top bar's button called.
@@ -4451,6 +4480,7 @@ function App() {
         onSetTxCycleAuto: handleSetTxCycleAuto,
       }}
       dashRail={railShown}
+      stage={stageBoard}
       top={
         <>
           <ClientBanner />
@@ -4839,29 +4869,6 @@ function App() {
         )}
         {workspace}
       </ErrorBoundary>
-      {/* THE DASHBOARD RAIL: the third child of the shell, after the cockpit — never inside a cockpit
-          shell (components/DashRail). Only where the window can show it and the operator turned it
-          on for this section; its switches are in the cockpit's ⊞ Panels and on the NOW bar. */}
-      {railShown && railSection && (
-        <DashRail
-          section={railSection}
-          // Everything its boxes are lent, exactly as the cockpits' boxes are (`boxSource`, above).
-          {...boxSource}
-          entryCall={entryCallOf(railSection)}
-          rail={{
-            ...dashRailRecords(dashRailRec, railSection),
-            // What this screen shows in each slot (once per screen), and the pick that moves an entry here.
-            slots: { ...railRecords!.slots, ...Object.fromEntries(railBoxes.map((b) => [b.slot, b.pane])) },
-            stored: railRecords!.slots,
-            assignPane: railPick,
-            marked: new Set(
-              [...hostOwn, ...Object.values(hostEntries)].flatMap((e) => (e != null ? (sharedPaneById(e)?.pane ?? []) : [])),
-            ),
-          }}
-          onHide={() => setRailOn(railSection, false)}
-          scale={scale}
-        />
-      )}
     </AppShell>
   )
 }

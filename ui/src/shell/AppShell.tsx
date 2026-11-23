@@ -3,13 +3,13 @@
 //   ┌ global bar ────────────────────────────────────────────────────────────────────────┐
 //   ├ second row (not on Conditions) ────────────────────────────────────────────────────┤
 //   │ notices (update, pounce, onboarding)                                                │
-//   │ the screen                                          │ dashboard rail │ side stage   │
+//   │ the screen                                                 │ side stage (the dashboard) │
 //   └────────────────────────────────────────────────────────────────────────────────────┘
 //
 // App keeps the data and the handlers and builds the screen; this file is the frame it is drawn in.
 // What it guarantees:
 //   · THE CHROME IS TWO BARS, in this order, above everything a screen draws. There is no rail: the
-//     screen has the window's whole width (less the dashboard rail and the side stage where they are).
+//     screen has the window's whole width (less the side stage where it is open).
 //   · THE SCREEN'S HOSTS ARE NOT REMOUNTED BY THE SHELL. `children` is drawn in one place, the body,
 //     whose element never changes type or position, so the keep-alive cockpits stay mounted.
 //   · App is never rendered in a concurrent lane from here (no transition, deferred value, Suspense
@@ -32,13 +32,15 @@ interface Props {
   notices?: ReactNode
   /** The dashboard rail is taking width beside the cockpit (Operate's QSO strip reads it). */
   dashRail?: boolean
-  /** The screen, and the dashboard rail after it. */
+  /** The screen. */
   children: ReactNode
+  /** The side stage's board (the dashboard beside the cockpit), or nothing while it is shut. */
+  stage?: ReactNode
   /** Over everything: toasts, prompts and dialogs. */
   overlays?: ReactNode
 }
 
-export function AppShell({ tx, top, notices, dashRail = false, children, overlays }: Props) {
+export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays }: Props) {
   const c = useShellChrome()
   // THE "WHAT MOVED" GUIDE: by itself once, at launch, for an operator who used Nexus before; never
   // over a running contest or a transmission (it waits for the next launch). From Help at any time.
@@ -66,7 +68,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, overlay
           keeps its two-row arrangement then (styles.css `.cq-break`). */}
       <div className="shell" data-dash-rail={dashRail ? 'on' : undefined}>
         {children}
-        <SideStage />
+        <SideStage>{stage || null}</SideStage>
       </div>
       {overlays}
       <WhatMoved open={moved} onClose={closeMoved} />

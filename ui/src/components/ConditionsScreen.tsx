@@ -18,6 +18,10 @@
 //   · THE MAP LEADS ITS CELL at every width class under one key, so a width-class switch never remounts it.
 //   · FIRST OPEN MIGRATES (features/conditions/conditionsMigrate): the window's old arrangement becomes "Your
 //     layout", or the factory board for its goal where it was on the default; the old records stay as they were.
+//   · ON THE SIDE STAGE (`stage`, components/DashRail) it is the same boards with a record of their own: the stage
+//     first opens on a copy of the screen's record and keeps its own from its first change, so a board picked
+//     beside a cockpit never moves the Conditions screen. There it is not the window's goal (it writes no intent)
+//     and does not answer Best times (the screen does), and its frame is a plain box inside the stage's landmark.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { NeedAlert, NeedTag, PropagationSnapshot, Station, AmpStatus, FieldDayStatus } from '../types'
 import type { ActivationBoard } from './ActivationPane'
@@ -66,6 +70,7 @@ import {
   loadRecord,
   removePaneTab,
   saveRecord,
+  STAGE_RECORD_KEY,
   withActive,
   withEdits,
   type BoardEdits,
@@ -139,10 +144,14 @@ interface Props {
   spotsFeed?: SpotsFeed
   otaBoard?: OtaBoard
   neededBoard?: NeededBoard
+  /** Drawn on the side stage (see the header). */
+  stage?: boolean
 }
 
-/** This window's board record: migrated from its old Conditions records the first time it is read. */
-function firstRecord(): ConditionsBoardsRecord {
+/** This window's board record: migrated from its old Conditions records the first time it is read. The side
+ *  stage's: its own, else a copy of the screen's (nothing written until the stage's first change). */
+function firstRecord(stage: boolean): ConditionsBoardsRecord {
+  if (stage) return hasRecord(STAGE_RECORD_KEY) ? loadRecord(STAGE_RECORD_KEY) : loadRecord()
   if (hasRecord()) return loadRecord()
   const rec = migrate(readOldConditions())
   saveRecord(rec)
@@ -151,21 +160,25 @@ function firstRecord(): ConditionsBoardsRecord {
 
 export function ConditionsScreen(props: Props) {
   const { myGrid, theme, stations, prop, selectedCall, onSelectCall, needByCall, onWorkSpot, onSelectSat } = props
-  const [rec, setRec] = useState<ConditionsBoardsRecord>(firstRecord)
+  const stage = props.stage === true
+  const recordKey = stage ? STAGE_RECORD_KEY : undefined
+  const [rec, setRec] = useState<ConditionsBoardsRecord>(() => firstRecord(stage))
   // ONE UNDO: the record before the last change (any change of a box or a board's arrangement).
   const [before, setBefore] = useState<ConditionsBoardsRecord | null>(null)
   const commit = useCallback(
     (next: ConditionsBoardsRecord, undoable = true) => {
       setBefore(undoable ? rec : null)
       setRec(next)
-      saveRecord(next)
+      saveRecord(next, recordKey)
     },
-    [rec],
+    [rec, recordKey],
   )
   const { boards, active } = boardsOf(rec)
   const intent = boardIntent(active)
   // The board's goal is what every box outside Conditions reads as this window's goal (WidgetView, the rail).
-  useEffect(() => surfaceSet('nexus.connect.intent', intent), [intent])
+  useEffect(() => {
+    if (!stage) surfaceSet('nexus.connect.intent', intent)
+  }, [stage, intent])
   useEffect(keepSatFavOnly, [])
   const edits: BoardEdits = rec.edits[active.id] ?? { boxes: {}, hidden: [] }
   const boxes = useMemo(() => boxesOf(active, rec.edits[active.id]), [active, rec.edits])
@@ -179,6 +192,7 @@ export function ConditionsScreen(props: Props) {
   // A call handed to Best times (a card's See full day): the box comes on screen, shown where it is, or
   // added as a tab of the board's first box.
   useEffect(() => {
+    if (stage) return
     const bring = () => {
       if (!claimAsk()) return
       const at = Object.keys(boxes).find((k) => boxPanes(boxes[k]).includes('bestTimes'))
@@ -354,7 +368,7 @@ export function ConditionsScreen(props: Props) {
               onUndo={() => {
                 if (!before) return
                 setRec(before)
-                saveRecord(before)
+                saveRecord(before, recordKey)
                 setBefore(null)
               }}
               canUndo={before != null}
@@ -368,7 +382,7 @@ export function ConditionsScreen(props: Props) {
           </div>
         </div>
       )}
-      <BoardFrame frame="free" board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      <BoardFrame frame="free" nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
     </div>
   )
 }
