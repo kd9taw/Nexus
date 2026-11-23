@@ -26,6 +26,7 @@ import type { BoardCell, BoardItem, BoardLayout, BoardTier, ResolvedItem } from 
 import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
+import { CARD_LINE_KEY } from './FtWidgets'
 
 const item = (widget: string, weight?: number): BoardItem => (weight === undefined ? { key: widget, widget } : { key: widget, widget, weight })
 const cell = (x: number, y: number, items: BoardItem[], tabs = false): BoardCell => ({ x, y, w: 1, h: 1, items, ...(tabs ? { tabs: true as const } : {}) })
@@ -104,14 +105,28 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
   return out
 }
 
-/** One width class's canvas with the extras ticked on: in the last column's first cell. */
-function withExtras(l: BoardLayout, extras: readonly string[]): BoardLayout {
+/** One width class's canvas with the extras ticked on: in the last column's first cell. The callsign card stands
+ *  ALONE in a cell of its own at the top of its column, and the cells beside it span its row, so every cell keeps
+ *  the same first widget (its React identity, boardGrid `cellKey`) at every width class: the roster and Band
+ *  Activity are not remounted, and keep their sorts and filters, when the window crosses a class. At md the card,
+ *  one line there (FtWidgets), heads the FIRST column (the operator's pick, 2026-11-22): at 1366×768 the last
+ *  column's Band Activity has exactly six rows, and the card there took them; one line over the roster leaves both
+ *  at least six. A tabbed cell (the narrow classes) takes the card as one more tab, as before. */
+function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier): BoardLayout {
   if (extras.length === 0) return l
+  const firstCell = (x: number) => l.cells.filter((c) => c.x === x).sort((a, b) => a.y - b.y)[0]
   const lastX = Math.max(...l.cells.map((c) => c.x))
-  const target = l.cells.filter((c) => c.x === lastX).sort((a, b) => a.y - b.y)[0]
-  const top = extras.filter((e) => CONTENT_EXTRAS.has(e)).map((e) => item(e))
+  const target = firstCell(lastX)
+  const cardX = tier === 'md' ? Math.min(...l.cells.map((c) => c.x)) : lastX
+  const ownCell = extras.includes('recall') && l.cells.every((c) => c.y === 0 && c.h === 1) && !firstCell(cardX).tabs
+  const top = extras.filter((e) => CONTENT_EXTRAS.has(e) && !(e === 'recall' && ownCell)).map((e) => item(e))
   const foot = extras.filter((e) => !CONTENT_EXTRAS.has(e)).map((e) => item(e))
-  return { ...l, cells: l.cells.map((c) => (c === target ? { ...c, items: c.tabs ? [...c.items, ...top, ...foot] : [...top, ...c.items, ...foot] } : c)) }
+  const cells = l.cells.map((c) => (c === target ? { ...c, items: c.tabs ? [...c.items, ...top, ...foot] : [...top, ...c.items, ...foot] } : c))
+  if (!ownCell) return { ...l, cells }
+  return {
+    ...l,
+    cells: [cell(cardX, 0, [tier === 'md' ? { key: CARD_LINE_KEY, widget: 'recall' } : item('recall')]), ...cells.map((c) => (c.x === cardX ? { ...c, y: 1 } : { ...c, h: 2 }))],
+  }
 }
 
 /** The factory board as the operator's ⊞ Panels list has it: every widget it unticked (or closed with its ✕) left
@@ -125,7 +140,7 @@ export function ftBoardShown(base: Board, shown: (widget: string) => boolean): B
   const layouts: Board['layouts'] = {}
   for (const [tier, l] of Object.entries(base.layouts) as [BoardTier, BoardLayout][]) {
     const kept = keepOnly(l, keep)
-    const next = kept ? withExtras(kept, extras) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
+    const next = kept ? withExtras(kept, extras, tier) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
     if (next) layouts[tier] = next
   }
   const head: NonNullable<Board['head']> = {}

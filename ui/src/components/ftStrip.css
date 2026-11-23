@@ -243,6 +243,11 @@
   background: color-mix(in srgb, var(--state-warn) 12%, transparent);
   border-inline-start-color: var(--state-warn);
 }
+/* The HOUND badge pinned beside whatever note is on top (NoteCell `pin`): its own width, never folded away. */
+.cockpit-ftstrip .ftstrip-note-pin {
+  flex: none;
+  display: inline-flex;
+}
 .cockpit-ftstrip .ftstrip-note-more,
 .cockpit-ftstrip .ftstrip-note-dismiss {
   flex: none;

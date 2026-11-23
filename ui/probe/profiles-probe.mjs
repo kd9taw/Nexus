@@ -5,7 +5,7 @@
 // swapped for probe/profiles-api.ts: the radio switch probe's three-radio station with three station
 // profiles, the third with a long name. On the FT screen (Operate, whose TX cluster is its own strip) and on
 // the Logbook (where the bar's second row carries the transmit buttons: TX, Tune, Stop TX), at the representative
-// screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark theme, it measures the bar WITHOUT profiles and then WITH them, and asserts:
+// screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in the dark theme, it measures the bar WITHOUT profiles and then WITH them, and asserts:
 //   1. THE PICKER is drawn inside the window, is the topmost thing where it stands, offers the three
 //      profiles, and a pick reaches the switch;
 //   2. THE CHROME (the bar and its second row) keeps its height, nothing in it or the page scrolls sideways,
@@ -23,13 +23,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, metrics } from './sizes.mjs'
+import { SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'profiles-api.ts')
 const STUB_API = join(UI, 'probe', '__profiles-api.ts')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const SCREENS = ['operate', 'logbook']
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
