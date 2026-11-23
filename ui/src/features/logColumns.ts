@@ -77,8 +77,16 @@ export const ACTIONS_TRACK = `minmax(${ACTIONS_W}, ${ACTIONS_W})`
  *  Country and Notes, which cut to a tooltip, and never from what a contact is scanned by. Read in
  *  real Chrome at 1024×768 (the supported floor) by `scripts/browser-probe --desktop logbook`. */
 const CALL_TRACK = 'minmax(96px, 1fr)'
-const DATE_TRACK = 'minmax(84px, 1fr)'
-const TIME_TRACK = 'minmax(64px, 0.6fr)'
+/** THE DATE AND THE TIME SHARE THEIR 1.6fr EVENLY, and the time's floor is its HEADER's width. The pair
+ *  was divided 1.0/0.6, the ratio of `2026-09-14` to `00:58`, with a 64 px floor under the time: enough
+ *  for `14:06:22`, and too little for "TIME (UTC)" with the sort mark it carries whenever the log is in
+ *  time order (the default), which needs 80 px at the default size. So the header read "TIME (UTC…" on
+ *  every window under about 2000 px, while the date beside it stood 40 px wider than a date is. Even
+ *  shares give each what it needs (a date 84 px, the time's header 80) without taking a px from any
+ *  other column: the pair's total is the 1.6fr it always was. A longer translation of the header
+ *  breaks onto a second line (Logbook.css), never cut. */
+const DATE_TRACK = 'minmax(84px, 0.8fr)'
+const TIME_TRACK = 'minmax(84px, 0.8fr)'
 const QSL_TRACK = 'minmax(88px, 0.7fr)'
 
 /** Every column, in the order the table shows them. */
@@ -363,6 +371,26 @@ export function logTableMinWidth(cols: readonly LogColumn[], saved: LogColumnsSa
   }
   const rem = Math.round(fr * WIDE_REM_PER_FR * 100) / 100
   return px ? `calc(${rem}rem + ${px}px)` : `${rem}rem`
+}
+
+/** CSS px a column's text reads whole in, per `fr` of its share, at the default text size: a callsign,
+ *  a date, a frequency or a country name is never cut, with no slack beyond it. */
+const USEFUL_PX_PER_FR = 100
+/** The notes cell holds free text, which reads better wider: it counts three times its share. */
+const USEFUL_NOTES_FACTOR = 3
+
+/** The width, in the app's own CSS px, past which the table only spreads its columns apart: each
+ *  column's reading width (a saved width as it is, the action cluster's fixed track, a share as
+ *  `USEFUL_PX_PER_FR`), plus the row's gaps (10 px) and side padding. The docked contact card takes
+ *  what the window has beyond it. */
+export function logTableUsefulPx(cols: readonly LogColumn[], saved: LogColumnsSaved): number {
+  let px = 32 + Math.max(0, cols.length - 1) * 10
+  for (const c of cols) {
+    const w = c.id === 'actions' ? c.minPx : saved.widths[c.id]
+    if (w !== undefined) px += w
+    else px += parseFloat(/([\d.]+)fr\)?$/.exec(c.track)?.[1] ?? '0') * USEFUL_PX_PER_FR * (c.id === 'notes' ? USEFUL_NOTES_FACTOR : 1)
+  }
+  return Math.round(px)
 }
 
 /** The choice with column `id` shown or hidden. A fixed column does not move. */

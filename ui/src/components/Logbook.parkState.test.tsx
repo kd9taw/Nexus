@@ -5,6 +5,7 @@
 // in), so the Logbook marks every such contact where a state applies, and says why.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, cleanup, fireEvent, screen } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import type { LogQuestion } from '../features/logAnswers'
 import { parkStateReview } from '../api'
@@ -86,6 +87,7 @@ describe('Check park states', () => {
     await waitFor(() => expect(container.querySelector('.logbook-row:not(.head):not(.placeholder)')).not.toBeNull())
     expect(screen.queryByRole('dialog', { name: t('logbook.parkStates.title') })).toBeNull()
     expect(vi.mocked(parkStateReview)).not.toHaveBeenCalled()
+    await openLogGroup('Tools')
     fireEvent.click(screen.getByRole('button', { name: t('logbook.parkStates.button') }))
     expect(await screen.findByRole('dialog', { name: t('logbook.parkStates.title') })).toBeTruthy()
     await waitFor(() => expect(vi.mocked(parkStateReview)).toHaveBeenCalledTimes(1))
