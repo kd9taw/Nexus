@@ -16,7 +16,8 @@
 //   (d) THE TAB WALK: real Tab from the frame's first control, 120 stops: no focused control in the frame has the centre of
 //       what can be seen of it (its box cut by the scrollers it stands in) under the parked strip or the dock's parked keep
 //       row, nor nothing of it to be seen (the frame's scroll padding keeps a focus clear of them);
-//   (c) PHONE'S VOICE KEYER FOLDS WITHOUT MOVING ANYTHING: folding it and opening it again leaves PTT, Lock and Stop TX
+//   (c) PHONE'S VOICE KEYER FOLDS WITHOUT MOVING ANYTHING, at the windows above and at every other entry of the screen
+//       matrix (probe/sizes.mjs MATRIX, where Stop TX and PTT are also held whole and topmost as the screen opens): folding it and opening it again leaves PTT, Lock and Stop TX
 //       where they were (to 0.5 px) and the dock one height, and the fold did something (the keyer's state flipped and
 //       its box changed: in the dock's row its width, the log line taking the room; stacked or folded, its height). The
 //       spec's "PTT, Lock and Stop TX measured identical folded and unfolded".
@@ -34,7 +35,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR_150, SAFETY_CORE, UWQHD, metrics, offMatrix } from './sizes.mjs'
+import { FLOOR_150, MATRIX, SAFETY_CORE, UWQHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -214,6 +215,39 @@ async function tabWalk(p) {
 const reds = []
 let drew = true
 let foldControl = false
+/** Check (c) on an open Phone page, and its control once: the line printed for it. */
+async function foldCheck(p, at) {
+  let foldLine = ''
+  const fold = async () => {
+    await p.evaluate(`document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold').click(); 1`)
+    await sleep(500)
+    return p.evaluate(FOLD)
+  }
+  const a = await p.evaluate(FOLD)
+  const b = await fold()
+  const c = await fold()
+  for (const k of ['ptt', 'lock', 'stop']) {
+    if (!same(a[k], b[k])) reds.push(`${at}: folding the voice keyer moved ${k} (${JSON.stringify(a[k])} → ${JSON.stringify(b[k])})`)
+    if (!same(a[k], c[k])) reds.push(`${at}: opening the voice keyer again moved ${k}`)
+  }
+  if (Math.abs((a.dockH ?? 0) - (b.dockH ?? 0)) > 0.5) reds.push(`${at}: folding the voice keyer changed the dock's height (${a.dockH} → ${b.dockH})`)
+  // The fold did something: the keyer's state flipped and its box changed (in the row its width, the log line
+  // taking the room; stacked or folded its height).
+  const moved = (p, q) => !p || !q || Math.abs(p.w - q.w) >= 1 || Math.abs(p.h - q.h) >= 1
+  if (a.open === b.open || !moved(a.keyer, b.keyer)) reds.push(`${at}: the fold changed nothing (open ${a.open}→${b.open}, the keyer ${JSON.stringify(a.keyer)}→${JSON.stringify(b.keyer)}): check (c) proves nothing`)
+  foldLine = `; fold: PTT y ${a.ptt?.y.toFixed(1)}/${b.ptt?.y.toFixed(1)}, Stop TX y ${a.stop?.y.toFixed(1)}/${b.stop?.y.toFixed(1)}, keyer ${a.keyer?.w.toFixed(0)}×${a.keyer?.h.toFixed(0)}/${b.keyer?.w.toFixed(0)}×${b.keyer?.h.toFixed(0)}, log ${a.log?.w.toFixed(0)}/${b.log?.w.toFixed(0)}`
+  if (!foldControl) {
+    // The planted fault: the dock a column of its parts' own heights, the keyer under the PTT row.
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ".cockpit-txdock.radio-dock { display: flex !important; flex-direction: column !important; height: auto !important; --radio-dock-row: auto !important; --radio-dock-keys: auto !important } .cockpit-txdock.radio-dock > * { flex: 0 0 auto !important; height: auto !important } .cockpit-txdock.radio-dock > .ph-keyer-dock { order: 9 !important }"; document.head.appendChild(s); return 1 })()`)
+    await sleep(300)
+    const q0 = await p.evaluate(FOLD)
+    const q1 = await fold()
+    foldControl = !same(q0.ptt, q1.ptt)
+    console.log(`radioframe: CONTROL at ${at}: the keyer below PTT, a fold ${foldControl ? 'moved PTT (caught)' : 'did NOT move PTT'}`)
+  }
+  return foldLine
+}
+
 let reachControl = false
 try {
   for (const [name, route, keySel] of VIEWS) {
@@ -232,38 +266,29 @@ try {
       const hidden = await tabWalk(p)
       if (hidden.length) reds.push(`${at}: Tab leaves the focus under a parked surface on ${hidden.length}: ${hidden.join(' · ')}`)
       let foldLine = ''
-      if (route === 'phone') {
-        const fold = async () => {
-          await p.evaluate(`document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold').click(); 1`)
-          await sleep(500)
-          return p.evaluate(FOLD)
-        }
-        const a = await p.evaluate(FOLD)
-        const b = await fold()
-        const c = await fold()
-        for (const k of ['ptt', 'lock', 'stop']) {
-          if (!same(a[k], b[k])) reds.push(`${at}: folding the voice keyer moved ${k} (${JSON.stringify(a[k])} → ${JSON.stringify(b[k])})`)
-          if (!same(a[k], c[k])) reds.push(`${at}: opening the voice keyer again moved ${k}`)
-        }
-        if (Math.abs((a.dockH ?? 0) - (b.dockH ?? 0)) > 0.5) reds.push(`${at}: folding the voice keyer changed the dock's height (${a.dockH} → ${b.dockH})`)
-        // The fold did something: the keyer's state flipped and its box changed (in the row its width, the log line
-        // taking the room; stacked or folded its height).
-        const moved = (p, q) => !p || !q || Math.abs(p.w - q.w) >= 1 || Math.abs(p.h - q.h) >= 1
-        if (a.open === b.open || !moved(a.keyer, b.keyer)) reds.push(`${at}: the fold changed nothing (open ${a.open}→${b.open}, the keyer ${JSON.stringify(a.keyer)}→${JSON.stringify(b.keyer)}): check (c) proves nothing`)
-        foldLine = `; fold: PTT y ${a.ptt?.y.toFixed(1)}/${b.ptt?.y.toFixed(1)}, Stop TX y ${a.stop?.y.toFixed(1)}/${b.stop?.y.toFixed(1)}, keyer ${a.keyer?.w.toFixed(0)}×${a.keyer?.h.toFixed(0)}/${b.keyer?.w.toFixed(0)}×${b.keyer?.h.toFixed(0)}, log ${a.log?.w.toFixed(0)}/${b.log?.w.toFixed(0)}`
-        if (!foldControl) {
-          // The planted fault: the dock a column of its parts' own heights, the keyer under the PTT row.
-          await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ".cockpit-txdock.radio-dock { display: flex !important; flex-direction: column !important; height: auto !important; --radio-dock-row: auto !important; --radio-dock-keys: auto !important } .cockpit-txdock.radio-dock > * { flex: 0 0 auto !important; height: auto !important } .cockpit-txdock.radio-dock > .ph-keyer-dock { order: 9 !important }"; document.head.appendChild(s); return 1 })()`)
-          await sleep(300)
-          const q0 = await p.evaluate(FOLD)
-          const q1 = await fold()
-          foldControl = !same(q0.ptt, q1.ptt)
-          console.log(`radioframe: CONTROL at ${at}: the keyer below PTT, a fold ${foldControl ? 'moved PTT (caught)' : 'did NOT move PTT'}`)
-        }
-      }
+      if (route === 'phone') foldLine = await foldCheck(p, at)
       console.log(`radioframe: ${at}: scrolls ${s.range} px, ${s.controls} strip and dock controls${foldLine}`)
       await p.close()
     }
+  }
+  // (c) AT EVERY MATRIX ENTRY (probe/sizes.mjs MATRIX, the spec's "PTT, Lock and Stop TX measured identical folded and
+  // unfolded at every matrix entry"), the screens the scroll checks above did not already open: Phone as it opens, Stop TX
+  // and PTT whole and topmost, and the fold.
+  const done = new Set(RUN_SIZES.map(([sz]) => sz.name))
+  for (const sz of process.env.RADIOFRAME_SIZES ? [] : MATRIX.filter((m) => !done.has(m.name))) {
+    const at = `Phone ${sz.name} 100`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'])
+    if (!p.ok) {
+      drew = false
+      console.log(`radioframe: ${at}: the screen never drew its frame`)
+      await p.close()
+      continue
+    }
+    const m = await p.evaluate('window.__rf.at()')
+    if (!m.stop.whole || !m.stop.top) reds.push(`${at}: Stop TX ${!m.stop.whole ? 'not whole in the window' : 'covered'} as the screen opens`)
+    if (!m.key.whole || !m.key.top) reds.push(`${at}: PTT ${!m.key.whole ? 'not whole in the window' : 'covered'} as the screen opens`)
+    console.log(`radioframe: ${at} (matrix)${await foldCheck(p, at)}`)
+    await p.close()
   }
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
