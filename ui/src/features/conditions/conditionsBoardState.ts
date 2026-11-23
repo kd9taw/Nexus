@@ -27,6 +27,11 @@ import { surfaceGet, surfaceSet } from '../windowScope'
 import { conditionsFactoryBoard, CONDITIONS_BOARD_IDS, DEFAULT_CONDITIONS_BOARD, GALLERY_BOARD_IDS, MAP_WIDGET, stockIdOf } from './conditionsBoards'
 
 const KEY = 'nexus.conditions.boards'
+/** The side stage's own Conditions record (components/DashRail): the same shape, apart from the screen's, so a
+ *  board picked or changed beside a cockpit never moves the Conditions screen, and the other way round. */
+export const STAGE_RECORD_KEY = 'nexus.stage.conditions'
+/** Where a record is kept: the Conditions screen's, or the side stage's. */
+export type RecordKey = typeof KEY | typeof STAGE_RECORD_KEY
 const VERSION = 1
 
 export interface BoxState {
@@ -120,8 +125,8 @@ export function coerceRecord(raw: unknown): ConditionsBoardsRecord {
   return out
 }
 
-export function loadRecord(): ConditionsBoardsRecord {
-  const text = surfaceGet(KEY)
+export function loadRecord(key: RecordKey = KEY): ConditionsBoardsRecord {
+  const text = surfaceGet(key)
   if (text == null) return emptyRecord()
   try {
     return coerceRecord(JSON.parse(text))
@@ -131,12 +136,12 @@ export function loadRecord(): ConditionsBoardsRecord {
 }
 
 /** Whether this window has a record of its own or inherited yet (the migration's question). */
-export function hasRecord(): boolean {
-  return surfaceGet(KEY) != null
+export function hasRecord(key: RecordKey = KEY): boolean {
+  return surfaceGet(key) != null
 }
 
-export function saveRecord(r: ConditionsBoardsRecord): void {
-  surfaceSet(KEY, JSON.stringify(r))
+export function saveRecord(r: ConditionsBoardsRecord, key: RecordKey = KEY): void {
+  surfaceSet(key, JSON.stringify(r))
 }
 
 /** The boards the picker offers this window, and the one on screen. */

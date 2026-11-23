@@ -37,7 +37,7 @@
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { BoardCanvas, BoardHead, type BoardItemContext } from './BoardCanvas'
 import type { Board, BoardCatalog } from './boardSchema'
 import type { BoardTier, ResolvedItem } from './boardGrid'
@@ -66,7 +66,15 @@ export type BoardFrameProps =
       /** Store the head's fill height for a tier, in em (null: the factory value). Absent: no divider. */
       onHeadFill?: (tier: BoardTier, em: number | null) => void
     })
-  | (CanvasProps & { frame: 'free'; strip?: never; dock?: never; onHeadFill?: never })
+  | (CanvasProps & {
+      frame: 'free'
+      strip?: never
+      dock?: never
+      onHeadFill?: never
+      /** Drawn inside another landmark (the side stage beside a cockpit): a plain box, since the page's
+       *  `<main>` is the screen's. */
+      nested?: boolean
+    })
 
 /** What a widget may know of the frame it stands in: the frame's own width class, its width (layout px,
  *  the measurement the class is read from) and the widgets its board holds (in either region, at any
@@ -141,9 +149,15 @@ export function BoardFrame(props: BoardFrameProps) {
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
   const canvas = <BoardCanvas {...region} />
   if (props.frame === 'free') {
-    return (
-      <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>
-        <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
+    const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined }
+    const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
+    return props.nested ? (
+      <div ref={ref as RefObject<HTMLDivElement>} {...attrs}>
+        {body}
+      </div>
+    ) : (
+      <main ref={ref} {...attrs}>
+        {body}
       </main>
     )
   }
