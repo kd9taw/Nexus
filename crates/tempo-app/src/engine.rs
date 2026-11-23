@@ -20743,8 +20743,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             _ => {}
         }
         // Carry the operator's RR73/RRR preference into a fresh QSO sequencer.
+        let rrr = self.confirm_with_rrr();
         if let Mode::Qso { station, .. } = &mut self.mode {
-            station.confirm_with_rrr = self.settings.prefer_rrr;
+            station.confirm_with_rrr = rrr;
         }
         // ⭐ THE CONTEST'S OWN FT8/FT4 MESSAGES — chosen here and in `set_tier`, the two places
         // the contest and the tier meet. A new station speaks Field Day's, so for Field Day,
@@ -21096,7 +21097,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             &mygrid,
             dxcall,
             context.as_ref().map(|(m, s)| (m, *s)),
-            self.settings.prefer_rrr,
+            self.confirm_with_rrr(),
             self.skip_tx1,
         );
         // Hound (DXpedition) QSOs end on the Fox's RR73 with NO parting 73 —
@@ -21313,6 +21314,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         let mycall = self.settings.mycall.clone();
         let mygrid = self.settings.mygrid.clone();
+        let rrr = self.confirm_with_rrr();
         match &mut self.mode {
             Mode::FieldDay { station, running } => station.rearm(*running),
             _ if self.cq_running => {
@@ -21324,7 +21326,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                     self.cleared_dx_calls.push(cleared);
                 }
                 let mut s = QsoStation::calling_cq(&mycall, &mygrid);
-                s.confirm_with_rrr = self.settings.prefer_rrr;
+                s.confirm_with_rrr = rrr;
                 s.cq_call_cap = self.cq_call_budget();
                 if let Some(d) = &self.cq_dir {
                     s.override_next(Msg::Cq {
@@ -23172,6 +23174,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// period + capture-window size: FT1 = 4 s, DX1 = 15 s).
     pub fn tier(&self) -> Tier {
         self.app.tier()
+    }
+
+    /// Tx4's RRR (true) or RR73 for a station starting now: Settings' choice under WSJT-X's rule
+    /// (`tempo_core::tx4`), so a compound call off its short list sends RRR and FT4 sends RR73.
+    fn confirm_with_rrr(&self) -> bool {
+        tempo_core::tx4::tx4_rrr(
+            self.settings.prefer_rrr,
+            &self.settings.mycall,
+            self.tier() == Tier::Ft4,
+        )
     }
 
     /// Whether the operator's identity is sufficient to transmit a STANDARD
@@ -36576,7 +36588,7 @@ contact yourself."
             let mycall = self.settings.mycall.clone();
             let mygrid = self.settings.mygrid.clone();
             let mut s = QsoStation::calling_cq(&mycall, &mygrid);
-            s.confirm_with_rrr = self.settings.prefer_rrr;
+            s.confirm_with_rrr = self.confirm_with_rrr();
             s.cq_call_cap = self.cq_call_budget();
             if let Some(d) = &self.cq_dir {
                 // The directed run stays directed across the pileup (stock: the

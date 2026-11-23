@@ -287,12 +287,12 @@ describe('the frame keys under a held key, a latch, extra modifiers and every fo
     }
   })
 
-  it('Alt+R: FT4 with RRR set becomes RR73, as WSJT-X always sends in FT4', async () => {
+  it('Alt+R: FT4 with RRR set does nothing, as FT4 always sends RR73', async () => {
     const s = spies()
     screenOf(s, { preferRrr: true, tier: 'FT4' })
     await act(async () => {})
     await press('KeyR', { alt: true })
-    expect(called(s)).toEqual({ onSetPreferRrr: 1 })
+    expect(called(s)).toEqual({})
   })
 
   it('Alt+R is inert with FT hidden, in the pop-out, under AltGr and with extra modifiers', async () => {

@@ -1,14 +1,21 @@
-// TX4'S RRR OR RR73 FROM THE KEYBOARD — WSJT-X 3.0.2's Alt+R and Ctrl+R, for FT's board-frame keys
-// (components/ftKeys, OperateCockpit). Derived from WSJT-X 3.0.2 `widgets/mainwindow.cpp` (GPLv3, the WSJT
-// Development Group): `keyPressEvent`'s `Qt::Key_R`, `on_txrb4_doubleClicked`, `shortList` and the `m_pfx` /
-// `m_sfx` tables, ported line for line. The prefix table is also in the vendored `lib/pfx.f90`; this is the
+// TX4'S RRR OR RR73 — WSJT-X 3.0.2's rule for which one Tx4 sends (the panel's messages, components/useFtTxMachine;
+// the engine's twin is tempo-core `tx4`), and its Alt+R and Ctrl+R for FT's board-frame keys (components/ftKeys,
+// OperateCockpit). Derived from WSJT-X 3.0.2 (https://github.com/WSJTX/wsjtx, tag v3.0.2; GPLv3; Copyright (C)
+// 2001-2026 Joseph Taylor, K1JT, and other members of the WSJT Development Group): `widgets/mainwindow.cpp`'s
+// `keyPressEvent` (`Qt::Key_R`), `on_txrb4_doubleClicked`, `shortList` and its `m_pfx` / `m_sfx` tables, ported line
+// for line, its `readSettings` (which re-applies the rule to the stored choice) and FT4 switch (`m_send_RR73=true`),
+// and `Radio.cpp`'s `base_callsign`. The prefix table is also in the vendored `lib/pfx.f90`; this is the
 // GUI's copy, which is the one `shortList` reads.
 //
 // WHAT IT GUARANTEES
+//   · TX4 IS WSJT-X'S (`tx4Rrr`): RRR while my call is a compound call that is not on the short list (a prefix in
+//     `PFX` or a suffix in `SFX`), RR73 always in FT4, and otherwise what Settings' RRR choice says. WSJT-X keeps
+//     one flag that its toggle, its settings load and its FT4 switch rewrite; here the stored choice is left as
+//     the operator set it and the rule is applied wherever Tx4 is decided, which sends the same message.
 //   · ALT+R ASKS FOR RR73, CTRL+R FOR RRR, and each acts only when Tx4 is the other one (WSJT-X: `if(!m_send_RR73)`
 //     / `if(m_send_RR73)` before the toggle). Neither toggles back.
-//   · THE TOGGLE IS WSJT-X'S: RR73 is refused while my call is a compound call that is not on the short list (a
-//     prefix in `PFX` or a suffix in `SFX`), and FT4 is always RR73, so in FT4 Ctrl+R does nothing.
+//   · THE TOGGLE IS WSJT-X'S, read against Tx4 as it is sent: so in FT4 neither key does anything, and with a
+//     compound call off the list neither does in any other mode.
 //   · IT ONLY NAMES A SETTING. The answer is the new value of Settings' RRR choice (`preferRrr`), or null for no
 //     change; nothing here sends, keys or arms.
 
@@ -87,10 +94,17 @@ export function rr73Refused(myCall: string): boolean {
   return my !== baseCallsign(my) && !shortList(my)
 }
 
+/** Tx4 sends RRR (true) or RR73 (false): WSJT-X's `!m_send_RR73` for this call and mode, from Settings' choice. */
+export function tx4Rrr(preferRrr: boolean, myCall: string, mode: string): boolean {
+  if (mode === 'FT4') return false
+  if (rr73Refused(myCall)) return true
+  return preferRrr
+}
+
 /** The Settings RRR choice (`preferRrr`) after Alt+R (`'rr73'`) or Ctrl+R (`'rrr'`), or null when it stays as it
  *  is. `mode` is the FT mode on screen (FT4 is always RR73). */
 export function tx4AfterKey(key: 'rr73' | 'rrr', preferRrr: boolean, myCall: string, mode: string): boolean | null {
-  const send = !preferRrr // WSJT-X's m_send_RR73
+  const send = !tx4Rrr(preferRrr, myCall, mode) // WSJT-X's m_send_RR73
   if (key === 'rr73' ? send : !send) return null
   // on_txrb4_doubleClicked
   let next = !(rr73Refused(myCall) || send)

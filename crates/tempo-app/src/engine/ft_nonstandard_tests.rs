@@ -132,7 +132,7 @@ fn rr73_and_73_to_a_nonstandard_call_are_wsjtxs_bit_for_bit() {
         );
 
         // The same, with RRR in place of RR73 (Settings: prefer RRR); WSJT-X answers our RRR with
-        // its 73 (9210-9215).
+        // its 73 (9210-9215). FT4 always sends RR73 (WSJT-X's FT4 switch sets `m_send_RR73`).
         let mut e = Engine::new(ME, MY_GRID, 0);
         let mut s = e.settings().clone();
         s.prefer_rrr = true;
@@ -144,7 +144,12 @@ fn rr73_and_73_to_a_nonstandard_call_are_wsjtxs_bit_for_bit() {
         let (at, _) = key_next(&mut e, at + 2);
         e.ingest_decodes_for_test(&[heard(&off_air("K1ABC <W9XYZ/M> R-07"))], at + 1);
         let (at, rrr) = key_next(&mut e, at + 2);
-        overs.push(("Tx4 RRR", rrr, "W9XYZ/M <K1ABC> RRR", "i3=4"));
+        let want = if tier == Tier::Ft4 {
+            "W9XYZ/M <K1ABC> RR73"
+        } else {
+            "W9XYZ/M <K1ABC> RRR"
+        };
+        overs.push(("Tx4 RRR", rrr, want, "i3=4"));
         e.ingest_decodes_for_test(&[heard(&off_air("<K1ABC> W9XYZ/M 73"))], at + 1);
         let log = e.stored_log();
         assert_eq!(
@@ -521,4 +526,50 @@ fn free_text_goes_out_as_wsjtxs_message_for_the_two_calls() {
             tier_name(tier)
         );
     }
+}
+
+/// WSJT-X's Tx4 RR73/RRR choice (`widgets/mainwindow.cpp` `on_txrb4_doubleClicked`, `readSettings`, and FT4's
+/// `m_send_RR73=true`): RR73 is refused while my call is a compound call off the short list, and FT4 always sends
+/// RR73. Run from a CQ: the partner answers with its grid, then its roger and report, and our Tx4 is read off the air.
+#[test]
+fn tx4_follows_wsjtxs_compound_call_rule_and_ft4s_rr73() {
+    let tx4 = |me: &str, tier: Tier, prefer_rrr: bool| -> String {
+        let mut e = Engine::new(me, MY_GRID, 0);
+        let mut s = e.settings().clone();
+        s.prefer_rrr = prefer_rrr;
+        e.apply_settings(s);
+        e.set_tier(tier);
+        e.start_cq(None).expect("Call CQ");
+        let (at, _) = key_next(&mut e, 0);
+        let to_me = if me.contains('/') {
+            format!("<{me}>")
+        } else {
+            me.to_string()
+        };
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ EN37")))], at + 1);
+        let (at, _) = key_next(&mut e, at + 2);
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ R-07")))], at + 1);
+        key_next(&mut e, at + 2).1
+    };
+    let last = |t: &str| t.rsplit(' ').next().unwrap_or("").to_string();
+    // Control: a plain call in FT8 sends what Settings says.
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, false)), "RR73");
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, true)), "RRR");
+    // A compound call off the short list: RRR in FT8 whatever Settings says.
+    assert_eq!(
+        last(&tx4("K1ABC/MM", Tier::Ft8, false)),
+        "RRR",
+        "K1ABC/MM in FT8"
+    );
+    // FT4 is always RR73, Settings' RRR and a compound call included.
+    assert_eq!(
+        last(&tx4("K1ABC", Tier::Ft4, true)),
+        "RR73",
+        "FT4 with RRR set"
+    );
+    assert_eq!(
+        last(&tx4("K1ABC/MM", Tier::Ft4, false)),
+        "RR73",
+        "K1ABC/MM in FT4"
+    );
 }

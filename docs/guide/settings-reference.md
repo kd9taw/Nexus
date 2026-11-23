@@ -1193,7 +1193,9 @@ shown is one station's.*
   you press Log.
 - **Roger with RRR (not RR73)** — "Acknowledge the final report with a bare RRR
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
-  practice)."
+  practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not
+  on WSJT-X's short list of prefixes and suffixes (`KD9TAW/MM`, for example; `/P`
+  and `/1`–`/9` are on it) always sends RRR, whatever this switch says.
 - **Clear DX call after logging** — wipe the DX Call / DX Grid fields once a
   contact is logged. Off by default.
 
