@@ -125,7 +125,7 @@ const HELPERS = (route, keySel) => `(() => {
       const r = { left: r0.left, top: r0.top, right: r0.right, bottom: r0.bottom }
       for (let a = el.parentElement; a && a !== fr(); a = a.parentElement) {
         const cs = getComputedStyle(a)
-        // A box-less ancestor (`display: contents`: the log line's own pane frame) clips nothing.
+        // A box-less ancestor (display: contents, the log line's own pane frame) clips nothing.
         if (cs.display === 'contents' || (cs.overflowY === 'visible' && cs.overflowX === 'visible')) continue
         const q = a.getBoundingClientRect()
         r.left = Math.max(r.left, q.left); r.top = Math.max(r.top, q.top); r.right = Math.min(r.right, q.right); r.bottom = Math.min(r.bottom, q.bottom)
