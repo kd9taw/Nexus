@@ -10875,4 +10875,7 @@ export const ZH: PartialCatalog = {
   "neededBand.list.aria": "本波段当前收到的需求电台",
   "neededBand.card.aria": "{{call}}，{{need}}，{{meta}}",
   "neededBand.card.title": "单击选择 {{call}}；双击开始通联",
+  "frame.moved.memKeys.what": "用按键调用收藏的存储频道",
+  "frame.moved.memKeys.from": "Ctrl+1 至 Ctrl+9",
+  "frame.moved.memKeys.to": "Ctrl+Shift+1 至 Ctrl+Shift+9（Ctrl+1 至 Ctrl+6 现在发送 FT 的 Tx 行）",
 }

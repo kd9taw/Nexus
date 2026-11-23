@@ -2437,12 +2437,12 @@ function App() {
     [cwEnabled, phoneEnabled, isScreenOn],
   )
 
-  // Global quick-recall hotkeys: Ctrl+1..9 (or ⌘+1..9 — the native chord on macOS, where
-  // Ctrl+digit is Mission Control's) recall the 1st..9th ★ favorite from ANY
+  // Global quick-recall hotkeys: Ctrl+Shift+1..9 (or ⌘+Shift+1..9 on macOS, where Ctrl+digit is
+  // Mission Control's; features/memories `hotkeyRecallTarget`) recall the 1st..9th ★ favorite from ANY
   // section (the same action as clicking its MEM-strip chip — recallMemory tunes +
   // switches to the right cockpit). Rides a ref so the listener binds once and always
   // sees the latest recallMemory + enabled flag; favorites are read fresh at press time.
-  // Ctrl/⌘+Digit is clear of the cockpits' Alt+Digit (FT8 Tx) and F-key macros.
+  // Shift keeps it clear of FT's Ctrl+1..6 and Alt+1..6 (the Tx rows) and the F-key macros.
   const recallHotkeyRef = useRef({ recall: recallMemory, enabled: features.isOn('memories') })
   recallHotkeyRef.current = { recall: recallMemory, enabled: features.isOn('memories') }
   useEffect(() => {

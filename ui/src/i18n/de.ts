@@ -10911,4 +10911,7 @@ export const DE: PartialCatalog = {
   "neededBand.list.aria": "Jetzt gehörte Stationen, die auf diesem Band etwas Benötigtes bringen",
   "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
   "neededBand.card.title": "Klicken wählt {{call}} aus, Doppelklick ruft die Station",
+  "frame.moved.memKeys.what": "Einen Favoriten-Speicher per Taste abrufen",
+  "frame.moved.memKeys.from": "Strg+1 bis Strg+9",
+  "frame.moved.memKeys.to": "Strg+Umschalt+1 bis Strg+Umschalt+9 (Strg+1 bis Strg+6 senden jetzt die Tx-Zeilen von FT)",
 }

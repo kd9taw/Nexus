@@ -100,6 +100,7 @@ import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
+import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -1023,8 +1024,54 @@ export function OperateCockpit({
   // onHaltTx, WSJT-X's Esc, but heard before any control on the screen can swallow the key, and
   // only with stop authority, so an observer's Esc on the hosted page attempts no halt.
   useEscStop(active, onHaltTx)
-  const keyRef = useRef({ doTx, clearDx: clearDxAndContact, redecode: handleRedecode })
-  keyRef.current = { doTx, clearDx: clearDxAndContact, redecode: handleRedecode }
+  // THE FRAME'S KEYS (components/ftKeys, WSJT-X's keyboard), in the board frame only: each one a control's click on
+  // this screen, done by clicking that control (so a control that is disabled is a key that does nothing) or by
+  // calling the handler its click calls. Nothing here is a new way to key the transmitter.
+  const lastErase = useRef<number | null>(null)
+  const frameKey = (a: FtKeyAction) => {
+    const frame = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
+    const click = (sel: string) => frame?.querySelector<HTMLButtonElement>(sel)?.click()
+    switch (a.kind) {
+      case 'txEnable':
+        return click('[data-cell="arm"] .op-btn.monitor')
+      case 'halt':
+        return click('[data-cell="arm"] .op-btn.stop')
+      case 'tune':
+        return click('[data-cell="arm"] .op-btn.tune')
+      case 'decode':
+        return handleRedecode()
+      case 'erase': {
+        // The two decode windows' own Erase (features/widgets/ft/FtWidgets): Rx Frequency, then Band Activity.
+        const now = Date.now()
+        const w = eraseTarget(now, lastErase.current)
+        lastErase.current = w === 1 ? now : null
+        return void notifyErase(w).catch(() => {})
+      }
+      case 'generate':
+        return click('.ft-dock .ftdock-keys .ftdock-key')
+      case 'log':
+        return click('.ft-dock .ftdock-logbtn')
+      case 'lookup':
+        return click('.ft-dock .ftdock-qrz')
+      case 'evenOn':
+        return onSetTxEven(true)
+      case 'evenOff':
+        return onSetTxEven(false)
+      case 'freeText': {
+        const box = frame?.querySelector<HTMLInputElement>('[data-cell="free"] input')
+        box?.focus({ preventScroll: true })
+        return box?.scrollIntoView?.({ block: 'nearest' })
+      }
+      case 'rxDown':
+        return onTune(snap.radio.rxOffsetHz - 1, 'rx')
+      case 'rxUp':
+        return onTune(snap.radio.rxOffsetHz + 1, 'rx')
+      case 'tx':
+        return frame?.querySelectorAll<HTMLButtonElement>('.ft-dock .ftdock-fire')[a.row - 1]?.click()
+    }
+  }
+  const keyRef = useRef({ doTx, clearDx: clearDxAndContact, redecode: handleRedecode, frameKey })
+  keyRef.current = { doTx, clearDx: clearDxAndContact, redecode: handleRedecode, frameKey }
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
@@ -1050,7 +1097,16 @@ export function OperateCockpit({
       }
       const t = e.target as HTMLElement | null
       const tag = t?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true
+      if (framed) {
+        const action = ftKeyAction(e, typing, IS_MAC)
+        if (action) {
+          e.preventDefault()
+          keyRef.current.frameKey(action)
+          return
+        }
+      }
+      if (typing) return
       if (e.key === 'F6') {
         e.preventDefault()
         keyRef.current.redecode()
@@ -1064,7 +1120,7 @@ export function OperateCockpit({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+  }, [active, framed])
 
   // Click-model props shared by every decode pane (Band Activity + Rx Freq in
   // both layouts) so select/ignore behave identically everywhere.

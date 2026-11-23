@@ -56,7 +56,7 @@ import { confirmDialog } from '../confirm'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
-import { modChord } from '../platform'
+import { memoryChord } from '../platform'
 import { parseOperatorNumber } from '../numInput'
 
 export interface MemoriesViewProps {
@@ -418,7 +418,7 @@ function MemoriesContent({
     )
   })
   // ★ Favorites (in the LIST) is the cockpit MEM strip written down: row n is chip n. Its
-  // order therefore has to be the MASTER order the strip and Ctrl+1..9 read — no column
+  // order therefore has to be the MASTER order the strip and Ctrl+Shift+1..9 read — no column
   // sort, no band sections, both of which would show a truthful set in a misleading order.
   // Ranking is what makes the strip's cap legible and its ▲▼ meaningful. The Grid stays
   // the CHIRP spreadsheet under every selection, sortable and sectioned as before.
@@ -1508,8 +1508,8 @@ function MemoriesContent({
                             })
                           : t('memories.rank.on.title', {
                               rank,
-                              // A keyboard chord, not prose — `modChord` names the key.
-                              hotkey: rank <= 9 ? ` · ${modChord(rank)}` : '',
+                              // A keyboard chord, not prose — `memoryChord` names the key.
+                              hotkey: rank <= 9 ? ` · ${memoryChord(rank)}` : '',
                             })
                       }
                     >

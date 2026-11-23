@@ -245,15 +245,30 @@ Shortcuts fall into three scopes:
 - **List** — only while that list has keyboard focus.
 
 A few keys deliberately ignore the typing rule, because the moment you reach for
-them is the moment your hands are in a field. Those are called out below.
+them is the moment your hands are in a field. Those are called out below. On
+macOS, FT's `Alt` (`⌥`) and `Ctrl` (`⌃`) letter keys act only outside a text
+field: there `⌥`+letter types an accented character and `⌃E`, `⌃F` and `⌃L` move
+the cursor.
 
 | Keys | Scope | What it does |
 |---|---|---|
-| `Ctrl+1`–`Ctrl+9` (`⌘+1`–`⌘+9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. |
+| `Ctrl+Shift+1`–`Ctrl+Shift+9` (`⌃⇧1`–`⌃⇧9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. `Ctrl+1`–`Ctrl+9` no longer recall a memory: `Ctrl+1`–`Ctrl+6` are FT's Tx rows. On macOS `⌘⇧` works too, except `⌘⇧3`–`⌘⇧5`, which the system keeps for screenshots. |
 | `Esc` | Operate — **fires while typing too** | Halt TX. |
 | `F4` | Operate — **fires while typing too** | Clear the DX call. |
 | `F6` | Operate | Re-decode the last period, adding only what the first pass missed. |
 | `Alt+1`–`Alt+6` | Operate | Send that Tx slot. |
+| `Ctrl+1`–`Ctrl+6` | Operate (main window) | Send that Tx slot, exactly as clicking its row in the dock does. |
+| `Alt+N` | Operate (main window) — **fires while typing too** | TX On / TX Off, as the strip's button. |
+| `Alt+H` | Operate (main window) — **fires while typing too** | Stop TX. |
+| `Alt+T` | Operate (main window) — **fires while typing too** | Tune on / off. |
+| `Alt+D` | Operate (main window) — **fires while typing too** | Decode the last period again, as `F6`. |
+| `Alt+E` | Operate (main window) — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
+| `Alt+G` | Operate (main window) — **fires while typing too** | Generate the standard messages. |
+| `Alt+Q` | Operate (main window) — **fires while typing too** | Log QSO. |
+| `Ctrl+L` | Operate (main window) — **fires while typing too** | Open the DX call's QRZ page. |
+| `Ctrl+E` / `Shift+E` | Operate (main window) — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
+| `Ctrl+F` | Operate (main window) — **fires while typing too** | Put the cursor in the free-text box. |
+| `F11` / `F12` | Operate (main window) — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
 | `F1`–`F8` | CW — **fire while typing too** | Fire that macro (not while its macro editor is open). |
 | `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With the macro editor open and nothing on the air, it closes the editor and leaves TX on. |
 | `PgUp` / `PgDn` | CW — **fire while typing too** | Nudge WPM ±2, with Shift ±4. |
@@ -325,7 +340,7 @@ How they behave:
   pop-out behind the main window.
 - **They do not survive a restart.** Only the main window is restored. Band-map
   geometry is remembered, but the window itself is not reopened.
-- **The memory hotkeys do not work in a pop-out.** `Ctrl+1`–`Ctrl+9` belong to
+- **The memory hotkeys do not work in a pop-out.** `Ctrl+Shift+1`–`Ctrl+Shift+9` belong to
   the app shell, which a torn-off window does not run.
 
 Nexus 1.10.3.

@@ -32,6 +32,8 @@ export const MOVED_ROWS: readonly MovedRow[] = [
   { whatKey: 'frame.moved.badge.what', fromKey: 'frame.moved.badge.from', toKey: 'frame.moved.badge.to' },
   { whatKey: 'frame.moved.ft.what', fromKey: 'frame.moved.ft.from', toKey: 'frame.moved.ft.to' },
   { whatKey: 'frame.moved.help.what', fromKey: 'frame.moved.help.from', toKey: 'frame.moved.help.to' },
+  // FT's keyboard took Ctrl+1–6 (WSJT-X's Tx rows), so the memory recall moved to Ctrl+Shift.
+  { whatKey: 'frame.moved.memKeys.what', fromKey: 'frame.moved.memKeys.from', toKey: 'frame.moved.memKeys.to' },
 ]
 
 const SEEN_KEY = 'nexus.shell.movedSeen'

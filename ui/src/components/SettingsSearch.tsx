@@ -10,7 +10,8 @@ import { searchSettings, type SettingsHit } from '../settings/registry'
  *
  * FREE EVERYWHERE, checked before it was taken: a census of every key handler in the UI found no
  * Ctrl/⌘+K anywhere — the cockpits' keys are Escape, Space, F1–F8, PgUp/PgDn and Alt+1–6, the app's
- * own are Ctrl/⌘+1–9, and nothing is registered with the OS. It is live only while Settings is open,
+ * own are Ctrl/⌘+Shift+1–9 (FT's WSJT-X keys, Ctrl+1–6 and Alt or Ctrl with a letter, take no K), and nothing is
+ * registered with the OS. It is live only while Settings is open,
  * and it never touches another key, so Escape keeps reaching CW's and Operate's stop listeners.
  *
  * ⚠️ ONE MODIFIER PER PLATFORM, a deliberate exception to platform.ts's "Ctrl and ⌘ both, everywhere":

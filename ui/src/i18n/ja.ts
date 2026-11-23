@@ -10904,4 +10904,7 @@ export const JA: PartialCatalog = {
   "neededBand.list.aria": "このバンドで今受信中の未交信局",
   "neededBand.card.aria": "{{call}}、{{need}}、{{meta}}",
   "neededBand.card.title": "クリックで {{call}} を選択、ダブルクリックで交信",
+  "frame.moved.memKeys.what": "キーでお気に入りメモリーを呼び出す",
+  "frame.moved.memKeys.from": "Ctrl+1～Ctrl+9",
+  "frame.moved.memKeys.to": "Ctrl+Shift+1～Ctrl+Shift+9（Ctrl+1～Ctrl+6 は FT の Tx 行の送信になりました）",
 }

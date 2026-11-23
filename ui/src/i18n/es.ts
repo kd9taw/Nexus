@@ -10921,4 +10921,7 @@ export const ES: PartialCatalog = {
   "neededBand.list.aria": "Estaciones oídas ahora que cubren una necesidad en esta banda",
   "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
   "neededBand.card.title": "Clic para seleccionar {{call}}; doble clic para trabajarla",
+  "frame.moved.memKeys.what": "Recuperar una memoria favorita con una tecla",
+  "frame.moved.memKeys.from": "Ctrl+1 a Ctrl+9",
+  "frame.moved.memKeys.to": "Ctrl+Mayús+1 a Ctrl+Mayús+9 (Ctrl+1 a Ctrl+6 envían ahora las filas Tx de FT)",
 }

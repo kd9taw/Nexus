@@ -10884,4 +10884,7 @@ export const RU: PartialCatalog = {
   "neededBand.list.aria": "Станции, слышимые сейчас, которые нужны на этом диапазоне",
   "neededBand.card.aria": "{{call}}, {{need}}, {{meta}}",
   "neededBand.card.title": "Щелчок выбирает {{call}}, двойной щелчок — провести связь",
+  "frame.moved.memKeys.what": "Вызов избранной ячейки памяти клавишей",
+  "frame.moved.memKeys.from": "Ctrl+1 – Ctrl+9",
+  "frame.moved.memKeys.to": "Ctrl+Shift+1 – Ctrl+Shift+9 (Ctrl+1 – Ctrl+6 теперь передают строки Tx в FT)",
 }

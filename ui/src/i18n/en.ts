@@ -16439,4 +16439,7 @@ export const EN = {
   'neededBand.list.aria': 'Stations heard now that fill a need on this band',
   'neededBand.card.aria': '{{call}}, {{need}}, {{meta}}',
   'neededBand.card.title': 'Click to select {{call}}; double-click to work it',
+  'frame.moved.memKeys.what': 'Recalling a favourite memory by key',
+  'frame.moved.memKeys.from': 'Ctrl+1 to Ctrl+9',
+  'frame.moved.memKeys.to': 'Ctrl+Shift+1 to Ctrl+Shift+9 (Ctrl+1 to Ctrl+6 now send FT\'s Tx rows)',
 } satisfies Record<string, Message>
