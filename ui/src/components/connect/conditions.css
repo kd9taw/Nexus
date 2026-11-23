@@ -281,3 +281,11 @@
   border-radius: var(--radius-panel, var(--radius));
   overflow: hidden;
 }
+/* With no grid set the map is one message: it stands in the middle of its cell, not at the top of a tall one. */
+.conditions-cell > .connect-map > .map-view:not([data-projection]) {
+  justify-content: center;
+}
+/* Over the board, the Layers menu is lifted like every other menu. */
+.conditions-mapbar .map-bar-layers-pop {
+  box-shadow: var(--elev-2);
+}
