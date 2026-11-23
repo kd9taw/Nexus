@@ -344,10 +344,12 @@ function StationMenuItems() {
 /** An offset field as a menu row: the arrows stop on the row, Enter puts the caret in its field, and while the field
  *  has the keyboard the menu leaves its keys alone (Esc still closes the menu). The pointer moving over the row does
  *  not take the caret out of the field. */
-function MenuField({ children }: { children: ReactNode }) {
+function MenuField({ label, children }: { label: string; children: ReactNode }) {
   return (
     <RM.Item
       className="ui-menu-item rl-menu-item rl-menu-field"
+      // Named for what it sets ("Rx offset in Hz"): its words alone read "RxHz".
+      aria-label={t('operate.header.df.aria', { label })}
       onSelect={(e) => {
         e.preventDefault()
         ;(e.currentTarget as HTMLElement).querySelector('input')?.focus()
@@ -397,10 +399,10 @@ function DecodeMenuItems() {
           </RM.RadioItem>
         ))}
       </RM.RadioGroup>
-      <MenuField>
+      <MenuField label={DF_RX}>
         <DfField label={DF_RX} hz={radio.rxOffsetHz} onCommit={(hz) => tune?.(hz, 'rx')} />
       </MenuField>
-      <MenuField>
+      <MenuField label={DF_TX}>
         <DfField label={DF_TX} hz={radio.txOffsetHz} onCommit={(hz) => tune?.(hz, 'tx')} />
       </MenuField>
       <RM.Item

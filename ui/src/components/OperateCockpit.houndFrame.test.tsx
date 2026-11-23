@@ -126,6 +126,21 @@ describe('Hound toggled from the frame is visible without opening a menu', () =>
     await waitFor(() => expect(document.querySelectorAll('.cockpit-specialop-badge').length).toBe(1))
   })
 
+  it('a Hound role saved while the screen was hidden is the one shown when it comes back', async () => {
+    const h = handlers()
+    let saved: Record<string, unknown> = { macros: { cwProfiles: [], activeCwProfile: 0 }, specialOp: 'none' }
+    vi.mocked(api.getSettings).mockImplementation(async () => saved as never)
+    const el = cockpit(true, null, h)
+    const at = (active: boolean) => ({ ...el, props: { ...el.props, active } })
+    const { rerender } = render(at(false))
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled())
+    expect(document.querySelectorAll('.cockpit-specialop-badge')).toHaveLength(0)
+    // Settings turns Hound on while FT is hidden; FT comes back on screen.
+    saved = { ...saved, specialOp: 'hound' }
+    rerender(at(true))
+    await waitFor(() => expect(document.querySelectorAll('.cockpit-specialop-badge')).toHaveLength(1))
+  })
+
   it('KEYBOARD: the Hound button behind the menu can be reached from the keyboard', async () => {
     const h = handlers()
     vi.mocked(api.getSettings).mockImplementation(async () => ({ macros: { cwProfiles: [], activeCwProfile: 0 }, specialOp: 'none' }) as never)
