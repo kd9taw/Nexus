@@ -128,7 +128,8 @@ const MEASURE = `(() => {
   const seen = (el) => { if (!el || !inside(el)) return false; const q = el.getBoundingClientRect(); const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
     const ok = !!t && (t === el || el.contains(t)); if (!ok) over[el.className.split(' ')[0]] = t ? String(t.className || t.tagName).split(' ')[0] + '@' + Math.round(q.top + q.height / 2) + '/' + innerHeight : 'off-window'; return ok }
   const callEl = card.querySelector('.recall-call')
-  const rail = card.parentElement
+  // The rail the card shares: on FT's board frame its cell (the card's own box, the board item, is its own height).
+  const rail = card.closest('.board-cell') ?? card.parentElement
   // What the badges add to the identity row's height: the row as drawn, less the row with the badges taken out.
   // Main stood them beside the identity, where they added nothing; read and undone in one task, nothing paints it.
   const badgeGrowth = (() => { const b = card.querySelector('.recall-badges'); if (!b) return 0; const h1 = head.getBoundingClientRect().height

@@ -54,6 +54,8 @@ export function OperateRecall({
   mode,
   fdActive,
   kept,
+  board,
+  line,
   onOpenLog,
   onShowCall,
   onRemove,
@@ -68,6 +70,9 @@ export function OperateRecall({
   fdActive?: boolean
   /** The card stands in an arranged column, where it keeps its size (RecallPanel `kept`). */
   kept?: boolean
+  /** On a board (RecallPanel `board`), and drawn as one line there (RecallPanel `line`). */
+  board?: boolean
+  line?: boolean
   /** The card's own ✕ — #204 made the card a ⊞ entry (`recall`); this is the same tick. */
   onRemove?: () => void
   hideNote?: string
@@ -213,6 +218,8 @@ export function OperateRecall({
       // ~2 rows at 1024x768 and off-screen at 175 % zoom. See `.cockpit-recall`.
       bounded
       kept={kept}
+      board={board}
+      line={line}
       onOpenLog={onOpenLog}
       // #204: the station this one is calling, when its last frame named one.
       calling={station?.calling ?? null}

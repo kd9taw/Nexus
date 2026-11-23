@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react'
 import { Logbook } from './Logbook'
+import { openLogGroup } from './Logbook.testkit'
 import * as api from '../api'
 import type { LogQuestion } from '../features/logAnswers'
 
@@ -57,6 +58,7 @@ async function openLogbook() {
     },
   ])
   const { container } = render(<Logbook defaultBand="40m" defaultFreqMhz={7.074} defaultMode="FT8" />)
+  await openLogGroup('Export')
   await waitFor(() => expect(container.querySelectorAll('.log-export-date').length).toBe(2))
   // The export is armed once the log's SIZE is in — its own answer, which the date boxes (drawn at
   // once) say nothing about. A click before it lands is a click on a disabled button.

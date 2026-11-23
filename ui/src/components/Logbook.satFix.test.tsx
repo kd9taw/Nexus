@@ -43,6 +43,7 @@ vi.mock('../api', () => {
 })
 
 import { Logbook } from './Logbook'
+import { openLogGroup } from './Logbook.testkit'
 
 afterEach(() => {
   cleanup()
@@ -55,6 +56,7 @@ const label = (n: number) => t('logbook.lotw.satFix.label', { count: n })
 
 it('offers nothing when no satellite QSO went to LoTW with the wrong band', async () => {
   render(<Logbook defaultBand="20m" defaultFreqMhz={14.285} defaultMode="SSB" />)
+  await openLogGroup('Sync')
   await waitFor(() => expect(api.lotwSatBandFixes).toHaveBeenCalled())
   expect(screen.queryByRole('button', { name: /^Fix satellite uploads/ })).toBeNull()
 })
@@ -62,6 +64,7 @@ it('offers nothing when no satellite QSO went to LoTW with the wrong band', asyn
 it('offers them as one batch and re-uploads exactly those, only once confirmed', async () => {
   fixes.ids = ['a1', 'b2', 'c3']
   render(<Logbook defaultBand="20m" defaultFreqMhz={14.285} defaultMode="SSB" />)
+  await openLogGroup('Sync')
   const button = await screen.findByRole('button', { name: label(3) })
   fireEvent.click(button)
   await waitFor(() => expect(api.lotwFixSatBands).toHaveBeenCalledWith(['a1', 'b2', 'c3']))
@@ -72,6 +75,7 @@ it('sends nothing when the operator cancels', async () => {
   fixes.ids = ['a1']
   confirm.yes = false
   render(<Logbook defaultBand="20m" defaultFreqMhz={14.285} defaultMode="SSB" />)
+  await openLogGroup('Sync')
   fireEvent.click(await screen.findByRole('button', { name: label(1) }))
   await new Promise((r) => setTimeout(r, 20))
   expect(api.lotwFixSatBands).not.toHaveBeenCalled()

@@ -191,6 +191,11 @@ const MIGRATED = [
   'components/LogColumnsMenu.tsx',
   'components/LogFilterBar.tsx',
   'features/logColumns.ts',
+  // The Logbook's QSL glyph column, its key and the docked contact card — born migrated. The glyphs'
+  // letters and the service names are invariant (like the Q-code labels in Logbook.tsx).
+  'components/QslGlyphs.tsx',
+  'components/LogContactDock.tsx',
+  'features/qslGlyphs.ts',
   // The words for a LoTW upload that skipped contacts, which the Logbook and the Awards
   // upload buttons share — born migrated.
   'features/lotwSkips.ts',

@@ -55,6 +55,13 @@ interface Props {
    *  also never shrinks, and its column scrolls instead (`.cockpit-recall-kept`, cockpit-panes.css).
    *  Only with `bounded`; the stock screens pass nothing. Default false. */
   kept?: boolean
+  /** On a board (FT's frame): the bounded card is capped by its em ceiling alone (`.cockpit-recall-board`,
+   *  cockpit-panes.css), since a board item has no column height for the share to read. Only with `bounded`. */
+  board?: boolean
+  /** THE ONE-LINE CARD (FT's board at the 1366-class width, the operator's pick, 2026-11-22): the card's head as one
+   *  line, the call, the name, the country and its badges, beside its ✕ and its ⤢, which opens the whole card in its
+   *  floating box. Nothing the card offers is dropped: the rest is one click (or Enter) away. Only with `bounded`. */
+  line?: boolean
   /** Does the HOST offer a callbook Lookup button? The empty-QTH line is an instruction
    *  ("Tab or press Lookup for name / QTH") and it names a control that exists in the log
    *  strip and nowhere else. The FT cockpit resolves a call by itself and has no such
@@ -184,12 +191,12 @@ function initials(call: string): string {
 /** The card's classes: `.cockpit-recall` where it is bounded in a rail it shares (`bounded`), and
  *  `.cockpit-recall-kept` as well in FT's arranged columns (`kept`). One spelling, for this card and
  *  the hosted page's placeholder that stands in its place. */
-export function recallCardClass(bounded?: boolean, kept?: boolean): string {
-  return `recall-card${bounded ? ' cockpit-recall' : ''}${bounded && kept ? ' cockpit-recall-kept' : ''}`
+export function recallCardClass(bounded?: boolean, kept?: boolean, board?: boolean): string {
+  return `recall-card${bounded ? ' cockpit-recall' : ''}${bounded && kept ? ' cockpit-recall-kept' : ''}${bounded && board ? ' cockpit-recall-board' : ''}`
 }
 
 export function RecallPanel(props: Props) {
-  const { call, band, name, qth, state, grid, country, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
+  const { call, band, name, qth, state, grid, country, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
   const units = useUnits()
   const c = call.trim()
   const cu = c.toUpperCase()
@@ -430,9 +437,42 @@ export function RecallPanel(props: Props) {
     </button>
   )
   const close = <PaneCloseButton title={paneTitle ?? cu} onRemove={onRemove} hideNote={hideNote} />
+  const fullCard = opened && (
+    <RecallCardPopover anchor={opened.anchor} keyboard={opened.keyboard} label={t('recall.full.aria', { call: cu })} onClose={closeFull}>
+      <RecallPanel {...props} bounded={false} kept={false} board={false} line={false} onRemove={undefined} grip={undefined} full />
+    </RecallCardPopover>
+  )
+
+  // The one-line card: the head's words on one line, its ✕ and its ⤢; the whole card behind the ⤢.
+  if (rail && line)
+    return (
+      <div className={`${recallCardClass(true, kept, board)} recall-rail recall-line`}>
+        <div className="recall-head" data-pane-grip={grip}>
+          <div className="recall-id">
+            <div className="recall-name-row">
+              <span className="recall-name" title={nm || cu}>
+                {nm || cu}
+              </span>
+              {nm && <span className="recall-call mono">{cu}</span>}
+              {ctry && (
+                <span className="recall-line-country" title={ctry}>
+                  {ctry}
+                </span>
+              )}
+              {badges}
+            </div>
+          </div>
+          <div className="recall-acts">
+            {close}
+            {expand}
+          </div>
+        </div>
+        {fullCard}
+      </div>
+    )
 
   return (
-    <div className={`${recallCardClass(bounded && !full, kept && !full)}${rail ? ' recall-rail' : ''}${full ? ' recall-card-full' : ''}`}>
+    <div className={`${recallCardClass(bounded && !full, kept && !full, board && !full)}${rail ? ' recall-rail' : ''}${full ? ' recall-card-full' : ''}`}>
       <div className="recall-head" data-pane-grip={full ? undefined : grip}>
         {/* Same open_qrz_page path as the roster/logbook ↗ buttons: the Rust command derives
             and sanitizes https://www.qrz.com/db/<base call>, so nothing URL-shaped is built
@@ -608,11 +648,7 @@ export function RecallPanel(props: Props) {
           </div>
         </div>
       )}
-      {opened && (
-        <RecallCardPopover anchor={opened.anchor} keyboard={opened.keyboard} label={t('recall.full.aria', { call: cu })} onClose={closeFull}>
-          <RecallPanel {...props} bounded={false} kept={false} onRemove={undefined} grip={undefined} full />
-        </RecallCardPopover>
-      )}
+      {fullCard}
     </div>
   )
 }

@@ -405,6 +405,15 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
 }
 // ITS CONTROL: a divider value left stale (written and read in one task, before any observer can re-fit it) must be caught.
 // On 1366×768 at 100 %: at the floor the waterfall already stands on its own floor, so half the value lays out the same.
+// WHAT IT PLANTS ON FT'S BOARD FRAME, AND WHY NOT A MEASURED VALUE. The waterfall height this guard was built for (a
+// value JS measured and wrote, which a header change left stale) is gone: FT's head height is the board's stored fill,
+// declared by render, so it is never stale. Of what the frame still measures in JS, none sits between the header and
+// Stop TX: the strip's form only moves the strip's lines BELOW its first (Stop TX leads the first, in every form), the
+// park line only sets the scroll padding, and the dock's fold moves the dock, under the strip. So the planted fault is
+// the class itself: the head's height held at half by a sheet rule that the window's next resize removes, as a re-fit
+// on resize would. Until that resize the layout is not the one a fresh layout gives, and Stop TX stands elsewhere: the
+// guard must catch that, or it cannot fail. (A value planted on the head's own style survives the resize, since React
+// writes the style only when the fill changes, and reads as fresh: that is why it is a sheet rule.)
 let freshControl = null
 if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
   const p = await openPage('operate', px(LAPTOP), '100', 'en')
@@ -414,7 +423,8 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
     await apply(p, PLAIN, 'operate')
     // FT's divider is the seam under its board's head: it writes the head's fill height on the head.
     const dy = await freshCheck(p, px(LAPTOP), `(() => { const head = document.querySelector('main.board-frame[data-frame="ft"] > .board-head'); const v = parseFloat(head.style.getPropertyValue('--board-head-fill')) || 8.5
-      head.style.setProperty('--board-head-fill', (v / 2) + 'em'); return ${stopY} })()`)
+      const s = document.createElement('style'); s.textContent = 'main.board-frame[data-frame="ft"] > .board-head { --board-head-fill: ' + (v / 2) + 'em !important }'
+      document.head.appendChild(s); addEventListener('resize', () => s.remove(), { once: true }); return ${stopY} })()`)
     freshControl = dy != null && Math.abs(dy) > 1
     console.log(`CONTROL — FT ${lab(px(LAPTOP))} 100 % with the divider's value left stale: Stop TX ${dy} px from a fresh layout${freshControl ? ' (caught)' : ''}`)
   } finally {

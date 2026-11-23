@@ -171,7 +171,10 @@ export function CallRosterWidget(_: CockpitWidgetProps) {
       feedMode={r.tier}
       selectedCall={station}
       workingCall={r.workingCall}
-      onSelect={selectStation}
+      onSelect={(call) => {
+        selectStation(call)
+        frame.onSelectStation?.(call)
+      }}
       onCall={frame.onCall}
       ignoredCalls={frame.ignoredCalls}
       onToggleIgnore={frame.onToggleIgnore}
@@ -208,7 +211,10 @@ export function StationsWidget(_: CockpitWidgetProps) {
       needAlertsByCall={needs.needAlertsByCall}
       band={r.band}
       feedMode={r.tier}
-      onSelect={selectStation}
+      onSelect={(call) => {
+        selectStation(call)
+        frame.onSelectStation?.(call)
+      }}
       onCall={frame.onCall}
       conversations={NO_CONVERSATIONS}
       onArchive={nothing}
@@ -231,13 +237,20 @@ function useCardCall(): string | null {
   return station || qso?.dxcall || null
 }
 
+/** The callsign card's key where a board draws it as ONE LINE (FT's board over the roster at md, ftBoards
+ *  `withExtras`): the card reads its instance, so the board, not the width alone, says which form it is. */
+export const CARD_LINE_KEY = 'recallLine'
+
 /** The callsign card. */
-export function CallsignCardWidget(_: CockpitWidgetProps) {
+export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
   const r = useFtRoster()
   const radio = useFtRadio()
   const log = useFtLog()
   const frame = useFtFrame()
   const call = useCardCall()
+  // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
+  // whole self behind its ⤢; everywhere else it is whole.
+  const line = instance.endsWith(`.${CARD_LINE_KEY}`)
   if (!r || !radio || !log || !call) return null
   const snap = {
     stations: r.stations,
@@ -258,6 +271,8 @@ export function CallsignCardWidget(_: CockpitWidgetProps) {
       onOpenLog={frame.onOpenLogbook}
       onShowCall={selectStation}
       kept
+      board
+      line={line}
       {...frame.paneClose?.('recall')}
       paneTitle={t('operate.panel.recall')}
     />

@@ -8,6 +8,7 @@
 // toast. An export that lacks nothing says nothing more.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import { Toasts } from './Toasts'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
@@ -100,6 +101,7 @@ async function exportAdif(exported: LogExport) {
 
 /** A button the operator can press: an export waits for the log's size, as its button does. */
 async function pressable(name: string) {
+  await openLogGroup('Export')
   const button = (await screen.findByRole('button', { name })) as HTMLButtonElement
   await waitFor(() => expect(button.disabled).toBe(false))
   return button
@@ -149,6 +151,7 @@ describe('an export the logbook database had not caught up with', () => {
     ])
     vi.mocked(api.exportLogForActivation).mockResolvedValue(file(0, 2))
     open()
+    await openLogGroup('Export')
     const pick = (await screen.findByRole('option', { name: /US-1234/ })) as HTMLOptionElement
     fireEvent.change(pick.closest('select')!, { target: { value: pick.value } })
     fireEvent.click(screen.getByRole('button', { name: t('logbook.export.activation.button') }))

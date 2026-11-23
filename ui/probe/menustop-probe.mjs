@@ -43,7 +43,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, QHD, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, QHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -201,7 +201,7 @@ async function run([win], screen, [, trigger], plant) {
 
 
 /** COVERAGE: the sizes and the screen of checks 4 and 5. */
-const COVER_SIZES = [FLOOR, FHD, QHD]
+const COVER_SIZES = [BELOW_FLOOR, FHD, QHD]
 /** Every visible stop control against the 90 % rule: the share of a 9 × 5 grid across its visible part that is
  *  its own, under the overlay alone (`raw`, the stop layer's mirrors looked through) and as a click would find it
  *  (`eff`, a mirror counting as the button), and whether its centre is its own each way. */
