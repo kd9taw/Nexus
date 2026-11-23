@@ -230,3 +230,6 @@ main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-sig
 main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-az {
   color: inherit;
 }
+main.board-frame[data-frame='ft'][data-highlight='classic'] .or-row[data-signal]:not(.working):not(.selected) span {
+  color: inherit;
+}

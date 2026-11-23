@@ -18,6 +18,22 @@
 .needed-band .nb-board {
   margin-left: auto;
 }
+/* The head is one line in the narrow column: the title gives way (an ellipsis), the count and the buttons keep their
+   width. */
+.needed-band .panel-header {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.needed-band .panel-header h2 {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.needed-band .panel-header .count-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 .nb-list {
   flex: 1 1 0;
   min-height: 0;

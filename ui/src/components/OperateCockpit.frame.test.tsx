@@ -258,6 +258,8 @@ describe('Needed on this band: its tick says whether it stands at the width on s
       screenOf({ framed: true, layout: 'roster', shell: true, panels })
       await act(async () => {})
       expect(widgets().includes('neededBand'), vp).toBe(on)
+      // Off the board by its width is not "hidden" by the operator: the button counts nothing.
+      expect(screen.getByRole('button', { name: /^⊞ panels/i }).textContent, vp).toBe(t('panels.button'))
       fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
       expect(tick().checked, vp).toBe(on)
       fireEvent.click(tick())

@@ -220,7 +220,6 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
               disabled={!onLog || (!qso?.dxcall && logWaiting === 0)}
               title={`${logWaiting > 0 ? t('operate.strip.log.titleWaiting', { count: logWaiting }) : t('operate.strip.log.title')} · ${keyChord(['alt'], 'Q')}`}
               aria-label={logWaiting > 0 ? t('operate.strip.log.ariaWaiting', { count: logWaiting }) : undefined}
-              aria-keyshortcuts="Alt+Q"
             >
               {t('operate.strip.log.label')}
             </button>

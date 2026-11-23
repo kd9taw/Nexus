@@ -766,8 +766,10 @@ export function OperateCockpit({
     // readings dimmed between overs, so the entry says WHEN it is populated rather than
     // leaving an operator to guess mid-menu (the same words the strip shows when idle).
     notes: { txmeters: TX_METERS_WHEN },
-    // The other layout's panes ship hidden here as well: unticked, they are this layout as it shipped.
-    shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra],
+    // The other layout's panes ship hidden here as well: unticked, they are this layout as it shipped. So does Needed
+    // on this band where the board leaves it off at this width and the operator has not unticked it: the button's
+    // "hidden" count is what the operator hid.
+    shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra, ...(framed && !neededOff ? ['neededBand' as const] : [])],
     ...(layoutMode === 'classic' ? { columns: classicColumns } : {}),
   }
   const { shown, sideShown, dataCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
