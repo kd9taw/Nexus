@@ -1917,6 +1917,13 @@
   height: var(--radio-dock-row);
   min-width: 0;
 }
+/* The transmit meters, where they are the dock's (below md): a row of their own above the rest, never under the
+   keep row. */
+.radio-dock-meters {
+  grid-area: meters;
+  flex: 0 0 auto;
+  min-width: 0;
+}
 /* CW's keys cell (the macro keys, the keyer back-end and the macro profile): the keys' place in CW's grid. */
 .cw-dock-keys {
   grid-area: keys;
@@ -1955,8 +1962,8 @@
 .radio-dock-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, auto) minmax(6em, 1fr) auto;
-  grid-template-areas: 'keyer' 'log' 'keys';
+  grid-template-rows: auto minmax(0, auto) minmax(6em, 1fr) auto;
+  grid-template-areas: 'meters' 'keyer' 'log' 'keys';
   height: calc(0.28 * var(--vh-eff, 100vh) + 5em);
   --radio-dock-row: auto;
   --radio-dock-half: auto;
@@ -1964,8 +1971,8 @@
   --radio-dock-logflow: auto;
 }
 .radio-dock-cw-stack {
-  grid-template-rows: minmax(0, auto) minmax(6em, 1fr) auto;
-  grid-template-areas: 'keys' 'log' 'send';
+  grid-template-rows: auto minmax(0, auto) minmax(6em, 1fr) auto;
+  grid-template-areas: 'meters' 'keys' 'log' 'send';
   height: calc(0.28 * var(--vh-eff, 100vh) + 8em);
 }
 .cockpit-txstrip-extras {

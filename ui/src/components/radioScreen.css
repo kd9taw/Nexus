@@ -274,7 +274,7 @@
   text-align: center;
   padding: 5px 6px;
   border-radius: var(--radius-sm);
-  background: var(--well-bg, var(--bg));
+  background: var(--bg-elev);
   border: 1px solid var(--border);
   color: var(--text);
 }
@@ -809,22 +809,31 @@ button.rw-band {
   row-gap: 2px;
 }
 .radio-scope-tools {
+  flex: none;
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
   min-width: 0;
-  margin-left: auto;
+}
+.radio-scope-tools .ph-scope-smeter {
+  flex-wrap: nowrap;
 }
 .radio-scope-cell .ph-scope-head .ph-span {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   flex-wrap: nowrap;
+}
+/* Where the span controls follow the title, they take the row's free room (the title's own auto margin would). */
+.radio-scope-cell .ph-scope-head .ph-scope-title:has(+ .ph-span) {
+  flex: none;
+  margin-right: 0;
 }
 .radio-scope-cell .ph-scope-head .ph-span > button,
 .radio-scope-cell .ph-scope-head .ph-span > select {
   flex: none;
 }
 .radio-scope-cell .ph-scope-head .ph-scope-sub {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

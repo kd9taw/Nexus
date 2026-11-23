@@ -62,6 +62,9 @@ export const PER_SURFACE = [
   // THIS window's screen was last set to, like FT's layout.
   'nexus.phone.arrangement',
   'nexus.cw.arrangement',
+  // …and the readouts THIS window's ⊞ Panels has hidden on them (`useRadioReadouts`).
+  'nexus.phone.readouts',
+  'nexus.cw.readouts',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -601,8 +604,9 @@ const INDIRECT: Record<string, string[]> = {
   'features/paneLayout.ts:spec': [],
   // A board frame's head heights (ftScreen `useHeadFill`): FT's record, and Phone's and CW's.
   'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill'],
-  // Phone's and CW's board arrangement (radioScreen `useRadioArrangement`), one key per screen.
-  'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement'],
+  // Phone's and CW's board arrangement and hidden readouts (radioScreen `useRadioArrangement`, `useRadioReadouts`),
+  // one key of each per screen.
+  'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement', 'nexus.phone.readouts', 'nexus.cw.readouts'],
   'components/PaneSeam.tsx:storageKey': [
     'nexus.split.operate.waterfall',
     'nexus.split.cw.scope',

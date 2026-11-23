@@ -9,7 +9,8 @@
 //     draws into another screen's row. A pick moves the head's panes and so the strip under them, as a window
 //     resize across 1600 px does; it is the operator's own press, never the radio's state.
 //   · THE ARRANGEMENT IS STORED PER WINDOW, one word per screen, read back through its own list (an unknown word
-//     is `auto`).
+//     is `auto`). So are the readouts ⊞ Panels has hidden (the needle, the bars, VFO B, the Contact pane): display
+//     only, so hiding one ends nothing and takes no control away.
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, one record per screen (ftScreen `useHeadFill`).
 //   · THE DOCK IS ONE HEIGHT (`RadioDock`, cockpit-panes.css `.radio-dock`): Phone's one row (PTT and Lock, the voice
 //     keyer, the log line), CW's two half rows (the macro keys over the send line, the log line beside both). Its
@@ -50,6 +51,52 @@ export function useRadioArrangement(screen: 'phone' | 'cw'): [RadioArrangement, 
     setValue(next)
   }
   return [value, set]
+}
+
+/** THE READOUTS THE ⊞ PANELS LIST CAN HIDE, by widget id: display only, each with every control it holds also
+ *  somewhere else (none holds one). The band grid, the mode buttons, VFO A and the tuning row are not here: they
+ *  hold the radio's own controls and have no other home. */
+export const RADIO_READOUTS = ['meterNeedle', 'meterBars', 'vfoB', 'contact'] as const
+export type RadioReadout = (typeof RADIO_READOUTS)[number]
+const READOUT_PREFIX = 'readout:'
+
+/** A screen's hidden readouts (per window, read back through the list above: an unknown id is dropped), the ⊞ items
+ *  for them, and the menu's handlers with the readouts' ticks folded in. Hiding one ends nothing. */
+export function useRadioReadouts(screen: 'phone' | 'cw') {
+  const key = `nexus.${screen}.readouts`
+  const [hidden, setHidden] = useState<readonly RadioReadout[]>(() => {
+    try {
+      const raw = JSON.parse(surfaceGet(key) ?? '[]') as unknown
+      return Array.isArray(raw) ? RADIO_READOUTS.filter((id) => raw.includes(id)) : []
+    } catch {
+      return []
+    }
+  })
+  const write = (next: readonly RadioReadout[]) => {
+    surfaceSet(key, JSON.stringify(next))
+    setHidden(next)
+  }
+  const label: Record<RadioReadout, string> = {
+    meterNeedle: t('radioWidgets.needle.title'),
+    meterBars: t('radioWidgets.meters.title'),
+    vfoB: t('radio.pane.vfoB.title'),
+    contact: t('radio.pane.contact.title'),
+  }
+  return {
+    /** The readouts the operator hid: the board shows every widget but these. */
+    hidden: hidden as readonly string[],
+    /** The ⊞ entries, after the screen's own panes. */
+    items: RADIO_READOUTS.map((id) => ({ id: `${READOUT_PREFIX}${id}`, label: label[id], state: hidden.includes(id) ? ('removed' as const) : ('docked' as const) })),
+    /** A tick: the readout's, where the id is one; false where it is a pane's (the caller's own record). */
+    toggle: (id: string, show: boolean): boolean => {
+      if (!id.startsWith(READOUT_PREFIX)) return false
+      const readout = id.slice(READOUT_PREFIX.length) as RadioReadout
+      if (RADIO_READOUTS.includes(readout)) write(show ? hidden.filter((h) => h !== readout) : [...hidden.filter((h) => h !== readout), readout])
+      return true
+    },
+    /** ⊞ Reset: every readout back. */
+    reset: () => write([]),
+  }
 }
 
 /** The board tools in the shell's second row (see the header). */

@@ -124,7 +124,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
 import { PHONE_BOARD, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
-import { RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useRadioArrangement } from './radioScreen'
+import { RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -754,6 +754,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // The frame's scope: where its toolbar is drawn (the scope's title row).
   const [scopeTools, setScopeTools] = useState<HTMLDivElement | null>(null)
   const [arrangement, setArrangement] = useRadioArrangement('phone')
+  const readouts = useRadioReadouts('phone')
   // A call picked in the FreeDV pane, for the log strip — the Needed board's hand-off shape, held
   // here because it never leaves this cockpit.
   const [freedvWork, setFreedvWork] = useState<{ call: string; ts: number } | null>(null)
@@ -2822,7 +2823,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
 
   // The last few contacts, a row a click into the Logbook's editor (App's handoff).
-  const recentPane = <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
+  const recentPane = <RecentQsosFrame close={closeProps('recent')} stretch={framed} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
 
   const logPane = (
     <CockpitPaneFrame
@@ -3887,10 +3888,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   }
   const [headFill, setHeadFill] = useHeadFill(PHONE_HEAD_FILL_KEY)
   const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
+  const hiddenReadouts = readouts.hidden
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))
-    return withHeadFill(radioBoardShown(radioBoardArranged(PHONE_BOARD, arrangement), (w) => !isFramePane(w) || on.has(w)), headFill)
-  }, [shownKey, headFill, arrangement])
+    return withHeadFill(radioBoardShown(radioBoardArranged(PHONE_BOARD, arrangement), (w) => !hiddenReadouts.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
+  }, [shownKey, headFill, arrangement, hiddenReadouts])
   if (framed) {
     return (
       <RadioFrameProvider panes={framePanes}>
@@ -3918,7 +3920,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             // strip parks above it and nothing in it moves PTT under a held pointer. The log's whole form opens
             // upward over the canvas (RadioDockLog), out of the dock's flow.
             <RadioDock>
-              {!chrome.wide && shown('txmeters') && <TxMeters radio={snap.radio} pinned controls={txMeterControls} />}
+              {/* Below md the meters are the dock's (the strip has no room): above the keep row, in a row of their own. */}
+              {!chrome.wide && shown('txmeters') && (
+                <div className="radio-dock-meters">
+                  <TxMeters radio={snap.radio} pinned controls={txMeterControls} />
+                </div>
+              )}
                 {pttRow}
                 <VoiceKeyerFold
                   open={hasKeyerPane}
@@ -3953,12 +3960,19 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               <PanelsMenu
                 // The Voice Keyer tick stays: in the frame it folds and unfolds the keyer in the dock, as the dock's
                 // own fold button does (one state, the panel record's), and carries the same note.
-                items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')}
+                // After the panes, the board's readouts (the needle, the bars, VFO B, the Contact pane): display only,
+                // kept per window beside the arrangement; Reset brings them back with the panes.
+                items={[...host.menuItems, ...readouts.items]}
+                onToggle={(id, show) => {
+                  if (!readouts.toggle(id, show)) panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+                }}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
                 undoNote={panels.undoRemoves.includes('voiceKeyer') ? VOICE_KEYER_UNDO_ENDS : undefined}
-                onReset={panels.reset}
+                onReset={() => {
+                  panels.reset()
+                  readouts.reset()
+                }}
                 stopRoot='main.board-frame[data-frame="phone"]'
               />
             ) : undefined
