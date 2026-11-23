@@ -1,5 +1,6 @@
 // THE LOGBOOK'S DOCKED CONTACT CARD: the contact the keyboard or a click is on, read whole beside the
-// table from the md size class up, so a contact is read without opening anything.
+// table wherever the window holds the table at its useful width and the card at its least (the Logbook
+// decides, by width: about 1906 px at Normal text), so a contact is read without opening anything.
 //
 // What it guarantees:
 //   · it only reads: every fact it shows is the row the table drew (`q`), and it writes, uploads and

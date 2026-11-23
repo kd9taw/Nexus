@@ -134,8 +134,10 @@ const TOAST_MESSAGE =
   'The radio stopped answering CAT on COM7 at 9600 baud. Nexus tried the other speeds and the second port and got no reply, so the dial and the band shown here may be stale until it answers again.'
 const TOAST_LABEL = 'Test CAT'
 const TOAST_SEEN = '.ui-toast { pointer-events: auto !important }'
-/** Check 13's pages: where a pop-up up broke check 4, 9 or 10 (measured); the last, CW at 1366×768, 175 %, is where a notice
- *  raised after a mouse click expired unseen (check 15). */
+/** Check 13's pages: where a pop-up up broke check 4, 9 or 10 (measured). The first, CW at 1366×768 at 175 % (drawn at its
+ *  effective 780×438 at the app's 100 %, which the comfort-floor ceiling leaves it), is also where a notice raised after
+ *  a mouse click expired unseen (check 15); main ran that page twice, once at the app's own 175 %, which the ceiling
+ *  now draws as this same window. */
 const TOASTED = [['CW', 'cw', 'main.cw-cockpit', [BELOW_FLOOR, '100']], ['CW', 'cw', 'main.cw-cockpit', [FLOOR_150, '100']],
   ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['JS8', 'js8', 'main.js8-cockpit', [offMatrix(400, 457), '100']],
   ['CW', 'cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(514, 342), '100']],

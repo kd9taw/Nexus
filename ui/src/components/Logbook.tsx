@@ -3372,7 +3372,8 @@ export function Logbook({
 
       {/* THE TABLE AND THE DOCKED CARD. The table stands at its useful width (the columns' reading
           widths, features/logColumns `logTableUsefulWidth`) and never wider while the card is docked:
-          the card takes the rest. Below lg there is no card and the table takes the whole width. */}
+          the card takes the rest. Where the window cannot hold both (dockShown) there is no card and the
+          table takes the whole width. */}
       <div
         className={`log-body${dockShown ? ' docked' : ''}`}
         style={{ '--log-dock-min': `${DOCK_MIN_REM}rem` } as React.CSSProperties}
