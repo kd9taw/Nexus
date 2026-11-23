@@ -246,6 +246,17 @@
     inset 2px 0 0 var(--accent),
     inset 0 0 0 999px color-mix(in srgb, var(--accent) 9%, transparent);
 }
+/* A ROW IS AS TALL AS ITS TWO BUTTONS, AND NO TALLER. The buttons are 32 px targets and stay 32 px;
+   the row's own padding used to stand above and below them as well, which made every row 41 px
+   for 20 px of text. The cell that holds them now reaches into that padding (by the Standard
+   padding's 4 px, scaled with the density like the padding itself), so at Standard the row is the
+   targets' 32 px and its hairline: 33 px, a fifth more contacts on a screen. The targets are whole,
+   inside their own row and inside their cell (the CELL moves, so the cell's clip never reaches
+   them); Comfortable keeps the rest of its roomier padding. Measured in real Chrome by
+   `scripts/browser-probe --desktop logbook` (the row sweep: targets, and the row's height). */
+.logbook .logbook-row .log-rowactions {
+  margin-block: calc(-4px * var(--density-scale, 1));
+}
 /* The row's two buttons are drawn (their glyphs always are) and quiet: the box round each shows
    when the row is pointed at or holds the keyboard, so a screen of rows is not a screen of boxes. */
 .logbook .logbook-row .log-rowbtn {
@@ -259,6 +270,20 @@
 .logbook .logbook-row .log-rowbtn:hover,
 .logbook .logbook-row .log-rowbtn:focus-visible {
   border-color: var(--accent);
+}
+
+/* ── The Add / Edit form's call field ────────────────────────────────────────────────────────────
+   The call shares its cell with the QRZ lookup button. In one track of the form's grid (about
+   123 px on a 1366 px window) the two do not fit, and the button dropped under the box, making the
+   whole first line of the form taller. From md up, where the form has many tracks, the call takes
+   two: box and button stand on one line. Below md the form may be a single track wide, where a
+   two-track field would push the grid past its panel, so the wrap stays. */
+[data-viewport='md'] .logbook .logbook-field-call,
+[data-viewport='lg'] .logbook .logbook-field-call,
+[data-viewport='xl'] .logbook .logbook-field-call,
+[data-viewport='xxl'] .logbook .logbook-field-call,
+[data-viewport='xxxl'] .logbook .logbook-field-call {
+  grid-column: span 2;
 }
 
 /* ── The day band: the first contact of each UTC day carries its day above its cells ────────────── */

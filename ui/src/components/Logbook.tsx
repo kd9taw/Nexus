@@ -2532,6 +2532,9 @@ export function Logbook({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('logbook.search.placeholder')}
+            // The same words as a tooltip: a longer translation of the placeholder is cut by the box
+            // on a narrow window, and what the search looks through must still be readable.
+            title={t('logbook.search.placeholder')}
             autoComplete="off"
             spellCheck={false}
           />

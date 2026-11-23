@@ -7,7 +7,10 @@
 //   · a header wider than its column breaks onto a second line, while a row's cells stay on one;
 //   · a row is scanned by its callsign: the call is the heavy weight, every other figure regular;
 //   · a row's two buttons are quiet at rest (no box) and never hidden;
-//   · the open filter panel takes the toolbar's width, not the search half's.
+//   · the open filter panel takes the toolbar's width, not the search half's;
+//   · a row is as tall as its buttons: their cell reaches into the row's padding by the padding itself;
+//   · the form's call field takes two tracks from md up (box and QRZ button on one line) and one below;
+//   · the search box says what it looks through as a tooltip too, for a translation its box cuts.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, cleanup, fireEvent, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
@@ -100,6 +103,7 @@ async function open() {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  document.documentElement.removeAttribute('data-viewport')
 })
 
 describe('the Logbook toolbar is one line of controls', () => {
@@ -151,5 +155,46 @@ describe('the Logbook table reads by its callsign', () => {
       expect(winner(b, 'visibility')).toBeNull()
       expect(winner(b, 'display')).not.toBe('none')
     }
+  })
+})
+
+describe('a Logbook row is as tall as its buttons', () => {
+  it('lets the buttons’ cell reach into the row’s padding, by the padding’s own 4 px at the density’s scale', async () => {
+    await open()
+    const row = q('.logbook-row:not(.head)')
+    // The row's padding and the cell's reach are the same length, so at Standard the row is its targets and its rule.
+    expect(winner(row, 'padding')).toBe('calc(var(--density-scale) * var(--log-row-pad-y)) var(--space-4)')
+    const rootRules = RULES.filter((r) => r.selector.trim() === ':root').flatMap((r) => r.decls)
+    expect(rootRules.find((d) => d.prop === '--log-row-pad-y')?.value).toBe('4px')
+    expect(winner(row.querySelector('.log-rowactions')!, 'margin-block')).toBe('calc(-4px * var(--density-scale, 1))')
+    // The targets themselves are untouched: no margin of their own, and the 32 px floor still wins.
+    for (const b of row.querySelectorAll('.log-rowbtn')) {
+      expect(winner(b, 'margin-block')).toBeNull()
+      expect(winner(b, 'height')).toBe('max(calc(32px * var(--density-scale)), calc(24px / var(--ui-zoom, 1)))')
+      expect(winner(b, 'min-width')).toBe('max(32px, calc(24px / var(--ui-zoom, 1)))')
+    }
+  })
+})
+
+describe('the Logbook form and search box', () => {
+  it('gives the call field two tracks from md up, and one on a narrow window', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Log QSO' }))
+    const call = q('.logbook-field-call')
+    for (const vp of ['md', 'lg', 'xl', 'xxl', 'xxxl']) {
+      document.documentElement.setAttribute('data-viewport', vp)
+      expect(winner(call, 'grid-column'), vp).toBe('span 2')
+    }
+    for (const vp of ['xs', 'sm']) {
+      document.documentElement.setAttribute('data-viewport', vp)
+      expect(winner(call, 'grid-column'), vp).toBeNull()
+    }
+  })
+
+  it('says what the search looks through as a tooltip, in the placeholder’s own words', async () => {
+    await open()
+    const search = q<HTMLInputElement>('.log-toolbar .log-search')
+    expect(search.placeholder.length).toBeGreaterThan(0)
+    expect(search.title).toBe(search.placeholder)
   })
 })

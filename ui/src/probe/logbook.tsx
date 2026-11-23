@@ -15,7 +15,8 @@
 // 150%), `?sat=1` gives the station satellite names so the row's ⋯ menu carries its satellite
 // entries, `?theme=light` draws the light theme, `?n=10000` sets the log's size, `?control=thin` is
 // the row sweep's CONTROL: the old 22 px row buttons put back, which the probe must see fail the
-// target size, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
+// target size, `?control=padded` is the row height's: the row's padding put back round the buttons'
+// cell, which the probe must see make the row taller than its targets, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
 // rows hid theirs (opacity 0, still clickable), which the probe must see reported.
 import '../styles.css'
 import '../cockpit-panes.css'
@@ -45,6 +46,11 @@ if (params.get('control') === 'uncapped') {
 if (params.get('control') === 'thin') {
   const s = document.createElement('style')
   s.textContent = '.logbook-row .log-rowbtn { height: 22px !important; min-width: 22px !important; }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'padded') {
+  const s = document.createElement('style')
+  s.textContent = '.logbook .logbook-row .log-rowactions { margin-block: 0 !important; }'
   document.head.appendChild(s)
 }
 if (params.get('control') === 'blind') {

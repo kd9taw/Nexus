@@ -13,6 +13,8 @@
 //   · a real mouse drag of the Notes header onto the Call header's left half puts Notes first, saves
 //     that order, and sorts nothing; a press with no travel on Country then still sorts by Country.
 //
+//   · a row is as tall as its targets and its rule, no taller (33 px with the 32 px targets), and each target
+//     is whole inside its own row;
 //   · a row shows two buttons, ✎ Edit and ⋯, each a target of at least 32×32 px in the app's own px,
 //     at least 24 px on screen at any zoom, at least 6 px apart, wholly inside its cell and the one
 //     thing under its own centre; no row text is cut short without a tooltip to read it in full; the
@@ -34,7 +36,8 @@
 // THE CONTROL, run every time: at 1920×1080 the old centred measure put back on the panel
 // (`?control=cap`). There the panel must come back NARROWER than the content box; if it does not, the
 // width check cannot fail and the probe says so instead of passing. And the row sweep's own: the old
-// 22 px row buttons put back (`?control=thin`), which the target-size check must catch, and a row
+// 22 px row buttons put back (`?control=thin`), which the target-size check must catch by name, the row's
+// padding put back round its buttons (`?control=padded`), which the row-height check must catch, and a row
 // button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch.
 //
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
@@ -101,6 +104,7 @@ const ROW = `(() => {
   if (!row || !cell) return null
   const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1
   const cr = cell.getBoundingClientRect()
+  const rr = row.getBoundingClientRect()
   const ctrls = [...cell.children].map((el) => {
     const r = el.getBoundingClientRect()
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
@@ -111,6 +115,7 @@ const ROW = `(() => {
       w: +(r.width / z).toFixed(1), h: +(r.height / z).toFixed(1),
       screenW: +r.width.toFixed(1), screenH: +r.height.toFixed(1),
       inCell: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 && r.top >= cr.top - 0.5 && r.bottom <= cr.bottom + 0.5,
+      inRow: r.top >= rr.top - 0.5 && r.bottom <= rr.bottom + 0.5,
       inWindow: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
       hit: !!hit && (hit === el || el.contains(hit)),
     }
@@ -126,6 +131,9 @@ const ROW = `(() => {
     vp: document.documentElement.getAttribute('data-viewport') ?? 'UNSET',
     zoom: z,
     rowH: +(row.getBoundingClientRect().height / z).toFixed(1),
+    // A row with no day band (the first contact of a UTC day carries one above its cells, so the first row
+    // is taller by the band): the first such row drawn, whose height is the row's own.
+    cellsH: +(([...table.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')].find((r) => !r.dataset.day) ?? row).getBoundingClientRect().height / z).toFixed(1),
     controls: ctrls.map(({ left, right, ...c }) => c),
     gaps,
     cut,
@@ -222,6 +230,16 @@ function scanFaults(m) {
   }
   return out
 }
+/** The row's height against its targets: never shorter than the tallest (a target would be cut or would
+ *  reach into the next row), never more than 2 px taller (the 1 px rule under it, and under a fractional zoom the row's edges snapped to
+ *  whole screen px: 1.6 px at the 65 % the app fits itself to on the smallest screen). */
+function rowHeightFaults(m) {
+  const tallest = Math.max(...m.controls.map((c) => c.h))
+  const out = []
+  if (m.cellsH < tallest - 0.5) out.push(`the row is ${m.cellsH} px, shorter than its ${tallest} px targets`)
+  if (m.cellsH > tallest + 2) out.push(`the row is ${m.cellsH} px, taller than its ${tallest} px targets and its rule`)
+  return out
+}
 /** What the row sweep demands, as one list of reasons (empty when clear). */
 function rowFaults(m) {
   const out = []
@@ -229,10 +247,15 @@ function rowFaults(m) {
     if (c.w < 32 || c.h < 32) out.push(`"${c.text}" is ${c.w}×${c.h} px, under 32×32`)
     if (c.screenW < 24 || c.screenH < 24) out.push(`"${c.text}" is ${c.screenW}×${c.screenH} on screen, under 24×24`)
     if (!c.inCell) out.push(`"${c.text}" is cut by its cell`)
+    if (!c.inRow) out.push(`"${c.text}" reaches out of its own row`)
     // Off the window (the Logbook's own toolbar can fill a small window at a big zoom), nothing is
     // under its centre to ask; that is reported with the screen scan, not as a hit fault.
     if (c.inWindow && !c.hit) out.push(`"${c.text}" is not what is under its own centre`)
   }
+  // THE ROW'S HEIGHT: its targets' height and its 1 px rule, no more (33 px with the 32 px targets, taller
+  // only where the targets are: the zooms under 75 %, where they keep 24 px on screen). Read on a row with
+  // no day band.
+  for (const f of rowHeightFaults(m)) out.push(f)
   m.gaps.forEach((g, i) => { if (g < 6) out.push(`${g} px between "${m.controls[i].text}" and "${m.controls[i + 1].text}"`) })
   for (const c of m.cut) out.push(`row text cut short with no tooltip: ${c}`)
   if (m.tableSideways) out.push('the default table scrolls sideways')
@@ -532,7 +555,22 @@ try {
     console.error('logbook-probe: CONTROL FAILED — with the old 22 px row buttons back the target-size check still passed; it cannot fail')
     code = code || 1
   }
+  // The targets themselves, by name: the control must trip the SIZE check, not just any check.
+  if (tm && !rowFaults(tm).some((f) => /under 32×32/.test(f))) {
+    console.error('logbook-probe: CONTROL FAILED — the 22 px row buttons were not reported as under 32×32')
+    code = code || 1
+  }
   await thin.close()
+  // The row height's control: the row's padding back round the buttons' cell (the 41 px row). The height
+  // check must catch it, and the targets must still be whole there (it is the height that is wrong).
+  const padded = await open(FHD, '?sat=1&zoom=1&control=padded')
+  const pm = await padded.evaluate(ROW)
+  console.log(`logbook-probe: CONTROL the row's padding back round its buttons, window 1920×1080: ${JSON.stringify(pm && { cellsH: pm.cellsH, controls: pm.controls.map((c) => `${c.text} ${c.w}×${c.h}`) })}`)
+  if (!pm || rowHeightFaults(pm).length === 0) {
+    console.error('logbook-probe: CONTROL FAILED — with the padding back round the buttons the row-height check still passed; it cannot fail')
+    code = code || 1
+  }
+  await padded.close()
 
   const blindPage = await open(FHD, '?sat=1&zoom=1&control=blind')
   const bm = await blindPage.evaluate(SCAN)
@@ -559,7 +597,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, a 20,000-contact log stays virtualised; the uncapped table beside the card, the old measure, the old 22 px buttons and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, a 20,000-contact log stays virtualised; the uncapped table beside the card, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
