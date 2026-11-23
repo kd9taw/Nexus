@@ -27,8 +27,8 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 2px;
-  padding: 6px 10px 4px;
+  gap: 0;
+  padding: 4px 10px 2px;
 }
 .radio-vfo-tags {
   display: flex;
@@ -119,7 +119,7 @@
 .board-frame[data-frame-tier='xl'] .radio-vfo .readout.hero .readout-val,
 .board-frame[data-frame-tier='xxl'] .radio-vfo .readout.hero .readout-val,
 .board-frame[data-frame-tier='xxxl'] .radio-vfo .readout.hero .readout-val {
-  font-size: calc(48px * var(--text-scale));
+  font-size: calc(44px * var(--text-scale));
 }
 .radio-vfo-read {
   display: flex;
@@ -340,6 +340,11 @@
 .radio-arranged[data-arranged='strip'] .ph-mode-btn:first-child {
   grid-column: span 2;
 }
+/* …and neither pane draws its title bar there: band then mode read as one block, top left (each pane keeps its
+   name for a screen reader). */
+.pane-frame:has(> .pane-body > .radio-arranged[data-arranged='strip']) > .pane-head {
+  display: none;
+}
 /* A band outside the licence's plan for the mode: a plain cell, dimmed; its title says why. */
 .rw-band[data-off] {
   opacity: 0.45;
@@ -367,7 +372,7 @@ button.rw-band {
 /* ── The dock ──────────────────────────────────────────────────────────────────────────────── */
 /* The keys: PTT and Lock, one panel. PTT at rest is a neutral key with a strong edge (it is not a selection);
    keyed, it is the transmit red (styles.css `.ph-ptt.keyed`), and switched off it says so (`.txoff`). */
-.radio-dock-keys.ph-ptt-row {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys.ph-ptt-row {
   flex-wrap: nowrap;
   gap: 8px;
   padding: 6px 8px;
@@ -405,7 +410,7 @@ button.rw-band {
 /* The voice keyer's cell: its fold button a narrow tab at the left, the keys in one row beside it. */
 .ph-keyer-dock {
   display: flex;
-  flex-direction: row;
+  flex-direction: var(--radio-dock-celldir, row);
   align-items: stretch;
   gap: 6px;
   padding: 6px 8px;
@@ -426,16 +431,16 @@ button.rw-band {
   border: 1px solid transparent;
   border-radius: var(--radius-pill, var(--radius-sm));
   background: var(--bg-elev);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock[data-open='on'] .ph-keyer-fold {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
 }
 .ph-keyer-dock[data-open='off'] .ph-keyer-fold {
-  writing-mode: horizontal-tb;
-  transform: none;
   padding: 0 12px;
   color: var(--text);
 }
-.ph-keyer-dock .vk {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -446,7 +451,7 @@ button.rw-band {
   border: 0;
   background: none;
 }
-.ph-keyer-dock .vk-head {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-head {
   position: static;
   margin: 0;
   gap: 8px;
@@ -454,30 +459,30 @@ button.rw-band {
   min-height: 22px;
   background: none;
 }
-.ph-keyer-dock .vk-hint {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-hint {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ph-keyer-dock .vk-stop {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-stop {
   min-height: 22px;
   padding: 0 8px;
 }
-.ph-keyer-dock .vk-grid {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-grid {
   grid-template-columns: none;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
 }
-.ph-keyer-dock .vk-slot {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot {
   position: relative;
   padding: 0;
   border: 0;
   background: none;
   min-width: 0;
 }
-.ph-keyer-dock .vk-play {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-play {
   min-height: 32px;
   padding: 0 6px;
   gap: 4px;
@@ -485,12 +490,12 @@ button.rw-band {
   background: var(--bg-elev);
   min-width: 0;
 }
-.ph-keyer-dock .vk-state {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-state {
   display: none;
 }
 /* A slot's own tools (record, rename, delete): shown while the slot is pointed at or holds the focus, over the
    slot's right end, so six slots stand in one row. Always in the tab order. */
-.ph-keyer-dock .vk-tools {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools {
   position: absolute;
   inset: 0 0 0 auto;
   align-items: center;
@@ -499,9 +504,9 @@ button.rw-band {
   background: var(--bg-elev-2);
   opacity: 0;
 }
-.ph-keyer-dock .vk-slot:hover .vk-tools,
-.ph-keyer-dock .vk-slot:focus-within .vk-tools,
-.ph-keyer-dock .vk-slot.rec .vk-tools {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:hover .vk-tools,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:focus-within .vk-tools,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec .vk-tools {
   opacity: 1;
 }
 
@@ -544,20 +549,20 @@ button.rw-band {
   color: var(--text-faint);
 }
 /* ONE LINE: the form's own fields, placed on one grid row; everything else of the form is not drawn. */
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .pane-head,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .log-entry > *,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > *,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-actions > * {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .pane-head,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .log-entry > *,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > *,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-actions > * {
   display: none;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .pane-frame,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .pane-body,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .log-entry > .le-row,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-commit,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-actions {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .pane-frame,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .pane-body,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .log-entry > .le-row,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-commit,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-actions {
   display: contents;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .log-entry {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .log-entry {
   display: grid;
   grid-template-columns: minmax(5.5em, 1.5fr) auto auto auto minmax(0, 1fr) minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
@@ -567,12 +572,12 @@ button.rw-band {
   border: 0;
   background: none;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-call,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-rst-field,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-grid,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-name,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-qth,
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-actions > .le-log-btn {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-call,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-rst-field,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-grid,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-name,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-qth,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-actions > .le-log-btn {
   display: revert;
   grid-row: 1;
   min-width: 0;
@@ -580,34 +585,34 @@ button.rw-band {
   min-height: 32px;
   margin: 0;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-rst-field {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-rst-field {
   display: inline-flex;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-call {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-call {
   grid-column: 1;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-rst-field {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-rst-field {
   grid-column: 2;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-rst-field ~ .le-rst-field {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-rst-field ~ .le-rst-field {
   grid-column: 3;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-grid {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-grid {
   grid-column: 4;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-name {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-name {
   grid-column: 5;
 }
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-qth {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-qth {
   grid-column: 6;
 }
 /* The reports: two short boxes, their captions beside them. */
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-rst {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-rst {
   width: 3.4em;
   min-width: 0;
 }
 /* Log, in the line: a plain key (it logs; it selects nothing and it sends nothing). */
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-log-btn {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-log-btn {
   grid-column: 7;
   padding: 0 14px;
   color: var(--text);
@@ -615,7 +620,7 @@ button.rw-band {
   border-color: transparent;
 }
 /* What will be written (or why Log is dead), under the line. */
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-commit > .le-hint {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-commit > .le-hint {
   display: block;
   grid-row: 2;
   grid-column: 1 / -1;
@@ -625,12 +630,12 @@ button.rw-band {
   white-space: nowrap;
 }
 /* The 1366-class frame: the name stays in the line, the QTH is in the form. */
-.board-frame[data-frame-tier='md'] .radio-dock:not([data-fold='on']) .radio-dock-log[data-form='line'] .le-row > .le-qth {
+.board-frame[data-frame-tier='md'] .radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-qth {
   display: none;
 }
 /* THE WHOLE FORM, OPEN: on the dock's top edge, over the canvas, no taller than the room under the transmit strip
    (`--radio-form-room`, measured; with no measurement it has no height at all). It scrolls its own overflow. */
-.radio-dock:not([data-fold='on']) .radio-dock-log[data-form='open'] .radio-dock-form {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='open'] .radio-dock-form {
   position: absolute;
   right: 0;
   bottom: calc(100% + var(--board-gap, 6px));
@@ -644,17 +649,21 @@ button.rw-band {
   box-shadow: 0 -6px 24px color-mix(in srgb, var(--bg) 70%, transparent);
 }
 /* FOLDED: the whole form in the frame's flow, no button. */
-.radio-dock[data-fold='on'] .radio-dock-log {
+.radio-dock[data-fold='on'] .radio-dock-log,
+.radio-dock-stack .radio-dock-log {
   display: block;
   padding: 0;
   border: 0;
   background: none;
 }
-.radio-dock[data-fold='on'] .radio-dock-form {
+.radio-dock[data-fold='on'] .radio-dock-form,
+.radio-dock-stack .radio-dock-form {
   --cockpit-pane-flex: 0 0 auto;
 }
 .radio-dock[data-fold='on'] .radio-dock-formbtn,
-.radio-dock[data-fold='on'] .radio-dock-formnote {
+.radio-dock-stack .radio-dock-formbtn,
+.radio-dock[data-fold='on'] .radio-dock-formnote,
+.radio-dock-stack .radio-dock-formnote {
   display: none;
 }
 
@@ -701,17 +710,17 @@ button.rw-band {
 /* ── CW's dock ─────────────────────────────────────────────────────────────────────────────── */
 /* The keys' cell: the macro keys in one row, the keyer back-end and the macro profile after them. */
 .cw-dock-keys {
-  grid-area: keys;
   display: flex;
-  align-items: center;
+  flex-direction: var(--radio-dock-celldir, row);
+  align-items: var(--radio-dock-cellalign, center);
   gap: 8px;
-  padding: 0 8px;
+  padding: var(--radio-dock-cellpad, 0 8px);
   background: var(--panel);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-panel, var(--radius));
 }
 /* The keys in one row at the half row's height: each key one line (its F-key, then its caption). */
-.cw-dock-keys .cw-macros {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macros {
   flex: 1 1 0;
   min-width: 0;
   display: grid;
@@ -720,10 +729,10 @@ button.rw-band {
   grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
 }
-.cw-dock-keys .cw-macros.macro-bank {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macros.macro-bank {
   display: flex;
 }
-.cw-dock-keys .cw-macro {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macro {
   flex-direction: row;
   align-items: center;
   gap: 6px;
@@ -757,14 +766,11 @@ button.rw-band {
   align-items: center;
   gap: var(--space-2, 6px);
 }
-.radio-dock-cw > .radio-dock-log {
-  grid-area: log;
-}
 /* The send line: the turn lamp, His call, the box, Send, one panel. */
 .radio-dock-send.cw-send {
-  flex-wrap: nowrap;
+  flex-wrap: var(--radio-dock-sendwrap, nowrap);
   align-items: center;
-  padding: 0 8px;
+  padding: var(--radio-dock-cellpad, 0 8px);
   background: var(--panel);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-panel, var(--radius));
@@ -782,7 +788,8 @@ button.rw-band {
 .cw-dock-notes:empty {
   display: none;
 }
-.radio-dock[data-fold='on'] .cw-dock-notes {
+.radio-dock[data-fold='on'] .cw-dock-notes,
+.radio-dock-stack .cw-dock-notes {
   position: static;
   max-width: none;
 }
@@ -822,4 +829,13 @@ button.rw-band {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── The dock stacked (a narrow frame) or folded: its cells are columns again ──────────────── */
+.radio-dock-stack,
+.radio-dock[data-fold='on'] {
+  --radio-dock-celldir: column;
+  --radio-dock-cellalign: stretch;
+  --radio-dock-cellpad: 6px 8px;
+  --radio-dock-sendwrap: wrap;
 }

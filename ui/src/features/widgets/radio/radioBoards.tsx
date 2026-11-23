@@ -134,12 +134,19 @@ const canvases = (screen: 'phone' | 'cw'): Record<RadioArrangement, Tiers> => ({
 const PHONE_CANVASES = canvases('phone')
 const CW_CANVASES = canvases('cw')
 
-/** The scope row's height, in em, by width class: the scope's picture at 1366×768 and at 1920×1080. The sheet
- *  clamps it against the window on every resize. */
-const RADIO_HEAD_FILL: Board['headFill'] = { md: 13, lg: 21 }
+/** The scope row's height, in em, by width class. At 1366×768 and at 1920×1080 it is what the frame has left once
+ *  the canvas stands at its floor, so neither window scrolls; from 2400 px it is the sheet's cap (a share of the
+ *  window), which clamps every one of these on every resize. */
+const RADIO_HEAD_FILL: Board['headFill'] = { md: 12, lg: 19.2, xl: 30, xxl: 30, xxxl: 30 }
+/** …and CW's once a radio scope is seen: its scope is two pictures (the radio's sweep over the audio), so its row is
+ *  taller, as the cockpit's scope strip is (40 % against 25 %). At exactly 1366×768 and 1920×1080 the frame then
+ *  scrolls by the difference, the strip and the dock parked. */
+const RADIO_HEAD_FILL_RIG_SCOPE: Board['headFill'] = { md: 14, lg: 22, xl: 30, xxl: 30, xxxl: 30 }
 
 export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVASES.auto }
 export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: CW_CANVASES.auto }
+/** CW's board with a radio scope's head height: the same board in every other respect. */
+export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FILL_RIG_SCOPE }
 
 /** A screen's factory board in the arrangement the operator picked (`auto`: the board itself). The same widgets
  *  in each; only where they stand differs, so a pick loses nothing. */

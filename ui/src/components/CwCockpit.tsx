@@ -59,8 +59,8 @@ import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
-import { CW_BOARD, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
-import { RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement } from './radioScreen'
+import { CW_BOARD, CW_BOARD_RIG_SCOPE, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
+import { RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
 import { formatDialMhz } from './FrequencyReadout'
@@ -3253,7 +3253,7 @@ export function CwCockpit({
   )
   const modeGridPane = framed && (
     <CockpitPaneFrame title={t('radio.pane.mode.title')} paneId="modeGrid" fit="content">
-      {modeBadge}
+      <RadioArranged arrangement={arrangement}>{modeBadge}</RadioArranged>
     </CockpitPaneFrame>
   )
   const vfoAPane = framed && (
@@ -3372,8 +3372,10 @@ export function CwCockpit({
   const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))
-    return withHeadFill(radioBoardShown(radioBoardArranged(CW_BOARD, arrangement), (w) => !isFramePane(w) || on.has(w)), headFill)
-  }, [shownKey, headFill, arrangement])
+    // The head's factory height is taller once a radio scope is seen (`tallStrip`, the cockpit's own 40 %); a
+    // height the operator dragged is the window's record and wins either way.
+    return withHeadFill(radioBoardShown(radioBoardArranged(tallStrip ? CW_BOARD_RIG_SCOPE : CW_BOARD, arrangement), (w) => !isFramePane(w) || on.has(w)), headFill)
+  }, [shownKey, headFill, arrangement, tallStrip])
   if (framed) {
     return (
       <RadioFrameProvider panes={framePanes}>

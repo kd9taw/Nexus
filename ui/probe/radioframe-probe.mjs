@@ -1,7 +1,7 @@
 // Phone and CW in their board frames, in real Chrome: `scripts/browser-probe --desktop radioframe`.
 //
 // The two screens stand in a board frame (features/boards/BoardFrame): the head, the transmit strip (Stop TX), the
-// canvas, the dock (Phone: the voice keyer, the log form, the PTT row; CW: the keys, the log form, the send row). Where
+// canvas, the dock (Phone: the PTT row, the voice keyer, the log line; CW: the keys, the send row, the log line). Where
 // the frame is short it scrolls; the strip parks at its top or above the dock, and the dock folds into the flow with its
 // keep row (PTT, or the send row) parked at the foot. jsdom lays nothing out, so this probe opens the REAL app
 // (index.html, App) with src/api.ts swapped for the waterfalls probe's stub, at the small windows the digishell probe held
@@ -17,12 +17,12 @@
 //       what can be seen of it (its box cut by the scrollers it stands in) under the parked strip or the dock's parked keep
 //       row, nor nothing of it to be seen (the frame's scroll padding keeps a focus clear of them);
 //   (c) PHONE'S VOICE KEYER FOLDS WITHOUT MOVING ANYTHING: folding it and opening it again leaves PTT, Lock and Stop TX
-//       where they were (to 0.5 px) and the dock one height, and the fold did something (the keyer's state flipped, and the
-//       log form under it took the room, or, on a window where the body scrolls, the body's content shrank). The spec's
-//       "PTT, Lock and Stop TX measured identical folded and unfolded".
+//       where they were (to 0.5 px) and the dock one height, and the fold did something (the keyer's state flipped and
+//       its box changed: in the dock's row its width, the log line taking the room; stacked or folded, its height). The
+//       spec's "PTT, Lock and Stop TX measured identical folded and unfolded".
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
-//   · the keyer moved out of the dock's body to below the PTT row must make a fold move PTT (c);
+//   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · CW at 514×342 with the strip not parked (`position: static`) must lose Stop TX somewhere in the scroll (a);
 //   · CW at 514×342 with a box planted over the whole dock must leave Send covered and dock controls unreachable (a, b);
 //   · CW at 514×342 with the frame's scroll padding taken away must leave a Tab stop under a parked surface (d).
@@ -138,11 +138,11 @@ const HELPERS = (route, keySel) => `(() => {
   return 1
 })()`
 
-/** Phone's fold: the three controls' boxes, the dock's and the log form's heights, the keyer's state. */
+/** Phone's fold: the three controls' boxes, the dock's height, the log cell's and the keyer's boxes, the keyer's state. */
 const FOLD = `(() => {
   const fr = document.querySelector('main.board-frame[data-frame="phone"]')
   const box = (sel) => { const el = fr.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
-  return { ptt: box('.ph-ptt'), lock: box('.ph-lock'), stop: box(':scope > .cockpit-txstrip .op-btn.stop'), dockH: box(':scope > .cockpit-txdock')?.h, logH: box('.cockpit-txdock .radio-dock-log')?.h, bodyH: fr.querySelector('.cockpit-txdock .radio-dock-body')?.scrollHeight, open: fr.querySelector('.ph-keyer-fold')?.getAttribute('aria-expanded') === 'true' }
+  return { ptt: box('.ph-ptt'), lock: box('.ph-lock'), stop: box(':scope > .cockpit-txstrip .op-btn.stop'), dockH: box(':scope > .cockpit-txdock')?.h, log: box('.cockpit-txdock .radio-dock-log'), keyer: box('.cockpit-txdock .ph-keyer-dock'), open: fr.querySelector('.ph-keyer-fold')?.getAttribute('aria-expanded') === 'true' }
 })()`
 const same = (p, q) => p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5
 
@@ -245,10 +245,14 @@ try {
           if (!same(a[k], c[k])) reds.push(`${at}: opening the voice keyer again moved ${k}`)
         }
         if (Math.abs((a.dockH ?? 0) - (b.dockH ?? 0)) > 0.5) reds.push(`${at}: folding the voice keyer changed the dock's height (${a.dockH} → ${b.dockH})`)
-        if (a.open === b.open || (Math.abs((a.logH ?? 0) - (b.logH ?? 0)) < 1 && Math.abs((a.bodyH ?? 0) - (b.bodyH ?? 0)) < 1)) reds.push(`${at}: the fold changed nothing (open ${a.open}→${b.open}, log form ${a.logH}→${b.logH}, the body's content ${a.bodyH}→${b.bodyH}): check (c) proves nothing`)
-        foldLine = `; fold: PTT y ${a.ptt?.y.toFixed(1)}/${b.ptt?.y.toFixed(1)}, Stop TX y ${a.stop?.y.toFixed(1)}/${b.stop?.y.toFixed(1)}, log form ${a.logH?.toFixed(0)}/${b.logH?.toFixed(0)}`
+        // The fold did something: the keyer's state flipped and its box changed (in the row its width, the log line
+        // taking the room; stacked or folded its height).
+        const moved = (p, q) => !p || !q || Math.abs(p.w - q.w) >= 1 || Math.abs(p.h - q.h) >= 1
+        if (a.open === b.open || !moved(a.keyer, b.keyer)) reds.push(`${at}: the fold changed nothing (open ${a.open}→${b.open}, the keyer ${JSON.stringify(a.keyer)}→${JSON.stringify(b.keyer)}): check (c) proves nothing`)
+        foldLine = `; fold: PTT y ${a.ptt?.y.toFixed(1)}/${b.ptt?.y.toFixed(1)}, Stop TX y ${a.stop?.y.toFixed(1)}/${b.stop?.y.toFixed(1)}, keyer ${a.keyer?.w.toFixed(0)}×${a.keyer?.h.toFixed(0)}/${b.keyer?.w.toFixed(0)}×${b.keyer?.h.toFixed(0)}, log ${a.log?.w.toFixed(0)}/${b.log?.w.toFixed(0)}`
         if (!foldControl) {
-          await p.evaluate(`(() => { const fr = document.querySelector('main.board-frame[data-frame="phone"]'); fr.querySelector('.ph-ptt-row').after(fr.querySelector('.ph-keyer-dock')); return 1 })()`)
+          // The planted fault: the dock a column of its parts' own heights, the keyer under the PTT row.
+          await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ".cockpit-txdock.radio-dock { display: flex !important; flex-direction: column !important; height: auto !important; --radio-dock-row: auto !important; --radio-dock-keys: auto !important } .cockpit-txdock.radio-dock > * { flex: 0 0 auto !important; height: auto !important } .cockpit-txdock.radio-dock > .ph-keyer-dock { order: 9 !important }"; document.head.appendChild(s); return 1 })()`)
           await sleep(300)
           const q0 = await p.evaluate(FOLD)
           const q1 = await fold()
