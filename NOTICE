@@ -57,6 +57,11 @@ still runs on every message sent, for the callsign tables the decoder reads. It 
 work of WSJT-X under the same GPLv3 terms; each file's header names its sources, and the
 module header lists the differences.
 
+The FT screen's Alt+R / Ctrl+R (Tx4's RR73 or RRR), in `ui/src/components/tx4Final.ts`, is
+ported line for line from WSJT-X 3.0.2's `widgets/mainwindow.cpp` (`keyPressEvent`'s `Key_R`,
+`on_txrb4_doubleClicked`, `shortList`, and its `m_pfx` / `m_sfx` prefix and suffix tables). It is
+a derived work of WSJT-X under the same GPLv3 terms, and its header names those sources.
+
 WSJT-X is the work of Joe Taylor (K1JT) and the WSJT Development Group,
 including Steve Franke (K9AN), Bill Somerville (G4WJS), Nico Palermo (IV3NWV),
 Uwe Risse (DG2YCB), Brian Moran (N9ADG), and others. See the upstream project

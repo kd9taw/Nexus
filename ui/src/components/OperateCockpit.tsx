@@ -101,6 +101,7 @@ import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
+import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
@@ -186,7 +187,7 @@ interface Props {
   onSnap?: (s: AppSnapshot) => void
   /** Roger the final with RRR instead of RR73 (Settings preferRrr). */
   preferRrr?: boolean
-  /** Saves Settings preferRrr (Alt+R in the board frame sets it off: Tx4 is RR73). */
+  /** Saves Settings preferRrr (the board frame's Alt+R / Ctrl+R: Tx4 RR73 / RRR, components/tx4Final). */
   onSetPreferRrr?: (on: boolean) => void
   /** Bumps when a QSO was logged with "Clear DX call after logging" on — the
    * panel's DX fields wipe (stock WSJT-X option). */
@@ -1079,9 +1080,12 @@ export function OperateCockpit({
       case 'log':
         return click('.ft-dock .ftdock-logbtn')
       case 'rr73':
-        // WSJT-X 3.0.2's Alt+R (keyPressEvent, Key_R): Tx4 becomes RR73 when it is RRR, and nothing when it is
-        // RR73 already. Only the message changes; nothing keys.
-        return void (preferRrr && onSetPreferRrr?.(false))
+      case 'rrr': {
+        // WSJT-X 3.0.2's Alt+R / Ctrl+R (components/tx4Final): Tx4 becomes RR73 / RRR, its compound-call rule and
+        // FT4's always-RR73 included. Only the message changes; nothing keys.
+        const next = tx4AfterKey(a.kind, preferRrr, snap.mycall, tier)
+        return void (next !== null && onSetPreferRrr?.(next))
+      }
       case 'lookup':
         return click('.ft-dock .ftdock-qrz')
       case 'evenOn':

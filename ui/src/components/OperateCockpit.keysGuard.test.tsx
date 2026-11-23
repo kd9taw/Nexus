@@ -314,6 +314,57 @@ describe('the frame keys under a held key, a latch, extra modifiers and every fo
     expect(called(s)).toEqual({})
   })
 
+  it('Ctrl+R: Tx4 RR73 becomes RRR (FT8), once on a held key, nothing keys, and the window is not reloaded', async () => {
+    const s = spies()
+    screenOf(s, { preferRrr: false })
+    await act(async () => {})
+    const ev = new KeyboardEvent('keydown', { code: 'KeyR', key: 'r', ctrlKey: true, bubbles: true, cancelable: true })
+    await act(async () => { window.dispatchEvent(ev) })
+    await press('KeyR', { ctrl: true, repeat: true })
+    expect(ev.defaultPrevented, 'Ctrl+R must not reload the FT screen').toBe(true)
+    expect(called(s)).toEqual({ onSetPreferRrr: 1 })
+    expect(s.onSetPreferRrr).toHaveBeenCalledWith(true)
+  })
+
+  it('Ctrl+R in FT4 does nothing (FT4 is always RR73), with RR73 or RRR set', async () => {
+    for (const preferRrr of [false, true]) {
+      const s = spies()
+      screenOf(s, { preferRrr, tier: 'FT4' })
+      await act(async () => {})
+      await press('KeyR', { ctrl: true })
+      expect(called(s), String(preferRrr)).toEqual({})
+      cleanup()
+    }
+  })
+
+  it('Ctrl+R is inert, and its default left alone, with FT hidden and in the pop-out; AltGr and extra modifiers do nothing', async () => {
+    for (const o of [{ active: false }, { framed: false }]) {
+      const s = spies()
+      screenOf(s, { preferRrr: false, ...o })
+      await act(async () => {})
+      const ev = new KeyboardEvent('keydown', { code: 'KeyR', key: 'r', ctrlKey: true, bubbles: true, cancelable: true })
+      await act(async () => { window.dispatchEvent(ev) })
+      expect(ev.defaultPrevented, JSON.stringify(o)).toBe(false)
+      expect(called(s), JSON.stringify(o)).toEqual({})
+      cleanup()
+    }
+    const s = spies()
+    screenOf(s, { preferRrr: false })
+    await act(async () => {})
+    await press('KeyR', { ctrl: true, alt: true })
+    await press('KeyR', { ctrl: true, shift: true })
+    await press('KeyR', { ctrl: true, meta: true })
+    expect(called(s)).toEqual({})
+  })
+
+  it('Alt+R with my call a compound call off the short list keeps RRR (FT8), as WSJT-X refuses RR73 there', async () => {
+    const s = spies()
+    screenOf(s, { preferRrr: true, snap: { mycall: 'KD9TAW/MM' } })
+    await act(async () => {})
+    await press('KeyR', { alt: true })
+    expect(called(s)).toEqual({})
+  })
+
   it('HELD KEY: a held Alt+6 starts one CQ, framed and in the pop-out', async () => {
     for (const framed of [true, false]) {
       const s = spies()

@@ -265,7 +265,8 @@ the cursor.
 | `Alt+E` | Operate (main window) — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
 | `Alt+G` | Operate (main window) — **fires while typing too** | Generate the standard messages. |
 | `Alt+Q` | Operate (main window) — **fires while typing too** | Log QSO. |
-| `Alt+R` | Operate (main window) — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. |
+| `Alt+R` | Operate (main window) — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. As in WSJT-X, a compound call such as `/MM` that is not on WSJT-X's short list of prefixes and suffixes keeps RRR. |
+| `Ctrl+R` | Operate (main window) — **fires while typing too** | Make Tx4 RRR when it is RR73, as WSJT-X does. It changes the message only; nothing transmits. It does nothing in FT4, which always sends RR73. On the FT screen it never reloads the window. |
 | `Ctrl+L` | Operate (main window) — **fires while typing too** | Open the DX call's QRZ page. |
 | `Ctrl+E` / `Shift+E` | Operate (main window) — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
 | `Ctrl+F` | Operate (main window) — **fires while typing too** | Put the cursor in the free-text box. |

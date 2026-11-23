@@ -3100,7 +3100,7 @@ function App() {
     if (!saved) throw new Error('not saved')
     setSettings(await getSettings())
   }, [])
-  // FT's Alt+R (WSJT-X: Tx4 to RR73) saves the one setting Tx4's RRR/RR73 follows, the same field Settings sets.
+  // FT's Alt+R / Ctrl+R (WSJT-X: Tx4 to RR73 / RRR) save the one setting Tx4's RRR/RR73 follows, the field Settings sets.
   const handleSetPreferRrr = useCallback(async (on: boolean) => {
     const saved = await withErrorToast(() => patchSettings(() => ({ preferRrr: on })), t('settings.save.failed'))
     if (saved) setSettings(await getSettings())
