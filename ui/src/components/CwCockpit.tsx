@@ -2668,6 +2668,8 @@ export function CwCockpit({
   )
   // THE HEADER, one element for both forms: in the frame (`inFrame`) the head's radio controls, without ⊞ Panels
   // (a board tool there), Split (the strip's there), the keyer back-end and the macro profile (the dock's there).
+  // In the frame the occasional controls stand inline at every width: the head's cell scrolls and clips, so a ⋯ group
+  // opened inside it was cut by the cell and covered by the readouts below (measured, overflow probe).
   const headerEl = (inFrame: boolean) => (
       <CockpitHeader
         snap={snap}
@@ -2795,7 +2797,7 @@ export function CwCockpit({
         {/* THE OCCASIONAL CONTROLS — memories, the rotator, split and REC: inline at xl and below md,
             behind the header's ⋯ at md and lg (components/HeaderOverflow, features/compactChrome),
             so the header is one row on a 1080p window. None of them keys or stops a transmission. */}
-        {chrome.fold ? (
+        {chrome.fold && !inFrame ? (
           <HeaderOverflow
             label={t('cockpit.header.more.label')}
             title={t('cockpit.header.more.title')}

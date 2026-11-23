@@ -3138,6 +3138,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // THE HEADER, one element for both forms: in the frame (`inFrame`) the head's radio controls, without ⊞ Panels
   // (a board tool there) and without Split (the strip's there).
+  // In the frame the occasional controls stand inline at every width: the head's cell scrolls and clips, so a ⋯ group
+  // opened inside it was cut by the cell and covered by the readouts below (measured, overflow probe).
   const headerEl = (inFrame: boolean) => (
       <CockpitHeader
         snap={snap}
@@ -3253,8 +3255,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       >
         {/* Split: in the frame it is the transmit strip's (it moves where the rig transmits), never the head's. */}
         {!chrome.fold && !inFrame && splitEl}
-        {!chrome.fold && memoryEl}
-        {!chrome.fold && rotorEl}
+        {!(chrome.fold && !inFrame) && memoryEl}
+        {!(chrome.fold && !inFrame) && rotorEl}
         {/* The Spot button, as Operate's header has had it (OperateCockpit 📢): one click opens
             the reviewable cluster-spot popup (SpotDialog), seeded with the call being logged —
             empty when none is typed, exactly as Operate seeds from its worked/selected call.
@@ -3273,12 +3275,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         >
           📢
         </button>
-        {!chrome.fold && recEl}
+        {!(chrome.fold && !inFrame) && recEl}
         {/* THE OCCASIONAL CONTROLS — split, memories, the rotator and REC: inline at xl and below md,
             behind the header's ⋯ at md and lg (components/HeaderOverflow, features/compactChrome),
             so the header is one row on a 1080p window. None of them keys or stops a transmission;
             PTT and Lock are in the dock, Stop TX and Tune in the TX strip. */}
-        {chrome.fold && (
+        {chrome.fold && !inFrame && (
           <HeaderOverflow
             label={t('cockpit.header.more.label')}
             title={t('cockpit.header.more.title')}
