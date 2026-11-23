@@ -14,7 +14,8 @@
 //     dock.
 //   · ONE FRAME PER WIDGET (`renderFtWidget`). A widget that draws its own frame, or none (the radio line),
 //     is drawn bare; every other one (a feed that draws its own head and body) is given the one box it stands
-//     in, `.board-pane`. Never a box around a frame, never a title bar over a pane's own head.
+//     in, `.board-pane`; a shared widget (a box the operator kept) is drawn in the box frame it has everywhere
+//     (features/widgets/WidgetView). Never a box around a frame, never a title bar over a pane's own head.
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take, and
 //     their names are the layout picker's own words, in the language on screen.
 //
@@ -28,6 +29,8 @@ import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
 import { CARD_LINE_KEY } from './FtWidgets'
+import { WidgetView } from '../WidgetView'
+import { useFtFrame } from './ftFrame'
 import './ftSignals.css'
 
 const item = (widget: string, weight?: number): BoardItem => (weight === undefined ? { key: widget, widget } : { key: widget, widget, weight })
@@ -178,7 +181,9 @@ export function ftBoardShown(base: Board, shown: (widget: string) => boolean, ti
 /** One widget as FT's frame draws it (see the header). `instance` is the widget's place on this screen. */
 export function renderFtWidget({ item }: BoardItemContext, scope = 'ft'): ReactNode {
   const entry = widgetById(item.widget)
-  if (!entry || entry.source !== 'cockpit') return null
+  if (!entry) return null
+  // A box the operator kept on FT (ftMigrate): the shared widget, in the frame the box draws everywhere.
+  if (entry.source === 'box') return <FtBoxWidget box={item.key} id={item.widget} instance={`${scope}.${item.key}`} />
   const Widget = entry.component
   const body = <Widget instance={`${scope}.${item.key}`} />
   return entry.ownFrame ? (
@@ -188,6 +193,16 @@ export function renderFtWidget({ item }: BoardItemContext, scope = 'ft'): ReactN
       {body}
     </div>
   )
+}
+
+/** A shared widget kept from one of FT's boxes: the frame's own box where it gives one (its title, picker and ✕),
+ *  else the widget in its box frame. Its body asks the Conditions feeds while it is mounted, so it is drawn only
+ *  while FT is the screen on screen (a hidden FT must not keep them asking); its place on the board stays, so
+ *  nothing beside it moves or remounts when FT is shown again. */
+function FtBoxWidget({ box, id, instance }: { box: string; id: string; instance: string }) {
+  const frame = useFtFrame()
+  if (frame.active === false) return null
+  return frame.renderBox ? <>{frame.renderBox(box, id)}</> : <WidgetView id={id} instance={instance} />
 }
 
 /** A tabbed cell's tab: the widget's title. */

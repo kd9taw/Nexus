@@ -104,7 +104,8 @@ import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
@@ -751,6 +752,9 @@ export function OperateCockpit({
   // the Conditions feeds while it is mounted, and a hidden FT must not keep them asking (JS8's rule).
   // Once per screen across the cockpit and the dashboard rail beside it: a box gives way to the rail (App).
   const entries = boxes && active ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
+  // The same boxes for the board frame, read whether or not FT is on screen, so the board keeps its shape while it is
+  // hidden; the frame draws a box's body only while FT is on screen (`renderKeptBox`).
+  const keptBoxes = boxes ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
   const labels = { ...panelLabels(), ...boxLabels(entries) }
   const panelSpec: PanelHostSpec<OperatePanelId> = {
     // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
@@ -1539,8 +1543,25 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation }
+  // A box the operator kept, in the board frame: the cockpit's own box (its title, its picker, its ✕), exactly as the
+  // cockpit draws one, and nothing while FT is not the screen on screen.
+  const keptOnScreen = new Set<string>([...Object.values(keptBoxes), ...(boxes?.rail?.shows ?? [])])
+  const renderKeptBox = (box: string, entry: string): ReactNode =>
+    active && boxes && isBoxId(box) ? (
+      <CockpitBox
+        box={box}
+        cockpit="operate"
+        entry={entry}
+        source={boxes}
+        selection={boxSel}
+        onScreen={(e) => keptOnScreen.has(e)}
+        onPick={(e) => pickForBox(panels.setBox, boxes, box, e, entry)}
+        onRemove={() => setPanelState(box, 'removed')}
+        stacked={false}
+      />
+    ) : null
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
@@ -1556,6 +1577,7 @@ export function OperateCockpit({
       onSpot: (call) => frameLive.current.openSpot(call),
       onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
       onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
+      renderBox: (box, entry) => frameLive.current.renderKeptBox(box, entry),
       active,
       onTierChange: (next) => frameLive.current.onTierChange(next),
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
@@ -1581,10 +1603,15 @@ export function OperateCockpit({
   const classicHighlight = useSignalHighlights().classic
   // Needed on this band is kept unless unticked, and placed at every width once ticked (see `neededHere` above).
   const shownKey = FT_TOGGLED.filter((id) => (id === 'neededBand' ? !neededOff : shown(id as OperatePanelId))).join(',')
+  // FT'S SAVED LAYOUT (features/widgets/ft/ftMigrate): the columns this layout was arranged in, the rail's side and
+  // the boxes the window keeps on screen (`keptBoxes`, above), read from the record as it is (never written).
+  const storedKey = JSON.stringify([place ?? null, keptBoxes, railLeft])
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))
-    return withHeadFill(ftBoardShown(ftFactoryBoard(layoutMode), (id) => on.has(id), (id) => id === 'neededBand' && neededTicked), headFill)
-  }, [layoutMode, boardName, headFill, shownKey, neededTicked])
+    const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
+    const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
