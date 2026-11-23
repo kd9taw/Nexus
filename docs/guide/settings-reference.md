@@ -1195,7 +1195,15 @@ shown is one station's.*
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
   practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not
   on WSJT-X's short list of prefixes and suffixes (`KD9TAW/MM`, for example; `/P`
-  and `/1`–`/9` are on it) always sends RRR, whatever this switch says.
+  and `/1`–`/9` are on it) always sends RRR, whatever this switch says. The switch
+  shows that: with such a call it reads on and cannot be changed. A change to this
+  switch (or Alt+R / Ctrl+R, or a switch between FT8 and FT4) in the middle of a
+  contact applies at once, as in WSJT-X: the next RR73 or RRR you send follows it,
+  unless that over is already on the air or you queued it yourself by clicking its
+  Tx row. One deliberate difference from WSJT-X: Nexus keeps your own choice. WSJT-X
+  rewrites and saves its RR73 choice when it forces it (on entering FT4, and on
+  start-up for such a call), so it stays forced after you leave FT4 or change your
+  call; Nexus applies the rule each time it sends, and your choice comes back.
 - **Clear DX call after logging** — wipe the DX Call / DX Grid fields once a
   contact is logged. Off by default.
 

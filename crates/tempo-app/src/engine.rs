@@ -9102,6 +9102,7 @@ impl Engine {
             self.fd_left_log = None;
         }
         self.note_call_saved(&call_was);
+        self.refresh_live_roger();
     }
 
     /// After a save that changed the station's call from `was`: `was` becomes one of the calls the
@@ -22748,6 +22749,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         install: impl FnOnce(&mut Self, Box<dyn SignalSource>),
         reset: impl FnMut(),
     ) {
+        self.set_tier_with_installer_and_reset_inner(tier, install, reset);
+        // FT4 is always RR73: the live station's next Tx4 follows the tier it now runs.
+        self.refresh_live_roger();
+    }
+
+    fn set_tier_with_installer_and_reset_inner(
+        &mut self,
+        tier: Tier,
+        install: impl FnOnce(&mut Self, Box<dyn SignalSource>),
+        reset: impl FnMut(),
+    ) {
         // SAME TIER ⇒ COMPLETE NO-OP (the 1.1.0 empty-roster report). The rail's FT
         // button re-issues the tier on every return to the FT view, and without this
         // guard the stale-cycle clears below fired on a plain Logbook→FT round trip —
@@ -23184,6 +23196,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
             &self.settings.mycall,
             self.tier() == Tier::Ft4,
         )
+    }
+
+    /// The roger choice, re-read for the station live now ([`QsoStation::set_confirm_with_rrr`]): after a
+    /// settings change (Settings, Alt+R / Ctrl+R, a new call) and a tier change, so the next Tx4 is the
+    /// one the screen shows. A QSO or CQ-run station only; Field Day's contest exchange has no RR73/RRR
+    /// choice and is left alone.
+    fn refresh_live_roger(&mut self) {
+        let rrr = self.confirm_with_rrr();
+        if let Mode::Qso { station, .. } = &mut self.mode {
+            station.set_confirm_with_rrr(rrr);
+        }
     }
 
     /// Whether the operator's identity is sufficient to transmit a STANDARD
