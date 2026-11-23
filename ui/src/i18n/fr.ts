@@ -10916,4 +10916,5 @@ export const FR: PartialCatalog = {
   "radioWidgets.head.title": "Radio",
   "phone.keyer.fold.title": "Replier le manipulateur vocal sur ce seul bouton. Le replier arrête un message vocal en cours de lecture et abandonne un enregistrement en cours.",
   "phone.keyer.unfold.title": "Ouvrir le manipulateur vocal : ses messages F1–F6 et l’enregistreur.",
+  "radioWidgets.boxes.title": "Panneaux",
 }

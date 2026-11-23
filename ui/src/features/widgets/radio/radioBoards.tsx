@@ -37,16 +37,16 @@ const RADIO_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
 
 /** Phone's canvas: band activity and the feeds, the receive and transmit chains, the contact readouts. */
 const PHONE_CANVAS: Partial<Record<BoardTier, BoardLayout>> = {
-  xs: layout(1, [cell(0, 0, ['bandSpots', 'receiver', 'transmitter', 'rigscope', 'spots', 'needed', 'freedv', 'txMetersPane', 'stats', 'recent'], 1, true)]),
-  sm: layout(2, [cell(0, 0, ['bandSpots', 'spots', 'needed', 'freedv']), cell(1, 0, ['receiver', 'transmitter', 'rigscope', 'txMetersPane', 'stats', 'recent'])], [1.2, 1]),
-  md: layout(3, [cell(0, 0, ['bandSpots', 'spots']), cell(1, 0, ['receiver', 'transmitter', 'rigscope', 'needed', 'txMetersPane']), cell(2, 0, ['stats', 'recent', 'freedv'])], [1.3, 1, 0.9]),
+  xs: layout(1, [cell(0, 0, ['bandSpots', 'receiver', 'transmitter', 'rigscope', 'spots', 'needed', 'freedv', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'], 1, true)]),
+  sm: layout(2, [cell(0, 0, ['bandSpots', 'spots', 'needed', 'freedv']), cell(1, 0, ['receiver', 'transmitter', 'rigscope', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'])], [1.2, 1]),
+  md: layout(3, [cell(0, 0, ['bandSpots', 'spots']), cell(1, 0, ['receiver', 'transmitter', 'rigscope', 'needed', 'txMetersPane']), cell(2, 0, ['stats', 'recent', 'freedv', 'cockpitBoxes'])], [1.3, 1, 0.9]),
 }
 
 /** CW's canvas: the decode first, the sent echo, band activity, the rig controls and the copilot, the feeds. */
 const CW_CANVAS: Partial<Record<BoardTier, BoardLayout>> = {
-  xs: layout(1, [cell(0, 0, ['decode', 'sent', 'rigControls', 'bandSpots', 'copilot', 'spots', 'needed', 'txMetersPane', 'stats', 'recent'], 1, true)]),
-  sm: layout(2, [cell(0, 0, ['decode', 'sent']), cell(1, 0, ['rigControls', 'bandSpots', 'copilot', 'spots', 'needed', 'txMetersPane', 'stats', 'recent'])], [1.3, 1]),
-  md: layout(3, [cell(0, 0, ['decode', 'sent']), cell(1, 0, ['rigControls', 'bandSpots', 'copilot', 'needed', 'txMetersPane']), cell(2, 0, ['stats', 'recent', 'spots'])], [1.4, 1, 0.9]),
+  xs: layout(1, [cell(0, 0, ['decode', 'sent', 'rigControls', 'bandSpots', 'copilot', 'spots', 'needed', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'], 1, true)]),
+  sm: layout(2, [cell(0, 0, ['decode', 'sent']), cell(1, 0, ['rigControls', 'bandSpots', 'copilot', 'spots', 'needed', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'])], [1.3, 1]),
+  md: layout(3, [cell(0, 0, ['decode', 'sent']), cell(1, 0, ['rigControls', 'bandSpots', 'copilot', 'needed', 'txMetersPane']), cell(2, 0, ['stats', 'recent', 'spots', 'cockpitBoxes'])], [1.4, 1, 0.9]),
 }
 
 /** The head's height at md, above the engine's stock: the scope's picture at 1366×768. */

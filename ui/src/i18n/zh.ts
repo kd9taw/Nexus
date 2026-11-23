@@ -10870,4 +10870,5 @@ export const ZH: PartialCatalog = {
   "radioWidgets.head.title": "电台",
   "phone.keyer.fold.title": "将语音键控器折叠为这一个按钮。折叠会停止正在播放的语音消息，并丢弃正在进行的录音。",
   "phone.keyer.unfold.title": "打开语音键控器：F1–F6 消息和录音。",
+  "radioWidgets.boxes.title": "框",
 }

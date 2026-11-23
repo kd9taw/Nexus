@@ -10899,4 +10899,5 @@ export const JA: PartialCatalog = {
   "radioWidgets.head.title": "無線機",
   "phone.keyer.fold.title": "音声キーヤーをこのボタン1つに折りたたみます。折りたたむと再生中の音声メッセージが止まり、録音中の内容は破棄されます。",
   "phone.keyer.unfold.title": "音声キーヤーを開きます：F1〜F6 のメッセージと録音。",
+  "radioWidgets.boxes.title": "パネル",
 }

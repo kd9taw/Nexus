@@ -178,7 +178,7 @@ const badge = () => document.querySelector('.mode-current')?.textContent
 
 describe('the mode badge in the global bar, in the app', () => {
   it('reads NYQP with the New York QSO Party running, on the CW cockpit and on the Contest screen titled for it', async () => {
-    await mount('cw', 'main.cw-cockpit')
+    await mount('cw', 'main.board-frame[data-frame="cw"]')
     await waitFor(() => expect(badge()).toBe('NYQP'))
     cleanup()
     const screen = await mount('fieldDay', '.contest-screen section.panel.fieldday')
@@ -190,7 +190,7 @@ describe('the mode badge in the global bar, in the app', () => {
   it('CONTROL: ARRL Field Day running still reads FIELD DAY', async () => {
     fieldDay = ARRL_FD
     settingsAnswer = { ...settingsAnswer, fdEvent: 'arrlfd', fdClass: '1D', fdSection: 'ENY' }
-    await mount('cw', 'main.cw-cockpit')
+    await mount('cw', 'main.board-frame[data-frame="cw"]')
     await waitFor(() => expect(badge()).toBe('FIELD DAY'))
   })
 
@@ -198,7 +198,7 @@ describe('the mode badge in the global bar, in the app', () => {
     mode = 'qso'
     fieldDay = null
     settingsAnswer = { ...settingsAnswer, fdActive: false }
-    await mount('cw', 'main.cw-cockpit')
+    await mount('cw', 'main.board-frame[data-frame="cw"]')
     await waitFor(() => expect(badge()).toBe('QSO'))
   })
 

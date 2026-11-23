@@ -10872,4 +10872,5 @@ export const ZH_HANT: PartialCatalog = {
   "radioWidgets.head.title": "電台",
   "phone.keyer.fold.title": "將語音鍵控器摺疊為這一個按鈕。摺疊會停止正在播放的語音訊息，並捨棄正在進行的錄音。",
   "phone.keyer.unfold.title": "開啟語音鍵控器：F1–F6 訊息與錄音。",
+  "radioWidgets.boxes.title": "框",
 }

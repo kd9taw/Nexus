@@ -1874,3 +1874,14 @@
   align-items: center;
   gap: var(--space-2, 6px);
 }
+/* THE BOXES' STACK (`.radio-frame-boxes`, the `cockpitBoxes` frame pane): the boxes the operator placed in Phone or CW,
+   and the dashboard rail's boxes on a window too small for the rail, one column in their widget frame; it scrolls
+   rather than clips. */
+.radio-frame-boxes {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  overflow-y: auto;
+}

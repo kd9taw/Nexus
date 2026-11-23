@@ -10878,4 +10878,5 @@ export const IT: PartialCatalog = {
   "radioWidgets.head.title": "Radio",
   "phone.keyer.fold.title": "Comprimi il keyer vocale in questo solo pulsante. Comprimerlo ferma un messaggio vocale in riproduzione e scarta una registrazione in corso.",
   "phone.keyer.unfold.title": "Apri il keyer vocale: i suoi messaggi F1–F6 e il registratore.",
+  "radioWidgets.boxes.title": "Riquadri",
 }

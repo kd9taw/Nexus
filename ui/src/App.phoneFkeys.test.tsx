@@ -138,7 +138,7 @@ describe('the voice keyer’s F-keys in the app', () => {
 
     await openNav('CW')
     const cwCall = await waitFor(() => {
-      const c = document.querySelector('main.cw-cockpit .le-call')
+      const c = document.querySelector('main.board-frame[data-frame="cw"] .le-call')
       expect(c, 'the CW log line did not render').not.toBeNull()
       return c as HTMLInputElement
     }, WAIT)

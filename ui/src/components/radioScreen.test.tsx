@@ -8,7 +8,7 @@
 // the cockpit's own element (radioFrame), and the voice keyer's fold is the Panels record's one state.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { cwFramed, panelsWith, phoneFramed, settle, snap } from './stop-line.testkit'
+import { cwFramed, panelsWith, phoneFramed, settle, snap, type Case } from './stop-line.testkit'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { PanelLayoutApi } from '../features/panelState'
 
@@ -45,7 +45,8 @@ function partOf(el: Element): string {
 }
 
 describe('the frame’s parts, in the order the frames table fixes', () => {
-  for (const [view, c] of [['phone', phoneFramed], ['cw', cwFramed]] as const) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const [view, c] of [['phone', phoneFramed], ['cw', cwFramed]] as Array<[string, Case<any>]>) {
     it(`${view}: the screen is its board frame, head, strip, canvas, dock`, async () => {
       c.render(panelsWith<string>([]))
       await settle()
@@ -80,7 +81,8 @@ describe('every transmit control stands in the strip or the dock, never in a boa
     ['the keyer back-end', () => [...document.querySelectorAll('.cw-keyer-select')], 'dock'],
     ['the log form', () => screen.queryAllByTestId('log-stub'), 'dock'],
   ]
-  for (const [view, c, controls] of [['phone', phoneFramed, phoneControls], ['cw', cwFramed, cwControls]] as const) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const [view, c, controls] of [['phone', phoneFramed, phoneControls], ['cw', cwFramed, cwControls]] as Array<[string, Case<any>, typeof phoneControls]>) {
     it(`${view}: each one, once, where it belongs`, async () => {
       c.render(panelsWith<string>([]))
       await settle()

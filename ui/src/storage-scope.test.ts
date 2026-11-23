@@ -55,6 +55,9 @@ export const PER_SURFACE = [
   'nexus.ft.lastOtherTier',
   // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head.
   'nexus.ft.headFill',
+  // …and Phone's and CW's (components/PhoneCockpit, CwCockpit through ftScreen `useHeadFill`), the same kind.
+  'nexus.phone.headFill',
+  'nexus.cw.headFill',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -592,6 +595,8 @@ const INDIRECT: Record<string, string[]> = {
   // unscoped layout key — which no test could catch, since its literal would not be in the
   // classification either.
   'features/paneLayout.ts:spec': [],
+  // A board frame's head heights (ftScreen `useHeadFill`): FT's record, and Phone's and CW's.
+  'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill'],
   'components/PaneSeam.tsx:storageKey': [
     'nexus.split.operate.waterfall',
     'nexus.split.cw.scope',

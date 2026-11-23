@@ -16434,4 +16434,5 @@ export const EN = {
   'radioWidgets.head.title': 'Radio',
   'phone.keyer.fold.title': 'Fold the voice keyer to this one button. Folding stops a voice message that is playing and throws away a recording in progress.',
   'phone.keyer.unfold.title': 'Open the voice keyer: its F1–F6 messages and the recorder.',
+  'radioWidgets.boxes.title': 'Boxes',
 } satisfies Record<string, Message>

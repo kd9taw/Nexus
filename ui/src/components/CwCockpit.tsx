@@ -3202,6 +3202,12 @@ export function CwCockpit({
     recent: hasRecentPane ? recentPane : null,
     stats: shown('stats') ? statsPane : null,
     txMetersPane: paneEls.txMetersPane ?? null,
+    // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the
+    // pane region draws (each box's picker, ✕ and body unchanged).
+    cockpitBoxes: (() => {
+      const els = [...BOX_IDS.filter((b) => paneEls[b] != null).map((b) => <Fragment key={b}>{paneEls[b]}</Fragment>), ...foldedRailBoxes(boxes, boxSel, (e) => onScreen.has(e), false)]
+      return els.length > 0 ? <div className="radio-frame-boxes">{els}</div> : null
+    })(),
   }
   const [headFill, setHeadFill] = useHeadFill(CW_HEAD_FILL_KEY)
   const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')

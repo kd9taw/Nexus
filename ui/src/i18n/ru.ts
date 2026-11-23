@@ -10879,4 +10879,5 @@ export const RU: PartialCatalog = {
   "radioWidgets.head.title": "Радиостанция",
   "phone.keyer.fold.title": "Свернуть голосовой манипулятор в эту кнопку. Сворачивание останавливает воспроизводимое голосовое сообщение и отбрасывает идущую запись.",
   "phone.keyer.unfold.title": "Открыть голосовой манипулятор: сообщения F1–F6 и запись.",
+  "radioWidgets.boxes.title": "Блоки",
 }

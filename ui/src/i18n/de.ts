@@ -10906,4 +10906,5 @@ export const DE: PartialCatalog = {
   "radioWidgets.head.title": "Funkgerät",
   "phone.keyer.fold.title": "Den Sprachspeicher auf diese eine Schaltfläche einklappen. Das Einklappen stoppt eine laufende Sprachnachricht und verwirft eine laufende Aufnahme.",
   "phone.keyer.unfold.title": "Den Sprachspeicher öffnen: seine Nachrichten F1–F6 und die Aufnahme.",
+  "radioWidgets.boxes.title": "Bereiche",
 }

@@ -10916,4 +10916,5 @@ export const ES: PartialCatalog = {
   "radioWidgets.head.title": "Radio",
   "phone.keyer.fold.title": "Plegar el manipulador de voz a este único botón. Plegarlo detiene un mensaje de voz en reproducción y descarta una grabación en curso.",
   "phone.keyer.unfold.title": "Abrir el manipulador de voz: sus mensajes F1–F6 y la grabadora.",
+  "radioWidgets.boxes.title": "Paneles",
 }

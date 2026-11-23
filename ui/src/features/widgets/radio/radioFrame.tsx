@@ -42,6 +42,9 @@ export const RADIO_FRAME_PANES = [
   'sent',
   'copilot',
   'rigControls',
+  // The boxes the operator placed in the cockpit (each a Conditions box with its own picker), and the dashboard
+  // rail's boxes on a window too small for the rail: one stack, the boxes in their order.
+  'cockpitBoxes',
   // Registered widgets with a self-fed form, which the cockpit replaces with its own (its call, its handlers).
   'recent',
   'stats',
