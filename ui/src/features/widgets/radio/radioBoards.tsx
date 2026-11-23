@@ -98,8 +98,9 @@ const HEADS: Record<RadioArrangement, Tiers> = {
 // window leaves no blank under a column of strips. Under the Strip a fourth column leads: Filter and DSP and
 // Levels, one shown at a time.
 const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['rigscope', 'stats', 'contact'] : ['stats', 'contact'])
-const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['bandSpots', 'freedv', 'spots'] : ['bandSpots', 'copilot', 'spots'])
-const logged = ['recent', 'needed', 'txMetersPane', 'cockpitBoxes']
+// The band strip stands over the last contacts (two short panes), so the Spots feed keeps its column's height.
+const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['freedv', 'spots'] : ['copilot', 'spots'])
+const logged = ['bandSpots', 'recent', 'needed', 'txMetersPane', 'cockpitBoxes']
 const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent'])] : [])
 
 function canvasPlain(screen: 'phone' | 'cw'): BoardLayout {

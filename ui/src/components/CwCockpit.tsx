@@ -439,10 +439,8 @@ const CW_MENU = CW_PANEL_IDS.filter((id) => !isBoxId(id))
 
 /** Where the board frame's head heights are kept, per window (components/radioScreen). */
 const CW_HEAD_FILL_KEY = 'nexus.cw.headFill'
-/** The panes that ship shown in the frame though the cockpit ships them hidden, and the one that ships hidden
- *  there though the cockpit ships it shown (PhoneCockpit's, for the same reasons). */
+/** The panes that ship shown in the frame though the cockpit ships them hidden (PhoneCockpit's, for the same reason). */
 const FRAME_STOCK_ON: readonly CwPanelId[] = ['spots', 'recent']
-const FRAME_STOCK_OFF: readonly CwPanelId[] = ['bandActivity']
 
 /** CW's Spots pane: CW spots on the radio's band, Phone's pane with CW for voice (#345).
  *  `mode` is the backend's frequency-derived class and `submode` a skimmer's token (see Phone's
@@ -968,11 +966,11 @@ export function CwCockpit({
   // Once per screen across the cockpit and the dashboard rail beside it: a box gives way to the rail (App).
   const entries = panels && boxes ? boxEntries(CW_PANELS, panels.layout, panels.stateOf, boxes.rail?.shows) : {}
   const labels = { ...cwPanelLabels(), ...boxLabels(entries) }
-  // IN THE FRAME THE SPOTS FEED AND THE LAST CONTACTS SHIP SHOWN and the band strip hidden, where the record says
+  // IN THE FRAME THE SPOTS FEED AND THE LAST CONTACTS SHIP SHOWN, where the record says
   // nothing (PhoneCockpit `withFrameStock`): a tick the operator made is the record's and wins; nothing is written.
   const withFrameStock = <A extends Pick<PanelLayoutApi<CwPanelId>, 'stateOf' | 'setPanelState' | 'layout'>>(api: A): A =>
     framed
-      ? { ...api, stateOf: (id: CwPanelId) => (api.layout.state[id] != null ? api.stateOf(id) : FRAME_STOCK_ON.includes(id) ? 'docked' : FRAME_STOCK_OFF.includes(id) ? 'removed' : api.stateOf(id)) }
+      ? { ...api, stateOf: (id: CwPanelId) => (api.layout.state[id] == null && FRAME_STOCK_ON.includes(id) ? 'docked' : api.stateOf(id)) }
       : api
   // The Stats pane where the record says nothing: on where there is room (CallStatsPane `withStatsRoom`).
   const statsRoom = useStatsRoom()
@@ -999,7 +997,7 @@ export function CwCockpit({
           turnCue: cueHere ? undefined : t('cw.panel.turnCue.note'),
         },
         // Spots and Needed ship unticked: the stock ⊞ button must not read "2 hidden" (Phone's rule).
-        shipsHidden: framed ? [...(CW_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)), ...FRAME_STOCK_OFF] : CW_PANELS.defaultRemoved,
+        shipsHidden: framed ? (CW_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)) : CW_PANELS.defaultRemoved,
       })
     : null
   const shown = (id: CwPanelId) => (host ? host.shown(id) : true)

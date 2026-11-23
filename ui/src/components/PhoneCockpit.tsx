@@ -325,9 +325,6 @@ const PHONE_MENU = PHONE_PANEL_IDS.filter((id) => !isBoxId(id))
 const PHONE_HEAD_FILL_KEY = 'nexus.phone.headFill'
 /** The panes that ship shown in the frame though the cockpit ships them hidden (see `withFrameStock`). */
 const FRAME_STOCK_ON: readonly PhonePanelId[] = ['spots', 'recent']
-/** …and the one that ships hidden there though the cockpit ships it shown: the scope's spot tags and the Spots
- *  feed show the band's stations; the band strip is one tick away. */
-const FRAME_STOCK_OFF: readonly PhonePanelId[] = ['bandActivity']
 
 /**
  * Phone (voice) operating cockpit — casual/ragchew. The voice is the signal, so the
@@ -1704,7 +1701,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // record's and wins, and ⊞ Reset comes back to this. Nothing is written (CallStatsPane `withStatsRoom`'s way).
   const withFrameStock = <A extends Pick<PanelLayoutApi<PhonePanelId>, 'stateOf' | 'setPanelState' | 'layout'>>(api: A): A =>
     framed
-      ? { ...api, stateOf: (id: PhonePanelId) => (api.layout.state[id] != null ? api.stateOf(id) : FRAME_STOCK_ON.includes(id) ? 'docked' : FRAME_STOCK_OFF.includes(id) ? 'removed' : api.stateOf(id)) }
+      ? { ...api, stateOf: (id: PhonePanelId) => (api.layout.state[id] == null && FRAME_STOCK_ON.includes(id) ? 'docked' : api.stateOf(id)) }
       : api
   const statsRoom = useStatsRoom()
   const host = panels
@@ -1722,7 +1719,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         // one wording, two doors (panelHost).
         endsOnHide: { voiceKeyer: VOICE_KEYER_STOPS_ON_HIDE },
         // Spots and Needed ship unticked: the stock ⊞ button must not read "2 hidden" (#345).
-        shipsHidden: framed ? [...(PHONE_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)), ...FRAME_STOCK_OFF] : PHONE_PANELS.defaultRemoved,
+        shipsHidden: framed ? (PHONE_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)) : PHONE_PANELS.defaultRemoved,
       })
     : null
   const shown = (id: PhonePanelId) => (host ? host.shown(id) : true)
