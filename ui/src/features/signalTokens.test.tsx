@@ -7,7 +7,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { BAR_MIN, COLOUR_VISION, INK_MIN, INK_MIN_HIGH, contrastOf, rgbOf } from '../tokens/signals'
-import { hexOfComputed, signalTokens, useSignalTokens, type SignalEnv } from './signalTokens'
+import { SIGNAL_TOKEN_NAMES, hexOfComputed, signalTokens, useSignalTokens, type SignalEnv } from './signalTokens'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { SIGNALS, SIGNAL_PRESETS } from '../tokens/signals'
 import { presetOf, rowsOf, useSignalHighlights, type StoredHighlights } from './signalHighlights'
 
 afterEach(() => {
@@ -66,6 +69,19 @@ describe('the tokens', () => {
     expect(cv['--sig-cq-fill-ink']).toBe(COLOUR_VISION.cq!.fg)
     const own = tokensOf({ preset: 'nexus', colours: { cq: '#123456' } }, { ...DARK, colourVision: true })
     expect(own['--sig-cq-fill']).toBe('#123456')
+  })
+
+  it('writes only the tokens it lists, for every meaning of every preset, and the sheet reads only listed ones', () => {
+    const written = new Set<string>()
+    for (const p of SIGNAL_PRESETS)
+      for (const cv of [false, true]) for (const k of Object.keys(tokensOf({ preset: p.id, enabled: SIGNALS.map((x) => x.id) }, { ...DARK, colourVision: cv }))) written.add(k)
+    expect([...written].filter((k) => !SIGNAL_TOKEN_NAMES.includes(k))).toEqual([])
+    const sheet = readFileSync(resolve(process.cwd(), 'src', 'features/widgets/ft/ftSignals.css'), 'utf8')
+    // The row's own five (`--sig-bar` …) are the sheet's, declared per meaning; the rest are the document's.
+    const own = ['--sig-bar', '--sig-ink', '--sig-wash', '--sig-fill', '--sig-fill-ink']
+    const read = [...sheet.matchAll(/var\(\s*(--sig-[a-z-]+-(?:bar|ink|wash|fill|fill-ink))\b/g)].map((m) => m[1]).filter((k) => !own.includes(k))
+    expect(read.length, 'the sheet reads no meaning token: the check reads nothing').toBeGreaterThan(20)
+    expect(read.filter((k) => !SIGNAL_TOKEN_NAMES.includes(k))).toEqual([])
   })
 
   it('reads a computed colour in each form the browser gives', () => {

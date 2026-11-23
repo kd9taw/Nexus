@@ -33,6 +33,30 @@ export interface SignalEnv {
   colourVision: boolean
 }
 
+/** EVERY TOKEN THIS MODULE WRITES, spelled out: the sheet's references to them are checked against this list
+ *  (token-refs.test.ts counts a token the code names as one the app sets), and signalTokens.test.tsx holds the
+ *  writer to it, so a meaning added to the signals module is written only once it is listed here. */
+export const SIGNAL_TOKEN_NAMES: readonly string[] = [
+  '--sig-classic-ink',
+  '--sig-my-call-bar', '--sig-my-call-ink', '--sig-my-call-wash', '--sig-my-call-fill', '--sig-my-call-fill-ink',
+  '--sig-new-dxcc-bar', '--sig-new-dxcc-ink', '--sig-new-dxcc-wash', '--sig-new-dxcc-fill', '--sig-new-dxcc-fill-ink',
+  '--sig-new-dxcc-band-bar', '--sig-new-dxcc-band-ink', '--sig-new-dxcc-band-wash', '--sig-new-dxcc-band-fill', '--sig-new-dxcc-band-fill-ink',
+  '--sig-new-zone-bar', '--sig-new-zone-ink', '--sig-new-zone-wash', '--sig-new-zone-fill', '--sig-new-zone-fill-ink',
+  '--sig-new-zone-band-bar', '--sig-new-zone-band-ink', '--sig-new-zone-band-wash', '--sig-new-zone-band-fill', '--sig-new-zone-band-fill-ink',
+  '--sig-new-grid-bar', '--sig-new-grid-ink', '--sig-new-grid-wash', '--sig-new-grid-fill', '--sig-new-grid-fill-ink',
+  '--sig-new-grid-band-bar', '--sig-new-grid-band-ink', '--sig-new-grid-band-wash', '--sig-new-grid-band-fill', '--sig-new-grid-band-fill-ink',
+  '--sig-new-state-bar', '--sig-new-state-ink', '--sig-new-state-wash', '--sig-new-state-fill', '--sig-new-state-fill-ink',
+  '--sig-new-call-bar', '--sig-new-call-ink', '--sig-new-call-wash', '--sig-new-call-fill', '--sig-new-call-fill-ink',
+  '--sig-new-call-band-bar', '--sig-new-call-band-ink', '--sig-new-call-band-wash', '--sig-new-call-band-fill', '--sig-new-call-band-fill-ink',
+  '--sig-new-continent-bar', '--sig-new-continent-ink', '--sig-new-continent-wash', '--sig-new-continent-fill', '--sig-new-continent-fill-ink',
+  '--sig-new-continent-band-bar', '--sig-new-continent-band-ink', '--sig-new-continent-band-wash', '--sig-new-continent-band-fill', '--sig-new-continent-band-fill-ink',
+  '--sig-new-itu-bar', '--sig-new-itu-ink', '--sig-new-itu-wash', '--sig-new-itu-fill', '--sig-new-itu-fill-ink',
+  '--sig-new-itu-band-bar', '--sig-new-itu-band-ink', '--sig-new-itu-band-wash', '--sig-new-itu-band-fill', '--sig-new-itu-band-fill-ink',
+  '--sig-cq-bar', '--sig-cq-ink', '--sig-cq-wash', '--sig-cq-fill', '--sig-cq-fill-ink',
+  '--sig-my-tx-bar', '--sig-my-tx-ink', '--sig-my-tx-wash', '--sig-my-tx-fill', '--sig-my-tx-fill-ink',
+  '--sig-lotw-bar', '--sig-lotw-ink', '--sig-lotw-wash', '--sig-lotw-fill', '--sig-lotw-fill-ink',
+]
+
 /** Lettering on a Classic fill when the preset names none: WSJT-X's black. */
 const CLASSIC_INK = '#000000'
 
