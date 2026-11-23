@@ -10867,4 +10867,7 @@ export const ZH: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "频段规划参考：美国规划（FCC 子频段；160 m 为 ARRL 频段规划）：CW、数据、话音。它从不限制您的发射。",
   "radioWidgets.plan.guide.iaru": "频段规划参考：IARU 第一区频段规划（Nexus 对美国以外的所有电台显示此规划）：CW、数据、话音。它从不限制您的发射。",
   "radioWidgets.compass.grid": "网格",
+  "radioWidgets.head.title": "电台",
+  "phone.keyer.fold.title": "将语音键控器折叠为这一个按钮。折叠会停止正在播放的语音消息，并丢弃正在进行的录音。",
+  "phone.keyer.unfold.title": "打开语音键控器：F1–F6 消息和录音。",
 }

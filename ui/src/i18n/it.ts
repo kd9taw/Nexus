@@ -10875,4 +10875,7 @@ export const IT: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Guida al band plan: il piano USA (sottobande FCC; sui 160 m il band plan ARRL): CW, dati, fonia. Non limita mai ciò che trasmetti.",
   "radioWidgets.plan.guide.iaru": "Guida al band plan: il band plan IARU Regione 1, che Nexus mostra per ogni stazione fuori dagli USA: CW, dati, fonia. Non limita mai ciò che trasmetti.",
   "radioWidgets.compass.grid": "Locatore",
+  "radioWidgets.head.title": "Radio",
+  "phone.keyer.fold.title": "Comprimi il keyer vocale in questo solo pulsante. Comprimerlo ferma un messaggio vocale in riproduzione e scarta una registrazione in corso.",
+  "phone.keyer.unfold.title": "Apri il keyer vocale: i suoi messaggi F1–F6 e il registratore.",
 }

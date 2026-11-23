@@ -15,6 +15,7 @@ vi.mock('../../../api', async (importOriginal) =>
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { WIDGET_CATALOG, excludedWidgetIds, widgetById } from '../registry'
+import { isFramePane } from './radioFrame'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
 import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
@@ -41,9 +42,11 @@ const CONTROLS = 'button, input, select, textarea, a[href], [role="button"], [ro
 
 describe('the radio widgets are registered', () => {
   it('all six, none left out, none a sender, each its content’s height', () => {
-    expect(RADIO_WIDGETS.map((w) => w.id)).toEqual([...RADIO_IDS, 'compass'])
+    // The readouts; the frame panes beside them in the list are radioFrame.test's.
+    const readouts = RADIO_WIDGETS.filter((w) => !isFramePane(w.id))
+    expect(readouts.map((w) => w.id)).toEqual([...RADIO_IDS, 'compass'])
     expect(excludedWidgetIds()).toEqual([])
-    for (const w of RADIO_WIDGETS) {
+    for (const w of readouts) {
       const e = widgetById(w.id)!
       expect(e, w.id).toBeDefined()
       expect(e.transmits).toBe('never')

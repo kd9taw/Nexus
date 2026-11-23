@@ -54,6 +54,12 @@ export interface CockpitTxStripProps {
    *  item comes or goes. The screen passes it (`snap.txAlarms` is not in `radio`); every operating
    *  screen does, which stop-line.test.tsx renders and checks. */
   alarm?: ReactNode
+  /** A SCREEN'S OWN TRANSMIT-PATH SETTINGS, in a board frame (Phone's VOX and Split, CW's Split): the controls that
+   *  change what keys the rig or where it transmits, which a board may never place, so they stand in the strip
+   *  instead of a pane. Neither keys nor stops anything. Drawn after the TX state and its alarm cell and before the
+   *  meters, so TX On, Tune, ATU and Stop TX keep their places; always drawn (each control says why it is dead),
+   *  so the strip's lines never depend on the radio's state. Omitted: the strip is exactly what it was. */
+  extras?: ReactNode
 }
 
 /**
@@ -75,7 +81,7 @@ export interface CockpitTxStripProps {
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
   const needle = useTxMeterStyle() === 'needle'
   // THE SIGN WAITS WITH AN ARMED OVER (the operator's pick "Header ON AIR waits too",
@@ -234,6 +240,8 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
       {/* THE TRANSMITTER ALARM CELL, beside the TX state (`TxAlarmBanner`): always drawn at one minimum
           width, so an alarm coming or going never changes where the strip breaks its lines. */}
       {alarm}
+      {/* The screen's own transmit-path settings, in a board frame (`extras`): after the state, before the meters. */}
+      {extras != null && <div className="cockpit-txstrip-extras">{extras}</div>}
       {/* Why transmit is off after a CAT outage: a zero-basis cell after the state, so it can never
           wrap the strip or move a control (`.cockpit-txstrip-catnote`). On a strip with a meters
           cell the words stand IN that cell, in place of the meters (#489): transmit is off, so

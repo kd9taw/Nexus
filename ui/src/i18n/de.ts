@@ -10903,4 +10903,7 @@ export const DE: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Bandplan-Orientierung: der US-Plan (FCC-Teilbänder; auf 160 m der ARRL-Bandplan): CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
   "radioWidgets.plan.guide.iaru": "Bandplan-Orientierung: der IARU-Region-1-Bandplan, den Nexus für jede Station außerhalb der USA zeigt: CW, Daten, Fonie. Er schränkt Ihr Senden nie ein.",
   "radioWidgets.compass.grid": "Locator",
+  "radioWidgets.head.title": "Funkgerät",
+  "phone.keyer.fold.title": "Den Sprachspeicher auf diese eine Schaltfläche einklappen. Das Einklappen stoppt eine laufende Sprachnachricht und verwirft eine laufende Aufnahme.",
+  "phone.keyer.unfold.title": "Den Sprachspeicher öffnen: seine Nachrichten F1–F6 und die Aufnahme.",
 }

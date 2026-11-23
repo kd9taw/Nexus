@@ -1,0 +1,15 @@
+/* The Phone and CW frames' small groups (components/radioScreen): content only; their sizes are cockpit-panes.css's. */
+.ph-keyer-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1, 4px);
+}
+.ph-keyer-fold {
+  align-self: flex-start;
+}
+.cw-dock-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2, 6px);
+}

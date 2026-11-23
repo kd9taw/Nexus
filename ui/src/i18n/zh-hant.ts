@@ -10869,4 +10869,7 @@ export const ZH_HANT: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "頻段規劃參考：美國規劃（FCC 子頻段；160 m 為 ARRL 頻段規劃）：CW、數據、話音。它從不限制您的發射。",
   "radioWidgets.plan.guide.iaru": "頻段規劃參考：IARU 第一區頻段規劃（Nexus 對美國以外的所有電台顯示此規劃）：CW、數據、話音。它從不限制您的發射。",
   "radioWidgets.compass.grid": "網格",
+  "radioWidgets.head.title": "電台",
+  "phone.keyer.fold.title": "將語音鍵控器摺疊為這一個按鈕。摺疊會停止正在播放的語音訊息，並捨棄正在進行的錄音。",
+  "phone.keyer.unfold.title": "開啟語音鍵控器：F1–F6 訊息與錄音。",
 }

@@ -16431,4 +16431,7 @@ export const EN = {
   'radioWidgets.plan.guide.fcc': 'Band plan guide: the US plan (FCC sub-bands; the ARRL band plan on 160 m): CW, data, phone. It never limits what you transmit.',
   'radioWidgets.plan.guide.iaru': 'Band plan guide: the IARU Region 1 band plan, which Nexus draws for every station outside the US: CW, data, phone. It never limits what you transmit.',
   'radioWidgets.compass.grid': 'Grid',
+  'radioWidgets.head.title': 'Radio',
+  'phone.keyer.fold.title': 'Fold the voice keyer to this one button. Folding stops a voice message that is playing and throws away a recording in progress.',
+  'phone.keyer.unfold.title': 'Open the voice keyer: its F1–F6 messages and the recorder.',
 } satisfies Record<string, Message>

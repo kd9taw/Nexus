@@ -10913,4 +10913,7 @@ export const ES: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "Guía del plan de banda: el plan de EE. UU. (subbandas de la FCC; en 160 m el plan de banda de la ARRL): CW, datos, fonía. Nunca limita lo que transmite.",
   "radioWidgets.plan.guide.iaru": "Guía del plan de banda: el plan de banda de la IARU Región 1, que Nexus muestra para toda estación fuera de EE. UU.: CW, datos, fonía. Nunca limita lo que transmite.",
   "radioWidgets.compass.grid": "Cuadrícula",
+  "radioWidgets.head.title": "Radio",
+  "phone.keyer.fold.title": "Plegar el manipulador de voz a este único botón. Plegarlo detiene un mensaje de voz en reproducción y descarta una grabación en curso.",
+  "phone.keyer.unfold.title": "Abrir el manipulador de voz: sus mensajes F1–F6 y la grabadora.",
 }

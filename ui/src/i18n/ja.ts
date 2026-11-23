@@ -10896,4 +10896,7 @@ export const JA: PartialCatalog = {
   "radioWidgets.plan.guide.fcc": "バンドプランの目安：米国のプラン（FCCのサブバンド、160 mはARRLバンドプラン）：CW・データ・電話。送信を制限することはありません。",
   "radioWidgets.plan.guide.iaru": "バンドプランの目安：IARU第1地域のバンドプラン（Nexusは米国外のすべての局にこれを表示します）：CW・データ・電話。送信を制限することはありません。",
   "radioWidgets.compass.grid": "グリッド",
+  "radioWidgets.head.title": "無線機",
+  "phone.keyer.fold.title": "音声キーヤーをこのボタン1つに折りたたみます。折りたたむと再生中の音声メッセージが止まり、録音中の内容は破棄されます。",
+  "phone.keyer.unfold.title": "音声キーヤーを開きます：F1〜F6 のメッセージと録音。",
 }
