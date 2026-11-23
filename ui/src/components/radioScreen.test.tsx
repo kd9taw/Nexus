@@ -7,9 +7,10 @@
 // keyer back-end and the log form. The board regions hold the head's radio controls and the panes, each drawn by
 // the cockpit's own element (radioFrame), and the voice keyer's fold is the Panels record's one state.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { cwFramed, panelsWith, phoneFramed, settle, snap, type Case } from './stop-line.testkit'
 import { PhoneCockpit } from './PhoneCockpit'
+import { useRadioReadouts } from './radioScreen'
 import type { PanelLayoutApi } from '../features/panelState'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -148,5 +149,100 @@ describe('the voice keyer folds in the dock, on the Panels record’s one state'
     await act(async () => fireEvent.click(fold()))
     expect(calls).toContainEqual(['voiceKeyer', 'removed'])
     expect(partOf(screen.getAllByRole('button', { name: /push to talk|tx locked|tx off — click to enable/i })[0])).toBe('dock')
+  })
+})
+
+describe('the band grid picks through the band menu’s own licensed gate', () => {
+  it('a band of the licensed plan names the band to the engine for this mode; a band outside it is no button', async () => {
+    const api = await import('../api')
+    vi.mocked(api.getLicensedBandPlan).mockResolvedValue([{ band: '40m' }, { band: '20m' }] as never)
+    vi.mocked(api.pickBand).mockClear()
+    phoneFramed.render(panelsWith<string>([]) as never)
+    await settle()
+    const grid = frame('phone')!.querySelector('.board-head .rw-bands, .board-canvas .rw-bands')!
+    expect(grid.querySelector('[data-band="60m"]')!.tagName, 'outside the plan: a plain cell').toBe('SPAN')
+    const forty = grid.querySelector<HTMLElement>('button[data-band="40m"]')!
+    await act(async () => {
+      fireEvent.click(forty)
+    })
+    expect(vi.mocked(api.pickBand).mock.calls).toEqual([['40m', 'phone']])
+  })
+})
+
+describe('the log form is one element in the dock, one line or the whole form behind Form', () => {
+  it('Form opens and closes it without remounting the form', async () => {
+    render(<PhoneCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panelsWith<string>([]) as never} framed />)
+    await settle()
+    const log = frame('phone')!.querySelector<HTMLElement>(':scope > .cockpit-txdock > .radio-dock-log')!
+    expect(log, 'the log is the dock’s own child').not.toBeNull()
+    const form = log.querySelector('[data-testid="log-stub"]')
+    expect(log.getAttribute('data-form')).toBe('line')
+    const btn = log.querySelector<HTMLButtonElement>('.radio-dock-formbtn')!
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(btn)
+    expect(log.getAttribute('data-form')).toBe('open')
+    expect(btn.getAttribute('aria-expanded')).toBe('true')
+    expect(log.querySelector('[data-testid="log-stub"]'), 'the same form node').toBe(form)
+    fireEvent.click(btn)
+    expect(log.getAttribute('data-form')).toBe('line')
+    expect(log.querySelector('[data-testid="log-stub"]')).toBe(form)
+  })
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const [view, c] of [['phone', phoneFramed], ['cw', cwFramed]] as Array<[string, Case<any>]>) {
+    it(`${view}: while a contest runs the form stays open, and Form says so instead of closing it`, async () => {
+      c.render(panelsWith<string>([]))
+      await settle()
+      const log = frame(view)!.querySelector<HTMLElement>(':scope > .cockpit-txdock > .radio-dock-log')!
+      expect(log.getAttribute('data-form')).toBe('open')
+      expect(log.querySelector<HTMLButtonElement>('.radio-dock-formbtn')!.disabled).toBe(true)
+    })
+  }
+})
+
+describe('what goes out, and where the antenna points, stand in the strip', () => {
+  it('phone: the transmit contract is the strip’s readout, the PTT row holds none, and the rotator is the strip’s last group', async () => {
+    phoneFramed.render(panelsWith<string>([]) as never)
+    await settle()
+    const f = frame('phone')!
+    expect(f.querySelectorAll('.ph-txcontract')).toHaveLength(1)
+    expect(f.querySelector(':scope > .cockpit-txstrip > .cockpit-txstrip-readout .ph-txcontract')).not.toBeNull()
+    expect(f.querySelector('.ph-ptt-row .ph-txcontract')).toBeNull()
+    // The strip's order: the controls first (Stop TX among them), then the settings, the readout, the tail.
+    const order = [...f.querySelector(':scope > .cockpit-txstrip')!.children].map((e) => e.className.split(' ').pop())
+    expect(order[0]).toBe('cq-txctl')
+    expect(order.indexOf('cockpit-txstrip-readout')).toBeGreaterThan(order.indexOf('cockpit-txstrip-extras'))
+    expect(order[order.length - 1] === 'cockpit-txstrip-tail' || order.indexOf('cockpit-txstrip-tail') > order.indexOf('cockpit-txstrip-readout')).toBe(true)
+  })
+})
+
+describe('the readouts ⊞ Panels can hide', () => {
+  it('a tick hides one and keeps it per window; a pane’s id is not its to take; an unknown stored id is dropped; Reset brings all back', () => {
+    localStorage.clear()
+    localStorage.setItem('nexus.phone.readouts', JSON.stringify(['vfoB', 'ptt', 7]))
+    const { result } = renderHook(() => useRadioReadouts('phone'))
+    expect(result.current.hidden).toEqual(['vfoB'])
+    expect(result.current.items.map((i) => [i.id, i.state])).toEqual([
+      ['readout:meterNeedle', 'docked'],
+      ['readout:meterBars', 'docked'],
+      ['readout:vfoB', 'removed'],
+      ['readout:contact', 'docked'],
+    ])
+    let taken = true
+    act(() => {
+      taken = result.current.toggle('spots', false)
+    })
+    expect(taken, 'a pane’s tick is the panel record’s').toBe(false)
+    act(() => {
+      result.current.toggle('readout:meterNeedle', false)
+    })
+    expect([...result.current.hidden].sort()).toEqual(['meterNeedle', 'vfoB'])
+    expect(JSON.parse(localStorage.getItem('nexus.phone.readouts')!).sort()).toEqual(['meterNeedle', 'vfoB'])
+    act(() => {
+      result.current.toggle('readout:vfoB', true)
+    })
+    expect(result.current.hidden).toEqual(['meterNeedle'])
+    act(() => result.current.reset())
+    expect(result.current.hidden).toEqual([])
   })
 })
