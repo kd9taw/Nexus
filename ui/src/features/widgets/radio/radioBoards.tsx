@@ -50,7 +50,7 @@ const CW_CANVAS: Partial<Record<BoardTier, BoardLayout>> = {
 }
 
 /** The head's height at md, above the engine's stock: the scope's picture at 1366×768. */
-const RADIO_HEAD_FILL: Board['headFill'] = { md: 9 }
+const RADIO_HEAD_FILL: Board['headFill'] = { md: 12 }
 
 export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: RADIO_HEAD, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVAS }
 export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: RADIO_HEAD, headFill: RADIO_HEAD_FILL, layouts: CW_CANVAS }
