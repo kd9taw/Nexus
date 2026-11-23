@@ -109,10 +109,10 @@ const MEASURE = `(() => {
     const s = getComputedStyle(el), n = (v) => parseFloat(v) || 0
     return el.getBoundingClientRect().height / zoomOf(el) - n(s.paddingTop) - n(s.paddingBottom) - n(s.borderTopWidth) - n(s.borderBottomWidth)
   }
-  // FT on its board frame: the waterfall is a widget of the board's head, and the head's divider (under the head) sets
-  // the head's height, which is the waterfall's.
+  // FT, Phone and CW on their board frames: the waterfall (FT) or the scope (Phone, CW) is a widget of the board's head,
+  // and the head's divider (under the head) sets the head's fill height, which is its.
   const frame = [...document.querySelectorAll('.board-frame')].find(vis)
-  const headWf = frame && [...frame.querySelectorAll('.board-head [data-widget="waterfall"]')].find(vis)
+  const headWf = frame && [...frame.querySelectorAll('.board-head [data-widget="waterfall"], .board-head [data-widget="radioScope"]')].find(vis)
   const headSeam = headWf && [...frame.querySelectorAll('.board-head-seam[role="separator"]')].find(vis)
   const sep = headSeam ?? [...document.querySelectorAll('.pane-splitter.horizontal[role="separator"]')].filter(vis).find((s) => {
     const p = s.previousElementSibling
@@ -134,7 +134,8 @@ const MEASURE = `(() => {
   }
   const stops = [...shell.querySelectorAll('button')].filter((b) => vis(b) && /^(stop tx|tune|stop)$/i.test(b.textContent.trim()))
   const ptt = shell.querySelector('.ph-ptt')
-  const region = shell.querySelector(':scope .cockpit-panes')
+  // A frame's region is its board canvas.
+  const region = shell.querySelector(':scope .cockpit-panes') ?? shell.querySelector(':scope > .board-canvas')
   const side = shell.querySelector('.cockpit-left')
   const txstrip = shell.querySelector('.cockpit-txstrip')
   return {
