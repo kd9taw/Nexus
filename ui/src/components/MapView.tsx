@@ -743,6 +743,10 @@ export function invalidateCssVarCache(scope: Element | null = null): void {
   cssVarCache.clear()
   cssVarScope = scope
 }
+/** The element the ink reader holds now, or null (for tests: an unmounted map leaves it null). */
+export function heldInkScope(): Element | null {
+  return cssVarScope
+}
 function cssVar(name: string, fallback = '#888'): string {
   const hit = cssVarCache.get(name)
   if (hit !== undefined) return hit
@@ -1734,6 +1738,9 @@ export function MapView({
   }, [workedGrids])
 
 
+  // The ink reader keeps this map's well as module state (`cssVarScope`); an unmounted map hands it back, so
+  // the module never holds a removed map's element, and through it the whole detached tree it hung in.
+  useEffect(() => () => invalidateCssVarCache(), [])
   // Draw.
   useEffect(() => {
     // Empty the cssVar memo BEFORE any token is read: each draw then resolves
