@@ -21,6 +21,8 @@
 import { useLayoutEffect, useState } from 'react'
 import { COLOUR_VISION, fitSignal, hexOf, type SignalPreset } from '../tokens/signals'
 import { presetOf, useSignalHighlights, type HighlightRow } from './signalHighlights'
+import { COLOUR_MODES } from '../tokens/modes'
+import { PALETTE_ROLES } from './paletteRoles'
 
 /** The theme and modes on screen, as the fit reads them. */
 export interface SignalEnv {
@@ -121,6 +123,9 @@ function envOnScreen(): SignalEnv | null {
   }
 }
 
+/** The attributes on <html> that change the theme's colours (see `useSignalTokens`). */
+const LOOK_ATTRS = ['data-theme', 'data-skin', ...COLOUR_MODES.map((m) => m.attr), ...PALETTE_ROLES.map((r) => r.attr)]
+
 /** The tokens this document last wrote. */
 let written: Record<string, string> = {}
 
@@ -139,14 +144,13 @@ function apply(next: Record<string, string>): void {
 /** The one writer of the signal tokens, mounted once by App (see the header). */
 export function useSignalTokens(): void {
   const { rows, preset } = useSignalHighlights()
-  // Bumped whenever <html> changes an attribute other than its style (the theme, a skin, a mode).
+  // Bumped whenever <html> changes an attribute that changes the feed's surfaces or text: the theme, a skin, a colour
+  // mode, a colour role. Only those: a window resize restamps others (the viewport class) many times a second.
   const [look, setLook] = useState(0)
   useLayoutEffect(() => {
     if (typeof MutationObserver === 'undefined') return
-    const mo = new MutationObserver((list) => {
-      if (list.some((m) => m.attributeName !== 'style')) setLook((n) => n + 1)
-    })
-    mo.observe(document.documentElement, { attributes: true })
+    const mo = new MutationObserver(() => setLook((n) => n + 1))
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: LOOK_ATTRS })
     return () => mo.disconnect()
   }, [])
   const key = rows.map((r) => `${r.id}:${r.enabled ? 1 : 0}:${r.colour ?? ''}:${r.own ? 1 : 0}`).join('|')

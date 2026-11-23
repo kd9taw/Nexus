@@ -125,6 +125,22 @@ describe('the writer', () => {
     expect(html().getPropertyValue('--sig-new-dxcc-fill')).toBe('#ff00ff')
   })
 
+  it('fits again when the theme or a colour mode changes, not when the window is resized', async () => {
+    paintDark()
+    render(<Host />)
+    await act(async () => {})
+    const reads = () => vi.mocked(window.getComputedStyle).mock.calls.length
+    const before = reads()
+    await act(async () => void document.documentElement.setAttribute('data-viewport', 'md'))
+    await act(async () => {})
+    expect(reads(), 'a resize restamp re-fitted the signals').toBe(before)
+    await act(async () => void document.documentElement.setAttribute('data-night', '1'))
+    await act(async () => {})
+    expect(reads()).toBeGreaterThan(before)
+    document.documentElement.removeAttribute('data-viewport')
+    document.documentElement.removeAttribute('data-night')
+  })
+
   it('a page that cannot say its colours (no sheet) writes nothing', async () => {
     render(<Host />)
     await act(async () => {})
