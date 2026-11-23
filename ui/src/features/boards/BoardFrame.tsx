@@ -10,7 +10,8 @@
 //     width (useViewport `classifyViewport`), not the window's, because a side column can stand
 //     beside the frame at any size. With nothing beside it, it is the window's `data-viewport`.
 //     The strip, the dock and the head's children read it; the head and the canvas resolve their
-//     layouts from their own widths, as before.
+//     layouts from their own widths, as before. A frame may instead hold all three to the WINDOW'S class
+//     (`windowTier`, Phone and CW): a side column opening beside it then re-arranges nothing.
 //   · WHETHER THE DOCK FOLDS (`data-fold="on"`), decided by size alone and re-read on every resize:
 //     the frame's width class is xs or sm, or the frame is shorter than the strip, the dock, the
 //     canvas's floor and 6em together (`dockFolds`). Neither the strip's height nor the dock's
@@ -65,8 +66,13 @@ export type BoardFrameProps =
       dock: ReactElement
       /** Store the head's fill height for a tier, in em (null: the factory value). Absent: no divider. */
       onHeadFill?: (tier: BoardTier, em: number | null) => void
+      /** HOLD THE ARRANGEMENT TO THE WINDOW'S WIDTH CLASS (Phone and CW): the frame's class, its head's and its
+       *  canvas's layouts and the head's height are the window's, not the frame's own width's, so a side column
+       *  opening beside the frame only narrows it: nothing re-arranges, the head keeps its height and Stop TX its
+       *  place. A real window resize still switches. Absent (FT): each is its own width's, as the header says. */
+      windowTier?: boolean
     })
-  | (CanvasProps & { frame: 'free'; strip?: never; dock?: never; onHeadFill?: never })
+  | (CanvasProps & { frame: 'free'; strip?: never; dock?: never; onHeadFill?: never; windowTier?: never })
 
 /** What a widget may know of the frame it stands in: the frame's own width class, its width (layout px,
  *  the measurement the class is read from) and the widgets its board holds (in either region, at any
@@ -104,7 +110,8 @@ export function BoardFrame(props: BoardFrameProps) {
   const operating = spec.kind === 'operating'
   // Where the strip parks a line at the foot (FT's), it parks above the dock, never under it.
   useDockPark(ref, operating)
-  const tier = win.width != null ? classifyViewport(win.width) : win.tier
+  const held = props.windowTier === true && win.tier != null
+  const tier = held ? win.tier : win.width != null ? classifyViewport(win.width) : win.tier
   const [fold, setFold] = useState(false)
   // The dock's height as it last stood unfolded (layout px): what the fold is judged on while it is folded.
   const unfoldedDockH = useRef(0)
@@ -138,7 +145,7 @@ export function BoardFrame(props: BoardFrameProps) {
     const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
     return { tier, width: win.width, widgets: new Set(ids), fold }
   }, [board, tier, win.width, fold])
-  const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
+  const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel, windowTier: props.windowTier === true }
   const canvas = <BoardCanvas {...region} />
   if (props.frame === 'free') {
     return (

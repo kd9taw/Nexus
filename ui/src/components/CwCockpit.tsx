@@ -3386,6 +3386,8 @@ export function CwCockpit({
       <RadioFrameProvider panes={framePanes}>
         <BoardFrame
           frame="cw"
+          // The arrangement is the window's: the Dashboard opening beside the frame narrows it and moves nothing.
+          windowTier
           board={board}
           factory
           catalog={WIDGET_CATALOG}

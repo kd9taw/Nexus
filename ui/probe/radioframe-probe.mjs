@@ -22,8 +22,13 @@
 //       its box changed: in the dock's row its width, the log line taking the room; stacked or folded, its height). The
 //       spec's "PTT, Lock and Stop TX measured identical folded and unfolded".
 //
+//   (e) THE DASHBOARD OPENING BESIDE THE FRAME MOVES NOTHING (the operator's ruling: the side column only narrows the
+//       cockpit): at 1920×1080 and 2560×1440, both screens, Stop TX is at the same place and topmost with it closed and
+//       open, the head is the same widgets in the same order, and no head control is cut by its cell.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
+//   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
 //   · CW at 514×342 with the strip not parked (`position: static`) must lose Stop TX somewhere in the scroll (a);
 //   · CW at 514×342 with a box planted over the whole dock must leave Send covered and dock controls unreachable (a, b);
 //   · CW at 514×342 with the frame's scroll padding taken away must leave a Tab stop under a parked surface (d).
@@ -249,6 +254,24 @@ async function foldCheck(p, at) {
 }
 
 let reachControl = false
+let stageControl = false
+/** Check (e): Stop TX's place and whether it is topmost, the frame's width, the head's widgets in order, and the head's
+ *  controls a cell cuts (a control wider than what its cell shows of it). */
+const STAGE = `(() => {
+  const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+  const b = fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop').getBoundingClientRect()
+  const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+  const cut = []
+  for (const el of fr.querySelectorAll('.board-head :is(button, input, select)')) {
+    const r = el.getBoundingClientRect()
+    if (r.width < 1) continue
+    const cell = el.closest('.board-cell').getBoundingClientRect()
+    if (r.right > cell.right + 1 || r.left < cell.left - 1) cut.push((el.getAttribute('aria-label') || el.textContent || el.title || el.className).trim().slice(0, 30))
+  }
+  return { y: b.top, top: !!(t && t.closest('.op-btn.stop')), w: fr.getBoundingClientRect().width, head: [...fr.querySelectorAll('.board-head [data-widget]')].map((e) => e.dataset.widget).join(','), cut }
+})()`
+/** Press the global bar's Dashboard button. */
+const STAGE_OPEN = `(() => { const d = [...document.querySelectorAll('button')].find((x) => /dashboard/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.textContent || '')) && !x.closest('main')); if (d) d.click(); return !!d })()`
 try {
   for (const [name, route, keySel] of VIEWS) {
     const keyName = route === 'phone' ? 'PTT' : 'Send'
@@ -290,6 +313,37 @@ try {
     console.log(`radioframe: ${at} (matrix)${await foldCheck(p, at)}`)
     await p.close()
   }
+  // (e) THE DASHBOARD OPENING BESIDE THE FRAME MOVES NOTHING: at 1920×1080 and 2560×1440, both screens, Stop TX is at
+  // the same place (to 0.5 px) and topmost with the side column closed and open, the frame is narrower with it open
+  // (or the check proved nothing), and no control of the head is cut by its cell.
+  if (!process.env.RADIOFRAME_SIZES) {
+    for (const [name, route, keySel] of VIEWS) {
+      for (const sz of SAFETY_CORE.filter((x) => /^(1920×1080|2560×1440)$/.test(x.name))) {
+        const at = `${name} ${sz.name} 100 (Dashboard open)`
+        const p = await openPage(route, keySel, [sz, '100'])
+        if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+        const a = await p.evaluate(STAGE)
+        const opened = await p.evaluate(STAGE_OPEN)
+        await sleep(1500)
+        const b = await p.evaluate(STAGE)
+        if (!opened || !(b.w < a.w - 40)) reds.push(`${at}: the side column did not open beside the frame (${a.w} → ${b.w} px): check (e) proves nothing`)
+        if (Math.abs(a.y - b.y) > 0.5) reds.push(`${at}: opening the Dashboard moved Stop TX (y ${a.y} → ${b.y})`)
+        if (!b.top) reds.push(`${at}: Stop TX is covered with the Dashboard open`)
+        if (a.head !== b.head) reds.push(`${at}: the head re-arranged (${a.head} → ${b.head})`)
+        if (b.cut.length) reds.push(`${at}: ${b.cut.length} head controls cut by their cell: ${b.cut.join(' · ')}`)
+        if (!stageControl) {
+          // The planted fault: the window's class taken down a step, which is what the frame's own width did.
+          await p.evaluate(`(() => { const d = document.documentElement; d.setAttribute('data-viewport', 'md'); return 1 })()`)
+          await sleep(1200)
+          const c = await p.evaluate(STAGE)
+          stageControl = Math.abs(c.y - b.y) > 0.5
+          console.log(`radioframe: CONTROL at ${at}: the width class a step down, Stop TX ${stageControl ? 'moved (caught)' : 'did NOT move'}`)
+        }
+        console.log(`radioframe: ${at}: frame ${a.w} → ${b.w} px, Stop TX y ${a.y.toFixed(1)}/${b.y.toFixed(1)}`)
+        await p.close()
+      }
+    }
+  } else stageControl = true
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
   for (const [what, css, wants] of [
@@ -321,6 +375,7 @@ try {
 for (const r of reds) console.log(`radioframe: RED ${r}`)
 if (!foldControl) console.log('radioframe: CONTROL NOT CAUGHT: the keyer below PTT moved nothing on a fold, so check (c) cannot fail')
 if (!reachControl) console.log('radioframe: CONTROL NOT CAUGHT: a planted fault in the strip or the dock was found fine, so checks (a) and (b) cannot fail')
-const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl ? 1 : 0
+if (!stageControl) console.log('radioframe: CONTROL NOT CAUGHT: the width class a step down moved nothing, so check (e) cannot fail')
+const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl ? 1 : 0
 console.log(`radioframe: ${exit === 0 ? 'PASS' : 'FAIL'} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
 process.exit(exit)

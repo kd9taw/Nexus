@@ -246,3 +246,42 @@ describe('the readouts ⊞ Panels can hide', () => {
     expect(result.current.hidden).toEqual([])
   })
 })
+
+describe('a side column opening beside the frame re-arranges nothing: the arrangement is the window’s', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const [view, c] of [['phone', phoneFramed], ['cw', cwFramed]] as Array<[string, Case<any>]>) {
+    it(`${view}: on a 1920-class window the frame keeps the Console at its own 1620 px and at 1300 px`, async () => {
+      const html = document.documentElement
+      html.setAttribute('data-viewport', 'lg')
+      html.style.setProperty('--vh-eff', '1080px')
+      html.style.setProperty('--vw-eff', '1920px')
+      const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      try {
+        for (const own of [1620, 1300]) {
+          width.mockReturnValue(own)
+          c.render(panelsWith<string>([]) as never)
+          await settle()
+          const f = frame(view)!
+          expect(f.getAttribute('data-frame-tier'), `${own} px`).toBe('lg')
+          const head = [...f.querySelectorAll('.board-head [data-widget]')].map((e) => e.getAttribute('data-widget'))
+          // The Console: the needle and the two side columns stand in the head.
+          for (const w of ['meterNeedle', 'filterDsp', 'levels']) expect(head, `${own} px: ${w}`).toContain(w)
+          expect(f.querySelector('.board-canvas [data-widget="levels"]'), `${own} px: Levels is not the canvas’s`).toBeNull()
+          cleanup()
+        }
+        // The window itself narrower (a real resize) is what switches it.
+        html.setAttribute('data-viewport', 'md')
+        width.mockReturnValue(1300)
+        c.render(panelsWith<string>([]) as never)
+        await settle()
+        expect(frame(view)!.getAttribute('data-frame-tier')).toBe('md')
+        expect(frame(view)!.querySelector('.board-head [data-widget="levels"]'), 'the Strip: Levels leaves the head').toBeNull()
+      } finally {
+        width.mockRestore()
+        html.removeAttribute('data-viewport')
+        html.style.removeProperty('--vh-eff')
+        html.style.removeProperty('--vw-eff')
+      }
+    })
+  }
+})

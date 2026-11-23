@@ -332,6 +332,11 @@ export interface BoardWindow {
   width: number | null
   /** The canvas's font size in CSS px (what an em is there). */
   fontPx: number
+  /** THE TIER HELD TO THE WINDOW'S (a frame that asks for it: features/boards/BoardFrame `windowTier`): the layout
+   *  is the one authored for this class whatever the region's own width, so a side column opening beside the frame
+   *  narrows it and re-arranges nothing. The width still merges tracks a cell no longer fits. Absent: the region's
+   *  own width decides, as above. */
+  hold?: BoardTier | null
 }
 
 /** A cell's useful minimum width in em: the widest minimum among its widgets. */
@@ -493,7 +498,7 @@ export const HEAD_FILL_ROW = 'var(--board-head-fill-h)'
  */
 export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, win: BoardWindow, sizing: SizingOf, fillRow?: string): ResolvedLayout {
   const measured = win.width != null && win.width > 0 && win.fontPx > 0
-  const tier = measured ? classifyViewport(win.width!) : win.tier
+  const tier = win.hold ?? (measured ? classifyViewport(win.width!) : win.tier)
   const picked = layoutForTier(layouts, tier)
   let layout = normalizeLayout(picked ?? { cols: 1, cells: [] }, sizing)
   const authored = layout.cols

@@ -585,3 +585,17 @@ describe('layoutFromColumns: a pane region’s columns of stacks, put on a board
     }
   })
 })
+
+describe('a tier held to the window’s', () => {
+  const one = (widget: string): BoardLayout => ({ cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: widget, widget }] }] })
+  const layouts = { md: one('narrow'), lg: one('wide') }
+  const sizing = () => ({ role: 'content' as const })
+  it('picks the held class’s layout whatever the region’s own width; unheld, the width decides', () => {
+    const own = { tier: 'lg' as const, width: 1300, fontPx: 14 }
+    expect(resolveLayout(layouts, own, sizing).tier).toBe('md')
+    expect(resolveLayout(layouts, own, sizing).cells[0].items[0].widget).toBe('narrow')
+    const held = resolveLayout(layouts, { ...own, hold: 'lg' }, sizing)
+    expect(held.tier).toBe('lg')
+    expect(held.cells[0].items[0].widget).toBe('wide')
+  })
+})
