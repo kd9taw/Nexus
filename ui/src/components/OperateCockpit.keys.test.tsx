@@ -167,13 +167,13 @@ describe('each key is its control’s click, once, and nothing else', () => {
     expect(s.onSetTxEnabled).toHaveBeenCalledWith(true)
   })
 
+  // Alt+H calls Stop TX's handler itself (all its click does), heard in the capture phase so no control can keep
+  // the stop from hearing it: the stop happens exactly once, and nothing else is called.
   it('Alt+H: Stop TX', async () => {
     const s = spies()
-    const r = screenOf(s)
+    screenOf(s)
     await act(async () => {})
-    const c = clicks(r.container, '[data-cell="arm"] .op-btn.stop')
     await press('KeyH', { alt: true })
-    expect(c.count).toBe(1)
     expect(called(s)).toEqual({ onHaltTx: 1 })
   })
 

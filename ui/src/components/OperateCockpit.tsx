@@ -1032,6 +1032,22 @@ export function OperateCockpit({
   // onHaltTx, WSJT-X's Esc, but heard before any control on the screen can swallow the key, and
   // only with stop authority, so an observer's Esc on the hosted page attempts no halt.
   useEscStop(active, onHaltTx)
+  // Alt+H, the frame's Stop TX key, is heard in the same capture phase for the same reason: a control that keeps
+  // its keys to itself (the RxHz/TxHz field in the folded More menu) must not keep the stop from hearing it. It
+  // calls onHaltTx, which is all Stop TX's click does, and acts on every auto-repeat: a stop is never ignored.
+  const haltRef = useRef(onHaltTx)
+  haltRef.current = onHaltTx
+  useEffect(() => {
+    if (!active || !framed) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const tag = t?.tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true
+      if (ftKeyAction(e, typing, IS_MAC)?.kind === 'halt') haltRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active, framed])
   // THE FRAME'S KEYS (components/ftKeys, WSJT-X's keyboard), in the board frame only: each one a control's click on
   // this screen, done by clicking that control (so a control that is disabled is a key that does nothing) or by
   // calling the handler its click calls. Nothing here is a new way to key the transmitter.
@@ -1043,7 +1059,7 @@ export function OperateCockpit({
       case 'txEnable':
         return click('[data-cell="arm"] .op-btn.monitor')
       case 'halt':
-        return click('[data-cell="arm"] .op-btn.stop')
+        return // heard in the capture phase (above)
       case 'tune':
         return click('[data-cell="arm"] .op-btn.tune')
       case 'decode':
@@ -1110,7 +1126,8 @@ export function OperateCockpit({
         const action = ftKeyAction(e, typing, IS_MAC)
         if (action) {
           e.preventDefault()
-          keyRef.current.frameKey(action)
+          // A held key acts once, as a click does: auto-repeat would flap TX On or the tune carrier.
+          if (!e.repeat) keyRef.current.frameKey(action)
           return
         }
       }
@@ -1120,7 +1137,7 @@ export function OperateCockpit({
         keyRef.current.redecode()
         return
       }
-      const m = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([1-6])$/.exec(e.code) : null
+      const m = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey ? /^Digit([1-6])$/.exec(e.code) : null
       if (m) {
         e.preventDefault()
         keyRef.current.doTx(Number(m[1]))
