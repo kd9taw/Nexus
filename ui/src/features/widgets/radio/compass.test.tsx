@@ -198,3 +198,45 @@ describe('the compact face', () => {
     expect(container.querySelector('svg')!.getAttribute('width')).toBe('22')
   })
 })
+
+describe('the live face for a rotator pane: configured, stale, commanded and the station line', () => {
+  it('a configured rotator that reads no heading keeps the live form, with no needle and a dash in the centre', () => {
+    const { container } = render(<CompassDial azDeg={null} configured />)
+    expect(container.querySelector('.rw-compass')?.getAttribute('data-variant')).toBe('live')
+    expect(container.querySelector('.rw-compass-needle')).toBeNull()
+    expect(container.querySelector('.rw-compass-az')?.textContent).toBe('—')
+    expect(container.querySelector('[data-path]')).toBeNull()
+  })
+
+  it('a stale heading is marked stale; a live one is not', () => {
+    const stale = render(<CompassDial azDeg={120} configured stale />)
+    expect(stale.container.querySelector('.rw-compass')?.hasAttribute('data-stale')).toBe(true)
+    const live = render(<CompassDial azDeg={120} configured />)
+    expect(live.container.querySelector('.rw-compass')?.hasAttribute('data-stale')).toBe(false)
+  })
+
+  it('draws the commanded bearing as its own needle, at its own angle, apart from the heading', () => {
+    const { container } = render(<CompassDial azDeg={10} configured commandedDeg={200} />)
+    const cmd = container.querySelector('.rw-compass-commanded')!
+    expect(cmd.getAttribute('data-deg')).toBe('200')
+    const [x2, y2] = compassPoint(200, 140 - 4)
+    expect(Number(cmd.getAttribute('x2'))).toBeCloseTo(x2, 3)
+    expect(Number(cmd.getAttribute('y2'))).toBeCloseTo(y2, 3)
+    expect(container.querySelector('.rw-compass-needle')?.getAttribute('data-deg')).toBe('10')
+    expect(render(<CompassDial azDeg={10} configured />).container.querySelector('.rw-compass-commanded')).toBeNull()
+  })
+
+  it('draws the station line from the hub along the station’s bearing, under the needle', () => {
+    const { container } = render(<CompassDial azDeg={30} configured targetDeg={227.4} targetCall="VK2ABC" stationLine />)
+    const line = container.querySelector('.rw-compass-station')!
+    expect(line.getAttribute('data-deg')).toBe('227.4')
+    expect([line.getAttribute('x1'), line.getAttribute('y1')]).toEqual(['150', '150'])
+    const [x2, y2] = compassPoint(227.4, 140 - 2)
+    expect(Number(line.getAttribute('x2'))).toBeCloseTo(x2, 3)
+    expect(Number(line.getAttribute('y2'))).toBeCloseTo(y2, 3)
+    const svg = container.querySelector('svg')!
+    const order = [...svg.children]
+    expect(order.indexOf(line)).toBeLessThan(order.indexOf(container.querySelector('.rw-compass-needle')!))
+    expect(render(<CompassDial azDeg={30} configured targetDeg={227.4} />).container.querySelector('.rw-compass-station')).toBeNull()
+  })
+})

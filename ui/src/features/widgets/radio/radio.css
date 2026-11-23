@@ -349,6 +349,27 @@
   fill: color-mix(in srgb, var(--readout, var(--text)) 18%, transparent);
   stroke: color-mix(in srgb, var(--readout, var(--text)) 45%, transparent);
 }
+/* A heading that is the last one read, not a live one: dimmed, as the rotor pane dims its stale readings. */
+.rw-compass[data-stale] .rw-compass-needle,
+.rw-compass[data-stale] .rw-compass-beam,
+.rw-compass[data-stale] .rw-compass-az {
+  opacity: 0.45;
+}
+/* Where the rotator was commanded and is still on its way to: pending, so amber, and dashed. */
+.rw-compass-commanded {
+  stroke: var(--alert-warning);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+/* The station's bearing as a line from the hub: under the needles, quiet ink, dotted. */
+.rw-compass-station {
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+  pointer-events: none;
+}
 /* The target: where the antenna is going, a pending state. */
 .rw-compass-target {
   fill: var(--alert-warning);
