@@ -54,10 +54,13 @@ describe('the frame’s parts, in the order the frames table fixes', () => {
       expect(f, `${view}: no board frame`).not.toBeNull()
       expect(f!.tagName).toBe('MAIN')
       expect([...f!.children].map((e) => e.className.split(' ')[0])).toEqual(['board-head', 'cockpit-txstrip', 'board-canvas', 'cockpit-txdock'])
-      // The head opens with the radio's controls: the band picker before the mode.
-      const head = f!.querySelector('.board-head [data-widget="radioHead"]')
-      expect(head, 'the radio controls are in the head').not.toBeNull()
-      expect(head!.querySelector('.band-picker'), 'the band is in the head').not.toBeNull()
+      // The head opens with the band control, and the mode is the next widget: the band grid then the mode
+      // buttons, or (a narrow frame) the dial, whose first control is the band menu, then the mode buttons.
+      const widgets = [...f!.querySelectorAll('.board-head [data-widget]')].map((e) => e.getAttribute('data-widget'))
+      expect(['bandGrid', 'vfoA'], 'the head opens with the band control').toContain(widgets[0])
+      expect(widgets[1], 'the mode is next').toBe('modeGrid')
+      const dial = f!.querySelector('.board-head [data-widget="vfoA"]')!
+      expect(dial.querySelector('button, input, select, [tabindex]')!.closest('.band-picker'), 'the dial opens with the band menu').not.toBeNull()
     })
   }
 })
@@ -108,12 +111,12 @@ describe('every transmit control stands in the strip or the dock, never in a boa
   }
 })
 
-describe('VOX, where the radio reports it, is the strip’s and never the Transmitter pane’s', () => {
-  it('one VOX, in the strip, with the Transmitter pane on screen beside it', async () => {
+describe('VOX, where the radio reports it, is the strip’s and never a pane’s', () => {
+  it('one VOX, in the strip, with the transmit levels on screen beside it', async () => {
     const vox = { ...snap, radio: { ...snap.radio, vox: false } } as typeof snap
     render(<PhoneCockpit snap={vox} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panelsWith<string>([]) as never} framed />)
     await settle()
-    expect(document.querySelector('[data-pane="transmitter"]'), 'the Transmitter pane is on screen').not.toBeNull()
+    expect(document.querySelector('[data-pane="levels"] [data-chain="RFPOWER"]'), 'the transmit levels are on screen').not.toBeNull()
     const els = [...document.querySelectorAll('[data-chain="VOX"]')]
     expect(els).toHaveLength(1)
     expect(partOf(els[0])).toBe('strip')

@@ -58,6 +58,10 @@ export const PER_SURFACE = [
   // …and Phone's and CW's (components/PhoneCockpit, CwCockpit through ftScreen `useHeadFill`), the same kind.
   'nexus.phone.headFill',
   'nexus.cw.headFill',
+  // Phone's and CW's board arrangement (components/radioScreen `useRadioArrangement`): Auto, Console or Strip, what
+  // THIS window's screen was last set to, like FT's layout.
+  'nexus.phone.arrangement',
+  'nexus.cw.arrangement',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -597,6 +601,8 @@ const INDIRECT: Record<string, string[]> = {
   'features/paneLayout.ts:spec': [],
   // A board frame's head heights (ftScreen `useHeadFill`): FT's record, and Phone's and CW's.
   'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill'],
+  // Phone's and CW's board arrangement (radioScreen `useRadioArrangement`), one key per screen.
+  'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement'],
   'components/PaneSeam.tsx:storageKey': [
     'nexus.split.operate.waterfall',
     'nexus.split.cw.scope',

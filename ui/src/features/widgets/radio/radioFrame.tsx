@@ -25,9 +25,19 @@ import type { CockpitWidgetProps } from '../cockpitWidgets'
 
 /** The panes a Phone or CW cockpit hands its board, by widget id. None of them keys a transmitter. */
 export const RADIO_FRAME_PANES = [
-  // The head: the radio's own controls (band, mode, dial, power, memories, the rotator, Rec, Spot) and the scope.
+  // The head: the radio's own controls, each group a pane (the band grid on the band menu's own pick, the mode
+  // buttons, the two dials with their band-plan bars, the tuning row, the filter and DSP, the levels), and the scope.
+  'bandGrid',
+  'modeGrid',
+  'vfoA',
+  'vfoB',
+  'tuning',
+  'filterDsp',
+  'levels',
   'radioHead',
   'radioScope',
+  // The station in the log line: the log form's own card, drawn beside the feeds.
+  'contact',
   // The canvas, both screens.
   'bandSpots',
   'spots',

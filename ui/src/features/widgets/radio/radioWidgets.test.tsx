@@ -37,11 +37,11 @@ afterEach(() => {
   publishShellChrome(undefined)
 })
 
-const RADIO_IDS = ['meterNeedle', 'meterBars', 'filterShape', 'bandPlan', 'bandGrid']
+const RADIO_IDS = ['meterNeedle', 'meterBars', 'filterShape', 'bandPlan']
 const CONTROLS = 'button, input, select, textarea, a[href], [role="button"], [role="slider"], [tabindex]'
 
 describe('the radio widgets are registered', () => {
-  it('all six, none left out, none a sender, each its content’s height', () => {
+  it('all five, none left out, none a sender, each its content’s height', () => {
     // The readouts; the frame panes beside them in the list are radioFrame.test's.
     const readouts = RADIO_WIDGETS.filter((w) => !isFramePane(w.id))
     expect(readouts.map((w) => w.id)).toEqual([...RADIO_IDS, 'compass'])
@@ -79,7 +79,7 @@ describe('the radio widgets draw alone, from the stores', () => {
     }
   })
 
-  it('reads the live radio: the bars and the needle its meters, the plan its dial and split, the grid its band', async () => {
+  it('reads the live radio: the bars and the needle its meters, the plan its dial and split, the filter its width', async () => {
     resetWidgetStores(FULL_LENT)
     const bars = (await renderWidgetAlone('meterBars')).container
     expect(bars.querySelector('.rw-bar-row[data-meter="s"]')!.getAttribute('data-zone')).toBe('warn')
@@ -87,9 +87,6 @@ describe('the radio widgets draw alone, from the stores', () => {
     const plan = (await renderWidgetAlone('bandPlan')).container
     expect(plan.querySelectorAll('.rw-plan-caret').length).toBe(2)
     expect(plan.querySelector('.rw-plan-caret[data-tx]')).not.toBeNull()
-    cleanup()
-    const grid = (await renderWidgetAlone('bandGrid')).container
-    expect(grid.querySelector('[aria-current="true"]')!.getAttribute('data-band')).toBe('20m')
     cleanup()
     const filter = (await renderWidgetAlone('filterShape')).container
     expect(filter.querySelector('svg')!.getAttribute('aria-label')).toBe('Passband 2.4 kHz, notch at 1640 Hz')

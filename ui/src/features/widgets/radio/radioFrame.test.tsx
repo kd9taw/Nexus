@@ -11,7 +11,7 @@ import { coerceBoard, widgetAllowed } from '../../boards/boardSchema'
 import { BOARD_TIERS, layoutForTier, type BoardLayout } from '../../boards/boardGrid'
 import { OPERATING_FRAME_IDS } from '../../boards/frames'
 import { RADIO_FRAME_PANES, RadioFrameProvider, framePane, isFramePane } from './radioFrame'
-import { CW_BOARD, PHONE_BOARD, radioBoardShown, renderRadioWidget } from './radioBoards'
+import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged, radioBoardShown, renderRadioWidget } from './radioBoards'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
 
 afterEach(cleanup)
@@ -19,6 +19,8 @@ afterEach(cleanup)
 /** The frame panes this module registers (the three self-fed widgets it may replace are registered elsewhere). */
 const OWN = RADIO_FRAME_PANES.filter((id) => !['recent', 'stats', 'txMetersPane'].includes(id))
 const PHONE_ONLY = ['receiver', 'transmitter', 'rigscope', 'freedv']
+/** The band control's widget and the mode's: the head's first two, in this order. */
+const BAND_FIRST = ['bandGrid', 'vfoA']
 const CW_ONLY = ['decode', 'sent', 'copilot', 'rigControls']
 
 const ctx = (widget: string): BoardItemContext =>
@@ -99,37 +101,73 @@ describe('the factory boards', () => {
       expect(res.droppedKeys).toEqual([])
     })
 
-    it(`${board.frame}: band first, then mode — the radio's controls alone on the head's first row, the scope alone on its last, at every width class`, () => {
-      for (const tier of BOARD_TIERS) {
-        const head = layoutForTier(board.head!, tier)!
-        const rows = headRows(head)
-        const first = head.cells.filter((c) => c.y === rows[0])
-        expect(first.map((c) => c.items.map((i) => i.widget)), tier).toEqual([['radioHead']])
-        expect(first[0].x === 0 && first[0].w === head.cols, `${tier}: full width`).toBe(true)
-        const last = head.cells.filter((c) => c.y === rows[rows.length - 1])
-        expect(last.map((c) => c.items.map((i) => i.widget)), tier).toEqual([['radioScope']])
-      }
+    for (const arrangement of RADIO_ARRANGEMENTS) {
+      const arranged = radioBoardArranged(board, arrangement)
+
+      it(`${board.frame}, ${arrangement}: passes the board gate whole`, () => {
+        const res = coerceBoard(arranged, WIDGET_CATALOG)
+        expect(res.ok).toBe(true)
+        if (res.ok) expect([res.dropped, res.droppedKeys]).toEqual([[], []])
+      })
+
+      it(`${board.frame}, ${arrangement}: band first, then mode, at the head's top left; the scope alone on its last row, at every width class`, () => {
+        for (const tier of BOARD_TIERS) {
+          const head = layoutForTier(arranged.head!, tier)!
+          const rows = headRows(head)
+          // Reading order: the head's widgets by row, then column, then place in their stack.
+          const order = [...head.cells].sort((a, b) => a.y - b.y || a.x - b.x).flatMap((c) => c.items.map((i) => i.widget))
+          const lead = head.cells.find((c) => c.x === 0 && c.y === rows[0])!
+          expect(BAND_FIRST, `${tier}: the top-left cell opens with the band control`).toContain(lead.items[0].widget)
+          // The mode is the next group: the band's own cell's second widget, or the next cell's first. (Below
+          // 1100 px the dial's own band menu is the band control, and the mode buttons are the next cell.)
+          expect(order.indexOf('modeGrid'), `${tier}: the mode follows the band`).toBe(order.indexOf(lead.items[0].widget) + 1)
+          const last = head.cells.filter((c) => c.y === rows[rows.length - 1] && c.h === 1)
+          expect(last.map((c) => c.items.map((i) => i.widget)), tier).toEqual([['radioScope']])
+        }
+      })
+
+      it(`${board.frame}, ${arrangement}: the same widgets at every width class from 1100 px, so a pick or a resize loses none`, () => {
+        const at = (tier: 'md' | 'lg') => new Set([...layoutForTier(arranged.head!, tier)!.cells, ...layoutForTier(arranged.layouts, tier)!.cells].flatMap((c) => c.items.map((i) => i.widget)))
+        const md = at('md')
+        const lg = at('lg')
+        // The needle is the one widget a width class adds (from 1600 px).
+        lg.delete('meterNeedle')
+        md.delete('meterNeedle')
+        expect([...lg].sort()).toEqual([...md].sort())
+        expect([...at('md')].sort().filter((w) => w !== 'meterNeedle')).toEqual([...new Set([...layoutForTier(board.head!, 'md')!.cells, ...layoutForTier(board.layouts, 'md')!.cells].flatMap((c) => c.items.map((i) => i.widget)))].sort())
+      })
+    }
+
+    it(`${board.frame}: the needle only from 1600 px, in every arrangement`, () => {
+      for (const arrangement of RADIO_ARRANGEMENTS)
+        for (const tier of BOARD_TIERS) {
+          const head = layoutForTier(radioBoardArranged(board, arrangement).head!, tier)!
+          const needle = head.cells.some((c) => c.items.some((i) => i.widget === 'meterNeedle'))
+          expect(needle, `${arrangement} ${tier}`).toBe(['lg', 'xl', 'xxl', 'xxxl'].includes(tier))
+        }
     })
 
-    it(`${board.frame}: the needle only from 1600 px (the Console arrangement)`, () => {
-      for (const tier of BOARD_TIERS) {
-        const head = layoutForTier(board.head!, tier)!
-        const needle = head.cells.some((c) => c.items.some((i) => i.widget === 'meterNeedle'))
-        expect(needle, tier).toBe(['lg', 'xl', 'xxl', 'xxxl'].includes(tier))
-      }
+    it(`${board.frame}: by the window's width it is the Strip below 1600 px and the Console from it`, () => {
+      expect(layoutForTier(board.head!, 'md')).toEqual(layoutForTier(radioBoardArranged(board, 'strip').head!, 'md'))
+      expect(layoutForTier(board.head!, 'lg')).toEqual(layoutForTier(radioBoardArranged(board, 'console').head!, 'lg'))
+      // The Console's side columns are the head's whole height: each spans every row.
+      const lg = layoutForTier(board.head!, 'lg')!
+      const rows = headRows(lg).length
+      for (const side of ['bandGrid', 'levels']) expect(lg.cells.find((c) => c.items[0].widget === side)!.h, side).toBe(rows)
     })
   }
 
   it('keep only what the ⊞ Panels list shows, closing up the tracks', () => {
-    const shown = new Set(['radioHead', 'meterBars', 'bandPlan', 'meterNeedle', 'receiver', 'bandSpots'])
+    const shown = new Set(['bandGrid', 'modeGrid', 'vfoA', 'tuning', 'meterBars', 'meterNeedle', 'levels', 'spots'])
     const b = radioBoardShown(PHONE_BOARD, (w) => shown.has(w))
     for (const l of [...Object.values(b.layouts), ...Object.values(b.head ?? {})]) {
       for (const c of l!.cells) for (const i of c.items) expect(shown.has(i.widget), i.widget).toBe(true)
       for (const c of l!.cells) expect(c.x + c.w, 'a cell inside the tracks').toBeLessThanOrEqual(l!.cols)
     }
-    // The scope hidden: the head ends with the readouts, the radio's controls still first and full width.
+    // The scope and VFO B hidden: the band and the mode still open the head, and the tuning row spans what is left.
     const md = layoutForTier(b.head!, 'md')!
-    expect(md.cells.find((c) => c.items[0].widget === 'radioHead')!.w).toBe(md.cols)
+    expect(md.cells[0].items.map((i) => i.widget)).toEqual(['bandGrid', 'modeGrid'])
+    expect(md.cells.find((c) => c.items[0].widget === 'tuning')!.w).toBe(md.cols)
     expect(coerceBoard(b, WIDGET_CATALOG).ok).toBe(true)
   })
 })

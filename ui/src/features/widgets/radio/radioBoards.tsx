@@ -3,11 +3,14 @@
 // radioFrame; else the widget's self-fed form).
 //
 // WHAT IT GUARANTEES
-//   · BAND FIRST, THEN MODE, AT THE TOP LEFT. Both boards' heads open with the radio's own controls (`radioHead`:
-//     the band, then the mode, then the dial) alone on the first row, full width, at every width class. The scope
-//     stands alone in the head's last row, so it leads its cell at every width class and a reflow never remounts it.
-//   · ONE BOARD, TWO ARRANGEMENTS BY WIDTH: the Strip arrangement below 1600 px (bars only) and the Console
-//     arrangement from 1600 px (the needle beside the bars), the operator's "Console from 1600, Strip on a laptop".
+//   · BAND FIRST, THEN MODE, AT THE TOP LEFT. At every width class the head's first cell opens with the band
+//     control and the mode comes next: the band grid, then the mode buttons, from 1100 px; below it the dial, whose
+//     first control is the band menu, then the mode buttons. The scope stands alone in the head's last row, so it
+//     leads its cell at every width class and a reflow never remounts it.
+//   · TWO ARRANGEMENTS OF THE SAME WIDGETS: the Console (the controls in two side columns, the meters, the dials
+//     and the scope between them; the needle beside the bars from 1600 px) and the Strip (one row across the top,
+//     the scope at the window's width). By the window's width (Console from 1600 px, Strip on a laptop) until the
+//     operator picks one (`radioBoardArranged`).
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the
 //     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
 //     Stop TX are the frame's own strip and dock, never a board's.
@@ -23,37 +26,127 @@ import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { isFramePane, useRadioFramePanes } from './radioFrame'
 
 const item = (widget: string): BoardItem => ({ key: widget, widget })
-const cell = (x: number, y: number, widgets: string[], w = 1, tabs = false): BoardCell => ({ x, y, w, h: 1, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
+const cell = (x: number, y: number, widgets: string[], w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
 const layout = (cols: number, cells: BoardCell[], colWeights?: number[]): BoardLayout => ({ cols, cells, ...(colWeights ? { colWeights } : {}) })
+type Tiers = Partial<Record<BoardTier, BoardLayout>>
 
-/** The head of both screens' board: the radio's controls, the readouts, the scope. */
-const RADIO_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
-  // Strip (below 1600 px): bars only.
-  xs: layout(1, [cell(0, 0, ['radioHead']), cell(0, 1, ['radioScope'])]),
-  md: layout(2, [cell(0, 0, ['radioHead'], 2), cell(0, 1, ['meterBars']), cell(1, 1, ['bandPlan', 'filterShape']), cell(0, 2, ['radioScope'], 2)], [1, 1]),
-  // Console (from 1600 px): the needle beside the bars.
-  lg: layout(3, [cell(0, 0, ['radioHead'], 3), cell(0, 1, ['meterNeedle']), cell(1, 1, ['meterBars']), cell(2, 1, ['bandPlan', 'filterShape']), cell(0, 2, ['radioScope'], 3)], [0.8, 1.4, 1]),
+/** How a screen's board is arranged from 1100 px: by the window's width (Console from 1600 px, Strip below), or
+ *  the one the operator picked. Below 1100 px there is one arrangement. */
+export type RadioArrangement = 'auto' | 'console' | 'strip'
+export const RADIO_ARRANGEMENTS: readonly RadioArrangement[] = ['auto', 'console', 'strip']
+
+// ── THE HEAD ──────────────────────────────────────────────────────────────────────────────────────────────────
+// THE CONSOLE: a column of Band, Mode and Filter and DSP on the left, Levels on the right, both the head's whole
+// height; between them the meters, VFO A and VFO B, the tuning row and the scope, top to bottom.
+const HEAD_CONSOLE_LG = layout(
+  5,
+  [
+    cell(0, 0, ['bandGrid', 'modeGrid', 'filterDsp'], 1, 4),
+    cell(1, 0, ['meterNeedle']),
+    cell(2, 0, ['meterBars'], 2),
+    cell(4, 0, ['levels'], 1, 4),
+    cell(1, 1, ['vfoA'], 2),
+    cell(3, 1, ['vfoB']),
+    cell(1, 2, ['tuning'], 3),
+    cell(1, 3, ['radioScope'], 3),
+  ],
+  // The needle's column is 22 % of the head, which is its 25 em at 1600 px; a side column 13 to 14 %.
+  [1.4, 2.3, 2, 3, 1.3],
+)
+/** The Console below 1600 px, where the operator picks it: the same, bars only. */
+const HEAD_CONSOLE_MD = layout(
+  4,
+  [
+    cell(0, 0, ['bandGrid', 'modeGrid', 'filterDsp'], 1, 4),
+    cell(1, 0, ['meterBars'], 2),
+    cell(3, 0, ['levels'], 1, 4),
+    cell(1, 1, ['vfoA']),
+    cell(2, 1, ['vfoB']),
+    cell(1, 2, ['tuning'], 2),
+    cell(1, 3, ['radioScope'], 2),
+  ],
+  [1, 1.75, 1.35, 0.95],
+)
+// THE STRIP: band and mode, the meters and the two VFOs in one row across the top, the tuning row, then the scope
+// at the window's whole width. Filter and DSP and Levels stand in the canvas.
+const HEAD_STRIP_MD = layout(
+  4,
+  [cell(0, 0, ['bandGrid', 'modeGrid']), cell(1, 0, ['meterBars']), cell(2, 0, ['vfoA']), cell(3, 0, ['vfoB']), cell(0, 1, ['tuning'], 4), cell(0, 2, ['radioScope'], 4)],
+  [1, 1.2, 1.45, 1.05],
+)
+const HEAD_STRIP_LG = layout(
+  5,
+  [cell(0, 0, ['bandGrid', 'modeGrid']), cell(1, 0, ['meterNeedle']), cell(2, 0, ['meterBars']), cell(3, 0, ['vfoA']), cell(4, 0, ['vfoB']), cell(0, 1, ['tuning'], 5), cell(0, 2, ['radioScope'], 5)],
+  [1, 1.15, 1.3, 1.6, 1.2],
+)
+/** Below 1100 px: the dial (its band menu first), the mode buttons, the tuning row, the scope. */
+const HEAD_SM = layout(2, [cell(0, 0, ['vfoA']), cell(1, 0, ['modeGrid', 'meterBars']), cell(0, 1, ['tuning'], 2), cell(0, 2, ['radioScope'], 2)], [1.2, 1])
+const HEAD_XS = layout(1, [cell(0, 0, ['vfoA']), cell(0, 1, ['modeGrid']), cell(0, 2, ['tuning']), cell(0, 3, ['radioScope'])])
+
+const HEADS: Record<RadioArrangement, Tiers> = {
+  auto: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_CONSOLE_LG },
+  console: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_CONSOLE_MD, lg: HEAD_CONSOLE_LG },
+  strip: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_STRIP_LG },
 }
 
-/** Phone's canvas: band activity and the feeds, the receive and transmit chains, the contact readouts. */
-const PHONE_CANVAS: Partial<Record<BoardTier, BoardLayout>> = {
-  xs: layout(1, [cell(0, 0, ['bandSpots', 'receiver', 'transmitter', 'rigscope', 'spots', 'needed', 'freedv', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'], 1, true)]),
-  sm: layout(2, [cell(0, 0, ['bandSpots', 'spots', 'needed', 'freedv']), cell(1, 0, ['receiver', 'transmitter', 'rigscope', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'])], [1.2, 1]),
-  md: layout(3, [cell(0, 0, ['bandSpots', 'spots']), cell(1, 0, ['receiver', 'transmitter', 'rigscope', 'needed', 'txMetersPane']), cell(2, 0, ['stats', 'recent', 'freedv', 'cockpitBoxes'])], [1.3, 1, 0.9]),
+// ── THE CANVAS ────────────────────────────────────────────────────────────────────────────────────────────────
+// Three columns under the strip: who you are working, what is on the band, what you have logged. Each column ends
+// in a pane that takes its spare height (the contact card, the spots feed, the last pane of the third), so a tall
+// window leaves no blank under a column of strips. Under the Strip a fourth column leads: Filter and DSP and
+// Levels, one shown at a time.
+const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['rigscope', 'stats', 'contact'] : ['stats', 'contact'])
+const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['bandSpots', 'freedv', 'spots'] : ['bandSpots', 'copilot', 'spots'])
+const logged = ['recent', 'needed', 'txMetersPane', 'cockpitBoxes']
+const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent'])] : [])
+
+function canvasPlain(screen: 'phone' | 'cw'): BoardLayout {
+  const lead = copy(screen)
+  const x = lead.length
+  return layout(3 + x, [...lead, cell(x, 0, who(screen)), cell(x + 1, 0, band(screen)), cell(x + 2, 0, logged)], x ? [1.5, 1, 1.15, 0.9] : [1, 1.25, 1])
 }
-
-/** CW's canvas: the decode first, the sent echo, band activity, the rig controls and the copilot, the feeds. */
-const CW_CANVAS: Partial<Record<BoardTier, BoardLayout>> = {
-  xs: layout(1, [cell(0, 0, ['decode', 'sent', 'rigControls', 'bandSpots', 'copilot', 'spots', 'needed', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'], 1, true)]),
-  sm: layout(2, [cell(0, 0, ['decode', 'sent']), cell(1, 0, ['rigControls', 'bandSpots', 'copilot', 'spots', 'needed', 'txMetersPane', 'stats', 'recent', 'cockpitBoxes'])], [1.3, 1]),
-  md: layout(3, [cell(0, 0, ['decode', 'sent']), cell(1, 0, ['rigControls', 'bandSpots', 'copilot', 'needed', 'txMetersPane']), cell(2, 0, ['stats', 'recent', 'spots', 'cockpitBoxes'])], [1.4, 1, 0.9]),
+function canvasWithLevels(screen: 'phone' | 'cw'): BoardLayout {
+  const lead = copy(screen)
+  const x = lead.length
+  if (x) return layout(4, [...lead, cell(1, 0, ['filterDsp', 'levels'], 1, 1, true), cell(2, 0, [...who(screen), ...band(screen)], 1, 1, true), cell(3, 0, logged)], [1.5, 1, 1.15, 0.9])
+  return layout(4, [cell(0, 0, ['filterDsp', 'levels'], 1, 1, true), cell(1, 0, who(screen)), cell(2, 0, band(screen)), cell(3, 0, logged)], [1, 1, 1.2, 0.95])
 }
+function canvasSm(screen: 'phone' | 'cw'): BoardLayout {
+  const first = screen === 'cw' ? ['decode', 'sent', 'contact', 'spots', 'bandSpots', 'copilot', 'needed'] : ['contact', 'spots', 'bandSpots', 'needed', 'freedv']
+  const rest = ['filterDsp', 'levels', 'bandGrid', 'recent', 'stats', ...(screen === 'phone' ? ['rigscope'] : []), 'txMetersPane', 'cockpitBoxes']
+  return layout(2, [cell(0, 0, first, 1, 1, true), cell(1, 0, rest, 1, 1, true)], [1.2, 1])
+}
+function canvasXs(screen: 'phone' | 'cw'): BoardLayout {
+  const all = [
+    ...(screen === 'cw' ? ['decode', 'sent'] : []),
+    'contact', 'spots', 'filterDsp', 'levels', 'bandGrid', 'meterBars', 'bandSpots',
+    ...(screen === 'cw' ? ['copilot'] : []),
+    'needed', 'recent', 'stats',
+    ...(screen === 'phone' ? ['rigscope', 'freedv'] : []),
+    'txMetersPane', 'cockpitBoxes',
+  ]
+  return layout(1, [cell(0, 0, all, 1, 1, true)])
+}
+const canvases = (screen: 'phone' | 'cw'): Record<RadioArrangement, Tiers> => ({
+  auto: { xs: canvasXs(screen), sm: canvasSm(screen), md: canvasWithLevels(screen), lg: canvasPlain(screen) },
+  console: { xs: canvasXs(screen), sm: canvasSm(screen), md: canvasPlain(screen) },
+  strip: { xs: canvasXs(screen), sm: canvasSm(screen), md: canvasWithLevels(screen) },
+})
+const PHONE_CANVASES = canvases('phone')
+const CW_CANVASES = canvases('cw')
 
-/** The head's height at md, above the engine's stock: the scope's picture at 1366×768. */
-const RADIO_HEAD_FILL: Board['headFill'] = { md: 12 }
+/** The scope row's height, in em, by width class: the scope's picture at 1366×768 and at 1920×1080. The sheet
+ *  clamps it against the window on every resize. */
+const RADIO_HEAD_FILL: Board['headFill'] = { md: 13, lg: 21 }
 
-export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: RADIO_HEAD, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVAS }
-export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: RADIO_HEAD, headFill: RADIO_HEAD_FILL, layouts: CW_CANVAS }
+export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVASES.auto }
+export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: CW_CANVASES.auto }
+
+/** A screen's factory board in the arrangement the operator picked (`auto`: the board itself). The same widgets
+ *  in each; only where they stand differs, so a pick loses nothing. */
+export function radioBoardArranged(base: Board, arrangement: RadioArrangement): Board {
+  if (arrangement === 'auto') return base
+  return { ...base, head: HEADS[arrangement], layouts: (base.frame === 'cw' ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
+}
 
 /** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. */
 function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayout | null {
