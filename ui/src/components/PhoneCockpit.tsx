@@ -40,7 +40,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { PaneSeam } from './PaneSeam'
 import { SCOPE_SPLIT_MAX, SCOPE_SPLIT_MIN } from '../features/paneSeam'
 import { LEFT_SIDE_MIN_VW, regionColsStyle } from '../features/paneColumns'
-import { useEffectiveWidthAtLeast } from '../useViewport'
+import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast } from '../useViewport'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
 import { SpotsPanel } from './SpotsPanel'
@@ -123,8 +123,8 @@ import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
-import { PHONE_BOARD, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
-import { RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
+import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
+import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -753,7 +753,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   // The frame's scope: where its toolbar is drawn (the scope's title row).
   const [scopeTools, setScopeTools] = useState<HTMLDivElement | null>(null)
-  const [arrangement, setArrangement] = useRadioArrangement('phone')
+  const [pickedArrangement, setArrangement] = useRadioArrangement('phone')
+  // On Auto, the Console only where the window is tall enough for it (radioBoards `effectiveArrangement`).
+  const arrangement = effectiveArrangement(pickedArrangement, useEffectiveHeightAtLeast(CONSOLE_MIN_HEIGHT_PX))
   const readouts = useRadioReadouts('phone')
   // A call picked in the FreeDV pane, for the log strip — the Needed board's hand-off shape, held
   // here because it never leaves this cockpit.
@@ -3491,13 +3493,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // (the receive level, the amplifier, the memories, Spot, Rec). RF power stands with the levels; here only where
   // the operator has hidden that pane, so it is never without a home.
   const tuningPane = framed && (
-    <div className="radio-tune">
+    <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
       <div className="radio-tune-end">
         {rxMeterEl}
         {!hasTransmitterPane && <CockpitPower power={powerSpec} />}
         <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
         {memoryEl}
+        <FrameNarrow>{rotorEl}</FrameNarrow>
         {spotBtn}
         {recEl}
       </div>
@@ -3911,7 +3914,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             </>,
             // What goes out when the rig is keyed, and where the antenna points: readouts beside the controls
             // that decide them. The rotator's own controls turn the antenna; none keys or stops a transmission.
-            { readout: txContract, tail: rotorEl },
+            // On a frame under 1100 px the contract heads the dock and the rotator stands in the tuning row.
+            { readout: <FrameWide>{txContract}</FrameWide>, tail: <FrameWide>{rotorEl}</FrameWide> },
           )}
           dock={
             // THE DOCK, ONE ROW OF ONE HEIGHT (cockpit-panes.css `.radio-dock`): the keys on the left (PTT and Lock,
@@ -3921,11 +3925,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             // upward over the canvas (RadioDockLog), out of the dock's flow.
             <RadioDock>
               {/* Below md the meters are the dock's (the strip has no room): above the keep row, in a row of their own. */}
-              {!chrome.wide && shown('txmeters') && (
-                <div className="radio-dock-meters">
-                  <TxMeters radio={snap.radio} pinned controls={txMeterControls} />
-                </div>
-              )}
+              <div className="radio-dock-meters">
+                <FrameNarrow>{txContract}</FrameNarrow>
+                {!chrome.wide && shown('txmeters') && <TxMeters radio={snap.radio} pinned controls={txMeterControls} />}
+              </div>
                 {pttRow}
                 <VoiceKeyerFold
                   open={hasKeyerPane}
@@ -3953,7 +3956,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         />
         <RadioBoardTools
           active={active}
-          arrangement={arrangement}
+          arrangement={pickedArrangement}
           onArrangement={setArrangement}
           panels={
             host && panels ? (

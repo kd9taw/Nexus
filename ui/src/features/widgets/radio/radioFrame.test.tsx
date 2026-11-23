@@ -11,7 +11,7 @@ import { coerceBoard, widgetAllowed } from '../../boards/boardSchema'
 import { BOARD_TIERS, layoutForTier, type BoardLayout } from '../../boards/boardGrid'
 import { OPERATING_FRAME_IDS } from '../../boards/frames'
 import { RADIO_FRAME_PANES, RadioFrameProvider, framePane, isFramePane } from './radioFrame'
-import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged, radioBoardShown, renderRadioWidget } from './radioBoards'
+import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, effectiveArrangement, radioBoardArranged, radioBoardShown, renderRadioWidget } from './radioBoards'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
 
 afterEach(cleanup)
@@ -130,7 +130,7 @@ describe('the factory boards', () => {
         const at = (tier: 'md' | 'lg') => new Set([...layoutForTier(arranged.head!, tier)!.cells, ...layoutForTier(arranged.layouts, tier)!.cells].flatMap((c) => c.items.map((i) => i.widget)))
         const md = at('md')
         const lg = at('lg')
-        // The needle is the one widget a width class adds (from 1600 px).
+        // The needle is the one widget a width class adds.
         lg.delete('meterNeedle')
         md.delete('meterNeedle')
         expect([...lg].sort()).toEqual([...md].sort())
@@ -138,13 +138,26 @@ describe('the factory boards', () => {
       })
     }
 
-    it(`${board.frame}: the needle only from 1600 px, in every arrangement`, () => {
+    it(`${board.frame}: the needle only from 1600 px (the Console) and from 2400 px in the Strip`, () => {
       for (const arrangement of RADIO_ARRANGEMENTS)
         for (const tier of BOARD_TIERS) {
           const head = layoutForTier(radioBoardArranged(board, arrangement).head!, tier)!
           const needle = head.cells.some((c) => c.items.some((i) => i.widget === 'meterNeedle'))
-          expect(needle, `${arrangement} ${tier}`).toBe(['lg', 'xl', 'xxl', 'xxxl'].includes(tier))
+          const from = arrangement === 'strip' ? ['xl', 'xxl', 'xxxl'] : ['lg', 'xl', 'xxl', 'xxxl']
+          expect(needle, `${arrangement} ${tier}`).toBe(from.includes(tier))
         }
+    })
+
+    it(`${board.frame}: the Strip is one layout from 1100 px to 2400 px, so a frame right at 1600 px keeps its head's height`, () => {
+      const strip = radioBoardArranged(board, 'strip')
+      expect(layoutForTier(strip.head!, 'lg')).toEqual(layoutForTier(strip.head!, 'md'))
+      expect(layoutForTier(strip.layouts, 'lg')).toEqual(layoutForTier(strip.layouts, 'md'))
+    })
+
+    it(`${board.frame}: on Auto a window too short for the Console keeps the Strip whatever its width`, () => {
+      expect(effectiveArrangement('auto', false)).toBe('strip')
+      expect(effectiveArrangement('auto', true)).toBe('auto')
+      for (const picked of ['console', 'strip'] as const) for (const tall of [true, false]) expect(effectiveArrangement(picked, tall)).toBe(picked)
     })
 
     it(`${board.frame}: by the window's width it is the Strip below 1600 px and the Console from it`, () => {

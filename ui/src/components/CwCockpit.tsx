@@ -21,6 +21,7 @@ import { BandPicker } from './BandPicker'
 import { BandStrip } from './BandStrip'
 import { TuningStrip } from './TuningStrip'
 import { CockpitDial, CockpitHeader } from './CockpitHeader'
+import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { ZeroBeat } from './ZeroBeat'
@@ -59,8 +60,8 @@ import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
-import { CW_BOARD, CW_BOARD_RIG_SCOPE, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
-import { RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement, useRadioReadouts } from './radioScreen'
+import { CW_BOARD, CW_BOARD_RIG_SCOPE, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
+import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
 import { formatDialMhz } from './FrequencyReadout'
@@ -616,7 +617,9 @@ export function CwCockpit({
   const chrome = useCompactChrome()
   // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
-  const [arrangement, setArrangement] = useRadioArrangement('cw')
+  const [pickedArrangement, setArrangement] = useRadioArrangement('cw')
+  // On Auto, the Console only where the window is tall enough for it (radioBoards `effectiveArrangement`).
+  const arrangement = effectiveArrangement(pickedArrangement, useEffectiveHeightAtLeast(CONSOLE_MIN_HEIGHT_PX))
   const readouts = useRadioReadouts('cw')
   // Live S-meter (shared 100 ms poll, lock-free backend) — used to arrive via the 300 ms
   // snapshot on top of the backend's own sampling, which read as a laggy needle. smeterDb-only
@@ -3291,10 +3294,12 @@ export function CwCockpit({
     </RadioVfo>
   )
   const tuningPane = framed && (
-    <div className="radio-tune">
+    <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
       <div className="radio-tune-end">
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
         {memoryEl}
+        <FrameNarrow>{rotorEl}</FrameNarrow>
         {recEl}
       </div>
     </div>
@@ -3389,7 +3394,7 @@ export function CwCockpit({
           renderWidget={(ctx) => renderRadioWidget(ctx, 'cw')}
           tabLabel={radioTabLabel}
           onHeadFill={setHeadFill}
-          strip={renderTxStrip(splitEl, { tail: rotorEl })}
+          strip={renderTxStrip(splitEl, { tail: <FrameWide>{rotorEl}</FrameWide> })}
           dock={
             // THE DOCK, TWO HALF ROWS OF ONE HEIGHT (cockpit-panes.css `.radio-dock-cw`): the macro keys over the send
             // line (the keep row) on the left, the log line on the right at both rows' height. The keyer back-end and
@@ -3417,7 +3422,7 @@ export function CwCockpit({
         />
         <RadioBoardTools
           active={active}
-          arrangement={arrangement}
+          arrangement={pickedArrangement}
           onArrangement={setArrangement}
           panels={
             host && panels ? (

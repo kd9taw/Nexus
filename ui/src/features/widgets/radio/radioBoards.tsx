@@ -9,8 +9,8 @@
 //     leads its cell at every width class and a reflow never remounts it.
 //   · TWO ARRANGEMENTS OF THE SAME WIDGETS: the Console (the controls in two side columns, the meters, the dials
 //     and the scope between them; the needle beside the bars from 1600 px) and the Strip (one row across the top,
-//     the scope at the window's width). By the window's width (Console from 1600 px, Strip on a laptop) until the
-//     operator picks one (`radioBoardArranged`).
+//     the scope at the window's width). By the window (Console from 1600 px wide and a 1080-class height, Strip on
+//     a laptop) until the operator picks one (`radioBoardArranged`, `effectiveArrangement`).
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the
 //     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
 //     Stop TX are the frame's own strip and dock, never a board's.
@@ -74,7 +74,10 @@ const HEAD_STRIP_MD = layout(
   [cell(0, 0, ['bandGrid', 'modeGrid']), cell(1, 0, ['meterBars']), cell(2, 0, ['vfoA']), cell(3, 0, ['vfoB']), cell(0, 1, ['tuning'], 4), cell(0, 2, ['radioScope'], 4)],
   [1, 1.2, 1.45, 1.05],
 )
-const HEAD_STRIP_LG = layout(
+/** The Strip from 2400 px: the needle beside the bars. Below it the Strip is one layout (bars only), so a frame
+ *  that stands right at 1600 px (a 1366 px laptop at the app's 85 % fit is 1607) does not change its head's height
+ *  when its own scrollbar comes and goes. */
+const HEAD_STRIP_XL = layout(
   5,
   [cell(0, 0, ['bandGrid', 'modeGrid']), cell(1, 0, ['meterNeedle']), cell(2, 0, ['meterBars']), cell(3, 0, ['vfoA']), cell(4, 0, ['vfoB']), cell(0, 1, ['tuning'], 5), cell(0, 2, ['radioScope'], 5)],
   [1, 1.15, 1.3, 1.6, 1.2],
@@ -86,7 +89,7 @@ const HEAD_XS = layout(1, [cell(0, 0, ['vfoA']), cell(0, 1, ['modeGrid']), cell(
 const HEADS: Record<RadioArrangement, Tiers> = {
   auto: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_CONSOLE_LG },
   console: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_CONSOLE_MD, lg: HEAD_CONSOLE_LG },
-  strip: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_STRIP_LG },
+  strip: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_STRIP_MD, xl: HEAD_STRIP_XL },
 }
 
 // ── THE CANVAS ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,6 +141,12 @@ const CW_CANVASES = canvases('cw')
  *  the canvas stands at its floor, so neither window scrolls; from 2400 px it is the sheet's cap (a share of the
  *  window), which clamps every one of these on every resize. */
 const RADIO_HEAD_FILL: Board['headFill'] = { md: 12, lg: 19.2, xl: 30, xxl: 30, xxxl: 30 }
+/** The Strip's, where it stands at 1600 px or more: what a 1607×903 frame (that laptop) has left. */
+const STRIP_HEAD_FILL: Board['headFill'] = { md: 12, lg: 18.5, xl: 30, xxl: 30, xxxl: 30 }
+/** The Console's below 1600 px, where the operator picks it: its three rows over the scope leave it little, and
+ *  the frame scrolls for the rest. */
+const CONSOLE_HEAD_FILL: Board['headFill'] = { md: 8, lg: 19.2, xl: 30, xxl: 30, xxxl: 30 }
+const FILLS: Record<RadioArrangement, Board['headFill']> = { auto: RADIO_HEAD_FILL, console: CONSOLE_HEAD_FILL, strip: STRIP_HEAD_FILL }
 /** …and CW's once a radio scope is seen: its scope is two pictures (the radio's sweep over the audio), so its row is
  *  taller, as the cockpit's scope strip is (40 % against 25 %). At exactly 1366×768 and 1920×1080 the frame then
  *  scrolls by the difference, the strip and the dock parked. */
@@ -152,7 +161,19 @@ export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FIL
  *  in each; only where they stand differs, so a pick loses nothing. */
 export function radioBoardArranged(base: Board, arrangement: RadioArrangement): Board {
   if (arrangement === 'auto') return base
-  return { ...base, head: HEADS[arrangement], layouts: (base.frame === 'cw' ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
+  // A head height the base carries on purpose (CW's with a radio scope) is kept; the stock one is the arrangement's.
+  const headFill = base.headFill === RADIO_HEAD_FILL ? FILLS[arrangement] : base.headFill
+  return { ...base, head: HEADS[arrangement], headFill, layouts: (base.frame === 'cw' ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
+}
+
+/** The least effective window height at which `auto` stands the Console: its head and the canvas's floor need a
+ *  1080-class window. A wide window shorter than this (a laptop at the app's fit) keeps the Strip. */
+export const CONSOLE_MIN_HEIGHT_PX = 1060
+
+/** The arrangement a screen draws: the operator's pick, or, on `auto`, the Strip on a window too short for the
+ *  Console whatever its width (`tall`: the window is at least CONSOLE_MIN_HEIGHT_PX). */
+export function effectiveArrangement(picked: RadioArrangement, tall: boolean): RadioArrangement {
+  return picked === 'auto' && !tall ? 'strip' : picked
 }
 
 /** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. */

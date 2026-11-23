@@ -133,6 +133,20 @@ export function RadioBoardTools({
   )
 }
 
+/** WHAT A FRAME FROM 1100 PX DRAWS IN ONE PLACE AND A NARROWER ONE IN ANOTHER (Phone's transmit contract and both
+ *  screens' rotator: in the transmit strip where the strip has a line's room, else at the head of the dock and in
+ *  the tuning row). On a narrow frame they wrapped the strip to three lines, and a strip that tall parked at both
+ *  edges leaves a focused control no room between it and the dock's keep row (measured, radioframe probe). One of
+ *  the two draws its children, by the frame's width class and nothing else. */
+export function FrameWide({ children }: { children: ReactNode }) {
+  const { tier } = useFrameInfo()
+  return tier === 'xs' || tier === 'sm' ? null : <>{children}</>
+}
+export function FrameNarrow({ children }: { children: ReactNode }) {
+  const { tier } = useFrameInfo()
+  return tier === 'xs' || tier === 'sm' ? <>{children}</> : null
+}
+
 /** WHICH ARRANGEMENT A HEAD PANE STANDS IN, for its own form (the band grid is four cells across in the Console's
  *  column and six in the Strip's row): the operator's pick, or by the frame's width class. A box with no layout of
  *  its own (`display: contents`); it reads the frame it is drawn in, so it is right in a pop-out or beside a side
@@ -164,7 +178,7 @@ export function RadioBandGrid({ mode, snap, onSnap, arrangement }: { mode: 'phon
 /** One dial's panel in the head: its name, its tags (band, mode, state), then the readout and the band-plan bar. */
 export function RadioVfo({ name, tags, sub = false, children }: { name: string; tags?: ReactNode; sub?: boolean; children: ReactNode }) {
   return (
-    <section className={`radio-vfo${sub ? ' radio-vfo-sub' : ''}`} aria-label={name}>
+    <section className={`radio-vfo panel${sub ? ' radio-vfo-sub' : ''}`} aria-label={name}>
       <div className="radio-vfo-tags">
         <span className="radio-vfo-name">{name}</span>
         {tags}

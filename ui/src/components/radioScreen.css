@@ -15,17 +15,15 @@
      also styles is written one class heavier than the rule it replaces; a tie would be styles.css's. */
 
 /* ── A dial's panel ────────────────────────────────────────────────────────────────────────── */
-.radio-vfo,
-.radio-tune {
+/* Both are panels (styles.css `.panel`: the surface, the edge, the corners); what differs is written with both
+   classes, so it outranks the panel's own column and its clip. */
+.radio-vfo.panel,
+.radio-tune.panel {
   flex: 1 1 auto;
   min-width: 0;
-  background: var(--panel);
-  border: var(--hairline, 1px) solid var(--border-soft);
-  border-radius: var(--radius-panel, var(--radius));
+  overflow: visible;
 }
-.radio-vfo {
-  display: flex;
-  flex-direction: column;
+.radio-vfo.panel {
   justify-content: space-between;
   gap: 0;
   padding: 4px 10px 2px;
@@ -144,8 +142,7 @@
 }
 
 /* ── The tuning row ────────────────────────────────────────────────────────────────────────── */
-.radio-tune {
-  display: flex;
+.radio-tune.panel {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
@@ -367,6 +364,14 @@ button.rw-band {
 /* ── The strip's readout and the rotator ───────────────────────────────────────────────────── */
 .cockpit-txstrip-readout .ph-txcontract {
   padding: 0;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+/* An empty cell (a narrow frame draws the contract and the rotator elsewhere) takes no room and no gap. */
+.cockpit-txstrip-readout:empty,
+.cockpit-txstrip-tail:empty,
+.radio-dock-meters:empty {
+  display: none;
 }
 
 /* ── The dock ──────────────────────────────────────────────────────────────────────────────── */

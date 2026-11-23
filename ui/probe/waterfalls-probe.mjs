@@ -16,6 +16,8 @@
 //      scrollbar where the shell scrolls, within 10 px (the
 //      shells' padding differs by 4 px a side; Phone's and CW's scope panels draw the picture 8 px in from each
 //      edge, which the table reports).
+//      Phone's and CW's scope in the Console (from 1600 px on a 1080-class window) stands between its head's two
+//      side columns and is not held to it there; in the Strip, and on every other screen, it is.
 //   3. THE SAME HEIGHT: every strip the layout lets reach 25 % is the same height on the screen, within 3 px,
 //      wherever their cockpits are the same height.
 //   4. Stop TX, Tune and Phone's PTT are on screen and the topmost thing where they stand; CW's pane region keeps
@@ -150,6 +152,9 @@ const MEASURE = `(() => {
     ptt: ptt ? reach(ptt) : null,
     region: region ? { h: region.getBoundingClientRect().height / zoomOf(region), floor: parseFloat(getComputedStyle(region).minHeight) || 0 } : null,
     shellScrolls: shell.scrollHeight > shell.clientHeight + 1,
+    // Phone's and CW's Console: the scope stands between two side columns of the head (Band, Mode and Filter on
+    // its left, Levels on its right), so its width is the head's less those columns by design.
+    betweenColumns: (() => { const h = strip.closest('.board-head'); const w = h && h.getBoundingClientRect().width; return !!h && [...h.children].some((c) => c !== strip.closest('.board-cell') && c.getBoundingClientRect().height > r.height + 40 && c.getBoundingClientRect().width < w / 3) })(),
     // The shell's own scrollbar, in window px: a shell that scrolls (its deficit valve) shows one, and the strip is
     // that much narrower. Check 2 compares widths net of it (offsetWidth less clientWidth, less the borders).
     scrollbar: (() => { const s = getComputedStyle(shell), n = (v) => parseFloat(v) || 0
@@ -468,7 +473,9 @@ function sameRed(size, rows) {
   // Net of each shell's own scrollbar (a measurement fix, 2026-11-12): on the floor screen the shells that scroll
   // (JTTY, PSK, SSTV, FT) lost exactly their scrollbar's width, which is not the layout's to give back short of a
   // reserved gutter on every shell, at every size.
-  const ws = rows.map(([n, m]) => [n, Math.round((m.px.w + (m.scrollbar || 0)) * 10) / 10, m.scrollbar || 0])
+  // A scope that stands between its head's side columns (Phone's and CW's Console, from 1600 px) is not held to the
+  // common width: the columns are the arrangement, and they are no part of a waterfall.
+  const ws = rows.filter(([, m]) => !m.betweenColumns).map(([n, m]) => [n, Math.round((m.px.w + (m.scrollbar || 0)) * 10) / 10, m.scrollbar || 0])
   const wMin = Math.min(...ws.map(([, w]) => w)), wMax = Math.max(...ws.map(([, w]) => w))
   if (wMax - wMin > 10) reds.push(`${size}: waterfall widths differ by ${(wMax - wMin).toFixed(1)} px (each net of its shell's scrollbar): ${ws.map(([n, w, sb]) => `${n} ${w}${sb ? ` (+${sb})` : ''}`).join(', ')}`)
   const free = rows.filter(([n, m]) => !NO_HEIGHT.has(n) && m.now < m.max - 1)

@@ -1881,7 +1881,7 @@
   padding: 0;
   border-top: 0;
   background: var(--bg);
-  --radio-dock-row: 5em;
+  --radio-dock-row: 4.6em;
   --radio-dock-keys: 18em;
   --radio-dock-cell: 1.1 1 0;
   --radio-dock-logcell: 1 1 0;
@@ -1949,7 +1949,7 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   grid-template-rows: calc((var(--radio-dock-row) - var(--board-gap, 6px)) / 2) calc((var(--radio-dock-row) - var(--board-gap, 6px)) / 2);
   grid-template-areas: 'keys log' 'send log';
-  --radio-dock-row: 5.4em;
+  --radio-dock-row: 5em;
   --radio-dock-half: 100%;
 }
 /* …STACKED on a narrow frame (`.radio-dock-stack`, the frame's width class xs or sm: components/radioScreen
