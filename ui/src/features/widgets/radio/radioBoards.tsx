@@ -30,9 +30,9 @@ const layout = (cols: number, cells: BoardCell[], colWeights?: number[]): BoardL
 const RADIO_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
   // Strip (below 1600 px): bars only.
   xs: layout(1, [cell(0, 0, ['radioHead']), cell(0, 1, ['radioScope'])]),
-  md: layout(2, [cell(0, 0, ['radioHead'], 2), cell(0, 1, ['meterBars']), cell(1, 1, ['bandPlan']), cell(0, 2, ['radioScope'], 2)], [1, 1]),
-  // Console (from 1600 px): the needle beside the bars.
-  lg: layout(3, [cell(0, 0, ['radioHead'], 3), cell(0, 1, ['meterNeedle']), cell(1, 1, ['meterBars']), cell(2, 1, ['bandPlan']), cell(0, 2, ['radioScope'], 3)], [0.8, 1.4, 1]),
+  md: layout(2, [cell(0, 0, ['radioHead'], 2), cell(0, 1, ['meterBars']), cell(1, 1, ['bandPlan', 'filterShape']), cell(0, 2, ['radioScope'], 2)], [1, 1]),
+  // Console (from 1600 px): the needle beside the bars, and the bearing.
+  lg: layout(4, [cell(0, 0, ['radioHead'], 4), cell(0, 1, ['meterNeedle']), cell(1, 1, ['meterBars']), cell(2, 1, ['bandPlan', 'filterShape']), cell(3, 1, ['compass']), cell(0, 2, ['radioScope'], 4)], [0.8, 1.4, 1, 0.8]),
 }
 
 /** Phone's canvas: band activity and the feeds, the receive and transmit chains, the contact readouts. */
