@@ -6,6 +6,8 @@
 //     canvas are the board's two regions (BoardCanvas `BoardHead`, `BoardCanvas`); the radio line and
 //     the waterfall are widgets in the head, so nothing above the strip is a frame prop. An empty head
 //     draws nothing and the strip stands at the top.
+//   · HOW ITS FEEDS PAINT A ROW'S MEANING (`data-highlight`): absent the calm look, 'classic' full-row fills.
+//     The host passes it; it changes colours only (features/widgets/ft/ftSignals.css).
 //   · THE FRAME'S OWN WIDTH CLASS (`data-frame-tier`): the size class of the frame's own measured
 //     width (useViewport `classifyViewport`), not the window's, because a side column can stand
 //     beside the frame at any size. With nothing beside it, it is the window's `data-viewport`.
@@ -54,6 +56,11 @@ interface CanvasProps {
   renderWidget: (ctx: BoardItemContext) => ReactNode
   /** A tabbed cell's tab label (see `BoardCanvas`). */
   tabLabel?: (item: ResolvedItem) => ReactNode
+  /** Told the width class the canvas draws (see `BoardCanvas`). */
+  onCanvasTier?: (tier: BoardTier | null) => void
+  /** How the feeds in the frame paint their rows' meanings (`data-highlight`): 'classic' for full-row fills;
+   *  absent, the calm bar and wash (features/signalHighlights `classic`). Colour only: no box changes with it. */
+  highlight?: 'classic'
 }
 
 export type BoardFrameProps =
@@ -147,9 +154,9 @@ export function BoardFrame(props: BoardFrameProps) {
     return { tier, width: win.width, widgets: new Set(ids), fold }
   }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel }
-  const canvas = <BoardCanvas {...region} />
+  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} />
   if (props.frame === 'free') {
-    const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined }
+    const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined, 'data-highlight': props.highlight }
     const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
     return props.nested ? (
       <div ref={ref as RefObject<HTMLDivElement>} {...attrs}>
@@ -162,7 +169,7 @@ export function BoardFrame(props: BoardFrameProps) {
     )
   }
   return (
-    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined}>
+    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined} data-highlight={props.highlight}>
       {/* Keyed by the board: a board with a head after one without measures its own head from the start. */}
       <FrameCtx.Provider value={info}>
         <BoardHead key={props.board.id} {...region} onHeadFill={props.onHeadFill} />

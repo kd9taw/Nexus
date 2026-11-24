@@ -79,6 +79,7 @@ import { foldRetiredWantedList } from './features/watchlistFold'
 import { useTheme } from './useTheme'
 import { useContrastPrefs } from './useFieldMode'
 import { usePaletteRoles } from './usePaletteRoles'
+import { useSignalTokens } from './features/signalTokens'
 import { useSkin } from './useSkin'
 import { useNight } from './useNight'
 import { useScale } from './useScale'
@@ -403,6 +404,9 @@ function App() {
   // The colour roles (Settings ▸ Appearance ▸ Colours): App is their one writer, and Settings is
   // handed the picks and the setter, the same way it gets the theme.
   const { palette, setPreset: setPalettePreset } = usePaletteRoles()
+  // The decode highlighting list's colours, fitted to the theme on screen: App is the one writer of the
+  // `--sig-*` tokens on <html> (features/signalTokens), which FT's feeds read.
+  useSignalTokens()
   const {
     scale,
     mode: scaleMode,
@@ -2439,12 +2443,12 @@ function App() {
     [cwEnabled, phoneEnabled, isScreenOn],
   )
 
-  // Global quick-recall hotkeys: Ctrl+1..9 (or ⌘+1..9 — the native chord on macOS, where
-  // Ctrl+digit is Mission Control's) recall the 1st..9th ★ favorite from ANY
+  // Global quick-recall hotkeys: Ctrl+Shift+1..9 (or ⌘+Shift+1..9 on macOS, where Ctrl+digit is
+  // Mission Control's; features/memories `hotkeyRecallTarget`) recall the 1st..9th ★ favorite from ANY
   // section (the same action as clicking its MEM-strip chip — recallMemory tunes +
   // switches to the right cockpit). Rides a ref so the listener binds once and always
   // sees the latest recallMemory + enabled flag; favorites are read fresh at press time.
-  // Ctrl/⌘+Digit is clear of the cockpits' Alt+Digit (FT8 Tx) and F-key macros.
+  // Shift keeps it clear of FT's Ctrl+1..6 and Alt+1..6 (the Tx rows) and the F-key macros.
   const recallHotkeyRef = useRef({ recall: recallMemory, enabled: features.isOn('memories') })
   recallHotkeyRef.current = { recall: recallMemory, enabled: features.isOn('memories') }
   useEffect(() => {
@@ -3098,6 +3102,11 @@ function App() {
     if (!saved) throw new Error('not saved')
     setSettings(await getSettings())
   }, [])
+  // FT's Alt+R / Ctrl+R (WSJT-X: Tx4 to RR73 / RRR) save the one setting Tx4's RRR/RR73 follows, the field Settings sets.
+  const handleSetPreferRrr = useCallback(async (on: boolean) => {
+    const saved = await withErrorToast(() => patchSettings(() => ({ preferRrr: on })), t('settings.save.failed'))
+    if (saved) setSettings(await getSettings())
+  }, [])
 
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
@@ -3246,6 +3255,8 @@ function App() {
   // FT's "Contest: …" chip opens the Contest screen. A stable function: the hidden FT cockpit is
   // memoised on its props, and a fresh arrow each poll would re-render it on every one.
   const openContestScreen = useCallback(() => handleView('fieldDay'), [handleView])
+  // FT's Needed on this band: its Board button opens the Needed section.
+  const openNeededScreen = useCallback(() => handleView('needed'), [handleView])
 
   // Defense in depth: if the current view's feature got disabled (e.g. toggled
   // off in Settings while viewing it), fall back to the profile's landing view.
@@ -4652,6 +4663,7 @@ function App() {
             fdRuleset={fdRuleset}
             fdEvent={settings?.fdEvent}
             onOpenContest={openContestScreen}
+            onOpenNeeded={openNeededScreen}
             superFoxCalls={superFoxCalls}
             blockedCalls={settings?.blockedCalls ?? NO_CALLS}
             onToggleBlocked={handleToggleBlocked}
@@ -4682,6 +4694,7 @@ function App() {
             onOpenSettings={openSettingsAt}
             wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
             preferRrr={settings?.preferRrr ?? false}
+            onSetPreferRrr={handleSetPreferRrr}
             qsoMacros={macros.qso}
             roster={operateStationsPanel}
             needByCall={needByCall}

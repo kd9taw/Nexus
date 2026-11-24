@@ -1193,7 +1193,17 @@ shown is one station's.*
   you press Log.
 - **Roger with RRR (not RR73)** — "Acknowledge the final report with a bare RRR
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
-  practice)."
+  practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not
+  on WSJT-X's short list of prefixes and suffixes (`KD9TAW/MM`, for example; `/P`
+  and `/1`–`/9` are on it) always sends RRR, whatever this switch says. The switch
+  shows that: with such a call it reads on and cannot be changed. A change to this
+  switch (or Alt+R / Ctrl+R, or a switch between FT8 and FT4) in the middle of a
+  contact applies at once, as in WSJT-X: the next RR73 or RRR you send follows it,
+  a repeat included (an RRR on the air is followed by RR73), unless you queued it
+  yourself by clicking its Tx row. An over already on the air finishes as it is. One deliberate difference from WSJT-X: Nexus keeps your own choice. WSJT-X
+  rewrites and saves its RR73 choice when it forces it (on entering FT4, and on
+  start-up for such a call), so it stays forced after you leave FT4 or change your
+  call; Nexus applies the rule each time it sends, and your choice comes back.
 - **Clear DX call after logging** — wipe the DX Call / DX Grid fields once a
   contact is logged. Off by default.
 
@@ -2949,6 +2959,26 @@ remembered per computer, like the theme.
 colour already is. The transmit red (including the ON AIR sign), the alert
 orange and the Needed colours stay fixed and have no setting, so a keyed
 transmitter and an alert always look the same.
+
+### Decode highlighting
+
+Which meanings colour a decode row, in what colour, and which one wins when
+several apply, the way WSJT-X's own highlighting list works. Start from a
+preset: **Nexus standard** (CQ green, a message to your call red, your own
+transmission yellow, a new DXCC magenta, a new CQ zone violet, a new grid
+orange, a new US state teal), **WSJT-X** and **WSJT-X Default 2** (WSJT-X's two
+factory tables, colour for colour), **GridTracker** (its roster colours) or
+**Nexus classic** (the colours Nexus used before). Then switch any meaning on or
+off, pick its colour, and move it up or down with the arrows: a row takes the
+colour of the highest meaning that applies to it, and every other one still
+shows as its text tag. A paler shade is the same meaning on this band or mode.
+A row says so when its colour cannot be made readable in the theme you use.
+Picking a preset again starts over from it. By default a row shows its colour
+as a bar at its left edge and a faint wash, with the text in the theme's own
+ink; **Classic highlighting** fills the whole row in the colour instead, as
+WSJT-X does (Needed on this band keeps its bars). The FT screen's Band
+Activity, Rx Frequency, Call Roster, Stations and Needed on this band follow
+this list. Remembered per computer.
 
 ### Waterfall & scopes
 

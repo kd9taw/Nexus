@@ -115,15 +115,23 @@ describe('⛔ a click in a box never changes the station the cockpit is working'
   })
 })
 
-describe('FT’s stored boxes: its board frame draws none of them until the migration makes them widgets', () => {
+describe('FT’s stored boxes: its board frame draws each as the box it was (features/widgets/ft/ftMigrate)', () => {
   const ft = () => document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
-  it('a stored box is not drawn in FT’s frame, and the record is left as it was', async () => {
+  it('each stored box stands on FT’s board with what it showed, its picker and its ✕, and the record is left as it was', async () => {
     const stored = cwBoxes('getout')
     localStorage.setItem('nexus.panels.operate.main', stored)
     await mountOn('operate')
     await waitFor(() => expect(ft(), 'the FT screen did not render').not.toBeNull())
     await waitFor(() => expect(ft()!.querySelector('.board-canvas .board-widget'), 'control: FT’s board drew its widgets').not.toBeNull())
-    expect(ft()!.querySelector('.pane-frame[data-pane^="box"]'), 'a stored box drew in FT’s frame').toBeNull()
+    for (const [b, entry] of [['box1', 'selection'], ['box2', 'getout']] as const) {
+      const frame = await waitFor(() => {
+        const f = ft()!.querySelector<HTMLElement>(`.board-canvas .pane-frame[data-pane="${b}"]`)
+        if (!f) throw new Error(`${b} is not on FT's board`)
+        return f
+      })
+      expect(frame.querySelector(`[data-box="${entry}"]`), `${b} does not show ${entry}`).not.toBeNull()
+      expect(frame.querySelector('button[aria-label^="Hide"]'), `${b} has no ✕`).not.toBeNull()
+    }
     expect(localStorage.getItem('nexus.panels.operate.main'), 'the frame rewrote FT’s stored record').toBe(stored)
   })
 })

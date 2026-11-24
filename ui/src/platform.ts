@@ -28,6 +28,19 @@ export function modChord(key: string | number): string {
   return IS_MAC ? `⌘${key}` : `Ctrl+${key}`
 }
 
+/** A chord with named modifiers in the platform's own vocabulary: `keyChord(['alt'], 'Q')` is "⌥Q" on a Mac
+ * and "Alt+Q" elsewhere; `keyChord(['ctrl', 'shift'], 1)` is "⌃⇧1" and "Ctrl+Shift+1". */
+export function keyChord(mods: readonly ('ctrl' | 'alt' | 'shift')[], key: string | number): string {
+  const mac = { ctrl: '⌃', alt: '⌥', shift: '⇧' } as const
+  const pc = { ctrl: 'Ctrl+', alt: 'Alt+', shift: 'Shift+' } as const
+  return mods.map((m) => (IS_MAC ? mac[m] : pc[m])).join('') + key
+}
+
+/** The favourite-memory recall chord for slot `n` (features/memories `hotkeyRecallTarget`): Ctrl+Shift+n. */
+export function memoryChord(n: number): string {
+  return keyChord(['ctrl', 'shift'], n)
+}
+
 /** The bare primary-modifier label for gesture hints ("⌘ = both" / "Ctrl = both"). */
 export const MOD_LABEL = IS_MAC ? '⌘' : 'Ctrl'
 

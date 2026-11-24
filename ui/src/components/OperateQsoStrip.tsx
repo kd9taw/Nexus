@@ -39,7 +39,6 @@ import { modeMismatch } from '../shell/ShellBars'
 import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
 import { AtuSwitchOutMenu, useAtuSwitchOutMenu } from './AtuSwitchOutMenu'
 import { upperTyped } from '../typedInput'
-import { useTxMeterStyle } from '../txMeterStyle'
 import { alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
 import { useFrameInfo } from '../features/boards/BoardFrame'
@@ -598,7 +597,6 @@ export function OperateQsoStrip({
   noCredit,
   contestChip,
 }: Props) {
-  const meterStyle = useTxMeterStyle()
   const stripRef = useRef<HTMLElement>(null)
   useParkLine(stripRef)
   const { tier } = useStripWidth(stripRef)
@@ -1057,7 +1055,8 @@ export function OperateQsoStrip({
     // contact (the rig's model and the amplifier's setup), so the cell's one height never changes mid-over.
     meters: () => {
       if (telemetry == null && power == null) return null
-      const bars = `cq-telemetry${meterStyle === 'needle' ? ' needle' : ''}${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`
+      // FT is digital: its meters are bars whatever Settings ▸ TX meters says (TxMeters `digital`).
+      const bars = `cq-telemetry${radio && (radio.paTempC != null || radio.paTempMeter != null || radio.amp != null) ? ' has-temps' : ''}`
       // With Drive and the amplifier at its head, the cell is the pair, the bars at their own fixed width after them.
       return power != null ? (
         <div key="meters" data-cell="meters" className="ftstrip-cell ftstrip-meters ftstrip-power">

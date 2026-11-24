@@ -1,0 +1,93 @@
+/* NEEDED ON THIS BAND — the FT widget's cards (features/widgets/ft/NeededBand), which imports this sheet, so it
+   is loaded wherever the widget is drawn. Every rule is under the widget's own classes.
+
+   THE CONTRACT
+   1. THE PANE BOX SIZES IT. The root fills the one track `.board-pane` gives it (cockpit-panes.css) and only
+      lays out its head over its list; the list scrolls inside, the head stays.
+   2. A CARD IS TWO LINES AT EVERY STATE: the call and the need tag on the first, the grid, the entity and
+      the SNR on the second, each one line with an ellipsis. A selection changes no box.
+   3. COLOUR IS TOKENS ONLY. The need's colour (the chip's `--need-color`) is a 2 px bar at the card's left
+      edge and the tag; the selection is the calm look (step-lighter fill, a thin accent underline); the
+      rest is neutral. */
+.needed-band {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.needed-band .nb-board {
+  margin-left: auto;
+}
+/* The head is one line in the narrow column: the title gives way (an ellipsis), the count and the buttons keep their
+   width. */
+.needed-band .panel-header {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.needed-band .panel-header h2 {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.needed-band .panel-header .count-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.nb-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 6px 3px 8px;
+  min-width: 0;
+  cursor: pointer;
+  border-radius: 3px;
+  box-shadow: inset 2px 0 0 var(--need-color, var(--border));
+}
+.nb-card:hover {
+  background: var(--sel-bg);
+}
+.nb-card.selected {
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+  box-shadow:
+    inset 2px 0 0 var(--need-color, var(--border)),
+    var(--sel-mark);
+}
+.nb-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nb-call {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-line .need-chip {
+  flex: 0 0 auto;
+}
+.nb-meta,
+.nb-empty {
+  min-width: 0;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-empty {
+  margin: 4px 0;
+}

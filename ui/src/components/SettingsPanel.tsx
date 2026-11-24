@@ -291,7 +291,7 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 import { SettingsLooks } from './SettingsLooks'
 import { PalettePicker } from './PalettePicker'
 import { SettingsColours } from './SettingsColours'
-import { SettingsHighlightsSection } from './SettingsHighlights'
+import { SettingsHighlights } from './SettingsHighlights'
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb } from './LiveMeters'
 import { TxMeters } from './TxMeters'
@@ -351,6 +351,7 @@ import { normaliseTyped, upperTyped } from '../typedInput'
 import { IotaListSettings } from './Iota'
 import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
+import { rr73Refused } from './tx4Final'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -1237,15 +1238,6 @@ function positionNameMissing(saved: Settings | null, next: Settings): boolean {
   const clearingTheName = hadName && (next.fdPositionName ?? '').trim() === ''
   return (turningClubSyncOn || clearingTheName) && (next.fdPositionName ?? '').trim() === ''
 }
-
-// THE DECODE HIGHLIGHTING SECTION IS NOT SHOWN YET. The list (components/SettingsHighlights.tsx,
-// features/signalHighlights.ts) is built and tested, but no decode feed reads it until the redesign's
-// step 2 re-points the feeds at the signals module, and a control that changes nothing would mislead.
-// Its section (fieldset and legend) lives beside the list until then, so the registry's legend guard
-// does not ask for an entry, a guide heading or a search keyword for a section nobody can open. Step 2
-// removes this gate, moves the fieldset back into this file in place of SettingsHighlightsSection
-// (the registry test then requires the entry), and restores the guide section and CHANGELOG line.
-const DECODE_HIGHLIGHTING_SHOWN = false
 
 export function SettingsPanel({
   fieldDay,
@@ -5254,7 +5246,12 @@ export function SettingsPanel({
               WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
               presets with no colour field; this list's colours are the decode meanings', never the
               transmit red, the critical orange or a role. */}
-          {DECODE_HIGHLIGHTING_SHOWN && tab === 'appearance' && <SettingsHighlightsSection />}
+          {tab === 'appearance' && (
+          <fieldset className="settings-section" id="settings-highlighting" {...fold('highlighting')}>
+            <legend>{t('signals.list.label')}</legend>
+            <SettingsHighlights />
+          </fieldset>
+          )}
 
           {/* ---- Waterfall & scopes: the palette pickers ----
               The same two settings as the pickers in the cockpit headers (waterfallPalette.ts): the
@@ -9753,17 +9750,25 @@ export function SettingsPanel({
                 <div className="settings-field">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.digital.preferRrr.label')}</span>
+                    {/* Tx4 as sent (components/tx4Final, WSJT-X's rule): a compound call off WSJT-X's short list
+                        always sends RRR, so the switch reads on and is not the operator's to change. */}
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={!!form.preferRrr}
-                      className={`toggle${form.preferRrr ? ' on' : ''}`}
+                      disabled={rr73Refused(form.mycall)}
+                      aria-checked={rr73Refused(form.mycall) || !!form.preferRrr}
+                      className={`toggle${rr73Refused(form.mycall) || form.preferRrr ? ' on' : ''}`}
                       onClick={() => updateBool('preferRrr', !form.preferRrr)}
                     >
                       <span className="toggle-knob" />
                     </button>
                   </label>
                   <span className="settings-hint">{t('settings.digital.preferRrr.hint')}</span>
+                  <span className="settings-hint">
+                    {rr73Refused(form.mycall)
+                      ? t('settings.digital.preferRrr.compound', { call: form.mycall.trim().toUpperCase() })
+                      : t('settings.digital.preferRrr.ft4')}
+                  </span>
                 </div>
 
                 <div className="settings-field">

@@ -119,6 +119,9 @@ const MIGRATED = [
   'features/widgets/conditions/ConditionsMapWidget.tsx',
   'components/connect/MapLayersMenu.tsx',
   'features/conditions/mapLayers.ts',
+  // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
+  // the SNR and the need tags are data.
+  'features/widgets/ft/NeededBand.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',

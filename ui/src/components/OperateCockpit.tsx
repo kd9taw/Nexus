@@ -99,8 +99,14 @@ import { FrequencyControl } from './FrequencyControl'
 import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import { BoardFrame } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
+import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
+import { tx4AfterKey } from './tx4Final'
+import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
+import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { FT_TOGGLED, ftBoardShown, ftFactoryBoard, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
@@ -120,6 +126,8 @@ interface Props {
    *  needs both; the pop-out passes neither switch nor screen, and draws none. */
   fdEvent?: string
   onOpenContest?: () => void
+  /** Open the Needed section (Hunt ▸ Needed): the Board button of the frame's Needed on this band. Absent: no button. */
+  onOpenNeeded?: () => void
   /** Calls of DXpeditions that are ON THE AIR NOW and announced SuperFox (the propagation
    * snapshot's workable-now cards, `ft8Mode === 'SuperFox'`). Nexus does not decode SuperFox
    * in this version, so the header names them beside the Hound button — an operator has to
@@ -179,6 +187,8 @@ interface Props {
   onSnap?: (s: AppSnapshot) => void
   /** Roger the final with RRR instead of RR73 (Settings preferRrr). */
   preferRrr?: boolean
+  /** Saves Settings preferRrr (the board frame's Alt+R / Ctrl+R: Tx4 RR73 / RRR, components/tx4Final). */
+  onSetPreferRrr?: (on: boolean) => void
   /** Bumps when a QSO was logged with "Clear DX call after logging" on — the
    * panel's DX fields wipe (stock WSJT-X option). */
   dxClearTick?: number
@@ -320,6 +330,7 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   bandActivity: t('operate.panel.bandActivity'),
   callRoster: t('operate.panel.callRoster'),
   rxfreq: t('operate.panel.rxfreq'),
+  neededBand: t('neededBand.title'),
   txmsgs: t('operate.panel.txmsgs'),
   stations: t('operate.panel.stations'),
   txmeters: t('operate.panel.txmeters'),
@@ -435,6 +446,7 @@ export function OperateCockpit({
   onSetHoldTxFreq,
   onSnap,
   preferRrr = false,
+  onSetPreferRrr,
   dxClearTick = 0,
   qsoMacros = NO_MACROS,
   roster,
@@ -454,6 +466,7 @@ export function OperateCockpit({
   fdRuleset = null,
   fdEvent = '',
   onOpenContest,
+  onOpenNeeded,
   superFoxCalls = NO_CALLS,
   onOpenSettings,
   wheelSensitivity,
@@ -727,7 +740,15 @@ export function OperateCockpit({
   // is. A hide in either layout still hides it, as for every FT pane. Every other pane reads and writes as
   // ever, so with nothing added each layout's menu and screen are what they always were.
   const extra: readonly OperatePanelId[] = OPERATE_ARRANGE[layoutMode].extra ?? []
-  const layoutStateOf = (id: OperatePanelId) => extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
+  // NEEDED ON THIS BAND (the frame's only; ftBoards `FT_SOME_WIDTHS`): with no entry in the record it follows the
+  // factory board at the width the canvas draws, so its tick says whether it stands on screen; ticked on it stands
+  // at every width, unticked at none.
+  const [canvasTier, setCanvasTier] = useState<BoardTier | null>(null)
+  const neededOff = stateOf('neededBand') === 'removed'
+  const neededTicked = !neededOff && panels.layout.state?.neededBand != null
+  const neededHere = !neededOff && (neededTicked || ftFactoryHas(ftFactoryBoard(layoutMode), canvasTier, 'neededBand'))
+  const layoutStateOf = (id: OperatePanelId): PanelState =>
+    id === 'neededBand' ? (neededHere ? 'docked' : 'removed') : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) =>
     extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
   // THE BOXES (2026-10-07): what each box on screen shows — none where the window lends them nothing
@@ -735,9 +756,13 @@ export function OperateCockpit({
   // the Conditions feeds while it is mounted, and a hidden FT must not keep them asking (JS8's rule).
   // Once per screen across the cockpit and the dashboard rail beside it: a box gives way to the rail (App).
   const entries = boxes && active ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
+  // The same boxes for the board frame, read whether or not FT is on screen, so the board keeps its shape while it is
+  // hidden; the frame draws a box's body only while FT is on screen (`renderKeptBox`).
+  const keptBoxes = boxes ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
   const labels = { ...panelLabels(), ...boxLabels(entries) }
   const panelSpec: PanelHostSpec<OperatePanelId> = {
-    menu: LAYOUT_PANELS[layoutMode],
+    // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
+    menu: framed ? LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id])) : LAYOUT_PANELS[layoutMode],
     side: sidePanels,
     main: layoutMode === 'roster' ? 'callRoster' : 'bandActivity',
     labels,
@@ -745,8 +770,10 @@ export function OperateCockpit({
     // readings dimmed between overs, so the entry says WHEN it is populated rather than
     // leaving an operator to guess mid-menu (the same words the strip shows when idle).
     notes: { txmeters: TX_METERS_WHEN },
-    // The other layout's panes ship hidden here as well: unticked, they are this layout as it shipped.
-    shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra],
+    // The other layout's panes ship hidden here as well: unticked, they are this layout as it shipped. So does Needed
+    // on this band where the board leaves it off at this width and the operator has not unticked it: the button's
+    // "hidden" count is what the operator hid.
+    shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra, ...(framed && !neededOff ? ['neededBand' as const] : [])],
     ...(layoutMode === 'classic' ? { columns: classicColumns } : {}),
   }
   const { shown, sideShown, dataCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
@@ -1009,8 +1036,77 @@ export function OperateCockpit({
   // onHaltTx, WSJT-X's Esc, but heard before any control on the screen can swallow the key, and
   // only with stop authority, so an observer's Esc on the hosted page attempts no halt.
   useEscStop(active, onHaltTx)
-  const keyRef = useRef({ doTx, clearDx: clearDxAndContact, redecode: handleRedecode })
-  keyRef.current = { doTx, clearDx: clearDxAndContact, redecode: handleRedecode }
+  // Alt+H, the frame's Stop TX key, is heard in the same capture phase for the same reason: a control that keeps
+  // its keys to itself (the RxHz/TxHz field in the folded More menu) must not keep the stop from hearing it. It
+  // calls onHaltTx, which is all Stop TX's click does, and acts on every auto-repeat: a stop is never ignored.
+  const haltRef = useRef(onHaltTx)
+  haltRef.current = onHaltTx
+  useEffect(() => {
+    if (!active || !framed) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const tag = t?.tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true
+      if (ftKeyAction(e, typing, IS_MAC)?.kind === 'halt') haltRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active, framed])
+  // THE FRAME'S KEYS (components/ftKeys, WSJT-X's keyboard), in the board frame only: each one a control's click on
+  // this screen, done by clicking that control (so a control that is disabled is a key that does nothing) or by
+  // calling the handler its click calls. Nothing here is a new way to key the transmitter.
+  const lastErase = useRef<number | null>(null)
+  const frameKey = (a: FtKeyAction) => {
+    const frame = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
+    const click = (sel: string) => frame?.querySelector<HTMLButtonElement>(sel)?.click()
+    switch (a.kind) {
+      case 'txEnable':
+        return click('[data-cell="arm"] .op-btn.monitor')
+      case 'halt':
+        return // heard in the capture phase (above)
+      case 'tune':
+        return click('[data-cell="arm"] .op-btn.tune')
+      case 'decode':
+        return handleRedecode()
+      case 'erase': {
+        // The two decode windows' own Erase (features/widgets/ft/FtWidgets): Rx Frequency, then Band Activity.
+        const now = Date.now()
+        const w = eraseTarget(now, lastErase.current)
+        lastErase.current = w === 1 ? now : null
+        return void notifyErase(w).catch(() => {})
+      }
+      case 'generate':
+        return click('.ft-dock .ftdock-keys .ftdock-key')
+      case 'log':
+        return click('.ft-dock .ftdock-logbtn')
+      case 'rr73':
+      case 'rrr': {
+        // WSJT-X 3.0.2's Alt+R / Ctrl+R (components/tx4Final): Tx4 becomes RR73 / RRR, its compound-call rule and
+        // FT4's always-RR73 included. Only the message changes; nothing keys.
+        const next = tx4AfterKey(a.kind, preferRrr, snap.mycall, tier)
+        return void (next !== null && onSetPreferRrr?.(next))
+      }
+      case 'lookup':
+        return click('.ft-dock .ftdock-qrz')
+      case 'evenOn':
+        return onSetTxEven(true)
+      case 'evenOff':
+        return onSetTxEven(false)
+      case 'freeText': {
+        const box = frame?.querySelector<HTMLInputElement>('[data-cell="free"] input')
+        box?.focus({ preventScroll: true })
+        return box?.scrollIntoView?.({ block: 'nearest' })
+      }
+      case 'rxDown':
+        return onTune(snap.radio.rxOffsetHz - 1, 'rx')
+      case 'rxUp':
+        return onTune(snap.radio.rxOffsetHz + 1, 'rx')
+      case 'tx':
+        return frame?.querySelectorAll<HTMLButtonElement>('.ft-dock .ftdock-fire')[a.row - 1]?.click()
+    }
+  }
+  const keyRef = useRef({ doTx, clearDx: clearDxAndContact, redecode: handleRedecode, frameKey })
+  keyRef.current = { doTx, clearDx: clearDxAndContact, redecode: handleRedecode, frameKey }
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
@@ -1036,21 +1132,32 @@ export function OperateCockpit({
       }
       const t = e.target as HTMLElement | null
       const tag = t?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true
+      if (framed) {
+        const action = ftKeyAction(e, typing, IS_MAC)
+        if (action) {
+          e.preventDefault()
+          // A held key acts once, as a click does: auto-repeat would flap TX On or the tune carrier.
+          if (!e.repeat) keyRef.current.frameKey(action)
+          return
+        }
+      }
+      if (typing) return
       if (e.key === 'F6') {
         e.preventDefault()
         keyRef.current.redecode()
         return
       }
-      const m = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([1-6])$/.exec(e.code) : null
+      const m = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey ? /^Digit([1-6])$/.exec(e.code) : null
       if (m) {
         e.preventDefault()
-        keyRef.current.doTx(Number(m[1]))
+        // A held Alt+digit fires its row once, as a click does: auto-repeat would start the CQ again and again.
+        if (!e.repeat) keyRef.current.doTx(Number(m[1]))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+  }, [active, framed])
 
   // Click-model props shared by every decode pane (Band Activity + Rx Freq in
   // both layouts) so select/ignore behave identically everywhere.
@@ -1297,6 +1404,7 @@ export function OperateCockpit({
             share={split != null && share != null ? share * split : undefined}
             close={closeProps(id)}
             lowFloor="--txmeters-pane-floor-ft"
+            digital
           />
         )
       case 'recall':
@@ -1467,9 +1575,27 @@ export function OperateCockpit({
   // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
   // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
   // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation }
+  // A box the operator kept, in the board frame: the cockpit's own box (its title, its picker, its ✕), exactly as the
+  // cockpit draws one, and nothing while FT is not the screen on screen.
+  const keptOnScreen = new Set<string>([...Object.values(keptBoxes), ...(boxes?.rail?.shows ?? [])])
+  const renderKeptBox = (box: string, entry: string): ReactNode =>
+    active && boxes && isBoxId(box) ? (
+      <CockpitBox
+        box={box}
+        cockpit="operate"
+        entry={entry}
+        source={boxes}
+        selection={boxSel}
+        onScreen={(e) => keptOnScreen.has(e)}
+        onPick={(e) => pickForBox(panels.setBox, boxes, box, e, entry)}
+        onRemove={() => setPanelState(box, 'removed')}
+        stacked={false}
+      />
+    ) : null
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox }
   const hasLogbook = onOpenLogbook != null
+  const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
   const frameActions = useMemo<FtFrameActions>(
     () => ({
@@ -1482,6 +1608,8 @@ export function OperateCockpit({
       onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
       onSpot: (call) => frameLive.current.openSpot(call),
       onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
+      onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
+      renderBox: (box, entry) => frameLive.current.renderKeptBox(box, entry),
       active,
       onTierChange: (next) => frameLive.current.onTierChange(next),
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
@@ -1495,17 +1623,27 @@ export function OperateCockpit({
       specialOp,
       onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
     }),
-    [dxCall, ignored, active, hasLogbook, hasSnap, wfState, specialOp],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
   const [headFill, setHeadFill] = useFtHeadFill()
   const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
-  const shownKey = FT_TOGGLED.filter((id) => shown(id as OperatePanelId)).join(',')
+  // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
+  // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
+  const signalOrder = useHighlightOrder()
+  const classicHighlight = useSignalHighlights().classic
+  // Needed on this band is kept unless unticked, and placed at every width once ticked (see `neededHere` above).
+  const shownKey = FT_TOGGLED.filter((id) => (id === 'neededBand' ? !neededOff : shown(id as OperatePanelId))).join(',')
+  // FT'S SAVED LAYOUT (features/widgets/ft/ftMigrate): the columns this layout was arranged in, the rail's side and
+  // the boxes the window keeps on screen (`keptBoxes`, above), read from the record as it is (never written).
+  const storedKey = JSON.stringify([place ?? null, keptBoxes, railLeft])
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))
-    return withHeadFill(ftBoardShown(ftFactoryBoard(layoutMode), (id) => on.has(id)), headFill)
-  }, [layoutMode, boardName, headFill, shownKey])
+    const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
+    const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1621,13 +1759,16 @@ export function OperateCockpit({
     ) : undefined
     return (
       <FtFrameProvider actions={frameActions}>
+        <SignalOrderProvider value={signalOrder}>
         <BoardFrame
           frame="ft"
           board={board}
           factory
           catalog={WIDGET_CATALOG}
+          highlight={classicHighlight ? 'classic' : undefined}
           renderWidget={renderFtWidget}
           tabLabel={ftTabLabel}
+          onCanvasTier={setCanvasTier}
           onHeadFill={setHeadFill}
           strip={
             <FtFrameStrip
@@ -1649,6 +1790,7 @@ export function OperateCockpit({
             />
           }
         />
+        </SignalOrderProvider>
         <FtBoardTools
           active={active}
           layout={layoutMode}

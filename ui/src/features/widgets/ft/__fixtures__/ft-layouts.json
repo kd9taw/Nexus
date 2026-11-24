@@ -1,0 +1,425 @@
+{
+  "_about": "FT panel records (nexus.panels.operate.main) exactly as the shipped writer stores them (features/panelState usePanelLayout, unchanged since 1.25), each after the steps it names, captured by driving that writer; railSide is the separate nexus.operate.railSide key. newerBuild is hand-made: a record a later build might write (version 3, a field this build does not know).",
+  "hidden": {
+    "steps": "⊞ Panels: untick Stations and the Callsign card",
+    "record": {
+      "v": 2,
+      "state": {
+        "stations": "removed",
+        "recall": "removed"
+      },
+      "share": {}
+    }
+  },
+  "rosterExtras": {
+    "steps": "Roster: tick Stations on (the other layout's pane)",
+    "record": {
+      "v": 2,
+      "state": {},
+      "share": {},
+      "extras": {
+        "roster": [
+          "stations"
+        ]
+      },
+      "places": {
+        "roster": {
+          "callRoster": {
+            "col": "a",
+            "order": 0
+          },
+          "recall": {
+            "col": "log",
+            "order": 0
+          },
+          "stats": {
+            "col": "log",
+            "order": 1
+          },
+          "txMetersPane": {
+            "col": "log",
+            "order": 2
+          },
+          "bandActivity": {
+            "col": "log",
+            "order": 3
+          },
+          "rxfreq": {
+            "col": "log",
+            "order": 4
+          },
+          "txmsgs": {
+            "col": "log",
+            "order": 5
+          },
+          "stations": {
+            "col": "log",
+            "order": 6
+          },
+          "recent": {
+            "col": "log",
+            "order": 7
+          },
+          "box1": {
+            "col": "log",
+            "order": 8
+          },
+          "box2": {
+            "col": "log",
+            "order": 9
+          },
+          "box3": {
+            "col": "log",
+            "order": 10
+          },
+          "box4": {
+            "col": "log",
+            "order": 11
+          },
+          "box5": {
+            "col": "log",
+            "order": 12
+          },
+          "box6": {
+            "col": "log",
+            "order": 13
+          }
+        }
+      }
+    }
+  },
+  "classicArranged": {
+    "steps": "Classic: ⊞ Arrange moves Rx Frequency right, into the side rail",
+    "record": {
+      "v": 2,
+      "state": {},
+      "share": {},
+      "places": {
+        "classic": {
+          "bandActivity": {
+            "col": "a",
+            "order": 0
+          },
+          "callRoster": {
+            "col": "a",
+            "order": 1
+          },
+          "txmsgs": {
+            "col": "b",
+            "order": 0
+          },
+          "recall": {
+            "col": "log",
+            "order": 0
+          },
+          "stats": {
+            "col": "log",
+            "order": 1
+          },
+          "txMetersPane": {
+            "col": "log",
+            "order": 2
+          },
+          "stations": {
+            "col": "log",
+            "order": 3
+          },
+          "recent": {
+            "col": "log",
+            "order": 4
+          },
+          "box1": {
+            "col": "log",
+            "order": 5
+          },
+          "box2": {
+            "col": "log",
+            "order": 6
+          },
+          "box3": {
+            "col": "log",
+            "order": 7
+          },
+          "box4": {
+            "col": "log",
+            "order": 8
+          },
+          "box5": {
+            "col": "log",
+            "order": 9
+          },
+          "box6": {
+            "col": "log",
+            "order": 10
+          },
+          "rxfreq": {
+            "col": "log",
+            "order": 11
+          }
+        }
+      }
+    }
+  },
+  "classicBoxes": {
+    "steps": "Classic: + Add a box twice in the side rail, the first set to Getting out",
+    "record": {
+      "v": 2,
+      "state": {
+        "box1": "docked",
+        "box2": "docked"
+      },
+      "share": {},
+      "places": {
+        "classic": {
+          "bandActivity": {
+            "col": "a",
+            "order": 0
+          },
+          "callRoster": {
+            "col": "a",
+            "order": 1
+          },
+          "rxfreq": {
+            "col": "b",
+            "order": 0
+          },
+          "txmsgs": {
+            "col": "b",
+            "order": 1
+          },
+          "recall": {
+            "col": "log",
+            "order": 0
+          },
+          "stats": {
+            "col": "log",
+            "order": 1
+          },
+          "txMetersPane": {
+            "col": "log",
+            "order": 2
+          },
+          "stations": {
+            "col": "log",
+            "order": 3
+          },
+          "recent": {
+            "col": "log",
+            "order": 4
+          },
+          "box3": {
+            "col": "log",
+            "order": 5
+          },
+          "box4": {
+            "col": "log",
+            "order": 6
+          },
+          "box5": {
+            "col": "log",
+            "order": 7
+          },
+          "box6": {
+            "col": "log",
+            "order": 8
+          },
+          "box1": {
+            "col": "log",
+            "order": 9
+          },
+          "box2": {
+            "col": "log",
+            "order": 10
+          }
+        }
+      },
+      "boxes": {
+        "box1": "getout",
+        "box2": "bandAdvisor"
+      }
+    }
+  },
+  "rosterArrangedBox": {
+    "steps": "Roster: move the Call Roster right, + Add a box in the first column",
+    "record": {
+      "v": 2,
+      "state": {
+        "box1": "docked"
+      },
+      "share": {},
+      "places": {
+        "roster": {
+          "box1": {
+            "col": "a",
+            "order": 0
+          },
+          "recall": {
+            "col": "log",
+            "order": 0
+          },
+          "stats": {
+            "col": "log",
+            "order": 1
+          },
+          "txMetersPane": {
+            "col": "log",
+            "order": 2
+          },
+          "bandActivity": {
+            "col": "log",
+            "order": 3
+          },
+          "rxfreq": {
+            "col": "log",
+            "order": 4
+          },
+          "txmsgs": {
+            "col": "log",
+            "order": 5
+          },
+          "stations": {
+            "col": "log",
+            "order": 6
+          },
+          "recent": {
+            "col": "log",
+            "order": 7
+          },
+          "box2": {
+            "col": "log",
+            "order": 8
+          },
+          "box3": {
+            "col": "log",
+            "order": 9
+          },
+          "box4": {
+            "col": "log",
+            "order": 10
+          },
+          "box5": {
+            "col": "log",
+            "order": 11
+          },
+          "box6": {
+            "col": "log",
+            "order": 12
+          },
+          "callRoster": {
+            "col": "log",
+            "order": 13
+          }
+        }
+      },
+      "boxes": {
+        "box1": "advisory"
+      }
+    }
+  },
+  "metersAndWaterfall": {
+    "steps": "untick TX meters, pop the waterfall out, tick Tx messages in Roster",
+    "record": {
+      "v": 2,
+      "state": {
+        "txmeters": "removed",
+        "waterfall": "popped"
+      },
+      "share": {},
+      "extras": {
+        "roster": [
+          "txmsgs"
+        ]
+      },
+      "places": {
+        "roster": {
+          "callRoster": {
+            "col": "a",
+            "order": 0
+          },
+          "recall": {
+            "col": "log",
+            "order": 0
+          },
+          "stats": {
+            "col": "log",
+            "order": 1
+          },
+          "txMetersPane": {
+            "col": "log",
+            "order": 2
+          },
+          "bandActivity": {
+            "col": "log",
+            "order": 3
+          },
+          "rxfreq": {
+            "col": "log",
+            "order": 4
+          },
+          "txmsgs": {
+            "col": "log",
+            "order": 5
+          },
+          "stations": {
+            "col": "log",
+            "order": 6
+          },
+          "recent": {
+            "col": "log",
+            "order": 7
+          },
+          "box1": {
+            "col": "log",
+            "order": 8
+          },
+          "box2": {
+            "col": "log",
+            "order": 9
+          },
+          "box3": {
+            "col": "log",
+            "order": 10
+          },
+          "box4": {
+            "col": "log",
+            "order": 11
+          },
+          "box5": {
+            "col": "log",
+            "order": 12
+          },
+          "box6": {
+            "col": "log",
+            "order": 13
+          }
+        }
+      }
+    }
+  },
+  "railLeft": {
+    "steps": "Side rail on the left, nothing else",
+    "record": null,
+    "railSide": "left"
+  },
+  "newerBuild": {
+    "steps": "hand-made: a later build's record",
+    "record": {
+      "v": 3,
+      "state": {
+        "stations": "removed"
+      },
+      "share": {},
+      "boards": {
+        "ft": "personal:1"
+      },
+      "places": {
+        "classic": {
+          "rxfreq": {
+            "col": "log",
+            "order": 0
+          }
+        }
+      }
+    }
+  }
+}

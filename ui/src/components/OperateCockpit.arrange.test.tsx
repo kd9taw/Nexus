@@ -289,7 +289,9 @@ describe('the large TX meters pane in FT', () => {
     expect(frame.getAttribute('data-fit')).toBe('fill')
     expect(frame.closest('aside.op-stack'), 'it stands in the rail').not.toBeNull()
     expect(frame.querySelector('.pane-body button, .pane-body input, .pane-body [role="slider"]')).toBeNull()
-    expect(frame.querySelectorAll('.ph-txneedle-needle')).toHaveLength(3)
+    // FT is digital: the pane draws its meters as bars and numbers, never needle faces (analogFaces.ts).
+    expect(frame.querySelector('.ph-txmeters')).not.toBeNull()
+    expect(frame.querySelectorAll('.ph-txneedle-needle')).toHaveLength(0)
     expect(frame.nextElementSibling?.getAttribute('role')).toBe('separator')
     // The QSO strip, with Stop TX, stays outside every pane.
     expect(document.querySelector('.cockpit-qso')?.closest('[data-pane]')).toBeNull()

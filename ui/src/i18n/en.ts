@@ -9860,6 +9860,9 @@ export const EN = {
   'settings.digital.preferRrr.label': 'Roger with RRR (not RR73)',
   'settings.digital.preferRrr.hint':
     'Acknowledge the final report with a bare RRR (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8 practice).',
+  'settings.digital.preferRrr.ft4': 'FT4 always sends RR73, as WSJT-X does.',
+  'settings.digital.preferRrr.compound':
+    '{{call}} is a compound call that is not on WSJT-X\'s short list of prefixes and suffixes, so, as in WSJT-X, it always sends RRR (FT4 still sends RR73).',
   'settings.digital.clearDxAfterLog.label': 'Clear DX call after logging',
   'settings.digital.clearDxAfterLog.hint':
     'Wipe the DX Call / DX Grid fields once a contact is logged (WSJT-X option, off by default).',
@@ -16489,4 +16492,17 @@ export const EN = {
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',
   'map.muf.qth.none': 'No band above 7 MHz open over a 3000 km hop',
   'map.layer.beam.label': 'Beam heading (rotator)',
+  'neededBand.title': 'Needed on this band',
+  'neededBand.count': '{{count}} now',
+  'neededBand.empty': 'Nothing needed on {{band}} right now',
+  'neededBand.board.label': 'Board',
+  'neededBand.board.title': 'Open the Needed board (Hunt ▸ Needed)',
+  'neededBand.list.aria': 'Stations heard now that fill a need on this band',
+  'neededBand.card.aria': '{{call}}, {{need}}, {{meta}}',
+  'neededBand.card.title': 'Click to select {{call}}; double-click to work it',
+  'frame.moved.memKeys.what': 'Recalling a favourite memory by key',
+  'frame.moved.memKeys.from': 'Ctrl+1 to Ctrl+9',
+  'frame.moved.memKeys.to': 'Ctrl+Shift+1 to Ctrl+Shift+9 (Ctrl+1 to Ctrl+6 now send FT\'s Tx rows)',
+  'signals.list.classic.label': 'Classic highlighting',
+  'signals.list.classic.hint': 'Fill the whole row in its meaning\'s colour, as WSJT-X does, instead of a bar at its edge and a faint wash. One switch for every feed that uses this list; Needed on this band keeps its bars.',
 } satisfies Record<string, Message>

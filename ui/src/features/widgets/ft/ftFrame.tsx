@@ -38,6 +38,11 @@ export interface FtFrameActions {
   onSpot?: (call: string) => void
   /** Open the Logbook at a call (the card's and the recent list's rows). */
   onOpenLogbook?: (call: string, id?: string | null) => void
+  /** Open the Needed section (Hunt ▸ Needed): the Board button of Needed on this band. Moves no rig. Absent: no button. */
+  onOpenNeeded?: () => void
+  /** A box the operator kept on FT (features/widgets/ft/ftMigrate), as the cockpit draws its boxes: its frame, title,
+   *  picker and ✕. Keys nothing (a box's widgets transmit nothing). Absent: the shared widget alone. */
+  renderBox?: (box: string, entry: string) => ReactNode
   /** A pane's ✕: hides that widget from this window's board (the ⊞ Panels list's own untick), with the note a hide
    *  that ends something carries. Absent: no ✕. */
   paneClose?: (widget: string) => { onRemove?: () => void; hideNote?: string }

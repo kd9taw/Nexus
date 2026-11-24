@@ -132,7 +132,7 @@ fn rr73_and_73_to_a_nonstandard_call_are_wsjtxs_bit_for_bit() {
         );
 
         // The same, with RRR in place of RR73 (Settings: prefer RRR); WSJT-X answers our RRR with
-        // its 73 (9210-9215).
+        // its 73 (9210-9215). FT4 always sends RR73 (WSJT-X's FT4 switch sets `m_send_RR73`).
         let mut e = Engine::new(ME, MY_GRID, 0);
         let mut s = e.settings().clone();
         s.prefer_rrr = true;
@@ -144,7 +144,12 @@ fn rr73_and_73_to_a_nonstandard_call_are_wsjtxs_bit_for_bit() {
         let (at, _) = key_next(&mut e, at + 2);
         e.ingest_decodes_for_test(&[heard(&off_air("K1ABC <W9XYZ/M> R-07"))], at + 1);
         let (at, rrr) = key_next(&mut e, at + 2);
-        overs.push(("Tx4 RRR", rrr, "W9XYZ/M <K1ABC> RRR", "i3=4"));
+        let want = if tier == Tier::Ft4 {
+            "W9XYZ/M <K1ABC> RR73"
+        } else {
+            "W9XYZ/M <K1ABC> RRR"
+        };
+        overs.push(("Tx4 RRR", rrr, want, "i3=4"));
         e.ingest_decodes_for_test(&[heard(&off_air("<K1ABC> W9XYZ/M 73"))], at + 1);
         let log = e.stored_log();
         assert_eq!(
@@ -521,4 +526,368 @@ fn free_text_goes_out_as_wsjtxs_message_for_the_two_calls() {
             tier_name(tier)
         );
     }
+}
+
+/// WSJT-X's Tx4 RR73/RRR choice (`widgets/mainwindow.cpp` `on_txrb4_doubleClicked`, `readSettings`, and FT4's
+/// `m_send_RR73=true`): RR73 is refused while my call is a compound call off the short list, and FT4 always sends
+/// RR73. Run from a CQ: the partner answers with its grid, then its roger and report, and our Tx4 is read off the air.
+#[test]
+fn tx4_follows_wsjtxs_compound_call_rule_and_ft4s_rr73() {
+    let tx4 = |me: &str, tier: Tier, prefer_rrr: bool| -> String {
+        let mut e = Engine::new(me, MY_GRID, 0);
+        let mut s = e.settings().clone();
+        s.prefer_rrr = prefer_rrr;
+        e.apply_settings(s);
+        e.set_tier(tier);
+        e.start_cq(None).expect("Call CQ");
+        let (at, _) = key_next(&mut e, 0);
+        let to_me = if me.contains('/') {
+            format!("<{me}>")
+        } else {
+            me.to_string()
+        };
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ EN37")))], at + 1);
+        let (at, _) = key_next(&mut e, at + 2);
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ R-07")))], at + 1);
+        key_next(&mut e, at + 2).1
+    };
+    let last = |t: &str| t.rsplit(' ').next().unwrap_or("").to_string();
+    // Control: a plain call in FT8 sends what Settings says.
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, false)), "RR73");
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, true)), "RRR");
+    // A compound call off the short list: RRR in FT8 whatever Settings says.
+    assert_eq!(
+        last(&tx4("K1ABC/MM", Tier::Ft8, false)),
+        "RRR",
+        "K1ABC/MM in FT8"
+    );
+    // FT4 is always RR73, Settings' RRR and a compound call included.
+    assert_eq!(
+        last(&tx4("K1ABC", Tier::Ft4, true)),
+        "RR73",
+        "FT4 with RRR set"
+    );
+    assert_eq!(
+        last(&tx4("K1ABC/MM", Tier::Ft4, false)),
+        "RR73",
+        "K1ABC/MM in FT4"
+    );
+}
+
+/// The same rule when this station calls the partner (`call_station`, the other place a station starts): the partner
+/// answers with its roger and report straight away, and our Tx4 is read off the air.
+#[test]
+fn tx4_follows_wsjtxs_rule_when_calling_a_station() {
+    let tx4 = |me: &str, tier: Tier, prefer_rrr: bool| -> String {
+        let mut e = Engine::new(me, MY_GRID, 0);
+        let mut s = e.settings().clone();
+        s.prefer_rrr = prefer_rrr;
+        e.apply_settings(s);
+        e.set_tier(tier);
+        e.call_station("W9XYZ");
+        let to_me = if me.contains('/') {
+            format!("<{me}>")
+        } else {
+            me.to_string()
+        };
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ R-07")))], 3);
+        key_next(&mut e, 4).1
+    };
+    let last = |t: &str| t.rsplit(' ').next().unwrap_or("").to_string();
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, false)), "RR73");
+    assert_eq!(last(&tx4("K1ABC", Tier::Ft8, true)), "RRR");
+    assert_eq!(
+        last(&tx4("K1ABC/MM", Tier::Ft8, false)),
+        "RRR",
+        "K1ABC/MM in FT8"
+    );
+    assert_eq!(
+        last(&tx4("K1ABC", Tier::Ft4, true)),
+        "RR73",
+        "FT4 with RRR set"
+    );
+}
+
+/// The same rule for the next caller in a CQ run, where the engine starts a fresh CQ station: after F4 / Clear DX
+/// (`clear_dx_call`) and after a completed contact (the run resumes calling CQ). The second caller answers with its
+/// grid, then its roger and report, and our Tx4 to it is read off the air.
+#[test]
+fn tx4_follows_wsjtxs_rule_for_the_next_caller_in_a_cq_run() {
+    let next_tx4 = |me: &str, prefer_rrr: bool, clear: bool| -> String {
+        let mut e = Engine::new(me, MY_GRID, 0);
+        let mut s = e.settings().clone();
+        s.prefer_rrr = prefer_rrr;
+        // The run goes on after a contact (Settings: Disable Tx after 73 off).
+        s.disable_tx_after_73 = false;
+        e.apply_settings(s);
+        e.set_tier(Tier::Ft8);
+        e.start_cq(None).expect("Call CQ");
+        let to_me = if me.contains('/') {
+            format!("<{me}>")
+        } else {
+            me.to_string()
+        };
+        let (at, _) = key_next(&mut e, 0);
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ EN37")))], at + 1);
+        let (mut at, _) = key_next(&mut e, at + 2);
+        if clear {
+            // WSJT-X's Clear DX also turns Enable Tx off (`auto_tx_mode(false)`); the operator turns it back on.
+            e.clear_dx_call();
+            e.set_tx_enabled(true);
+        } else {
+            e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ R-07")))], at + 1);
+            let (a, _) = key_next(&mut e, at + 2);
+            e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W9XYZ 73")))], a + 1);
+            at = a + 2;
+        }
+        let (at, cq) = key_next(&mut e, at + 2);
+        assert!(
+            cq.starts_with("CQ"),
+            "{me} clear={clear}: back to CQ, sent {cq:?}"
+        );
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W8ABC EN61")))], at + 1);
+        let (at, _) = key_next(&mut e, at + 2);
+        e.ingest_decodes_for_test(&[heard(&off_air(&format!("{to_me} W8ABC R-05")))], at + 1);
+        let tx4 = key_next(&mut e, at + 2).1;
+        tx4.rsplit(' ').next().unwrap_or("").to_string()
+    };
+    for clear in [true, false] {
+        assert_eq!(next_tx4("K1ABC", false, clear), "RR73", "clear={clear}");
+        assert_eq!(next_tx4("K1ABC", true, clear), "RRR", "clear={clear}");
+        assert_eq!(
+            next_tx4("K1ABC/MM", false, clear),
+            "RRR",
+            "K1ABC/MM clear={clear}"
+        );
+    }
+}
+
+/// A CQ from `me` (FT8 unless `tier` says FT4), W9XYZ answering with its grid, our report out: the QSO waits for
+/// W9XYZ's roger. Returns the engine and the slot our report went at.
+fn awaiting_its_roger(me: &str, tier: Tier, prefer_rrr: bool) -> (Engine, u64) {
+    let mut e = Engine::new(me, MY_GRID, 0);
+    let mut s = e.settings().clone();
+    s.prefer_rrr = prefer_rrr;
+    e.apply_settings(s);
+    e.set_tier(tier);
+    e.start_cq(None).expect("Call CQ");
+    let (at, _) = key_next(&mut e, 0);
+    e.ingest_decodes_for_test(&[heard(&off_air(&format!("{me} W9XYZ EN37")))], at + 1);
+    let (at, _) = key_next(&mut e, at + 2);
+    (e, at)
+}
+
+fn set_rrr(e: &mut Engine, rrr: bool) {
+    let mut s = e.settings().clone();
+    s.prefer_rrr = rrr;
+    e.apply_settings(s);
+}
+
+fn last_word(t: &str) -> &str {
+    t.rsplit(' ').next().unwrap_or("")
+}
+
+/// WSJT-X applies a changed RRR/RR73 choice at once (`on_txrb4_doubleClicked` → `genStdMsgs` rewrites Tx4, and
+/// auto-sequencing sends Tx4 as it then reads). So does the live sequencer: Settings, Alt+R or Ctrl+R changed in the
+/// middle of a contact, before our Tx4, decides the Tx4 that goes out, both ways.
+#[test]
+fn a_roger_choice_changed_mid_qso_decides_the_next_tx4() {
+    for from_rrr in [false, true] {
+        let (mut e, at) = awaiting_its_roger("K1ABC", Tier::Ft8, from_rrr);
+        set_rrr(&mut e, !from_rrr);
+        e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+        let sent = key_next(&mut e, at + 2).1;
+        let want = if from_rrr { "RR73" } else { "RRR" };
+        assert_eq!(last_word(&sent), want, "from rrr={from_rrr}: sent {sent}");
+    }
+}
+
+/// The same when the change lands after W9XYZ's roger is decoded but before our Tx4 keys: the Tx4 the sequencer has
+/// chosen, not yet on the air, is the new one.
+#[test]
+fn a_roger_choice_changed_before_our_tx4_keys_rewrites_it() {
+    for from_rrr in [false, true] {
+        let (mut e, at) = awaiting_its_roger("K1ABC", Tier::Ft8, from_rrr);
+        e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+        set_rrr(&mut e, !from_rrr);
+        let sent = key_next(&mut e, at + 2).1;
+        let want = if from_rrr { "RR73" } else { "RRR" };
+        assert_eq!(last_word(&sent), want, "from rrr={from_rrr}: sent {sent}");
+    }
+}
+
+/// An FT8 <-> FT4 switch in the middle of a contact, before our Tx4, decides it too: FT4 is always RR73, and back in
+/// FT8 the setting's RRR returns.
+#[test]
+fn an_ft8_ft4_switch_mid_qso_decides_the_next_tx4() {
+    for (from, to, want) in [
+        (Tier::Ft8, Tier::Ft4, "RR73"),
+        (Tier::Ft4, Tier::Ft8, "RRR"),
+    ] {
+        let (mut e, at) = awaiting_its_roger("K1ABC", from, true);
+        e.set_tier(to);
+        assert!(
+            e.snapshot().qso.is_some(),
+            "{from:?} -> {to:?}: the contact goes on"
+        );
+        // A mode switch turns Enable Tx off; the operator turns it back on for the rest of the contact.
+        assert!(
+            !e.tx_enabled(),
+            "{from:?} -> {to:?}: the switch halts TX, as before"
+        );
+        e.set_tx_enabled(true);
+        e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+        let sent = key_next(&mut e, at + 2).1;
+        assert_eq!(last_word(&sent), want, "{from:?} -> {to:?}: sent {sent}");
+    }
+}
+
+/// A repeat of our Tx4 sends what Tx4 now says, as WSJT-X's next over does (auto-sequencing sends Tx4 as it reads
+/// after `genStdMsgs` rewrote it); the over already on the air is never touched. RRR on the air, then RR73 chosen:
+/// the next over is RR73, once, and W9XYZ's 73 closes and logs the contact. (This station calls W9XYZ, which answers
+/// with its roger and report: a contact outside a CQ run, where an RRR repeats each over until the partner closes.)
+#[test]
+fn the_next_repeat_of_our_rrr_sends_rr73_once_chosen() {
+    let mut e = Engine::new("K1ABC", MY_GRID, 0);
+    set_rrr(&mut e, true);
+    e.set_tier(Tier::Ft8);
+    e.call_station("W9XYZ");
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], 3);
+    let (at, first) = key_next(&mut e, 4);
+    assert_eq!(first, "W9XYZ K1ABC RRR");
+    set_rrr(&mut e, false);
+    e.ingest_decodes_for_test(&[], at + 1);
+    let (at, again) = key_next(&mut e, at + 2);
+    assert_eq!(
+        again, "W9XYZ K1ABC RR73",
+        "the next repeat is what Tx4 now says"
+    );
+    e.ingest_decodes_for_test(&[], at + 1);
+    let after = (at + 2..at + 6).find_map(|s| keyed(&mut e, s));
+    assert!(
+        after.as_deref().is_none_or(|t| !t.ends_with("RR73")),
+        "an RR73 goes once: {after:?}"
+    );
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ 73"))], at + 7);
+    let log = e.stored_log();
+    assert_eq!(
+        log.iter().map(|r| r.call.as_str()).collect::<Vec<_>>(),
+        ["W9XYZ"],
+        "the 73 closes and logs it"
+    );
+}
+
+/// The other way: our RR73 has gone, W9XYZ asks again with its roger and report (our RR73 is queued again), and RRR
+/// is chosen before it keys: the repeat is RRR, which then repeats as an RRR does. (This station calls W9XYZ, and
+/// Enable Tx stays on after our RR73: Settings' Disable Tx after 73 off.)
+#[test]
+fn a_requeued_rr73_sends_rrr_once_chosen() {
+    let mut e = Engine::new("K1ABC", MY_GRID, 0);
+    let mut s = e.settings().clone();
+    s.disable_tx_after_73 = false;
+    e.apply_settings(s);
+    e.set_tier(Tier::Ft8);
+    e.call_station("W9XYZ");
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], 3);
+    let (at, first) = key_next(&mut e, 4);
+    assert_eq!(first, "W9XYZ K1ABC RR73");
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+    set_rrr(&mut e, true);
+    let (at, again) = key_next(&mut e, at + 2);
+    assert_eq!(
+        again, "W9XYZ K1ABC RRR",
+        "the re-queued roger is what Tx4 now says"
+    );
+    e.ingest_decodes_for_test(&[], at + 1);
+    let (_, third) = key_next(&mut e, at + 2);
+    assert_eq!(third, again, "an RRR repeats");
+}
+
+/// The same in a CQ run, where our RR73 has gone and the run is back on CQ: W9XYZ's repeated roger and report earns
+/// one more closing over (the late answer), and it is what Tx4 now says. (An RRR is not a 73 message and repeats in
+/// the contact itself, so only an RR73 leaves a late answer behind.)
+#[test]
+fn a_late_answer_in_a_cq_run_sends_what_tx4_now_says() {
+    let (mut e, at) = awaiting_its_roger("K1ABC", Tier::Ft8, false);
+    // The run goes on after our RR73 (Settings: Disable Tx after 73 off).
+    let mut s = e.settings().clone();
+    s.disable_tx_after_73 = false;
+    e.apply_settings(s);
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+    let (at, first) = key_next(&mut e, at + 2);
+    assert_eq!(first, "W9XYZ K1ABC RR73");
+    e.ingest_decodes_for_test(&[], at + 1); // W9XYZ's over: nothing copied
+    let (at, cq) = key_next(&mut e, at + 2);
+    assert!(cq.starts_with("CQ"), "back on CQ: {cq}");
+    set_rrr(&mut e, true);
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+    let late = (at + 2..at + 8)
+        .filter_map(|s| keyed(&mut e, s))
+        .find(|t| t.starts_with("W9XYZ"))
+        .expect("the late answer keys");
+    assert_eq!(
+        late, "W9XYZ K1ABC RRR",
+        "the late answer is what Tx4 now says"
+    );
+}
+
+/// A changed choice moves only the roger: our Tx4 keys in the same slot (the same parity) as without the change, the
+/// DX call is kept, and the rewritten roger then follows its own rule — an RR73 goes once, an RRR repeats as one set
+/// from the start does.
+#[test]
+fn a_changed_choice_keeps_the_slot_and_the_rewritten_roger_behaves_as_its_own() {
+    for from_rrr in [false, true] {
+        let (mut plain, at0) = awaiting_its_roger("K1ABC", Tier::Ft8, from_rrr);
+        plain.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at0 + 1);
+        let (slot_plain, _) = key_next(&mut plain, at0 + 2);
+
+        let (mut e, at) = awaiting_its_roger("K1ABC", Tier::Ft8, from_rrr);
+        assert_eq!(at, at0);
+        e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+        let dx_before = e.snapshot().qso.map(|q| q.dxcall);
+        set_rrr(&mut e, !from_rrr);
+        assert_eq!(e.snapshot().qso.map(|q| q.dxcall), dx_before, "DX kept");
+        let (slot, sent) = key_next(&mut e, at + 2);
+        assert_eq!(
+            slot, slot_plain,
+            "from_rrr={from_rrr}: same slot/parity as without the change"
+        );
+        if from_rrr {
+            assert_eq!(last_word(&sent), "RR73");
+            // RR73 goes once: the next slots key no RR73 again.
+            let again = (slot + 1..slot + 5).find_map(|s| keyed(&mut e, s));
+            assert!(
+                again.as_deref().is_none_or(|t| !t.ends_with("RR73")),
+                "RR73 repeated: {again:?}"
+            );
+        } else {
+            assert_eq!(last_word(&sent), "RRR");
+            e.ingest_decodes_for_test(&[], slot + 1);
+            let (_, again) = key_next(&mut e, slot + 2);
+            // Baseline: RRR set from the start, no change.
+            let (mut b, bt) = awaiting_its_roger("K1ABC", Tier::Ft8, true);
+            b.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], bt + 1);
+            let (bs, _) = key_next(&mut b, bt + 2);
+            b.ingest_decodes_for_test(&[], bs + 1);
+            let (_, bagain) = key_next(&mut b, bs + 2);
+            assert_eq!(
+                again, bagain,
+                "a rewritten RRR behaves as an RRR set from the start"
+            );
+        }
+    }
+}
+
+/// A Tx4 the operator queued by clicking its row is the operator's: a changed choice does not overwrite it.
+#[test]
+fn a_tx4_the_operator_clicked_is_not_overwritten() {
+    let (mut e, at) = awaiting_its_roger("K1ABC", Tier::Ft8, false);
+    e.ingest_decodes_for_test(&[heard(&off_air("K1ABC W9XYZ R-07"))], at + 1);
+    e.override_next_tx("W9XYZ", None, "W9XYZ K1ABC RRR");
+    set_rrr(&mut e, false);
+    let sent = key_next(&mut e, at + 2).1;
+    assert_eq!(
+        sent, "W9XYZ K1ABC RRR",
+        "the clicked RRR goes, not the setting's RR73"
+    );
 }

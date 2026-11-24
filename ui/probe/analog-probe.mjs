@@ -2,7 +2,8 @@
 //
 // THE RULE (src/analogFaces.ts, which this probe loads through Vite so it judges exactly as its jsdom twin,
 // components/noAnalogDigital.test.tsx, does): no needle, dial or segment face in any digital cockpit (FT, Tempo, RTTY,
-// PSK, JTTY, JS8, SSTV, APRS) as shipped. The one named exception is the large TX Meters pane of FT and SSTV, ticked on.
+// PSK, JTTY, JS8, SSTV, APRS), as shipped and under every setting. No exception (the operator, 2026-11-22): the large
+// TX Meters pane of FT and SSTV draws bars and numbers. The rotator's compass is not an analog face (a bearing).
 //
 // WHAT IT RUNS: the REAL app (probe/realapp.mjs) on every digital route, with fresh storage (every default) and a radio
 // on the air that reports every meter (`probe.radio`: power, ALC and its zone, SWR on a verified scale, compression,
@@ -15,14 +16,12 @@
 // TX meters are on screen as bars on the routes that draw them (a radio that never keyed would make "no needle"
 // vacuous); a route that draws no TX meters at all is named in the output.
 //
-// THE EXCEPTION, held as well: FT and SSTV with the large pane ticked in ⊞ Panels draw faces, and every one is inside
-// the pane (the rule admits them, and only there).
+// THE LARGE PANE, held as well: FT and SSTV with the large pane ticked in ⊞ Panels draw no face, in it or anywhere.
 //
 // THE CONTROL, run every time: a needle face planted in FT's QSO strip at 1920×1080 must be caught.
 //
-// REPORTED, NOT ASSERTED (the FT step of the redesign turns it into an assertion): with Settings ▸ Workspace ▸ TX
-// meters at Needle — today one app-global setting — each digital route is measured again and the faces it draws
-// on screen outside the large pane are printed as KNOWN.
+// UNDER EVERY SETTING: with Settings ▸ Workspace ▸ TX meters at Needle (Phone's and CW's look, stored app-wide),
+// each digital route is measured again, and a face it draws on screen is a RED.
 //
 // ANALOG_VIEWS=operate,sstv narrows a local run.
 //
@@ -50,7 +49,7 @@ const MEASURE = `(() => {
     const host = el.closest('[data-pane], [data-widget], .cockpit-qso, .cockpit-txstrip, .cockpit-header, .radio-line, .cockpit-txdock, main')
     return { face: (el.getAttribute('data-analog-face') || el.getAttribute('class') || el.tagName).split(' ')[0],
       where: host ? (host.getAttribute('data-pane') || host.className.toString().split(' ')[0]) : 'document',
-      inPane: el.closest(${JSON.stringify(rule.NEEDLE_PANE_SELECTOR)}) != null, shown: el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 }
+      inPane: el.closest('[data-pane="txMetersPane"]') != null, shown: el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 }
   })
   const vis = (el) => el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
   const meters = [...document.querySelectorAll('.ph-txmeters, .cq-telemetry')].filter(vis).length
@@ -109,34 +108,37 @@ try {
   for (const v of noMeters) console.log(`analog-probe: note — ${v} drew no TX meters at one size or more (the route has none there, so its "no face" is about the rest of the screen)`)
   if (VIEWS.includes('operate') && noMeters.has('operate')) { console.error('analog-probe: FT drew no TX meters with the radio on the air: the stock case is not the one the rule is about'); code = code || 2 }
 
-  // THE EXCEPTION: FT and SSTV with the large pane ticked.
-  for (const view of rule.NEEDLE_PANE_VIEWS.filter((v) => VIEWS.includes(v))) {
-    const rows = await sweep(view, 'dark', [SPEC[1].size], {}, TICK)
-    for (const [s, m, did] of rows) {
-      const inPane = m?.faces.filter((f) => f.inPane) ?? [], outside = m?.faces.filter((f) => !f.inPane) ?? []
-      console.log(`analog-probe: EXCEPTION ${view} at ${s.name}, the large pane ${did}: ${inPane.length} face(s) inside it${outside.length ? `, OUTSIDE: ${fmt(outside)}` : ''}`)
-      if (did == null || !inPane.length) { console.error(`analog-probe: ${view}: the large pane could not be ticked on or drew no face — the exception is not exercised`); code = code || 2 }
-      if (outside.length) { console.error(`analog-probe: RED ${view} with the large pane on: faces outside it: ${fmt(outside)}`); reds++ }
+  // THE LARGE PANE: FT and SSTV with it ticked, with Needle stored too: no face at all.
+  for (const view of ['operate', 'sstv'].filter((v) => VIEWS.includes(v))) {
+    for (const storage of [{}, { 'nexus-txmeter-style': 'needle' }]) {
+      const rows = await sweep(view, 'dark', [SPEC[1].size], storage, TICK)
+      for (const [s, m, did] of rows) {
+        const look = storage['nexus-txmeter-style'] ? 'Needle stored' : 'nothing stored'
+        console.log(`analog-probe: LARGE PANE ${view} at ${s.name} (${look}), the pane ${did}: ${m?.faces.length ? fmt(m.faces) : 'no face'}`)
+        if (did == null) { console.error(`analog-probe: ${view}: the large pane could not be ticked on — the case is not exercised`); code = code || 2 }
+        if (m?.faces.length) { console.error(`analog-probe: RED ${view} with the large pane on (${look}): ${fmt(m.faces)}`); reds++ }
+      }
     }
   }
-  if (reds) code = code || 1
 
   // THE CONTROL: a needle planted in FT's strip.
   if (VIEWS.includes('operate')) {
     const [[s, m, did]] = await sweep('operate', 'dark', [SPEC[1].size], {}, PLANT)
-    const caught = did === 1 && m && m.faces.some((f) => !f.inPane)
+    const caught = did === 1 && m && m.faces.length > 0
     console.log(`analog-probe: CONTROL a needle planted in FT's strip at ${s.name}: ${m ? fmt(m.faces) || 'nothing seen' : 'never drew'}${caught ? ' — caught' : ''}`)
     if (!caught) { console.error('analog-probe: CONTROL FAILED — a needle in FT was not caught; the check cannot fail'); code = code || 1 }
   }
 
-  // KNOWN, REPORTED: the app-global Needle look.
+  // UNDER EVERY SETTING: the app-global Needle look (Phone's and CW's) reaches no digital route.
   for (const view of VIEWS) {
     const [[s, m]] = await sweep(view, 'dark', [SPEC[1].size], { 'nexus-txmeter-style': 'needle' })
-    // On screen only: every keep-alive cockpit is mounted, so the hidden ones' strips would be counted on every route.
-    const outside = m?.faces.filter((f) => !f.inPane && f.shown) ?? []
-    console.log(`analog-probe: KNOWN (the FT step makes this an assertion) ${view} at ${s.name} with the TX meters' look at Needle: ${outside.length ? fmt(outside) : 'no face'}`)
+    // On screen only: every keep-alive cockpit is mounted, Phone's and CW's among them, and theirs may draw needles.
+    const shown = m?.faces.filter((f) => f.shown) ?? []
+    console.log(`analog-probe: NEEDLE STORED ${view} at ${s.name}: ${shown.length ? fmt(shown) : 'no face'}`)
+    if (shown.length) { console.error(`analog-probe: RED ${view} with the TX meters' look at Needle: ${fmt(shown)}`); reds++ }
   }
-  if (code === 0) console.log(`analog-probe: PASS — ${VIEWS.length} digital routes × ${THEMES.length} themes × ${SIZES.length} sizes draw no analog face with every meter on the air; the large pane's faces stay inside it; the planted needle caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  if (reds) code = code || 1
+  if (code === 0) console.log(`analog-probe: PASS — ${VIEWS.length} digital routes × ${THEMES.length} themes × ${SIZES.length} sizes draw no analog face with every meter on the air, the large pane ticked on and Needle stored included; the planted needle caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {
   await app.stop()

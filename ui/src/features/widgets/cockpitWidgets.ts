@@ -47,6 +47,7 @@ import {
   WaterfallWidget,
 } from './ft/FtWidgets'
 import { RadioLineWidget } from './ft/RadioLine'
+import { NeededBandWidget } from './ft/NeededBand'
 import { RADIO_WIDGETS } from './radio/radioWidgets'
 import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
 
@@ -99,7 +100,8 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
 /** Every cockpit widget. Typed `as const` so the registry's compile-time guard reads each id as written.
  *
  *  FT's panes (features/widgets/ft/FtWidgets), with the ids the FT cockpit's panel record already uses.
- *  The five that work a station on a double-click are senders and stand in the FT frame only. The links
+ *  The six that work a station on a double-click are senders and stand in the FT frame only (Needed on this
+ *  band, the one new sender, works a card exactly as the roster works a row). The links
  *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
  *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
 export const COCKPIT_WIDGETS = [
@@ -109,6 +111,7 @@ export const COCKPIT_WIDGETS = [
   { id: 'callRoster', title: () => t('operate.panel.callRoster'), role: 'fill', weight: 1.2, minWidthEm: 30, minHeightEm: 8, usefulWidthEm: 62, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: CallRosterWidget },
   { id: 'bandActivity', title: () => t('operate.panel.bandActivity'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandActivityWidget },
   { id: 'rxfreq', title: () => t('operate.panel.rxfreq'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RxFrequencyWidget },
+  { id: 'neededBand', title: () => t('neededBand.title'), role: 'fill', weight: 1, minWidthEm: 15, minHeightEm: 8, usefulWidthEm: 24, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: NeededBandWidget },
   { id: 'stations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: StationsWidget },
   { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },

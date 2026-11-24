@@ -23,6 +23,7 @@ import { openQrzPage } from '../api'
 import type { QsoStatus } from '../types'
 import { formatReport } from '../txMessages'
 import { upperTyped } from '../typedInput'
+import { keyChord } from '../platform'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import type { FtTxMachine } from './useFtTxMachine'
@@ -102,7 +103,8 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
   return (
     <section className="cockpit-txdock ft-dock" data-dock-form={form} data-fold={fold ? 'on' : undefined} aria-label={t('operate.dock.aria')}>
       <div className="ftdock-keys">
-        <button type="button" className="ftdock-key" onClick={tx.handleGenerate} title={t('operate.tx.generate.title')}>
+        {/* The key hints are the FT screen's keys (components/ftKeys), named in the tooltip and to assistive technology. */}
+        <button type="button" className="ftdock-key" onClick={tx.handleGenerate} title={`${t('operate.tx.generate.title')} · ${keyChord(['alt'], 'G')}`} aria-keyshortcuts="Alt+G">
           {t('operate.tx.generate.label')}
         </button>
         <button type="button" className="ftdock-key" onClick={tx.clearDxAndContact} title={t('operate.tx.clear.title')}>
@@ -119,7 +121,9 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
               className={`ftdock-fire${n === 6 ? ' ftdock-cq' : ''}`}
               disabled={disabled}
               onClick={() => tx.doTx(n)}
+              // The row's tooltip is TxPanel's own (FtDock.test); its keys are named to assistive technology.
               title={n === 6 ? t('operate.tx.callCq.title') : t('operate.tx.send.title', { n })}
+              aria-keyshortcuts={`Control+${n} Alt+${n}`}
             >
               {TX_ROW} {n}
             </button>
@@ -214,7 +218,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
               className="ftdock-logbtn"
               onClick={onLog}
               disabled={!onLog || (!qso?.dxcall && logWaiting === 0)}
-              title={logWaiting > 0 ? t('operate.strip.log.titleWaiting', { count: logWaiting }) : t('operate.strip.log.title')}
+              title={`${logWaiting > 0 ? t('operate.strip.log.titleWaiting', { count: logWaiting }) : t('operate.strip.log.title')} · ${keyChord(['alt'], 'Q')}`}
               aria-label={logWaiting > 0 ? t('operate.strip.log.ariaWaiting', { count: logWaiting }) : undefined}
             >
               {t('operate.strip.log.label')}
@@ -230,7 +234,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
         <div className="ftdock-log-line">
           <span className="ftdock-log-label">{t('operate.dock.log')}</span>
           <span className="ftdock-lookup">{lookup}</span>
-          <button type="button" className="ftdock-qrz" disabled={!call} onClick={() => void openQrzPage(call).catch(() => {})} title={t('operate.dock.qrz.title')}>
+          <button type="button" className="ftdock-qrz" disabled={!call} onClick={() => void openQrzPage(call).catch(() => {})} title={`${t('operate.dock.qrz.title')} · ${keyChord(['ctrl'], 'L')}`} aria-keyshortcuts="Control+L">
             {QRZ}
           </button>
           <button

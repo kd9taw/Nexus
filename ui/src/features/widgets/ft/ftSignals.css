@@ -1,0 +1,235 @@
+/* THE SIGNALS IN FT'S FEEDS — how the rows of FT's feeds in its board frame paint the meaning that colours
+   them (features/needSignals `leadSignal`, marked `data-signal` on the row by a feed inside the frame's
+   features/signalOrder provider), from the tokens the document's one writer puts on <html>
+   (features/signalTokens). Imported by FT's boards (features/widgets/ft/ftBoards), so it is loaded wherever
+   FT's frame is drawn. Every rule is under the frame, so the same feeds anywhere else keep their own look.
+
+   THE CONTRACT
+   1. A ROW'S FIVE TOKENS come from its meaning: `--sig-bar`, `--sig-wash` and `--sig-ink` (the calm look,
+      fitted to the theme on screen) and `--sig-fill`, `--sig-fill-ink` (Classic, the source colour and the
+      preset's lettering). The watch list's meaning takes the operator's own colour (`--need-watch`, which a
+      watched row carries).
+   2. CALM (the default): a bar at the row's left edge in `--sig-bar`, the row washed in `--sig-wash`, the tags
+      edged in their meaning's bar. A row no meaning colours (nothing on in the list, or a tag-only need) is
+      neutral: the old need, CQ and new-row tints do not reach into the frame.
+   3. CLASSIC (`data-highlight='classic'` on the frame): the row filled with `--sig-fill` and lettered in
+      `--sig-fill-ink`, as WSJT-X does; Needed on this band keeps its bar and tag (a wall of filled cards reads
+      as nothing).
+   4. COLOUR ONLY. Every declaration here is a colour, a background or a shadow; the bars ride borders the
+      rows already have or an inset shadow, so switching between the looks moves no box (ftSignals.test.ts
+      reads it from the parsed sheet). A token that is not written yet falls back to no colour. */
+
+/* 1. The row's tokens, by its meaning. */
+main.board-frame[data-frame='ft'] [data-signal='my-call'] {
+  --sig-bar: var(--sig-my-call-bar);
+  --sig-wash: var(--sig-my-call-wash);
+  --sig-ink: var(--sig-my-call-ink);
+  --sig-fill: var(--sig-my-call-fill);
+  --sig-fill-ink: var(--sig-my-call-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-dxcc'] {
+  --sig-bar: var(--sig-new-dxcc-bar);
+  --sig-wash: var(--sig-new-dxcc-wash);
+  --sig-ink: var(--sig-new-dxcc-ink);
+  --sig-fill: var(--sig-new-dxcc-fill);
+  --sig-fill-ink: var(--sig-new-dxcc-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-dxcc-band'] {
+  --sig-bar: var(--sig-new-dxcc-band-bar);
+  --sig-wash: var(--sig-new-dxcc-band-wash);
+  --sig-ink: var(--sig-new-dxcc-band-ink);
+  --sig-fill: var(--sig-new-dxcc-band-fill);
+  --sig-fill-ink: var(--sig-new-dxcc-band-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-zone'] {
+  --sig-bar: var(--sig-new-zone-bar);
+  --sig-wash: var(--sig-new-zone-wash);
+  --sig-ink: var(--sig-new-zone-ink);
+  --sig-fill: var(--sig-new-zone-fill);
+  --sig-fill-ink: var(--sig-new-zone-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-zone-band'] {
+  --sig-bar: var(--sig-new-zone-band-bar);
+  --sig-wash: var(--sig-new-zone-band-wash);
+  --sig-ink: var(--sig-new-zone-band-ink);
+  --sig-fill: var(--sig-new-zone-band-fill);
+  --sig-fill-ink: var(--sig-new-zone-band-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-grid'] {
+  --sig-bar: var(--sig-new-grid-bar);
+  --sig-wash: var(--sig-new-grid-wash);
+  --sig-ink: var(--sig-new-grid-ink);
+  --sig-fill: var(--sig-new-grid-fill);
+  --sig-fill-ink: var(--sig-new-grid-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-grid-band'] {
+  --sig-bar: var(--sig-new-grid-band-bar);
+  --sig-wash: var(--sig-new-grid-band-wash);
+  --sig-ink: var(--sig-new-grid-band-ink);
+  --sig-fill: var(--sig-new-grid-band-fill);
+  --sig-fill-ink: var(--sig-new-grid-band-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-state'] {
+  --sig-bar: var(--sig-new-state-bar);
+  --sig-wash: var(--sig-new-state-wash);
+  --sig-ink: var(--sig-new-state-ink);
+  --sig-fill: var(--sig-new-state-fill);
+  --sig-fill-ink: var(--sig-new-state-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-call'] {
+  --sig-bar: var(--sig-new-call-bar);
+  --sig-wash: var(--sig-new-call-wash);
+  --sig-ink: var(--sig-new-call-ink);
+  --sig-fill: var(--sig-new-call-fill);
+  --sig-fill-ink: var(--sig-new-call-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-call-band'] {
+  --sig-bar: var(--sig-new-call-band-bar);
+  --sig-wash: var(--sig-new-call-band-wash);
+  --sig-ink: var(--sig-new-call-band-ink);
+  --sig-fill: var(--sig-new-call-band-fill);
+  --sig-fill-ink: var(--sig-new-call-band-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-continent'] {
+  --sig-bar: var(--sig-new-continent-bar);
+  --sig-wash: var(--sig-new-continent-wash);
+  --sig-ink: var(--sig-new-continent-ink);
+  --sig-fill: var(--sig-new-continent-fill);
+  --sig-fill-ink: var(--sig-new-continent-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-continent-band'] {
+  --sig-bar: var(--sig-new-continent-band-bar);
+  --sig-wash: var(--sig-new-continent-band-wash);
+  --sig-ink: var(--sig-new-continent-band-ink);
+  --sig-fill: var(--sig-new-continent-band-fill);
+  --sig-fill-ink: var(--sig-new-continent-band-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-itu'] {
+  --sig-bar: var(--sig-new-itu-bar);
+  --sig-wash: var(--sig-new-itu-wash);
+  --sig-ink: var(--sig-new-itu-ink);
+  --sig-fill: var(--sig-new-itu-fill);
+  --sig-fill-ink: var(--sig-new-itu-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='new-itu-band'] {
+  --sig-bar: var(--sig-new-itu-band-bar);
+  --sig-wash: var(--sig-new-itu-band-wash);
+  --sig-ink: var(--sig-new-itu-band-ink);
+  --sig-fill: var(--sig-new-itu-band-fill);
+  --sig-fill-ink: var(--sig-new-itu-band-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='cq'] {
+  --sig-bar: var(--sig-cq-bar);
+  --sig-wash: var(--sig-cq-wash);
+  --sig-ink: var(--sig-cq-ink);
+  --sig-fill: var(--sig-cq-fill);
+  --sig-fill-ink: var(--sig-cq-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='my-tx'] {
+  --sig-bar: var(--sig-my-tx-bar);
+  --sig-wash: var(--sig-my-tx-wash);
+  --sig-ink: var(--sig-my-tx-ink);
+  --sig-fill: var(--sig-my-tx-fill);
+  --sig-fill-ink: var(--sig-my-tx-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='lotw'] {
+  --sig-bar: var(--sig-lotw-bar);
+  --sig-wash: var(--sig-lotw-wash);
+  --sig-ink: var(--sig-lotw-ink);
+  --sig-fill: var(--sig-lotw-fill);
+  --sig-fill-ink: var(--sig-lotw-fill-ink);
+}
+main.board-frame[data-frame='ft'] [data-signal='watch'] {
+  --sig-bar: var(--need-watch);
+  --sig-wash: color-mix(in srgb, var(--need-watch) 18%, transparent);
+  --sig-ink: var(--need-watch);
+  --sig-fill: var(--need-watch);
+  --sig-fill-ink: var(--sig-classic-ink);
+}
+
+/* 2. Calm. The decode windows: the row's own 3 px left border carries the bar; the message is the row's ink. */
+main.board-frame[data-frame='ft'] .decode-row {
+  border-left-color: var(--sig-bar, transparent);
+  background-color: var(--sig-wash, transparent);
+}
+main.board-frame[data-frame='ft'] .decode-row .decode-msg {
+  color: inherit;
+}
+/* The call roster: an inset bar (its rows have no border to carry one); the selected row keeps the selection's fill
+   and the station worked keeps the transmit look. */
+main.board-frame[data-frame='ft'] .or-row[data-signal]:not(.working) {
+  box-shadow: inset 2px 0 0 var(--sig-bar, transparent);
+}
+main.board-frame[data-frame='ft'] .or-row[data-signal]:not(.working):not(.selected) {
+  background-color: var(--sig-wash, transparent);
+}
+/* The Stations list: a needed card's own 2 px left border carries the bar. */
+main.board-frame[data-frame='ft'] .station-card.needed {
+  border-left-color: var(--sig-bar, transparent);
+}
+main.board-frame[data-frame='ft'] .station-card[data-signal]:not(.selected) {
+  background-color: var(--sig-wash, transparent);
+}
+/* Needed on this band: its card's bar is its need colour (neededBand.css), now the meaning's. */
+main.board-frame[data-frame='ft'] .nb-card {
+  --need-color: var(--sig-bar, transparent);
+}
+/* The tags: each edged in its own meaning's bar. */
+main.board-frame[data-frame='ft'] .need-chip.need-entity {
+  --need-color: var(--sig-new-dxcc-bar, var(--need-entity));
+}
+main.board-frame[data-frame='ft'] .need-chip.need-band {
+  --need-color: var(--sig-new-dxcc-band-bar, var(--need-band));
+}
+main.board-frame[data-frame='ft'] .need-chip.need-zone {
+  --need-color: var(--sig-new-zone-bar, var(--need-zone));
+}
+main.board-frame[data-frame='ft'] .need-chip.need-grid {
+  --need-color: var(--sig-new-grid-bar, var(--need-grid));
+}
+main.board-frame[data-frame='ft'] .need-chip.need-state {
+  --need-color: var(--sig-new-state-bar, var(--need-state));
+}
+main.board-frame[data-frame='ft'] .decode-tag.cq {
+  color: var(--sig-cq-ink, var(--text));
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--sig-cq-bar, var(--border));
+}
+main.board-frame[data-frame='ft'] .decode-tag.me {
+  color: var(--sig-my-call-ink, var(--text));
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--sig-my-call-bar, var(--border));
+}
+
+/* 3. Classic: full-row fills in the source colour, lettered as the preset letters them. */
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] {
+  border-left-color: var(--sig-fill, transparent);
+  background-color: var(--sig-fill, transparent);
+  color: var(--sig-fill-ink, inherit);
+}
+main.board-frame[data-frame='ft'][data-highlight='classic'] .or-row[data-signal]:not(.working) {
+  box-shadow: inset 2px 0 0 var(--sig-fill, transparent);
+}
+main.board-frame[data-frame='ft'][data-highlight='classic'] .or-row[data-signal]:not(.working):not(.selected) {
+  background-color: var(--sig-fill, transparent);
+  color: var(--sig-fill-ink, inherit);
+}
+main.board-frame[data-frame='ft'][data-highlight='classic'] .station-card.needed {
+  border-left-color: var(--sig-fill, transparent);
+}
+main.board-frame[data-frame='ft'][data-highlight='classic'] .station-card[data-signal]:not(.selected) {
+  background-color: var(--sig-fill, transparent);
+  color: var(--sig-fill-ink, inherit);
+}
+/* The row's own cells letter in the fill's ink too (their own colours are for the calm look). */
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-utc,
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-snr,
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-dt,
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-freq,
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-country,
+main.board-frame[data-frame='ft'][data-highlight='classic'] .decode-row[data-signal] .decode-az {
+  color: inherit;
+}
+main.board-frame[data-frame='ft'][data-highlight='classic'] .or-row[data-signal]:not(.working):not(.selected) span {
+  color: inherit;
+}

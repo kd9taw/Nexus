@@ -449,7 +449,7 @@ describe('saveFavoriteFromDial (cockpit ＋)', () => {
   })
 })
 
-describe('hotkeyRecallTarget — Ctrl+1..9 quick recall', () => {
+describe('hotkeyRecallTarget — Ctrl+Shift+1..9 quick recall', () => {
   // A bank whose favorites (in bank order) are fav-A, fav-B; a non-favorite sits between
   // them to prove indexing counts favorites only, in bank order.
   const bank = {
@@ -465,12 +465,12 @@ describe('hotkeyRecallTarget — Ctrl+1..9 quick recall', () => {
     ctrlKey: true,
     altKey: false,
     metaKey: false,
-    shiftKey: false,
+    shiftKey: true,
     code: 'Digit1',
     ...over,
   })
 
-  it('maps Ctrl+1 / Ctrl+2 to the 1st / 2nd favorite in bank order', () => {
+  it('maps Ctrl+Shift+1 / Ctrl+Shift+2 to the 1st / 2nd favorite in bank order', () => {
     expect(hotkeyRecallTarget(chord({ code: 'Digit1' }), bank)?.id).toBe('a')
     expect(hotkeyRecallTarget(chord({ code: 'Digit2' }), bank)?.id).toBe('b')
   })
@@ -479,10 +479,12 @@ describe('hotkeyRecallTarget — Ctrl+1..9 quick recall', () => {
     expect(hotkeyRecallTarget(chord({ code: 'Digit3' }), bank)).toBeNull()
   })
 
-  it('requires exactly one of Ctrl/Cmd — Alt/Shift + digit are other rigs’ shortcuts', () => {
+  it('requires exactly one of Ctrl/Cmd, and Shift — Ctrl+digit is FT’s Tx rows, Alt+digit FT8’s Tx too', () => {
     expect(hotkeyRecallTarget(chord({ ctrlKey: false }), bank)).toBeNull()
-    expect(hotkeyRecallTarget(chord({ altKey: true }), bank)).toBeNull() // Alt+1 = FT8 Tx
-    expect(hotkeyRecallTarget(chord({ shiftKey: true }), bank)).toBeNull()
+    expect(hotkeyRecallTarget(chord({ altKey: true }), bank)).toBeNull() // Alt+Shift+1 is no recall
+    // Ctrl+1…9 recalls no memory anywhere: Ctrl+1–6 is FT's keyboard, Ctrl+7–9 are unbound.
+    for (let n = 1; n <= 9; n++) expect(hotkeyRecallTarget(chord({ shiftKey: false, code: `Digit${n}` }), bank)).toBeNull()
+    expect(hotkeyRecallTarget(chord({ shiftKey: false, ctrlKey: false, metaKey: true }), bank)).toBeNull()
     // Both modifiers at once is not a recall chord either.
     expect(hotkeyRecallTarget(chord({ metaKey: true, ctrlKey: true }), bank)).toBeNull()
   })
@@ -490,7 +492,7 @@ describe('hotkeyRecallTarget — Ctrl+1..9 quick recall', () => {
   // Mac QA audit: Cmd+digit is the native macOS app-slot chord, and Ctrl+digit there is
   // Mission Control's Spaces switch (consumed by the OS) — so Cmd must recall too. Accepted
   // on every platform: cheap, harmless, and one policy to test.
-  it('accepts Cmd+digit exactly like Ctrl+digit (the mac chord)', () => {
+  it('accepts Cmd+Shift+digit exactly like Ctrl+Shift+digit (the mac chord)', () => {
     expect(hotkeyRecallTarget(chord({ ctrlKey: false, metaKey: true }), bank)?.id).toBe('a')
     expect(
       hotkeyRecallTarget(chord({ ctrlKey: false, metaKey: true, code: 'Digit2' }), bank)?.id,

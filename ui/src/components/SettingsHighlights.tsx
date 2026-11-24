@@ -3,7 +3,8 @@
 //
 // Settings ▸ Appearance ▸ Colours ▸ Decode highlighting — the signal standard's highlight list
 // (tokens/signals.ts), the WSJT-X way: a preset chip row (the Nexus standard, WSJT-X's two factory
-// tables, GridTracker's colours, the Nexus colours of before), then one row per meaning, highest
+// tables, GridTracker's colours, the Nexus colours of before), the Classic highlighting switch (full-row
+// fills, one switch for every feed that reads the list), then one row per meaning, highest
 // priority first: a switch, its colour (a swatch, and a picker), its name and its text tag, and
 // buttons to move it up or down. A colour that cannot be made readable on the theme on screen says
 // so on its row (the floors are tokens/signals.ts's, the fit is `fitSignal`).
@@ -100,6 +101,11 @@ export function SettingsHighlights() {
           )
         })}
       </span>
+      <label className="settings-check">
+        <input type="checkbox" checked={list.classic} onChange={(e) => list.setClassic(e.target.checked)} />
+        <span>{t('signals.list.classic.label')}</span>
+      </label>
+      <span className="settings-hint">{t('signals.list.classic.hint')}</span>
       <ol className="signal-list" aria-label={title}>
         {list.rows.map((row, i) => {
           const name = meaningName(row.id)
@@ -142,16 +148,5 @@ export function SettingsHighlights() {
       </ol>
       <span className="settings-hint">{t('signals.list.hint')}</span>
     </div>
-  )
-}
-
-/** The section as Settings will mount it: not mounted yet (SettingsPanel.tsx DECODE_HIGHLIGHTING_SHOWN,
- *  where step 2 moves this fieldset back). */
-export function SettingsHighlightsSection() {
-  return (
-    <fieldset className="settings-section" id="settings-highlighting">
-      <legend>{t('signals.list.label')}</legend>
-      <SettingsHighlights />
-    </fieldset>
   )
 }

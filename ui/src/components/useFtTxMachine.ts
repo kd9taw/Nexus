@@ -17,6 +17,7 @@ import { isRxOnly, isBeacon } from '../types'
 import { cqDirFromText, cqSuggestionFromText, genStdMessages, snrForCall, stdMessageList, txRowIndex } from '../txMessages'
 import { clearDxCall, setDxBox, startCq, startRunning } from '../api'
 import { pushToast } from '../toast'
+import { tx4Rrr } from './tx4Final'
 
 export interface FtTxMachineInput {
   snap: AppSnapshot
@@ -65,9 +66,10 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
         myCall: snap.mycall,
         myGrid: snap.mygrid,
         snr: dxSnr,
-        preferRrr,
+        // WSJT-X's Tx4 rule (components/tx4Final): a compound call off its short list is RRR, FT4 is RR73.
+        preferRrr: tx4Rrr(preferRrr, snap.mycall, tier),
       }),
-    [dxCall, snap.mycall, snap.mygrid, dxSnr, preferRrr],
+    [dxCall, snap.mycall, snap.mygrid, dxSnr, preferRrr, tier],
   )
   useEffect(() => {
     if (!tx5Edited.current) setTx5(msgs.tx5)

@@ -57,6 +57,13 @@ still runs on every message sent, for the callsign tables the decoder reads. It 
 work of WSJT-X under the same GPLv3 terms; each file's header names its sources, and the
 module header lists the differences.
 
+Tx4's choice of RR73 or RRR, and the FT screen's Alt+R / Ctrl+R that set it, follow WSJT-X
+3.0.2's rule, ported line for line from its `widgets/mainwindow.cpp` (`keyPressEvent`'s `Key_R`,
+`on_txrb4_doubleClicked`, `readSettings`, `shortList`, and its `m_pfx` / `m_sfx` prefix and
+suffix tables) and `Radio.cpp` (`base_callsign`), in `ui/src/components/tx4Final.ts` and
+`crates/tempo-core/src/tx4.rs`. They are derived works of WSJT-X under the same GPLv3 terms, and
+each file's header names those sources.
+
 WSJT-X is the work of Joe Taylor (K1JT) and the WSJT Development Group,
 including Steve Franke (K9AN), Bill Somerville (G4WJS), Nico Palermo (IV3NWV),
 Uwe Risse (DG2YCB), Brian Moran (N9ADG), and others. See the upstream project

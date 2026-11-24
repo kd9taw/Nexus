@@ -14,19 +14,24 @@
 //     dock.
 //   · ONE FRAME PER WIDGET (`renderFtWidget`). A widget that draws its own frame, or none (the radio line),
 //     is drawn bare; every other one (a feed that draws its own head and body) is given the one box it stands
-//     in, `.board-pane`. Never a box around a frame, never a title bar over a pane's own head.
+//     in, `.board-pane`; a shared widget (a box the operator kept) is drawn in the box frame it has everywhere
+//     (features/widgets/WidgetView). Never a box around a frame, never a title bar over a pane's own head.
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take, and
 //     their names are the layout picker's own words, in the language on screen.
 //
-// Needed on this band joins the Roster board's third column with its widget; until then the Roster board has
-// two columns at every width.
+// NEEDED ON THIS BAND stands where the board has room for it: the Roster board's third column from lg, and a tab
+// of the tabbed cell below md. At md (the 1366-class laptop) it is not on the board; one tick adds it to the second
+// column (`FT_SOME_WIDTHS`).
 import type { ReactNode } from 'react'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
-import type { BoardCell, BoardItem, BoardLayout, BoardTier, ResolvedItem } from '../../boards/boardGrid'
+import { layoutForTier, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type ResolvedItem } from '../../boards/boardGrid'
 import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
 import { CARD_LINE_KEY } from './FtWidgets'
+import { WidgetView } from '../WidgetView'
+import { useFtFrame } from './ftFrame'
+import './ftSignals.css'
 
 const item = (widget: string, weight?: number): BoardItem => (weight === undefined ? { key: widget, widget } : { key: widget, widget, weight })
 const cell = (x: number, y: number, items: BoardItem[], tabs = false): BoardCell => ({ x, y, w: 1, h: 1, items, ...(tabs ? { tabs: true as const } : {}) })
@@ -41,8 +46,9 @@ const FT_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
  *  carries the decode tools, and the stock height left its picture a few rows tall. */
 const FT_HEAD_FILL: Board['headFill'] = { md: 10.5 }
 
-/** The stock board: the call roster first, the decode windows beside it. At md the roster's column is the wider
- *  share: narrower, its ten columns ran into each other (measured at 1366×768). */
+/** The stock board: the call roster first, the decode windows beside it, and from lg Needed on this band in a
+ *  narrow third column. At md the roster's column is the wider share: narrower, its ten columns ran into each
+ *  other (measured at 1366×768). */
 export const FT_ROSTER_BOARD: Board = {
   v: 1,
   id: 'factory:ft-roster',
@@ -51,10 +57,10 @@ export const FT_ROSTER_BOARD: Board = {
   head: FT_HEAD,
   headFill: FT_HEAD_FILL,
   layouts: {
-    xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq')], true)]),
-    sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq')], true)], [1.2, 1]),
+    xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq'), item('neededBand')], true)]),
+    sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq'), item('neededBand')], true)], [1.2, 1]),
     md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.5, 1]),
-    lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.2, 1]),
+    lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')]), cell(2, 0, [item('neededBand')])], [1.2, 1, 0.5]),
   },
 }
 
@@ -85,7 +91,17 @@ export function ftFactoryBoard(mode: FtLayoutMode): Board {
 }
 
 /** The widgets FT's ⊞ Panels list shows and hides (its ticks and each pane's ✕), by the ids the board names. */
-export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
+export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
+/** The widgets a factory board places at some width classes only (Needed on this band: not at md). With no choice
+ *  of the operator's they follow the board, width by width; ticked on, they stand at every width, as an extra where
+ *  the board lacks them; unticked, nowhere. So their tick in ⊞ Panels says whether one stands at the width on
+ *  screen (the cockpit's `ftShownHere`), and is never a tick that changes nothing. */
+export const FT_SOME_WIDTHS: readonly string[] = ['neededBand']
+
+/** Whether a widget stands on the factory board at a width class (the nearest narrower one authored). */
+export function ftFactoryHas(base: Board, tier: BoardTier | null, widget: string): boolean {
+  return layoutForTier(base.layouts, tier)?.cells.some((c) => c.items.some((i) => i.widget === widget)) ?? false
+}
 /** Where a widget the factory board lacks stands when it is ticked on: the card, the stats and the recent contacts at
  *  the top of the last column (they are their own height, so the column still ends in a feed), the feeds at its foot. */
 const CONTENT_EXTRAS = new Set(['recall', 'stats', 'recent'])
@@ -105,7 +121,8 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
   return out
 }
 
-/** One width class's canvas with the extras ticked on: in the last column's first cell. The callsign card stands
+/** One width class's canvas with the extras ticked on: in the last column's first cell (never Needed on this band's
+ *  own narrow column). The callsign card stands
  *  ALONE in a cell of its own at the top of its column, and the cells beside it span its row, so every cell keeps
  *  the same first widget (its React identity, boardGrid `cellKey`) at every width class: the roster and Band
  *  Activity are not remounted, and keep their sorts and filters, when the window crosses a class. At md the card,
@@ -115,7 +132,11 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
 function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier): BoardLayout {
   if (extras.length === 0) return l
   const firstCell = (x: number) => l.cells.filter((c) => c.x === x).sort((a, b) => a.y - b.y)[0]
-  const lastX = Math.max(...l.cells.map((c) => c.x))
+  // The last column that is not Needed on this band's own narrow one (the Roster board's third from lg): the extras
+  // join the decode windows' column, as they did before that column existed.
+  const cols = [...new Set(l.cells.map((c) => c.x))].sort((a, b) => b - a)
+  const neededOnly = (x: number) => l.cells.filter((c) => c.x === x).every((c) => c.items.every((i) => i.widget === 'neededBand'))
+  const lastX = cols.find((x) => !neededOnly(x)) ?? cols[0]
   const target = firstCell(lastX)
   const cardX = tier === 'md' ? Math.min(...l.cells.map((c) => c.x)) : lastX
   const ownCell = extras.includes('recall') && l.cells.every((c) => c.y === 0 && c.h === 1) && !firstCell(cardX).tabs
@@ -132,15 +153,19 @@ function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier)
 /** The factory board as the operator's ⊞ Panels list has it: every widget it unticked (or closed with its ✕) left
  *  out, and every one it ticked that the board lacks put in (the RF scope beside the waterfall, the rest in the last
  *  column). The list is the window's own panel record, which the operator's FT layout already kept; the factory board
- *  itself is never written. */
-export function ftBoardShown(base: Board, shown: (widget: string) => boolean): Board {
+ *  itself is never written. `ticked` says which of `FT_SOME_WIDTHS` the operator ticked on (the record names it shown),
+ *  rather than leaving it to the board. */
+export function ftBoardShown(base: Board, shown: (widget: string) => boolean, ticked: (widget: string) => boolean = () => false): Board {
   const on = new Set([...Object.values(base.layouts), ...Object.values(base.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? []))
   const keep = (w: string) => !FT_TOGGLED.includes(w) || shown(w)
-  const extras = FT_TOGGLED.filter((w) => w !== 'waterfall' && w !== 'rfScope' && !on.has(w) && shown(w))
+  const extras = FT_TOGGLED.filter((w) => w !== 'waterfall' && w !== 'rfScope' && !on.has(w) && shown(w) && !FT_SOME_WIDTHS.includes(w))
+  const forced = FT_SOME_WIDTHS.filter((w) => shown(w) && ticked(w))
   const layouts: Board['layouts'] = {}
   for (const [tier, l] of Object.entries(base.layouts) as [BoardTier, BoardLayout][]) {
     const kept = keepOnly(l, keep)
-    const next = kept ? withExtras(kept, extras, tier) : extras.length ? { cols: 1, cells: [cell(0, 0, extras.map((e) => item(e)))] } : null
+    const here = new Set(kept?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
+    const all = [...extras, ...forced.filter((w) => !here.has(w))]
+    const next = kept ? withExtras(kept, all, tier) : all.length ? { cols: 1, cells: [cell(0, 0, all.map((e) => item(e)))] } : null
     if (next) layouts[tier] = next
   }
   const head: NonNullable<Board['head']> = {}
@@ -161,7 +186,9 @@ export function ftBoardShown(base: Board, shown: (widget: string) => boolean): B
 /** One widget as FT's frame draws it (see the header). `instance` is the widget's place on this screen. */
 export function renderFtWidget({ item }: BoardItemContext, scope = 'ft'): ReactNode {
   const entry = widgetById(item.widget)
-  if (!entry || entry.source !== 'cockpit') return null
+  if (!entry) return null
+  // A box the operator kept on FT (ftMigrate): the shared widget, in the frame the box draws everywhere.
+  if (entry.source === 'box') return <FtBoxWidget box={item.key} id={item.widget} instance={`${scope}.${item.key}`} />
   const Widget = entry.component
   const body = <Widget instance={`${scope}.${item.key}`} />
   return entry.ownFrame ? (
@@ -171,6 +198,16 @@ export function renderFtWidget({ item }: BoardItemContext, scope = 'ft'): ReactN
       {body}
     </div>
   )
+}
+
+/** A shared widget kept from one of FT's boxes: the frame's own box where it gives one (its title, picker and ✕),
+ *  else the widget in its box frame. Its body asks the Conditions feeds while it is mounted, so it is drawn only
+ *  while FT is the screen on screen (a hidden FT must not keep them asking); its place on the board stays, so
+ *  nothing beside it moves or remounts when FT is shown again. */
+function FtBoxWidget({ box, id, instance }: { box: string; id: string; instance: string }) {
+  const frame = useFtFrame()
+  if (frame.active === false) return null
+  return frame.renderBox ? <>{frame.renderBox(box, id)}</> : <WidgetView id={id} instance={instance} />
 }
 
 /** A tabbed cell's tab: the widget's title. */

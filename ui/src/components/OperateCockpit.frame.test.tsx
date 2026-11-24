@@ -240,3 +240,57 @@ describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕
     expect(widgets()).toContain('rfScope')
   })
 })
+
+describe('Needed on this band: its tick says whether it stands at the width on screen', () => {
+  const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
+  const tick = () => screen.getByRole('checkbox', { name: t('neededBand.title') }) as HTMLInputElement
+  const recordOf = (state: Partial<Record<OperatePanelId, 'docked' | 'removed'>>) => {
+    const set = vi.fn()
+    const base = panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])
+    return { set, panels: { ...base, layout: { v: 1 as const, state, share: {} }, stateOf: (id: OperatePanelId) => state[id] ?? base.stateOf(id), setPanelState: set } }
+  }
+  afterEach(() => document.documentElement.removeAttribute('data-viewport'))
+
+  it('with no choice made: on the Roster board from lg and ticked; at md off the board and unticked, one tick adds it', async () => {
+    for (const [vp, on] of [['lg', true], ['md', false]] as const) {
+      document.documentElement.setAttribute('data-viewport', vp)
+      const { set, panels } = recordOf({})
+      screenOf({ framed: true, layout: 'roster', shell: true, panels })
+      await act(async () => {})
+      expect(widgets().includes('neededBand'), vp).toBe(on)
+      // Off the board by its width is not "hidden" by the operator: the button counts nothing.
+      expect(screen.getByRole('button', { name: /^⊞ panels/i }).textContent, vp).toBe(t('panels.button'))
+      fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+      expect(tick().checked, vp).toBe(on)
+      fireEvent.click(tick())
+      expect(set, vp).toHaveBeenLastCalledWith('neededBand', on ? 'removed' : 'docked')
+      cleanup()
+    }
+  })
+
+  it('ticked on, it stands at md too (the second column); unticked, nowhere; Classic holds it only once ticked', async () => {
+    for (const [layout, state, vp, on] of [
+      ['roster', { neededBand: 'docked' }, 'md', true],
+      ['roster', { neededBand: 'removed' }, 'lg', false],
+      ['classic', {}, 'lg', false],
+      ['classic', { neededBand: 'docked' }, 'lg', true],
+    ] as const) {
+      document.documentElement.setAttribute('data-viewport', vp)
+      screenOf({ framed: true, layout, shell: true, panels: recordOf(state).panels })
+      await act(async () => {})
+      expect(widgets().includes('neededBand'), `${layout} ${vp} ${JSON.stringify(state)}`).toBe(on)
+      fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+      expect(tick().checked).toBe(on)
+      cleanup()
+    }
+  })
+
+  it('the old cockpit (the pop-out) lists it nowhere', async () => {
+    screenOf({ framed: false, layout: 'roster', shell: true })
+    await act(async () => {})
+    expect(document.querySelector('.needed-band')).toBeNull()
+    const menu = screen.queryAllByRole('button', { name: /^⊞ panels/i })
+    for (const b of menu) fireEvent.click(b)
+    expect(screen.queryByRole('checkbox', { name: t('neededBand.title') })).toBeNull()
+  })
+})
