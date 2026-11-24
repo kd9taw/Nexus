@@ -1910,8 +1910,9 @@
 /* THE SATELLITES BOARD (features/sections/satsBoard; components/SatellitesView `section`).
    · THE LEAD'S BODY (`.sats-lead-body`): under its toolbar, a bounded column: the Next and Best lines and the tabbed
      schedule pane (the grower, its rows the one scroller), the Frequencies · transponder box at its own height under
-     it, and, on a frame too narrow for their places, the Pass and Log boxes after them. It scrolls only what a narrow
-     frame cannot hold (the planning column's own backstop), never the toolbar above it, where the tracking ■ stop is.
+     it, and, on a frame too narrow for their places, the Pass and Log boxes and the bird list after them (stacked,
+     `.sats-lead-stack`). It scrolls only what the frame cannot hold (the planning column's own backstop), never the
+     toolbar above it, where the tracking ■ stop is.
    · A TAB'S PANEL (`.sats-tabpanel`): the schedule pane's body under its tab strip, filling it; a tab not shown is
      hidden (components/sections.css holds `[hidden]` over this), never unmounted.
    · A PLACE (`.section-sat`, features/widgets/sections/SatWidgets): a panel the view draws a part into; it fills its
@@ -1928,6 +1929,14 @@
   gap: 6px;
   padding: 0 10px 8px;
   overflow-y: auto;
+}
+/* …STACKED (a frame too narrow for any place): every part in the body at its own height, one under the other, the body
+   scrolling them; a modifier after the base, so it wins the tie by order. */
+.sats-lead-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
 }
 .sats-tabpanel {
   flex: 1 1 auto;

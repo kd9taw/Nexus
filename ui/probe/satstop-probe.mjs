@@ -1,0 +1,127 @@
+// The Satellites tracking ■ stop on screen and topmost, in the real app in real Chrome: `scripts/browser-probe --desktop satstop`.
+//
+// THE GUARANTEE. While a satellite track runs (the rotor and Doppler driven), the Satellites section's ■ stop
+// (`.sats-track-stop`, stop_sat_track) is drawn in the section toolbar at the head of the schedule, FULLY inside the
+// window and the topmost thing over its whole face, with nothing scrolled: at every size of the matrix (every screen ×
+// every OS scaling, probe/sizes.mjs MATRIX, the best-effort windows under the comfort floor included), with each of
+// the schedule pane's tabs shown (Schedule, Birds where the board has no Birds box, Sked), and with a bird open (its
+// arm bar in the Pass box). Exactly one ■ stop is drawn, never inside a tab panel. English everywhere; German and
+// Russian, whose words are longest, at the floor, the smallest window and 1080p.
+//
+// WHY. The ■ stop moved from the arm bar across the top of the old two-column page into the section toolbar of the
+// section's board (the design's rule: one place whatever is open, never in a tab or a scrolled box). The toolbar is one
+// line that cuts its words before any control: this probe proves the cut never reaches the ■ stop and nothing covers it.
+//
+// HOW "ON SCREEN AND TOPMOST" IS READ (stopvisible's reading): the button's whole box is inside the window, and at each
+// point of a 5 × 3 grid across its face the topmost element is the button, every element lifted into hit-testing
+// while it reads (a notice that lets clicks through still covers what it hides).
+//
+// THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
+// words), a bird's detail, no transponder held, and settings with a grid square (so the schedule and its tabs draw). Nothing is clicked that arms, picks or moves anything: the probe
+// presses tabs and a bird's name only.
+//
+// THE CONTROL, run every time: a box planted over the ■ stop at the floor must be caught. If it is not, the check
+// cannot fail and the probe says so instead of passing.
+//
+// exit: 0 every check held · 1 a red, or a control that could not fail · 2 the screen never drew
+import { startApp, pool, sleep } from './realapp.mjs'
+import { MATRIX, FLOOR, BELOW_FLOOR, FHD } from './sizes.mjs'
+
+const STUB = `
+export async function getSatTrackStatus(): Promise<any> {
+  const now = Math.floor(Date.now() / 1000)
+  return { name: 'ISS (ZARYA)', state: 'tracking', mode: 'rotor+doppler', dopplerDownlink: true, dopplerUplink: true, uplinkOffer: 'none',
+    uplinkOfferMap: null, uplinkRadio: 'IC-9700', uplinkRadioId: 1, azDeg: 182, elDeg: 58, aosAzDeg: 100, maxElDeg: 62, satAzDeg: 183,
+    satElDeg: 58, rangeKm: 812, rangeRateKmS: -5.4, downlinkHz: 437800000, uplinkHz: 145990000, downlinkShiftHz: -2310, uplinkShiftHz: 770,
+    transponder: null, transponderIndex: null, inverting: false, offsetHz: 0, halfWidthHz: 0, elementAgeDays: 1.2,
+    elementEpochUnix: now - 100000, aosUnix: now - 300, losUnix: now + 300 }
+}
+export async function getSatDetail(name: string): Promise<any> {
+  return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [] }
+}
+export async function getSatTransponder(): Promise<any> { return null }
+// A grid square, so the schedule pane and its tabs draw (the stub's settings have none).
+export async function getSettings(): Promise<any> { return { ...settingsFixture, mygrid: 'EN52' } }
+`
+
+const LOCALES = ['en', 'de', 'ru']
+const LOCALE_SIZES = new Set([FLOOR.name, BELOW_FLOOR.name, FHD.name])
+const LIFT_CSS = '*:not(.stop-layer) { pointer-events: auto !important }'
+const PLANT = `(() => { const b = document.querySelector('.sats-track-stop').getBoundingClientRect(); const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;z-index:99999;background:red;left:' + b.left + 'px;top:' + b.top + 'px;width:' + b.width + 'px;height:' + b.height + 'px'; document.body.appendChild(d); 1 })()`
+
+/** The ■ stops on the page and whether the one is whole, on screen, topmost, in the toolbar and in no tab panel. */
+const MEASURE = `(() => {
+  if (!document.querySelector('.sats-lead')) return null
+  const stops = [...document.querySelectorAll('.sats-track-stop')].filter((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
+  const tabs = [...document.querySelectorAll('.sats-tabs [role="tab"]')].map((t) => (t.getAttribute('aria-selected') === 'true' ? '*' : '') + t.textContent.trim().slice(0, 12))
+  if (stops.length !== 1) return { n: stops.length, tabs, ok: false }
+  const b = stops[0]
+  const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
+  const q = b.getBoundingClientRect()
+  const inside = q.left >= -0.5 && q.top >= -0.5 && q.right <= innerWidth + 0.5 && q.bottom <= innerHeight + 0.5
+  let covered = 0, by = null
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) {
+    const x = q.left + q.width * (0.12 + 0.19 * i), y = q.top + q.height * (0.2 + 0.3 * j)
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { covered++; continue }
+    const t = document.elementFromPoint(x, y)
+    if (!(t === b || b.contains(t))) { covered++; by ??= t ? String(t.className || t.tagName).slice(0, 32) : 'nothing' }
+  }
+  lift.remove()
+  const inToolbar = b.closest('.sats-toolbar') != null, inTab = b.closest('[role="tabpanel"]') != null
+  return { n: 1, tabs, box: [q.left, q.top, q.width, q.height].map(Math.round), inside, covered, by, inToolbar, inTab, ok: inside && covered === 0 && inToolbar && !inTab }
+})()`
+
+const app = await startApp('satstop', { stub: STUB })
+let failed = 0
+let drew = true
+try {
+  try { await fetch(app.origin + '/src/main.tsx') } catch {}
+  const jobs = []
+  for (const size of MATRIX) for (const loc of LOCALES) {
+    if (loc !== 'en' && !LOCALE_SIZES.has(size.name)) continue
+    jobs.push(async () => {
+      const lines = []
+      const p = await app.openPage('sats', size, { 'nexus.locale': loc, 'nexus-ui-scale-mode': '100', 'nexus.sats.chasing': JSON.stringify(['ISS (ZARYA)']) })
+      try {
+        const first = await app.settle(p, MEASURE, 80, 250)
+        if (first == null) { drew = false; lines.push(`NEVER DREW  ${size.name} ${loc}`); return lines }
+        const check = async (state) => {
+          const m = await app.settle(p, MEASURE, 20, 150)
+          const ok = m?.ok === true
+          if (!ok) failed++
+          lines.push(`${ok ? 'ok ' : 'RED'}  ${size.name.padEnd(22)} ${loc}  ${state.padEnd(12)} ${JSON.stringify(m)}`)
+        }
+        // Each tab in turn: pressed by its index, as the strip draws them.
+        const nTabs = await p.evaluate(`document.querySelectorAll('.sats-tabs [role="tab"]').length`)
+        for (let i = 0; i < nTabs; i++) {
+          await p.evaluate(`document.querySelectorAll('.sats-tabs [role="tab"]')[${i}].click(); 1`)
+          await sleep(200)
+          await check(`tab ${i + 1}/${nTabs}`)
+        }
+        // A bird open: its name pressed in the bird list (the Birds tab first where there is one).
+        await p.evaluate(`(() => { const tabs = [...document.querySelectorAll('.sats-tabs [role="tab"]')]; if (tabs.length === 3) tabs[1].click(); return 1 })()`)
+        await sleep(200)
+        const opened = await p.evaluate(`(() => { const b = document.querySelector('.sat-pick'); if (!b) return false; b.click(); return true })()`)
+        if (opened) await check('bird open')
+        else { failed++; lines.push(`RED  ${size.name} ${loc}  no bird to open (the bird list is missing)`) }
+      } finally { await p.close() }
+      return lines
+    })
+  }
+  const out = await pool(jobs, 4)
+  for (const l of out.flat()) console.log(l)
+
+  // THE CONTROL: a box over the ■ stop must be caught.
+  const p = await app.openPage('sats', FLOOR, { 'nexus-ui-scale-mode': '100' })
+  try {
+    await app.settle(p, MEASURE, 80, 250)
+    await p.evaluate(PLANT)
+    const m = await p.evaluate(MEASURE)
+    if (m?.ok !== false || !m.covered) { failed++; console.log(`CONTROL FAILED: a box planted over the ■ stop was not caught ${JSON.stringify(m)}`) }
+    else console.log(`control ok: the planted box was caught (${m.covered}/15 points covered)`)
+  } finally { await p.close() }
+} finally { await app.stop() }
+if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
+console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case')
+process.exit(failed ? 1 : 0)

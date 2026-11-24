@@ -4609,7 +4609,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
           }
         />
         {seedNoticeEl}
-        <div className="sats-lead-body">
+        <div className={passSlot ? 'sats-lead-body' : 'sats-lead-body sats-lead-stack'}>
           {!gridSet ? (
             <div className="sats-empty">{t('sat.noGrid')}</div>
           ) : (

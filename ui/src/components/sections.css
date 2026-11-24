@@ -450,8 +450,14 @@
    accent rule (the calm selection look). In a place the bird list and the globe fill their box.
    Colour: the ■ stop keeps its amber (it stops the rotor and Doppler: MEANING), the badge its accent ring (a
    tracking state: MEANING); the tabs and the toolbar are neutral. */
+/* One line, whatever loads after this sheet: the Logbook's sheet lets its own toolbar wrap (`.log-toolbar`). */
+.sats-toolbar.section-toolbar {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
 .sats-toolbar > .log-actions {
   flex: 0 1 auto;
+  flex-wrap: nowrap;
   min-width: 0;
 }
 .sats-toolbar .sats-tracking-badge {
@@ -473,7 +479,10 @@
   font-weight: 700;
   white-space: nowrap;
 }
+/* The seed notice is a line of its own under the toolbar (its own height: off the board it is a header child whose
+   basis is the whole line). */
 .sats-lead > .sats-seed-notice {
+  flex: 0 0 auto;
   margin: 0 10px 6px;
 }
 .sats-tabs {
