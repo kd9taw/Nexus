@@ -76,3 +76,170 @@
 [data-viewport='md'] .section-board {
   --free-board-inset: 8px;
 }
+
+/* ── A RESTYLED SECTION'S PAGE (Stats, Awards, DXpeditions, Memories, Repeaters) ───────────────────────────────
+   The page fills the frame with the board's own gutters (6 px gaps and inset, 16 px sides, 8 px on a laptop-sized
+   window), its toolbar is a pane of its own height at the top (`.section-bar`), and its blocks are panes (28 px
+   head, a body that scrolls) on a grid whose last row reaches the foot. Nothing here is centred in a fixed width. */
+.section-page {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+[data-viewport='md'] .section-page,
+[data-viewport='sm'] .section-page,
+[data-viewport='xs'] .section-page {
+  padding: 6px 8px;
+}
+.section-bar {
+  flex: 0 0 auto;
+}
+
+/* ── STATISTICS (components/StatsView, StatsTimeline) ─────────────────────────────────────────────────────────
+   The four totals are the toolbar's tiles, in neutral ink (all-time figures, not a selection). The timeline is a
+   pane across the grid whose chart grows with the window; the nine breakdowns and Activity by hour stand five to a
+   row (ten from 2400 px), their rows sharing what is left so the last one reaches the foot.
+   Colour: the bars and the hours are data ink in the first series colour of the timeline's own palette (`--dxc-0`,
+   both themes), not the accent, which marks selection and focus only. */
+.stats-page > .stats-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: minmax(13em, 1.1fr);
+  grid-auto-rows: minmax(10em, 1fr);
+  gap: 6px;
+}
+[data-viewport='xl'] .stats-page > .stats-grid,
+[data-viewport='xxl'] .stats-page > .stats-grid,
+[data-viewport='xxxl'] .stats-page > .stats-grid {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-rows: minmax(12em, 1.6fr);
+}
+[data-viewport='xs'] .stats-page > .stats-grid,
+[data-viewport='sm'] .stats-page > .stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.stats-grid > .stats-card {
+  padding: 0;
+}
+.stats-card .pane-title {
+  margin: 0;
+}
+.section-toolbar .stats-summary {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.section-toolbar .stats-stat {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 2px var(--space-3);
+}
+.section-toolbar .stats-num {
+  font-size: calc(17px * var(--text-scale));
+  color: var(--text);
+}
+.stats-bars .stats-bar-fill {
+  background: var(--dxc-0);
+}
+.stats-hours .stats-hour-fill {
+  background: var(--dxc-0);
+}
+.stats-hours-card > .pane-body {
+  display: flex;
+  flex-direction: column;
+}
+.stats-hours-card .stats-hours {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 60px;
+}
+.stats-tl > .stats-tl-head {
+  margin-bottom: 0;
+}
+.stats-tl > .stats-tl-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.stats-tl-body > .stats-tl-chart {
+  flex: 1 1 auto;
+  min-height: 6em;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+/* The range switch is a choice, so it takes the calm selection look: ink over a thin accent rule. */
+.stats-tl-ranges > .filter-chip[aria-pressed='true'] {
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+
+/* ── AWARDS (components/AwardsJourney, JourneyView; the Official tab keeps its own layout in the same frame) ──────
+   The section's name and the two tabs are the toolbar; a tab is a choice, so the shown one is ink over its thin
+   accent rule (the calm selection look), never accent ink. Journey: the level strip across the top, then the blocks
+   (DX Marathon, Firsts, Collections, Feats, Personal bests) side by side, five to a row (three on a laptop-sized
+   window), each a pane, and the ladders across the full width under them, their row reaching the foot. */
+.section-toolbar .aj-tabs {
+  padding: 0;
+  border-bottom: 0;
+}
+.section-toolbar .aj-tab {
+  min-height: var(--touch);
+}
+.section-toolbar .aj-tab.active {
+  color: var(--text);
+}
+.awards-journey > .aj-scroll {
+  padding: 0;
+}
+.aj-scroll > .journey-view {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: auto auto 1fr;
+  gap: 6px;
+  min-height: 100%;
+}
+[data-viewport='md'] .aj-scroll > .journey-view,
+[data-viewport='sm'] .aj-scroll > .journey-view,
+[data-viewport='xs'] .aj-scroll > .journey-view {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto auto 1fr;
+}
+.journey-view > .jy-hero {
+  grid-column: 1 / -1;
+}
+.journey-view > .jy-section-ladders {
+  grid-column: 1 / -1;
+  grid-row: -2;
+}
+.journey-view > .jy-section {
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  overflow-y: auto;
+}
+.jy-section > .jy-section-head {
+  flex: 0 0 auto;
+}
+.jy-section > :not(.jy-section-head) {
+  margin-inline: var(--space-2);
+}
+.jy-section-head.pane-head > h2 {
+  font-size: var(--label-size, var(--fs-micro));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}

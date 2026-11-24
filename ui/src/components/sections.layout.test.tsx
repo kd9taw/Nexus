@@ -112,3 +112,71 @@ describe('the section board', () => {
     expect(winner(el, '--free-board-inset')).toBe('8px')
   })
 })
+
+describe('the restyled pages fill the frame', () => {
+  it('Statistics: five panes to a row (ten from xl, three below md), the rows sharing the height to the foot', () => {
+    render(
+      <main className="section-page stats-page">
+        <section className="pane-frame section-bar" />
+        <div className="stats-grid">
+          <section className="pane-frame stats-card stats-tl" />
+          <section className="pane-frame stats-card">
+            <div className="stats-bars">
+              <div className="stats-bar-fill" />
+            </div>
+          </section>
+        </div>
+      </main>,
+    )
+    const page = q('.section-page')
+    expect(winner(page, 'padding')).toBe('6px 16px')
+    expect(winner(q('.section-bar'), 'flex')).toBe('0 0 auto')
+    const grid = q('.stats-grid')
+    expect(winner(grid, 'flex')).toBe('1 1 0')
+    expect(winner(grid, 'grid-auto-rows')).toBe('minmax(10em, 1fr)')
+    const cols = () => winner(grid, 'grid-template-columns')
+    for (const [vp, want] of [['md', 5], ['lg', 5], ['xl', 10], ['xxl', 10], ['sm', 3]] as const) {
+      document.documentElement.setAttribute('data-viewport', vp)
+      expect(cols(), vp).toBe(`repeat(${want}, minmax(0, 1fr))`)
+    }
+    expect(winner(q('.stats-tl'), 'grid-column')).toBe('1 / -1')
+    // Data ink, not the accent: the accent marks selection and focus only.
+    expect(winner(q('.stats-bar-fill'), 'background')).toBe('var(--dxc-0)')
+    expect(winner(q('.stats-grid > .stats-card:not(.stats-tl)'), 'padding')).toBe('0')
+  })
+
+  it('Awards: the tabs take the calm selection look; Journey lays its blocks in a row and the ladders across under them', () => {
+    render(
+      <main className="awards-journey section-page">
+        <div className="section-toolbar">
+          <div className="aj-tabs">
+            <button type="button" className="aj-tab active">Journey</button>
+          </div>
+        </div>
+        <div className="aj-scroll">
+          <div className="journey-view">
+            <section className="jy-hero panel" />
+            <section className="jy-section jy-section-ladders pane-frame">
+              <div className="jy-section-head pane-head">
+                <h2>Ladders</h2>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>,
+    )
+    expect(winner(q('.aj-tab.active'), 'color')).toBe('var(--text)')
+    expect(winner(q('.aj-scroll'), 'padding')).toBe('0')
+    const jv = q('.journey-view')
+    expect(winner(jv, 'display')).toBe('grid')
+    expect(winner(jv, 'grid-template-rows')).toBe('auto auto 1fr')
+    expect(winner(q('.jy-hero'), 'grid-column')).toBe('1 / -1')
+    expect(winner(q('.jy-section-ladders'), 'grid-column')).toBe('1 / -1')
+    // The ladders stand in the last row, under every block, and that row takes what the page has left.
+    expect(winner(q('.jy-section-ladders'), 'grid-row')).toBe('-2')
+    expect(winner(q('.jy-section-head > h2'), 'font-size')).toBe('var(--label-size, var(--fs-micro))')
+    document.documentElement.setAttribute('data-viewport', 'md')
+    expect(winner(jv, 'grid-template-columns')).toBe('repeat(3, minmax(0, 1fr))')
+    expect(winner(jv, 'grid-template-rows')).toBe('auto auto auto 1fr')
+  })
+})
