@@ -868,7 +868,8 @@ const ESC_SCREENS: EscScreen[] = [
   { view: 'sstv', area: 'dx', drawn: () => shown('.sstv-tx-bar'), esc: ['halt_tx'] },
   // JTTY transmits nothing of its own yet: its TX strip's Stop TX is the halt, and App binds Esc to it.
   { view: 'jtty', area: 'dx', drawn: () => shown('main.board-frame[data-frame="jtty"]'), esc: ['halt_tx'] },
-  { view: 'aprs', area: 'dx', drawn: () => shown('main.aprs-cockpit'), esc: ['halt_tx'] },
+  // APRS stands in its board frame (AprsCockpit `frame`).
+  { view: 'aprs', area: 'dx', drawn: () => shown('main.board-frame[data-frame="aprs"]'), esc: ['halt_tx'] },
   { view: 'sats', area: 'dx', drawn: () => shown('.sats-view'), esc: ['halt_tx'] },
   // Connect draws no top bar, so no Stop TX of its own: App's halt is its stop. It is on boards: its free frame.
   { view: 'connect', area: 'dx', drawn: () => shown('.conditions-screen main.board-frame'), esc: ['halt_tx'] },

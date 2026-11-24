@@ -912,6 +912,7 @@ const MIGRATED = [
   'features/widgets/digital/digitalBoards.tsx',
   'components/DigitalStrip.tsx',
   'components/KeyboardDock.tsx',
+  'components/AprsDock.tsx',
 ]
 
 /**

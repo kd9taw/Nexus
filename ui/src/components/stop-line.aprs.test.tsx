@@ -5,12 +5,15 @@
 // (the halt its Esc sends) and the TX-enable latch — must be on screen, enabled, and outside the map, the stations
 // table, the rail (beacon, message, messages) and the station card, so no part of the screen can take one away; and
 // its two senders (Send beacon, Send message) are on screen too.
+//   · IN ITS BOARD FRAME (`frame`): the same stops in the frame's strip, the senders on the dock's two lines (Send beacon
+//     on the keep row), with every widget of the board hidden singly and all at once.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup, screen, act } from '@testing-library/react'
 import { AprsCockpit } from './AprsCockpit'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { snap } from './stop-line.testkit'
+import { APRS_BOARD } from '../features/widgets/digital/digitalBoards'
 
 vi.mock('./MapView', () => ({ MapView: () => <div data-testid="map" /> }))
 vi.mock('../api', () => ({
@@ -73,4 +76,43 @@ describe('THE STOP LINE ON APRS', () => {
     await aprs()
     expect(document.querySelectorAll('.aprs-beacon-send').length).toBe(2)
   })
+
+  const WIDGETS = [...new Set([...Object.values(APRS_BOARD.layouts), ...Object.values(APRS_BOARD.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? []))]
+  async function framed(hide: string[]) {
+    render(
+      <AprsCockpit
+        theme="dark"
+        myGrid="EN52"
+        active
+        onTune={() => {}}
+        radio={radio as never}
+        frame={{ radio: radio as never, onSetTxEnabled: () => {}, onAtuTune: () => {}, onStopTx: () => {}, alarm: <TxAlarmBanner alarms={[]} />, hide }}
+      />,
+    )
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0))
+    })
+  }
+  it('the sweep reads a real board: it holds every widget of APRS’s board', () => {
+    expect(WIDGETS.sort()).toEqual(['aprsMap', 'aprsMessages', 'aprsStationCard', 'aprsStations', 'radioLine'])
+  })
+  it.each([[[]] as [string[]], ...WIDGETS.map((w) => [[w]] as [string[]]), [WIDGETS]])('in its board frame, with %j hidden: the stops in the frame’s strip, the senders on the dock’s lines', async (hide) => {
+    await framed(hide)
+    const where = `APRS's frame, ${hide.join('+') || 'nothing'} hidden`
+    for (const [label, name] of [
+      ['Stop TX', /^stop tx$/i],
+      ['TX-enable latch', /^tx on$|^tx off$/i],
+    ] as const) {
+      const found = screen.queryAllByRole('button', { name })
+      expect(found.length, `${where}: "${label}" is not on screen`).toBeGreaterThan(0)
+      expect(found.some((b) => !(b as HTMLButtonElement).disabled), `${where}: "${label}" is disabled`).toBe(true)
+      for (const b of found) expect(b.closest(PANES), `${where}: "${label}" stands inside a pane`).toBeNull()
+    }
+    expect(document.querySelector('main.board-frame[data-frame="aprs"] > .cockpit-txstrip .op-btn.stop'), `${where}: Stop TX in the frame's strip`).not.toBeNull()
+    const keep = document.querySelector('main.board-frame[data-frame="aprs"] > .cockpit-txdock > .cockpit-txdock-keep')
+    expect(keep?.querySelector('.aprs-beacon-send'), `${where}: Send beacon on the keep row`).not.toBeNull()
+    expect(document.querySelector('.aprs-dock-message .aprs-beacon-send'), `${where}: Send message on the message line`).not.toBeNull()
+    for (const b of document.querySelectorAll('.aprs-beacon-send')) expect(b.closest(PANES), `${where}: a sender stands inside a pane`).toBeNull()
+  })
 })
+

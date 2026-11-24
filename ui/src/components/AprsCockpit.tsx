@@ -62,6 +62,15 @@ import {
 import { packFor, useStreetMaps } from '../features/streetMaps'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import { StreetDownloadSheet } from './StreetDownloadSheet'
+import type { RadioStatus } from '../types'
+import { BoardFrame, useFrameInfo } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { APRS_BOARD, APRS_BOARD_MAP_RIGHT, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalStrip } from './DigitalStrip'
+import { DigitalLine } from './digitalScreen'
+import { AprsDock } from './AprsDock'
+import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 
 /** The mode's own name — four letters, the same in every language. */
 const APRS_MODE = 'APRS'
@@ -683,6 +692,13 @@ const PATH_PICKS = ['WIDE1-1', 'WIDE2-1', 'WIDE1-1,WIDE2-1', ISS_PATH]
  * APRS cockpit — monitor decoded packets and send a position beacon. RX-first: arming starts the
  * AFSK-1200 decoder; a beacon is an explicit, gated one-shot send (never automatic).
  */
+/** Its children, unless the board frame it stands in holds `widget` (then the board draws that widget; outside a frame
+ *  no board holds anything). */
+function UnlessOnBoard({ widget, children }: { widget: string; children: ReactNode }) {
+  const { widgets } = useFrameInfo()
+  return widgets.has(widget) ? null : <>{children}</>
+}
+
 export function AprsCockpit({
   active,
   onTune,
@@ -691,6 +707,7 @@ export function AprsCockpit({
   theme,
   myGrid = '',
   onOpenSettings,
+  frame,
 }: {
   active: boolean
   /** Palette for the embedded APRS map. */
@@ -722,6 +739,19 @@ export function AprsCockpit({
   /** Open Settings at a section id (see settings/registry.ts). Absent ⇒ the note below names
    * where the rest of the APRS settings live without offering to open them. */
   onOpenSettings?: (target: string) => void
+  /** THE BOARD FRAME (the main window's APRS screen): the frame's strip handlers and the full radio state it reads. Absent:
+   *  the cockpit as it stood (the tests that hold it). `hide`: board widgets left off (APRS has no ⊞ Panels list; the
+   *  stop-line sweep hides each). */
+  frame?: {
+    radio: RadioStatus
+    onSetTxEnabled: (on: boolean) => void
+    onTune?: (on: boolean) => void
+    onAtuTune: () => void
+    onAtuBypass?: () => void
+    onStopTx: () => void
+    alarm: ReactNode
+    hide?: readonly string[]
+  }
 }) {
   // NO local `armed` state. Arming lives on the ENGINE and is session state that outlives this
   // component, so a local copy drifts: a remount came back up saying "Monitor" while the decoder
@@ -1208,6 +1238,16 @@ export function AprsCockpit({
     [roster],
   )
 
+  const cardEl = selectedStation ? (
+    <AprsStationCard
+      station={selectedStation}
+      nowSec={now}
+      me={me}
+      onClose={() => setSelected(null)}
+      following={follow === selectedStation.call}
+      onFollow={(on) => setFollow(on ? selectedStation.call : null)}
+    />
+  ) : null
   // THE SCREEN'S PARTS, each built once: the cockpit below stands them where they always stood, and the board frame
   // (`frame`) stands them in its radio line, strip, board and dock. Every handler is the one they always had.
   const npHeadEl = (
@@ -1902,16 +1942,9 @@ export function AprsCockpit({
                 )}
                 {/* Selecting a station — from the map OR the list — opens its detail card over the map.
                     Both routes set the same `selected`, so the card serves both without a second path. */}
-                {selectedStation && (
-                  <AprsStationCard
-                    station={selectedStation}
-                    nowSec={now}
-                    me={me}
-                    onClose={() => setSelected(null)}
-                    following={follow === selectedStation.call}
-                    onFollow={(on) => setFollow(on ? selectedStation.call : null)}
-                  />
-                )}
+                {/* In the board frame the card is a widget of its own (`aprsStationCard`), so the map draws it only where
+                    the board holds no card (UnlessOnBoard; outside a frame no board holds one). */}
+                {cardEl && <UnlessOnBoard widget="aprsStationCard">{cardEl}</UnlessOnBoard>}
               </>
             }
           />
@@ -1934,6 +1967,126 @@ export function AprsCockpit({
           )}
     </>
   )
+
+  // ── APRS IN ITS BOARD FRAME (`frame`: the main window's APRS screen) ─────────────────────────────────────────────
+  // What moved, and only moved: the header's chips to the radio line (the channel and Re-tune; the dial; Monitor, the
+  // decode health and whose dial it is; the internet chip with its panel and the show-internet switch at its right
+  // end); "Wrong frequency"'s Tune-to button to the strip's NOTE; the beacon and the message to the dock's two lines
+  // (AprsDock); the messages, the stations, the map and the station card to the board. The strip is the frame's
+  // (DigitalStrip): TX On/Off, Tune and ATU (drawn disabled where the radio has no tuner, so Stop TX stands where it
+  // does on every screen), Stop TX. The rail's width divider is gone with the rail, as the operator ruled, until the
+  // board editor; the map's side switch picks which side of the board the map stands on. Every handler is unchanged.
+  if (frame) {
+    const panes: DigitalFramePanes = {
+      radioLine: (
+        <DigitalLine
+          screen="aprs"
+          band={onTune ? <div className="aprs-line-channel">{channelEl}</div> : undefined}
+          mode={<span className="cw-mode-badge">{APRS_MODE}</span>}
+          dial={dialEl}
+          fields={
+            <div className="aprs-line-fields">
+              {monitorEl}
+              {healthEl}
+              {radioNoteEl}
+            </div>
+          }
+          tools={
+            <div className="aprs-line-tools">
+              {inetEl}
+              {showInetEl}
+            </div>
+          }
+        />
+      ),
+      aprsMap: (
+        <CockpitPaneFrame title={t('aprs.pane.map.title')} paneId="aprsMap">
+          <div className="aprs-map aprs-map-pane">
+            {mapViewEl}
+            {streetSheetEl}
+          </div>
+        </CockpitPaneFrame>
+      ),
+      aprsStations: (
+        <CockpitPaneFrame title={t('aprs.pane.stations.title')} paneId="aprsStations">
+          <div className="aprs-stations-pane">{stationsEl}</div>
+        </CockpitPaneFrame>
+      ),
+      aprsMessages: (
+        <CockpitPaneFrame title={t('aprs.messages.title')} paneId="aprsMessages">
+          <div className="aprs-messages-pane">{messages.length > 0 ? messagesEl : <div className="np-empty">{t('aprs.pane.messages.empty')}</div>}</div>
+        </CockpitPaneFrame>
+      ),
+      aprsStationCard: (
+        <CockpitPaneFrame title={t('aprs.pane.card.title')} paneId="aprsStationCard">
+          <div className="aprs-card-pane">{cardEl ?? <div className="np-empty">{t('aprs.pane.card.empty')}</div>}</div>
+        </CockpitPaneFrame>
+      ),
+    }
+    const hidden = new Set(frame.hide ?? [])
+    const board = digitalBoardShown(mapLeft ? APRS_BOARD : APRS_BOARD_MAP_RIGHT, (w) => !hidden.has(w))
+    return (
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="aprs"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'aprs')}
+          tabLabel={digitalTabLabel}
+          strip={
+            <DigitalStrip
+              screen="aprs"
+              active={active}
+              radio={frame.radio}
+              onSetTxEnabled={frame.onSetTxEnabled}
+              onTune={frame.onTune}
+              onAtuTune={frame.onAtuTune}
+              onAtuBypass={frame.onAtuBypass}
+              onStopTx={frame.onStopTx}
+              alarm={frame.alarm}
+              note={decode.state === 'wrongfreq' && onTune && freq != null ? tuneFixEl : undefined}
+            />
+          }
+          dock={
+            <AprsDock
+              message={
+                <>
+                  {msgTitleEl}
+                  {msgToEl}
+                  {msgTextEl}
+                  {msgCountEl}
+                </>
+              }
+              messageSend={msgSendEl}
+              beaconTitle={beaconTitleEl}
+              beaconFields={
+                <>
+                  {latLonEl}
+                  {identityEl}
+                  {dopplerEl}
+                </>
+              }
+              beaconSummary={`${lat || '—'}, ${lon || '—'} · ${path.trim() || '—'}`}
+              beaconNotes={
+                <>
+                  {gridNoteEl}
+                  {issHintEl}
+                </>
+              }
+              beaconSend={
+                <>
+                  {beaconSendEl}
+                  {statusEl}
+                </>
+              }
+            />
+          }
+        />
+      </DigitalFrameProvider>
+    )
+  }
+
   return (
     <main className="layout single needed-panel aprs-cockpit">
       <div className="np-head">

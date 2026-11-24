@@ -93,6 +93,7 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
       <CockpitTxStrip
         {...cluster}
         atuAlways
+        tuneAlways
         lead={mode != null ? <div className="dstrip-mode" data-strip={screen}>{mode}</div> : undefined}
         extras={state != null ? <div className="dstrip-state" data-strip={screen}>{state}</div> : undefined}
         readout={

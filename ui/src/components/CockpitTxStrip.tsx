@@ -76,6 +76,8 @@ export interface CockpitTxStripProps {
    *  with the reason, and as wide as its widest face, so Stop TX's left edge never depends on the radio. Omitted: ATU
    *  is drawn only where the radio reports a tuner, as it always was. */
   atuAlways?: boolean
+  /** Draw Tune disabled where `onTune` is absent, as `atuAlways` draws ATU (the digital frames: Stop TX in one place). */
+  tuneAlways?: boolean
 }
 
 /**
@@ -97,7 +99,7 @@ export interface CockpitTxStripProps {
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, tail, lead, atuAlways = false }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
   const needle = useTxMeterStyle() === 'needle'
   // THE SIGN WAITS WITH AN ARMED OVER (the operator's pick "Header ON AIR waits too",
@@ -167,6 +169,13 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
           >
             {radio.txEnabled ? 'TX On' : 'TX Off'}
           </span>
+        )}
+        {/* DRAWN, DISABLED, where the screen offers no Tune (`tuneAlways`, APRS without a tuner): Stop TX stands in the
+            same place on every screen. It keys nothing. */}
+        {!onTune && tuneAlways && (
+          <button type="button" className="op-btn tune" disabled title="No tuner reported by this radio: this screen keys no tuning carrier.">
+            Tune
+          </button>
         )}
         {onTune && (
           <button

@@ -194,6 +194,6 @@ export const COCKPIT_MAIN: Record<string, string> = {
   rtty: 'main.board-frame[data-frame="rtty"]',
   psk: 'main.board-frame[data-frame="psk"]',
   sstv: 'main.board-frame[data-frame="sstv"]',
-  aprs: 'main.aprs-cockpit',
+  aprs: 'main.board-frame[data-frame="aprs"]',
   js8: 'main.js8-cockpit',
 }

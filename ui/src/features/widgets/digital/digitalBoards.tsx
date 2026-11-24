@@ -223,3 +223,35 @@ export const SSTV_BOARD: Board = {
     md: layout(2, [cell(0, 0, ['sstvReceive']), { ...cell(1, 0, []), items: SSTV_STACK([]) }], [1.2, 1]),
   },
 }
+
+/** APRS's head: the radio line alone (APRS has no waterfall). */
+const APRS_HEAD = layout(1, [cell(0, 0, ['radioLine'])])
+
+/** APRS'S FACTORY BOARD, map on the left: the map, the stations beside it, the selected station's card over the
+ *  messages heard (from lg a column of their own). Below md the stations, the card and the messages share a tabbed
+ *  cell; at xs the map does too. The card is on the board at every width class, so the map never draws it over itself
+ *  in the frame. */
+export const APRS_BOARD: Board = {
+  v: 1,
+  id: 'factory:aprs',
+  name: '',
+  frame: 'aprs',
+  head: { xs: APRS_HEAD },
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['aprsMap', 'aprsStations', 'aprsStationCard', 'aprsMessages'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['aprsMap']), cell(1, 0, ['aprsStations', 'aprsStationCard', 'aprsMessages'], 1, 1, true)], [1.3, 1]),
+    md: layout(2, [cell(0, 0, ['aprsMap'], 1, 2), cell(1, 0, ['aprsStations']), cell(1, 1, ['aprsStationCard', 'aprsMessages'], 1, 1, true)], [1.3, 1]),
+    lg: layout(3, [cell(0, 0, ['aprsMap']), cell(1, 0, ['aprsStations']), cell(2, 0, ['aprsStationCard', 'aprsMessages'])], [1.6, 1.2, 0.8]),
+  },
+}
+
+/** The same board with the map on the right (the map toolbar's side switch, stored per window). */
+export const APRS_BOARD_MAP_RIGHT: Board = {
+  ...APRS_BOARD,
+  layouts: Object.fromEntries(
+    Object.entries(APRS_BOARD.layouts).map(([tier, l]) => [
+      tier,
+      { ...l!, cells: l!.cells.map((c) => ({ ...c, x: l!.cols - c.x - c.w })), ...(l!.colWeights ? { colWeights: [...l!.colWeights].reverse() } : {}) },
+    ]),
+  ),
+}

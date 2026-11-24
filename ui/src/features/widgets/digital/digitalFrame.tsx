@@ -42,6 +42,12 @@ export const DIGITAL_FRAME_PANES = [
   'sstvReceive',
   'sstvGallery',
   'sstvComposer',
+  // APRS: the map (its toolbar: views, age, kinds, Tracks, Labels, Follow, the map's side), the stations (a row selects),
+  // the messages heard, the selected station's card.
+  'aprsMap',
+  'aprsStations',
+  'aprsMessages',
+  'aprsStationCard',
 ] as const
 export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 

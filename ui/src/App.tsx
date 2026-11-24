@@ -4779,6 +4779,17 @@ function App() {
                 />
               }
               onOpenSettings={openSettingsAt}
+              // The window's APRS screen stands in its board frame (the tests keep the cockpit): the frame's strip on
+              // the same handlers as the strip above.
+              frame={{
+                radio: snap.radio,
+                onSetTxEnabled: handleSetTxEnabled,
+                onTune: snap.radio.atu != null ? handleSetTune : undefined,
+                onAtuTune: handleAtuTune,
+                onAtuBypass: handleAtuBypass,
+                onStopTx: handleHaltTx,
+                alarm: <TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />,
+              }}
             />
           </div>
         )}
