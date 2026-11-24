@@ -65,6 +65,19 @@ describe('the band buttons', () => {
     expect(pick).toHaveBeenCalledWith('15m')
   })
 
+  it('a band the host cannot pick is a plain cell that says why, beside buttons for the ones it can', () => {
+    const pick = vi.fn()
+    const { container } = render(<BandButtons current="20m" condition={cond} onPick={pick} canPick={(b) => b !== '60m'} />)
+    const off = container.querySelector('[data-band="60m"]')!
+    expect(off.tagName).toBe('SPAN')
+    expect(off.hasAttribute('data-off')).toBe(true)
+    expect(off.getAttribute('title')).toMatch(/licence/)
+    fireEvent.click(off)
+    expect(pick).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-band="40m"]')!.tagName).toBe('BUTTON')
+    expect(container.querySelector('[data-band="40m"]')!.hasAttribute('data-off')).toBe(false)
+  })
+
   for (const mode of ['dark', 'light'] as const) {
     it(`tints green open, amber fair, grey closed, nothing for no data, never red, label readable (${mode})`, () => {
       const { container } = render(<BandButtons current="10m" condition={cond} />)

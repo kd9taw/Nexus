@@ -31,7 +31,7 @@
 //   4. THE SCALE'S NUMBERS STAY LEGIBLE (review 2026-11-12): they are drawn at 1.24.0's size around the half-size arc,
 //      so each one's glyph box is at least 1.24.0's high, and on every face none overlaps another, the needle (which
 //      reads 100 W, so it points straight at "100"), the band, or the drawing's top edge.
-// THE CONTROLS, run every time: Phone at 1920×1080 100 % with 150 px taken from its log beside the pane must fail check
+// THE CONTROLS, run every time: Phone at 1920×1080 100 % with 150 px taken from its Band Activity strip beside the pane must fail check
 // 3; Phone at 1366×768 at 175 % (under the floor) with Stop TX pushed down 40 px must fail check 3's transmit half; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
 // scale taken away) must fail check 1, and FT8 at the floor (1366×768 175 %) with the numbers planted at twice 1.24.0's
 // size must fail check 4, and FT8 at 1920×1080 100 % with the numbers planted at half 1.24.0's size must fail check
@@ -380,10 +380,13 @@ const BEFORE = {
   "SSTV 3840×2160 @200 %": { pane: 140, arc: [125.5, 22.8], value: 17, label: 12, num: 9, seen: true, panes: { gallery: 140, txcompose: 138 }, floors: { gallery: "min(140px, 100%)", txcompose: "0px" }, stop: [292, 563], strip: 40 },
 }
 
-/** The panes that share the meters pane's column by weight, per view, and so give it room: measured on every page
- *  (Phone's give up nothing). FT8's board frame stands the pane at the foot of its last column, under Band Activity
- *  and Rx Frequency, in that stack by weight. Every other pane may give up at most 1 px. */
-const SHARED = { operate: ['bandActivity', 'rxfreq'], phone: [], cw: ['decode'], sstv: ['gallery'] }
+/** The panes that share the meters pane's columns, per view, and so give it room: measured on every page. FT8's board
+ *  frame stands the pane at the foot of its last column, under Band Activity and Rx Frequency, in that stack by weight.
+ *  Phone's and CW's board frames stand it across two columns, over the panes of those two (the contact card, the Stats
+ *  and rig scope strips, the Spots feed, FreeDV, CW's copilot; on a laptop's Strip the Filter and Levels tabs too),
+ *  which are one row shorter while it is ticked. Every other pane may give up at most 1 px. */
+const UNDER = ['contact', 'stats', 'rigscope', 'spots', 'freedv', 'copilot', 'filterDsp', 'levels']
+const SHARED = { operate: ['bandActivity', 'rxfreq'], phone: UNDER, cw: UNDER, sstv: ['gallery'] }
 /** The same page with the pane HIDDEN: the other panes, their floors, Stop TX and the strip (check 3's baseline). */
 const BARE = `(() => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
@@ -479,7 +482,9 @@ function faults(tag, m, before, bare, view = null) {
       if (shared.has(id)) given += lost
       else if (lost > 1) f.push(`the ${id} pane gives up ${lost} px to the pane (it shares no column with it)`)
     }
-    if (given > m.pane.h + 16) f.push(`the panes sharing its column give up ${given} px for a ${m.pane.h} px pane`)
+    // Phone's and CW's pane stands over TWO columns, each of which gives up its row: the allowance is per column.
+    const columns = view === 'phone' || view === 'cw' ? 2 : 1
+    if (given > columns * (m.pane.h + 16)) f.push(`the panes sharing its column give up ${given} px for a ${m.pane.h} px pane`)
     if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
     else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
     if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
@@ -540,14 +545,14 @@ try {
     if (!caught.some((x) => x.includes('needle face'))) red("CONTROL FAILED: a face in FT's pane was not seen; the digital check cannot fail")
   }
   if (!PRINT && !ONLY) {
-    // CHECK 3'S CONTROL: 150 px stolen from Phone's log by the pane's page alone (a planted margin under the log, which
-    // shares no column with the meters pane) must be caught.
+    // CHECK 3'S CONTROL: 150 px stolen from Phone's Band Activity strip by the pane's page alone (the strip, which
+    // stands in the third column and shares none with the meters pane, planted 150 px shorter) must be caught.
     const tag = 'Phone 1920×1080 @100 %'
     const bare = await measure('phone', 'phone', [1920, 1080, 1], null, true)
-    const m = await measure('phone', 'phone', [1920, 1080, 1], '[data-pane="log"] { margin-bottom: 150px !important }')
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '[data-pane="bandActivity"] { height: 40px !important; flex: none !important }')
     const caught = m ? faults(tag, m, BEFORE[tag], bare, 'phone') : []
-    console.log(`txmeterspane-probe: CONTROL 150 px stolen from Phone's log: caught ${JSON.stringify(caught.filter((s) => s.includes('gives up')))}`)
-    if (!caught.some((s) => s.includes('the log pane gives up'))) red("CONTROL FAILED: 150 px taken from Phone's log was not seen; check 3 cannot fail")
+    console.log(`txmeterspane-probe: CONTROL 150 px stolen from Phone's Band Activity strip: caught ${JSON.stringify(caught.filter((s) => s.includes('gives up')))}`)
+    if (!caught.some((s) => s.includes('the bandActivity pane gives up'))) red("CONTROL FAILED: 150 px taken from Phone's Band Activity strip was not seen; check 3 cannot fail")
   }
   if (!PRINT && !ONLY) {
     // THE NUMBERS' CONTROL: the scale's numbers planted at twice 1.24.0's size must be caught crowding one another.

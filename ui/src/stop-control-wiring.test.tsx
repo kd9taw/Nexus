@@ -386,11 +386,12 @@ async function openPanels(): Promise<HTMLElement> {
   })
 }
 
-/** The first ⊞ Arrange move that can act. A disabled button takes no focus and no key, so pressing
- *  one would prove nothing. */
-function liveArrangeButton(pop: HTMLElement): HTMLButtonElement {
-  const b = [...pop.querySelectorAll<HTMLButtonElement>('.panels-arrange button')].find((x) => !x.disabled)
-  expect(b, 'no live ⊞ Arrange button: these tests would be pressing nothing').toBeDefined()
+/** The first button in the ⊞ popover that can act. Phone stands in its board frame, whose ⊞ Panels has no
+ *  Arrange grid (the board places the panes): its live buttons are Reset, and Undo once there is something to
+ *  undo. A disabled button takes no focus and no key, so pressing one would prove nothing. */
+function liveMenuButton(pop: HTMLElement): HTMLButtonElement {
+  const b = [...pop.querySelectorAll<HTMLButtonElement>('button')].find((x) => !x.disabled)
+  expect(b, 'no live ⊞ button: these tests would be pressing nothing').toBeDefined()
   return b!
 }
 
@@ -418,8 +419,8 @@ async function spaceOn(el: HTMLElement): Promise<boolean> {
   return down && up
 }
 
-/** Phone's stored arrangement: what an Arrange move, Undo and Reset each change. */
-const phonePlace = (): unknown => JSON.parse(localStorage.getItem('nexus.panels.phone.main') ?? 'null')?.place
+/** Whether Phone's stored record has a pane hidden: what a ⊞ tick, Undo and Reset each change. */
+const phoneHides = (id: string): boolean => JSON.parse(localStorage.getItem('nexus.panels.phone.main') ?? 'null')?.state?.[id] === 'removed'
 
 // ────────────────────────────────────────────────────────────────────────────────────────────
 describe('Phone', () => {
@@ -453,27 +454,28 @@ describe('Phone', () => {
 
   // SPACE INSIDE THE ⊞ MENU (layout L3, ruling R7). Space is this cockpit's talk key on every
   // target but a field. Inside the ⊞ Panels popover it presses the focused control instead, as
-  // Space does everywhere else in a browser: ⊞ Arrange is a grid of buttons, with Undo and Reset
-  // beside it. ONLY THE PRESS is exempt. The release still asks one question, "are we keyed?", so
+  // Space does everywhere else in a browser: the ⊞ ticks, Undo and Reset (in the board frame the board
+  // places the panes, so there is no Arrange grid). ONLY THE PRESS is exempt. The release still asks one question, "are we keyed?", so
   // an over keyed from outside the menu unkeys wherever focus has gone by the release
   // (an unkey a guard can swallow is a stuck transmitter).
   describe('Space inside the ⊞ menu presses the menu, never the transmitter', () => {
-    it('an Arrange move, Undo and Reset each act, and nothing reaches the transmit path', async () => {
+    it('a ⊞ tick, Undo and Reset each act, and nothing reaches the transmit path', async () => {
       const pop = await openPanels()
       let pressed = false
-      expect(await sentBy(async () => (pressed = await spaceOn(liveArrangeButton(pop)))), 'Space on an Arrange move').toEqual([])
-      expect(pressed, 'Space on an Arrange move was cancelled').toBe(true)
-      expect(phonePlace(), 'the Arrange move did not happen').toBeDefined()
+      const tick = () => within(pop).getByRole('checkbox', { name: 'Receiver' })
+      expect(await sentBy(async () => (pressed = await spaceOn(tick()))), 'Space on a ⊞ tick').toEqual([])
+      expect(pressed, 'Space on a ⊞ tick was cancelled').toBe(true)
+      expect(phoneHides('receiver'), 'the tick did not hide the pane').toBe(true)
       const undo = within(pop).getByRole('button', { name: 'Undo last change' })
       expect(await sentBy(async () => (pressed = await spaceOn(undo))), 'Space on Undo').toEqual([])
       expect(pressed, 'Space on Undo was cancelled').toBe(true)
-      expect(phonePlace(), 'Undo did not take the move back').toBeUndefined()
-      await spaceOn(liveArrangeButton(pop))
-      expect(phonePlace()).toBeDefined()
+      expect(phoneHides('receiver'), 'Undo did not take the tick back').toBe(false)
+      await spaceOn(tick())
+      expect(phoneHides('receiver')).toBe(true)
       const reset = within(pop).getByRole('button', { name: 'Reset layout' })
       expect(await sentBy(async () => (pressed = await spaceOn(reset))), 'Space on Reset').toEqual([])
       expect(pressed, 'Space on Reset was cancelled').toBe(true)
-      expect(phonePlace(), 'Reset did not restore the stock arrangement').toBeUndefined()
+      expect(phoneHides('receiver'), 'Reset did not restore the stock board').toBe(false)
     })
 
     it('CONTROL: on a button outside the popover (the ⊞ trigger, Tune) Space keys exactly as before', async () => {
@@ -490,7 +492,7 @@ describe('Phone', () => {
       const pop = await openPanels()
       const checkbox = pop.querySelector<HTMLInputElement>('input[type="checkbox"]')
       expect(checkbox, 'no ⊞ entry checkbox in the popover').not.toBeNull()
-      for (const inside of [liveArrangeButton(pop), checkbox!]) {
+      for (const inside of [liveMenuButton(pop), checkbox!]) {
         ;(document.activeElement as HTMLElement | null)?.blur()
         expect(await fire(() => fireEvent.keyDown(document.body, SPACE))).toEqual(['set_ptt {"on":true}'])
         inside.focus()
@@ -500,7 +502,7 @@ describe('Phone', () => {
 
     it('auto-repeat inside the popover during an over neither re-keys nor unkeys it', async () => {
       const pop = await openPanels()
-      const inside = liveArrangeButton(pop)
+      const inside = liveMenuButton(pop)
       expect(await fire(() => fireEvent.keyDown(document.body, SPACE))).toEqual(['set_ptt {"on":true}'])
       inside.focus()
       const repeats = () => {
@@ -529,7 +531,7 @@ describe('Phone, TX switched off', () => {
 
   it('Space inside the ⊞ menu does not turn TX back on; on the ⊞ trigger it does, as before', async () => {
     const pop = await openPanels()
-    expect(await sentBy(() => spaceOn(liveArrangeButton(pop))), 'Space on an Arrange move').toEqual([])
+    expect(await sentBy(() => spaceOn(liveMenuButton(pop))), 'Space on a ⊞ button').toEqual([])
     expect(await sentBy(() => spaceOn(onScreenButton(/^⊞ panels/i))), 'Space on the ⊞ trigger').toEqual([
       'set_tx_enabled {"enabled":true}',
     ])
@@ -1025,7 +1027,7 @@ describe('a menu or panel that Esc closes still closes, and the halt is sent on 
 // swallow no browser shows (measured both ways, 2026-10-02).
 const OWN_ESC_SCREENS: EscScreen[] = [
   { view: 'operate', area: 'dx', drawn: () => shown('main.board-frame[data-frame="ft"]'), esc: ['halt_tx'] },
-  { view: 'cw', area: 'dx', drawn: () => shown('main.cw-cockpit'), esc: ['stop_cw', 'halt_tx'] },
+  { view: 'cw', area: 'dx', drawn: () => shown('main.board-frame[data-frame="cw"]'), esc: ['stop_cw', 'halt_tx'] },
   // RTTY and PSK are on the air in this fixture, so their own stop goes first.
   { view: 'rtty', area: 'dx', drawn: () => shown('main.board-frame[data-frame="rtty"]'), esc: ['rtty_stop', 'halt_tx'] },
   { view: 'psk', area: 'dx', drawn: () => shown('main.board-frame[data-frame="psk"]'), esc: ['psk_stop', 'halt_tx'] },

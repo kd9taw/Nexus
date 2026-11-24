@@ -50,10 +50,15 @@ const QUESTION = { kind: 'page', query: DEFAULT_LOG_QUERY, offset: 0, limit: REC
  *  foot of FT's side rail (WHERE IT STANDS, above): a content-height frame, its ✕ the cockpit's own ⊞ tick. */
 export function RecentQsosFrame({
   close,
+  stretch,
   ...pane
-}: RecentQsosProps & { close: { onRemove?: () => void; hideNote?: string } }) {
+}: RecentQsosProps & {
+  close: { onRemove?: () => void; hideNote?: string }
+  /** The last pane of a board column: it takes the column's spare height, so no blank stands under it. */
+  stretch?: boolean
+}) {
   return (
-    <CockpitPaneFrame title={t('recentQsos.pane.title')} paneId="recent" fit="content" {...close}>
+    <CockpitPaneFrame title={t('recentQsos.pane.title')} paneId="recent" fit="content" stretch={stretch} {...close}>
       <RecentQsos {...pane} />
     </CockpitPaneFrame>
   )

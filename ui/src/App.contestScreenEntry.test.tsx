@@ -783,7 +783,7 @@ describe('a contact logged here is the Phone screen’s contact, byte for byte',
   it('the same keystrokes send the same contest_log_manual from the Phone LOG pane and from here', async () => {
     await mountOn('phone')
     const phoneStrip = () => {
-      const s = document.querySelector('main.phone-cockpit .log-entry-fd')
+      const s = document.querySelector('main.board-frame[data-frame="phone"] .log-entry-fd')
       expect(s, 'control: the Phone LOG pane is the contest strip').toBeTruthy()
       return boxesIn(s!)
     }

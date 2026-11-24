@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|overlaystop
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -283,14 +283,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         words are on screen and topmost. The cell without its one height must move
                         Stop TX (control). ALARMCELL_SCREENS=FT,RTTY narrows a local run
                         (ui/probe/alarmcell-probe.mjs; it builds nothing)
-  --desktop overflow    the cockpit header's ⋯ group (memories, the rotator, split, REC) on Phone and
-                        CW in the real app, Dashboard rail off and on, at 1920×1080, 1536×864, 1440×900,
-                        1920×1200 and 2560×1440 at 125 %: opened, it lies inside the cockpit and the
-                        window and is topmost at its corners and centre. At 3440×1440 and 5120×2160,
-                        where the header draws those controls in its own line and there is no ⋯, they
-                        stand inside the cockpit and on top. Its old right-aligned shape at 1920×1080
-                        with the Dashboard rail, and split pushed off an ultra-wide or put under an
-                        overlay, must be caught (controls) (ui/probe/overflow-probe.mjs; it builds nothing)
+  --desktop overflow    what the old header's ⋯ group held (memories, split, REC) on Phone and CW in
+                        their board frames in the real app, Dashboard rail off and on, at 1920×1080,
+                        1536×864, 1440×900, 1920×1200, 2560×1440 at 125 %, 3440×1440 and 5120×2160: no ⋯
+                        is drawn, Split stands in the strip and REC and the memories in the head, inside
+                        the screen and the window and on top. Split pushed off an ultra-wide or put under
+                        an overlay must be caught (controls) (ui/probe/overflow-probe.mjs; it builds nothing)
   --desktop boardsafety generated boards in every operating frame (the empty board, the fullest and seeded
                         ones, from the real widget registry) at 1366×768 at 175 % (780×438) and 1920×1080: nothing
                         clipped, the canvas never over the transmit strip or the dock, Stop TX in the same
@@ -317,6 +315,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         to. A content-width TX On/Off, an ATU drawn only with a tuner, the fold taken away and the
                         strip left in its place in a folded frame must each be caught (controls)
                         (ui/probe/ftdock-probe.mjs; it builds nothing)
+  --desktop radioframe  Phone and CW in their board frames in the real app, at digishell's small windows, the
+                        safety screens and 3440×1440: at seven scroll positions Stop TX and PTT (Phone) or Send
+                        (CW) are whole and topmost; every strip and dock control can be scrolled to (the frame,
+                        or its own scroller); a real Tab walk never leaves the focus under a parked surface;
+                        folding Phone's voice keyer and opening it again moves none of PTT, Lock and Stop TX and
+                        leaves the dock one height, there and at every other screen-matrix entry. The keyer below the PTT row, the strip
+                        not parked and a box over the dock must each be caught (controls)
+                        (ui/probe/radioframe-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -454,13 +460,13 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock` and `overlaystop` are APPENDED, so no probe
-# before them changed shard; fold them into the next re-cut.
+# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe` and `overlaystop` are APPENDED, so
+# no probe before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock overlaystop)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop)
 
 SCENARIO='stream'
 SHARD=''
@@ -574,6 +580,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = alarmcell ] && exec node "$ROOT/ui/probe/alarmcell-probe.mjs"
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"
   [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
+  [ "$DESKTOP" = radioframe ] && exec node "$ROOT/ui/probe/radioframe-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

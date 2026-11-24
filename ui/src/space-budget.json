@@ -894,14 +894,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 53.9,
-          "unalloc": 14,
-          "top": 231,
-          "bottom": 0,
+          "content": 70.8,
+          "unalloc": 5.3,
+          "top": 71,
+          "bottom": 65,
           "strips": {
-            ".cockpit-header": 65,
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 42,
+            ".cockpit-txdock": 55,
             ".shell-bar": 37,
             ".shell-row": 29
           },
@@ -909,94 +908,88 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 44.3,
-          "unalloc": 33.7,
-          "top": 240,
-          "bottom": 77,
+          "content": 77.2,
+          "unalloc": 4.5,
+          "top": 84,
+          "bottom": 19,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 49,
+            ".cockpit-txdock": 64,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 2,
-          "tailPx": 601
+          "tails": 0,
+          "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 41.7,
-          "unalloc": 40.7,
-          "top": 240,
-          "bottom": 85,
+          "content": 81.3,
+          "unalloc": 3.8,
+          "top": 84,
+          "bottom": 76,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 57,
+            ".cockpit-txdock": 64,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 2,
-          "tailPx": 1091
+          "tails": 0,
+          "tailPx": 0
         },
         "3440×1440": {
-          "content": 39.2,
-          "unalloc": 43.1,
-          "top": 240,
-          "bottom": 85,
+          "content": 82.6,
+          "unalloc": 3,
+          "top": 84,
+          "bottom": 76,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 57,
+            ".cockpit-txdock": 64,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 2,
-          "tailPx": 1163
+          "tails": 0,
+          "tailPx": 0
         },
         "3840×1600": {
-          "content": 38.4,
-          "unalloc": 45.7,
-          "top": 240,
-          "bottom": 85,
+          "content": 84.4,
+          "unalloc": 2.7,
+          "top": 84,
+          "bottom": 76,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 57,
+            ".cockpit-txdock": 64,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 2,
-          "tailPx": 1403
+          "tails": 0,
+          "tailPx": 0
         },
         "3840×2160": {
-          "content": 38,
-          "unalloc": 50.6,
-          "top": 240,
-          "bottom": 85,
+          "content": 88.2,
+          "unalloc": 2.2,
+          "top": 84,
+          "bottom": 76,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 57,
+            ".cockpit-txdock": 64,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 2,
-          "tailPx": 2243
+          "tails": 0,
+          "tailPx": 0
         },
         "5120×2160": {
-          "content": 36.1,
-          "unalloc": 52.5,
-          "top": 240,
-          "bottom": 85,
+          "content": 88.4,
+          "unalloc": 2,
+          "top": 84,
+          "bottom": 76,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 57,
+            ".cockpit-txdock": 64,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 2,
-          "tailPx": 2243
+          "tails": 0,
+          "tailPx": 0
         }
       },
       "unclassified": false
@@ -1006,14 +999,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 52.8,
-          "unalloc": 11.9,
-          "top": 221,
-          "bottom": 61,
+          "content": 63.9,
+          "unalloc": 11.2,
+          "top": 71,
+          "bottom": 44,
           "strips": {
-            ".cockpit-header": 70,
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 71,
+            ".cockpit-txdock": 59,
             ".shell-bar": 37,
             ".shell-row": 29
           },
@@ -1021,94 +1013,88 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 56.1,
-          "unalloc": 19.8,
-          "top": 223,
-          "bottom": 108,
+          "content": 73.8,
+          "unalloc": 7.1,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 80,
+            ".cockpit-txdock": 70,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 1,
-          "tailPx": 260
+          "tails": 0,
+          "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 59.5,
-          "unalloc": 20.6,
-          "top": 223,
-          "bottom": 120,
+          "content": 79.1,
+          "unalloc": 6,
+          "top": 84,
+          "bottom": 82,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 92,
+            ".cockpit-txdock": 70,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 1,
-          "tailPx": 493
+          "tails": 0,
+          "tailPx": 0
         },
         "3440×1440": {
-          "content": 59.3,
-          "unalloc": 20.9,
-          "top": 223,
-          "bottom": 120,
+          "content": 79.7,
+          "unalloc": 5.4,
+          "top": 84,
+          "bottom": 82,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 92,
+            ".cockpit-txdock": 70,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 1,
-          "tailPx": 545
+          "tails": 0,
+          "tailPx": 0
         },
         "3840×1600": {
-          "content": 60.7,
-          "unalloc": 21.4,
-          "top": 223,
-          "bottom": 120,
+          "content": 81.7,
+          "unalloc": 4.9,
+          "top": 84,
+          "bottom": 82,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 92,
+            ".cockpit-txdock": 70,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 1,
-          "tailPx": 665
+          "tails": 0,
+          "tailPx": 0
         },
         "3840×2160": {
-          "content": 64.2,
-          "unalloc": 23,
-          "top": 223,
-          "bottom": 120,
+          "content": 86.2,
+          "unalloc": 3.8,
+          "top": 84,
+          "bottom": 82,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 92,
+            ".cockpit-txdock": 70,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 1,
-          "tailPx": 1085
+          "tails": 0,
+          "tailPx": 0
         },
         "5120×2160": {
-          "content": 63.6,
-          "unalloc": 23.4,
-          "top": 223,
-          "bottom": 120,
+          "content": 86.4,
+          "unalloc": 3.6,
+          "top": 84,
+          "bottom": 82,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 92,
+            ".cockpit-txdock": 70,
             ".shell-bar": 44,
             ".shell-row": 34
           },
-          "tails": 1,
-          "tailPx": 1085
+          "tails": 0,
+          "tailPx": 0
         }
       },
       "unclassified": false
@@ -5828,6 +5814,70 @@
       "from": 0,
       "to": 47,
       "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 42,
+      "to": 55,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 65,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 49,
+      "to": 64,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 57,
+      "to": 64,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 57,
+      "to": 64,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 57,
+      "to": 64,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 57,
+      "to": 64,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "phone",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 57,
+      "to": 64,
+      "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
     }
   ]
 }

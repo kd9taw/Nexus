@@ -345,8 +345,10 @@ describe('every operating frame, every generated board: the stop line holds', ()
         const at = `${frame} / ${name}`
         expect(q('.board-frame')!.getAttribute('data-frame'), at).toBe(frame)
         expect([...q('.board-frame')!.children].map((el) => el.className.split(' ')[0]), at).toEqual(
-          // The generated boards have no head, so the head draws nothing and the strip stands first.
-          FRAMES[frame].parts.flatMap((p) => ({ head: [], strip: [frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip'], canvas: ['board-canvas'], dock: ['cockpit-txdock'] })[p]),
+          // A generated board has a head only where the frame may host more widgets than one region holds (the
+          // fullest Phone and CW boards, boardGen `fullestRaw`); without one the head draws nothing and the strip
+          // stands first.
+          FRAMES[frame].parts.flatMap((p) => ({ head: Object.keys(board.head ?? {}).length > 0 ? ['board-head'] : [], strip: [frame === 'ft' ? 'cockpit-qso' : 'cockpit-txstrip'], canvas: ['board-canvas'], dock: ['cockpit-txdock'] })[p]),
         )
         // Every widget of the board is drawn, in its own frame, and drew something.
         const drawn = [...document.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget)

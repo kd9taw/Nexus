@@ -15,6 +15,7 @@ vi.mock('../../../api', async (importOriginal) =>
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { WIDGET_CATALOG, excludedWidgetIds, widgetById } from '../registry'
+import { isFramePane } from './radioFrame'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
 import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
@@ -36,14 +37,16 @@ afterEach(() => {
   publishShellChrome(undefined)
 })
 
-const RADIO_IDS = ['meterNeedle', 'meterBars', 'filterShape', 'bandPlan', 'bandGrid']
+const RADIO_IDS = ['meterNeedle', 'meterBars', 'filterShape', 'bandPlan']
 const CONTROLS = 'button, input, select, textarea, a[href], [role="button"], [role="slider"], [tabindex]'
 
 describe('the radio widgets are registered', () => {
-  it('all six, none left out, none a sender, each its content’s height', () => {
-    expect(RADIO_WIDGETS.map((w) => w.id)).toEqual([...RADIO_IDS, 'compass'])
+  it('all five, none left out, none a sender, each its content’s height', () => {
+    // The readouts; the frame panes beside them in the list are radioFrame.test's.
+    const readouts = RADIO_WIDGETS.filter((w) => !isFramePane(w.id))
+    expect(readouts.map((w) => w.id)).toEqual([...RADIO_IDS, 'compass'])
     expect(excludedWidgetIds()).toEqual([])
-    for (const w of RADIO_WIDGETS) {
+    for (const w of readouts) {
       const e = widgetById(w.id)!
       expect(e, w.id).toBeDefined()
       expect(e.transmits).toBe('never')
@@ -76,7 +79,7 @@ describe('the radio widgets draw alone, from the stores', () => {
     }
   })
 
-  it('reads the live radio: the bars and the needle its meters, the plan its dial and split, the grid its band', async () => {
+  it('reads the live radio: the bars and the needle its meters, the plan its dial and split, the filter its width', async () => {
     resetWidgetStores(FULL_LENT)
     const bars = (await renderWidgetAlone('meterBars')).container
     expect(bars.querySelector('.rw-bar-row[data-meter="s"]')!.getAttribute('data-zone')).toBe('warn')
@@ -84,9 +87,6 @@ describe('the radio widgets draw alone, from the stores', () => {
     const plan = (await renderWidgetAlone('bandPlan')).container
     expect(plan.querySelectorAll('.rw-plan-caret').length).toBe(2)
     expect(plan.querySelector('.rw-plan-caret[data-tx]')).not.toBeNull()
-    cleanup()
-    const grid = (await renderWidgetAlone('bandGrid')).container
-    expect(grid.querySelector('[aria-current="true"]')!.getAttribute('data-band')).toBe('20m')
     cleanup()
     const filter = (await renderWidgetAlone('filterShape')).container
     expect(filter.querySelector('svg')!.getAttribute('aria-label')).toBe('Passband 2.4 kHz, notch at 1640 Hz')

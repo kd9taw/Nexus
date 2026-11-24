@@ -111,6 +111,7 @@ import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRai
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
+import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markMovedSeen } from './shell/whatMoved'
@@ -3615,6 +3616,9 @@ function App() {
   })
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
+  // THE RADIO, SELF-FED (features/selfFed/radio): what the Phone and CW boards' readouts draw (the meters, the
+  // filter, the band plan), from the snapshot's radio as the cockpits read it.
+  stageRadio(snap.radio)
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
   const cockpitBoxes = boxSource
   // ONCE PER SCREEN, ACROSS THE COCKPIT AND THE RAIL BESIDE IT (the operator's "Once per screen"): one reading
@@ -3756,6 +3760,8 @@ function App() {
       onOpenSettings={openSettingsAt}
       panels={cwPanels}
       boxes={boxesFor('cw')}
+      // The window's CW screen stands in its board frame (the hosted page and the tests keep the cockpit).
+      framed
     />
   )
   const phoneWorkspace = (
@@ -3788,6 +3794,8 @@ function App() {
       onOpenMemories={isViewEnabled('memories') ? () => setView('memories') : undefined}
       onOpenSettings={openSettingsAt}
       boxes={boxesFor('phone')}
+      // The window's Phone screen stands in its board frame (the hosted page and the tests keep the cockpit).
+      framed
     />
   )
 

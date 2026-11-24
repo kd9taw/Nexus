@@ -438,6 +438,48 @@ export const cwDual: Case<(typeof CW_PANEL_IDS)[number]> = {
     ),
 }
 
+/** Phone and CW IN THEIR BOARD FRAMES (the main window's screens, App passes `framed`): the same vocabularies, the same
+ *  stop controls, swept through the same hides. The frame draws the strip and the dock itself, outside the board, so no
+ *  hide may take a stop control there either. */
+export const phoneFramed: Case<(typeof PHONE_PANEL_IDS)[number]> = {
+  ...phone,
+  cockpit: 'Phone in its board frame',
+  render: (panels) =>
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+          framed
+        />,
+      ),
+    ),
+}
+export const cwFramed: Case<(typeof CW_PANEL_IDS)[number]> = {
+  ...cw,
+  cockpit: 'CW in its board frame',
+  render: (panels) =>
+    withFeeds(() =>
+      render(
+        <CwCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+          framed
+        />,
+      ),
+    ),
+}
+
 /** FT's panes in the order they stand, from the wrappers it has always drawn — the stock branch puts no
  *  `data-pane` on them, the arranged one keeps the same wrappers — so a stock and an arranged screen read
  *  alike. */
@@ -561,12 +603,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {

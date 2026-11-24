@@ -116,7 +116,7 @@ async function mountCw(): Promise<void> {
   window.location.hash = '#cw'
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 15_000 })
-  await waitFor(() => expect(document.querySelector('main.cw-cockpit')).toBeTruthy(), { timeout: 15_000 })
+  await waitFor(() => expect(document.querySelector('main.board-frame[data-frame="cw"]')).toBeTruthy(), { timeout: 15_000 })
 }
 
 /** The band strip's flag for `call`. */

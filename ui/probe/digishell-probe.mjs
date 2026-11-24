@@ -1,4 +1,5 @@
-// The SSTV, RTTY and PSK shells — and CW's, Phone's, JS8's and JTTY's at the small sizes — in real Chrome, for what jsdom cannot see:
+// The SSTV, RTTY and PSK shells — and JS8's and JTTY's at the small sizes; CW and Phone, which stand in board frames as FT
+// does, for check 8 only (the radioframe probe holds the rest of theirs) — in real Chrome, for what jsdom cannot see:
 // `scripts/browser-probe --desktop digishell`.
 //
 // The three screens pin their cockpit header (the mode, the dial, the band, ⊞ Panels, power, CAT) so it stays in the
@@ -111,14 +112,17 @@ const SIZES = [
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
 const SMALL = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null]]
 // RTTY, PSK, JTTY, SSTV and JS8 stand in their board frames: every check runs on the frame (`main.board-frame`), which has no
-// cockpit header (nothing can be covered by one) and whose ⊞ Panels stands in the shell's row.
+// cockpit header (nothing can be covered by one) and whose ⊞ Panels stands in the shell's row. CW and Phone stand in their
+// board frames, as FT does: they are check 8's below, and the radioframe probe holds their stops, their Send and PTT, and
+// the reach of every strip and dock control through the frame's scroll.
 const VIEWS = [['SSTV', 'sstv', 'main.board-frame[data-frame="sstv"]', SIZES, true], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]', SIZES, true],
-  ['PSK', 'psk', 'main.board-frame[data-frame="psk"]', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
+  ['PSK', 'psk', 'main.board-frame[data-frame="psk"]', SIZES, true],
   ['JS8', 'js8', 'main.board-frame[data-frame="js8"]', SMALL, true], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screens, the ones in a board frame, whose ⊞ Panels is in the shell's row: FT (it has no
- *  `.cockpit-txstrip`), RTTY, PSK, JTTY and SSTV. */
-const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]']]
+ *  `.cockpit-txstrip`), CW and Phone (the rest of their checks are the radioframe probe's). RTTY, PSK, JTTY, SSTV and JS8
+ *  run every check above. */
+const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]'], ['CW', 'cw', 'main.board-frame[data-frame="cw"]'], ['Phone', 'phone', 'main.board-frame[data-frame="phone"]']]
 const COVER_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60
@@ -143,9 +147,7 @@ const TOAST_SEEN = '.ui-toast { pointer-events: auto !important }'
  *  effective 780×438 at the app's 100 %, which the comfort-floor ceiling leaves it), is also where a notice raised after
  *  a mouse click expired unseen (check 15); main ran that page twice, once at the app's own 175 %, which the ceiling
  *  now draws as this same window. */
-const TOASTED = [['CW', 'cw', 'main.cw-cockpit', [BELOW_FLOOR, '100']], ['CW', 'cw', 'main.cw-cockpit', [FLOOR_150, '100']],
-  ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['JS8', 'js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']],
-  ['CW', 'cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']]]
+const TOASTED = [['JS8', 'js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']]]
 /** Check 15: the clicked mode button's centre, the shell at the top and every notice gone (null where none can be clicked). */
 const clickTarget = (sel) => `(async () => {
   const T = await import('/src/toast.ts')
@@ -907,10 +909,11 @@ try {
   // 100 %: 900×600 at 175 % is a 514×342 window, 700×800 at 175 % a 400×457 one, and 1366×768 at 150 % is the OS's 150 %.
   const TINY = offMatrix(514, 342)
   const size = [TINY, '100']
-  const m = await measureAt('cw', 'main.cw-cockpit', size, PLANT_ANY, false)
-  const caught = m ? reds(`CW at ${tagOf(size)} (planted)`, m).filter((r) => r.includes('the header covers')) : []
-  if (caught.length === 0) red('CONTROL FAILED — a header forced to stick on top covered nothing the probe could see; check 1 cannot fail')
-  else console.log(`digishell-probe: CONTROL — ${caught[0]} (caught)`)
+  // THE HEADER'S CONTROL (check 1): every screen on this probe's list stands in a board frame now (CW and Phone too, as
+  // FT does), and a frame has no cockpit header, so check 1 guards nothing in the main window and its control has no page
+  // to run on. Said, not passed.
+  void size
+  console.log('digishell-probe: CONTROL — the header cover (check 1) has no cockpit header left to plant on: every screen here stands in a board frame')
   // THE LIFT'S CONTROL planted on a screen that pins its cockpit header (SSTV, RTTY and PSK did). All three stand in
   // board frames now, which have no cockpit header, and no screen left on this probe's list pins one, so check 4's lift
   // guards nothing in the main window and its control has no page to run on. Said, not passed.
@@ -922,7 +925,7 @@ try {
   else console.log(`digishell-probe: CONTROL — ${caught3[0]} (caught)`)
   // The unclamped menu's overhang, on the screens left whose ⊞ Panels is a header's (the first that overhangs is enough).
   let caught4 = []
-  for (const [route, sel, size4] of [['js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [TINY, '100']]]) {
+  for (const [route, sel, size4] of [['js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']], ['rtty', 'main.board-frame[data-frame="rtty"]', [offMatrix(400, 457), '100']], ['jtty', 'main.board-frame[data-frame="jtty"]', [TINY, '100']]]) {
     const m4 = await measureAt(route, sel, size4, NO_CLAMP)
     caught4 = m4 ? reds(`${route} at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
     if (caught4.length) break
@@ -930,18 +933,18 @@ try {
   if (caught4.length === 0) red('CONTROL FAILED — an unclamped ⊞ Panels menu stayed inside the window; check 4 cannot see an overhang')
   else console.log(`digishell-probe: CONTROL — ${caught4[0]} (caught)`)
   const size5 = [FLOOR_150, '100']
-  const m5 = await measureAt('cw', 'main.cw-cockpit', size5, NO_FIT)
-  const caught5 = m5 ? reds(`CW at ${tagOf(size5)} (menu sizing removed)`, m5).filter((r) => r.includes('runs past')) : []
+  const m5 = await measureAt('js8', 'main.board-frame[data-frame="js8"]', size5, NO_FIT)
+  const caught5 = m5 ? reds(`JS8 at ${tagOf(size5)} (menu sizing removed)`, m5).filter((r) => r.includes('runs past')) : []
   if (caught5.length === 0) red('CONTROL FAILED — a ⊞ Panels menu sized at 0.7 × the window, opening downward, stayed inside it; check 4b cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught5[0]} (caught)`)
   const size6 = [BELOW_FLOOR, '100']
-  const m6 = await measureAt('phone', 'main.phone-cockpit', size6, OVER_STOP, false, true)
-  const caught6 = m6 ? coverReds(`Phone at ${tagOf(size6)} (menu planted over the stop)`, m6.cover).filter((r) => r.includes('under the menu')) : []
+  const m6 = await measureAt('rtty', 'main.board-frame[data-frame="rtty"]', size6, OVER_STOP, false, true)
+  const caught6 = m6 ? coverReds(`RTTY at ${tagOf(size6)} (menu planted over the stop)`, m6.cover).filter((r) => r.includes('under the menu')) : []
   if (caught6.length === 0) red('CONTROL FAILED — a menu planted over the whole shell left the stop button clear; check 8 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught6[0]} (caught)`)
   const size7 = [offMatrix(1280, 720), '100']
-  const m7 = await measureAt('cw', 'main.cw-cockpit', size7, TINY_MENU, false, true)
-  const caught7 = m7 ? coverReds(`CW at ${tagOf(size7)} (menu held to 20 px)`, m7.cover).filter((r) => r.includes('px tall')) : []
+  const m7 = await measureAt('rtty', 'main.board-frame[data-frame="rtty"]', size7, TINY_MENU, false, true)
+  const caught7 = m7 ? coverReds(`RTTY at ${tagOf(size7)} (menu held to 20 px)`, m7.cover).filter((r) => r.includes('px tall')) : []
   if (caught7.length === 0) red('CONTROL FAILED — a menu held to 20 px passed as tall enough; the short-menu check cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught7[0]} (caught)`)
   const size8 = [TINY, '100']
@@ -958,8 +961,8 @@ try {
     else console.log(`digishell-probe: CONTROL — ${c.slice(0, 110)} (caught)`)
   }
   const size10 = [BELOW_FLOOR, '100']
-  const m10 = await measureAt('cw', 'main.cw-cockpit', size10, TOAST_EVERYWHERE, true, false, false, null, true)
-  const caught10 = m10 ? reds(`CW at ${tagOf(size10)} (a notice column over the whole right side)`, m10).filter((r) => r.includes('items covered') || r.includes('not reachable by the menu')) : []
+  const m10 = await measureAt('psk', 'main.board-frame[data-frame="psk"]', size10, TOAST_EVERYWHERE, true, false, false, null, true)
+  const caught10 = m10 ? reds(`PSK at ${tagOf(size10)} (a notice column over the whole right side)`, m10).filter((r) => r.includes('items covered') || r.includes('not reachable by the menu')) : []
   if (caught10.length === 0) red('CONTROL FAILED — a notice over the whole right side of the window covered no item of an open menu; check 13 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught10[0].slice(0, 110)} (caught)`)
   if (code === 0) console.log('digishell-probe: PASS — no header covers a transmit control, every stop control and Send/PTT is on screen and topmost at every scroll position of every screen at every size, ⊞ Panels can be clicked, a pinned header stays on screen, every on-screen item of an open ⊞ Panels menu is reachable and inside the window, the menu never stands over the stop button whether opened by pointer or keyboard or walked with it open, a focused control on a folded dock is never hidden, the JTTY refusal stays on screen, the JS8 heartbeat menu opens in sight, no press or window regain moves the shell, no second click reaches a sender, a click on the JTTY refusal stays on it, all of it holds with a pop-up up, and all eleven controls were caught')

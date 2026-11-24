@@ -27,7 +27,7 @@
 import { useEffect, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
-import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type ResolvedCell, type ResolvedItem } from './boardGrid'
+import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
 import { HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
@@ -174,6 +174,11 @@ function useSafeBoard(board: Board, catalog: BoardCatalog, frame: FrameId, facto
 
 const defaultTabLabel = (item: ResolvedItem) => item.key
 
+/** A region's window with its tier held to the window's class, where the frame asks (`BoardWindow.hold`). */
+function useHeldWindow(win: BoardWindow, hold: boolean): BoardWindow {
+  return useMemo(() => (hold && win.tier ? { ...win, hold: win.tier } : win), [win, hold])
+}
+
 export function BoardCanvas({
   frame,
   board,
@@ -182,6 +187,7 @@ export function BoardCanvas({
   renderWidget,
   tabLabel = defaultTabLabel,
   onTier,
+  windowTier = false,
 }: {
   /** The frame this canvas stands in. A board made for another frame is not drawn: the canvas is
    *  empty, so a sender's board can never be shown where its senders may not stand. */
@@ -200,8 +206,11 @@ export function BoardCanvas({
   /** Told the width class whose layout the canvas draws, whenever it changes: a host whose menu says what stands
    *  on the board at the width on screen reads it here. */
   onTier?: (tier: BoardTier | null) => void
+  /** Hold the layout to the window's width class (see `BoardWindow.hold`). */
+  windowTier?: boolean
 }) {
-  const { ref, win } = useBoardWindow<HTMLDivElement>()
+  const { ref, win: own } = useBoardWindow<HTMLDivElement>()
+  const win = useHeldWindow(own, windowTier)
   const safe = useSafeBoard(board, catalog, frame, factory)
   const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizingOf(catalog)), [safe, win, catalog])
   useEffect(() => {
@@ -241,6 +250,7 @@ export function BoardHead({
   renderWidget,
   tabLabel = defaultTabLabel,
   onHeadFill,
+  windowTier = false,
 }: {
   frame: FrameId
   board: Board
@@ -249,8 +259,10 @@ export function BoardHead({
   renderWidget: (ctx: BoardItemContext) => ReactNode
   tabLabel?: (item: ResolvedItem) => ReactNode
   onHeadFill?: (tier: BoardTier, em: number | null) => void
+  windowTier?: boolean
 }) {
-  const { ref, win } = useBoardWindow<HTMLDivElement>()
+  const { ref, win: own } = useBoardWindow<HTMLDivElement>()
+  const win = useHeldWindow(own, windowTier)
   const safe = useSafeBoard(board, catalog, frame, factory)
   const resolved = useMemo(() => resolveLayout(safe?.head ?? {}, win, sizingOf(catalog), HEAD_FILL_ROW), [safe, win, catalog])
   const tier = resolved.tier

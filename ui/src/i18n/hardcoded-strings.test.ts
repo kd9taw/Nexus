@@ -913,6 +913,11 @@ const MIGRATED = [
   'components/DigitalStrip.tsx',
   'components/KeyboardDock.tsx',
   'components/AprsDock.tsx',
+  // The Phone and CW frames (features/widgets/radio/radioFrame, radioBoards; components/radioScreen): born migrated.
+  // The frame panes' own words are their cockpits'; the voice keyer's fold button is radioScreen's.
+  'features/widgets/radio/radioFrame.tsx',
+  'features/widgets/radio/radioBoards.tsx',
+  'components/radioScreen.tsx',
 ]
 
 /**

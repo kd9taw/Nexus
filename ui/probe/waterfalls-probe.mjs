@@ -16,6 +16,8 @@
 //      scrollbar where the shell scrolls, within 10 px (the
 //      shells' padding differs by 4 px a side; Phone's and CW's scope panels draw the picture 8 px in from each
 //      edge, which the table reports).
+//      Phone's and CW's scope in the Console (from 1600 px on a 1080-class window) stands between its head's two
+//      side columns and is not held to it there; in the Strip, and on every other screen, it is.
 //   3. THE SAME HEIGHT: every strip the layout lets reach 25 % is the same height on the screen, within 3 px,
 //      wherever their cockpits are the same height.
 //   4. Stop TX, Tune and Phone's PTT are on screen and the topmost thing where they stand; CW's pane region keeps
@@ -92,16 +94,18 @@ const VIEWS = [
 // set for the operator's 1366×768 notes: at least six rows in each feed), not at 25 % of the frame: the operator's
 // choice (2026-11-22), FT keeps its own height, for more calls on screen at 1366×768. Its width, its picture and its
 // stop controls are still held.
-// RTTY, PSK, JTTY and Tempo stand in their board frames too (step six of the redesign, FT's ruling and the step's design: the
-// head's fill row at the board's head height per width class); their width, their picture and their stops are still
-// held, and RTTY's tuning scope still stands right of the waterfall, in the head's row.
-const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'RTTY', 'PSK', 'JTTY', 'Tempo'])
+// Phone and CW stand in their board frames too (2026-11-22, the same ruling as FT's, logged for the operator): their scope
+// is the head's fill row, at the board's head height per width class, so they join FT here; their width, their picture and
+// their stops are still held. CW's taller strip on a radio with its own scope (check 8) is a head height of the board's now.
+// RTTY, PSK, JTTY, Tempo and JS8 stand in their board frames too (step six of the redesign, FT's ruling and the step's
+// design: the head's fill row at the board's head height per width class); their width, their picture and their stops
+// are still held, and RTTY's tuning scope still stands right of the waterfall, in the head's row.
+const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'Phone', 'CW', 'RTTY', 'PSK', 'JTTY', 'Tempo', 'JS8'])
 /** RTTY's tuning square on screen, CSS px, in its old place left of the decoded text (measured on the tree before
  *  the 2026-10-26 move, in these CSS windows): the size it keeps. 4K at 200 % is the 1920×1080 window; the floor's
  *  780×438 was never measured, so there is nothing to hold it to. */
 const TUNING_BEFORE = { '1366×768': 142, '1920×1080': 201, '2560×1440': 202 }
 const RTTY_NO_TUNING = { 'nexus.panels.rtty.main': JSON.stringify({ v: 1, state: { tuning: 'removed' }, share: {} }) }
-const PHONE_SIDE = { 'nexus.panels.phone.main': JSON.stringify({ v: 2, state: {}, share: {}, leftSide: ['bandActivity'] }) }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The waterfall strip and everything the checks read, in CSS px (`cs`) and on-screen px (`px`). */
@@ -112,10 +116,10 @@ const MEASURE = `(() => {
     const s = getComputedStyle(el), n = (v) => parseFloat(v) || 0
     return el.getBoundingClientRect().height / zoomOf(el) - n(s.paddingTop) - n(s.paddingBottom) - n(s.borderTopWidth) - n(s.borderBottomWidth)
   }
-  // FT on its board frame: the waterfall is a widget of the board's head, and the head's divider (under the head) sets
-  // the head's height, which is the waterfall's.
+  // FT, Phone and CW on their board frames: the waterfall (FT) or the scope (Phone, CW) is a widget of the board's head,
+  // and the head's divider (under the head) sets the head's fill height, which is its.
   const frame = [...document.querySelectorAll('.board-frame')].find(vis)
-  const headWf = frame && [...frame.querySelectorAll('.board-head [data-widget="waterfall"]')].find(vis)
+  const headWf = frame && [...frame.querySelectorAll('.board-head [data-widget="waterfall"], .board-head [data-widget="radioScope"]')].find(vis)
   const headSeam = headWf && [...frame.querySelectorAll('.board-head-seam[role="separator"]')].find(vis)
   const sep = headSeam ?? [...document.querySelectorAll('.pane-splitter.horizontal[role="separator"]')].filter(vis).find((s) => {
     const p = s.previousElementSibling
@@ -137,7 +141,8 @@ const MEASURE = `(() => {
   }
   const stops = [...shell.querySelectorAll('button')].filter((b) => vis(b) && /^(stop tx|tune|stop)$/i.test(b.textContent.trim()))
   const ptt = shell.querySelector('.ph-ptt')
-  const region = shell.querySelector(':scope .cockpit-panes')
+  // A frame's region is its board canvas.
+  const region = shell.querySelector(':scope .cockpit-panes') ?? shell.querySelector(':scope > .board-canvas')
   const side = shell.querySelector('.cockpit-left')
   const txstrip = shell.querySelector('.cockpit-txstrip')
   return {
@@ -161,6 +166,9 @@ const MEASURE = `(() => {
     ptt: ptt ? reach(ptt) : null,
     region: region ? { h: region.getBoundingClientRect().height / zoomOf(region), floor: parseFloat(getComputedStyle(region).minHeight) || 0 } : null,
     shellScrolls: shell.scrollHeight > shell.clientHeight + 1,
+    // Phone's and CW's Console: the scope stands between two side columns of the head (Band, Mode and Filter on
+    // its left, Levels on its right), so its width is the head's less those columns by design.
+    betweenColumns: (() => { const h = strip.closest('.board-head'); const w = h && h.getBoundingClientRect().width; return !!h && [...h.children].some((c) => c !== strip.closest('.board-cell') && c.getBoundingClientRect().height > r.height + 40 && c.getBoundingClientRect().width < w / 3) })(),
     // The shell's own scrollbar, in window px: a shell that scrolls (its deficit valve) shows one, and the strip is
     // that much narrower. Check 2 compares widths net of it (offsetWidth less clientWidth, less the borders).
     scrollbar: (() => { const s = getComputedStyle(shell), n = (v) => parseFloat(v) || 0
@@ -486,7 +494,9 @@ function sameRed(size, rows) {
   // Net of each shell's own scrollbar (a measurement fix, 2026-11-12): on the floor screen the shells that scroll
   // (JTTY, PSK, SSTV, FT) lost exactly their scrollbar's width, which is not the layout's to give back short of a
   // reserved gutter on every shell, at every size.
-  const ws = rows.map(([n, m]) => [n, Math.round((m.px.w + (m.scrollbar || 0)) * 10) / 10, m.scrollbar || 0])
+  // A scope that stands between its head's side columns (Phone's and CW's Console, from 1600 px) is not held to the
+  // common width: the columns are the arrangement, and they are no part of a waterfall.
+  const ws = rows.filter(([, m]) => !m.betweenColumns).map(([n, m]) => [n, Math.round((m.px.w + (m.scrollbar || 0)) * 10) / 10, m.scrollbar || 0])
   const wMin = Math.min(...ws.map(([, w]) => w)), wMax = Math.max(...ws.map(([, w]) => w))
   if (wMax - wMin > 10) reds.push(`${size}: waterfall widths differ by ${(wMax - wMin).toFixed(1)} px (each net of its shell's scrollbar): ${ws.map(([n, w, sb]) => `${n} ${w}${sb ? ` (+${sb})` : ''}`).join(', ')}`)
   const free = rows.filter(([n, m]) => !NO_HEIGHT.has(n) && m.now < m.max - 1)
@@ -547,8 +557,12 @@ try {
         for (const [label, ok] of bare.stops) if (!ok) red(`RTTY (no tuning) at ${tag}: ${label} is not on screen or something covers it`)
       }
       if (name === 'CW') {
-        if (!m.region || m.region.h < m.region.floor - 1) red(`CW at ${tag}: its pane region is ${m.region?.h.toFixed(0)} CSS px, under its ${m.region?.floor} px floor`)
-        if (m.shellScrolls) red(`CW at ${tag}: the cockpit scrolls`)
+        // The region's floor and an unscrolled shell were the 25 % rule's other half; in the board frame the frame's own
+        // valve scrolls, and the radioframe probe holds its stops and its every control through the scroll.
+        if (!NO_HEIGHT.has('CW')) {
+          if (!m.region || m.region.h < m.region.floor - 1) red(`CW at ${tag}: its pane region is ${m.region?.h.toFixed(0)} CSS px, under its ${m.region?.floor} px floor`)
+          if (m.shellScrolls) red(`CW at ${tag}: the cockpit scrolls`)
+        }
         for (const r of hidefRed(`CW at ${tag}`, m, 'HiDef')) red(r)
       }
       if (name === 'Phone' && m.hidef) red(`Phone at ${tag}: shows the CW scope's HiDef/Fast switch`)
@@ -561,21 +575,8 @@ try {
   console.log('waterfalls-probe: the strip each waterfall\'s divider sizes, on screen (its box, and the picture in it):')
   for (const line of table) console.log(`  ${line}`)
 
-  // 5. Phone's left side: the scope as wide as without it, the side under the TX strip.
-  for (const size of SIZES.slice(1)) {
-    const tag = size.name
-    const plain = bySize.get(tag).find(([n]) => n === 'Phone')[1]
-    const m = await measure('phone', size, PHONE_SIDE)
-    if (!m?.side) red(`Phone at ${tag}: the left side did not show`)
-    else {
-      console.log(`waterfalls-probe: Phone with its left side at ${tag}: scope ${m.px.w} px (without: ${plain.px.w}), side top ${m.side.top}, TX strip bottom ${m.txBottom}`)
-      if (Math.abs(m.px.w - plain.px.w) > 2) red(`Phone at ${tag}: the scope is ${m.px.w} px beside the left side, ${plain.px.w} without it`)
-      if (m.side.top < m.txBottom) red(`Phone at ${tag}: the left side starts above the TX strip's bottom`)
-      if (Math.abs(m.px.h - plain.px.h) > 2) red(`Phone at ${tag}: the scope is ${m.px.h} px tall beside the side, ${plain.px.h} without it`)
-      for (const [label, ok] of m.stops) if (!ok) red(`Phone (side) at ${tag}: ${label} is not on screen or something covers it`)
-      if (m.ptt === false) red(`Phone (side) at ${tag}: PTT is not on screen or something covers it`)
-    }
-  }
+  // 5. Phone's left side is gone with ⊞ Arrange in the board frame until the step-9 board editor (the operator's ruling,
+  // 2026-11-22), so there is no side to measure.
   // 7. The CW switch clicked to Fast stays where it was.
   for (const size of [FLOOR, FHD]) {
     const tag = size.name
@@ -601,8 +602,11 @@ try {
       if (!m) { red(`CW with a radio scope (${view}) at ${tag}: no scope`); continue }
       if (view === 'Both') rigScoped.set(tag, m)
       console.log(`waterfalls-probe: CW with a radio scope, ${view}, at ${tag}: divider ${m.now} of ${m.min}–${m.max} (40 % of ${m.shellCs.toFixed(0)} = ${(0.4 * m.shellCs).toFixed(0)})`)
-      const r = defaultRed(`CW with a radio scope (${view}) at ${tag}`, m, 0.4)
-      if (r) red(r)
+      // In the board frame the strip's height is the board's head height (NO_HEIGHT above): the view chip and the stops are held.
+      if (!NO_HEIGHT.has('CW')) {
+        const r = defaultRed(`CW with a radio scope (${view}) at ${tag}`, m, 0.4)
+        if (r) red(r)
+      }
       for (const [label, ok] of m.stops) if (!ok) red(`CW with a radio scope (${view}) at ${tag}: ${label} is not on screen or something covers it`)
     }
   }
@@ -610,7 +614,7 @@ try {
   // THE CONTROLS.
   // Check 8's: the radio-scope CW page held to the no-scope rule (25 %) must be red at 1920×1080, where 25 %
   // and 40 % both fit, or check 1 could not tell a no-scope radio opening at 40 % from one at 25 %.
-  {
+  if (!NO_HEIGHT.has('CW')) {
     const m = rigScoped.get('1920×1080')
     const r = m ? defaultRed('CW with a radio scope held to 25 %', m) : null
     if (r == null) red('CONTROL FAILED — the radio-scope CW strip passed the 25 % check; check 1 cannot catch a no-scope CW strip opening at 40 %')
@@ -622,7 +626,7 @@ try {
   if (!step || defaultRed('JS8 moved one step', step) == null) red('CONTROL FAILED — JS8 with its divider moved off the default passed check 1; the check cannot fail')
   else console.log(`waterfalls-probe: CONTROL — ${defaultRed('JS8 moved one step', step)} (caught)`)
   const wide = await measure('phone', LAPTOP, {}, async (evaluate) => {
-    await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.phone-cockpit > .ph-scope-panel { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
+    await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-head [data-widget="radioScope"] { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
   })
   const planted = bySize.get('1366×768').map(([n, m]) => [n, n === 'Phone' ? wide : m])
   const caught = wide ? sameRed('1366×768 (planted)', planted).filter((r) => r.includes('widths')) : []

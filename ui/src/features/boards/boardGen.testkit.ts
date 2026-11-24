@@ -19,7 +19,7 @@
 import { WIDGET_CATALOG, type WidgetEntry } from '../widgets/registry'
 import { BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, normalizeLayout, type BoardCell, type BoardTier } from './boardGrid'
 import { coerceBoard, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
-import type { FrameId } from './frames'
+import { isOperatingFrame, type FrameId } from './frames'
 import { rng } from './boards.testkit'
 
 /** A planted entry as the board engine reads it: its own id, role and transmit class, any frame. */
@@ -88,18 +88,27 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
 
 /**
  * The fullest board a frame can hold, in stacks of columns at two tiers: every widget it may host, and,
- * where a widget may stand more than once, repeats of those up to the engine's item limit.
+ * where a widget may stand more than once, repeats of those up to the engine's item limit. A frame that may
+ * host more widgets than one region's item limit (Phone and CW: the shared list and their own panes) puts the
+ * ones past the limit in its head, so the fullest board still holds every one of them.
  */
 export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
   const ids = widgetsFor(frame, catalog)
   const repeatable = ids.filter((id) => catalog.get(id)!.multiple)
-  const items: Array<{ key: string; widget: string }> = ids.map((id) => ({ key: id, widget: id }))
+  const all: Array<{ key: string; widget: string }> = ids.map((id) => ({ key: id, widget: id }))
+  const items = all.slice(0, MAX_ITEMS)
+  const over = all.slice(MAX_ITEMS)
   for (let n = 2; repeatable.length > 0 && items.length < MAX_ITEMS; n++) {
     for (const id of repeatable) if (items.length < MAX_ITEMS) items.push({ key: `${id}-${n}`, widget: id })
   }
-  const layout = (cols: number) =>
-    normalizeLayout({ cols, cells: Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: items.filter((_, i) => i % cols === x) })) }, sizingOf(catalog))
-  return { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layout(6), sm: layout(2) } }
+  const layoutOf = (of: typeof items, cols: number) =>
+    normalizeLayout({ cols, cells: Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: of.filter((_, i) => i % cols === x) })) }, sizingOf(catalog))
+  const board: Record<string, unknown> = { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layoutOf(items, 6), sm: layoutOf(items, 2) } }
+  if (over.length > 0) {
+    if (!isOperatingFrame(frame)) throw new Error(`the ${frame} frame may host more widgets than a board holds, and has no head`)
+    board.head = { xl: layoutOf(over, Math.min(6, over.length)), sm: layoutOf(over, Math.min(2, over.length)) }
+  }
+  return board
 }
 
 export function emptyRaw(frame: FrameId): Record<string, unknown> {
@@ -138,7 +147,7 @@ export function namedBoard(frame: FrameId, name: string, catalog: BoardCatalog =
   return gated(rawBoard(frame, seed, catalog), catalog)
 }
 
-/** Every widget a board holds, over every tier, once each. */
+/** Every widget a board holds, in its canvas and its head, over every tier, once each. */
 export function widgetsOn(board: Board): string[] {
-  return [...new Set(Object.values(board.layouts).flatMap((l) => (l?.cells ?? []).flatMap((c: BoardCell) => c.items.map((i) => i.widget))))]
+  return [...new Set([...Object.values(board.layouts), ...Object.values(board.head ?? {})].flatMap((l) => (l?.cells ?? []).flatMap((c: BoardCell) => c.items.map((i) => i.widget))))]
 }

@@ -171,7 +171,7 @@ describe('each cockpit keeps its own rail, and each starts from today’s', () =
     await act(async () => {})
     expect(railBoxes()).toEqual(['clock', 'selection', 'needed'])
     navTo('CW')
-    await waitFor(() => expect(document.querySelector('main.cw-cockpit')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('main.board-frame[data-frame="cw"]')).not.toBeNull())
     await waitFor(() => expect(railBoxes()).toEqual(['clock', 'spacewx', 'needed', 'getout']))
     cleanup()
     await mountOn('phone')
@@ -323,7 +323,7 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     })
   }
 
-  it('CW: at the foot of the leading column, with no ✕; the NOW bar and the ⊞ row say so; the rail comes back on a larger window and folds again', async () => {
+  it('CW: at the foot of its board’s boxes, with no ✕; the NOW bar and the ⊞ row say so; the rail comes back on a larger window and folds again', async () => {
     localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ cw: true }))
     localStorage.setItem('nexus.dashrail.config', JSON.stringify({ slots: SLOTS }))
     pinScale100()
@@ -331,12 +331,13 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     await mountOn('cw')
     expect(document.documentElement.getAttribute('data-viewport')).toBe('sm')
     expect(railEl(), 'the rail rendered below md').toBeNull()
-    await waitFor(() => expect(foldedIn('main.cw-cockpit')).toEqual(['rail1:clock', 'rail2:spacewx', 'rail3:neededBoard', 'rail4:getout']))
-    const frames = [...document.querySelectorAll<HTMLElement>('main.cw-cockpit .pane-frame[data-pane^="rail"]')]
-    const lead = frames[0].closest('.cockpit-col')!
-    expect(lead, 'not in the leading column').toBe(document.querySelector('main.cw-cockpit .cockpit-panes > .cockpit-col'))
-    expect(frames.every((f) => f.parentElement === lead), 'the boxes are spread over the columns').toBe(true)
-    expect([...lead.children].slice(-4), 'not at the foot of the column').toEqual(frames)
+    await waitFor(() => expect(foldedIn('main.board-frame[data-frame="cw"]')).toEqual(['rail1:clock', 'rail2:spacewx', 'rail3:neededBoard', 'rail4:getout']))
+    const frames = [...document.querySelectorAll<HTMLElement>('main.board-frame[data-frame="cw"] .pane-frame[data-pane^="rail"]')]
+    // CW stands in its board frame: the rail's boxes are at the foot of the board's boxes (the cockpitBoxes widget).
+    const lead = frames[0].closest('.radio-frame-boxes')!
+    expect(lead?.closest('[data-widget="cockpitBoxes"]'), 'not in the board’s boxes').not.toBeNull()
+    expect(frames.every((f) => f.parentElement === lead), 'the boxes are spread over the board').toBe(true)
+    expect([...lead.children].slice(-4), 'not at the foot of the boxes').toEqual(frames)
     for (const f of frames) expect(within(f).queryByRole('button', { name: /^Hide/ }), 'a folded box offers a ✕').toBeNull()
     expect(nowSwitch()?.getAttribute('aria-pressed'), 'the NOW bar does not offer the switch that moves them').toBe('true')
     const menu = openPanels()
@@ -346,11 +347,11 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     // A larger window: the rail stands beside the cockpit again, and the columns let them go.
     await resize(1366, 768)
     await waitFor(() => expect(railEl()).not.toBeNull())
-    expect(foldedIn('main.cw-cockpit')).toEqual([])
+    expect(foldedIn('main.board-frame[data-frame="cw"]')).toEqual([])
     expect([...railEl()!.querySelectorAll<HTMLElement>('.dash-rail-col > .pane-frame')].map((f) => f.dataset.pane)).toEqual(['clock', 'spacewx', 'needed', 'getout'])
     await resize(1024, 768)
     await waitFor(() => expect(railEl()).toBeNull())
-    expect(foldedIn('main.cw-cockpit')).toHaveLength(4)
+    expect(foldedIn('main.board-frame[data-frame="cw"]')).toHaveLength(4)
     expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!), 'a width rewrote the rail’s record').toEqual({ slots: SLOTS })
   })
 

@@ -332,6 +332,11 @@ export interface BoardWindow {
   width: number | null
   /** The canvas's font size in CSS px (what an em is there). */
   fontPx: number
+  /** THE TIER HELD TO THE WINDOW'S (a frame that asks for it: features/boards/BoardFrame `windowTier`): the layout
+   *  is the one authored for this class whatever the region's own width, with its column tracks as authored, so a
+   *  side column opening beside the frame narrows its cells and re-arranges nothing. Absent: the region's own width
+   *  decides, as above, and merges the tracks a cell no longer fits. */
+  hold?: BoardTier | null
 }
 
 /** A cell's useful minimum width in em: the widest minimum among its widgets. */
@@ -493,11 +498,13 @@ export const HEAD_FILL_ROW = 'var(--board-head-fill-h)'
  */
 export function resolveLayout(layouts: Partial<Record<BoardTier, BoardLayout>>, win: BoardWindow, sizing: SizingOf, fillRow?: string): ResolvedLayout {
   const measured = win.width != null && win.width > 0 && win.fontPx > 0
-  const tier = measured ? classifyViewport(win.width!) : win.tier
+  const tier = win.hold ?? (measured ? classifyViewport(win.width!) : win.tier)
   const picked = layoutForTier(layouts, tier)
   let layout = normalizeLayout(picked ?? { cols: 1, cells: [] }, sizing)
   const authored = layout.cols
-  if (measured) {
+  // A held layout keeps its tracks: merging them is a re-arrangement, which is what the hold forbids (a merged head
+  // grew by a whole column's height and moved the strip under it, measured). Its cells narrow instead.
+  if (measured && !win.hold) {
     const source = layout
     let n = source.cols
     while (n > 1 && !layoutFits(layout, win.width!, win.fontPx, sizing)) {

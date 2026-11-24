@@ -1919,19 +1919,7 @@
    status and its own stop after the TX state, its rotor at the line's end; each its own width, never shrunk below
    it. THE STRIP'S READOUT (`.cockpit-txstrip-readout`): what goes out and the note, text only: a zero basis growing
    into the line's free room and cut at its end, so no state of the radio wraps the strip (the
-   `.cockpit-txstrip-catnote` reasoning). */
-.cockpit-txstrip-extras {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2, 6px);
-}
-.cockpit-txstrip-readout {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
+   `.cockpit-txstrip-catnote` reasoning). The two rules are the Phone and CW frames' (below): one rule each. */
 /* THE DIGITAL SCREENS' PICTURE BOX (`.digital-pane-box`): the one box a digital frame draws round a pane the cockpit
    hands over with a head and a body but no frame of its own, whose body is a picture (the waterfall, RTTY's tuning
    scope: digitalBoards `UNFRAMED`). FT's pane box (`.board-pane`) without its padding: it fills its widget frame
@@ -1983,4 +1971,163 @@
 }
 .rtty-tuning-free {
   max-width: none;
+}
+
+/* ══ THE PHONE AND CW FRAMES ══════════════════════════════════════════════════════════════════════
+   What the Phone and CW screens add to their board frames (components/PhoneCockpit, CwCockpit `framed`), one class
+   each, sizes only.
+   THE SCOPE'S CELL (`.radio-scope-cell`): in the cockpit the scope's height is its splitter's (`--ph-scope-h`,
+   `--cw-scope-h`, on the cockpit's own class); in a frame it stands in the head's scope row, whose height is the
+   board's (the head divider), so it fills its widget frame and can shrink to it.
+   THE DOCK (`.radio-dock`, on the dock itself): ONE ROW OF ONE HEIGHT, the keys at the left (`.radio-dock-keys`, the
+   keep row: Phone's PTT and Lock), the screen's keyer beside them (`.radio-dock-cell`), the log line at the right
+   (`.radio-dock-log`). The row's height is a number here (`--radio-dock-row`, in em, so it follows the Text size and
+   nothing else): never the radio's, the contact's or the keyer's fold. So the frame's fold is judged on it, the strip
+   parks above it, and a dock that changed height with a callbook card or a fold moved Stop TX on a short window
+   (measured, radioframe probe). The keys' width is a number too: what stands after PTT and Lock in that row (a
+   contest's plate, the Field Day exchange) takes the room left in it and never moves the keyer's keys. A keyer cell
+   scrolls what it cannot show; the log's whole form stands OUT of the row, on the dock's top edge over the canvas,
+   capped to the room under the strip (components/radioScreen). Each part names its place (`grid-area`), which the
+   row ignores and the two grids below read.
+   THE STRIP'S TRANSMIT-PATH SETTINGS (`.cockpit-txstrip-extras`, CockpitTxStrip `extras`): Phone's VOX and Split,
+   CW's Split, one group after the TX state, its own width, never shrunk below it. THE STRIP'S READOUT
+   (`.cockpit-txstrip-readout`): what goes out when the rig is keyed, text only: a zero basis growing into the
+   line's free room and cut at its end, so no state of the radio wraps the strip (the `.cockpit-txstrip-catnote`
+   reasoning). */
+.radio-scope-cell {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.radio-dock {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--board-gap, 6px);
+  padding: 0;
+  border-top: 0;
+  background: var(--bg);
+  --radio-dock-row: 4.6em;
+  --radio-dock-keys: 16em;
+  --radio-dock-cell: 1 1 0;
+  --radio-dock-logcell: 1.15 1 0;
+}
+/* …FOLDED (`data-fold`, written by the strip): the dock is no box, its parts rows of the frame's flow, each its own
+   height and the frame's width. */
+.radio-dock[data-fold='on'] {
+  --radio-dock-body: contents;
+  --radio-dock-logflow: visible;
+  --radio-dock-row: auto;
+  --radio-dock-half: auto;
+  --radio-dock-keys: auto;
+  --radio-dock-cell: 0 0 auto;
+  --radio-dock-logcell: 0 0 auto;
+}
+.radio-dock-keys {
+  grid-area: keys;
+  flex: 0 0 auto;
+  width: var(--radio-dock-keys);
+  height: var(--radio-dock-row);
+  min-width: 0;
+}
+.radio-dock-cell {
+  grid-area: keyer;
+  flex: var(--radio-dock-cell);
+  height: var(--radio-dock-half, var(--radio-dock-row));
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* A keyer folded to its one button: the button's own width, the row's height. */
+.radio-dock-folded {
+  grid-area: keyer;
+  flex: 0 0 auto;
+  height: var(--radio-dock-row);
+  min-width: 0;
+}
+/* The transmit meters, where they are the dock's (below md): a row of their own above the rest, never under the
+   keep row. */
+.radio-dock-meters {
+  grid-area: meters;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+/* CW's keys cell (the macro keys, the keyer back-end and the macro profile): the keys' place in CW's grid. */
+.cw-dock-keys {
+  grid-area: keys;
+}
+.radio-dock-send {
+  grid-area: send;
+  min-width: 0;
+  min-height: 0;
+}
+.radio-dock-log {
+  grid-area: log;
+  flex: var(--radio-dock-logcell);
+  height: var(--radio-dock-half, var(--radio-dock-row));
+  min-width: 0;
+  min-height: 0;
+  overflow-y: var(--radio-dock-logflow, visible);
+}
+/* CW'S DOCK (`.radio-dock-cw`): two half rows. The macro keys (`.cw-dock-keys`) over the send line
+   (`.radio-dock-send`, the keep row), the log line beside both at the row's whole height. A grid, so the send line
+   stays the dock's own child (the strip parks it where the dock folds). */
+.radio-dock-cw {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-rows: calc((var(--radio-dock-row) - var(--board-gap, 6px)) / 2) calc((var(--radio-dock-row) - var(--board-gap, 6px)) / 2);
+  grid-template-areas: 'keys log' 'send log';
+  --radio-dock-row: 5em;
+  --radio-dock-half: 100%;
+}
+/* THE DOCK'S BODY (`.radio-dock-body`): the keyer and the log (Phone), the log (CW). In the row it is no box at
+   all (`display: contents`): its children are the dock's own cells. */
+.radio-dock-body {
+  display: var(--radio-dock-body, contents);
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  height: calc(0.28 * var(--vh-eff, 100vh));
+  min-height: 0;
+  overflow-y: auto;
+}
+/* …STACKED on a narrow frame (`.radio-dock-stack`, the frame's width class xs or sm: components/radioScreen
+   `RadioDock`), where the cells do not fit one row. The dock is then what these screens' dock was before the row: a
+   column of the meters' row, CW's keys, THE BODY IN ONE FIXED HEIGHT (a share of the window: the keyer, and the log's
+   WHOLE form, which takes what the keyer leaves, never under 6em, and scrolls), and the keep row at the foot. Neither
+   the radio, the contact nor a fold changes the dock's height; on a short window it is taller than the strip leaves
+   room for, and the strip folds it into the flow, the keep row parked, as it folds every dock (folded, the body is
+   no box again). By the frame's width alone, never by state. After `.radio-dock` and `.radio-dock-cw`, so it
+   outranks neither by weight, only by order. */
+.radio-dock-stack {
+  display: flex;
+  flex-direction: column;
+  --radio-dock-body: flex;
+  --radio-dock-row: auto;
+  --radio-dock-half: auto;
+  --radio-dock-keys: auto;
+  --radio-dock-cell: 0 0 auto;
+  --radio-dock-logcell: 1 0 6em;
+  --radio-dock-logflow: auto;
+}
+.cockpit-txstrip-extras {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 6px);
+}
+.cockpit-txstrip-readout {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* THE BOXES' STACK (`.radio-frame-boxes`, the `cockpitBoxes` frame pane): the boxes the operator placed in Phone or CW,
+   and the dashboard rail's boxes on a window too small for the rail, one column in their widget frame; it scrolls
+   rather than clips. */
+.radio-frame-boxes {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  overflow-y: auto;
 }

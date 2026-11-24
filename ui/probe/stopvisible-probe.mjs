@@ -611,8 +611,8 @@ if (process.env.STOPVIS_LOG !== '0') {
 // cockpit that went on the air or under an alarm with the prompt open moved its stops and the card stayed where it was.
 // Each case: the prompt opened with the cockpit plain, the Comment box focused and the card scrolled; then the cockpit
 // is put in the state. Asserted: the card meets no stop control, it is inside the window, the Comment box still has the
-// focus, and the card's scroll is where it was (or at its end, if the card got shorter). THE CONTROL, on the first
-// case: the card held where it opened (its room pinned) must meet a stop after the same change.
+// focus, and the card's scroll is where it was (or at its end, if the card got shorter). THE CONTROL, on the cases in
+// order until one is caught: the card held where it opened (its room pinned) must meet a stop after the same change.
 const LOG_MOVES = [
   // [view, route, scale, size, state] — where that change moved a stop into the room the card opened in (measured on
   // the tree before the fix: Stop TX on the strip, and SSTV's own Stop as it starts to send). Measured with the app's own
@@ -670,10 +670,15 @@ if (process.env.STOPVIS_LOG !== '0') {
       scrollOk ? null : `the card's scroll went ${r.before.scroll}→${r.kept.scroll}`].filter(Boolean)
     if (why.length) { moveReds.push(`prompt to log, a stop moves — ${at}: ${why.join('; ')}`); console.log('RED ' + moveReds.at(-1)) }
   }
-  const [label, route, scale, size, state] = LOG_MOVES[0]
-  const c = await logMove(route, scale, size, state, true)
-  moveControl = !!c.after?.rows.some((x) => x.meets)
-  console.log(`CONTROL — ${label} ${lab(size)} ${scale} plain→${state}, the card held where it opened: ${moveControl ? 'it meets a stop (caught)' : 'it meets none'}`)
+  // The cases in order until one moves a stop into the pinned card's room: Phone and CW stand in their board frames, where
+  // a key-down no longer moves Stop TX at all, so the first case alone can no longer prove the check can fail.
+  moveControl = false
+  for (const [label, route, scale, size, state] of LOG_MOVES) {
+    const c = await logMove(route, scale, size, state, true)
+    moveControl = !!c.after?.rows.some((x) => x.meets)
+    console.log(`CONTROL — ${label} ${lab(size)} ${scale} plain→${state}, the card held where it opened: ${moveControl ? 'it meets a stop (caught)' : 'it meets none'}`)
+    if (moveControl) break
+  }
 }
 
 await browser.stop?.()
