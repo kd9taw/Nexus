@@ -138,27 +138,31 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 71.5,
+          "content": 67.7,
           "unalloc": 0,
           "top": 117,
-          "bottom": 10,
+          "bottom": 84,
           "strips": {
             ".cockpit-txstrip": 35,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44,
+            ".cockpit-txdock": 77
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 75.4,
+          "content": 73.5,
           "unalloc": 0.8,
           "top": 137,
-          "bottom": 12,
+          "bottom": 99,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 91
           },
           "tails": 0,
           "tailPx": 0
@@ -167,11 +171,13 @@
           "content": 81.7,
           "unalloc": 0.6,
           "top": 137,
-          "bottom": 12,
+          "bottom": 61,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
@@ -180,11 +186,13 @@
           "content": 82.4,
           "unalloc": 0.4,
           "top": 137,
-          "bottom": 12,
+          "bottom": 61,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
@@ -193,11 +201,13 @@
           "content": 84.1,
           "unalloc": 0.4,
           "top": 137,
-          "bottom": 12,
+          "bottom": 61,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
@@ -206,11 +216,13 @@
           "content": 88.1,
           "unalloc": 0.4,
           "top": 137,
-          "bottom": 12,
+          "bottom": 61,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
@@ -219,11 +231,13 @@
           "content": 88.2,
           "unalloc": 0.3,
           "top": 137,
-          "bottom": 12,
+          "bottom": 61,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
@@ -575,12 +589,13 @@
           "content": 68.8,
           "unalloc": 0,
           "top": 117,
-          "bottom": 0,
+          "bottom": 83,
           "strips": {
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 62,
+            ".cockpit-txdock": 76,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
@@ -592,9 +607,10 @@
           "bottom": 80,
           "strips": {
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 70,
+            ".cockpit-txdock": 72,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -608,7 +624,8 @@
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 80,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -622,7 +639,8 @@
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -636,7 +654,8 @@
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -650,7 +669,8 @@
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -664,7 +684,8 @@
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -792,11 +813,13 @@
           "content": 74.1,
           "unalloc": 0.9,
           "top": 147,
-          "bottom": 11,
+          "bottom": 51,
           "strips": {
             ".cockpit-txstrip": 35,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 35,
+            ".cockpit-txdock": 44
           },
           "tails": 0,
           "tailPx": 0
@@ -805,11 +828,13 @@
           "content": 77.9,
           "unalloc": 0.8,
           "top": 171,
-          "bottom": 13,
+          "bottom": 63,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 55
           },
           "tails": 0,
           "tailPx": 0
@@ -818,11 +843,13 @@
           "content": 84,
           "unalloc": 0.6,
           "top": 171,
-          "bottom": 13,
+          "bottom": 50,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
@@ -831,11 +858,13 @@
           "content": 84.6,
           "unalloc": 0.4,
           "top": 171,
-          "bottom": 13,
+          "bottom": 50,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
@@ -844,11 +873,13 @@
           "content": 86.1,
           "unalloc": 0.4,
           "top": 171,
-          "bottom": 13,
+          "bottom": 50,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
@@ -857,11 +888,13 @@
           "content": 89.6,
           "unalloc": 0.4,
           "top": 171,
-          "bottom": 13,
+          "bottom": 50,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
@@ -870,11 +903,13 @@
           "content": 89.7,
           "unalloc": 0.3,
           "top": 171,
-          "bottom": 13,
+          "bottom": 50,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
@@ -5871,6 +5906,438 @@
       "from": 57,
       "to": 64,
       "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 77,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "content",
+      "from": 71.5,
+      "to": 67.7,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 10,
+      "to": 84,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 91,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 75.4,
+      "to": 73.5,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 12,
+      "to": 99,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 62,
+      "to": 76,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 83,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 70,
+      "to": 72,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 35,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 44,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 11,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 55,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 13,
+      "to": 63,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
     }
   ]
 }
