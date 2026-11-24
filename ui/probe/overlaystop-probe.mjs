@@ -1,6 +1,6 @@
 // The digital docks' own overlays never stand over a stop control, in real Chrome: `scripts/browser-probe --desktop overlaystop`.
 //
-// RTTY, PSK and JTTY stand in their board frames with a keyboard dock (components/KeyboardDock), and the dock opens two
+// RTTY, PSK, JTTY and JS8 stand in their board frames with a keyboard dock (components/KeyboardDock), and the dock opens two
 // things of its own over the canvas: the fixed controls behind `Set ▾` (where they do not stand in the keys or the send
 // line) and the whole log form behind `Form ▴`. Both are capped at the room between the transmit strip and the dock
 // (`--kbd-form-room`, measured), so neither can reach Stop TX, and the Set panel is a dialog to the stop layer
@@ -8,7 +8,7 @@
 // browser can see that the caps hold.
 //
 // The probe serves the REAL app (probe/realapp.mjs: index.html, App, every cockpit, src/api.ts swapped for the probe
-// stub) and opens each of RTTY, PSK and JTTY at every screen of the matrix (probe/sizes.mjs MATRIX: eight screens at
+// stub) and opens each of RTTY, PSK, JTTY and JS8 at every screen of the matrix (probe/sizes.mjs MATRIX: eight screens at
 // 100–175 %, 4K to 200 %), with nothing open, Set open, Form open, and both open, and with the frame scrolled to its top,
 // its middle and its end. Every stop control in the frame (each `data-stop-control`, the TX latch and the arm/Auto
 // buttons), disabled ones included, must be:
@@ -26,7 +26,7 @@
 import { MATRIX } from './sizes.mjs'
 import { pool, startApp } from './realapp.mjs'
 
-const FRAMES = ['rtty', 'psk', 'jtty'].filter((f) => !process.env.OVERLAYSTOP_FRAMES || process.env.OVERLAYSTOP_FRAMES.split(',').includes(f))
+const FRAMES = ['rtty', 'psk', 'jtty', 'js8'].filter((f) => !process.env.OVERLAYSTOP_FRAMES || process.env.OVERLAYSTOP_FRAMES.split(',').includes(f))
 const OVERLAYS = [[], ['set'], ['form'], ['set', 'form']]
 const SCROLLS = ['top', 'mid', 'end']
 

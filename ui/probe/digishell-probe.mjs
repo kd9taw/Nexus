@@ -110,11 +110,11 @@ const SIZES = [
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
 const SMALL = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null]]
-// RTTY, PSK, JTTY and SSTV stand in their board frames: every check runs on the frame (`main.board-frame`), which has no
+// RTTY, PSK, JTTY, SSTV and JS8 stand in their board frames: every check runs on the frame (`main.board-frame`), which has no
 // cockpit header (nothing can be covered by one) and whose ⊞ Panels stands in the shell's row.
 const VIEWS = [['SSTV', 'sstv', 'main.board-frame[data-frame="sstv"]', SIZES, true], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]', SIZES, true],
   ['PSK', 'psk', 'main.board-frame[data-frame="psk"]', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
-  ['JS8', 'js8', 'main.js8-cockpit', SMALL, true], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', SMALL, true]]
+  ['JS8', 'js8', 'main.board-frame[data-frame="js8"]', SMALL, true], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screens, the ones in a board frame, whose ⊞ Panels is in the shell's row: FT (it has no
  *  `.cockpit-txstrip`), RTTY, PSK, JTTY and SSTV. */
@@ -144,7 +144,7 @@ const TOAST_SEEN = '.ui-toast { pointer-events: auto !important }'
  *  a mouse click expired unseen (check 15); main ran that page twice, once at the app's own 175 %, which the ceiling
  *  now draws as this same window. */
 const TOASTED = [['CW', 'cw', 'main.cw-cockpit', [BELOW_FLOOR, '100']], ['CW', 'cw', 'main.cw-cockpit', [FLOOR_150, '100']],
-  ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['JS8', 'js8', 'main.js8-cockpit', [offMatrix(400, 457), '100']],
+  ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['JS8', 'js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']],
   ['CW', 'cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']]]
 /** Check 15: the clicked mode button's centre, the shell at the top and every notice gone (null where none can be clicked). */
 const clickTarget = (sel) => `(async () => {
@@ -916,13 +916,13 @@ try {
   // guards nothing in the main window and its control has no page to run on. Said, not passed.
   console.log('digishell-probe: CONTROL — the header lift (check 4) has no pinned header left to plant on: SSTV, RTTY and PSK stand in board frames')
   const size3 = [TINY, '100']
-  const m3 = await measureAt('js8', 'main.js8-cockpit', size3, NO_FOLD, false)
+  const m3 = await measureAt('js8', 'main.board-frame[data-frame="js8"]', size3, NO_FOLD, false)
   const caught3 = m3 ? reds(`JS8 at ${tagOf(size3)} (fold removed)`, m3).filter((r) => r.includes('stop or send control not reachable')) : []
   if (caught3.length === 0) red('CONTROL FAILED — a dock kept whole where it does not fit covered no stop or send control; check 5 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught3[0]} (caught)`)
   // The unclamped menu's overhang, on the screens left whose ⊞ Panels is a header's (the first that overhangs is enough).
   let caught4 = []
-  for (const [route, sel, size4] of [['js8', 'main.js8-cockpit', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [TINY, '100']]]) {
+  for (const [route, sel, size4] of [['js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [TINY, '100']]]) {
     const m4 = await measureAt(route, sel, size4, NO_CLAMP)
     caught4 = m4 ? reds(`${route} at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
     if (caught4.length) break
@@ -945,12 +945,12 @@ try {
   if (caught7.length === 0) red('CONTROL FAILED — a menu held to 20 px passed as tall enough; the short-menu check cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught7[0]} (caught)`)
   const size8 = [TINY, '100']
-  const m8 = await measureAt('js8', 'main.js8-cockpit', size8, KEEP_OVER_ALL, false, true)
+  const m8 = await measureAt('js8', 'main.board-frame[data-frame="js8"]', size8, KEEP_OVER_ALL, false, true)
   const caught8 = m8 ? focusReds(`JS8 at ${tagOf(size8)} (keep row planted over the shell)`, m8).filter((r) => r.includes('hidden on')) : []
   if (caught8.length === 0) red('CONTROL FAILED — a keep row planted over the whole shell hid no focused control; check 9 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught8[0].slice(0, 110)} (caught)`)
   const size9 = [TINY, '100']
-  const m9 = await measureAt('js8', 'main.js8-cockpit', size9, null, false, true, false, "addEventListener('pointerup', () => setTimeout(() => { shell.scrollTop += 60 }, 0), true); addEventListener('focus', () => { shell.scrollTop += 60 })")
+  const m9 = await measureAt('js8', 'main.board-frame[data-frame="js8"]', size9, null, false, true, false, "addEventListener('pointerup', () => setTimeout(() => { shell.scrollTop += 60 }, 0), true); addEventListener('focus', () => { shell.scrollTop += 60 })")
   const caught9 = m9 ? pinReds(`JS8 at ${tagOf(size9)} (a press and a regain planted to scroll)`, m9) : []
   for (const what of ['a press moved', 'a window regain moved']) {
     const c = caught9.find((r) => r.includes(what))
