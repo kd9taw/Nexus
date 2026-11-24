@@ -401,3 +401,32 @@
   color: var(--text);
   font-weight: 800;
 }
+
+/* ── POTA / SOTA (components/PotaSotaView on its section board) ───────────────────────────────────────────────
+   The hunt's cards become rows of one line: activator, reference, park (cut), its place, frequency, band and mode,
+   the NEW PARK and BAND OPEN chips, HUNT. Rows share hairlines, not boxes. The chips keep their colours: they are
+   the row's meaning. */
+.pota-section .pota-spot-list {
+  gap: 0;
+}
+.pota-section .pota-spot {
+  min-height: 33px;
+  padding-block: 2px;
+  border: 0;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: 0;
+}
+.pota-section .pota-spot-main {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.pota-section .pota-spot-line1 {
+  flex: 0 0 auto;
+}
+.pota-section .pota-spot-line2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}

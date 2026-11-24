@@ -142,7 +142,7 @@ import { js8ComposeConfig } from './js8Compose'
 import { SstvView as SstvViewScreen } from './components/SstvView'
 import { AprsCockpit as AprsCockpitView } from './components/AprsCockpit'
 import { keepAlivePropsEqual, operatePropsEqual } from './keepAliveProps'
-import { PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
+import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { SatellitesView } from './components/SatellitesView'
@@ -249,6 +249,7 @@ import { NEEDED_BOARD } from './features/sections/neededBoard'
 import { NeededTable } from './features/widgets/sections/NeededTableWidget'
 import { SPOTS_BOARD } from './features/sections/spotsBoard'
 import { SpotsTable } from './features/widgets/sections/SpotsTableWidget'
+import { POTA_BOARD } from './features/sections/potaBoard'
 import { LogConfirm } from './components/LogConfirm'
 import { ContestView } from './components/ContestView'
 import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
@@ -4066,14 +4067,15 @@ function App() {
       workspace = phoneWorkspace
       break
     case 'pota':
+      // THE POTA/SOTA SECTION'S BOARD (features/sections): the hunt first, the parks map and Activation beside it (the
+      // Selected box too from 1800 px). The hunt is the view as before, drawn by its host.
       workspace = (
-        <main className="layout single">
-          <PotaSotaView
-            snap={snap}
-            onHunt={handleHuntSpot}
-            onSnap={setSnap}
-          />
-        </main>
+        <SectionBoard
+          spec={POTA_BOARD}
+          name={OTA_TITLE}
+          source={boxSource}
+          renderLead={() => <PotaSotaView snap={snap} onHunt={handleHuntSpot} onSnap={setSnap} section />}
+        />
       )
       break
     case 'settings':

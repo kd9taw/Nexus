@@ -77,9 +77,11 @@ export function SectionBoard({
     if (!source) return null
     if (item.widget === MAP_WIDGET)
       return (
-        <div className="conditions-cell">
-          <LentMap lent={source} />
-        </div>
+        <section className="panel section-map">
+          <div className="conditions-cell">
+            <LentMap lent={source} />
+          </div>
+        </section>
       )
     const pane = item.widget as PaneId
     return (

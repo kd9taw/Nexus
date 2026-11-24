@@ -53,6 +53,8 @@ import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
 import { NeededTableWidget } from './sections/NeededTableWidget'
 import { SpotsTableWidget } from './sections/SpotsTableWidget'
 import { BandMapWidget } from './sections/BandMapWidget'
+import { OtaHuntWidget } from './sections/OtaHuntWidget'
+import { OTA_TITLE } from '../../components/PotaSotaView'
 
 /** A value on the widgets' selection bus. */
 export type SelectionLink = 'station' | 'band'
@@ -131,4 +133,6 @@ export const COCKPIT_WIDGETS = [
   { id: 'spotsTable', title: () => t('spots.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 88, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: SpotsTableWidget, ownFrame: true },
   // The Spots section's band map: a click works the spot as its row does (moves the rig, opens a cockpit, keys nothing).
   { id: 'bandMap', title: () => t('bandMap.title'), role: 'fill', weight: 1, minWidthEm: 12, minHeightEm: 12, usefulWidthEm: 16, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandMapWidget, ownFrame: true },
+  // The POTA/SOTA section's hunt: HUNT moves the rig and tags the next contact; nothing keys.
+  { id: 'otaHunt', title: () => OTA_TITLE, role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 74, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: OtaHuntWidget, ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]

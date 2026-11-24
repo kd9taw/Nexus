@@ -28,6 +28,12 @@ export interface SectionColumn {
   readonly width: number | 'fill'
   /** The narrowest frame (layout px) it stands on. */
   readonly fromPx: number
+  /** The frame width (layout px) from which it no longer stands; absent, it stands at every wider width. Lets a
+   *  column change its stack by width (POTA's map over Activation, then the map alone) while the widget that leads
+   *  it keeps its cell's key, and so its mount. */
+  readonly toPx?: number
+  /** A feed's share of its stack's height, by widget id; absent is 1 (the map over Activation takes three shares). */
+  readonly weights?: Readonly<Record<string, number>>
 }
 
 export interface SectionBoardSpec {
@@ -50,7 +56,7 @@ export const FILL_MIN_PX = 480
 /** The columns standing on a frame `framePx` wide (null: not measured yet, the table alone). */
 export function standingColumns(spec: SectionBoardSpec, framePx: number | null): SectionColumn[] {
   if (framePx == null) return []
-  return spec.columns.filter((c) => framePx >= c.fromPx)
+  return spec.columns.filter((c) => framePx >= c.fromPx && (c.toPx == null || framePx < c.toPx))
 }
 
 /** Each standing column's width in px, the table's first: the fixed columns their own, a fill column the rest
@@ -71,7 +77,7 @@ export function sectionBoard(spec: SectionBoardSpec, framePx: number | null, nam
   const cols = standingColumns(spec, framePx)
   const cells: BoardLayout['cells'] = [
     { x: 0, y: 0, w: 1, h: 1, items: [{ key: spec.lead, widget: spec.lead }] },
-    ...cols.map((c, i) => ({ x: i + 1, y: 0, w: 1, h: 1, items: c.items.map((id) => ({ key: id, widget: id })) })),
+    ...cols.map((c, i) => ({ x: i + 1, y: 0, w: 1, h: 1, items: c.items.map((id) => (c.weights?.[id] ? { key: id, widget: id, weight: c.weights[id] } : { key: id, widget: id })) })),
   ]
   const layout: BoardLayout = { cols: cells.length, cells }
   if (cols.length && framePx != null) {
