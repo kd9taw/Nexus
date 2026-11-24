@@ -2583,7 +2583,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       // The waterfall alone: the receiver's words stand in the Receive pane, so the head's row is all picture.
       waterfall: shown('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
       sstvReceive: (
-        <CockpitPaneFrame title={t('sstv.stage.aria')} paneId="sstvReceive" actions={<span className="sstv-rx-controls">{rxControls}</span>}>
+        <CockpitPaneFrame title={t('sstv.stage.aria')} paneId="sstvReceive">
+          {/* The receive controls as the pane's first row, which wraps (in a pane head they ran past its edge at
+              514x342 in Russian, measured); the picture under them. */}
+          <div className="sstv-rx-controls">{rxControls}</div>
           <section className="sstv-canvas sstv-receive" aria-label={t('sstv.stage.aria')} ref={stageRefCb}>
             {inFlight ? (
               liveEl

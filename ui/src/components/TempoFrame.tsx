@@ -13,7 +13,7 @@
 //   · A widget that may start a transmission (the stations' and band activity's double-click works a station) is App's
 //     own list, handed in, and stands in Tempo's frame only (registry `frames: ['tempo']`).
 import { useMemo, useState, type ReactNode } from 'react'
-import { t, type MessageKey } from '../i18n'
+import { t } from '../i18n'
 import type { AppSnapshot, BandChannel, ChatMessage, Conversation as Conv, OpMode, Settings, Tier } from '../types'
 import { bandLabelForMhz } from '../band'
 import { CockpitDial, CockpitPower } from './CockpitHeader'
@@ -37,9 +37,9 @@ import { useHeadFill, withHeadFill } from './ftScreen'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 
 /** Tempo's two tiers, as the header named them (tokens). */
-const TEMPO_TIERS: { tier: Tier; label: string; slot: string; titleKey: MessageKey }[] = [
-  { tier: 'TempoFast', label: 'TempoFast', slot: 'Fast', titleKey: 'tempo.header.tier.fast.title' },
-  { tier: 'TempoDeep', label: 'TempoDeep', slot: 'Deep', titleKey: 'tempo.header.tier.deep.title' },
+const TEMPO_TIERS: { tier: Tier; label: string; slot: string }[] = [
+  { tier: 'TempoFast', label: 'TempoFast', slot: 'Fast' },
+  { tier: 'TempoDeep', label: 'TempoDeep', slot: 'Deep' },
 ]
 const HEAD_FILL_KEY = 'nexus.tempo.headFill'
 
@@ -121,7 +121,7 @@ export function TempoFrame(p: TempoFrameProps) {
         mode={
           <div className="cockpit-modes" role="group" aria-label={t('tempo.header.tier.aria')}>
             {TEMPO_TIERS.map((m) => (
-              <button key={m.tier} type="button" className={`cockpit-mode${p.tier === m.tier ? ' active' : ''}`} aria-pressed={p.tier === m.tier} onClick={() => p.onTierChange(m.tier)} title={t(m.titleKey)}>
+              <button key={m.tier} type="button" className={`cockpit-mode${p.tier === m.tier ? ' active' : ''}`} aria-pressed={p.tier === m.tier} onClick={() => p.onTierChange(m.tier)} title={m.tier === 'TempoFast' ? t('tempo.header.tier.fast.title') : t('tempo.header.tier.deep.title')}>
                 <span className="cm-name">{m.label}</span>
                 <span className="cm-slot">{m.slot}</span>
               </button>

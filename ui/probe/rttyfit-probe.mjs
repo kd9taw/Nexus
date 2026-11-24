@@ -52,9 +52,9 @@ const BEFORE = {
   // 1366×768 at 125 % and 150 % are below the supported floor (1366×768 at 100 %, the operator's 2026-11-21 ruling:
   // under it the layout is best-effort, the stops alone held). There RTTY's board frame stacks its radio line and folds
   // its dock into the scroll, as every frame does below md, and scrolls more than 1.21.0's shell: held to the frame's
-  // own measurement (2026-11-24, with the strip's meters on a line of their own below md, the strip's design), so it
+  // own measurement (2026-11-24, after the space pass and with the meters and the rotor in the dock below md), so it
   // cannot grow unseen.
-  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 321, [`${FLOOR_150.name} 100 %`]: 435,
+  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 346, [`${FLOOR_150.name} 100 %`]: 459,
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)

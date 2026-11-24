@@ -148,6 +148,8 @@ const MEASURE = `(() => {
     // In a board frame the waterfall shares its head row with other widgets (RTTY's tuning scope, a ticked radio scope):
     // the strip's width is the head's, as the cockpit's strip was the row holding both.
     framed: !!headSeam,
+    // The waterfall's own cell in a board frame's head (its widget box): what a waterfall alone in the row fills.
+    cellW: headSeam ? Math.round((strip.closest('.board-widget') ?? strip).getBoundingClientRect().width) : null,
     px: { w: Math.round(headSeam ? strip.closest('.board-head').getBoundingClientRect().width : r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), canvasW: Math.round(c.width), canvasH: Math.round(c.height) },
     stops: stops.map((b) => [b.textContent.trim(), reach(b)]),
     ptt: ptt ? reach(ptt) : null,
@@ -533,7 +535,9 @@ try {
         const r10 = headRed(tag, m)
         if (r10) red(r10)
         if (bare.tuning) red(`RTTY at ${tag}: the tuning scope is still shown with its entry hidden`)
-        if (Math.abs(bare.wfW - bare.px.w) > 1) red(`RTTY without its tuning scope at ${tag}: the waterfall is ${bare.wfW} px of a ${bare.px.w} px strip`)
+        // In the board frame the strip is the head, and the waterfall stands in its cell's box (its border inside the head).
+        const stripW = bare.framed ? bare.cellW : bare.px.w
+        if (Math.abs(bare.wfW - stripW) > 1) red(`RTTY without its tuning scope at ${tag}: the waterfall is ${bare.wfW} px of a ${stripW} px strip`)
         for (const [label, ok] of bare.stops) if (!ok) red(`RTTY (no tuning) at ${tag}: ${label} is not on screen or something covers it`)
       }
       if (name === 'CW') {

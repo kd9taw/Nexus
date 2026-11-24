@@ -124,3 +124,11 @@
   max-width: none;
   margin-left: 0;
 }
+/* SSTV'S RECEIVE CONTROLS in its frame's Receive pane: a row that wraps, over the picture. */
+.sstv-rx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
