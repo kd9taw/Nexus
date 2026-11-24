@@ -243,99 +243,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 61.4,
-          "unalloc": 6.5,
-          "top": 120,
-          "bottom": 89,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 85,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 79,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 66.9,
-          "unalloc": 6.8,
-          "top": 141,
-          "bottom": 103,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 91,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 74.4,
-          "unalloc": 5.6,
-          "top": 141,
-          "bottom": 92,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 75.2,
-          "unalloc": 5.4,
-          "top": 141,
-          "bottom": 92,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 77.6,
-          "unalloc": 5,
-          "top": 141,
-          "bottom": 92,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 83.2,
-          "unalloc": 3.9,
-          "top": 141,
-          "bottom": 92,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 83.3,
-          "unalloc": 3.8,
-          "top": 141,
-          "bottom": 92,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -348,99 +355,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 62.1,
-          "unalloc": 5.7,
-          "top": 160,
-          "bottom": 89,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 85,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 79,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 67.7,
-          "unalloc": 5.9,
-          "top": 188,
-          "bottom": 103,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 91,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 75.5,
-          "unalloc": 4.6,
-          "top": 188,
-          "bottom": 92,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 76.5,
-          "unalloc": 4.2,
-          "top": 188,
-          "bottom": 92,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 78.8,
-          "unalloc": 3.8,
-          "top": 188,
-          "bottom": 92,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 84.1,
-          "unalloc": 3,
-          "top": 188,
-          "bottom": 92,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 84.3,
-          "unalloc": 2.8,
-          "top": 188,
-          "bottom": 92,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -453,99 +467,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 57,
-          "unalloc": 5.7,
-          "top": 160,
-          "bottom": 131,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 85,
           "strips": {
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 121,
+            ".cockpit-txdock": 79,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 64.8,
-          "unalloc": 5.9,
-          "top": 188,
-          "bottom": 135,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 123,
+            ".cockpit-txdock": 91,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 74.9,
-          "unalloc": 4.6,
-          "top": 188,
-          "bottom": 95,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 83,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 76.5,
-          "unalloc": 4.2,
-          "top": 188,
-          "bottom": 92,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 78.8,
-          "unalloc": 3.8,
-          "top": 188,
-          "bottom": 92,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 84.1,
-          "unalloc": 3,
-          "top": 188,
-          "bottom": 92,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 84.3,
-          "unalloc": 2.8,
-          "top": 188,
-          "bottom": 92,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 80,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -670,92 +691,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 67.3,
-          "unalloc": 11.9,
-          "top": 160,
-          "bottom": 51,
+          "content": 72.9,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 49,
           "strips": {
             ".cockpit-txstrip": 35,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44,
+            ".sstv-tx-bar": 42
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 72.1,
-          "unalloc": 11,
-          "top": 188,
-          "bottom": 59,
+          "content": 77.1,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 55,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 77.8,
-          "unalloc": 8.6,
-          "top": 188,
-          "bottom": 59,
+          "content": 82.2,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 78.7,
-          "unalloc": 8,
-          "top": 188,
-          "bottom": 59,
+          "content": 82.9,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 80.8,
-          "unalloc": 7.2,
-          "top": 188,
-          "bottom": 59,
+          "content": 84.6,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 85.6,
-          "unalloc": 5.6,
-          "top": 188,
-          "bottom": 59,
+          "content": 88.5,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 85.8,
-          "unalloc": 5.4,
-          "top": 188,
-          "bottom": 59,
+          "content": 88.6,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
@@ -5520,6 +5555,286 @@
       "from": 12,
       "to": 61,
       "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 42,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1920×1080",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3440×1440",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×1600",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "5120×2160",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
     }
   ]
 }
