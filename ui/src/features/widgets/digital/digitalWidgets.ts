@@ -20,4 +20,7 @@ export const DIGITAL_WIDGETS = [
   { id: 'rttyTuning', title: () => t('rtty.tuning.title'), role: 'fill', weight: 1, minWidthEm: 12, minHeightEm: 5, usefulWidthEm: 16, frames: ['rtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('rttyTuning'), ownFrame: true },
   // PSK: the decoded text.
   { id: 'pskStream', title: () => t('psk.pane.stream.title'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 80, frames: ['psk'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('pskStream'), ownFrame: true },
+  // JTTY: WSJT-X's All decodes and QSO frequency panes (a click on a confirmed call fills the Call box; it sends nothing).
+  { id: 'jttyAll', title: () => t('jtty.pane.all.title'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 70, frames: ['jtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('jttyAll'), ownFrame: true },
+  { id: 'jttyQso', title: () => t('jtty.pane.rx.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 6, usefulWidthEm: 60, frames: ['jtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('jttyQso'), ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]

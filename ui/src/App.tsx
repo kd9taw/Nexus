@@ -4781,6 +4781,8 @@ function App() {
               theme={theme}
               wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
               panels={jttyPanels}
+              // The window's JTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}

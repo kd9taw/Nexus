@@ -268,3 +268,22 @@
   display: none;
 }
 
+
+/* A PROMPT ABOUT THE CONTACT (JTTY's "log this QSO?"), in the log box: over the box's one line, the box's own height, so
+   its coming and going moves nothing; in the whole form, open or folded, the first row of the form. */
+.kbd-log-prompt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .kbd-log-prompt {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0 8px;
+  background: var(--panel);
+  border-radius: inherit;
+}

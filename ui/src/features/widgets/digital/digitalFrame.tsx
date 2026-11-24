@@ -31,6 +31,9 @@ export const DIGITAL_FRAME_PANES = [
   'rttyTuning',
   // PSK: the decoded text (its head: RX armed, the carrier and AFC, Re-acquire, Clear).
   'pskStream',
+  // JTTY: WSJT-X's two panes, All decodes (its head: RX armed, Lower case, Include time, Erase, Decode) and QSO frequency.
+  'jttyAll',
+  'jttyQso',
 ] as const
 export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 

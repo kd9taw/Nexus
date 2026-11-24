@@ -143,3 +143,21 @@ export const PSK_BOARD: Board = {
     Object.entries(RTTY_BOARD.layouts).map(([tier, l]) => [tier, { ...l!, cells: l!.cells.map((c) => ({ ...c, items: c.items.map((i) => (i.widget === 'rttyStream' ? { key: 'pskStream', widget: 'pskStream' } : i)) })) }]),
   ),
 }
+
+/** JTTY'S FACTORY BOARD: WSJT-X's two panes side by side (All decodes, QSO frequency), the callsign card over Spots
+ *  from lg, Needed from xl. JTTY has no tuning scope; the radio's scope stands beside the waterfall when ticked. */
+export const JTTY_BOARD: Board = {
+  v: 1,
+  id: 'factory:jtty',
+  name: '',
+  frame: 'jtty',
+  head: { xs: PSK_HEAD },
+  headFill: RTTY_BOARD.headFill,
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['jttyAll', 'jttyQso', 'recall', 'spotsBoard', 'neededBoard'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['jttyAll']), cell(1, 0, ['jttyQso', 'recall', 'spotsBoard', 'neededBoard'], 1, 1, true)], [1.3, 1]),
+    md: layout(2, [cell(0, 0, ['jttyAll']), cell(1, 0, ['jttyQso'])], [1.3, 1]),
+    lg: layout(3, [cell(0, 0, ['jttyAll']), cell(1, 0, ['jttyQso']), cell(2, 0, ['recall', 'spotsBoard'])], [1.3, 1, 0.9]),
+    xl: layout(4, [cell(0, 0, ['jttyAll']), cell(1, 0, ['jttyQso']), cell(2, 0, ['recall', 'spotsBoard']), cell(3, 0, ['neededBoard'])], [1.3, 1, 0.9, 0.75]),
+  },
+}
