@@ -125,6 +125,8 @@ const PLANT = ".cockpit-header-pinned, .cockpit-header-pinned[data-pin='off'] { 
 const NO_LIFT = ".cockpit-header-pinned[data-menu='open'] { z-index: 4 !important }"
 const NO_FOLD = ".cockpit-txdock[data-fold='on'] { display: flex !important } .cockpit-txdock-keep[data-fold='on'] { position: static !important; padding: 0 !important; border: 0 !important }"
 const NO_CLAMP = '.panels-menu-pop { translate: none !important }'
+/** Check 1's plant on a screen whose header scrolls (no screen left pins its own): the header forced to stick on top. */
+const PLANT_ANY = '.cockpit-header { position: sticky !important; top: 0 !important; z-index: 9 !important }'
 const OVER_STOP = '.panels-menu-pop { position: fixed !important; top: 5% !important; bottom: 5% !important; left: 5% !important; right: 5% !important; width: auto !important; max-width: none !important; max-height: none !important; translate: none !important }'
 const TINY_MENU = '.panels-menu-pop { max-height: 20px !important }'
 const KEEP_OVER_ALL = ".cockpit-txdock-keep[data-fold='on']::before { content: ''; position: absolute; left: 0; right: 0; top: -900px; bottom: 0 }"
@@ -891,7 +893,7 @@ try {
   // 100 %: 900×600 at 175 % is a 514×342 window, 700×800 at 175 % a 400×457 one, and 1366×768 at 150 % is the OS's 150 %.
   const TINY = offMatrix(514, 342)
   const size = [TINY, '100']
-  const m = await measureAt('cw', 'main.cw-cockpit', size, PLANT, false)
+  const m = await measureAt('cw', 'main.cw-cockpit', size, PLANT_ANY, false)
   const caught = m ? reds(`CW at ${tagOf(size)} (planted)`, m).filter((r) => r.includes('the header covers')) : []
   if (caught.length === 0) red('CONTROL FAILED — a header forced to stick on top covered nothing the probe could see; check 1 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught[0]} (caught)`)
@@ -904,9 +906,13 @@ try {
   const caught3 = m3 ? reds(`JS8 at ${tagOf(size3)} (fold removed)`, m3).filter((r) => r.includes('stop or send control not reachable')) : []
   if (caught3.length === 0) red('CONTROL FAILED — a dock kept whole where it does not fit covered no stop or send control; check 5 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught3[0]} (caught)`)
-  const size4 = [offMatrix(400, 457), '100']
-  const m4 = await measureAt('cw', 'main.cw-cockpit', size4, NO_CLAMP)
-  const caught4 = m4 ? reds(`CW at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
+  // The unclamped menu's overhang, on the screens left whose ⊞ Panels is a header's (the first that overhangs is enough).
+  let caught4 = []
+  for (const [route, sel, size4] of [['js8', 'main.js8-cockpit', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['cw', 'main.cw-cockpit', [TINY, '100']]]) {
+    const m4 = await measureAt(route, sel, size4, NO_CLAMP)
+    caught4 = m4 ? reds(`${route} at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
+    if (caught4.length) break
+  }
   if (caught4.length === 0) red('CONTROL FAILED — an unclamped ⊞ Panels menu stayed inside the window; check 4 cannot see an overhang')
   else console.log(`digishell-probe: CONTROL — ${caught4[0]} (caught)`)
   const size5 = [FLOOR_150, '100']
