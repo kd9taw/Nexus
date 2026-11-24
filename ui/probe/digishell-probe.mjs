@@ -306,9 +306,13 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
   if (!pop) return { opened: false }
   const sb0 = shell.getBoundingClientRect()
   const pq = pop.getBoundingClientRect()
+  // A board frame's ⊞ stands in the shell's row, outside the frame: its menu is not the frame's to clip, and it is
+  // held to the window alone.
+  const portaled = !shell.contains(btn)
+  const lo = portaled ? 0 : Math.max(0, sb0.top), hi = portaled ? innerHeight : Math.min(innerHeight, sb0.bottom)
   // 4b. The menu's box stays inside the window and inside the shell's scrollport (which clips it).
-  const boxOut = pq.top < Math.max(0, sb0.top) - 0.5 || pq.bottom > Math.min(innerHeight, sb0.bottom) + 0.5
-    ? Math.round(pq.top) + '–' + Math.round(pq.bottom) + ' against ' + Math.round(Math.max(0, sb0.top)) + '–' + Math.round(Math.min(innerHeight, sb0.bottom)) : null
+  const boxOut = pq.top < lo - 0.5 || pq.bottom > hi + 0.5
+    ? Math.round(pq.top) + '–' + Math.round(pq.bottom) + ' against ' + Math.round(lo) + '–' + Math.round(hi) : null
   // 4c. Where it was shifted sideways, it stands exactly 4 px (× the UI zoom) from the window's edge or the stop button's.
   let clampEdge = null
   if (parseFloat(pop.style.translate || '0') !== 0) {
@@ -342,7 +346,7 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
     // Outside the shell's own scrollport the menu is CLIPPED by it (a header that has scrolled away
     // opens its menu there), which is the shell's scroll, not a cover.
     const sb = shell.getBoundingClientRect()
-    if (q.top + q.height / 2 < sb.top || q.top + q.height / 2 > sb.bottom) return 'clipped'
+    if (!portaled && (q.top + q.height / 2 < sb.top || q.top + q.height / 2 > sb.bottom)) return 'clipped'
     const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
     if (t && (t === b || b.contains(t) || pop.contains(t))) return 'ok'
     return t && t.closest('.cockpit-txstrip') ? 'strip' : t && t.closest('.cockpit-txdock, .sstv-tx-bar') ? 'dock' : 'other:' + (t ? String(t.className).split(' ')[0] || t.tagName : 'none')
@@ -403,7 +407,9 @@ const coverHelpers = (sel) => `(() => {
   H.state = () => { const pop = H.pop(); if (!pop) return null; const q = pop.getBoundingClientRect(); const sb = H.shell().getBoundingClientRect()
     const z = pop.offsetHeight > 0 ? q.height / pop.offsetHeight : 1
     const whole = pop.scrollHeight <= pop.clientHeight + 1
-    const out = q.top < Math.max(0, sb.top) - 0.5 || q.bottom > Math.min(innerHeight, sb.bottom) + 0.5 || q.left < -0.5 || q.right > innerWidth + 0.5
+    // A frame's ⊞ in the shell's row: its menu is held to the window alone (see menuCheck).
+    const portaled = !H.shell().contains(H.btn())
+    const out = q.top < (portaled ? 0 : Math.max(0, sb.top)) - 0.5 || q.bottom > (portaled ? innerHeight : Math.min(innerHeight, sb.bottom)) + 0.5 || q.left < -0.5 || q.right > innerWidth + 0.5
     return { under: H.under(), h: Math.round(q.height), short: !whole && q.height < ${SHORTEST_MENU_PX}, out, box: [q.left, q.top, q.right, q.bottom].map(Math.round).join(','), up: pop.hasAttribute('data-up'), z } }
   // Every item, brought to the middle of the menu by its own scroll, is topmost.
   H.items = () => { const pop = H.pop(); const z = pop.getBoundingClientRect().height / pop.offsetHeight; const missed = []
@@ -447,9 +453,10 @@ async function coverRun(evaluate, call, sel) {
     await closeMenu()
   }
   // REAL Tab + Enter from the shell's first control, at scroll 0.
-  await evaluate(`(() => { const s = __cover.shell(); s.scrollTop = 0; const f = s.querySelector('button, input, select, a[href]'); f?.focus({ preventScroll: true }); s.scrollTop = 0; return 1 })()`)
+  // A frame's ⊞ stands before the frame in the page (the shell's row): Tab is started from the page's own start there.
+  await evaluate(`(() => { const s = __cover.shell(); s.scrollTop = 0; if (!s.contains(__cover.btn())) { document.activeElement?.blur?.(); return 1 } const f = s.querySelector('button, input, select, a[href]'); f?.focus({ preventScroll: true }); s.scrollTop = 0; return 1 })()`)
   let reached = await evaluate('document.activeElement === __cover.btn()')
-  for (let i = 0; i < 60 && !reached; i++) {
+  for (let i = 0; i < 120 && !reached; i++) {
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     reached = await evaluate('document.activeElement === __cover.btn()')
