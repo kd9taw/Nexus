@@ -97,7 +97,9 @@ export const showKey = (k: Key) => `${k.section} · ${k.state} · ${k.role} "${k
 function readKey(raw: unknown): Key | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'not an object'
   const o = raw as Record<string, unknown>
-  for (const f of KEY_FIELDS) if (typeof o[f] !== 'string' || !o[f]) return `no "${f}"`
+  // A name may be empty: the manifest keys a control with no accessible name (a select with no
+  // label) by "", and the ledger must be able to say where such a control went.
+  for (const f of KEY_FIELDS) if (typeof o[f] !== 'string' || (!o[f] && f !== 'name')) return `no "${f}"`
   if (o.shortcut !== undefined && typeof o.shortcut !== 'string') return '"shortcut" is not a string'
   const extra = Object.keys(o).filter((f) => ![...KEY_FIELDS, 'shortcut'].includes(f))
   if (extra.length) return `unknown field(s) ${extra.join(', ')} (a key has no count)`

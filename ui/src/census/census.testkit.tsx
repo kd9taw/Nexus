@@ -119,10 +119,10 @@ const shown = (el: Element): boolean => !el.closest(HIDDEN)
 /** The surfaces' own containers: a control inside one belongs to that surface's state. */
 const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
 
-/** Every reachable control under `root`, in document order. Options of a native <select> are its
- *  value, not controls. Exported for its own test. */
+/** Every reachable control under `root`, in document order. A native <select> is one control; its
+ *  options are its value, not controls. Exported for its own test. */
 export function controls(root: ParentNode = document.body): Element[] {
-  return [...root.querySelectorAll(INTERACTIVE)].filter((el) => !el.closest('select') && shown(el))
+  return [...root.querySelectorAll(INTERACTIVE)].filter((el) => !el.parentElement?.closest('select') && shown(el))
 }
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
