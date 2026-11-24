@@ -128,8 +128,8 @@ describe('the Conditions screen’s tight gutter', () => {
   it('is 4 px between the boxes and round them', () => {
     expect(gutter('conditions-screen')).toEqual(['4px', '4px'])
   })
-  it('control: a cockpit’s frame keeps its 6 px gap and 16 px inset', () => {
-    expect(gutter('cw-cockpit')).toEqual(['6px', '16px'])
+  it('control: a cockpit’s frame keeps its 6 px gap and 8 px inset (the operator’s one inset for every cockpit, 2026-11-24)', () => {
+    expect(gutter('cw-cockpit')).toEqual(['6px', '8px'])
   })
 })
 
