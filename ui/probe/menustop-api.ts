@@ -69,3 +69,8 @@ export async function jttyArm(): Promise<any> { return jtty }
 export async function jttySetBand(lo: number, hi: number): Promise<any> { return { ...jtty, lowHz: lo, highHz: hi } }
 export async function getSstvState(): Promise<any> { return { ...sstv, ...(globalThis as any).__sstvOver } }
 export async function getMeters(): Promise<any> { return { rxLevel: 0, smeterDb: null, cwToneHz: null } }
+// …and their stops, which answer with the screen's state as the engine does (a generated `[]` would be read as the
+// screen's state after a click on Stop TX, which also calls the screen's own stop).
+export async function rttyStop(): Promise<any> { return rtty }
+export async function pskStop(): Promise<any> { return psk }
+export async function jttyStop(): Promise<any> { return jtty }
