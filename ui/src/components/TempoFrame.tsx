@@ -34,7 +34,6 @@ import { DigitalStrip } from './DigitalStrip'
 import { KeyboardDock } from './KeyboardDock'
 import { DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
-import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 
 /** Tempo's two tiers, as the header named them (tokens). */
 const TEMPO_TIERS: { tier: Tier; label: string; slot: string }[] = [
@@ -133,8 +132,11 @@ export function TempoFrame(p: TempoFrameProps) {
       />
     ),
     waterfall: p.waterfall,
-    tempoStations: p.stations,
+    // App's own panels, each with its own header, and the conversation's: each in a pane that hands it the whole cell
+    // (`.tempo-pane`, cockpit-panes.css), as the three-pane grid's cells did.
+    tempoStations: <div className="tempo-pane">{p.stations}</div>,
     tempoConversation: (
+      <div className="tempo-pane">
       <Conversation
         key={p.peer ?? 'launchpad'}
         framed
@@ -153,12 +155,9 @@ export function TempoFrame(p: TempoFrameProps) {
         mycall={snap.mycall}
         mygrid={snap.mygrid}
       />
+      </div>
     ),
-    tempoBandActivity: (
-      <CockpitPaneFrame title={t('shell.bandActivity.title')} paneId="tempoBandActivity">
-        <div className="tempo-band-activity">{p.bandActivity}</div>
-      </CockpitPaneFrame>
-    ),
+    tempoBandActivity: <div className="tempo-pane">{p.bandActivity}</div>,
   }
 
   const mode_ = (

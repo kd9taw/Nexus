@@ -1896,6 +1896,17 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
+/* TEMPO'S BOARD PANES (components/TempoFrame): App's stations list and band activity rail and the conversation's thread,
+   each a panel with its own header, handed the whole cell by a one-track grid, as the three-pane grid's cells did. */
+.tempo-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
 /* ══ THE DIGITAL FRAMES ═══════════════════════════════════════════════════════════════════════════
    What the keyboard and image screens add to the transmit strip in their board frames (components/DigitalStrip).
    THE STRIP'S GROUPS (CockpitTxStrip `lead`, `extras`, `tail`): the screen's arming switches after the cluster, its

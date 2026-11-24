@@ -92,10 +92,10 @@ const VIEWS = [
 // set for the operator's 1366×768 notes: at least six rows in each feed), not at 25 % of the frame: the operator's
 // choice (2026-11-22), FT keeps its own height, for more calls on screen at 1366×768. Its width, its picture and its
 // stop controls are still held.
-// RTTY, PSK and JTTY stand in their board frames too (step six of the redesign, FT's ruling and the step's design: the
+// RTTY, PSK, JTTY and Tempo stand in their board frames too (step six of the redesign, FT's ruling and the step's design: the
 // head's fill row at the board's head height per width class); their width, their picture and their stops are still
 // held, and RTTY's tuning scope still stands right of the waterfall, in the head's row.
-const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'RTTY', 'PSK', 'JTTY'])
+const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'RTTY', 'PSK', 'JTTY', 'Tempo'])
 /** RTTY's tuning square on screen, CSS px, in its old place left of the decoded text (measured on the tree before
  *  the 2026-10-26 move, in these CSS windows): the size it keeps. 4K at 200 % is the 1920×1080 window; the floor's
  *  780×438 was never measured, so there is nothing to hold it to. */
