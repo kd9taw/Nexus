@@ -1983,8 +1983,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             </div>
           </div>
     </>
-  const bandEl = <>
-          <div className="sstv-band">
+  const bandWaterfall = (
             <Waterfall
               {...closeProps('scope')}
               paneTitle={sstvPanelLabels().scope}
@@ -2007,6 +2006,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               txOffsetHz={0}
               hint={t('sstv.waterfall.hint')}
             />
+  )
+  const bandEl = <>
+          <div className="sstv-band">
+            {bandWaterfall}
             {/* The guidance stays on screen. A waterfall shows you the band but
                 does not tell you WHERE to point the radio, and this view is often
                 the first place a new operator lands.
@@ -2577,7 +2580,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
         />
       ) : null,
-      waterfall: shown('scope') ? bandEl : null,
+      // The waterfall alone: the receiver's words stand in the Receive pane, so the head's row is all picture.
+      waterfall: shown('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
       sstvReceive: (
         <CockpitPaneFrame title={t('sstv.stage.aria')} paneId="sstvReceive" actions={<span className="sstv-rx-controls">{rxControls}</span>}>
           <section className="sstv-canvas sstv-receive" aria-label={t('sstv.stage.aria')} ref={stageRefCb}>
