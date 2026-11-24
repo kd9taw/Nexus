@@ -295,7 +295,8 @@
 
 /* A restyled page drawn inside the window's single-view shell (`.layout.single`, App): the shell becomes a bounded
    column with no padding of its own, so the page is the one thing that scrolls and its gutters are the board's. */
-.layout.single:has(> .section-page) {
+.layout.single:has(> .section-page),
+.layout.single:has(> .section-memories) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
