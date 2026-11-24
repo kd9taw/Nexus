@@ -1,6 +1,6 @@
 // THE SECTION BOARD — a re-laid-out section's screen: one free board frame (features/boards/BoardFrame) whose first
 // column is the section's own table and whose other columns are companion boxes, chosen by the frame's width
-// (features/sections/sectionBoard). Needed, Spots and POTA/SOTA stand on it.
+// (features/sections/sectionBoard). Needed, Spots, POTA/SOTA and Satellites stand on it.
 //
 // WHAT IT GUARANTEES
 //   · NOTHING ON IT TRANSMITS. It is the free frame: no transmit strip, no dock, and no widget that starts a
@@ -27,12 +27,23 @@ import { selectStation, toggleBand, useWidgetSelection } from '../widgets/select
 import { LentMap } from '../widgets/conditions/ConditionsMapWidget'
 import { BandMapColumn } from '../widgets/sections/BandMapWidget'
 import { OtaActivateWidget } from '../widgets/sections/OtaActivateWidget'
+import { SatBirdsWidget, SatGlobeWidget, SatLogWidget, SatPassWidget, SatRadioWidget } from '../widgets/sections/SatWidgets'
 import { BoxBody } from '../../components/panes/BoxBody'
 import type { BoxSelection, BoxSource } from '../../components/panes/CockpitBox'
 import { paneById } from '../../components/connect/panes'
 import type { PaneId } from '../connectConfig'
 import { MAP_WIDGET } from '../conditions/conditionsBoards'
+import type { CockpitWidgetProps } from '../widgets/cockpitWidgets'
 import { sectionBoard, type SectionBoardSpec } from './sectionBoard'
+
+/** The Satellites board's places (features/sections/satsBoard), by widget id. */
+const SAT_PLACES: Readonly<Record<string, (p: CockpitWidgetProps) => ReactNode>> = {
+  satPass: SatPassWidget,
+  satRadio: SatRadioWidget,
+  satLog: SatLogWidget,
+  satBirds: SatBirdsWidget,
+  satGlobe: SatGlobeWidget,
+}
 
 /** The frame's width, measured in layout px, rounded to 8 px so a drag does not rebuild the board per pixel. */
 function useWidth(): [React.RefObject<HTMLDivElement>, number | null] {
@@ -83,6 +94,9 @@ export function SectionBoard({
     if (item.widget === 'bandMap') return <BandMapColumn needByCall={source?.needByCall} />
     // The head of POTA/SOTA's Activation column, where the view draws its activating strip.
     if (item.widget === 'otaActivate') return <OtaActivateWidget instance={`${spec.section}.${item.key}`} />
+    // The Satellites board's places, where the Satellites view draws its parts (features/sections/satSlots).
+    const Place = SAT_PLACES[item.widget]
+    if (Place) return <Place instance={`${spec.section}.${item.key}`} />
     if (!source) return null
     if (item.widget === MAP_WIDGET)
       return (

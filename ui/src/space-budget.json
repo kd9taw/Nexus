@@ -2095,13 +2095,13 @@
     },
     "sats": {
       "kind": "other",
-      "enforce": false,
+      "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 66,
-          "bottom": 0,
+          "content": 90.1,
+          "unalloc": 0.5,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -2110,10 +2110,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 92.6,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 91,
+          "unalloc": 1.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2122,10 +2122,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 94.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.1,
+          "unalloc": 1.2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2134,10 +2134,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 94.4,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.6,
+          "unalloc": 0.9,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2146,10 +2146,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 95,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 94.2,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2158,10 +2158,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.5,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2170,10 +2170,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2182,7 +2182,7 @@
           "tailPx": 0
         }
       },
-      "unclassified": true
+      "unclassified": false
     },
     "awards": {
       "kind": "other",
@@ -6452,6 +6452,230 @@
       "from": 0,
       "to": 6,
       "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 90.1,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 71,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.1,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.2,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 93.6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.9,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.2,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.7,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
     }
   ]
 }

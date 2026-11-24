@@ -29,6 +29,11 @@
   min-width: 0;
   padding: 6px 10px;
 }
+/* One line whichever sheet loads last: the toolbar is also a `.log-toolbar`, which the Logbook's sheet lets wrap, and
+   that sheet can load after this one (it comes with the Logbook module). Two classes, so order cannot decide it. */
+.log-toolbar.section-toolbar {
+  flex-wrap: nowrap;
+}
 .section-toolbar > .section-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -408,6 +413,29 @@
   font-weight: 800;
 }
 
+/* THE SEARCH PANE ON A LAPTOP-SIZED WINDOW: two lines, not four. Its controls flow along the pane's width as on a wide
+   window, but the radius group and the Fetch row give up their boxes (`display: contents`), so their chips, Auto and
+   Fetch each take the room left on a line instead of a line each, the hint last in what the line leaves; the place group stays whole, its box
+   beside its label. The results get the lines back. */
+[data-viewport='md'] .rp-query-body {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+[data-viewport='md'] .rp-query-body > .rp-radius,
+[data-viewport='md'] .rp-query-body > .rp-fetch-row {
+  display: contents;
+}
+/* …and the radius hint stands last and takes what the line leaves, its words wrapping inside it (a hint, not a
+   control: the controls keep their order). */
+[data-viewport='md'] .rp-radius > .rp-hint {
+  order: 1;
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
 /* ── POTA / SOTA (components/PotaSotaView on its section board) ───────────────────────────────────────────────
    The hunt's cards become rows of one line: activator, reference, park (cut), its place, frequency, band and mode,
    the NEW PARK and BAND OPEN chips, HUNT. Rows share hairlines, not boxes. The chips keep their colours: they are
@@ -440,4 +468,158 @@
    takes at the head of the hunt. */
 .section-activate > .pota-activation {
   margin: 0;
+}
+
+/* ── SATELLITES (components/SatellitesView on its section board) ────────────────────────────────────────────────
+   The header is the section toolbar: the name and the hint (cut first), the element note and the refresh on the
+   left, the tracking badge and its ■ stop, then Pop out, on the right. The ■ stop never shrinks and never moves to
+   another line: the badge's words are cut first (their whole sentence is the badge's tooltip). The schedule pane's
+   head is its tabs (Schedule, Birds on a laptop-wide window, Sked), a choice, so the shown tab is ink over its thin
+   accent rule (the calm selection look). In a place the bird list and the globe fill their box.
+   Colour: the ■ stop keeps its amber (it stops the rotor and Doppler: MEANING), the badge its accent ring (a
+   tracking state: MEANING); the tabs and the toolbar are neutral. */
+/* The work half after the finding half, the line not spread (the Logbook's sheet spreads its own toolbar). */
+.sats-toolbar.section-toolbar {
+  justify-content: flex-start;
+}
+.sats-toolbar > .log-actions {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.sats-toolbar .sats-tracking-badge {
+  margin-left: 0;
+  min-width: 0;
+  min-height: var(--touch);
+}
+.sats-toolbar .sats-badge-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sats-toolbar .sats-track-stop {
+  flex: none;
+  /* A target the size of the toolbar's other controls, inside the badge's own ring. */
+  min-height: calc(var(--touch) - 6px);
+  padding: 2px 8px;
+  border: 1px solid var(--band-marginal);
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The seed notice is a line of its own under the toolbar (its own height: off the board it is a header child whose
+   basis is the whole line). */
+.sats-lead > .sats-seed-notice {
+  flex: 0 0 auto;
+  margin: 0 10px 6px;
+}
+.sats-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 2px var(--space-3);
+  min-width: 0;
+}
+.sats-tabs > .sats-tab {
+  background: none;
+  border: 0;
+  padding: 2px 2px 4px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.sats-tabs > .sats-tab[aria-selected='true'] {
+  color: var(--sel-ink);
+  box-shadow: var(--sel-mark);
+}
+.sats-tabpanel[hidden] {
+  display: none;
+}
+.sats-pass-graphics.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.section-sat > .sat-globe-box {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+/* In its own box the Frequencies · transponder quadrant is its content's height (its cap shares the old planning
+   column with the schedule, which its own box does not). */
+.section-sat > .sats-radio {
+  max-height: none;
+}
+.section-sat > .sats-favmgr {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.section-sat .sats-favmgr ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.sats-place-idle {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* ── THE CONTEST PAGE (App's `.contest-screen`: the entry while a contest runs, Last contacts, the screen below;
+   components/ContestLogger, ContestView), restyled in place ───────────────────────────────────────────────────
+   The page keeps its one scrolling column, its block order and both height dividers (the contest log's and the last
+   contacts'). What changes is the look: the blocks stand on the board's gutters (6 px between and round them, 16 px
+   at the sides, 8 px on a laptop-sized window) as panels, the entry's bar and the Last contacts title are pane heads,
+   Log FD is neutral and bold (the Logbook's Log QSO), and the event banner is neutral. Running and S&P, the tabs and
+   the mode switch keep the calm selection look they already had. Scoped to the main window's page: the logger window
+   draws the same entry under its own sheet.
+   Colour: the banner's accent tint and Log FD's accent fill were DECORATION (the accent marks selection and focus
+   only); the MULT chip, the mode chips, the confirmed sections and the RUNNING state keep their colours (MEANING). */
+.contest-screen {
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .contest-screen,
+[data-viewport='sm'] .contest-screen,
+[data-viewport='xs'] .contest-screen {
+  padding: 6px 8px;
+}
+.contest-screen > .contest-logger-entry,
+.contest-screen > .contest-logger-recent {
+  border: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+  background: var(--panel);
+}
+.contest-screen > .layout.single {
+  padding: 0;
+}
+.contest-screen > .contest-logger-recent ~ main.layout.single {
+  border-top: 0;
+}
+.contest-screen .contest-logger-bar {
+  min-height: 28px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.contest-screen .contest-logger-recent-title {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.contest-screen .le-fd-log-btn {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: var(--hairline, 1px) solid var(--border);
+  color: var(--text);
+  font-weight: 800;
+}
+.contest-screen .fd-event-banner {
+  background: var(--panel);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
 }
