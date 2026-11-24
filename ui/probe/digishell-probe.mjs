@@ -152,7 +152,10 @@ const TOAST_SEEN = '.ui-toast { pointer-events: auto !important }'
  *  effective 780×438 at the app's 100 %, which the comfort-floor ceiling leaves it), is also where a notice raised after
  *  a mouse click expired unseen (check 15); main ran that page twice, once at the app's own 175 %, which the ceiling
  *  now draws as this same window. */
-const TOASTED = [['JS8', 'js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']]]
+const TOASTED = [['JS8', 'js8', 'main.board-frame[data-frame="js8"]', [offMatrix(400, 457), '100']],
+  ['PSK', 'psk', 'main.board-frame[data-frame="psk"]', [offMatrix(514, 342), '100']], ['PSK', 'psk', 'main.board-frame[data-frame="psk"]', [offMatrix(731, 411), '100']],
+  ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', [offMatrix(514, 342), '100']], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', [offMatrix(400, 457), '100']],
+  ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', [offMatrix(731, 411), '100']]]
 /** Check 15: the clicked mode button's centre, the shell at the top and every notice gone (null where none can be clicked). */
 const clickTarget = (sel) => `(async () => {
   const T = await import('/src/toast.ts')
