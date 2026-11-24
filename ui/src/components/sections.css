@@ -519,6 +519,11 @@
   min-height: 0;
   aspect-ratio: auto;
 }
+/* In its own box the Frequencies · transponder quadrant is its content's height (its cap shares the old planning
+   column with the schedule, which its own box does not). */
+.section-sat > .sats-radio {
+  max-height: none;
+}
 .section-sat > .sats-favmgr {
   flex: 1 1 auto;
   min-height: 0;
