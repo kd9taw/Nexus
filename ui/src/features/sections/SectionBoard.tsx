@@ -1,0 +1,87 @@
+// THE SECTION BOARD — a re-laid-out section's screen: one free board frame (features/boards/BoardFrame) whose first
+// column is the section's own table and whose other columns are companion boxes, chosen by the frame's width
+// (features/sections/sectionBoard). Needed, Spots and POTA/SOTA stand on it.
+//
+// WHAT IT GUARANTEES
+//   · NOTHING ON IT TRANSMITS. It is the free frame: no transmit strip, no dock, and no widget that starts a
+//     transmission may stand in it (features/boards/frames). A row's click and a box's ▶ Work move the rig and
+//     open a cockpit, and key nothing. The shell's TX Off, Tune, Stop TX and Hold Tx are the shell's, untouched.
+//   · THE LEAD IS THE SECTION'S OWN: the host draws it (`renderLead`), with its toolbar and its handlers, exactly as
+//     the section drew it before; the board only says where it stands. It leads its cell under one key at every
+//     width, so a change of arrangement never remounts it.
+//   · A COMPANION BOX IS THE SHARED BOX: a Conditions box (Selected, Rotor, Best times) drawn through the one box
+//     body (components/panes/BoxBody) in the board's pane frame, over the slices App lends the cockpits' boxes
+//     (`source`), and the Conditions map through its widget's own body. They read the selected station from the
+//     selection bus (features/widgets/selectionBus), which the lead publishes, so the detail follows the table's
+//     row without a second click. Without `source` (a host that lends nothing) a companion draws nothing.
+//   · FIXED UNTIL THE BOARD EDITOR: no box picker, no ✕, no Panels menu. The board is the section's factory board.
+//   · ITS WIDTH IS ITS OWN: the frame's width is measured here and decides the arrangement; the window's width class
+//     decides nothing (a pop-out window draws the arrangement its own width holds).
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { BoardFrame } from '../boards/BoardFrame'
+import { BoardPane, type BoardItemContext } from '../boards/BoardCanvas'
+import { WIDGET_CATALOG } from '../widgets/registry'
+import { selectStation, toggleBand, useWidgetSelection } from '../widgets/selectionBus'
+import { LentMap } from '../widgets/conditions/ConditionsMapWidget'
+import { BoxBody } from '../../components/panes/BoxBody'
+import type { BoxSelection, BoxSource } from '../../components/panes/CockpitBox'
+import { paneById } from '../../components/connect/panes'
+import type { PaneId } from '../connectConfig'
+import { MAP_WIDGET } from '../conditions/conditionsBoards'
+import { sectionBoard, type SectionBoardSpec } from './sectionBoard'
+
+/** The frame's width, measured in layout px, rounded to 8 px so a drag does not rebuild the board per pixel. */
+function useWidth(): [React.RefObject<HTMLDivElement>, number | null] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => setW(el.clientWidth > 0 ? Math.round(el.clientWidth / 8) * 8 : null)
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w]
+}
+
+export function SectionBoard({
+  spec,
+  name,
+  renderLead,
+  source,
+}: {
+  spec: SectionBoardSpec
+  /** The board's name (the section's title). */
+  name: string
+  /** The section's table, with its toolbar: drawn as the section drew it. */
+  renderLead: () => ReactNode
+  /** What App lends the cockpits' boxes; the companions draw over it. */
+  source?: BoxSource
+}) {
+  const [ref, width] = useWidth()
+  const board = useMemo(() => sectionBoard(spec, width, name), [spec, width, name])
+  const { station, band } = useWidgetSelection()
+  const selection: BoxSelection = useMemo(
+    () => ({ selectedCall: station, onSelectCall: selectStation, focusBand: band, toggleFocusBand: toggleBand, intent: 'dx' }),
+    [station, band],
+  )
+  const renderWidget = ({ item }: BoardItemContext) => {
+    if (item.widget === spec.lead) return renderLead()
+    if (!source) return null
+    if (item.widget === MAP_WIDGET) return <LentMap lent={source} />
+    const pane = item.widget as PaneId
+    return (
+      <BoardPane item={item} title={paneById(pane)?.title ?? item.widget}>
+        <BoxBody pane={pane} source={source} selection={selection} instance={`${spec.section}.${item.key}`} />
+      </BoardPane>
+    )
+  }
+  return (
+    <div className="section-board" ref={ref} data-section={spec.section}>
+      <BoardFrame frame="free" board={board} factory catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+    </div>
+  )
+}

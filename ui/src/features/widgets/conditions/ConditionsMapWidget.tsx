@@ -37,7 +37,9 @@ export function ConditionsMapWidget(_props: CockpitWidgetProps) {
   return <LentMap lent={lent} />
 }
 
-function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLentWidgetData>> }) {
+/** The map over what a host hands it: the widget's own body, for a host that holds App's slices itself (a section's
+ *  board, features/sections/SectionBoard) rather than reading them lent. */
+export function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLentWidgetData>> }) {
   const { station, band } = useWidgetSelection()
   const [intent] = useState(lastIntent)
   const selection = useMemo(() => resolveSelection(station, lent.stations, lent.prop), [station, lent.stations, lent.prop])

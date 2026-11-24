@@ -1,0 +1,78 @@
+/* THE SECTIONS' LOOK (the remaining sections of the redesign: Needed, Spots, POTA/SOTA, Stats, Awards,
+   DXpeditions, Memories, Repeaters). Loaded with the section toolbar (components/SectionToolbar), so BEFORE
+   styles.css: every rule here carries a section class of its own and wins on that, never on order. Look only:
+   where a section stands and how big it is are cockpit-panes.css's (THE SECTION BOARD), never this sheet's; the
+   one input it hands that sheet is the board's narrower inset on a laptop-sized window (a width-class rule cannot
+   stand in that flat sheet).
+
+   Flat selectors, one class each (at most a class and its own child), so the cascade test
+   (components/sections.layout.test.tsx) can compute every winner.
+
+   THE TOOLBAR (`.section-toolbar`) is the Logbook's toolbar (components/SectionToolbar) at the head of a
+   section's table: one line of controls, each `--touch` tall, the section's title, count and hint first, the
+   finding half next, the work half at the right end. It does not wrap at 1366 px in English: what does not fit
+   is the hint first (cut with an ellipsis, its full words in its tooltip), then the title's count. No control
+   folds. A tray opens on a line of its own under the bar, as the Logbook's does.
+
+   Colour: none here means anything. The toolbar, the title and the hint are neutral ink; the accent marks
+   selection and focus only (an open tray's button, a shown tab), as the Logbook's. */
+.section-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 6px 10px;
+}
+.section-toolbar > .section-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.section-toolbar > .log-searchbar {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.section-toolbar > .log-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* The section's name in the pane-title face, a step larger: it names the whole board. */
+.section-name {
+  margin: 0;
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.section-count {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  color: var(--text-dim);
+}
+/* The hint goes first when the line is short: cut, with its words in its tooltip. */
+.section-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(12.5px * var(--text-scale));
+  color: var(--text-dim);
+}
+
+/* THE BOARD'S SIDES ON A LAPTOP-SIZED WINDOW: 8 px instead of the frame's 16 px, where every column counts. The
+   frame reads the input (cockpit-panes.css `.board-frame`); its structure stays that sheet's. */
+[data-viewport='md'] .section-board {
+  --free-board-inset: 8px;
+}
