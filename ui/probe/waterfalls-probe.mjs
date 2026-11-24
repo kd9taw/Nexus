@@ -92,7 +92,10 @@ const VIEWS = [
 // set for the operator's 1366×768 notes: at least six rows in each feed), not at 25 % of the frame: the operator's
 // choice (2026-11-22), FT keeps its own height, for more calls on screen at 1366×768. Its width, its picture and its
 // stop controls are still held.
-const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic'])
+// RTTY, PSK and JTTY stand in their board frames too (step six of the redesign, FT's ruling and the step's design: the
+// head's fill row at the board's head height per width class); their width, their picture and their stops are still
+// held, and RTTY's tuning scope still stands right of the waterfall, in the head's row.
+const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'RTTY', 'PSK', 'JTTY'])
 /** RTTY's tuning square on screen, CSS px, in its old place left of the decoded text (measured on the tree before
  *  the 2026-10-26 move, in these CSS windows): the size it keeps. 4K at 200 % is the 1920×1080 window; the floor's
  *  780×438 was never measured, so there is nothing to hold it to. */
@@ -142,7 +145,10 @@ const MEASURE = `(() => {
     z: zoomOf(strip),
     now: num('aria-valuenow'), min: num('aria-valuemin'), max: num('aria-valuemax'),
     shellCs: content(shell), stripCs: r.height / zoomOf(strip),
-    px: { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), canvasW: Math.round(c.width), canvasH: Math.round(c.height) },
+    // In a board frame the waterfall shares its head row with other widgets (RTTY's tuning scope, a ticked radio scope):
+    // the strip's width is the head's, as the cockpit's strip was the row holding both.
+    framed: !!headSeam,
+    px: { w: Math.round(headSeam ? strip.closest('.board-head').getBoundingClientRect().width : r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), canvasW: Math.round(c.width), canvasH: Math.round(c.height) },
     stops: stops.map((b) => [b.textContent.trim(), reach(b)]),
     ptt: ptt ? reach(ptt) : null,
     region: region ? { h: region.getBoundingClientRect().height / zoomOf(region), floor: parseFloat(getComputedStyle(region).minHeight) || 0 } : null,
@@ -191,7 +197,9 @@ const MEASURE = `(() => {
       return {
         side: Math.round(Math.min(b.width, b.height)), boxW: Math.round(b.width), boxH: Math.round(b.height),
         left: Math.round(q.left), top: Math.round(q.top), bottom: Math.round(q.bottom),
-        wfRight: w ? Math.round(w.right) : null, inStrip: strip.contains(col),
+        wfRight: w ? Math.round(w.right) : null, inStrip: (headSeam ? strip.closest('.board-head') : strip).contains(col),
+        // In a board frame: the height of the cell the square stands in (its row of the head), which caps it.
+        cellH: headSeam && col.closest('.board-widget') ? Math.round(col.closest('.board-widget').getBoundingClientRect().height) : null,
         scrolls: col.scrollHeight > col.clientHeight + 1,
         controls: [...col.querySelectorAll('.rtty-tuning-btn, .rtty-tuning-status')].every(inCol),
       }
@@ -433,7 +441,7 @@ function rttyRed(tag, m, bare, js8, before) {
   if (Math.abs(m.stripCs - bare.stripCs) > 2)
     reds.push(`RTTY at ${tag}: the strip is ${m.stripCs.toFixed(0)} CSS px with the tuning scope, ${bare.stripCs.toFixed(0)} without it`)
   // The common height, wherever the strip without the scope reaches it.
-  if (bare.stripCs >= want - 2) {
+  if (!m.framed && bare.stripCs >= want - 2) {
     if (Math.abs(m.now - want) > 2 || Math.abs(m.stripCs - want) > 2)
       reds.push(`RTTY at ${tag}: the strip is ${m.stripCs.toFixed(0)} CSS px (divider ${m.now}, range ${m.min}–${m.max}), not the common 25 % of its ${m.shellCs.toFixed(0)} px cockpit (${want.toFixed(0)})`)
     if (js8 && Math.abs(m.shellCs - js8.shellCs) <= 2 && Math.abs(m.px.h - js8.px.h) > 3) reds.push(`RTTY at ${tag}: the strip is ${m.px.h} px tall, JS8's ${js8.px.h}`)
@@ -442,10 +450,15 @@ function rttyRed(tag, m, bare, js8, before) {
   if (!t) return [...reds, `RTTY at ${tag}: no tuning scope on screen`]
   if (!t.inStrip) reds.push(`RTTY at ${tag}: the tuning scope is not in the waterfall's strip`)
   if (t.wfRight != null && t.left < t.wfRight) reds.push(`RTTY at ${tag}: the tuning scope starts at ${t.left}, left of the waterfall's right edge ${t.wfRight}`)
-  if (before != null && t.side < before - 1) reds.push(`RTTY at ${tag}: the tuning square is ${t.side} px, smaller than its ${before} px before the move`)
+  // In its board frame the square is capped by the head's row (the board's head height per width class): it must fill
+  // that row's height, and the size it had before the move is held only in the cockpit.
+  if (m.framed) {
+    if (t.cellH != null && t.side < Math.min(before ?? Infinity, t.cellH) - 2) reds.push(`RTTY at ${tag}: the tuning square is ${t.side} px in a ${t.cellH} px row of the head`)
+  } else if (before != null && t.side < before - 1) reds.push(`RTTY at ${tag}: the tuning square is ${t.side} px, smaller than its ${before} px before the move`)
   if (!t.controls) reds.push(`RTTY at ${tag}: the tuning scope's nudges or words are cut off`)
   if (t.scrolls) reds.push(`RTTY at ${tag}: the tuning scope scrolls`)
-  if (m.shellScrolls) reds.push(`RTTY at ${tag}: the cockpit scrolls`)
+  // A board frame's own valve scrolls where it must (the rttyfit probe holds how far); the cockpit's never did.
+  if (m.shellScrolls && !m.framed) reds.push(`RTTY at ${tag}: the cockpit scrolls`)
   return reds
 }
 /** Check 10 for RTTY with its tuning scope: the waterfall's head is one line. */
@@ -606,9 +619,9 @@ try {
   if (caught.length === 0) red('CONTROL FAILED — Phone with a planted 360 px margin passed check 2; the check cannot fail')
   else console.log(`waterfalls-probe: CONTROL — ${caught[0]} (caught)`)
 
-  // RTTY's controls (check 6): a ceiling planted on its strip, and a planted 60 px square.
+  // RTTY's controls (check 6): its tuning scope taken out of the head's row, and a planted 60 px square.
   for (const [what, css] of [
-    ['a ceiling planted on its strip', '.rtty-cockpit > .rtty-wf-row, .rtty-cockpit > .waterfall-wrap { max-height: 100px !important }'],
+    ['its tuning scope planted out of the head', '.rtty-tuning-cell { display: none !important }'],
     ['a planted 60 px square', '.rtty-tuning-box { width: 60px !important }'],
   ]) {
     const m = await measure('rtty', LAPTOP, {}, async (evaluate) => {
