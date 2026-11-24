@@ -25,7 +25,9 @@ import { widgetById } from '../registry'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { isFramePane, useRadioFramePanes } from './radioFrame'
 
-const item = (widget: string): BoardItem => ({ key: widget, widget })
+/** The large TX meters pane's share of its column against the contact card under it. */
+const TX_METERS_WEIGHT = 1.6
+const item = (widget: string): BoardItem => (widget === 'txMetersPane' ? { key: widget, widget, weight: TX_METERS_WEIGHT } : { key: widget, widget })
 const cell = (x: number, y: number, widgets: string[], w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
 const layout = (cols: number, cells: BoardCell[], colWeights?: number[]): BoardLayout => ({ cols, cells, ...(colWeights ? { colWeights } : {}) })
 type Tiers = Partial<Record<BoardTier, BoardLayout>>
@@ -97,10 +99,12 @@ const HEADS: Record<RadioArrangement, Tiers> = {
 // in a pane that takes its spare height (the contact card, the spots feed, the last pane of the third), so a tall
 // window leaves no blank under a column of strips. Under the Strip a fourth column leads: Filter and DSP and
 // Levels, one shown at a time.
-const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['rigscope', 'stats', 'contact'] : ['stats', 'contact'])
+// The large TX meters pane (ticked on purpose) leads the first column: a feed there, it shares the column's height
+// with the contact card alone, where under the band strip and the last contacts it stood at its floor.
+const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['txMetersPane', 'rigscope', 'stats', 'contact'] : ['txMetersPane', 'stats', 'contact'])
 // The band strip stands over the last contacts (two short panes), so the Spots feed keeps its column's height.
 const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['freedv', 'spots'] : ['copilot', 'spots'])
-const logged = ['bandSpots', 'recent', 'needed', 'txMetersPane', 'cockpitBoxes']
+const logged = ['bandSpots', 'recent', 'needed', 'cockpitBoxes']
 const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent'])] : [])
 
 function canvasPlain(screen: 'phone' | 'cw'): BoardLayout {
