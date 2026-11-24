@@ -51,7 +51,7 @@
 //      ResizeObserver loop. A divider's own live paint resizes its neighbours, which it watches: re-fitted there, it
 //      stood still under the pointer and jumped on release (the keyboard's steps cannot show this: each one commits).
 // THE CONTROLS, run every time: JS8 with its divider moved one step (the default no longer 25 %) must fail check
-// 1, and Phone with a planted 360 px margin beside its scope must fail check 2. If either passes, the checks
+// 1, and Phone with a planted 360 px margin on its board head must fail check 2. If either passes, the checks
 // cannot fail and the probe says so instead of passing.
 // Check 8's: the radio-scope CW page held to 25 % must fail. Check 9's: FT at 1366×768 at 175 % with its waterfall's floor taken off
 // (the shape that shipped) must draw too little picture. RTTY's two (6): a planted ceiling on its strip must fail the
@@ -630,7 +630,7 @@ try {
     else console.log(`waterfalls-probe: CONTROL — ${defaultRed('JS8 moved one step', step)} (caught)`)
   } else console.log('waterfalls-probe: CONTROL — check 1 (the 25 % default) has no screen left to hold: every screen here stands in a board frame')
   const wide = await measure('phone', LAPTOP, {}, async (evaluate) => {
-    await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-head [data-widget="radioScope"] { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
+    await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-frame[data-frame="phone"] .board-head { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
   })
   const planted = bySize.get('1366×768').map(([n, m]) => [n, n === 'Phone' ? wide : m])
   const caught = wide ? sameRed('1366×768 (planted)', planted).filter((r) => r.includes('widths')) : []
