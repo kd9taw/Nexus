@@ -110,14 +110,15 @@ const SIZES = [
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
 const SMALL = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null]]
-// RTTY, PSK, JTTY and SSTV stand in their board frames, as FT does: they are check 8's below (the frame has no cockpit header to
-// pin, fold under or cover from); the stopvisible probe holds their stops through the frame's scroll.
-const VIEWS = [['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
-  ['JS8', 'js8', 'main.js8-cockpit', SMALL, true]]
+// RTTY, PSK, JTTY and SSTV stand in their board frames: every check runs on the frame (`main.board-frame`), which has no
+// cockpit header (nothing can be covered by one) and whose ⊞ Panels stands in the shell's row.
+const VIEWS = [['SSTV', 'sstv', 'main.board-frame[data-frame="sstv"]', SIZES, true], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]', SIZES, true],
+  ['PSK', 'psk', 'main.board-frame[data-frame="psk"]', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
+  ['JS8', 'js8', 'main.js8-cockpit', SMALL, true], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screens, the ones in a board frame, whose ⊞ Panels is in the shell's row: FT (it has no
  *  `.cockpit-txstrip`), RTTY, PSK, JTTY and SSTV. */
-const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]'], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]'], ['PSK', 'psk', 'main.board-frame[data-frame="psk"]'], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]'], ['SSTV', 'sstv', 'main.board-frame[data-frame="sstv"]']]
+const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]']]
 const COVER_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60
@@ -227,7 +228,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const measure = (sel) => `(() => {
   const shell = document.querySelector(${JSON.stringify(sel)})
   if (!shell || shell.getBoundingClientRect().height < 1 || !document.documentElement.getAttribute('data-viewport')) return null
-  const head = shell.querySelector(':scope > .cockpit-header')
+  // A board frame has no cockpit header (an empty stand-in, so nothing counts as covered by one) and its ⊞ Panels stands
+  // in the shell's row (the board tools' slot).
+  const head = shell.querySelector(':scope > .cockpit-header') ?? document.createElement('div')
+  const menuHost = shell.querySelector(':scope > .cockpit-header') ?? document.querySelector('[data-shell-slot="boardTools"]') ?? head
   const strip = shell.querySelector(':scope > .cockpit-txstrip')
   const dock = shell.querySelector(':scope > .cockpit-txdock, :scope > .sstv-tx-bar')
   if (!head || !strip || !dock) return null
@@ -240,7 +244,7 @@ const measure = (sel) => `(() => {
     return { on: true, top: t != null && (t === b || b.contains(t)), byHeader: t != null && head.contains(t) }
   }
   const ctls = [...strip.querySelectorAll('button, select, input'), ...dock.querySelectorAll('button, select, input')].filter(vis)
-  const btn = head.querySelector('.panels-menu-btn')
+  const btn = menuHost.querySelector('.panels-menu-btn')
   const pos = () => {
     const rows = ctls.map((b) => ({ b, ...at(b) }))
     const stops = rows.filter((r) => /stop/i.test(label(r.b)))
@@ -290,8 +294,9 @@ const measure = (sel) => `(() => {
 /** Open ⊞ Panels from the header with the shell at `where` ('top' | 'end'), read every item, close it again. */
 const menuCheck = (sel, where, at = 0) => `(async () => {
   const shell = document.querySelector(${JSON.stringify(sel)})
-  const head = shell.querySelector(':scope > .cockpit-header')
-  const btn = head.querySelector('.panels-menu-btn')
+  // The header's ⊞, or a board frame's in the shell's row.
+  const head = shell.querySelector(':scope > .cockpit-header') ?? document.querySelector('[data-shell-slot="boardTools"]')
+  const btn = head?.querySelector('.panels-menu-btn')
   if (!btn) return { none: true }
   shell.scrollTop = ${JSON.stringify(where)} === 'end' ? shell.scrollHeight : ${JSON.stringify(where)} === 'reach' ? ${Number(at)} : 0
   await new Promise((r) => setTimeout(r, 150))
@@ -370,8 +375,9 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
 const coverHelpers = (sel) => `(() => {
   const H = window.__cover = {}
   H.shell = () => document.querySelector(${JSON.stringify(sel)})
-  H.btn = () => H.shell().querySelector('.panels-menu-btn')
-  H.pop = () => H.shell().querySelector('.panels-menu-pop')
+  // The ⊞ in the screen's header, or a board frame's in the shell's row (the board tools' slot).
+  H.btn = () => H.shell().querySelector('.panels-menu-btn') ?? document.querySelector('[data-shell-slot="boardTools"] .panels-menu-btn')
+  H.pop = () => H.shell().querySelector('.panels-menu-pop') ?? document.querySelector('[data-shell-slot="boardTools"] .panels-menu-pop')
   // Every parked stop: the shell's stop button, and whatever in the dock or SSTV's bar says Stop (Esc/Stop).
   H.stops = () => [...H.shell().querySelectorAll('.op-btn.stop, .cockpit-txdock button, .sstv-tx-bar button')].filter((b) => (b.matches('.op-btn.stop') || /stop/i.test(b.textContent || '')) && b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
   // Grid points of the stop button (9 × 5, inset past its round corners) with the MENU topmost, worst button.
