@@ -125,7 +125,9 @@ describe('THE FRAME is a bounded column whose own scrolling is the deficit valve
 
   it('it clears what is parked when it scrolls to a focus, with the shells’ own measurements', () => {
     expect(of('board-frame', 'scroll-padding-top')).toBe('var(--cockpit-txstrip-h, 0px)')
-    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)))')
+    // Phone's and CW's strip writes what can stand at the foot (itself and the dock or its keep row) and that wins;
+    // without it, the shells' arms.
+    expect(of('board-frame', 'scroll-padding-bottom')).toBe('var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))))')
   })
 
   it('…the same two paddings, arm for arm, as the cockpit shells’ own rule in styles.css: FT’s parked line is cleared too', () => {
@@ -135,9 +137,12 @@ describe('THE FRAME is a bounded column whose own scrolling is the deficit valve
     for (const r of shells) {
       const b = decls(r.body)
       // …plus, in FT's arm, the dock the parked line stands above in a frame (a shell's FT has no dock).
+      // …and, outermost, the foot a Phone or CW strip writes in a frame (a shell has no such input).
       const frame = of('board-frame', 'scroll-padding-bottom')!
       expect(frame).toContain(' + var(--board-dock-clear, 0px)')
-      expect(winner(b, 'scroll-padding-bottom'), r.selector).toBe(frame.replace('calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))', 'var(--cockpit-ftstrip-park-h, 0px)'))
+      const foot = /^var\(--cockpit-txstrip-foot-h, (.*)\)$/.exec(frame)
+      expect(foot, 'the frame’s outermost arm is the strip’s foot').not.toBeNull()
+      expect(winner(b, 'scroll-padding-bottom'), r.selector).toBe(foot![1].replace('calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))', 'var(--cockpit-ftstrip-park-h, 0px)'))
       expect(winner(b, 'scroll-padding-top'), r.selector).toBe(of('board-frame', 'scroll-padding-top'))
     }
   })
@@ -181,7 +186,7 @@ describe('FT’S STRIP PARKS ABOVE THE FRAME’S DOCK, and outranks it only wher
 
   it('a focus clears the parked line AND the dock under it: the frame’s scroll padding adds the dock’s rendered height', () => {
     const pad = inFrame(of('board-frame', 'scroll-padding-bottom'), { '--board-dock-clear': '146px' })
-    expect(pad).toBe('var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + 146px))')
+    expect(pad).toBe('var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + 146px)))')
   })
 
   it('the frame’s rule sets none of the three inputs: they are measured, and written inline by the frame, per window', () => {

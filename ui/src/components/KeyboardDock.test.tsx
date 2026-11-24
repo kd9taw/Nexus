@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+//
+// THE KEYBOARD DOCK (components/KeyboardDock): the digital cockpits' dock in their board frames. What it must prove on
+// its own, before any cockpit stands on it: its form is the frame's width class and nothing else; the send line is
+// the keep row, a direct child, whatever the state; the fixed controls have one home at a time; the log box is one
+// line with its whole form behind Form ▴; and it draws no control of its own that sends or stops anything.
+import { describe, it, expect, afterEach, beforeAll } from 'vitest'
+import { render, cleanup, fireEvent } from '@testing-library/react'
+import { DockLog, KeyboardDock, fixedHome, keyboardDockForm } from './KeyboardDock'
+import { FrameInfoProvider } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
+import { css, loadSheets } from '../cssCascade.testkit'
+
+afterEach(cleanup)
+
+const TIERS: BoardTier[] = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl']
+
+function dockAt(tier: BoardTier, over: Partial<Parameters<typeof KeyboardDock>[0]> = {}) {
+  return render(
+    <FrameInfoProvider value={{ tier, width: 1000, widgets: new Set() }}>
+      <main className="board-frame" data-frame-tier={tier}>
+        <KeyboardDock
+          screen="rtty"
+          keyCount={8}
+          keys={<div className="cw-macros rtty-macros dock-fkeys">{Array.from({ length: 8 }, (_, i) => <button key={i} type="button">{`F${i + 1}`}</button>)}</div>}
+          fixed={<button type="button">Everyday</button>}
+          send={
+            <>
+              <input aria-label="compose" />
+              <button type="button">Send</button>
+            </>
+          }
+          sendClass="cw-send cw-send-wrap"
+          log={<DockLog><div className="log-entry">form</div></DockLog>}
+          {...over}
+        />
+      </main>
+    </FrameInfoProvider>,
+  )
+}
+
+describe('the keyboard dock', () => {
+  it('takes its form from the frame width class alone', () => {
+    expect(TIERS.map(keyboardDockForm)).toEqual(['stack', 'stack', 'two', 'two', 'one', 'one', 'one'])
+    expect(keyboardDockForm(null)).toBe('two')
+    for (const tier of TIERS) {
+      const { container } = dockAt(tier)
+      expect(container.querySelector('.kbd-dock')!.getAttribute('data-dock-form')).toBe(keyboardDockForm(tier))
+      cleanup()
+    }
+  })
+
+  it('puts the fixed controls in the keys from lg with eight keys, else behind Set on the send line, never both', () => {
+    expect(fixedHome('lg', 8)).toBe('keys')
+    expect(fixedHome('xl', 8)).toBe('keys')
+    expect(fixedHome('md', 8)).toBe('send')
+    expect(fixedHome('lg', 12)).toBe('send')
+    expect(fixedHome('xl', 16)).toBe('send')
+    for (const tier of TIERS) {
+      for (const count of [8, 12, 16]) {
+        const { container, queryAllByText } = dockAt(tier, { keyCount: count })
+        const home = fixedHome(tier, count)
+        expect(container.querySelector('.kbd-keys > .kbd-fixed') != null, `${tier} ${count}: in the keys`).toBe(home === 'keys')
+        const setBtn = container.querySelector<HTMLButtonElement>('.kbd-send > .kbd-set-btn')
+        expect(setBtn != null, `${tier} ${count}: Set on the send line`).toBe(home === 'send')
+        if (setBtn) {
+          expect(queryAllByText('Everyday')).toHaveLength(0)
+          fireEvent.click(setBtn)
+          expect(queryAllByText('Everyday')).toHaveLength(1)
+          expect(container.querySelector('.kbd-dock > .kbd-set-panel'), 'the panel is out of the keep row').not.toBeNull()
+        } else {
+          expect(queryAllByText('Everyday')).toHaveLength(1)
+        }
+        cleanup()
+      }
+    }
+  })
+
+  it('keeps the send line as the keep row, a direct child of the dock, in every form', () => {
+    for (const tier of TIERS) {
+      const { container } = dockAt(tier)
+      const keep = container.querySelector('.kbd-dock > .cockpit-txdock-keep')
+      expect(keep, tier).not.toBeNull()
+      expect(keep!.querySelector('button')?.textContent === 'Send' || keep!.textContent!.includes('Send')).toBe(true)
+      cleanup()
+    }
+  })
+
+  it('draws nothing of its own that sends or stops: its only buttons are Set and Form', () => {
+    const { container } = dockAt('md')
+    const own = [...container.querySelectorAll('button')].filter((b) => b.closest('.kbd-keys') == null && !['Send'].includes(b.textContent ?? ''))
+    expect(own.map((b) => b.className).sort()).toEqual(['kbd-log-formbtn', 'kbd-set-btn'])
+  })
+
+  it('opens the whole log form behind Form, and a pinned form stays open', () => {
+    const { container, getByRole } = render(<DockLog><div>form</div></DockLog>)
+    const box = container.querySelector('.kbd-log')!
+    expect(box.getAttribute('data-form')).toBe('line')
+    fireEvent.click(getByRole('button'))
+    expect(box.getAttribute('data-form')).toBe('open')
+    cleanup()
+    const pinned = render(<DockLog pinned><div>form</div></DockLog>)
+    expect(pinned.container.querySelector('.kbd-log')!.getAttribute('data-form')).toBe('open')
+    expect(pinned.getByRole('button')).toHaveProperty('disabled', true)
+  })
+})
+
+describe('the keyboard dock sheet', () => {
+  beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'components/keyboardDock.css']))
+
+  it('lays the two-row form out as keys over send, the log beside both', () => {
+    const { container } = dockAt('lg')
+    const dock = container.querySelector('.kbd-dock')!
+    expect(css(dock, 'display')).toBe('grid')
+    expect(css(dock, 'grid-template-areas')).toBe("'keys log' 'send log'")
+  })
+
+  it('lays the keys on twelve columns from lg and eight at md, and the bank is no box of its own', () => {
+    const lg = dockAt('lg')
+    expect(css(lg.container.querySelector('.kbd-keys')!, 'grid-template-columns')).toBe('repeat(12, minmax(0, 1fr))')
+    expect(css(lg.container.querySelector('.kbd-keys > .dock-fkeys')!, 'display')).toBe('contents')
+    expect(css(lg.container.querySelector('.kbd-fixed')!, 'grid-column')).toBe('9 / -1')
+    cleanup()
+    const md = dockAt('md')
+    expect(css(md.container.querySelector('.kbd-keys')!, 'grid-template-columns')).toBe('repeat(8, minmax(0, 1fr))')
+  })
+
+  it('folded by the strip, it is no box: no grid of its own wins over the fold', () => {
+    const { container } = dockAt('lg')
+    const dock = container.querySelector('.kbd-dock')!
+    dock.setAttribute('data-fold', 'on')
+    expect(css(dock, 'display')).toBe('contents')
+  })
+})

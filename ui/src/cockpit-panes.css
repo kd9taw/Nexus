@@ -1711,7 +1711,9 @@
    padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
    control clear of what is parked at the top (the strip) and at the bottom (a folded dock's keep row,
    or, in FT, the parked line of its QSO strip AND the dock it parks above, `--board-dock-clear`, which the
-   frame measures: features/boards/useDockPark, see `.cockpit-ftstrip` above). The frame is rendered as the section's `<main>`,
+   frame measures: features/boards/useDockPark, see `.cockpit-ftstrip` above; on Phone and CW, whose transmit strip parks right
+   above the dock where its place is below the window, the strip writes what can stand at the foot, itself and the dock or
+   its keep row, `--cockpit-txstrip-foot-h`, CockpitTxStrip). The frame is rendered as the section's `<main>`,
    which is the element the strips write those heights on.
 
    THE CANVAS (`.board-canvas`) is the frame's one grower and the only part a board arranges.
@@ -1788,7 +1790,7 @@
   overflow-y: auto;
   padding: var(--board-gap) var(--board-inset);
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
-  scroll-padding-bottom: var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)));
+  scroll-padding-bottom: var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))));
   --board-gap: var(--free-board-gap, 6px);
   --board-inset: var(--free-board-inset, 16px);
   --board-col-min: 16em;
@@ -1892,4 +1894,24 @@
   grid-template-areas: 'center';
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+}
+
+/* ══ THE DIGITAL FRAMES ═══════════════════════════════════════════════════════════════════════════
+   What the keyboard and image screens add to the transmit strip in their board frames (components/DigitalStrip).
+   THE STRIP'S GROUPS (CockpitTxStrip `lead`, `extras`, `tail`): the screen's arming switches after the cluster, its
+   status and its own stop after the TX state, its rotor at the line's end; each its own width, never shrunk below
+   it. THE STRIP'S READOUT (`.cockpit-txstrip-readout`): what goes out and the note, text only: a zero basis growing
+   into the line's free room and cut at its end, so no state of the radio wraps the strip (the
+   `.cockpit-txstrip-catnote` reasoning). */
+.cockpit-txstrip-extras {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 6px);
+}
+.cockpit-txstrip-readout {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }

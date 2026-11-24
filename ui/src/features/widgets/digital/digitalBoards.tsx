@@ -1,0 +1,98 @@
+// HOW THE DIGITAL FRAMES DRAW A WIDGET, AND THEIR BOARDS AS THE ⊞ PANELS LIST HAS THEM — the one way a widget is
+// drawn in a keyboard or image cockpit's board frame (RTTY, PSK, JTTY, JS8, Tempo, SSTV, APRS), and the factory board
+// with the panes the operator unticked left out.
+//
+// WHAT IT GUARANTEES
+//   · ONE FRAME PER WIDGET (`renderDigitalWidget`): the cockpit's own pane where the frame hands one over
+//     (digitalFrame), drawn bare, since the cockpit's pane frame draws its title bar and box; a frame-only id the frame
+//     does not hand over draws nothing (never FT's self-fed radio line or waterfall on another mode's screen); a box
+//     widget (Spots, Needed) in the box frame it has everywhere (features/widgets/WidgetView); any other widget in its
+//     own frame or the one box it stands in, `.board-pane`.
+//   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the registry's
+//     guard): TX On, Tune, ATU, Stop TX, the mode's arming switches and abort, the keys, the send line, the latches,
+//     Esc Stop and the log box are the frame's own strip and dock, never a board's.
+//   · A HIDDEN WIDGET LEAVES NO HOLE (`digitalBoardShown`): its cell goes, the cells left close up, and a tabbed cell
+//     down to one widget is a plain cell. The factory board itself is never written; the list is the cockpit's own
+//     panel record.
+import type { ReactNode } from 'react'
+import type { BoardItemContext } from '../../boards/BoardCanvas'
+import type { BoardCell, BoardLayout, BoardTier, ResolvedItem } from '../../boards/boardGrid'
+import type { Board } from '../../boards/boardSchema'
+import { widgetById } from '../registry'
+import { WidgetView } from '../WidgetView'
+import { FRAME_ONLY, isDigitalFramePane, useDigitalFramePanes } from './digitalFrame'
+
+/** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. A column is kept where
+ *  some cell starts in it (so a cell beside a hidden one takes its row's width); a row where some cell stands in it
+ *  alone. */
+function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayout | null {
+  const cells = l.cells
+    .map((c) => ({ ...c, items: c.items.filter((i) => keep(i.widget)) }))
+    .filter((c) => c.items.length > 0)
+    .map((c) => (c.tabs && c.items.length < 2 ? { ...c, tabs: undefined } : c))
+  if (cells.length === 0) return null
+  const xs = [...new Set(cells.map((c) => c.x))].sort((a, b) => a - b)
+  const rows = [...new Set(cells.flatMap((c) => Array.from({ length: c.h }, (_, i) => c.y + i)))].sort((a, b) => a - b)
+  const own = rows.filter((r) => cells.some((c) => c.h === 1 && c.y === r))
+  const ys = own.length > 0 ? own : rows.slice(0, 1)
+  const out: BoardLayout = {
+    cols: xs.length,
+    cells: cells.map((c) => {
+      const x = xs.indexOf(c.x)
+      const w = xs.filter((v) => v >= c.x && v < c.x + c.w).length
+      const span = ys.filter((v) => v >= c.y && v < c.y + c.h)
+      const next: BoardCell = { ...c, x, y: Math.max(0, ys.indexOf(span[0] ?? ys[0])), w: Math.max(1, w), h: Math.max(1, span.length) }
+      if (next.tabs === undefined) delete next.tabs
+      return next
+    }),
+  }
+  if (l.colWeights) out.colWeights = xs.map((x) => l.colWeights![x] ?? 1)
+  if (l.rowWeights && ys.length > 1) out.rowWeights = ys.map((y) => l.rowWeights![y] ?? 1)
+  return out
+}
+
+/** The factory board with only the widgets the window's ⊞ Panels list shows (see the header). */
+export function digitalBoardShown(base: Board, shown: (widget: string) => boolean): Board {
+  const layouts: Board['layouts'] = {}
+  for (const [tier, l] of Object.entries(base.layouts) as [BoardTier, BoardLayout][]) {
+    layouts[tier] = keepOnly(l, shown) ?? { cols: 1, cells: [] }
+  }
+  const head: NonNullable<Board['head']> = {}
+  for (const [tier, l] of Object.entries(base.head ?? {}) as [BoardTier, BoardLayout][]) {
+    const kept = keepOnly(l, shown)
+    if (kept) head[tier] = kept
+  }
+  return { ...base, layouts, head }
+}
+
+/** One widget where a digital frame stands (see the header). */
+function DigitalFrameItem({ widget, instance }: { widget: string; instance: string }) {
+  const panes = useDigitalFramePanes()
+  if (isDigitalFramePane(widget)) {
+    if (widget in panes) return <>{panes[widget]}</>
+    if (FRAME_ONLY.includes(widget)) return null
+  }
+  const entry = widgetById(widget)
+  if (!entry) return null
+  if (entry.source === 'box') return <WidgetView id={widget} instance={instance} />
+  const Widget = entry.component
+  const body = <Widget instance={instance} />
+  return entry.ownFrame ? (
+    body
+  ) : (
+    <div className="board-pane panel" data-pane={widget}>
+      {body}
+    </div>
+  )
+}
+
+/** One widget as a digital frame draws it. `scope` is the screen, for the widget's instance key. */
+export function renderDigitalWidget({ item }: BoardItemContext, scope: string): ReactNode {
+  if (!widgetById(item.widget)) return null
+  return <DigitalFrameItem widget={item.widget} instance={`${scope}.${item.key}`} />
+}
+
+/** A tabbed cell's tab: the widget's title. */
+export function digitalTabLabel(item: ResolvedItem): ReactNode {
+  return widgetById(item.widget)?.title ?? item.key
+}
