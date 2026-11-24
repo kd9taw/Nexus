@@ -110,6 +110,7 @@ import type { BoxSource, RailLink } from './components/panes/CockpitBox'
 import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRailSwitch'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
+import { stageRadio } from './features/selfFed/radio'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { usePaneWidths, LEFT_MIN, RIGHT_MIN } from './usePaneWidths'
 import { PaneSeam } from './components/PaneSeam'
@@ -246,7 +247,8 @@ import { pointedTo } from './components/rotorPointAt'
 import { SectionBoard } from './features/sections/SectionBoard'
 import { NEEDED_BOARD } from './features/sections/neededBoard'
 import { NeededTable } from './features/widgets/sections/NeededTableWidget'
-import { SpotsPanel } from './components/SpotsPanel'
+import { SPOTS_BOARD } from './features/sections/spotsBoard'
+import { SpotsTable } from './features/widgets/sections/SpotsTableWidget'
 import { LogConfirm } from './components/LogConfirm'
 import { ContestView } from './components/ContestView'
 import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
@@ -3684,6 +3686,9 @@ function App() {
     otaBoard: { snap, onHunt: handleHuntSpot, onSnap: setSnap },
     neededBoard,
   })
+  // THE RADIO, SELF-FED (features/selfFed/radio): the Spots section's band map reads the band, the dial and the
+  // privileges from it.
+  stageRadio(snap.radio)
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
@@ -4029,8 +4034,15 @@ function App() {
       )
       break
     case 'spots':
+      // THE SPOTS SECTION'S BOARD (features/sections): its table first, the band map, the detail column and the map
+      // beside it as the frame's width allows. The table is the Spots board as before, drawn by its host.
       workspace = (
-        <SpotsPanel spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />
+        <SectionBoard
+          spec={SPOTS_BOARD}
+          name={t('spots.title')}
+          source={boxSource}
+          renderLead={() => <SpotsTable spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />}
+        />
       )
       break
     case 'awards':

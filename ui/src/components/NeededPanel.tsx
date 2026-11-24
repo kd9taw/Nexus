@@ -588,7 +588,7 @@ export function NeededPanel({
   // On a section board the board's frame is the <main>, and this is the panel in its first cell.
   const Root = pane ? 'div' : section ? 'section' : 'main'
   return (
-    <Root className={pane ? 'np-board' : section ? 'panel needed-panel section-lead np-section' : 'layout single needed-panel'}>
+    <Root className={pane ? 'np-board' : section ? 'panel needed-panel section-lead np-section needed-section' : 'layout single needed-panel'}>
       <div className="np-head">
         {!pane && <h2>{t('needed.title')}</h2>}
         <span className="np-count">{rows.length}</span>

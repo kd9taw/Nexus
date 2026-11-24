@@ -180,3 +180,29 @@ describe('the restyled pages fill the frame', () => {
     expect(winner(jv, 'grid-template-rows')).toBe('auto auto auto 1fr')
   })
 })
+
+describe('the section tables', () => {
+  it('Needed: each need on one 33 px line, the evidence after the headline; Spots keeps its own row height', () => {
+    render(
+      <>
+        <section className="panel needed-panel section-lead np-section needed-section">
+          <div className="np-row" data-testid="need">
+            <span className="np-why">
+              New one<span className="np-evidence">heard by K1ABC</span>
+            </span>
+          </div>
+        </section>
+        <section className="panel needed-panel spots-panel section-lead np-section">
+          <div className="np-row" data-testid="spot" />
+        </section>
+      </>,
+    )
+    const need = document.querySelector('[data-testid=need]')!
+    const spot = document.querySelector('[data-testid=spot]')!
+    expect(winner(need, 'min-height')).toBe('33px')
+    expect(winner(need.querySelector('.np-evidence')!, 'display')).toBe('inline')
+    expect(winner(spot, 'min-height')).not.toBe('33px')
+    // The head is one line on both.
+    expect(winner(q('.np-section'), 'padding')).toBe('0')
+  })
+})

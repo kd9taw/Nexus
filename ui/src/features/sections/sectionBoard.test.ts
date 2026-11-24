@@ -69,3 +69,13 @@ describe('a section board by its frame width', () => {
     }
   })
 })
+
+describe('the Spots section board', () => {
+  it('stands the band map and the detail beside the table from 1800 px, the map from 2400 px', async () => {
+    const { SPOTS_BOARD } = await import('./spotsBoard')
+    const at = (w: number) => only(sectionBoard(SPOTS_BOARD, w, 'Spots')).cells.map((c) => c.items[0].key)
+    expect(at(1366)).toEqual(['spotsTable'])
+    expect(at(1920)).toEqual(['spotsTable', 'bandMap', 'selection'])
+    expect(at(3440)).toEqual(['spotsTable', 'bandMap', 'selection', 'conditionsMap'])
+  })
+})

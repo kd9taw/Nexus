@@ -68,7 +68,9 @@ export function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLe
   const xrayLong = effectiveXray(xrayNow, snapXray(lent.prop?.spaceWx, Date.now()))
   const flareNoaa = useMemo(() => flareNoaaOf(xrayLane, devXrayOverride() != null), [xrayLane])
   return (
-    <section className="board-map" data-widget="conditionsMap">
+    // Conditions' own map box (styles.css `.connect-map`): a column in its cell's one track, the bar on top and the
+    // renderer filling the rest, clipped to its box.
+    <section className="board-map connect-map" data-widget="conditionsMap">
       <ConditionsMap
         intent={intent}
         myGrid={lent.myGrid}

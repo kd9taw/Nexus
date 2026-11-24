@@ -13,7 +13,8 @@
 //     body (components/panes/BoxBody) in the board's pane frame, over the slices App lends the cockpits' boxes
 //     (`source`), and the Conditions map through its widget's own body. They read the selected station from the
 //     selection bus (features/widgets/selectionBus), which the lead publishes, so the detail follows the table's
-//     row without a second click. Without `source` (a host that lends nothing) a companion draws nothing.
+//     row without a second click. Without `source` (a host that lends nothing) a companion draws nothing. The band
+//     map (features/widgets/sections/BandMapWidget) is self-fed and stands either way.
 //   · FIXED UNTIL THE BOARD EDITOR: no box picker, no ✕, no Panels menu. The board is the section's factory board.
 //   · ITS WIDTH IS ITS OWN: the frame's width is measured here and decides the arrangement; the window's width class
 //     decides nothing (a pop-out window draws the arrangement its own width holds).
@@ -23,6 +24,7 @@ import { BoardPane, type BoardItemContext } from '../boards/BoardCanvas'
 import { WIDGET_CATALOG } from '../widgets/registry'
 import { selectStation, toggleBand, useWidgetSelection } from '../widgets/selectionBus'
 import { LentMap } from '../widgets/conditions/ConditionsMapWidget'
+import { BandMapColumn } from '../widgets/sections/BandMapWidget'
 import { BoxBody } from '../../components/panes/BoxBody'
 import type { BoxSelection, BoxSource } from '../../components/panes/CockpitBox'
 import { paneById } from '../../components/connect/panes'
@@ -70,6 +72,8 @@ export function SectionBoard({
   )
   const renderWidget = ({ item }: BoardItemContext) => {
     if (item.widget === spec.lead) return renderLead()
+    // The band map is self-fed; the window's need tags colour its tags as the rows are coloured.
+    if (item.widget === 'bandMap') return <BandMapColumn needByCall={source?.needByCall} />
     if (!source) return null
     if (item.widget === MAP_WIDGET)
       return (
