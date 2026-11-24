@@ -4809,6 +4809,8 @@ function App() {
               // per radio (it is a property of how one rig is cabled), and the view is about
               // the radio being operated.
               holdDataSubmode={settings?.sstvHoldDataSubmode ?? false}
+              // The window's SSTV screen stands in its board frame (the tests that mount the view keep it).
+              framed
             />
           </div>
         )}

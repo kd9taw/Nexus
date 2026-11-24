@@ -180,3 +180,20 @@ export const TEMPO_BOARD: Board = {
     md: layout(3, [cell(0, 0, ['tempoStations']), cell(1, 0, ['tempoConversation']), cell(2, 0, ['tempoBandActivity'])], [0.85, 1.4, 1]),
   },
 }
+
+/** SSTV'S FACTORY BOARD: the picture being received first, the gallery over the composer beside it, the large TX
+ *  meters pane (ticked on) over the gallery; the radio's scope (ticked on) beside the waterfall in the head. The waterfall stays in the
+ *  head while a picture arrives. */
+export const SSTV_BOARD: Board = {
+  v: 1,
+  id: 'factory:sstv',
+  name: '',
+  frame: 'sstv',
+  head: { xs: PSK_HEAD },
+  headFill: RTTY_BOARD.headFill,
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['sstvReceive', 'sstvGallery', 'sstvComposer', 'txMetersPane'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['sstvGallery', 'sstvComposer', 'txMetersPane'], 1, 1, true)], [1.2, 1]),
+    md: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['txMetersPane', 'sstvGallery', 'sstvComposer'])], [1.2, 1]),
+  },
+}

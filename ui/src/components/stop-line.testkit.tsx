@@ -369,6 +369,14 @@ export const sstv: Case<(typeof SSTV_PANEL_IDS)[number]> = {
   render: (panels) => render(<SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** SSTV IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops (its transmit bar is the frame's dock),
+ *  swept through the same hides. */
+export const sstvFramed: Case<(typeof SSTV_PANEL_IDS)[number]> = {
+  ...sstv,
+  cockpit: 'SSTV in its board frame',
+  render: (panels) => withFeeds(() => render(<SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 /** The same station with a SECOND RECEIVER Nexus can command (an IC-7610 on its own CI-V
  *  daemon): Phone and CW then draw a SUB row and a MAIN plate. Neither carries an id or a stop
@@ -547,12 +555,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {

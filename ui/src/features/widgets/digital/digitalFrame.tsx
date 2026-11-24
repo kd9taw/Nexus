@@ -38,6 +38,10 @@ export const DIGITAL_FRAME_PANES = [
   'tempoStations',
   'tempoConversation',
   'tempoBandActivity',
+  // SSTV: the picture being received (its head: Armed, Start in a mode, Start, Slant), the gallery, the composer.
+  'sstvReceive',
+  'sstvGallery',
+  'sstvComposer',
 ] as const
 export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 
