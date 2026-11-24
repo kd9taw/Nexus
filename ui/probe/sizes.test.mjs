@@ -65,7 +65,12 @@ describe('probe/sizes.mjs', () => {
 
   it('leaves no probe on the old 1024×768 floor', () => {
     const old = /\b1024\s*[,x×]\s*768\b|\bw:\s*1024\b|\bwidth:\s*1024\b|\bw\s*=\s*1024\b/
-    const left = PROBES.filter(([, src]) => old.test(src)).map(([f]) => f)
+    // A window spelled through `offMatrix` is off the matrix on purpose and says so (its name reads "off-matrix"):
+    // a window dragged below its screen, never the old floor as a supported screen.
+    const onPurpose = /\boffMatrix\(\s*\d+\s*,\s*\d+\s*\)/g
+    // Control: only the offMatrix call is let through; the old floor spelled bare is still caught.
+    expect(old.test('offMatrix(1024, 768), [1024, 768]'.replace(onPurpose, ''))).toBe(true)
+    const left = PROBES.filter(([, src]) => old.test(src.replace(onPurpose, ''))).map(([f]) => f)
     expect(left, 'these probes still open a 1024×768 window').toEqual([])
   })
 })
