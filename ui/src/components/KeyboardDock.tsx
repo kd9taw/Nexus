@@ -64,9 +64,12 @@ interface Props {
   dockRef?: Ref<HTMLElement>
   /** A macro editor is open: the dock is lifted one step for it. */
   editing?: boolean
+  /** Below md (the stacked form): the meters and the rotor, which the strip draws from md (DigitalStrip `narrowExtras`),
+   *  as the dock's first row. Neither keys nor stops anything. */
+  narrow?: ReactNode
 }
 
-export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = false, send, sendClass = '', log, editor, dockRef, editing = false }: Props) {
+export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = false, send, sendClass = '', log, editor, dockRef, editing = false, narrow }: Props) {
   const { tier } = useFrameInfo()
   const form = keyboardDockForm(tier)
   const home = fixedOnLine && form !== 'stack' ? 'line' : fixedHome(tier, keyCount)
@@ -81,6 +84,7 @@ export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = fals
       ref={dockRef}
       aria-label={t('digital.dock.aria')}
     >
+      {form === 'stack' && narrow != null && <div className="kbd-narrow">{narrow}</div>}
       <div className="kbd-keys">
         {keys}
         {fixed != null && home === 'keys' && <div className="kbd-fixed">{fixed}</div>}

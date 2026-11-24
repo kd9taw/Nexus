@@ -336,3 +336,20 @@
   flex-shrink: 0;
   min-height: auto;
 }
+
+/* BELOW MD, THE METERS AND THE ROTOR (`.kbd-narrow`, KeyboardDock `narrow`): the dock's first row, its own height,
+   scrolling with the canvas where the dock folds (never parked: the keep row alone is). */
+.kbd-narrow {
+  grid-area: narrow;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='stack']:has(> .kbd-narrow) {
+  grid-template-areas: 'narrow' 'keys' 'log' 'send';
+}
+.kbd-dock[data-fold='on'] > .kbd-narrow {
+  flex-shrink: 0;
+}

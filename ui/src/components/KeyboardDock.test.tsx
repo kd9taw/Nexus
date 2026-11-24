@@ -91,6 +91,16 @@ describe('the keyboard dock', () => {
     }
   })
 
+  it('draws the meters row it is handed below md only, as its first row', () => {
+    for (const tier of TIERS) {
+      const { container } = dockAt(tier, { narrow: <span className="m">meters</span> })
+      const row = container.querySelector('.kbd-dock > .kbd-narrow')
+      expect(row != null, tier).toBe(tier === 'xs' || tier === 'sm')
+      if (row) expect(container.querySelector('.kbd-dock')!.firstElementChild).toBe(row)
+      cleanup()
+    }
+  })
+
   it('keeps the send line as the keep row, a direct child of the dock, in every form', () => {
     for (const tier of TIERS) {
       const { container } = dockAt(tier)

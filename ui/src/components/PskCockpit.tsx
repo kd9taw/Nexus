@@ -12,7 +12,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { PSK_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
-import { DigitalStrip } from './DigitalStrip'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
 import { DockLog, KeyboardDock } from './KeyboardDock'
 import { DigitalBoardTools, DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -1086,6 +1086,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
     const strip = snap ? (
       <DigitalStrip
         screen="psk"
+        narrowExtras="dock"
         active={active}
         radio={snap.radio}
         onStopTx={stop}
@@ -1136,6 +1137,14 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           dock={
             <KeyboardDock
               screen="psk"
+              narrow={
+                snap ? (
+                <>
+                  <DigitalMeters radio={snap.radio} power={<CockpitPower power={pskPower(snap)} />} meters={<TxMeters radio={snap.radio} strip digital />} />
+                  <RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />
+                </>
+                ) : undefined
+              }
               keys={macroKeys}
               keyCount={slots.length}
               fixed={fixedControls}

@@ -53,6 +53,28 @@ export interface DigitalStripProps extends Pick<CockpitTxStripProps, 'radio' | '
   meters?: ReactNode
   /** ROTOR: the rotor strip. Absent where the screen has no rotor. */
   rotor?: ReactNode
+  /** BELOW MD, WHERE THE METERS AND THE ROTOR STAND: in the strip (SSTV, whose transmit bar has no row for them), or in
+   *  the dock (the keyboard screens: FT's rule, `dockHasMeters`), where the folded dock's rows scroll with the canvas.
+   *  Every strip line below md is a line less between Stop TX and the dock's parked keep row: with them in the strip
+   *  the two met at 400x457 and 514x342 (measured), and the keep row's stops fell into its own scroll. */
+  narrowExtras?: 'strip' | 'dock'
+}
+
+/** Whether a frame width class is below md (sm, xs), where `narrowExtras` decides. Pure. */
+export const isNarrowTier = (tier: string | null): boolean => tier === 'sm' || tier === 'xs'
+
+/** THE METERS CELL'S CONTENT, wherever it stands (the strip, or a keyboard dock below md): the amplifier's controls,
+ *  then Power or Drive, then the bars. Not a stop control; nothing here keys. */
+export function DigitalMeters({ radio, power, meters }: { radio: CockpitTxStripProps['radio']; power?: ReactNode; meters?: ReactNode }) {
+  return (
+    <div className="dstrip-meters">
+      {/* The amplifier's own controls, as every cockpit header drew them: nothing where no amplifier is configured; its
+          buttons lock on the ON AIR sign's answer. Not a stop control. */}
+      <AmpStrip amp={radio.amp ?? null} radioTransmitting={isOnAir(radio)} />
+      {power}
+      {meters}
+    </div>
+  )
 }
 
 /** Where the rotor stands at a frame width class (see the header). Pure. */
@@ -60,8 +82,10 @@ export function rotorHome(tier: string | null): 'strip' | 'shell' {
   return tier === 'md' ? 'shell' : 'strip'
 }
 
-export function DigitalStrip({ screen, active, alarm, mode, state, out, note, power, meters, rotor, ...cluster }: DigitalStripProps) {
+export function DigitalStrip({ screen, active, alarm, mode, state, out, note, power, meters, rotor, narrowExtras = 'strip', ...cluster }: DigitalStripProps) {
   const { tier } = useFrameInfo()
+  // Below md a keyboard screen's dock draws the meters and the rotor (see `narrowExtras`): the strip draws neither.
+  const inDock = narrowExtras === 'dock' && isNarrowTier(tier)
   const home = rotorHome(tier)
   const slot = useShellSlot('modeTools', rotor != null && home === 'shell' && active)
   return (
@@ -80,18 +104,8 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
             </div>
           </div>
         }
-        meters={
-          power != null || meters != null ? (
-            <div className="dstrip-meters">
-              {/* The amplifier's own controls, as every cockpit header drew them: nothing where no amplifier is
-                  configured; its buttons lock on the ON AIR sign's answer. Not a stop control. */}
-              <AmpStrip amp={cluster.radio.amp ?? null} radioTransmitting={isOnAir(cluster.radio)} />
-              {power}
-              {meters}
-            </div>
-          ) : undefined
-        }
-        tail={rotor != null && home === 'strip' ? <div className="dstrip-rotor">{rotor}</div> : undefined}
+        meters={!inDock && (power != null || meters != null) ? <DigitalMeters radio={cluster.radio} power={power} meters={meters} /> : undefined}
+        tail={!inDock && rotor != null && home === 'strip' ? <div className="dstrip-rotor">{rotor}</div> : undefined}
       />
       {rotor != null && home === 'shell' && slot.el ? createPortal(<div className="dstrip-rotor dstrip-rotor-shell">{rotor}</div>, slot.el) : null}
     </>

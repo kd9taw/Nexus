@@ -91,4 +91,17 @@ describe('the digital strip', () => {
     expect(lg.container.querySelector('.cockpit-txstrip .dstrip-rotor')).not.toBeNull()
     expect(lg.container.querySelector('.slot-host .dstrip-rotor')).toBeNull()
   })
+
+  it('below md a keyboard screen leaves the meters and the rotor to its dock; SSTV keeps them; from md the strip has them', () => {
+    for (const tier of ['xs', 'sm', 'md', 'lg'] as BoardTier[]) {
+      for (const where of ['dock', 'strip'] as const) {
+        const { container } = stripAt(tier, {}, { narrowExtras: where })
+        const narrow = (tier === 'xs' || tier === 'sm') && where === 'dock'
+        expect(container.querySelector('.cockpit-txstrip .dstrip-meters') != null, `${tier} ${where}: meters in the strip`).toBe(!narrow)
+        expect(container.querySelector('.dstrip-rotor') != null, `${tier} ${where}: a rotor drawn by the strip`).toBe(!narrow)
+        cleanup()
+      }
+    }
+  })
 })
+

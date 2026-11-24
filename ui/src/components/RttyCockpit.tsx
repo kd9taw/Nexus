@@ -15,7 +15,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { RTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
-import { DigitalStrip } from './DigitalStrip'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
 import { DockLog, KeyboardDock } from './KeyboardDock'
 import { DigitalBoardTools, DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -1606,6 +1606,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     const strip = snap ? (
       <DigitalStrip
         screen="rtty"
+        narrowExtras="dock"
         active={active}
         radio={snap.radio}
         onStopTx={stop}
@@ -1698,6 +1699,14 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           dock={
             <KeyboardDock
               screen="rtty"
+              narrow={
+                snap ? (
+                <>
+                  <DigitalMeters radio={snap.radio} power={<CockpitPower power={rttyPower(snap)} />} meters={<TxMeters radio={snap.radio} strip digital />} />
+                  <RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />
+                </>
+                ) : undefined
+              }
               keys={macroKeys}
               keyCount={slots.length}
               fixed={fixedControls}

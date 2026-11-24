@@ -11,7 +11,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { JTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
-import { DigitalStrip } from './DigitalStrip'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
 import { DockLog, KeyboardDock } from './KeyboardDock'
 import { DigitalBoardTools, DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -1245,6 +1245,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     const strip = snap ? (
       <DigitalStrip
         screen="jtty"
+        narrowExtras="dock"
         active={active}
         radio={snap.radio}
         onStopTx={stop}
@@ -1291,6 +1292,13 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           dock={
             <KeyboardDock
               screen="jtty"
+              narrow={
+                snap ? (
+                <>
+                  <DigitalMeters radio={snap.radio} meters={<TxMeters radio={snap.radio} strip digital />} />
+                </>
+                ) : undefined
+              }
               keys={fkeyRow}
               keyCount={FKEY_NAMES.length}
               fixedOnLine
