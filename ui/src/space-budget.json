@@ -7416,6 +7416,302 @@
       "from": 0,
       "to": 6,
       "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.7,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 94,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.9,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 96,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.3,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.7,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 94,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.9,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 96,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.3,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.7,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 94,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.9,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 96,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.3,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 47.1,
+      "to": 48.7,
+      "reason": "Measured after the merge of the sections step (redesign/ui 7bf4c1fd0) and the frames' one 8 px side inset: Conditions at 1366×768 is measured by the whole-view fallback (unclassified), whose unallocated share moves with any change to the free board's gutters; it is not enforced."
     }
   ]
 }
