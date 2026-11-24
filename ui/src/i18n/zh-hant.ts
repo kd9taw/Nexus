@@ -6411,6 +6411,8 @@ export const ZH_HANT: PartialCatalog = {
   "rtty.autoAnswer.label": "應答",
   "rtty.autoAnswer.title": "應答 {{call}} 並自動完成交換（搜尋呼叫）",
   "rtty.autoAnswer.none.title": "尚未聽到 CQ — 解碼器解出 CQ 後「應答」會亮起",
+  "rtty.strip.runCq.label": "呼叫 CQ",
+  "rtty.strip.autoOff.title": "請先開啟 Auto：自動序列只在 Auto 開啟時進行通聯",
   "rtty.autoAnswer.failed": "自動應答被拒絕",
   "rtty.macros.aria": "RTTY 宏",
   "rtty.macro.answer.label": "應答",

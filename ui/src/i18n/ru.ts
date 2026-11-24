@@ -6889,6 +6889,8 @@ export const RU: PartialCatalog = {
   "rtty.autoAnswer.label": "Ответ",
   "rtty.autoAnswer.title": "Ответить {{call}} и автоматически провести обмен (поиск и вызов, S&P)",
   "rtty.autoAnswer.none.title": "Пока CQ не слышно — «Ответ» загорается, когда декодер находит CQ",
+  "rtty.strip.runCq.label": "Звать CQ",
+  "rtty.strip.autoOff.title": "Сначала включите Auto: секвенсор ведёт связь, только пока Auto включён",
   "rtty.autoAnswer.failed": "Автоответ отклонён",
   "rtty.macros.aria": "Макросы RTTY",
   "rtty.macro.answer.label": "Ответ",

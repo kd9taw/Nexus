@@ -68,3 +68,26 @@
   align-items: center;
   min-width: 0;
 }
+/* RTTY'S CELLS: the sequencer's arming switches and its status, each one width whatever it says. Answer carries the
+   heard call (its tooltip says it whole); the status the sequencer's word, the peer and the exchange. */
+.dstrip-mode[data-strip='rtty'] .rtty-auto-answer {
+  width: 9.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.dstrip-state[data-strip='rtty'] .rtty-auto-status {
+  display: inline-flex;
+  gap: var(--space-1);
+  width: 9em;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.dstrip-mode[data-strip='rtty'] .rtty-seq-arm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}

@@ -6636,6 +6636,8 @@ export const ES: PartialCatalog = {
   "rtty.autoAnswer.failed": "Respuesta automática rechazada",
   "rtty.autoAnswer.label": "Responder",
   "rtty.autoAnswer.none.title": "Aún no se ha oído ningún CQ — Responder se enciende cuando el decodificador saque uno",
+  "rtty.strip.runCq.label": "Lanzar CQ",
+  "rtty.strip.autoOff.title": "Active Auto primero: el secuenciador solo lleva un contacto con Auto activado",
   "rtty.autoAnswer.title": "Responder a {{call}} y llevar el intercambio solo (búsqueda y captura)",
   "rtty.autoCq.failed": "CQ automático rechazado",
   "rtty.autoCq.label": "Llamada auto",

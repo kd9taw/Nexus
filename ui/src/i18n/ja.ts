@@ -8278,6 +8278,8 @@ export const JA: PartialCatalog = {
   "rtty.autoAnswer.label": "応答",
   "rtty.autoAnswer.title": "{{call}} に応答してナンバー交換を自動進行します（サーチ＆パウンス）",
   "rtty.autoAnswer.none.title": "まだ CQ を受信していません — デコーダーが CQ を検出すると「応答」が有効になります",
+  "rtty.strip.runCq.label": "CQ を出す",
+  "rtty.strip.autoOff.title": "先に Auto をオンにしてください。シーケンサーは Auto がオンのときだけ交信を進めます",
   "rtty.autoAnswer.failed": "自動応答が拒否されました",
   "rtty.macros.aria": "RTTY マクロ",
   "rtty.macro.answer.label": "応答",

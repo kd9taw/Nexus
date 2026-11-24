@@ -10,7 +10,15 @@
 // `RttyMacroEditor.tsx`.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppSnapshot, BandChannel, KeyboardMacroProfile, RttyState, Settings } from '../types'
-import { CockpitHeader, type CockpitHeaderPower } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { RTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalStrip } from './DigitalStrip'
+import { DockLog, KeyboardDock } from './KeyboardDock'
+import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -141,6 +149,9 @@ interface Props {
   onOpenSettings?: (target: string) => void
   /** Enter Sends Message's switch for this cockpit (App, from Settings). Absent on the hosted page. */
   esmSetting?: EsmSetting
+  /** Draw RTTY in its board frame (the main window's screen): the board's head and canvas, the cockpit's own strip and
+   *  dock round them. Absent: the cockpit as it always was (the pop-out, the hosted page, the tests that mount it). */
+  framed?: boolean
 }
 
 /** This cockpit's INVARIANT vocabulary — the words that are the mode's own technical
@@ -164,6 +175,17 @@ const TX_IDLE = 'TX'
  *  glyph and the CR that travels with it as nothing. */
 const LINE_BREAK = '↵'
 const CQ = 'CQ'
+/** The board widget each of RTTY's ⊞ Panels ids shows (the panel record keeps the cockpit's own ids). */
+const RTTY_WIDGET_OF: Readonly<Record<RttyPanelId, string>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  tuning: 'rttyTuning',
+  stream: 'rttyStream',
+  recent: 'recent',
+  stats: 'stats',
+}
+/** Where RTTY's head heights are kept, per window. */
+const RTTY_HEAD_FILL_KEY = 'nexus.rtty.headFill'
 /** The grow a share of 1 stands for in the transcript | log strip pair (layout L6): the mean of
  *  their stock weights, 1 and 1.5. */
 const STREAM_LOG_SPLIT = 1.25
@@ -346,7 +368,7 @@ function knownCode(domain: string | undefined, value: string): boolean {
  * host (like Operate) so the decoded stream keeps accumulating while the
  * operator is on another section.
  */
-export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, macros, opName, onMacrosSaved, onOpenSettings, esmSetting }: Props) {
+export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, macros, opName, onMacrosSaved, onOpenSettings, esmSetting, framed = false }: Props) {
   // md and up, the read-only TX meters in the strip's meters cell (SSTV's, JS8's and Phone's
   // arrangement, #489): the audio drive is set against the radio's ALC, and Po shows the carrier.
   const chrome = useCompactChrome()
@@ -856,7 +878,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const [editorLeft, setEditorLeft] = useState(0)
   const [confirmSetReset, setConfirmSetReset] = useState(false)
   const [savingMacros, setSavingMacros] = useState(false)
-  const dockRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLElement | null>(null)
   const openEditor = (key: RttyMacroKey, focus: MacroEditorFocus = 'title') => {
     // Layout units (`offsetLeft`, against the dock — the key's nearest positioned ancestor), so
     // the app's zoom cancels out; the editor clamps itself against the dock's right edge.
@@ -1038,6 +1060,16 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const streamPin = usePinnedScroll<HTMLDivElement>()
   // The one pane region: one column group, so it fills at every width (see the region below).
   const { ref: panesRef } = useRegionCols<HTMLDivElement>(1, true)
+  // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the head's stored heights, and the
+  // factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by RTTY's pane ids).
+  const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  const [headFill, setHeadFill] = useHeadFill(RTTY_HEAD_FILL_KEY)
+  const shownKey = RTTY_PANEL_IDS.filter((id) => shown(id)).join(',')
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    const hidden = new Set(RTTY_PANEL_IDS.filter((id) => !on.has(id)).map((id) => RTTY_WIDGET_OF[id]))
+    return withHeadFill(digitalBoardShown(RTTY_BOARD, (w) => !hidden.has(w)), headFill)
+  }, [shownKey, headFill])
 
   // THE DECODED TEXT'S PARTS, for the cockpit's pane and the board frame's alike (the frame's head has no Auto and
   // no baud: those stand in the strip and the radio line).
@@ -1460,6 +1492,206 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         />
   ) : null
 
+  // ── RTTY IN ITS BOARD FRAME (`framed`: the main window's RTTY screen) ───────────────────────────────────────────
+  // The head (the radio line, the waterfall, the tuning scope) and the canvas (the decoded text, the callsign card,
+  // Spots, Needed, the ticked panes) are the board's; the strip and the dock are this cockpit's own, on the same
+  // handlers as the cockpit above. What moved, and only moved: Auto, Run CQ and Answer to the strip's MODE cell, always
+  // drawn (greyed while Auto is off or a sequence runs, as they were absent then); the sequencer's status and its Abort
+  // to the STATE cell, Abort always drawn and live exactly while a sequence runs; the TX line to GOING OUT; the keyer
+  // error to NOTE; RF power and the meters to METERS; the rotor to ROTOR; the baud and the backend to the radio line;
+  // the log form to the dock's log box. The latch, Esc Stop, Send, the keys and every handler are where and what they
+  // were.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="rtty"
+          band={
+            onSetFrequency ? (
+              <FrequencyControl channels={plan} dialMhz={snap.radio.dialMhz} band={snap.radio.band} mode={snap.radio.sideband} variant="compact" showReadout={false} showModeToggle={false} onSet={onSetFrequency} />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('rtty.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
+              </span>
+            )
+          }
+          mode={
+            <>
+              <span className="cw-mode-badge" title={t('rtty.header.mode.title')}>
+                {RTTY} {tones}
+              </span>
+              {baudPicker}
+              <span className="rtty-backend-pill" title={backend === 'FSK' ? t('rtty.header.backend.fsk.title') : t('rtty.header.backend.afsk.title')}>
+                {backend}
+              </span>
+            </>
+          }
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+        />
+      ) : null,
+      waterfall: shown('scope') ? waterfallEl : null,
+      rttyTuning: shown('tuning') ? tuningScope(closeProps('tuning')) : null,
+      rfScope: shown('rfScope') ? rfScopeEl : null,
+      rttyStream: shown('stream') ? (
+        <CockpitPaneFrame title={t('rtty.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
+          <div className="cw-decode rtty-stream" title={t('rtty.stream.title')}>
+            <div className="cw-decode-head">
+              <span className="cw-decode-label">{RX_PLATE}</span>
+              {armBtn}
+              {afcBits}
+              {clearBtn}
+            </div>
+            {streamText}
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      // The log form's own card (LogEntry `recallHost`): the same card from the same state, drawn here.
+      recall: (
+        <CockpitPaneFrame title={t('operate.panel.recall')} paneId="recall" fit="content">
+          <div className="digital-card-host" ref={setCardHost} />
+        </CockpitPaneFrame>
+      ),
+      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
+    }
+    const seqRunning = auto && seqState !== 'idle'
+    const strip = snap ? (
+      <DigitalStrip
+        screen="rtty"
+        active={active}
+        radio={snap.radio}
+        onStopTx={stop}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        mode={
+          <div className="rtty-seq-arm" role="group" aria-label={t('rtty.seq.aria')}>
+            {/* ⚠️ NOT MIGRATED, as in the cockpit's pane: clicking this toggle OFF is a real stop
+                (rttySetAuto(false) → seq.abort() + Engine::rtty_stop()). Its faces stack, so its width never
+                changes with its label. */}
+            <button
+              type="button"
+              className={`op-btn rtty-arm${auto ? ' on' : ''}`}
+              aria-pressed={auto}
+              onClick={toggleAuto}
+              title={
+                auto
+                  ? 'Auto-sequencer ON — the RTTY QSO machine runs the exchange for you. It NEVER keys on its own; you start each QSO with CQ or Answer below. Click to turn off.'
+                  : 'Auto — arm the RTTY auto-sequencer. It runs the QSO after you click CQ (run) or answer a heard CQ (search & pounce); it never transmits on its own.'
+              }
+            >
+              <span className="txstrip-faces">
+                <span className="txstrip-face" data-shown={auto ? undefined : ''} aria-hidden={auto ? true : undefined}>
+                  Auto
+                </span>
+                <span className="txstrip-face" data-shown={auto ? '' : undefined} aria-hidden={auto ? undefined : true}>
+                  Auto on
+                </span>
+              </span>
+            </button>
+            <button type="button" className="op-btn rtty-auto-cq" onClick={autoCq} disabled={!auto || seqState !== 'idle'} title={auto ? t('rtty.autoCq.title') : t('rtty.strip.autoOff.title')}>
+              {t('rtty.strip.runCq.label')}
+            </button>
+            <button
+              type="button"
+              className="op-btn rtty-auto-answer"
+              onClick={autoAnswer}
+              disabled={!auto || seqState !== 'idle' || !heardCq}
+              title={!auto ? t('rtty.strip.autoOff.title') : heardCq ? t('rtty.autoAnswer.title', { call: heardCq }) : t('rtty.autoAnswer.none.title')}
+            >
+              {t('rtty.autoAnswer.label')} {heardCq ?? '—'}
+            </button>
+          </div>
+        }
+        state={
+          <>
+            <span className="rtty-auto-status" aria-live="polite">
+              <span className="rtty-auto-state">{seqLabel(seqState)}</span>
+              {peer && <span className="rtty-auto-peer">{peer}</span>}
+              {peerExchange.length > 0 && <span className="rtty-auto-exch">{peerExchange.map(([k, v]) => `${k} ${v}`).join('  ')}</span>}
+            </span>
+            {/* ⚠️ NOT MIGRATED — the sequencer's Abort is on RTTY's stop-line census (features/panelState.ts). Always
+                drawn here, live exactly while a sequence runs (when the cockpit drew it at all). */}
+            <button type="button" className="cw-macro rtty-auto-stop" data-stop-control="sequencer-abort" onClick={autoAbort} disabled={!seqRunning} title="Abort the auto QSO — stop the sequencer, drop the queue, unkey">
+              <span className="cw-macro-key">Esc</span>
+              <span className="cw-macro-label">Abort</span>
+            </button>
+          </>
+        }
+        out={<RttyTxLine rtty={rtty} />}
+        note={rtty?.keyerError ? <span role="alert">⚠ {rtty.keyerError}</span> : snap.fieldDay ? <ContestScoreChip place="head" fieldDay={snap.fieldDay} /> : undefined}
+        power={<CockpitPower power={rttyPower(snap)} />}
+        meters={<TxMeters radio={snap.radio} strip digital />}
+        rotor={<RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    return (
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="rtty"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'rtty')}
+          tabLabel={digitalTabLabel}
+          onHeadFill={setHeadFill}
+          strip={strip}
+          dock={
+            <KeyboardDock
+              screen="rtty"
+              keys={macroKeys}
+              keyCount={slots.length}
+              fixed={fixedControls}
+              send={
+                <>
+                  {hisCallInput}
+                  {composeAndSend}
+                  {sendStops}
+                </>
+              }
+              sendClass="cw-send cw-send-wrap"
+              log={snap ? <DockLog pinned={snap.fieldDay != null}>{logEntry(snap, cardHost)}</DockLog> : undefined}
+              editor={editorEl}
+              editing={editing != null}
+              dockRef={(el) => {
+                dockRef.current = el
+              }}
+            />
+          }
+        />
+        <DigitalBoardTools
+          active={active}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as RttyPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                stopRoot='main.board-frame[data-frame="rtty"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+    )
+  }
+
   return (
     <main className="layout single rtty-cockpit">
       {snap && (
@@ -1775,7 +2007,9 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           over: the engine's per-tick gate re-check, which unkeys within one tick on a section
           change, a QSY out of privileges, a tune, or a radio handoff — none of which is a
           control the operator pressed. */}
-      <div className="cockpit-txdock" ref={dockRef}>
+      <div className="cockpit-txdock" ref={(el) => {
+        dockRef.current = el
+      }}>
       {auto && (
         <div className="cw-macros rtty-auto-row" role="group" aria-label={t('rtty.seq.aria')}>
           {seqState === 'idle' ? (

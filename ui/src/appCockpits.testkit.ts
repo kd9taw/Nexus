@@ -190,7 +190,8 @@ export const COCKPIT_MAIN: Record<string, string> = {
   operate: 'main.board-frame[data-frame="ft"]',
   phone: 'main.phone-cockpit',
   cw: 'main.cw-cockpit',
-  rtty: 'main.rtty-cockpit',
+  // RTTY stands in its board frame (RttyCockpit `framed`).
+  rtty: 'main.board-frame[data-frame="rtty"]',
   psk: 'main.psk-cockpit',
   sstv: 'main.sstv-view',
   aprs: 'main.aprs-cockpit',

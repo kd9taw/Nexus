@@ -8788,6 +8788,8 @@ export const DE: PartialCatalog = {
   "rtty.autoAnswer.label": "Antwort",
   "rtty.autoAnswer.title": "{{call}} antworten und den Austausch automatisch abwickeln (Search & Pounce)",
   "rtty.autoAnswer.none.title": "Noch kein CQ gehört — „Antwort“ wird aktiv, sobald der Dekoder eines findet",
+  "rtty.strip.runCq.label": "CQ rufen",
+  "rtty.strip.autoOff.title": "Zuerst Auto einschalten: Der Ablauf führt eine Verbindung nur bei eingeschaltetem Auto",
   "rtty.autoAnswer.failed": "Auto-Antwort abgelehnt",
   "rtty.macros.aria": "RTTY-Makros",
   "rtty.macro.answer.label": "Antwort",

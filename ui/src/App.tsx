@@ -4739,6 +4739,8 @@ function App() {
               opName={settings?.opName}
               onMacrosSaved={saveMacrosMirror}
               onOpenSettings={openSettingsAt}
+              // The window's RTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}

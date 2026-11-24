@@ -16,6 +16,7 @@ vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../registry'
 import { COCKPIT_WIDGETS } from '../cockpitWidgets'
 import { RADIO_WIDGETS } from '../radio/radioWidgets'
+import { DIGITAL_WIDGETS } from '../digital/digitalWidgets'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { controlsIn, txControls } from '../txSweep.testkit'
@@ -31,7 +32,7 @@ vi.setConfig({ testTimeout: 60_000 })
 
 // FT's own widgets: the cockpit list less the Phone and CW radio readouts it also carries.
 // FT's own: the cockpit list less the Phone/CW radio readouts and the Conditions map (each tested with its own).
-const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id) && w.id !== 'conditionsMap').map((w) => w.id)
+const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id) && !DIGITAL_WIDGETS.some((d) => d.id === w.id) && w.id !== 'conditionsMap').map((w) => w.id)
 
 beforeEach(() => {
   localStorage.clear()

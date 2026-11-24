@@ -269,6 +269,19 @@ export const rtty: Case<(typeof RTTY_PANEL_IDS)[number]> = {
   render: (panels) => render(<RttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** RTTY IN ITS BOARD FRAME (the main window's screen, App passes `framed`): the same vocabulary, swept through the same
+ *  hides. The frame draws the strip and the dock itself, outside the board, so no hide may take a stop control there.
+ *  Two more stops are outside every pane here and so are swept: the sequencer's Abort (the strip's STATE cell, ALWAYS
+ *  drawn in the frame, disabled while no sequence runs, which this idle fixture is: the sweep holds its state equal to
+ *  the baseline's, and RttyCockpit.frame.test proves it live while a sequence runs) and the Auto toggle (the strip's
+ *  MODE cell; its off-click stops the sequencer and unkeys). */
+export const rttyFramed: Case<(typeof RTTY_PANEL_IDS)[number]> = {
+  ...rtty,
+  cockpit: 'RTTY in its board frame',
+  stopControls: [...rtty.stopControls, ['Stop (RTTY sequencer abort)', /^esc\s*abort$/i], ['Auto (off stops the sequencer)', /^auto( on)?$/i]],
+  render: (panels) => withFeeds(() => render(<RttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const psk: Case<(typeof PSK_PANEL_IDS)[number]> = {
   cockpit: 'PSK',
   view: 'psk',
@@ -518,12 +531,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {

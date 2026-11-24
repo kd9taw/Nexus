@@ -6640,6 +6640,8 @@ export const IT: PartialCatalog = {
   "rtty.autoAnswer.label": "Rispondi",
   "rtty.autoAnswer.title": "Rispondi a {{call}} e gestisci lo scambio in automatico (search & pounce)",
   "rtty.autoAnswer.none.title": "Ancora nessun CQ ascoltato: Rispondi si accende quando il decodificatore ne trova uno",
+  "rtty.strip.runCq.label": "Chiama CQ",
+  "rtty.strip.autoOff.title": "Attiva prima Auto: il sequencer gestisce un collegamento solo con Auto attivo",
   "rtty.autoAnswer.failed": "Risposta automatica rifiutata",
   "rtty.macros.aria": "Macro RTTY",
   "rtty.macro.answer.label": "Rispondi",

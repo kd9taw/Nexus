@@ -13075,6 +13075,8 @@ export const EN = {
   'rtty.autoAnswer.title': 'Answer {{call}} and auto-run the exchange (search & pounce)',
   'rtty.autoAnswer.none.title':
     'No CQ heard yet — Answer lights up when the decoder surfaces one',
+  'rtty.strip.runCq.label': 'Run CQ',
+  'rtty.strip.autoOff.title': 'Turn Auto on first: the sequencer runs a contact only while Auto is on',
   'rtty.autoAnswer.failed': 'Auto answer refused',
 
   // ── RTTY ▸ the macro row and the compose bar ────────────────────────────────────────
