@@ -116,3 +116,11 @@
 .board-frame[data-frame-tier='md'] .dstrip-state[data-strip='rtty'] .rtty-auto-status {
   width: 4.5em;
 }
+/* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
+   no room at all there, so it takes a line of its own (the cluster, the mode's switches and the state on the first). */
+.board-frame[data-frame-tier='sm'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame-tier='xs'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
+  flex: 1 1 100%;
+  max-width: none;
+  margin-left: 0;
+}

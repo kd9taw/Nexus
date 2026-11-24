@@ -404,8 +404,9 @@ try {
   }
   // THE CONTROLS.
   const controls = [
-    ['the composer ordered above the gallery', ['md', 1366, 768, '100'], '[data-pane="txcompose"] { order: -1 }', (r) => r.includes('not below the gallery')],
-    ['a region sized by its content', ['md', 1366, 768, '100'], '.cockpit-panes { flex: 0 0 auto !important; min-height: 0 !important }', (r) => r.includes('moved after')],
+    // SSTV stands in its board frame: the composer is a widget of a board cell, and the region is the board canvas.
+    ['the composer ordered above the gallery', ['md', 1366, 768, '100'], '[data-widget="sstvComposer"] { order: -1 }', (r) => r.includes('not below the gallery')],
+    ['a region sized by its content', ['md', 1366, 768, '100'], '.board-canvas { flex: 0 0 auto !important; min-height: 0 !important }', (r) => r.includes('moved after')],
     ['a composer body clipped to two lines', ['md', 1366, 768, '100'], '[data-pane="txcompose"] .pane-body { overflow: hidden !important; max-height: 2.5em !important }', (r) => r.includes('never on screen') || r.includes('hidden')],
     // Check 6's: an opaque band over all of the window but its bottom 120 px (a parked surface too tall for the pane, as
     // the pinned header was): no meters pane (186 px here since the half-size dials, 245 in 1.24.0) is whole in what is
