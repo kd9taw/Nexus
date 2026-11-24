@@ -4,7 +4,8 @@
 //
 // WHAT IT GUARANTEES
 //   · ONE FRAME PER WIDGET (`renderDigitalWidget`): the cockpit's own pane where the frame hands one over
-//     (digitalFrame), drawn bare, since the cockpit's pane frame draws its title bar and box; a frame-only id the frame
+//     (digitalFrame), drawn bare, since the cockpit's pane frame draws its title bar and box (the waterfall and RTTY's
+//     tuning scope, which draw no frame, in a pane box as FT's waterfall is, `.digital-pane-box`); a frame-only id the frame
 //     does not hand over draws nothing (never FT's self-fed radio line or waterfall on another mode's screen); a box
 //     widget (Spots, Needed) in the box frame it has everywhere (features/widgets/WidgetView); any other widget in its
 //     own frame or the one box it stands in, `.board-pane`.
@@ -66,12 +67,26 @@ export function digitalBoardShown(base: Board, shown: (widget: string) => boolea
   return { ...base, layouts, head }
 }
 
+/** The handed-over panes that draw no frame of their own: the frame draws their box (`.digital-pane-box`). */
+const UNFRAMED: readonly string[] = ['waterfall', 'rttyTuning']
+
 /** One widget where a digital frame stands (see the header). */
 function DigitalFrameItem({ widget, instance }: { widget: string; instance: string }) {
   const panes = useDigitalFramePanes()
   // The frame's own element wherever it hands one over (its panes, and a shared id it fills itself, as SSTV's large
   // TX meters pane on its own record); a frame-only id it does not hand over draws nothing.
-  if (widget in panes) return <>{panes[widget]}</>
+  if (widget in panes) {
+    const own = panes[widget]
+    // A pane the cockpit hands over with a head and a body but no frame of its own (the waterfall, RTTY's tuning
+    // scope) stands in a pane box, as FT's waterfall does (`.digital-pane-box`, cockpit-panes.css).
+    return own != null && UNFRAMED.includes(widget) ? (
+      <div className="digital-pane-box panel" data-pane={widget}>
+        {own}
+      </div>
+    ) : (
+      <>{own}</>
+    )
+  }
   if (isDigitalFramePane(widget)) return null
   const entry = widgetById(widget)
   if (!entry) return null

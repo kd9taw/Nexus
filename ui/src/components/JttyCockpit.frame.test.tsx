@@ -75,6 +75,15 @@ describe('JTTY in its board frame', () => {
     expect(dock().querySelector('.kbd-log [data-testid="log-stub"]')).not.toBeNull()
   })
 
+  it('stands the call, the serial, the message style and Edit keys in the send line, in the open, before the compose box', async () => {
+    await framed()
+    const line = dock().querySelector<HTMLElement>(':scope > .cockpit-txdock-keep > .kbd-fixed-line')!
+    expect(line, 'the fixed controls are in the send line, not cut off in the keys’ last columns').not.toBeNull()
+    for (const sel of ['.rtty-hiscall', '.jtty-serial-input', '.jtty-style select', '.jtty-fkeys-edit']) expect(line.querySelector(sel), sel).not.toBeNull()
+    expect(dock().querySelector('.kbd-set-btn'), 'nothing of JTTY’s is behind Set').toBeNull()
+    expect(line.compareDocumentPosition(dock().querySelector('.cw-send-btn')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('says the hint in the strip, and the transmitter’s reason over it', async () => {
     await framed()
     expect(strip().querySelector('.dstrip-note .jtty-hint')).not.toBeNull()

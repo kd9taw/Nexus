@@ -31710,6 +31710,17 @@ button.sat-chip:disabled {
 .send-row-stop {
   min-height: max(var(--touch), 44px);
 }
+/* THE RECEIVER'S CONTROLS IN THE RECEIVE PANE'S HEAD (Slant, Armed, Start in a mode, Start): one line at the head's
+   right, wrapping only where the pane is too narrow for it. As inline boxes they stood one per line and the head
+   took four lines from the picture. */
+.sstv-rx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
 /* SSTV Arm toggle (header) — armed state must read at a glance. */
 .sstv-arm {
   padding: 6px var(--space-4);

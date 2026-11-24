@@ -1293,6 +1293,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
               screen="jtty"
               keys={fkeyRow}
               keyCount={FKEY_NAMES.length}
+              fixedOnLine
               fixed={
                 <>
                   {hisCallInput}

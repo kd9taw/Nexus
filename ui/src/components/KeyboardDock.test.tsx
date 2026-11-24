@@ -76,6 +76,21 @@ describe('the keyboard dock', () => {
     }
   })
 
+  it('stands the fixed controls in the send line where a screen asks for it, in the open, except stacked', () => {
+    for (const tier of TIERS) {
+      const { container, queryAllByText } = dockAt(tier, { fixedOnLine: true })
+      const stacked = keyboardDockForm(tier) === 'stack'
+      expect(container.querySelector('.kbd-keys > .kbd-fixed'), `${tier}: never in the keys`).toBeNull()
+      expect(container.querySelector('.kbd-send > .kbd-fixed-line') != null, `${tier}: in the send line`).toBe(!stacked)
+      expect(container.querySelector('.kbd-send > .kbd-set-btn') != null, `${tier}: behind Set only when stacked`).toBe(stacked)
+      expect(queryAllByText('Everyday'), `${tier}: one home at a time`).toHaveLength(stacked ? 0 : 1)
+      expect(container.querySelector('.kbd-dock')!.getAttribute('data-fixed')).toBe(stacked ? 'send' : 'line')
+      // In the line it stands before the compose box, which keeps the rest.
+      if (!stacked) expect(container.querySelector('.kbd-send')!.firstElementChild!.className).toBe('kbd-fixed-line')
+      cleanup()
+    }
+  })
+
   it('keeps the send line as the keep row, a direct child of the dock, in every form', () => {
     for (const tier of TIERS) {
       const { container } = dockAt(tier)
@@ -123,6 +138,42 @@ describe('the keyboard dock sheet', () => {
     cleanup()
     const md = dockAt('md')
     expect(css(md.container.querySelector('.kbd-keys')!, 'grid-template-columns')).toBe('repeat(8, minmax(0, 1fr))')
+  })
+
+  it('gives the keys the whole grid, eight columns, where the fixed controls stand in the send line', () => {
+    const lg = dockAt('lg', { fixedOnLine: true })
+    expect(css(lg.container.querySelector('.kbd-keys')!, 'grid-template-columns')).toBe('repeat(8, minmax(0, 1fr))')
+    expect(css(lg.container.querySelector('.kbd-fixed-line')!, 'flex')).toBe('0 0 auto')
+  })
+
+  it('keeps the small padding on every window, so one row is one 44 px line', () => {
+    const { container } = dockAt('xl')
+    expect(css(container.querySelector('.kbd-dock')!, 'padding-block')).toBe('4px')
+  })
+
+  it('in the one-row form the log box is one line: its note stands in the line, before Log', () => {
+    const { container } = dockAt('xl', {
+      log: (
+        <DockLog>
+          <div className="log-entry">
+            <div className="le-commit">
+              <span className="le-hint">Logs to</span>
+              <div className="le-actions">
+                <button type="button" className="le-log-btn">Log</button>
+              </div>
+            </div>
+          </div>
+        </DockLog>
+      ),
+    })
+    expect(css(container.querySelector('.le-hint')!, 'grid-row')).toBe('1')
+    expect(css(container.querySelector('.le-hint')!, 'grid-column')).toBe('7')
+    expect(css(container.querySelector('.le-log-btn')!, 'grid-column')).toBe('8')
+    expect(css(container.querySelector('.log-entry')!, 'grid-template-rows')).toBe('auto')
+    cleanup()
+    // Control: in the two-row form the note keeps its own line under the fields.
+    const two = dockAt('lg', { log: <DockLog><div className="log-entry"><div className="le-commit"><span className="le-hint">Logs to</span></div></div></DockLog> })
+    expect(css(two.container.querySelector('.le-hint')!, 'grid-row')).toBe('2')
   })
 
   it('folded by the strip, it is no box: no grid of its own wins over the fold', () => {

@@ -21,11 +21,32 @@ describe('a digital frame draws a widget', () => {
     expect(container.querySelector('.mine')).not.toBeNull()
   })
 
+  it('boxes the panes that draw no frame of their own (the waterfall, the tuning scope) and no other', () => {
+    for (const id of ['waterfall', 'rttyTuning']) {
+      const { container } = render(<DigitalFrameProvider panes={{ [id]: <div className="mine" /> }}>{renderDigitalWidget(ctx(id), 'rtty')}</DigitalFrameProvider>)
+      const box = container.querySelector('.digital-pane-box')
+      expect(box, id).not.toBeNull()
+      expect(box!.classList.contains('panel'), `${id}: the box has the panel's look, which the space probe reads as content`).toBe(true)
+      expect(box!.getAttribute('data-pane')).toBe(id)
+      expect(box!.querySelector(':scope > .mine'), id).not.toBeNull()
+      cleanup()
+    }
+    // A pane with its own frame is drawn bare; a pane handed over as hidden (null) leaves no empty box.
+    const framed = render(<DigitalFrameProvider panes={{ rttyStream: <div className="mine" /> }}>{renderDigitalWidget(ctx('rttyStream'), 'rtty')}</DigitalFrameProvider>)
+    expect(framed.container.querySelector('.digital-pane-box')).toBeNull()
+    expect(framed.container.querySelector('.digital-screen > .mine')).not.toBeNull()
+    cleanup()
+    const hidden = render(<DigitalFrameProvider panes={{ waterfall: null }}>{renderDigitalWidget(ctx('waterfall'), 'rtty')}</DigitalFrameProvider>)
+    expect(hidden.container.querySelector('.digital-pane-box')).toBeNull()
+  })
+
   it('draws nothing for a frame-only id it does not hand over, never the self-fed form', () => {
     for (const id of FRAME_ONLY) {
       expect(widgetById(id), id).toBeDefined()
       const { container } = render(<DigitalFrameProvider panes={{}}>{renderDigitalWidget(ctx(id), 'rtty')}</DigitalFrameProvider>)
-      expect(container.innerHTML, id).toBe('')
+      // Nothing but the screen's own wrapper, which is no box (`.digital-screen`).
+      expect(container.querySelector('.digital-screen')?.innerHTML, id).toBe('')
+      expect(container.querySelectorAll('*').length, id).toBe(1)
       cleanup()
     }
   })

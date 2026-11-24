@@ -59,9 +59,14 @@ export type DigitalFramePanes = Readonly<Record<string, ReactNode>>
 const NONE: DigitalFramePanes = Object.freeze({})
 const Ctx = createContext<DigitalFramePanes>(NONE)
 
-/** A digital frame, around its board: hands the board the cockpit's own panes. */
+/** A digital frame, around its board: hands the board the cockpit's own panes, and the frame its side inset
+ *  (`.digital-screen`, cockpit-panes.css: no box of its own). */
 export function DigitalFrameProvider({ panes, children }: { panes: DigitalFramePanes; children: ReactNode }) {
-  return <Ctx.Provider value={panes}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={panes}>
+      <div className="digital-screen">{children}</div>
+    </Ctx.Provider>
+  )
 }
 
 /** The panes the frame this widget stands in hands over (empty outside a digital frame). */

@@ -13,7 +13,10 @@
 //     every state (`DockLog`), its whole form opening upward over the canvas behind `Form ▴`.
 //   · THE KEYS STAND ON A TWELVE-COLUMN GRID FROM LG, EIGHT AT MD (keyboardDock.css). At eight keys, columns 9 to 12
 //     hold the mode's fixed controls (the set switch and Reset set; JTTY's call, serial, style and Edit keys); at more
-//     keys, or at md, the fixed controls fold behind `Set ▾` on the send line. One home at a time.
+//     keys, or at md, the fixed controls fold behind `Set ▾` on the send line. One home at a time. A screen whose
+//     fixed controls are fields typed into while composing (`fixedOnLine`: JTTY's call, serial, message style and
+//     Edit keys) stands them in the send line itself, before the compose box, wherever the dock is not stacked: the
+//     keys then have the whole grid, eight columns, so a key's text has half as much width again.
 //   · THE SEND LINE IS THE KEEP ROW (`.cockpit-txdock-keep`), a direct child, so where the transmit strip folds the dock
 //     into the flow (CockpitTxStrip decideFold) it is the row that stays parked, with Esc Stop and the latch in it.
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
@@ -47,6 +50,8 @@ interface Props {
   keyCount: number
   /** The mode's fixed controls (the set switch, Reset set, ESM's plate; JTTY's call, serial, style and Edit keys). */
   fixed?: ReactNode
+  /** The fixed controls stand in the send line, in the open, wherever the dock is not stacked (see the header). */
+  fixedOnLine?: boolean
   /** The send line's content, left to right: Their call · compose · Send · the latch · Esc Stop. */
   send: ReactNode
   /** The send line's own class (the cockpit's send row classes, which the screen's styles read). */
@@ -61,10 +66,10 @@ interface Props {
   editing?: boolean
 }
 
-export function KeyboardDock({ screen, keys, keyCount, fixed, send, sendClass = '', log, editor, dockRef, editing = false }: Props) {
+export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = false, send, sendClass = '', log, editor, dockRef, editing = false }: Props) {
   const { tier } = useFrameInfo()
   const form = keyboardDockForm(tier)
-  const home = fixedHome(tier, keyCount)
+  const home = fixedOnLine && form !== 'stack' ? 'line' : fixedHome(tier, keyCount)
   const [setOpen, setSetOpen] = useState(false)
   return (
     <section
@@ -72,6 +77,7 @@ export function KeyboardDock({ screen, keys, keyCount, fixed, send, sendClass = 
       data-dock={screen}
       data-dock-form={form}
       data-keys={keyCount > 8 ? 'many' : 'eight'}
+      data-fixed={fixed != null ? home : undefined}
       ref={dockRef}
       aria-label={t('digital.dock.aria')}
     >
@@ -92,6 +98,7 @@ export function KeyboardDock({ screen, keys, keyCount, fixed, send, sendClass = 
             {t('digital.dock.set.label')}
           </button>
         )}
+        {fixed != null && home === 'line' && <span className="kbd-fixed-line">{fixed}</span>}
         {send}
       </div>
       {log != null && <div className="kbd-log-cell">{log}</div>}

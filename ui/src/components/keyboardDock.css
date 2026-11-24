@@ -8,7 +8,10 @@
    `:not([data-fold='on'])`, so the fold wins whatever order the two sheets load in.
    THE KEYS: a twelve-column grid from lg, eight at md, four when stacked. The cockpit's bank (MacroBank) is no box
    here (`display: contents`): its keys, or its groups of four, are the grid's own items, so eight keys take columns
-   1 to 8 and the mode's fixed controls (`.kbd-fixed`) columns 9 to 12; a group of four spans four columns. */
+   1 to 8 and the mode's fixed controls (`.kbd-fixed`) columns 9 to 12; a group of four spans four columns. Where the
+   fixed controls stand in the send line (`data-fixed='line'`, JTTY), the keys have eight columns and the whole grid.
+   ONE ROW IS ONE LINE TALL: in the `one` form the log box's note ("Logs to…", or why Log is dead) stands in the
+   line, before Log, so the dock is as tall as a key and no taller. */
 .kbd-dock:not([data-fold='on']) {
   display: grid;
   align-items: stretch;
@@ -25,6 +28,10 @@
 .kbd-dock:not([data-fold='on'])[data-dock-form='stack'] {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: 'keys' 'log' 'send';
+}
+/* One row with the fixed controls in the send line (JTTY): the send line is the widest cell, since it holds them. */
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'][data-fixed='line'] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.55fr) minmax(0, 1fr);
 }
 /* No log box (SSTV, APRS, Tempo log nowhere today): the keys and the send line take the width. */
 .kbd-dock:not([data-fold='on'])[data-dock-form='two']:not(:has(> .kbd-log-cell)) {
@@ -44,6 +51,9 @@
   min-width: 0;
 }
 .board-frame[data-frame-tier='md'] .kbd-keys {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.kbd-dock[data-fixed='line'] .kbd-keys {
   grid-template-columns: repeat(8, minmax(0, 1fr));
 }
 .kbd-dock[data-dock-form='stack'] .kbd-keys {
@@ -67,6 +77,25 @@
 .kbd-send {
   grid-area: send;
   min-width: 0;
+}
+/* The fixed controls in the send line (JTTY): their own width, before the compose box, which takes the rest. */
+.kbd-fixed-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* A key whose caption is the message itself (JTTY's templates): one line, cut at the key's edge, the whole
+   template in its tooltip, as the macro keys' captions are. A caption that wrapped made the keys' row, and so
+   the dock, two lines taller. */
+.kbd-keys > .dock-fkeys > .cw-macro {
+  min-width: 0;
+}
+.kbd-keys > .dock-fkeys > .cw-macro > .cw-macro-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kbd-log-cell {
   grid-area: log;
@@ -229,6 +258,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* ONE ROW (xl and wider): the note stands in the line, before Log, so the box is one line tall. */
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] .kbd-log[data-form='line'] .log-entry {
+  grid-template-columns: minmax(5.5em, 1.5fr) auto auto auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) auto;
+  grid-template-rows: auto;
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] .kbd-log[data-form='line'] .le-commit > .le-hint {
+  grid-row: 1;
+  grid-column: 7;
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] .kbd-log[data-form='line'] .le-log-btn {
+  grid-column: 8;
 }
 /* The 1366-class frame: the name stays in the line, the QTH is in the form. */
 .board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-qth {
