@@ -255,3 +255,23 @@ export const APRS_BOARD_MAP_RIGHT: Board = {
     ]),
   ),
 }
+
+/** JS8'S FACTORY BOARD: RX over Band activity, the stations over the inbox beside them (1.3 : 1); from lg the callsign
+ *  card, the Stats pane (ticked on) and Needed in a third column; the last contacts (ticked on) under the inbox, from
+ *  xl in the third column. Below md the stations, the inbox and the rest share a tabbed cell; at xs everything does.
+ *  The radio's scope (ticked on) stands beside the waterfall in the head. */
+export const JS8_BOARD: Board = {
+  v: 1,
+  id: 'factory:js8',
+  name: '',
+  frame: 'js8',
+  head: { xs: PSK_HEAD },
+  headFill: RTTY_BOARD.headFill,
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['js8Rx', 'js8Band', 'js8Stations', 'js8Inbox', 'recall', 'stats', 'recent', 'neededBoard'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['js8Rx', 'js8Band']), cell(1, 0, ['js8Stations', 'js8Inbox', 'recall', 'stats', 'recent', 'neededBoard'], 1, 1, true)], [1.3, 1]),
+    md: layout(2, [cell(0, 0, ['js8Rx', 'js8Band']), cell(1, 0, ['js8Stations', 'js8Inbox', 'stats', 'recent'])], [1.3, 1]),
+    lg: layout(3, [cell(0, 0, ['js8Rx', 'js8Band']), cell(1, 0, ['js8Stations', 'js8Inbox', 'recent']), cell(2, 0, ['recall', 'stats', 'neededBoard'])], [1.3, 1, 0.8]),
+    xl: layout(3, [cell(0, 0, ['js8Rx', 'js8Band']), cell(1, 0, ['js8Stations', 'js8Inbox']), cell(2, 0, ['recall', 'stats', 'recent', 'neededBoard'])], [1.3, 1, 0.8]),
+  },
+}

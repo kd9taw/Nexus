@@ -360,6 +360,12 @@ export const js8: Case<(typeof JS8_PANEL_IDS)[number]> = {
   render: (panels) => render(<Js8Cockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} boxes={boxSource} />),
 }
 
+export const js8Framed: Case<(typeof JS8_PANEL_IDS)[number]> = {
+  ...js8,
+  cockpit: 'JS8 in its board frame',
+  render: (panels) => render(<Js8Cockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} boxes={boxSource} framed />),
+}
+
 export const sstv: Case<(typeof SSTV_PANEL_IDS)[number]> = {
   cockpit: 'SSTV',
   view: 'sstv',
@@ -555,12 +561,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {

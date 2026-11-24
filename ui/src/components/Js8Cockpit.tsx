@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useEscStop } from '../useEscStop'
 import type { AppSnapshot, BandChannel, Js8InboxEntry, Js8InboxState, Js8Origin, Js8Speed, Js8State, Js8Switch, Js8Unarmed, Settings } from '../types'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower } from './CockpitHeader'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -134,6 +134,17 @@ import {
 } from '../js8Vocab'
 import { Js8ComposeBox } from './Js8ComposeBox'
 import { Js8ComposeActions } from './Js8ComposeActions'
+import { NeededPanel } from './NeededPanel'
+import { useNeededBoard } from '../features/selfFed/feeds'
+import type { ModeClass } from '../neededFilters'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { JS8_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { DockLog, KeyboardDock } from './KeyboardDock'
+import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
 import { JS8_COMPOSE_DEFAULTS, js8InsertText, js8MacroSelected, type Js8ComposeConfig } from '../js8Compose'
 import { JS8_DEFAULT_SAVED, JS8_DEFAULT_STATUS, js8FormatSnr, js8MacroValues, replaceJs8Macros } from '../js8Macros'
 import { patchSettings } from '../settings/patch'
@@ -193,6 +204,8 @@ interface Props {
   paneStyle?: Settings['js8PaneStyle']
   /** A station whose Inbox to show, asked by the new-message notice's "Show" (a new `seq` each ask). */
   inboxRequest?: { call: string; seq: number } | null
+  /** The main window's JS8 screen: in its board frame (the hosted page and the tests keep the cockpit). */
+  framed?: boolean
 }
 
 /** What Settings ▸ JS8 holds for the lists (JS8Call 3.0.3's, at its defaults when absent), and the
@@ -232,6 +245,22 @@ const JS8_LIST_DEFAULTS: Js8ListSettings = {
 /** The ⊞ menu's entries: the cockpit's own panes. A box comes and goes through ⊞ Arrange's "+ Add a
  *  box" and its own ✕, never a tick (Phone's rule). */
 const JS8_MENU = JS8_PANEL_IDS.filter((id) => !isBoxId(id))
+/** Each of JS8's ⊞ panes (not the boxes) and the board widget it is in the frame; the log is the dock's log box. */
+const JS8_WIDGET_OF: Readonly<Partial<Record<Js8PanelId, string>>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  activity: 'js8Rx',
+  offsets: 'js8Band',
+  stations: 'js8Stations',
+  inbox: 'js8Inbox',
+  recent: 'recent',
+  stats: 'stats',
+}
+/** Where JS8's head heights are kept, per window. */
+const JS8_HEAD_FILL_KEY = 'nexus.js8.headFill'
+/** JS8's Needed pane's own filter record, and what it opens on while that record is empty: the digital needs. */
+const JS8_NEEDED_FILTERS = 'nexus.js8.neededFilters'
+const JS8_NEEDED_MODES: readonly ModeClass[] = ['Digital']
 
 /** Display labels for the JS8 removable panels — resolved when the menu is BUILT. */
 const js8PanelLabels = (): Record<Exclude<Js8PanelId, BoxId>, string> => ({
@@ -285,6 +314,7 @@ export function Js8Cockpit({
   lists = JS8_LIST_DEFAULTS,
   paneStyle,
   inboxRequest,
+  framed = false,
 }: Props) {
   // The call the Stats pane follows: the strip's call once it has stood (LogEntry `onEntryCall`).
   const [statsCall, setStatsCall] = useState('')
@@ -1498,6 +1528,40 @@ export function Js8Cockpit({
 
   // THE LOG STRIP — CW's shape (a LogEntry in the log column), prefilled from the selected
   // station through the live machine-fill channel (no focus steal — see PskCockpit for why).
+  /** THE LOG FORM, one builder for the log pane and the board frame's dock log box (`recallHost`: where the frame
+   *  draws its callsign card; `logHint`: the Log button's tooltip, F5 in the frame). */
+  const logForm = (snap: AppSnapshot, recallHost?: HTMLElement | null, logHint?: string) => (
+        <LogEntry
+          recallHost={recallHost}
+          logHint={logHint}
+          clearCallOnBandChange
+          onOpenLogbook={onOpenLogbook}
+          onEntryCall={(c) => {
+            setStatsCall(c)
+            onEntryCall?.(c)
+          }}
+          snap={snap}
+          // The ADIF token: written as MODE=MFSK SUBMODE=JS8 by the logbook (B5).
+          mode={JS8}
+          defaultRst="599"
+          exchange="terrestrial"
+          titled={false}
+          // JS8Call's log dialog: their SNR here is the report SENT, the start is when the call was
+          // selected, and the frequency is the dial plus the TX offset (mainwindow.cpp:3858-3905).
+          cwLive={
+            selected
+              ? { call: selected.call, rst: null, rstSent: fmtSnr(selected.snrDb), name: null, confirmed: true }
+              : null
+          }
+          startedAt={startedAt}
+          logOffsetHz={snap.radio.txOffsetHz}
+          onSnap={onSnap}
+          fieldDay={snap.fieldDay ?? null}
+          active={active}
+          fdMode="DIG"
+          fdSubmode={JS8}
+        />
+  )
   const logPane = snap && shown('log') && (
     <CockpitPaneFrame
       title={t('js8.panel.log')}
@@ -1505,34 +1569,7 @@ export function Js8Cockpit({
       weight={1.5}
       {...closeProps('log')}
     >
-      <LogEntry
-        clearCallOnBandChange
-        onOpenLogbook={onOpenLogbook}
-        onEntryCall={(c) => {
-          setStatsCall(c)
-          onEntryCall?.(c)
-        }}
-        snap={snap}
-        // The ADIF token: written as MODE=MFSK SUBMODE=JS8 by the logbook (B5).
-        mode={JS8}
-        defaultRst="599"
-        exchange="terrestrial"
-        titled={false}
-        // JS8Call's log dialog: their SNR here is the report SENT, the start is when the call was
-        // selected, and the frequency is the dial plus the TX offset (mainwindow.cpp:3858-3905).
-        cwLive={
-          selected
-            ? { call: selected.call, rst: null, rstSent: fmtSnr(selected.snrDb), name: null, confirmed: true }
-            : null
-        }
-        startedAt={startedAt}
-        logOffsetHz={snap.radio.txOffsetHz}
-        onSnap={onSnap}
-        fieldDay={snap.fieldDay ?? null}
-        active={active}
-        fdMode="DIG"
-        fdSubmode={JS8}
-      />
+      {logForm(snap)}
       {/* Inside the log pane, under the form: it takes only the room the form leaves (RecentQsosPane). */}
       {recentPane}
     </CockpitPaneFrame>
@@ -1608,6 +1645,31 @@ export function Js8Cockpit({
       ...(id === 'activity' && ids[i + 1] === 'offsets' && decodeSeam ? [<Fragment key="seam-decode">{decodeSeam}</Fragment>] : []),
       ...(id === 'stations' && ids[i + 1] === 'inbox' && heardSeam ? [<Fragment key="seam-heard">{heardSeam}</Fragment>] : []),
     ])
+
+  // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the head's stored heights, the Needed
+  // board, and the factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by JS8's ids).
+  const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  const neededBoard = useNeededBoard()
+  const [headFill, setHeadFill] = useHeadFill(JS8_HEAD_FILL_KEY)
+  const frameShownKey = JS8_PANEL_IDS.filter((id) => !isBoxId(id) && shown(id)).join(',')
+  const frameBoard = useMemo(() => {
+    const on = new Set(frameShownKey.split(','))
+    const hidden = new Set(Object.entries(JS8_WIDGET_OF).filter(([id]) => !on.has(id)).map(([, w]) => w))
+    return withHeadFill(digitalBoardShown(JS8_BOARD, (w) => !hidden.has(w)), headFill)
+  }, [frameShownKey, headFill])
+  // F5 LOGS (decided for JS8, the frame's dock): the log box's own Log button, pressed; it logs and sends nothing. Only
+  // while this is the screen on show, and only in the frame.
+  useEffect(() => {
+    if (!active || !framed) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      e.preventDefault()
+      const log = document.querySelector<HTMLButtonElement>('main.board-frame[data-frame="js8"] .kbd-log .le-log-btn')
+      if (log && !log.disabled) log.click()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, framed])
 
   // THE HEADER'S AND THE WATERFALL'S PARTS, each built once: the cockpit's header stands them where they always stood,
   // and the board frame (`framed`) stands them in its radio line and head. Every handler is the one they always had.
@@ -1940,6 +2002,212 @@ export function Js8Cockpit({
             ))}
     </>
   )
+
+  // ── JS8 IN ITS BOARD FRAME (`framed`: the main window's JS8 screen) ───────────────────────────────────────────────
+  // The head (the radio line, the waterfall with JS8Call's controls on its title bar, the radio's scope when ticked)
+  // and the canvas (RX, Band activity, the stations, the inbox, the callsign card, Stats, the last contacts, Needed)
+  // are the board's; the strip and the dock are this cockpit's own, on the same handlers. What moved, and only moved:
+  // the speeds, the multi-decode count and the TX plate to the radio line's mode group, the typed offsets to its
+  // fields; the idle watchdog's readout to the strip's STATE; the queue and Drop queue to GOING OUT, Drop queue always
+  // drawn (disabled while the queue is empty); the "reply?" Yes and No to a pair reserved before Send, always drawn
+  // (disabled while nothing asks); REPLY, SNR?, INFO?, STATUS, Saved, CQ, then HB NET, HB, AUTOREPLY, RELAY and
+  // HB ACK to the dock's keys in that order (the arms in the same row as today); the log form to the dock's log box,
+  // with F5 = Log. Drive, the meters and the rotor to the strip. Arrange is dropped until the board editor, as the
+  // operator ruled; the ticks, Undo and Reset stay. Every handler is unchanged.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="js8"
+          band={bandEl}
+          mode={<div className="js8-line-mode">{js8ModeEl}</div>}
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+          fields={offsetsEl}
+        />
+      ) : null,
+      waterfall: shown('scope') ? waterfallEl : null,
+      rfScope: rfScopePane || null,
+      js8Rx: (
+        <CockpitPaneFrame title={t('js8.panel.activity')} paneId="activity" actions={rxMenu} {...closeProps('activity')}>
+          {activityBody}
+        </CockpitPaneFrame>
+      ),
+      js8Band: (
+        <CockpitPaneFrame title={t('js8.panel.offsets')} paneId="offsets" actions={bandMenu} {...closeProps('offsets')}>
+          {offsetsBody}
+        </CockpitPaneFrame>
+      ),
+      js8Stations: (
+        <CockpitPaneFrame title={t('js8.panel.stations')} paneId="stations" actions={callMenu} {...closeProps('stations')}>
+          {stationsBody}
+        </CockpitPaneFrame>
+      ),
+      js8Inbox: (
+        <CockpitPaneFrame title={t('js8.panel.inbox')} paneId="inbox" {...closeProps('inbox')}>
+          {inboxBody}
+        </CockpitPaneFrame>
+      ),
+      recall: (
+        <CockpitPaneFrame title={t('operate.panel.recall')} paneId="recall" fit="content">
+          <div className="digital-card-host" ref={setCardHost} />
+        </CockpitPaneFrame>
+      ),
+      neededBoard: neededBoard ? (
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="neededBoard">
+          <div className="np-pane">
+            <NeededPanel {...neededBoard} pane={{ filterKey: JS8_NEEDED_FILTERS, modes: JS8_NEEDED_MODES }} />
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: statsPane || null,
+    }
+    const queueEmpty = !js8 || js8.queue.length === 0
+    const strip = snap ? (
+      <DigitalStrip
+        screen="js8"
+        narrowExtras="dock"
+        active={active}
+        radio={snap.radio}
+        onStopTx={stop}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        state={idleEl}
+        out={
+          // THE QUEUE — one frame leaves per period once TX is on. Drop queue is NOT a stop; Stop TX is the cluster's.
+          <span className="js8-queue-line" title={t('js8.dock.queue.title')}>
+            {queueEmpty ? (
+              <span className="js8-queue-empty">{t('js8.dock.queue.empty')}</span>
+            ) : (
+              js8.queue.map((r, i) => (
+                <span key={`${i}-${r.display}`} className={`js8-queue-item origin-${r.origin}`}>
+                  <span className="js8-chip">{originLabel(r.origin)}</span>
+                  <span className="js8-queue-text">{r.display}</span>
+                  {r.first && <span className="js8-chip">F</span>}
+                  {r.last && <span className="js8-chip">L</span>}
+                </span>
+              ))
+            )}
+            <button type="button" className="cw-macro js8-drop" onClick={dropQueue} disabled={queueEmpty} title={t('js8.dock.queue.drop.title')}>
+              {t('js8.dock.queue.drop.label')}
+            </button>
+          </span>
+        }
+        note={js8?.lastError ? <span role="alert">⚠ {js8.lastError}</span> : undefined}
+        power={
+          <CockpitPower
+            power={{
+              value: snap.radio.txLevel,
+              unit: 'drive',
+              onChange: (v: number) => {
+                void setTxLevel(v)
+                  .then((s) => onSnap?.(s))
+                  .catch(() => {})
+              },
+              label: t('js8.header.power.label'),
+              title: t('js8.header.power.title'),
+            }}
+          />
+        }
+        meters={<TxMeters radio={snap.radio} strip digital />}
+        rotor={rotorEl}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    // THE AUTOMATIC REPLY THAT ASKS FIRST: its Yes and No, a pair reserved before Send, always drawn, live while a
+    // reply asks (JS8Call's AutoreplyConfirmation). The question stands beside them while it asks.
+    const pending = js8?.pendingReply ?? null
+    const replyPair = (
+      <span className="js8-reply-pair" role="group" aria-label={t('js8.dock.reply.aria')}>
+        <span className="js8-pending-text" role="status">
+          {pending
+            ? js8?.txEnabled
+              ? t('js8.dock.confirm', { text: pending.display })
+              : t('js8.dock.pending.txOff', { to: pending.to, text: pending.display })
+            : ''}
+        </span>
+        <button type="button" className="cw-macro js8-confirm-yes" onClick={() => answerPending(true)} disabled={!pending} title={pending ? t('js8.dock.confirm.yes.title') : t('js8.dock.reply.idle')}>
+          {t('js8.dock.confirm.yes.label')}
+        </button>
+        <button type="button" className="cw-macro js8-confirm-no" onClick={() => answerPending(false)} disabled={!pending} title={pending ? t('js8.dock.confirm.no.title') : t('js8.dock.reply.idle')}>
+          {t('js8.dock.confirm.no.label', { secs: pendingSecs })}
+        </button>
+      </span>
+    )
+    return (
+      // JS8Call's colours and fonts for the panes (Settings ▸ JS8), on a box that draws nothing (`.js8-pane-vars`,
+      // display: contents): the frame's panes inherit them as the cockpit's did.
+      <div className="js8-pane-vars" style={js8PaneVars(paneStyle, theme === 'light' ? 'light' : 'dark') as CSSProperties}>
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="js8"
+          board={frameBoard}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'js8')}
+          tabLabel={digitalTabLabel}
+          onHeadFill={setHeadFill}
+          strip={strip}
+          dock={
+            <KeyboardDock
+              screen="js8"
+              narrow={snap ? <DigitalMeters radio={snap.radio} meters={<TxMeters radio={snap.radio} strip digital />} /> : undefined}
+              keys={
+                <div className="cw-macros js8-keys dock-fkeys" role="group" aria-label={t('js8.dock.aria')}>
+                  {quickEl}
+                  {cqEl}
+                  {hbEls}
+                  {armChipsEl}
+                </div>
+              }
+              keyCount={10}
+              send={
+                <>
+                  {composeEls}
+                  {replyPair}
+                  {sendBtn}
+                </>
+              }
+              sendClass="js8-compose-row cw-send cw-send-wrap"
+              log={snap && shown('log') ? <DockLog pinned={snap.fieldDay != null} close={{ title: t('js8.panel.log'), ...closeProps('log') }}>{logForm(snap, cardHost, t('js8.log.f5.title'))}</DockLog> : undefined}
+              editing={hbMenuOpen}
+            />
+          }
+        />
+        <DigitalBoardTools
+          active={active}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as Js8PanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                stopRoot='main.board-frame[data-frame="js8"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+      </div>
+    )
+  }
+
   return (
     <main
       className="layout single js8-cockpit"

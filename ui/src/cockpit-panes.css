@@ -1907,6 +1907,12 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
+/* JS8'S PANE COLOURS (Js8Cockpit `framed`): a box that draws nothing round the board frame, carrying JS8Call's
+   colour and font variables to the frame's panes, which inherit them. */
+.js8-pane-vars {
+  display: contents;
+}
+
 /* ══ THE DIGITAL FRAMES ═══════════════════════════════════════════════════════════════════════════
    What the keyboard and image screens add to the transmit strip in their board frames (components/DigitalStrip).
    THE STRIP'S GROUPS (CockpitTxStrip `lead`, `extras`, `tail`): the screen's arming switches after the cluster, its

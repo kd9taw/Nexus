@@ -141,3 +141,16 @@
   gap: var(--space-1);
   padding-block: 4px;
 }
+
+/* JS8'S QUEUE IN GOING OUT: the queued frames and Drop queue on one line (Drop queue always drawn). */
+.js8-queue-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--fs-label);
+}
+.js8-queue-empty {
+  color: var(--text-dim);
+  white-space: nowrap;
+}

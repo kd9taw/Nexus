@@ -22,6 +22,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { t } from '../i18n'
 import { useFrameInfo } from '../features/boards/BoardFrame'
+import { PaneCloseButton } from './panes/PaneCloseButton'
 import type { BoardTier } from '../features/boards/boardGrid'
 import './keyboardDock.css'
 
@@ -160,7 +161,7 @@ function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
  *  them and a half-typed contact survives every one. The open form is no taller than the room between the transmit
  *  strip and the dock, measured live, and with no measurement it has no height: it cannot reach Stop TX. `pinned`:
  *  the form stays open (a contest's entry strip is the whole form). Logging keys nothing. */
-export function DockLog({ pinned = false, children }: { pinned?: boolean; children: ReactNode }) {
+export function DockLog({ pinned = false, close, children }: { pinned?: boolean; close?: { title: string; onRemove?: () => void; hideNote?: string }; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const form = open || pinned ? 'open' : 'line'
@@ -179,6 +180,9 @@ export function DockLog({ pinned = false, children }: { pinned?: boolean; childr
       >
         {t('operate.dock.form.label')}
       </button>
+      {/* A log box that was a pane the operator could close (JS8's Log): its ✕ stays, beside Form ▴. Hiding the log keys
+          nothing; its ⊞ Panels tick brings it back. Nothing where the screen hands no `close`. */}
+      {close && <PaneCloseButton title={close.title} onRemove={close.onRemove} hideNote={close.hideNote} />}
     </div>
   )
 }

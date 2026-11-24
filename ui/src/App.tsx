@@ -4821,6 +4821,8 @@ function App() {
               lists={js8Lists}
               paneStyle={settings?.js8PaneStyle}
               inboxRequest={js8InboxAsk}
+              // The window's JS8 screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}

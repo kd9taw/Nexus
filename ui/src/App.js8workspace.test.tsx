@@ -363,7 +363,7 @@ describe('the JS8 panes take their colours and fonts from Settings', () => {
     )
     try {
       await mountOn('js8')
-      await waitFor(() => expect((document.querySelector('main.js8-cockpit') as HTMLElement).style.getPropertyValue('--js8-rx-bg')).toBe('#123456'), {
+      await waitFor(() => expect((document.querySelector('.js8-pane-vars') as HTMLElement).style.getPropertyValue('--js8-rx-bg')).toBe('#123456'), {
         timeout: 3000,
       })
     } finally {

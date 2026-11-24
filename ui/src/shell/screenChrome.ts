@@ -54,7 +54,7 @@ export const COCKPITS: ReadonlySet<View> = new Set<View>(['operate', 'chat', 'ph
  * on the scoreboard while the rig is keyed from somewhere else.
  */
 /** The keyboard and image screens drawn in a board frame (step six of the redesign), one at a time as each lands. */
-const DIGITAL_FRAMED: ReadonlySet<View> = new Set<View>(['rtty', 'psk', 'jtty', 'sstv'])
+const DIGITAL_FRAMED: ReadonlySet<View> = new Set<View>(['rtty', 'psk', 'jtty', 'sstv', 'js8'])
 
 export function chromeFor(view: View): ScreenChrome {
   const cockpit = COCKPITS.has(view)

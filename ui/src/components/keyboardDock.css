@@ -366,3 +366,25 @@
 .kbd-dock[data-fold='on'] > .kbd-narrow {
   flex-shrink: 0;
 }
+
+/* JS8'S KEYS AND SEND LINE (Js8Cockpit `framed`). The quick asks' group (REPLY, SNR?, INFO?, STATUS, Saved) is no box
+   here: each is a key of the grid, then CQ, then HB NET, HB and the three arms, in the order they stood. The "reply?"
+   pair stands before Send on one row; its question takes no room until a reply asks. */
+.js8-keys > .js8-quick-group {
+  display: contents;
+}
+.js8-reply-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.js8-reply-pair > .js8-pending-text:empty {
+  display: none;
+}
+.js8-reply-pair > .js8-pending-text {
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

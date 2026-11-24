@@ -539,6 +539,8 @@ interface Props {
    * Null or absent: under the form, as always. The contest strip draws no card and ignores it.
    */
   recallHost?: HTMLElement | null
+  /** The Log button's tooltip where nothing blocks it: a screen's key for Log (JS8's F5). Changes nothing it does. */
+  logHint?: string
 }
 
 /**
@@ -587,6 +589,7 @@ export function LogEntry({
   clearCallOnBandChange = false,
   startButton = false,
   recallHost,
+  logHint,
 }: Props) {
   const remoteMode = remote != null
   type DraftContext = { band: string; freqMhz: number; mode: string }
@@ -4105,7 +4108,7 @@ export function LogEntry({
                 ? t('logEntry.override.timeBlocked', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS })
                 : gridBlocked
                   ? t('logEntry.grid.blockedTitle')
-                  : undefined
+                  : logHint
           }
         >
           {t('logEntry.log')}

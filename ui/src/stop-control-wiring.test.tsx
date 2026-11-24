@@ -1029,7 +1029,8 @@ const OWN_ESC_SCREENS: EscScreen[] = [
   // RTTY and PSK are on the air in this fixture, so their own stop goes first.
   { view: 'rtty', area: 'dx', drawn: () => shown('main.board-frame[data-frame="rtty"]'), esc: ['rtty_stop', 'halt_tx'] },
   { view: 'psk', area: 'dx', drawn: () => shown('main.board-frame[data-frame="psk"]'), esc: ['psk_stop', 'halt_tx'] },
-  { view: 'js8', area: 'dx', drawn: () => shown('main.js8-cockpit'), esc: ['halt_tx'] },
+  // JS8 stands in its board frame (Js8Cockpit `framed`).
+  { view: 'js8', area: 'dx', drawn: () => shown('main.board-frame[data-frame="js8"]'), esc: ['halt_tx'] },
 ]
 
 describe("FT's, CW's, RTTY's, PSK's and JS8's own Esc cannot be swallowed either", () => {

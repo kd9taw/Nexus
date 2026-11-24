@@ -48,6 +48,12 @@ export const DIGITAL_FRAME_PANES = [
   'aprsStations',
   'aprsMessages',
   'aprsStationCard',
+  // JS8: RX (my offset and what is addressed to me), Band activity (every offset), the stations (a row's quick asks
+  // send: it may start a transmission), the inbox (Reply fills the compose box; it sends nothing). Heads unchanged.
+  'js8Rx',
+  'js8Band',
+  'js8Stations',
+  'js8Inbox',
 ] as const
 export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 
