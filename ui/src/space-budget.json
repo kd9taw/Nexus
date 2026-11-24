@@ -2106,6 +2106,188 @@
         }
       },
       "unclassified": false
+    },
+    "sats": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 90.6,
+          "unalloc": 0,
+          "top": 66,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 37,
+            ".shell-row": 29
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 92.6,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 94.3,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 94.4,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 95,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 96.3,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 96.3,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "awards": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 8.3,
+          "unalloc": 82.3,
+          "top": 115,
+          "bottom": 593,
+          "strips": {
+            ".shell-bar": 37,
+            ".shell-row": 29
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 6.6,
+          "unalloc": 86,
+          "top": 136,
+          "bottom": 874,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 5.1,
+          "unalloc": 89.1,
+          "top": 136,
+          "bottom": 1186,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 5,
+          "unalloc": 89.5,
+          "top": 136,
+          "bottom": 1234,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 4.5,
+          "unalloc": 90.5,
+          "top": 136,
+          "bottom": 1394,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 3.3,
+          "unalloc": 93,
+          "top": 136,
+          "bottom": 1954,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 3.3,
+          "unalloc": 93,
+          "top": 136,
+          "bottom": 1954,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
     }
   },
   "lowerings": [

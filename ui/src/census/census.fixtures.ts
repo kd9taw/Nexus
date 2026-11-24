@@ -8,7 +8,10 @@
 //               amplifier; plus the data that row and card controls draw beside: a 40-contact log,
 //               decodes and stations, a QSO in progress, three cluster spots, three needs, the
 //               propagation snapshot with a DXpedition in each list, four memories, three programming
-//               channels, POTA feeds, awards, journey, statistics and satellites.
+//               channels, POTA feeds, awards, journey, statistics and satellites. Its settings name the
+//               station's grid square (the snapshot's), so the screens that plan from it draw their
+//               plans (Satellites' passes, Repeaters' search), and a Repeaters search answers with
+//               three machines, so its result rows are walked.
 //   contest     `capable`, with ARRL Field Day running.
 //   activation  `capable`, with a POTA activation on the air.
 //   satpass     `capable`, with a satellite pass in progress and the bird list loaded.
@@ -182,7 +185,7 @@ const CAPABLE_SNAPSHOT = {
 } as unknown as AppSnapshot
 
 const BARE_SETTINGS = structuredClone(defaults) as Record<string, unknown>
-const CAPABLE_SETTINGS = { ...structuredClone(defaults), rotatorModel: 202, rotatorHost: '127.0.0.1:4533' } as Record<string, unknown>
+const CAPABLE_SETTINGS = { ...structuredClone(defaults), mygrid: APP_SNAPSHOT.mygrid, rotatorModel: 202, rotatorHost: '127.0.0.1:4533' } as Record<string, unknown>
 
 // ── the log, awards and statistics ───────────────────────────────────────────────────────────────
 
@@ -356,11 +359,34 @@ const NEEDS = [
 /** The captured Conditions snapshot, current as of now, with the captured DXpedition lists. */
 const PROPAGATION = { ...connect.prop, asOf: NOW_S, dxpeditions: dxpeditions.dxpeditions }
 const PROGRAMMING = programming.projects.map((p) => ({ ...p, channels: p.channels.slice(0, 3) }))
+/** What a Repeaters search answers: three machines near the station, two on the air and one off it. */
+const repeater = (call: string, mhz: number, operational = true) => {
+  const record = {
+    source: 'hearham', sourceId: call, callsign: call, outputMhz: mhz, inputMhz: mhz > 400 ? mhz + 5 : mhz - 0.6, ctcssEncHz: 100,
+    ctcssDecHz: null, dcs: null, lat: 42.3, lon: -88.4, city: 'Harvard', county: '', state: 'IL', fm: true, dmr: false,
+    dstar: false, fusion: false, dmrColorCode: null, bandwidthKhz: null, operational, openUse: true, updated: null,
+    distanceKm: 10, bearingDeg: 90,
+  }
+  return {
+    record,
+    channel: {
+      id: `hh:${call}`, name: call, rxMhz: mhz, duplex: mhz > 400 ? 'plus' : 'minus', offsetMhz: mhz > 400 ? 5 : 0.6, toneMode: 'tone',
+      rtoneHz: 100, ctoneHz: 100, dtcsCode: 23, mode: 'fm', comment: record.city, source: { source: 'hearham', sourceId: call, callsign: call },
+    },
+    sources: [{ source: 'hearham', sourceId: call, channelId: `hh:${call}`, updated: null }],
+    disagreements: [],
+  }
+}
+const REPEATERS = {
+  lists: [{ source: 'hearham', fetchedUtc: NOW_S - 3_600, stale: false }],
+  coverageGap: null, missingStates: [], rsgbUnavailable: false, rsgbBeyond: [],
+  rows: [repeater('W9AAA', 146.94), repeater('K9CCC', 444.1), repeater('W9OFF', 145.21, false)],
+}
 
 /** Every callsign the fixtures put on screen, for the manifest's `<call>` (census.plan.ts normalise).
  *  Harvested from the fixtures' own data rather than kept by hand, so a call added there is covered. */
 export const FIXTURE_CALLS: ReadonlySet<string> = new Set(
-  JSON.stringify([CALLS, APP_SNAPSHOT.mycall, 'G4ABC', LOG, SPOTS, NEEDS, insights, fieldDay, ota, PROPAGATION, dxpeditions, memories, PROGRAMMING, JOURNEY])
+  JSON.stringify([CALLS, APP_SNAPSHOT.mycall, 'G4ABC', LOG, SPOTS, NEEDS, insights, fieldDay, ota, PROPAGATION, dxpeditions, memories, PROGRAMMING, REPEATERS, JOURNEY])
     .match(/\b(?:[A-Z]{1,2}|\d[A-Z]{1,2}|[A-Z]\d)\d{1,4}[A-Z]{1,4}\b/g),
 )
 
@@ -420,6 +446,7 @@ function capable(snapshot: AppSnapshot = CAPABLE_SNAPSHOT, settings = CAPABLE_SE
     getPropagation: answer(PROPAGATION),
     getDxpedWindows: answer(dxpeditions.windows),
     radioprogListProjects: answer(PROGRAMMING),
+    repeaterSearch: answer(REPEATERS),
     parksCount: answer(ota.parkCount),
     huntedParksCount: answer(ota.huntedCount),
   } satisfies Record<string, Answer>)
