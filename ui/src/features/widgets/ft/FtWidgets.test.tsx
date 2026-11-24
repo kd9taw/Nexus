@@ -237,8 +237,14 @@ describe('only an FT frame makes one send', () => {
   })
 
   it('the senders stand in the FT frame only; the card, the stats and the recent list anywhere', () => {
-    const senders = WIDGETS.filter((w) => w.transmits === 'starts').map((w) => w.id)
+    // FT's own; the digital frames' senders (Tempo's stations and band activity) are held to their frame below.
+    const senders = WIDGETS.filter((w) => w.transmits === 'starts' && !DIGITAL_WIDGETS.some((d) => d.id === w.id)).map((w) => w.id)
     expect(senders).toEqual(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations'])
+    for (const d of DIGITAL_WIDGETS.filter((w) => w.transmits === 'starts')) {
+      const spec = WIDGET_CATALOG.get(d.id)!
+      for (const f of d.frames) expect(widgetAllowed(spec, f), `${d.id} in ${f}`).toBe(true)
+      for (const f of ['ft', 'phone', 'free'] as const) expect(widgetAllowed(spec, f), `${d.id} in ${f}`).toBe(false)
+    }
     for (const id of senders) {
       const spec = WIDGET_CATALOG.get(id)!
       expect(widgetAllowed(spec, 'ft'), id).toBe(true)

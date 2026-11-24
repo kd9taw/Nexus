@@ -34,6 +34,10 @@ export const DIGITAL_FRAME_PANES = [
   // JTTY: WSJT-X's two panes, All decodes (its head: RX armed, Lower case, Include time, Erase, Decode) and QSO frequency.
   'jttyAll',
   'jttyQso',
+  // Tempo: the stations (App's list), the conversation's thread, band activity (App's decodes rail).
+  'tempoStations',
+  'tempoConversation',
+  'tempoBandActivity',
 ] as const
 export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 

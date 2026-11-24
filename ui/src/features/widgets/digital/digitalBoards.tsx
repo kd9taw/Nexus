@@ -161,3 +161,22 @@ export const JTTY_BOARD: Board = {
     xl: layout(4, [cell(0, 0, ['jttyAll']), cell(1, 0, ['jttyQso']), cell(2, 0, ['recall', 'spotsBoard']), cell(3, 0, ['neededBoard'])], [1.3, 1, 0.9, 0.75]),
   },
 }
+
+/** Tempo's head: the radio line, then the waterfall, one row each. */
+const TEMPO_HEAD = layout(1, [cell(0, 0, ['radioLine']), cell(0, 1, ['waterfall'])])
+
+/** TEMPO'S FACTORY BOARD: the stations, the conversation, band activity, as the three-pane screen stood. Below md the
+ *  conversation and band activity share a tabbed cell; at xs all three do. */
+export const TEMPO_BOARD: Board = {
+  v: 1,
+  id: 'factory:tempo',
+  name: '',
+  frame: 'tempo',
+  head: { xs: TEMPO_HEAD },
+  headFill: RTTY_BOARD.headFill,
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['tempoConversation', 'tempoStations', 'tempoBandActivity'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['tempoStations']), cell(1, 0, ['tempoConversation', 'tempoBandActivity'], 1, 1, true)], [0.8, 1.4]),
+    md: layout(3, [cell(0, 0, ['tempoStations']), cell(1, 0, ['tempoConversation']), cell(2, 0, ['tempoBandActivity'])], [0.85, 1.4, 1]),
+  },
+}

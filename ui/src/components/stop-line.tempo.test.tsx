@@ -12,6 +12,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup, screen, within } from '@testing-library/react'
 import { TempoHeader } from './TempoHeader'
 import { Conversation } from './Conversation'
+import { TempoFrame } from './TempoFrame'
+import { TEMPO_BOARD } from '../features/widgets/digital/digitalBoards'
 import { snap } from './stop-line.testkit'
 import type { Settings } from '../types'
 
@@ -53,7 +55,7 @@ function header() {
 function conversation(peer: string | null) {
   return (
     <Conversation
-      conversation={undefined}
+      conversation={null}
       peer={peer}
       radio={snap.radio}
       mode={'chat' as never}
@@ -99,5 +101,50 @@ describe('THE STOP LINE ON TEMPO', () => {
     // Stop TX is the strip's, and carries the stop layer's marker.
     const stop = within(document.querySelector('.cockpit-txstrip')!).getByRole('button', { name: /^stop tx$/i })
     expect(stop.getAttribute('data-stop-control')).toBe('stop-tx')
+  })
+
+  const WIDGETS = [...new Set([...Object.values(TEMPO_BOARD.layouts), ...Object.values(TEMPO_BOARD.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? []))]
+  const frame = (peer: string | null, hide: string[]) => (
+    <TempoFrame
+      snap={tempoSnap}
+      active
+      tier="TempoFast"
+      onTierChange={() => {}}
+      bandPlan={[]}
+      onSetFrequency={() => {}}
+      onSetTxLevel={() => {}}
+      onToggleCqRun={() => {}}
+      onResumeCqRun={() => {}}
+      onSetTxEnabled={() => {}}
+      onSetTune={() => {}}
+      onAtuTune={() => {}}
+      onHaltTx={() => {}}
+      onSetHoldTxFreq={() => {}}
+      conversation={null}
+      peer={peer}
+      macros={MACROS}
+      onSend={() => {}}
+      onBroadcast={() => {}}
+      onCallCq={() => {}}
+      beaconOn={false}
+      onToggleBeacon={() => {}}
+      onToggleRoam={() => {}}
+      onRoamSettings={() => {}}
+      waterfall={<div className="waterfall-wrap" />}
+      stations={<aside className="station-list panel" />}
+      bandActivity={<aside className="right-rail panel" />}
+      hide={hide}
+    />
+  )
+  it('the sweep reads a real board: it holds every widget of Tempo’s board', () => {
+    expect(WIDGETS.sort()).toEqual(['radioLine', 'tempoBandActivity', 'tempoConversation', 'tempoStations', 'waterfall'])
+  })
+  it.each([[[]] as [string[]], ...WIDGETS.map((w) => [[w]] as [string[]]), [WIDGETS]])('in its board frame, with %j hidden: Stop TX and Tune in the frame’s strip', (hide) => {
+    for (const peer of [null, 'W1ABC']) {
+      render(frame(peer, hide))
+      holdsTheLine(`Tempo's frame, ${peer ?? 'launchpad'}, ${hide.join('+') || 'nothing'} hidden`)
+      expect(document.querySelector('main.board-frame[data-frame="tempo"] > .cockpit-txstrip .op-btn.stop')).not.toBeNull()
+      cleanup()
+    }
   })
 })
