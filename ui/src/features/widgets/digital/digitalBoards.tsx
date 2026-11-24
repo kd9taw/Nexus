@@ -20,7 +20,7 @@ import type { BoardCell, BoardLayout, BoardTier, ResolvedItem } from '../../boar
 import type { Board } from '../../boards/boardSchema'
 import { widgetById } from '../registry'
 import { WidgetView } from '../WidgetView'
-import { FRAME_ONLY, isDigitalFramePane, useDigitalFramePanes } from './digitalFrame'
+import { isDigitalFramePane, useDigitalFramePanes } from './digitalFrame'
 
 /** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. A column is kept where
  *  some cell starts in it (so a cell beside a hidden one takes its row's width); a row where some cell stands in it
@@ -68,10 +68,10 @@ export function digitalBoardShown(base: Board, shown: (widget: string) => boolea
 /** One widget where a digital frame stands (see the header). */
 function DigitalFrameItem({ widget, instance }: { widget: string; instance: string }) {
   const panes = useDigitalFramePanes()
-  if (isDigitalFramePane(widget)) {
-    if (widget in panes) return <>{panes[widget]}</>
-    if (FRAME_ONLY.includes(widget)) return null
-  }
+  // The frame's own element wherever it hands one over (its panes, and a shared id it fills itself, as SSTV's large
+  // TX meters pane on its own record); a frame-only id it does not hand over draws nothing.
+  if (widget in panes) return <>{panes[widget]}</>
+  if (isDigitalFramePane(widget)) return null
   const entry = widgetById(widget)
   if (!entry) return null
   if (entry.source === 'box') return <WidgetView id={widget} instance={instance} />

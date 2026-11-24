@@ -181,7 +181,8 @@ const REACH_END = `(async () => {
   const warn = s.querySelector('.sstv-tx-notice.warn')
   if (!warn) alarms.push('the composer warning never appeared')
   else if (!(await reach(warn))) alarms.push('the composer warning is hidden')
-  const alert = s.querySelector(':scope > .sstv-tx-bar [role=alert]')
+  // The bar's alert, or in the board frame the strip's note, where the frame says it.
+  const alert = s.querySelector(':scope > .sstv-tx-bar [role=alert]') ?? s.querySelector(':scope > .cockpit-txstrip .dstrip-note [role=alert]')
   if (!alert) alarms.push('the bar alert never appeared')
   else {
     for (const where of ['top', 'end']) {

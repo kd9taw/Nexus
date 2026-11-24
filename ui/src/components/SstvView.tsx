@@ -2531,7 +2531,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             loop CUT SHORT on the air (transmit went off under it, or a tune, a radio switch or
             another stop ended its transmission), says so here, beside Send, until the next
             picture keys: the engine's own sentence, like the RTTY, PSK and CW keyer warnings. */}
-        {!sending && txNotice && (
+        {/* In the board frame the strip's NOTE cell says it (it stays parked where the bar may be squeezed). */}
+        {!framed && !sending && txNotice && (
           <div className="cw-keyer-warn" role="alert">
             ⚠ {txNotice}
           </div>
@@ -2628,6 +2629,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           void haltTx()
         }}
         alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        // A picture the engine dropped or cut short: the bar said it; in the frame the strip's note does, parked.
+        note={!sending && txNotice ? <span className="sstv-tx-dropped" role="alert">⚠ {txNotice}</span> : undefined}
         power={<CockpitPower power={sstvPower()} />}
         meters={<TxMeters radio={snap.radio} strip digital />}
         metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
