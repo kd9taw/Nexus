@@ -1744,7 +1744,7 @@ describe('THE DIGITAL SCREENS’ GUTTERS: a wrapper that is no box hands the fra
   it('hands the frame an 8 px side inset and a 4 px gap, through the two inputs the frame reads', () => {
     expect(classWinner('digital-screen', blockDecl('--free-board-inset'))?.value).toBe('8px')
     expect(classWinner('digital-screen', blockDecl('--free-board-gap'))?.value).toBe('4px')
-    expect(classWinner('board-frame', blockDecl('--board-inset'))?.value, 'control: the frame reads the handed inset').toBe('var(--free-board-inset, 16px)')
+    expect(classWinner('board-frame', blockDecl('--board-inset'))?.value, 'control: the frame reads the handed inset').toBe('var(--free-board-inset, 8px)')
   })
 
   it('hands the strip its TIGHT padding on every window, through the input the strip’s own rule reads', () => {

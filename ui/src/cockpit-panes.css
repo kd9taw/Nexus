@@ -1702,8 +1702,9 @@
 
    THE FRAME (`.board-frame`) is the cockpit shell's successor and is built the same way: a bounded
    flex column whose own `overflow-y: auto` is the deficit valve, inset from the window's top and bottom by the
-   board's own gap and from its sides by the cockpits' own inset (`--board-inset`, 16 px: the operator's "width and
-   height to be consistent", so FT's waterfall and feeds stand as wide as every other mode's). Its children, in an order fixed in
+   board's own gap and from its sides by the cockpits' own inset (`--board-inset`, 8 px: the operator's "width and
+   height to be consistent", so FT's, Phone's and CW's waterfalls and feeds stand as wide as every other mode's; the
+   digital frames' space pass took theirs to 8 px, and the operator chose to bring these to it, 2026-11-24). Its children, in an order fixed in
    code (features/boards/frames): the HEAD (the radio line, the waterfall: widgets), the TRANSMIT
    STRIP, the CANVAS, the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
    `.cockpit-txdock` above, drawn as direct children of the frame: nothing here restyles them, so
@@ -1792,7 +1793,7 @@
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
   scroll-padding-bottom: var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))));
   --board-gap: var(--free-board-gap, 6px);
-  --board-inset: var(--free-board-inset, 16px);
+  --board-inset: var(--free-board-inset, 8px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
 }
