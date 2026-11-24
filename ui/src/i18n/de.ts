@@ -9349,6 +9349,7 @@ export const DE: PartialCatalog = {
   "settings.js8.style.pane.rx": "RX-Fenster",
   "settings.js8.style.pane.lists": "Bandaktivität und Rufzeichenliste",
   "settings.js8.style.pane.compose": "Eingabefeld",
+  "settings.js8.style.sample.compose": "Beispiel des Eingabefelds",
   "settings.js8.style.color.rxBg": "Hintergrund",
   "settings.js8.style.color.rxFg": "Empfangener Text",
   "settings.js8.style.color.txFg": "Gesendeter Text",

@@ -3180,6 +3180,7 @@ export const FR: PartialCatalog = {
   "settings.js8.style.pane.rx": "Volet RX",
   "settings.js8.style.pane.lists": "Activité de bande et la liste d’indicatifs",
   "settings.js8.style.pane.compose": "Zone de saisie",
+  "settings.js8.style.sample.compose": "Exemple de la zone de message",
   "settings.js8.style.color.rxBg": "Fond",
   "settings.js8.style.color.rxFg": "Texte reçu",
   "settings.js8.style.color.txFg": "Texte émis",

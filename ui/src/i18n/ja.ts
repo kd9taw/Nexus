@@ -8839,6 +8839,7 @@ export const JA: PartialCatalog = {
   "settings.js8.style.pane.rx": "RX 欄",
   "settings.js8.style.pane.lists": "バンドアクティビティとコールサイン一覧",
   "settings.js8.style.pane.compose": "入力欄",
+  "settings.js8.style.sample.compose": "入力欄の見本",
   "settings.js8.style.color.rxBg": "背景",
   "settings.js8.style.color.rxFg": "受信テキスト",
   "settings.js8.style.color.txFg": "送信テキスト",

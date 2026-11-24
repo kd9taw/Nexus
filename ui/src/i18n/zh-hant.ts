@@ -9964,6 +9964,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.js8.style.pane.rx": "接收窗格",
   "settings.js8.style.pane.lists": "波段活動與呼號清單",
   "settings.js8.style.pane.compose": "撰寫框",
+  "settings.js8.style.sample.compose": "輸入框範例",
   "settings.js8.style.color.rxBg": "背景",
   "settings.js8.style.color.rxFg": "接收文字",
   "settings.js8.style.color.txFg": "發射文字",

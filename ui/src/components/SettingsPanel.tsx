@@ -9675,10 +9675,11 @@ export function SettingsPanel({
                 </div>
 
                 <div className="settings-field">
-                  <span className="settings-label">Best caller (auto-CQ pick)</span>
+                  <span className="settings-label" id="settings-best-caller-label">Best caller (auto-CQ pick)</span>
                   <div className="settings-input-row">
                     <select
                       className="settings-input"
+                      aria-labelledby="settings-best-caller-label"
                       value={form.bestCaller || 'first'}
                       onChange={(e) => update('bestCaller', e.target.value)}
                     >

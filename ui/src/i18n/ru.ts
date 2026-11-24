@@ -10472,6 +10472,7 @@ export const RU: PartialCatalog = {
   "settings.js8.style.pane.rx": "Панель RX",
   "settings.js8.style.pane.lists": "«Активность диапазона» и список позывных",
   "settings.js8.style.pane.compose": "Поле ввода сообщения",
+  "settings.js8.style.sample.compose": "Образец поля ввода",
   "settings.js8.style.color.rxBg": "Фон",
   "settings.js8.style.color.rxFg": "Принятый текст",
   "settings.js8.style.color.txFg": "Переданный текст",

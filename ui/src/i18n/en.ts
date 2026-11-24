@@ -13748,6 +13748,7 @@ export const EN = {
   'settings.js8.style.pane.rx': 'RX pane',
   'settings.js8.style.pane.lists': 'Band activity and the call list',
   'settings.js8.style.pane.compose': 'Compose box',
+  'settings.js8.style.sample.compose': 'Compose box sample',
   'settings.js8.style.color.rxBg': 'Background',
   'settings.js8.style.color.rxFg': 'Received text',
   'settings.js8.style.color.txFg': 'Transmitted text',

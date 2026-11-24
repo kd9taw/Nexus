@@ -10543,6 +10543,7 @@ export const IT: PartialCatalog = {
   "settings.js8.style.pane.rx": "Riquadro RX",
   "settings.js8.style.pane.lists": "Attività di banda e lista nominativi",
   "settings.js8.style.pane.compose": "Casella di composizione",
+  "settings.js8.style.sample.compose": "Esempio della casella di composizione",
   "settings.js8.style.color.rxBg": "Sfondo",
   "settings.js8.style.color.rxFg": "Testo ricevuto",
   "settings.js8.style.color.txFg": "Testo trasmesso",
