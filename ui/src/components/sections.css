@@ -473,6 +473,8 @@
 }
 .sats-toolbar .sats-track-stop {
   flex: none;
+  /* A target the size of the toolbar's other controls, inside the badge's own ring. */
+  min-height: calc(var(--touch) - 6px);
   padding: 2px 8px;
   border: 1px solid var(--band-marginal);
   border-radius: 999px;
