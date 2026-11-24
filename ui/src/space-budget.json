@@ -572,12 +572,11 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 58.4,
-          "unalloc": 7.4,
-          "top": 194,
+          "content": 68.8,
+          "unalloc": 0,
+          "top": 117,
           "bottom": 0,
           "strips": {
-            ".cockpit-header": 64,
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 62,
             ".shell-bar": 37,
@@ -587,12 +586,11 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 66.3,
-          "unalloc": 10.3,
-          "top": 197,
-          "bottom": 98,
+          "content": 74.9,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 80,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 70,
             ".shell-bar": 44,
@@ -602,14 +600,13 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 72.9,
-          "unalloc": 7.7,
-          "top": 197,
-          "bottom": 110,
+          "content": 80,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 88,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 80,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -617,14 +614,13 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 74,
-          "unalloc": 6.6,
-          "top": 197,
-          "bottom": 110,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -632,14 +628,13 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 76.8,
-          "unalloc": 5.8,
-          "top": 197,
-          "bottom": 110,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -647,14 +642,13 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 82.3,
-          "unalloc": 5.2,
-          "top": 197,
-          "bottom": 110,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -662,14 +656,13 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 82.7,
-          "unalloc": 4.8,
-          "top": 197,
-          "bottom": 110,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -796,9 +789,9 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 52,
-          "unalloc": 33.4,
-          "top": 208,
+          "content": 74.1,
+          "unalloc": 0.9,
+          "top": 147,
           "bottom": 11,
           "strips": {
             ".cockpit-txstrip": 35,
@@ -809,9 +802,9 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 61.3,
-          "unalloc": 26.9,
-          "top": 213,
+          "content": 77.9,
+          "unalloc": 0.8,
+          "top": 171,
           "bottom": 13,
           "strips": {
             ".cockpit-txstrip": 40,
@@ -822,12 +815,12 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 69.2,
-          "unalloc": 21.6,
-          "top": 217,
+          "content": 84,
+          "unalloc": 0.6,
+          "top": 171,
           "bottom": 13,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -835,12 +828,12 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 73.4,
-          "unalloc": 17.7,
-          "top": 217,
+          "content": 84.6,
+          "unalloc": 0.4,
+          "top": 171,
           "bottom": 13,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -848,12 +841,12 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 76,
-          "unalloc": 16,
-          "top": 217,
+          "content": 86.1,
+          "unalloc": 0.4,
+          "top": 171,
           "bottom": 13,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -861,12 +854,12 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 79.2,
-          "unalloc": 14.9,
-          "top": 217,
+          "content": 89.6,
+          "unalloc": 0.4,
+          "top": 171,
           "bottom": 13,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -874,12 +867,12 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 81.8,
-          "unalloc": 12.3,
-          "top": 217,
+          "content": 89.7,
+          "unalloc": 0.3,
+          "top": 171,
           "bottom": 13,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
             ".shell-row": 34
           },
