@@ -120,6 +120,8 @@ const STOPS = `(async () => {
 const ORDER = `(async () => {
   const s = document.querySelector(${JSON.stringify(SEL)}); const col = s.querySelector('.cockpit-col')
   s.scrollTop = s.scrollHeight; if (col) col.scrollTop = col.scrollHeight
+  // In the board frame a stack scrolls in its own cell: each to its end, as the column was.
+  for (const c of s.querySelectorAll('.board-cell')) c.scrollTop = c.scrollHeight
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const box = (sel) => { const e = s.querySelector(sel); return e ? e.getBoundingClientRect() : null }
   const comp = box('[data-pane="txcompose"]'), gal = box('[data-pane="gallery"]'), met = box('[data-pane="txMetersPane"]'), bar = box(':scope > .sstv-tx-bar')
@@ -320,12 +322,14 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
     await sleep(1200)
     // Check 5: the waterfall's divider, by real keys.
     m.divider = await (async () => {
-      const at = await evaluate(`(() => { const s = document.querySelector(${JSON.stringify(SEL)}); s.scrollTop = 0; const d = s.querySelector(':scope > .pane-splitter'); const st = s.querySelector(':scope > .sstv-canvas'); if (!d || !st) return null; if (getComputedStyle(d).display === 'none') return { hidden: true }; d.focus({ preventScroll: true }); return { h: Math.round(st.getBoundingClientRect().height), travel: Number(d.getAttribute('aria-valuemax')) - Number(d.getAttribute('aria-valuemin')) } })()`)
+      const at = await evaluate(`(() => { const s = document.querySelector(${JSON.stringify(SEL)}); s.scrollTop = 0; const d = s.querySelector(':scope > .pane-splitter') ?? s.querySelector('.board-head-seam'); const st = s.querySelector(':scope > .sstv-canvas') ?? s.querySelector(':scope > .board-head'); if (!d || !st) return null; if (getComputedStyle(d).display === 'none') return { hidden: true }; d.focus({ preventScroll: true }); return { h: Math.round(st.getBoundingClientRect().height), travel: Number(d.getAttribute('aria-valuemax')) - Number(d.getAttribute('aria-valuemin')) } })()`)
       if (at == null) return { none: true }
       if (at.hidden) return { hidden: true }
       const travel = at.travel
       // Up: a stock stage on a short window already stands at the most its neighbours' floors leave it.
-      const h = () => evaluate(`Math.round(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas').getBoundingClientRect().height)`)
+      // The stage the divider sizes: the view's RX stage, or in the board frame the head (the waterfall's row).
+      const stage = `(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas') ?? document.querySelector(${JSON.stringify(SEL)} + ' > .board-head'))`
+      const h = () => evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       for (let i = 0; i < 3; i++) await key('ArrowUp', 'ArrowUp', 38)
       await sleep(200)
       let grown = await h()
@@ -333,7 +337,7 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
       if (grown === at.h) { for (let i = 0; i < 3; i++) await key('ArrowDown', 'ArrowDown', 40); await sleep(200); grown = await h() }
       await key('Backspace', 'Backspace', 8)
       await sleep(200)
-      const back = await evaluate(`Math.round(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas').getBoundingClientRect().height)`)
+      const back = await evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       return { at: at.h, grown, back, travel }
     })()
     return m

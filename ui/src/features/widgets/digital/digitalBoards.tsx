@@ -192,8 +192,9 @@ export const SSTV_BOARD: Board = {
   head: { xs: PSK_HEAD },
   headFill: RTTY_BOARD.headFill,
   layouts: {
-    xs: layout(1, [cell(0, 0, ['sstvReceive', 'sstvGallery', 'sstvComposer', 'txMetersPane'], 1, 1, true)]),
-    sm: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['sstvGallery', 'sstvComposer', 'txMetersPane'], 1, 1, true)], [1.2, 1]),
+    // Below md the composer is never a tab: its warnings must be reachable by scrolling, not behind a tab.
+    xs: layout(1, [cell(0, 0, ['sstvReceive', 'txMetersPane', 'sstvGallery', 'sstvComposer'])]),
+    sm: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['txMetersPane', 'sstvGallery', 'sstvComposer'])], [1.2, 1]),
     md: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['txMetersPane', 'sstvGallery', 'sstvComposer'])], [1.2, 1]),
   },
 }
