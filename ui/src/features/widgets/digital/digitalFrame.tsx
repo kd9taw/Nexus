@@ -29,6 +29,8 @@ export const DIGITAL_FRAME_PANES = [
   // RTTY: the decoded text (its head: RX armed, AFC, Re-tune, Clear) and the crossed-ellipse tuning scope.
   'rttyStream',
   'rttyTuning',
+  // PSK: the decoded text (its head: RX armed, the carrier and AFC, Re-acquire, Clear).
+  'pskStream',
 ] as const
 export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 

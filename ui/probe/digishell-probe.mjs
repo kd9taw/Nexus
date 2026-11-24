@@ -110,13 +110,14 @@ const SIZES = [
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
 const SMALL = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null]]
-// RTTY stands in its board frame: the same checks, on the frame (`main.board-frame`), which has no cockpit header to pin.
-const VIEWS = [['SSTV', 'sstv', 'main.sstv-view', SIZES, true], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]', SIZES, true],
-  ['PSK', 'psk', 'main.psk-cockpit', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
+// RTTY and PSK stand in their board frames, as FT does: they are check 8's below (the frame has no cockpit header to
+// pin, fold under or cover from); the stopvisible probe holds their stops through the frame's scroll.
+const VIEWS = [['SSTV', 'sstv', 'main.sstv-view', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
   ['JS8', 'js8', 'main.js8-cockpit', SMALL, true], ['JTTY', 'jtty', 'main.jtty-cockpit', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
-/** Check 8's other screen, which has none of the rest to run (Operate has no `.cockpit-txstrip`). */
-const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]']]
+/** Check 8's other screens, the ones in a board frame, whose ⊞ Panels is in the shell's row: FT (it has no
+ *  `.cockpit-txstrip`), RTTY and PSK. */
+const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]'], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]'], ['PSK', 'psk', 'main.board-frame[data-frame="psk"]']]
 const COVER_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60
@@ -141,8 +142,7 @@ const TOAST_SEEN = '.ui-toast { pointer-events: auto !important }'
  *  now draws as this same window. */
 const TOASTED = [['CW', 'cw', 'main.cw-cockpit', [BELOW_FLOOR, '100']], ['CW', 'cw', 'main.cw-cockpit', [FLOOR_150, '100']],
   ['Phone', 'phone', 'main.phone-cockpit', [offMatrix(400, 457), '100']], ['JS8', 'js8', 'main.js8-cockpit', [offMatrix(400, 457), '100']],
-  ['CW', 'cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(514, 342), '100']],
-  ['PSK', 'psk', 'main.psk-cockpit', [offMatrix(731, 411), '100']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(514, 342), '100']],
+  ['CW', 'cw', 'main.cw-cockpit', [offMatrix(400, 457), '100']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(514, 342), '100']],
   ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(400, 457), '100']], ['JTTY', 'jtty', 'main.jtty-cockpit', [offMatrix(731, 411), '100']]]
 /** Check 15: the clicked mode button's centre, the shell at the top and every notice gone (null where none can be clicked). */
 const clickTarget = (sel) => `(async () => {
@@ -897,18 +897,18 @@ try {
   if (caught.length === 0) red('CONTROL FAILED — a header forced to stick on top covered nothing the probe could see; check 1 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught[0]} (caught)`)
   const size2 = [LAPTOP, '100']
-  const m2 = await measureAt('psk', 'main.psk-cockpit', size2, NO_LIFT)
-  const caught2 = m2 ? reds(`PSK at ${tagOf(size2)} (lift removed)`, m2).filter((r) => r.includes('items covered')) : []
+  const m2 = await measureAt('sstv', 'main.sstv-view', size2, NO_LIFT)
+  const caught2 = m2 ? reds(`SSTV at ${tagOf(size2)} (lift removed)`, m2).filter((r) => r.includes('items covered')) : []
   if (caught2.length === 0) red('CONTROL FAILED — a header held under the strip with its menu open covered no item; check 4 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught2[0]} (caught)`)
   const size3 = [TINY, '100']
-  const m3 = await measureAt('psk', 'main.psk-cockpit', size3, NO_FOLD, false)
-  const caught3 = m3 ? reds(`PSK at ${tagOf(size3)} (fold removed)`, m3).filter((r) => r.includes('stop or send control not reachable')) : []
+  const m3 = await measureAt('jtty', 'main.jtty-cockpit', size3, NO_FOLD, false)
+  const caught3 = m3 ? reds(`JTTY at ${tagOf(size3)} (fold removed)`, m3).filter((r) => r.includes('stop or send control not reachable')) : []
   if (caught3.length === 0) red('CONTROL FAILED — a dock kept whole where it does not fit covered no stop or send control; check 5 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught3[0]} (caught)`)
   const size4 = [offMatrix(400, 457), '100']
-  const m4 = await measureAt('psk', 'main.psk-cockpit', size4, NO_CLAMP)
-  const caught4 = m4 ? reds(`PSK at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
+  const m4 = await measureAt('sstv', 'main.sstv-view', size4, NO_CLAMP)
+  const caught4 = m4 ? reds(`SSTV at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
   if (caught4.length === 0) red('CONTROL FAILED — an unclamped ⊞ Panels menu stayed inside the window; check 4 cannot see an overhang')
   else console.log(`digishell-probe: CONTROL — ${caught4[0]} (caught)`)
   const size5 = [FLOOR_150, '100']
@@ -927,8 +927,8 @@ try {
   if (caught7.length === 0) red('CONTROL FAILED — a menu held to 20 px passed as tall enough; the short-menu check cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught7[0]} (caught)`)
   const size8 = [TINY, '100']
-  const m8 = await measureAt('psk', 'main.psk-cockpit', size8, KEEP_OVER_ALL, false, true)
-  const caught8 = m8 ? focusReds(`PSK at ${tagOf(size8)} (keep row planted over the shell)`, m8).filter((r) => r.includes('hidden on')) : []
+  const m8 = await measureAt('jtty', 'main.jtty-cockpit', size8, KEEP_OVER_ALL, false, true)
+  const caught8 = m8 ? focusReds(`JTTY at ${tagOf(size8)} (keep row planted over the shell)`, m8).filter((r) => r.includes('hidden on')) : []
   if (caught8.length === 0) red('CONTROL FAILED — a keep row planted over the whole shell hid no focused control; check 9 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught8[0].slice(0, 110)} (caught)`)
   const size9 = [TINY, '100']

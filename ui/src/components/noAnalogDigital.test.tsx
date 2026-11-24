@@ -37,7 +37,7 @@ import { TxMeters, TxMetersPane } from './TxMeters'
 import { TempoHeader } from './TempoHeader'
 import { ZeroBeat } from './ZeroBeat'
 import { OperateCockpit } from './OperateCockpit'
-import { CASE_SNAPS, boxSource, js8, jtty, panelsWith, psk, rtty, rttyFramed, settle, snap, sstv, type Case } from './stop-line.testkit'
+import { CASE_SNAPS, boxSource, js8, jtty, panelsWith, psk, pskFramed, rtty, rttyFramed, settle, snap, sstv, type Case } from './stop-line.testkit'
 import type { AppSnapshot, Tier } from '../types'
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -201,6 +201,7 @@ const COCKPITS: Array<[string, DigitalView, () => void]> = [
   keyed(rtty),
   // …and the board frames each digital screen stands in (strip, dock and frame panes): every one has its own case.
   keyed(rttyFramed),
+  keyed(pskFramed),
   keyed(psk),
   keyed(jtty),
   keyed(js8),

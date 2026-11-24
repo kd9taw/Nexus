@@ -1027,7 +1027,7 @@ const OWN_ESC_SCREENS: EscScreen[] = [
   { view: 'cw', area: 'dx', drawn: () => shown('main.cw-cockpit'), esc: ['stop_cw', 'halt_tx'] },
   // RTTY and PSK are on the air in this fixture, so their own stop goes first.
   { view: 'rtty', area: 'dx', drawn: () => shown('main.board-frame[data-frame="rtty"]'), esc: ['rtty_stop', 'halt_tx'] },
-  { view: 'psk', area: 'dx', drawn: () => shown('main.psk-cockpit'), esc: ['psk_stop', 'halt_tx'] },
+  { view: 'psk', area: 'dx', drawn: () => shown('main.board-frame[data-frame="psk"]'), esc: ['psk_stop', 'halt_tx'] },
   { view: 'js8', area: 'dx', drawn: () => shown('main.js8-cockpit'), esc: ['halt_tx'] },
 ]
 

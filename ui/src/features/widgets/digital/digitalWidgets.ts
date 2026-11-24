@@ -18,4 +18,6 @@ export const DIGITAL_WIDGETS = [
   // RTTY: the decoded text (a feed) and the crossed-ellipse tuning scope beside the waterfall (its own width).
   { id: 'rttyStream', title: () => t('rtty.pane.stream.title'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 80, frames: ['rtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('rttyStream'), ownFrame: true },
   { id: 'rttyTuning', title: () => t('rtty.tuning.title'), role: 'fill', weight: 1, minWidthEm: 12, minHeightEm: 5, usefulWidthEm: 16, frames: ['rtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('rttyTuning'), ownFrame: true },
+  // PSK: the decoded text.
+  { id: 'pskStream', title: () => t('psk.pane.stream.title'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 80, frames: ['psk'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('pskStream'), ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]

@@ -129,3 +129,17 @@ export const RTTY_BOARD: Board = {
     xl: layout(3, [cell(0, 0, ['rttyStream']), cell(1, 0, ['recall', 'stats', 'spotsBoard']), cell(2, 0, ['recent', 'neededBoard'])], [1.6, 1, 0.8]),
   },
 }
+
+/** PSK's head: the radio line; then the waterfall and the radio's scope (ticked on), one row. */
+const PSK_HEAD = layout(2, [cell(0, 0, ['radioLine'], 2), cell(0, 1, ['waterfall']), cell(1, 1, ['rfScope'])], [2, 1])
+
+/** PSK'S FACTORY BOARD: RTTY's, with PSK's decoded text and no tuning scope. */
+export const PSK_BOARD: Board = {
+  ...RTTY_BOARD,
+  id: 'factory:psk',
+  frame: 'psk',
+  head: { xs: PSK_HEAD },
+  layouts: Object.fromEntries(
+    Object.entries(RTTY_BOARD.layouts).map(([tier, l]) => [tier, { ...l!, cells: l!.cells.map((c) => ({ ...c, items: c.items.map((i) => (i.widget === 'rttyStream' ? { key: 'pskStream', widget: 'pskStream' } : i)) })) }]),
+  ),
+}

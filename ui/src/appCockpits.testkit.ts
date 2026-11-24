@@ -192,7 +192,7 @@ export const COCKPIT_MAIN: Record<string, string> = {
   cw: 'main.cw-cockpit',
   // RTTY stands in its board frame (RttyCockpit `framed`).
   rtty: 'main.board-frame[data-frame="rtty"]',
-  psk: 'main.psk-cockpit',
+  psk: 'main.board-frame[data-frame="psk"]',
   sstv: 'main.sstv-view',
   aprs: 'main.aprs-cockpit',
   js8: 'main.js8-cockpit',

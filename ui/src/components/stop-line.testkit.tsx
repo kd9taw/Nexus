@@ -305,6 +305,14 @@ export const psk: Case<(typeof PSK_PANEL_IDS)[number]> = {
   render: (panels) => render(<PskCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** PSK IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops, swept through the same hides; the
+ *  frame draws the strip and the dock itself, outside the board. */
+export const pskFramed: Case<(typeof PSK_PANEL_IDS)[number]> = {
+  ...psk,
+  cockpit: 'PSK in its board frame',
+  render: (panels) => withFeeds(() => render(<PskCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const jtty: Case<(typeof JTTY_PANEL_IDS)[number]> = {
   cockpit: 'JTTY',
   view: 'jtty',
@@ -531,12 +539,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {
