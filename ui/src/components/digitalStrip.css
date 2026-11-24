@@ -91,3 +91,28 @@
   align-items: center;
   gap: var(--space-1);
 }
+/* METERS: the slider keeps its own width on one line; the bars take what the line leaves them (their grid's tracks
+   yield). The cell's room is the strip's free room shared with the readout, the meters taking three parts in four:
+   a meter read on the air outranks the words beside it. */
+.cockpit-txstrip-meters:has(> .dstrip-meters) {
+  flex-grow: 3;
+}
+.dstrip-meters > .cockpit-pwr {
+  flex: none;
+  white-space: nowrap;
+}
+.dstrip-meters > :not(.cockpit-pwr, .amp-strip) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* AT MD (the 1366-class frame) RTTY's Answer shows its word alone (the heard call is in its tooltip), and the
+   sequencer's status is shorter, so the strip stays one line. */
+.board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='rtty'] .rtty-auto-answer {
+  width: 5.5em;
+}
+.board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='rtty'] .rtty-answer-call {
+  display: none;
+}
+.board-frame[data-frame-tier='md'] .dstrip-state[data-strip='rtty'] .rtty-auto-status {
+  width: 4.5em;
+}

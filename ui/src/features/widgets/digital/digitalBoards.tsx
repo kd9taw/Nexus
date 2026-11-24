@@ -109,7 +109,7 @@ const layout = (cols: number, cells: BoardCell[], colWeights?: number[]): BoardL
 /** RTTY's head: the radio line; then the waterfall, the radio's scope (ticked on) and the tuning scope at its right
  *  (the operator placed it there, 2026-10-26), one row. The waterfall leads its cell at every width class, so a
  *  reflow never remounts it. */
-const RTTY_HEAD = layout(3, [cell(0, 0, ['radioLine'], 3), cell(0, 1, ['waterfall']), cell(1, 1, ['rfScope']), cell(2, 1, ['rttyTuning'])], [6, 3, 1])
+const RTTY_HEAD = layout(3, [cell(0, 0, ['radioLine'], 3), cell(0, 1, ['waterfall']), cell(1, 1, ['rfScope']), cell(2, 1, ['rttyTuning'])], [4, 3, 1])
 
 /** RTTY'S FACTORY BOARD: the decoded text first, the callsign card over Spots beside it, Needed from lg; the Stats
  *  pane and the last contacts (both ticked on) over Spots, and from xl the last contacts over Needed, so each column

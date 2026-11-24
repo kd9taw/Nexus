@@ -34,9 +34,10 @@ export type DigitalFramePaneId = (typeof DIGITAL_FRAME_PANES)[number]
 
 /** Registered widgets a digital frame always fills with its own element (or nothing), never with their self-fed
  *  form, which reads FT's stores: the radio line, the waterfall with the mode's cursors, the radio's scope, the
- *  callsign card (the log form's own card, LogEntry `recallHost`) and the Recent contacts and Stats panes that follow
- *  the log form's call. */
-export const FRAME_ONLY: readonly string[] = ['radioLine', 'waterfall', 'rfScope', 'recall', 'recent', 'stats']
+ *  callsign card (the log form's own card, LogEntry `recallHost`), the Recent contacts and Stats panes that follow
+ *  the log form's call, and the Spots and Needed boards opened on the screen's own mode (a box widget's form draws
+ *  over what App lends, which the frames do not). */
+export const FRAME_ONLY: readonly string[] = ['radioLine', 'waterfall', 'rfScope', 'recall', 'recent', 'stats', 'spotsBoard', 'neededBoard']
 
 /** What the cockpit hands over: its element for each pane it builds. An id absent is a pane the frame does not
  *  provide (a shared widget draws in its own form, a frame-only one draws nothing); `null` is provided and not shown. */

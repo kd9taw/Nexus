@@ -19,6 +19,10 @@ import { DigitalStrip } from './DigitalStrip'
 import { DockLog, KeyboardDock } from './KeyboardDock'
 import { DigitalBoardTools, DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import type { ModeClass } from '../neededFilters'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -184,6 +188,15 @@ const RTTY_WIDGET_OF: Readonly<Record<RttyPanelId, string>> = {
   recent: 'recent',
   stats: 'stats',
 }
+/** RTTY's Spots pane in its frame: the spots on the radio's band a keyboard operator works, a skimmer's RTTY decode
+ *  ('RTTY') and a human spot in a data segment, which names only its class ('Digital'); the board filters on
+ *  `submode ?? mode`, so a skimmer's FT8 decode does not show. Its own copy of the board's session filters; its chips
+ *  widen it. */
+const RTTY_SPOTS_SCOPE = 'rtty'
+const RTTY_SPOT_MODES: readonly string[] = ['RTTY', 'Digital']
+/** RTTY's Needed pane's own filter record, and what it opens on while that record is empty: the digital needs. */
+const RTTY_NEEDED_FILTERS = 'nexus.rtty.neededFilters'
+const RTTY_NEEDED_MODES: readonly ModeClass[] = ['Digital']
 /** Where RTTY's head heights are kept, per window. */
 const RTTY_HEAD_FILL_KEY = 'nexus.rtty.headFill'
 /** The grow a share of 1 stands for in the transcript | log strip pair (layout L6): the mean of
@@ -1063,6 +1076,9 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the head's stored heights, and the
   // factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by RTTY's pane ids).
   const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  // The Spots and Needed boards, self-fed (App stages them for every screen): RTTY's own copies in its frame.
+  const spotsFeed = useSpotsFeed()
+  const neededBoard = useNeededBoard()
   const [headFill, setHeadFill] = useHeadFill(RTTY_HEAD_FILL_KEY)
   const shownKey = RTTY_PANEL_IDS.filter((id) => shown(id)).join(',')
   const board = useMemo(() => {
@@ -1551,6 +1567,21 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           <div className="digital-card-host" ref={setCardHost} />
         </CockpitPaneFrame>
       ),
+      spotsBoard:
+        snap && spotsFeed ? (
+          <CockpitPaneFrame title={t('phone.pane.spots.title')} paneId="spots">
+            <div className="np-pane">
+              <SpotsPanel {...spotsFeed.board} spots={spotsFeed.rows} pane={{ scope: RTTY_SPOTS_SCOPE, modes: RTTY_SPOT_MODES, band: snap.radio.band }} fieldDay={snap.fieldDay ?? null} />
+            </div>
+          </CockpitPaneFrame>
+        ) : null,
+      neededBoard: neededBoard ? (
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="needed">
+          <div className="np-pane">
+            <NeededPanel {...neededBoard} pane={{ filterKey: RTTY_NEEDED_FILTERS, modes: RTTY_NEEDED_MODES }} />
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
       recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
       stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
     }
@@ -1611,7 +1642,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
               disabled={!auto || seqState !== 'idle' || !heardCq}
               title={!auto ? t('rtty.strip.autoOff.title') : heardCq ? t('rtty.autoAnswer.title', { call: heardCq }) : t('rtty.autoAnswer.none.title')}
             >
-              {t('rtty.autoAnswer.label')} {heardCq ?? '—'}
+              {t('rtty.autoAnswer.label')}
+              <span className="rtty-answer-call"> {heardCq ?? '—'}</span>
             </button>
           </div>
         }
