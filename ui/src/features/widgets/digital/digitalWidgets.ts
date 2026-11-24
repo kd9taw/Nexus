@@ -1,0 +1,21 @@
+// THE DIGITAL FRAME PANES' REGISTRY ENTRIES — the cockpit list's keyboard and image part (features/widgets/cockpitWidgets
+// takes this list whole). Each is a pane its cockpit builds from its own state and hands its board (digital/digitalFrame):
+// drawn exactly as the cockpit built it, by the cockpit's own pane frame (a title bar and a box), so a host draws it
+// bare; and nothing outside its own frame. None transmits: TX On, Tune, ATU, Stop TX, the arming switches, the abort,
+// the keys, the send line, the latches and Esc Stop are the frame's strip and dock, never a widget.
+//
+// Typed `as const`, so the registry's compile-time guard reads every id as written: an id that is a word of the stop
+// line's name guard does not compile.
+import { t } from '../../../i18n'
+import { WIDGET_DEFAULT_SETTINGS } from '../settings'
+import type { CockpitWidgetDef, WidgetLinks } from '../cockpitWidgets'
+import { digitalFramePane } from './digitalFrame'
+
+const SETTINGS = WIDGET_DEFAULT_SETTINGS
+const NO_LINKS: WidgetLinks = { reads: [], publishes: [] }
+
+export const DIGITAL_WIDGETS = [
+  // RTTY: the decoded text (a feed) and the crossed-ellipse tuning scope beside the waterfall (its own width).
+  { id: 'rttyStream', title: () => t('rtty.pane.stream.title'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 80, frames: ['rtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('rttyStream'), ownFrame: true },
+  { id: 'rttyTuning', title: () => t('rtty.tuning.title'), role: 'fill', weight: 1, minWidthEm: 12, minHeightEm: 5, usefulWidthEm: 16, frames: ['rtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('rttyTuning'), ownFrame: true },
+] as const satisfies readonly CockpitWidgetDef[]

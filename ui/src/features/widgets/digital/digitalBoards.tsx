@@ -96,3 +96,36 @@ export function renderDigitalWidget({ item }: BoardItemContext, scope: string): 
 export function digitalTabLabel(item: ResolvedItem): ReactNode {
   return widgetById(item.widget)?.title ?? item.key
 }
+
+// ── THE FACTORY BOARDS ────────────────────────────────────────────────────────────────────────────────────────────
+// Data in code: their ids are `factory:` ids, which nothing stored or imported can take. Each holds every pane its
+// cockpit's ⊞ Panels list can show, so a tick only shows or hides (`digitalBoardShown`), and every column ends in a
+// feed, so no column leaves a blank under its last pane. Band first, then mode, at the top left: the radio line
+// alone on the head's first row.
+const item = (widget: string): { key: string; widget: string } => ({ key: widget, widget })
+const cell = (x: number, y: number, widgets: string[], w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
+const layout = (cols: number, cells: BoardCell[], colWeights?: number[]): BoardLayout => ({ cols, cells, ...(colWeights ? { colWeights } : {}) })
+
+/** RTTY's head: the radio line; then the waterfall, the radio's scope (ticked on) and the tuning scope at its right
+ *  (the operator placed it there, 2026-10-26), one row. The waterfall leads its cell at every width class, so a
+ *  reflow never remounts it. */
+const RTTY_HEAD = layout(3, [cell(0, 0, ['radioLine'], 3), cell(0, 1, ['waterfall']), cell(1, 1, ['rfScope']), cell(2, 1, ['rttyTuning'])], [6, 3, 1])
+
+/** RTTY'S FACTORY BOARD: the decoded text first, the callsign card over Spots beside it, Needed from lg; the Stats
+ *  pane and the last contacts (both ticked on) over Spots, and from xl the last contacts over Needed, so each column
+ *  still ends in a feed. Below md the second column is one tabbed cell, and at xs the whole canvas is. */
+export const RTTY_BOARD: Board = {
+  v: 1,
+  id: 'factory:rtty',
+  name: '',
+  frame: 'rtty',
+  head: { xs: RTTY_HEAD },
+  headFill: { md: 8, lg: 10.7, xl: 13, xxl: 13, xxxl: 13 },
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['rttyStream', 'recall', 'spotsBoard', 'neededBoard', 'stats', 'recent'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['rttyStream']), cell(1, 0, ['recall', 'spotsBoard', 'neededBoard', 'stats', 'recent'], 1, 1, true)], [1.4, 1]),
+    md: layout(2, [cell(0, 0, ['rttyStream']), cell(1, 0, ['recall', 'stats', 'recent', 'spotsBoard'])], [1.7, 1]),
+    lg: layout(3, [cell(0, 0, ['rttyStream']), cell(1, 0, ['recall', 'stats', 'recent', 'spotsBoard']), cell(2, 0, ['neededBoard'])], [1.6, 1, 0.75]),
+    xl: layout(3, [cell(0, 0, ['rttyStream']), cell(1, 0, ['recall', 'stats', 'spotsBoard']), cell(2, 0, ['recent', 'neededBoard'])], [1.6, 1, 0.8]),
+  },
+}

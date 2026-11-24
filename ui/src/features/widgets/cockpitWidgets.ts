@@ -49,6 +49,7 @@ import {
 import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
 import { RADIO_WIDGETS } from './radio/radioWidgets'
+import { DIGITAL_WIDGETS } from './digital/digitalWidgets'
 import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
 
 /** A value on the widgets' selection bus. */
@@ -124,6 +125,8 @@ export const COCKPIT_WIDGETS = [
   { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'phone', 'cw', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
   // The Phone and CW radio readouts (features/widgets/radio/radioWidgets).
   ...RADIO_WIDGETS,
+  // The keyboard and image cockpits' own panes (features/widgets/digital/digitalWidgets).
+  ...DIGITAL_WIDGETS,
   // The Conditions map (features/widgets/conditions): a free board's widget. A double-click works a station
   // through App's handler (moves the rig, opens a cockpit, keys nothing), as the boxes' Work does.
   { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true },
