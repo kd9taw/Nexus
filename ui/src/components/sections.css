@@ -29,6 +29,11 @@
   min-width: 0;
   padding: 6px 10px;
 }
+/* One line whichever sheet loads last: the toolbar is also a `.log-toolbar`, which the Logbook's sheet lets wrap, and
+   that sheet can load after this one (it comes with the Logbook module). Two classes, so order cannot decide it. */
+.log-toolbar.section-toolbar {
+  flex-wrap: nowrap;
+}
 .section-toolbar > .section-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -450,9 +455,8 @@
    accent rule (the calm selection look). In a place the bird list and the globe fill their box.
    Colour: the ■ stop keeps its amber (it stops the rotor and Doppler: MEANING), the badge its accent ring (a
    tracking state: MEANING); the tabs and the toolbar are neutral. */
-/* One line, whatever loads after this sheet: the Logbook's sheet lets its own toolbar wrap (`.log-toolbar`). */
+/* The work half after the finding half, the line not spread (the Logbook's sheet spreads its own toolbar). */
 .sats-toolbar.section-toolbar {
-  flex-wrap: nowrap;
   justify-content: flex-start;
 }
 .sats-toolbar > .log-actions {

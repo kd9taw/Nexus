@@ -19,11 +19,17 @@ const sheet = (...path: string[]) => readFileSync(resolve(process.cwd(), 'src', 
 const RULES = parseRules(
   [sheet('components', 'Logbook.css'), sheet('components', 'sections.css'), sheet('styles.css'), sheet('cockpit-panes.css')].join('\n').replace(/\/\*[\s\S]*?\*\//g, ''),
 )
+/** The same sheets with the Logbook's loaded AFTER the sections' — the order the running app can load them in (the
+ *  Logbook's sheet comes with the Logbook module, the sections' with the toolbar; which is imported first depends on
+ *  the import graph, not on anything these sheets control). */
+const RULES_LOGBOOK_LAST = parseRules(
+  [sheet('components', 'sections.css'), sheet('components', 'Logbook.css'), sheet('styles.css'), sheet('cockpit-panes.css')].join('\n').replace(/\/\*[\s\S]*?\*\//g, ''),
+)
 
 /** The declaration that wins `prop` on `el`: important first, then specificity, then source order. */
-function winner(el: Element, prop: string): string | null {
+function winner(el: Element, prop: string, rules = RULES): string | null {
   let best: { value: string; important: boolean; spec: readonly number[]; order: number } | null = null
-  for (const rule of RULES) {
+  for (const rule of rules) {
     if (/::/.test(rule.selector)) continue
     let hit = false
     try {
@@ -74,6 +80,9 @@ describe('a section toolbar is one line', () => {
   it('does not wrap, and its work half keeps its width while the title and the finding half give way', () => {
     section()
     expect(winner(q('.section-toolbar'), 'flex-wrap')).toBe('nowrap')
+    // …whichever of the two sheets loads last: on order alone the Logbook's `.log-toolbar { flex-wrap: wrap }` won in
+    // the running app and Needed's, Spots' and POTA/SOTA's toolbars wrapped.
+    expect(winner(q('.section-toolbar'), 'flex-wrap', RULES_LOGBOOK_LAST)).toBe('nowrap')
     expect(winner(q('.section-toolbar > .log-actions'), 'flex')).toBe('0 0 auto')
     expect(winner(q('.section-toolbar > .log-searchbar'), 'min-width')).toBe('0')
     expect(winner(q('.section-toolbar > .section-title'), 'min-width')).toBe('0')
