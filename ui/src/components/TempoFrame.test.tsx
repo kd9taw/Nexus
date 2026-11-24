@@ -8,7 +8,8 @@
 // (band activity drew the frame's title bar over its own header).
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
-import { TempoFrame } from './TempoFrame'
+import { TempoFrame, migrateTempoWaterfall } from './TempoFrame'
+import { BOARD_TIERS } from '../features/boards/boardGrid'
 import { snap } from './stop-line.testkit'
 import { css, loadSheets } from '../cssCascade.testkit'
 import type { Settings } from '../types'
@@ -78,3 +79,46 @@ describe("Tempo's board panes", () => {
     expect(container.querySelector('[data-widget="tempoBandActivity"] .pane-frame')).toBeNull()
   })
 })
+
+describe("the operator's old Tempo waterfall height", () => {
+  afterEach(() => localStorage.clear())
+  const stored = () => JSON.parse(localStorage.getItem('nexus.tempo.headFill') ?? 'null') as Record<string, number> | null
+
+  it('is carried into the head height once, for every width class, in em of this window', () => {
+    localStorage.setItem('nexus.split.tempo.waterfall', '20')
+    // 20 % of an 800 px window is 160 px: 10 em at 16 px.
+    expect(migrateTempoWaterfall(800, 16)).toBe(true)
+    expect(stored()).toEqual(Object.fromEntries(BOARD_TIERS.map((t) => [t, 10])))
+    expect(localStorage.getItem('nexus.split.tempo.waterfall'), 'the old record is left as it was').toBe('20')
+    // Once: a head height of the frame's own wins, and nothing is written again.
+    localStorage.setItem('nexus.tempo.headFill', JSON.stringify({ lg: 12 }))
+    expect(migrateTempoWaterfall(800, 16)).toBe(false)
+    expect(stored()).toEqual({ lg: 12 })
+  })
+
+  it('is clamped on load to the share of this window the head may take, and to the head’s own range', () => {
+    // 60 % stored on a tall monitor, read on a 600 px window: the head may take 30 %, 180 px, 11.25 em.
+    localStorage.setItem('nexus.split.tempo.waterfall', '60')
+    expect(migrateTempoWaterfall(600, 16)).toBe(true)
+    expect(stored()?.md).toBe(11.25)
+    localStorage.clear()
+    // 5 % of a 400 px window is 20 px, 1.25 em: the head's floor (5 em) instead.
+    localStorage.setItem('nexus.split.tempo.waterfall', '5')
+    expect(migrateTempoWaterfall(400, 16)).toBe(true)
+    expect(stored()?.md).toBe(5)
+  })
+
+  it('writes nothing where nothing usable was stored', () => {
+    expect(migrateTempoWaterfall(800, 16)).toBe(false)
+    localStorage.setItem('nexus.split.tempo.waterfall', 'tall')
+    expect(migrateTempoWaterfall(800, 16)).toBe(false)
+    expect(stored()).toBeNull()
+  })
+
+  it('reaches the head the frame draws', () => {
+    localStorage.setItem('nexus.split.tempo.waterfall', '20')
+    frame()
+    expect(stored(), 'the frame carried the old height over on mount').not.toBeNull()
+  })
+})
+

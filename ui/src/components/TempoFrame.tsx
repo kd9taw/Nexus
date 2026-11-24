@@ -3,15 +3,19 @@
 // them. App builds every element and handler it hands in, exactly as it builds them for the three-pane screen.
 //
 // WHAT IT GUARANTEES
-//   · NOTHING SENT, NOR WHEN, CHANGES. Every control is App's handler: Call CQ (one structured CQ frame), the CQ run and
-//     its Resume, the heartbeat and Roam (the strip's MODE cell, always drawn, Resume greyed unless the run is paused);
-//     the quick replies and the band keys (the dock's keys: a reply is the conversation's send, a band key the open
-//     broadcast); the message box and Send (the dock's send line, the conversation's send or the broadcast as the
-//     conversation's own composer chose). TX On, Tune, ATU, Stop TX and Hold Tx are the strip's cluster.
+//   · NOTHING SENT, NOR WHEN, CHANGES. Every control is App's handler: the CQ run's toggle and its Resume, 📣 Call CQ
+//     (the launchpad's: it STARTS the CQ run — sends a CQ now, arms TX, unpauses and resets the count, App
+//     `handleCallCq` → set_chat_cq(true) — and stands, as it did, only while no station is picked), the heartbeat and
+//     Roam (the strip's MODE cell; Resume greyed unless the run is paused); the quick replies and the band keys (the
+//     dock's keys: a reply is the conversation's send, shown with a station picked; a band key the open broadcast, shown
+//     as before only with no station picked or on the band feed); the message box and Send (the dock's send line, the
+//     conversation's send or the broadcast as the conversation's own composer chose). TX On, Tune, ATU, Stop TX and Hold
+//     Tx are the strip's cluster.
 //   · THE DOCK'S ROWS NEVER COME AND GO: with no station picked the send line is drawn and says to pick one (the
 //     launchpad had no composer, so nothing could be typed there before either).
-//   · A widget that may start a transmission (the stations' and band activity's double-click works a station) is App's
-//     own list, handed in, and stands in Tempo's frame only (registry `frames: ['tempo']`).
+//   · A widget that may start a transmission stands in Tempo's frame only (registry `frames: ['tempo']`, `transmits:
+//     'starts'`): the stations and band activity (a double-click works a station, App's own lists handed in) and the
+//     conversation (a tap on an unacknowledged message of ours sends it again).
 import { useMemo, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { AppSnapshot, BandChannel, ChatMessage, Conversation as Conv, OpMode, Settings, Tier } from '../types'
@@ -34,6 +38,9 @@ import { DigitalStrip } from './DigitalStrip'
 import { KeyboardDock } from './KeyboardDock'
 import { DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
+import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { headFillValue } from '../features/boards/boardSchema'
+import { BOARD_TIERS } from '../features/boards/boardGrid'
 
 /** Tempo's two tiers, as the header named them (tokens). */
 const TEMPO_TIERS: { tier: Tier; label: string; slot: string }[] = [
@@ -41,6 +48,35 @@ const TEMPO_TIERS: { tier: Tier; label: string; slot: string }[] = [
   { tier: 'TempoDeep', label: 'TempoDeep', slot: 'Deep' },
 ]
 const HEAD_FILL_KEY = 'nexus.tempo.headFill'
+/** The three-pane screen's waterfall height: a percentage of its workspace (PaneSeam, `--tempo-wf-h`). */
+const OLD_WATERFALL_KEY = 'nexus.split.tempo.waterfall'
+
+/** THE OPERATOR'S OLD WATERFALL HEIGHT, KEPT: the three-pane screen stored its waterfall's height as a percentage of
+ *  its workspace; the frame stores its head's fill height per width class, in em. While this window has no head height
+ *  of its own and an old height is stored, the old one is carried over, once, for every width class: the percentage of
+ *  this window's effective height, in the root's em, clamped to the head's own range and to the share of the window the
+ *  head may take (BoardCanvas `headFillCap`, the wider class's 30 %), so a height stored on a tall monitor cannot fill
+ *  a small one. The old record is left as it was. Pure but for the storage it reads and writes; returns whether it
+ *  wrote. */
+export function migrateTempoWaterfall(winH: number, fontPx: number): boolean {
+  const own = surfaceGet(HEAD_FILL_KEY)
+  if (own != null && own !== '{}') return false
+  const pct = Number(surfaceGet(OLD_WATERFALL_KEY))
+  if (!Number.isFinite(pct) || pct <= 0 || !(winH > 0) || !(fontPx > 0)) return false
+  const px = Math.min((pct / 100) * winH, 0.3 * winH)
+  const em = headFillValue(px / fontPx)
+  if (em == null) return false
+  surfaceSet(HEAD_FILL_KEY, JSON.stringify(Object.fromEntries(BOARD_TIERS.map((t) => [t, em]))))
+  return true
+}
+
+/** The window's effective height in CSS px and the root's font size, as the head reads them. */
+function windowMeasure(): [number, number] {
+  const cs = getComputedStyle(document.documentElement)
+  const vh = parseFloat(cs.getPropertyValue('--vh-eff'))
+  const font = parseFloat(cs.fontSize)
+  return [Number.isFinite(vh) && vh > 0 ? vh : window.innerHeight, Number.isFinite(font) && font > 0 ? font : 16]
+}
 
 export interface TempoFrameProps {
   snap: AppSnapshot
@@ -85,10 +121,25 @@ export interface TempoFrameProps {
   hide?: readonly string[]
 }
 
+/** A strip label as its icon and its words. At md the words step aside so the strip's note keeps room for the
+ *  transmitter's alarm (digitalStrip.css); the button's name (its aria-label) is the whole label at every width. */
+function IconWords({ label }: { label: string }) {
+  const i = label.indexOf(' ')
+  if (i <= 0) return <>{label}</>
+  return (
+    <>
+      <span aria-hidden="true">{label.slice(0, i)}</span>
+      <span className="tempo-word" aria-hidden="true">{label.slice(i)}</span>
+    </>
+  )
+}
+
 export function TempoFrame(p: TempoFrameProps) {
   const { snap } = p
   const [tuneStep, setTuneStep] = useState(100)
   const [text, setText] = useState('')
+  // Before the head reads its heights: the operator's old waterfall height, carried over once (see above).
+  useState(() => migrateTempoWaterfall(...windowMeasure()))
   const [headFill, setHeadFill] = useHeadFill(HEAD_FILL_KEY)
   const hideKey = (p.hide ?? []).join(',')
   const board = useMemo(() => {
@@ -102,6 +153,8 @@ export function TempoFrame(p: TempoFrameProps) {
   // The composer's own choice: a reply is the conversation's send, the band feed's the broadcast.
   const send = isBand ? p.onBroadcast : p.onSend
   const replies = directed ? quickRepliesFor(mode, snap.fieldDay, p.macros, false) : []
+  // The band keys ("DE <call> …"), as before: only with no station picked or on the band feed, never beside a station's replies.
+  const bandKeys = directed ? [] : p.macros.band
   const fdExchange = directed && mode === 'fieldDay' && snap.fieldDay?.event === 'wfd' ? composingText(snap.fieldDay.composing) || null : null
   const prefix = isBand && snap.mycall ? `DE ${snap.mycall} ` : ''
   const submit = (value: string) => {
@@ -171,18 +224,36 @@ export function TempoFrame(p: TempoFrameProps) {
       >
         {cq === 'off' ? t('tempo.header.cqRun.off') : cq === 'paused' ? t('tempo.header.cqRun.paused') : t('tempo.header.cqRun.on')}
       </button>
-      <button type="button" className="op-btn cq-run-btn resume" onClick={p.onResumeCqRun} disabled={cq !== 'paused'} title={t('tempo.header.cqRun.resume.title')}>
-        {t('tempo.header.cqRun.resume')}
+      <button type="button" className="op-btn cq-run-btn resume" onClick={p.onResumeCqRun} disabled={cq !== 'paused'} title={t('tempo.header.cqRun.resume.title')} aria-label={t('tempo.header.cqRun.resume')}>
+        <IconWords label={t('tempo.header.cqRun.resume')} />
       </button>
-      <button type="button" className="op-btn tempo-call-cq" onClick={p.onCallCq} title={t('tempo.cq.button')}>
-        {t('tempo.cq.button')}
-      </button>
-      <button type="button" className={`op-btn heartbeat-chip${p.beaconOn ? ' on' : ''}`} onClick={p.onToggleBeacon} aria-pressed={p.beaconOn} title={t('tempo.heartbeat.chip.title')}>
-        {p.beaconOn ? t('tempo.heartbeat.chip.on') : t('tempo.heartbeat.chip.off')}
+      {/* 📣 Call CQ starts the CQ run (see the header), and stands only while no station is picked, as on the launchpad. */}
+      {p.peer == null && (
+        <button type="button" className="op-btn tempo-call-cq" onClick={p.onCallCq} title={t('tempo.cq.button')} aria-label={t('tempo.cq.button')}>
+          <IconWords label={t('tempo.cq.button')} />
+        </button>
+      )}
+      <button
+        type="button"
+        className={`op-btn heartbeat-chip${p.beaconOn ? ' on' : ''}`}
+        onClick={p.onToggleBeacon}
+        aria-pressed={p.beaconOn}
+        title={t('tempo.heartbeat.chip.title')}
+        aria-label={p.beaconOn ? t('tempo.heartbeat.launch.on') : t('tempo.heartbeat.launch.off')}
+      >
+        {/* Its word on its face: it keys on its own schedule while on. */}
+        <IconWords label={p.beaconOn ? t('tempo.heartbeat.launch.on') : t('tempo.heartbeat.launch.off')} />
       </button>
       {p.onToggleRoam && (
-        <button type="button" className={`op-btn heartbeat-chip roam-toggle${p.roamEnabled ? ' on' : ''}`} onClick={p.onToggleRoam} aria-pressed={p.roamEnabled ?? false} title={t('roam.chip.title')}>
-          ⇄ {p.roamEnabled ? (p.roamStatus ? t('roam.chip.label.status', { status: p.roamStatus }) : t('roam.chip.label.on')) : t('roam.chip.label')}
+        <button
+          type="button"
+          className={`op-btn heartbeat-chip roam-toggle${p.roamEnabled ? ' on' : ''}`}
+          onClick={p.onToggleRoam}
+          aria-pressed={p.roamEnabled ?? false}
+          title={t('roam.chip.title')}
+          aria-label={`⇄ ${p.roamEnabled ? (p.roamStatus ? t('roam.chip.label.status', { status: p.roamStatus }) : t('roam.chip.label.on')) : t('roam.chip.label')}`}
+        >
+          <IconWords label={`⇄ ${p.roamEnabled ? (p.roamStatus ? t('roam.chip.label.status', { status: p.roamStatus }) : t('roam.chip.label.on')) : t('roam.chip.label')}`} />
         </button>
       )}
       {p.onRoamSettings && (
@@ -206,8 +277,10 @@ export function TempoFrame(p: TempoFrameProps) {
           <span className="cw-macro-label">{q}</span>
         </button>
       ))}
-      {p.macros.band.map((q, i) => (
-        <button key={`b-${q}-${i}`} type="button" className="cw-macro quick-chip tempo-band-key" title={t('tempo.band.quickbar.aria')} onClick={() => p.onBroadcast(q)}>
+      {bandKeys.map((q, i) => (
+        // On the band feed a band key is the box's own send (trimmed, the box cleared), as it was; with no station
+        // picked, the open broadcast.
+        <button key={`b-${q}-${i}`} type="button" className="cw-macro quick-chip tempo-band-key" title={t('tempo.band.quickbar.aria')} onClick={() => (isBand ? submit(q) : p.onBroadcast(q))}>
           <span className="cw-macro-label">{q}</span>
         </button>
       ))}
@@ -273,7 +346,7 @@ export function TempoFrame(p: TempoFrameProps) {
             meters={<TxMeters radio={snap.radio} strip digital />}
           />
         }
-        dock={<KeyboardDock screen="tempo" keys={keys} keyCount={replies.length + p.macros.band.length} send={sendLine} />}
+        dock={<KeyboardDock screen="tempo" keys={keys} keyCount={replies.length + bandKeys.length} send={sendLine} />}
       />
     </DigitalFrameProvider>
   )

@@ -23,10 +23,11 @@ export const DIGITAL_WIDGETS = [
   // JTTY: WSJT-X's All decodes and QSO frequency panes (a click on a confirmed call fills the Call box; it sends nothing).
   { id: 'jttyAll', title: () => t('jtty.pane.all.title'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 70, frames: ['jtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('jttyAll'), ownFrame: true },
   { id: 'jttyQso', title: () => t('jtty.pane.rx.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 6, usefulWidthEm: 60, frames: ['jtty'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('jttyQso'), ownFrame: true },
-  // Tempo: the stations and band activity work a station on a double-click (App's handler), so they may start a
-  // transmission and stand in Tempo's frame only; the conversation's thread sends nothing (its dock does).
+  // Tempo: the stations and band activity work a station on a double-click (App's handler), and the conversation's
+  // thread sends an unacknowledged message of ours again on a tap, so all three may start a transmission and stand in
+  // Tempo's frame only.
   { id: 'tempoStations', title: () => t('operate.panel.stations'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 8, usefulWidthEm: 30, frames: ['tempo'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('tempoStations'), ownFrame: true },
-  { id: 'tempoConversation', title: () => t('tempo.header.band'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 70, frames: ['tempo'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('tempoConversation'), ownFrame: true },
+  { id: 'tempoConversation', title: () => t('tempo.header.band'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 70, frames: ['tempo'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('tempoConversation'), ownFrame: true },
   { id: 'tempoBandActivity', title: () => t('shell.bandActivity.title'), role: 'fill', weight: 1, minWidthEm: 18, minHeightEm: 8, usefulWidthEm: 40, frames: ['tempo'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('tempoBandActivity'), ownFrame: true },
   // SSTV: the picture being received, the gallery and the composer (which holds no Send: that is the dock's).
   { id: 'sstvReceive', title: () => t('sstv.stage.aria'), role: 'fill', weight: 1.2, minWidthEm: 22, minHeightEm: 10, usefulWidthEm: 60, frames: ['sstv'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: digitalFramePane('sstvReceive'), ownFrame: true },

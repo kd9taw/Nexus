@@ -234,6 +234,9 @@ export const PER_SURFACE = [
   'nexus.split.psk.waterfall',
   'nexus.split.rtty.waterfall',
   'nexus.split.sstv.stage',
+  // Tempo's three-pane waterfall height (2026-10-26): read once, to carry it into Tempo's head height (TempoFrame
+  // `migrateTempoWaterfall`), a % of THIS window's workspace, the same kind.
+  'nexus.split.tempo.waterfall',
   // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
   // `nexus.view` is where it left off.
   'nexus.shell.last',

@@ -154,3 +154,10 @@
   color: var(--text-dim);
   white-space: nowrap;
 }
+
+/* TEMPO'S MODE CELL AT MD: the CQ run's Resume, 📣 Call CQ, the heartbeat and Roam show their icons alone (each button's
+   name stays its whole label), so the strip's note keeps room for the transmitter's alarm on the 1366-class window at
+   the app's own fit (780×438 at 65 %: the note had 10 px). */
+.board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='tempo'] .tempo-word {
+  display: none;
+}

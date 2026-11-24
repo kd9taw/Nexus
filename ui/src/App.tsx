@@ -3533,13 +3533,6 @@ function App() {
     </aside>
   )
 
-  // Three-pane workspace: a full-width waterfall strip under the header, then stations | center |
-  // the rail (Band Activity and the link pill), with drag splitters between each. THE WATERFALL
-  // STRIP (2026-10-26, "width and height to be consistent"): every mode's waterfall starts at the
-  // same full width and 25 % of the shell, so Tempo's left the right rail (where it was 299 px wide
-  // at 1366×768) for a strip across the top, sized by its own divider as FT's is. The strip is
-  // the workspace grid's own row (styles.css `.layout[data-three-pane]`, `--tempo-wf-h`) and stays
-  // in the same parent at every width, so it never remounts; on the sm/xs collapse it stacks first.
   // THE SPOTS AND NEEDED BOARDS' WIRING, one object each, shared by the two views below, by the
   // Phone and CW cockpits' Spots and Needed panes (#345) and by the Spots and Needed boxes on Connect
   // and in the rail — so a pane or a box can never be wired differently from its view, and working a
@@ -3830,7 +3823,7 @@ function App() {
       // read-only monitor), and it took the operator away from the mode's own features to get the
       // exchange boxes those sections already draw.
       //
-      // It does NOT go through `threePane`, and that helper is the reason: it is not a layout,
+      // It never went through the old three-pane helper, and that helper was the reason: it is not a layout,
       // it is the digital OPERATING workspace, and it hardcodes its furniture. Until
       // 2026-08-30 this view was drawn inside it — stations/chat rail on the left, waterfall +
       // band activity + the mesh link pill on the right. It reads and writes none of that.
