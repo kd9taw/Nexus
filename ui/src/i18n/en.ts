@@ -14784,10 +14784,7 @@ export const EN = {
   // themselves live in the cockpits and move with them.
   'shell.tx.announce.on': 'Transmitting',
   'shell.tx.announce.off': 'Receiving',
-  'shell.rail.stations.label': 'stations panel width',
   // The right rail's divider: since 2026-10-26 the rail holds Band Activity, the waterfall a strip of its own.
-  'shell.rail.waterfall.label': 'band activity panel width',
-  'shell.waterfall.splitter.label': 'waterfall height',
   'shell.bandActivity.title': 'Band Activity — heard on the band',
   'shell.roam.aria': 'Roam settings',
   'shell.roam.close.aria': 'Close Roam settings',

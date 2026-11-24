@@ -56,8 +56,14 @@ export const PER_SURFACE = [
   // FT's radio line: the last other mode used, pinned as a fourth pill (features/widgets/ft/RadioLine) — what
   // THIS window was last switched to, like its tabs.
   'nexus.ft.lastOtherTier',
-  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head.
+  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head. Each
+  // digital screen in its board frame keeps its own, the same kind.
   'nexus.ft.headFill',
+  'nexus.rtty.headFill',
+  'nexus.psk.headFill',
+  'nexus.jtty.headFill',
+  'nexus.sstv.headFill',
+  'nexus.tempo.headFill',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -217,8 +223,6 @@ export const PER_SURFACE = [
   'nexus.split.psk.waterfall',
   'nexus.split.rtty.waterfall',
   'nexus.split.sstv.stage',
-  // Tempo's waterfall strip (2026-10-26): a % of THIS window's workspace grid, the same kind.
-  'nexus.split.tempo.waterfall',
   // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
   // `nexus.view` is where it left off.
   'nexus.shell.last',
@@ -602,6 +606,8 @@ const INDIRECT: Record<string, string[]> = {
   // unscoped layout key — which no test could catch, since its literal would not be in the
   // classification either.
   'features/paneLayout.ts:spec': [],
+  // A board head's divider (components/ftScreen useHeadFill): each framed screen's own record.
+  'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.rtty.headFill', 'nexus.psk.headFill', 'nexus.jtty.headFill', 'nexus.sstv.headFill', 'nexus.tempo.headFill'],
   'components/PaneSeam.tsx:storageKey': [
     'nexus.split.operate.waterfall',
     'nexus.split.cw.scope',
@@ -616,7 +622,6 @@ const INDIRECT: Record<string, string[]> = {
     'nexus.split.logbook.globe',
     'nexus.split.contest.log',
     'nexus.split.contest.recent',
-    'nexus.split.tempo.waterfall',
   ],
   // The waterfall's span: FT's when the host passes no `zoomKey`, else the mode's own.
   'components/Waterfall.tsx:zoomKey': [

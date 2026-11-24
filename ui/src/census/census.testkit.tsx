@@ -354,6 +354,7 @@ const TRANSMIT_CONTROLS: readonly { name: RegExp; why: string }[] = [
  *  a bare "Enable"), each with the command its press reaches. */
 const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
   { selector: '.quick-replies', why: 'is a one-tap reply chip, which sends its text (sendMessage, broadcast)' },
+  { selector: '.tempo-keys', why: "is a key of Tempo's dock (a quick reply or a band key), which sends its text (sendMessage, broadcast)" },
   { selector: '.mem-chip, .mv-row-main, .mv-row-tune', why: "recalls a memory, which works it on its screen (workSpot arms Phone's and CW's Enable TX)" },
   { selector: '.roam-enable button, .roam-controls button:first-child', why: 'turns on coordinated QSY or announces a move, on the air (qsySetEnabled, qsyMoveNow)' },
 ]
