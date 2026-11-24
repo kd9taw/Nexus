@@ -20,6 +20,7 @@ import type { BoardCell, BoardLayout, BoardTier, ResolvedItem } from '../../boar
 import type { Board } from '../../boards/boardSchema'
 import { widgetById } from '../registry'
 import { WidgetView } from '../WidgetView'
+import { TX_METERS_PANE_WEIGHT } from '../../../components/TxMeters'
 import { isDigitalFramePane, useDigitalFramePanes } from './digitalFrame'
 
 /** A layout with only the widgets `keep` keeps, its emptied cells gone and its tracks closed up. A column is kept where
@@ -181,6 +182,15 @@ export const TEMPO_BOARD: Board = {
   },
 }
 
+/** SSTV's stack over the composer: the large TX meters pane at the view's own share against the gallery (it gives up
+ *  what the cockpit's column gave it, TxMeters `TX_METERS_PANE_WEIGHT.sstv`), then the gallery, then the composer. */
+const SSTV_STACK = (lead: string[]): { key: string; widget: string; weight?: number }[] => [
+  ...lead.map(item),
+  { key: 'txMetersPane', widget: 'txMetersPane', weight: TX_METERS_PANE_WEIGHT.sstv },
+  item('sstvGallery'),
+  item('sstvComposer'),
+]
+
 /** SSTV'S FACTORY BOARD: the picture being received first, the gallery over the composer beside it, the large TX
  *  meters pane (ticked on) over the gallery; the radio's scope (ticked on) beside the waterfall in the head. The waterfall stays in the
  *  head while a picture arrives. */
@@ -193,8 +203,8 @@ export const SSTV_BOARD: Board = {
   headFill: RTTY_BOARD.headFill,
   layouts: {
     // Below md the composer is never a tab: its warnings must be reachable by scrolling, not behind a tab.
-    xs: layout(1, [cell(0, 0, ['sstvReceive', 'txMetersPane', 'sstvGallery', 'sstvComposer'])]),
-    sm: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['txMetersPane', 'sstvGallery', 'sstvComposer'])], [1.2, 1]),
-    md: layout(2, [cell(0, 0, ['sstvReceive']), cell(1, 0, ['txMetersPane', 'sstvGallery', 'sstvComposer'])], [1.2, 1]),
+    xs: layout(1, [{ ...cell(0, 0, ['sstvReceive', 'txMetersPane', 'sstvGallery', 'sstvComposer']), items: SSTV_STACK(['sstvReceive']) }]),
+    sm: layout(2, [cell(0, 0, ['sstvReceive']), { ...cell(1, 0, []), items: SSTV_STACK([]) }], [1.2, 1]),
+    md: layout(2, [cell(0, 0, ['sstvReceive']), { ...cell(1, 0, []), items: SSTV_STACK([]) }], [1.2, 1]),
   },
 }

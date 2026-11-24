@@ -2531,8 +2531,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             loop CUT SHORT on the air (transmit went off under it, or a tune, a radio switch or
             another stop ended its transmission), says so here, beside Send, until the next
             picture keys: the engine's own sentence, like the RTTY, PSK and CW keyer warnings. */}
-        {/* In the board frame the strip's NOTE cell says it (it stays parked where the bar may be squeezed). */}
-        {!framed && !sending && txNotice && (
+        {!sending && txNotice && (
           <div className="cw-keyer-warn" role="alert">
             ⚠ {txNotice}
           </div>
@@ -2602,7 +2601,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       rfScope: shown('rfScope') ? (
         <RfScopePane closeProps={closeProps('rfScope')} dialMhz={snap?.radio.dialMhz ?? 0} keyed={sending || (snap?.radio.tuning ?? false)} theme={theme} active={active} privilegeMode={snap?.radio.operatingMode} />
       ) : null,
-      txMetersPane: hasMetersPane && snap ? <TxMetersPane radio={snap.radio} weight={TX_METERS_PANE_WEIGHT.sstv} close={closeProps('txMetersPane')} digital /> : null,
+      // In the board the pane fills its widget box; its share of the column is the board item's weight (SSTV_BOARD).
+      txMetersPane: hasMetersPane && snap ? <TxMetersPane radio={snap.radio} weight={1} close={closeProps('txMetersPane')} digital /> : null,
       spotsBoard: null,
       neededBoard: null,
     }
@@ -2629,8 +2629,6 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           void haltTx()
         }}
         alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
-        // A picture the engine dropped or cut short: the bar said it; in the frame the strip's note does, parked.
-        note={!sending && txNotice ? <span className="sstv-tx-dropped" role="alert">⚠ {txNotice}</span> : undefined}
         power={<CockpitPower power={sstvPower()} />}
         meters={<TxMeters radio={snap.radio} strip digital />}
         metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
