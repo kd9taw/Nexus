@@ -441,3 +441,88 @@
 .section-activate > .pota-activation {
   margin: 0;
 }
+
+/* ── SATELLITES (components/SatellitesView on its section board) ────────────────────────────────────────────────
+   The header is the section toolbar: the name and the hint (cut first), the element note and the refresh on the
+   left, the tracking badge and its ■ stop, then Pop out, on the right. The ■ stop never shrinks and never moves to
+   another line: the badge's words are cut first (their whole sentence is the badge's tooltip). The schedule pane's
+   head is its tabs (Schedule, Birds on a laptop-wide window, Sked), a choice, so the shown tab is ink over its thin
+   accent rule (the calm selection look). In a place the bird list and the globe fill their box.
+   Colour: the ■ stop keeps its amber (it stops the rotor and Doppler: MEANING), the badge its accent ring (a
+   tracking state: MEANING); the tabs and the toolbar are neutral. */
+.sats-toolbar > .log-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sats-toolbar .sats-tracking-badge {
+  margin-left: 0;
+  min-width: 0;
+  min-height: var(--touch);
+}
+.sats-toolbar .sats-badge-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sats-toolbar .sats-track-stop {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--band-marginal);
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sats-lead > .sats-seed-notice {
+  margin: 0 10px 6px;
+}
+.sats-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 2px var(--space-3);
+  min-width: 0;
+}
+.sats-tabs > .sats-tab {
+  background: none;
+  border: 0;
+  padding: 2px 2px 4px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.sats-tabs > .sats-tab[aria-selected='true'] {
+  color: var(--sel-ink);
+  box-shadow: var(--sel-mark);
+}
+.sats-tabpanel[hidden] {
+  display: none;
+}
+.sats-pass-graphics.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.section-sat > .sat-globe-box {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.section-sat > .sats-favmgr {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.section-sat .sats-favmgr ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.sats-place-idle {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}

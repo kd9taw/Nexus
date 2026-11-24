@@ -250,6 +250,7 @@ import { NeededTable } from './features/widgets/sections/NeededTableWidget'
 import { SPOTS_BOARD } from './features/sections/spotsBoard'
 import { SpotsTable } from './features/widgets/sections/SpotsTableWidget'
 import { POTA_BOARD } from './features/sections/potaBoard'
+import { SATS_BOARD } from './features/sections/satsBoard'
 import { LogConfirm } from './components/LogConfirm'
 import { ContestView } from './components/ContestView'
 import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
@@ -3686,6 +3687,7 @@ function App() {
     spotsFeed: { rows: allSpots, board: spotsBoard },
     otaBoard: { snap, onHunt: handleHuntSpot, onSnap: setSnap },
     neededBoard,
+    satsBoard: { snap, onSnap: setSnap, onOpenLogbook: openLogbookFor, focusSat: satFocus, focusNorad: satFocusNorad },
   })
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
@@ -4243,17 +4245,27 @@ function App() {
       )
       break
     case 'sats':
+      // THE SATELLITES SECTION'S BOARD (features/sections): the schedule first (its toolbar carries the tracking ■ stop),
+      // Pass and Log beside it, then Frequencies, the Rotor box and Birds, then the globe, as the frame's width allows.
+      // The schedule is the view as before, drawn by its host; it draws its other parts into the board's places.
       workspace = (
-        <main className="layout single">
-          <SatellitesView
-            onOpenLogbook={openLogbookFor}
-            focusSat={satFocus}
-            focusNorad={satFocusNorad}
-            snap={snap}
-            onPopOut={() => void openPanelWindow('sats')}
-            onSnap={setSnap}
-          />
-        </main>
+        <SectionBoard
+          spec={SATS_BOARD}
+          name={t('sat.head.title')}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => (
+            <SatellitesView
+              onOpenLogbook={openLogbookFor}
+              focusSat={satFocus}
+              focusNorad={satFocusNorad}
+              snap={snap}
+              onPopOut={() => void openPanelWindow('sats')}
+              onSnap={setSnap}
+              section
+            />
+          )}
+        />
       )
       break
     case 'memories':
