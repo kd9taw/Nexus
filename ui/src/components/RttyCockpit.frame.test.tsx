@@ -145,6 +145,11 @@ describe('RTTY in its board frame', () => {
     expect(cq().disabled, 'Auto off: the cockpit drew no Run CQ').toBe(true)
     expect(answer().disabled).toBe(true)
     cleanup()
+    // A CQ heard with Auto OFF: the cockpit drew no Answer, so it stays dead (its handler would answer it).
+    await framed({ heardCq: 'DL1XYZ' } as Partial<RttyState>)
+    expect(answer().disabled, 'Auto off with a CQ heard: Answer must stay disabled').toBe(true)
+    expect(cq().disabled).toBe(true)
+    cleanup()
     await framed(STATES['Auto on, idle, a CQ heard'])
     expect(cq().disabled).toBe(false)
     expect(answer().disabled).toBe(false)

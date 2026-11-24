@@ -1433,6 +1433,23 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         />
   )
 
+  // ⚠️ NOT MIGRATED — THE SEQUENCER'S ABORT, on RTTY's stop-line census (features/panelState.ts); it moves in the
+  // transmit-path batch. ONE element for the cockpit's dock row (drawn only while a sequence runs) and the board frame's
+  // strip (always drawn), so the stop layer's marker stands on one control. Live exactly while a sequence runs.
+  const abortBtn = (
+    <button
+      type="button"
+      className="cw-macro rtty-auto-stop"
+      data-stop-control="sequencer-abort"
+      onClick={autoAbort}
+      disabled={!(auto && seqState !== 'idle')}
+      title="Abort the auto QSO — stop the sequencer, drop the queue, unkey"
+    >
+      <span className="cw-macro-key">Esc</span>
+      <span className="cw-macro-label">Abort</span>
+    </button>
+  )
+
   // THE BAND WATERFALL's element, for the cockpit's waterfall row and the board frame's head alike.
   const waterfallEl = rtty ? (
         <Waterfall
@@ -1586,7 +1603,6 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
       stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
     }
-    const seqRunning = auto && seqState !== 'idle'
     const strip = snap ? (
       <DigitalStrip
         screen="rtty"
@@ -1655,12 +1671,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
               {peer && <span className="rtty-auto-peer">{peer}</span>}
               {peerExchange.length > 0 && <span className="rtty-auto-exch">{peerExchange.map(([k, v]) => `${k} ${v}`).join('  ')}</span>}
             </span>
-            {/* ⚠️ NOT MIGRATED — the sequencer's Abort is on RTTY's stop-line census (features/panelState.ts). Always
-                drawn here, live exactly while a sequence runs (when the cockpit drew it at all). */}
-            <button type="button" className="cw-macro rtty-auto-stop" data-stop-control="sequencer-abort" onClick={autoAbort} disabled={!seqRunning} title="Abort the auto QSO — stop the sequencer, drop the queue, unkey">
-              <span className="cw-macro-key">Esc</span>
-              <span className="cw-macro-label">Abort</span>
-            </button>
+            {/* Always drawn here, live exactly while a sequence runs (when the cockpit drew it at all). */}
+            {abortBtn}
           </>
         }
         out={<RttyTxLine rtty={rtty} />}
@@ -2082,18 +2094,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                   </span>
                 )}
               </span>
-              {/* ⚠️ NOT MIGRATED — the sequencer's Abort is on RTTY's stop-line census
-                  (features/panelState.ts). It moves in the transmit-path batch. */}
-              <button
-                type="button"
-                className="cw-macro rtty-auto-stop"
-                data-stop-control="sequencer-abort"
-                onClick={autoAbort}
-                title="Abort the auto QSO — stop the sequencer, drop the queue, unkey"
-              >
-                <span className="cw-macro-key">Esc</span>
-                <span className="cw-macro-label">Abort</span>
-              </button>
+              {abortBtn}
             </>
           )}
         </div>
