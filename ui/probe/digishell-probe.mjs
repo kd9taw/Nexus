@@ -320,7 +320,8 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
     const stops = [...shell.querySelectorAll('.op-btn.stop')].map((b) => b.getBoundingClientRect()).filter((q) => q.width > 0)
     const sb = shell.getBoundingClientRect()
     const clientRight = sb.left + (shell.clientLeft + shell.clientWidth) * (sb.width / shell.offsetWidth)
-    const gaps = [pq.left - sb.left, clientRight - pq.right, ...stops.flatMap((q) => [q.left - pq.right, pq.left - q.right])]
+    // A frame's portaled menu is shifted against the window's edges, not the frame's.
+    const gaps = [pq.left - (portaled ? 0 : sb.left), (portaled ? innerWidth : clientRight) - pq.right, ...stops.flatMap((q) => [q.left - pq.right, pq.left - q.right])]
     if (!gaps.some((g) => Math.abs(g - 4 * zoom) < 1)) clampEdge = 'gaps ' + gaps.map((g) => g.toFixed(1)).join(', ') + ', expected ' + (4 * zoom).toFixed(1)
   }
   const items = [...pop.querySelectorAll('button, input, label')].filter((e) => e.getBoundingClientRect().height > 0)
