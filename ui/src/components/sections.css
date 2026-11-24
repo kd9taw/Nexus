@@ -413,6 +413,29 @@
   font-weight: 800;
 }
 
+/* THE SEARCH PANE ON A LAPTOP-SIZED WINDOW: two lines, not four. Its controls flow along the pane's width as on a wide
+   window, but the radius group and the Fetch row give up their boxes (`display: contents`), so their chips, Auto and
+   Fetch each take the room left on a line instead of a line each, the hint last in what the line leaves; the place group stays whole, its box
+   beside its label. The results get the lines back. */
+[data-viewport='md'] .rp-query-body {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+[data-viewport='md'] .rp-query-body > .rp-radius,
+[data-viewport='md'] .rp-query-body > .rp-fetch-row {
+  display: contents;
+}
+/* …and the radius hint stands last and takes what the line leaves, its words wrapping inside it (a hint, not a
+   control: the controls keep their order). */
+[data-viewport='md'] .rp-radius > .rp-hint {
+  order: 1;
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
 /* ── POTA / SOTA (components/PotaSotaView on its section board) ───────────────────────────────────────────────
    The hunt's cards become rows of one line: activator, reference, park (cut), its place, frequency, band and mode,
    the NEW PARK and BAND OPEN chips, HUNT. Rows share hairlines, not boxes. The chips keep their colours: they are

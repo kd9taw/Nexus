@@ -251,6 +251,30 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
     expect(winner(q('[data-band=vu]'), 'grid-column')).toBe('2')
   })
 
+  it('Repeaters: on a laptop-sized window the Search pane flows its controls along two lines, the place group whole', () => {
+    document.documentElement.setAttribute('data-viewport', 'md')
+    render(
+      <div className="rp-card-body rp-query-body">
+        <div className="rp-origin" role="group" />
+        <div className="rp-radius" role="group">
+          <span className="rp-hint" />
+        </div>
+        <div className="rp-fetch-row" />
+      </div>,
+    )
+    expect(winner(q('.rp-query-body'), 'flex-direction')).toBe('row')
+    expect(winner(q('.rp-query-body'), 'flex-wrap')).toBe('wrap')
+    // The radius chips, Auto, its hint and Fetch take the room left on a line one by one, instead of each group
+    // taking a line of its own (four lines at 1366, the results getting what was left).
+    expect(winner(q('.rp-radius'), 'display')).toBe('contents')
+    expect(winner(q('.rp-fetch-row'), 'display')).toBe('contents')
+    // The hint goes last and takes what the line leaves, so Fetch is never pushed to a third line by a sentence.
+    expect(winner(q('.rp-hint'), 'order')).toBe('1')
+    expect(winner(q('.rp-hint'), 'min-width')).toBe('0')
+    // The place stays one group: its box never breaks from its label.
+    expect(winner(q('.rp-origin'), 'display')).toBe('flex')
+  })
+
   it('Repeaters: Fetch repeaters and Export for CHIRP are neutral and bold, not accent-filled', () => {
     render(
       <>
