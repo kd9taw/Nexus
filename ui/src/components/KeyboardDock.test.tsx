@@ -198,10 +198,12 @@ describe('the keyboard dock sheet', () => {
   it('folded, its rows are the frame’s flow items and none shrinks: the log form keeps its whole height', () => {
     // A folded dock's rows stand in the frame's column, whose items may shrink: a log cell at `min-height: 0` shrank to
     // nothing there, so its form overflowed under the keep row, which then parked over the strip (780x438, measured).
+    // The open Set panel too: shrunk, its tools overflowed it under the keep row (780x438 pinned at 100 %, measured).
     const { container } = dockAt('sm')
     const dock = container.querySelector('.kbd-dock')!
     dock.setAttribute('data-fold', 'on')
-    for (const row of [container.querySelector('.kbd-keys')!, container.querySelector('.kbd-log-cell')!]) {
+    fireEvent.click(container.querySelector('.kbd-set-btn')!)
+    for (const row of [container.querySelector('.kbd-keys')!, container.querySelector('.kbd-set-panel')!, container.querySelector('.kbd-log-cell')!]) {
       expect(css(row, 'flex-shrink'), row.className).toBe('0')
       expect(css(row, 'min-height') ?? 'auto', row.className).toBe('auto')
     }
@@ -216,6 +218,20 @@ describe('the keyboard dock sheet', () => {
     expect(css(panel, 'overflow-y')).toBe('auto')
     container.querySelector('.kbd-dock')!.setAttribute('data-fold', 'on')
     expect(css(panel, 'max-height') ?? 'none').toBe('none')
+  })
+
+  it('stands a prompt about the contact on the log box\u2019s bottom edge, growing upward, so none of it is clipped', () => {
+    // A long prompt (the question, whose prompt it replaced, Log QSO, Not now) wrapped to two rows inside the one-line
+    // box and lost its second row to the clip: the note, Log QSO and Not now (2560x1440, measured).
+    const prompt = <div className="jtty-log-prompt kbd-log-prompt" role="group"><span role="status">Log?</span></div>
+    const { container } = dockAt('xl', { log: <DockLog>{prompt}<div className="log-entry">form</div></DockLog> })
+    const el = container.querySelector('.kbd-log-prompt')!
+    expect(css(el, 'position')).toBe('absolute')
+    expect(css(el, 'bottom')).toBe('0px')
+    expect(css(el, 'top') ?? 'auto').toBe('auto')
+    expect(css(el, 'min-height')).toBe('100%')
+    expect(css(el, 'flex-wrap')).toBe('wrap')
+    expect(css(el, 'white-space') ?? 'normal').toBe('normal')
   })
 
   it('folded by the strip, it is no box: no grid of its own wins over the fold', () => {

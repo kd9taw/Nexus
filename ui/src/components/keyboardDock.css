@@ -316,21 +316,27 @@
 }
 
 
-/* A PROMPT ABOUT THE CONTACT (JTTY's "log this QSO?"), in the log box: over the box's one line, the box's own height, so
-   its coming and going moves nothing; in the whole form, open or folded, the first row of the form. */
+/* A PROMPT ABOUT THE CONTACT (JTTY's "log this QSO?"), in the log box: over the box's one line, standing on its bottom
+   edge, at least the box's height, so its coming and going moves nothing; a prompt longer than the line wraps and grows
+   UPWARD over the canvas, never clipped (it lost its second row, Log QSO among it, to the clip at 2560x1440). In the
+   whole form, open or folded, the first row of the form. */
 .kbd-log-prompt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  align-content: center;
+  gap: 2px var(--space-2);
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
 }
 .kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .kbd-log-prompt {
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 100%;
+  box-sizing: border-box;
   z-index: 1;
-  padding: 0 8px;
+  padding: 2px 8px;
   background: var(--panel);
   border-radius: inherit;
 }
@@ -338,6 +344,7 @@
    log form shrank to nothing, overflowed under the keep row, and the keep row parked over the strip at the end of the
    scroll (780x438, measured). Each keeps its whole height and the frame scrolls it. */
 .kbd-dock[data-fold='on'] > .kbd-keys,
+.kbd-dock[data-fold='on'] > .kbd-set-panel,
 .kbd-dock[data-fold='on'] > .kbd-log-cell {
   flex-shrink: 0;
   min-height: auto;
