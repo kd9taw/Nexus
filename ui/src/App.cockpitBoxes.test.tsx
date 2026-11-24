@@ -49,7 +49,7 @@ async function mountOn(view: string): Promise<void> {
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
   await act(async () => {})
 }
-const cockpit = () => document.querySelector<HTMLElement>('main.cw-cockpit')
+const cockpit = () => document.querySelector<HTMLElement>('main.board-frame[data-frame="cw"]')
 const box = (b: string) => cockpit()?.querySelector<HTMLElement>(`.pane-frame[data-pane="${b}"]`) ?? null
 
 beforeEach(() => {

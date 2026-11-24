@@ -29,6 +29,9 @@ export interface ScreenChrome {
   txCluster: boolean
   /** The screen's TX strip draws the transmitter alarm cell, so the bar's lane may be cut. */
   alarmCell: boolean
+  /** The row holds a place for the screen's board tools (⊞ Panels and its kind): the screens drawn in a board
+   *  frame (FT, Phone, CW). Nothing is drawn there until the screen's frame claims it (shell/shellSlots). */
+  boardTools: boolean
 }
 
 // THE COCKPITS, each with a transmit strip of its own that carries its stop line: the row draws no
@@ -65,5 +68,6 @@ export function chromeFor(view: View): ScreenChrome {
     dialControl: !cockpit && view !== 'sats' && view !== 'connect',
     txCluster,
     alarmCell: ALARM_CELL_VIEWS.has(view),
+    boardTools: ft || view === 'phone' || view === 'cw',
   }
 }
