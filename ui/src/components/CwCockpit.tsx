@@ -2492,7 +2492,8 @@ export function CwCockpit({
       <TxMetersPane
         radio={snap.radio}
         paneRef={metersFrameRef}
-        weight={TX_METERS_PANE_WEIGHT.cw}
+        // In the frame the pane fills its own row of the board (radioBoards METER_ROWS); in the cockpit it takes its share of a column.
+        weight={framed ? 1 : TX_METERS_PANE_WEIGHT.cw}
         split={metersWith ? metersSplit : undefined}
         share={metersWith ? timesSplit(panels?.layout.share.txMetersPane, metersSplit) : undefined}
         close={closeProps('txMetersPane')}
@@ -3362,7 +3363,7 @@ export function CwCockpit({
     copilot: copilotPane,
     spots: spotsPane,
     needed: neededPane,
-    recent: hasRecentPane ? recentPane : null,
+    lastContacts: hasRecentPane ? recentPane : null,
     stats: shown('stats') ? statsPane : null,
     txMetersPane: paneEls.txMetersPane ?? null,
     // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the

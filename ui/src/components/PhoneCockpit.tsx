@@ -2896,7 +2896,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       <TxMetersPane
         radio={snap.radio}
         paneRef={metersFrameRef}
-        weight={TX_METERS_PANE_WEIGHT.phone}
+        // In the frame the pane fills its own row of the board (radioBoards METER_ROWS); in the cockpit it takes its share of a column.
+        weight={framed ? 1 : TX_METERS_PANE_WEIGHT.phone}
         split={metersWith ? metersSplit : undefined}
         share={metersWith ? timesSplit(panels?.layout.share.txMetersPane, metersSplit) : undefined}
         close={closeProps('txMetersPane')}
@@ -3877,7 +3878,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     needed: neededPane,
     rigscope: hasRigScopePane ? rigscopePane : null,
     freedv: freedvPaneEl,
-    recent: hasRecentPane ? recentPane : null,
+    lastContacts: hasRecentPane ? recentPane : null,
     stats: shown('stats') ? statsPane : null,
     txMetersPane: paneEls.txMetersPane ?? null,
     // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the

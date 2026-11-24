@@ -25,11 +25,9 @@ import { widgetById } from '../registry'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { isFramePane, useRadioFramePanes } from './radioFrame'
 
-/** The large TX meters pane's share of its column against the contact card under it. */
-const TX_METERS_WEIGHT = 1.6
-const item = (widget: string): BoardItem => (widget === 'txMetersPane' ? { key: widget, widget, weight: TX_METERS_WEIGHT } : { key: widget, widget })
+const item = (widget: string): BoardItem => ({ key: widget, widget })
 const cell = (x: number, y: number, widgets: string[], w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
-const layout = (cols: number, cells: BoardCell[], colWeights?: number[]): BoardLayout => ({ cols, cells, ...(colWeights ? { colWeights } : {}) })
+const layout = (cols: number, cells: BoardCell[], colWeights?: number[], rowWeights?: number[]): BoardLayout => ({ cols, cells, ...(colWeights ? { colWeights } : {}), ...(rowWeights ? { rowWeights } : {}) })
 type Tiers = Partial<Record<BoardTier, BoardLayout>>
 
 /** How a screen's board is arranged from 1100 px: by the window's width (Console from 1600 px, Strip below), or
@@ -99,28 +97,40 @@ const HEADS: Record<RadioArrangement, Tiers> = {
 // in a pane that takes its spare height (the contact card, the spots feed, the last pane of the third), so a tall
 // window leaves no blank under a column of strips. Under the Strip a fourth column leads: Filter and DSP and
 // Levels, one shown at a time.
-// The large TX meters pane (ticked on purpose) leads the first column: a feed there, it shares the column's height
-// with the contact card alone, where under the band strip and the last contacts it stood at its floor.
-const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['txMetersPane', 'rigscope', 'stats', 'contact'] : ['txMetersPane', 'stats', 'contact'])
+const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['rigscope', 'stats', 'contact'] : ['stats', 'contact'])
 // The band strip stands over the last contacts (two short panes), so the Spots feed keeps its column's height.
 const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['freedv', 'spots'] : ['copilot', 'spots'])
-const logged = ['bandSpots', 'recent', 'needed', 'cockpitBoxes']
-const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent'])] : [])
+// The last contacts are the column's feed (`lastContacts`, the cockpit's Recent contacts pane): a column of strips
+// alone could not span the meters' row.
+const logged = ['bandSpots', 'lastContacts', 'needed', 'cockpitBoxes']
+const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent'], 1, 2)] : [])
+// THE LARGE TX METERS PANE, ticked on purpose (the operator's ruling): one row over the "who" and "band" columns, two
+// columns wide, so its dials have the width their size needs. Its row stands at the pane's own floor (the frame's
+// knob, components/radioScreen.css: a share of the window's width), never more: the least row weight, so the two
+// columns under it give up that height and no more, and only while it is ticked. Hidden, its row closes up
+// (`radioBoardShown`) and the columns are the canvas's whole height again.
+const METER_ROWS = [0.15, 1]
+const meters = (x: number) => cell(x, 0, ['txMetersPane'], 2)
 
 function canvasPlain(screen: 'phone' | 'cw'): BoardLayout {
   const lead = copy(screen)
   const x = lead.length
-  return layout(3 + x, [...lead, cell(x, 0, who(screen)), cell(x + 1, 0, band(screen)), cell(x + 2, 0, logged)], x ? [1.5, 1, 1.15, 0.9] : [1, 1.25, 1])
+  return layout(
+    3 + x,
+    [...lead, meters(x), cell(x + 2, 0, logged, 1, 2), cell(x, 1, who(screen)), cell(x + 1, 1, band(screen))],
+    x ? [1.5, 1, 1.15, 0.9] : [1, 1.25, 1],
+    METER_ROWS,
+  )
 }
 function canvasWithLevels(screen: 'phone' | 'cw'): BoardLayout {
   const lead = copy(screen)
   const x = lead.length
-  if (x) return layout(4, [...lead, cell(1, 0, ['filterDsp', 'levels'], 1, 1, true), cell(2, 0, [...who(screen), ...band(screen)], 1, 1, true), cell(3, 0, logged)], [1.5, 1, 1.15, 0.9])
-  return layout(4, [cell(0, 0, ['filterDsp', 'levels'], 1, 1, true), cell(1, 0, who(screen)), cell(2, 0, band(screen)), cell(3, 0, logged)], [1, 1, 1.2, 0.95])
+  if (x) return layout(4, [...lead, meters(1), cell(3, 0, logged, 1, 2), cell(1, 1, ['filterDsp', 'levels'], 1, 1, true), cell(2, 1, [...who(screen), ...band(screen)], 1, 1, true)], [1.5, 1, 1.15, 0.9], METER_ROWS)
+  return layout(4, [cell(0, 0, ['filterDsp', 'levels'], 1, 2, true), meters(1), cell(3, 0, logged, 1, 2), cell(1, 1, who(screen)), cell(2, 1, band(screen))], [1, 1, 1.2, 0.95], METER_ROWS)
 }
 function canvasSm(screen: 'phone' | 'cw'): BoardLayout {
   const first = screen === 'cw' ? ['decode', 'sent', 'contact', 'spots', 'bandSpots', 'copilot', 'needed'] : ['contact', 'spots', 'bandSpots', 'needed', 'freedv']
-  const rest = ['filterDsp', 'levels', 'bandGrid', 'recent', 'stats', ...(screen === 'phone' ? ['rigscope'] : []), 'txMetersPane', 'cockpitBoxes']
+  const rest = ['filterDsp', 'levels', 'bandGrid', 'lastContacts', 'stats', ...(screen === 'phone' ? ['rigscope'] : []), 'txMetersPane', 'cockpitBoxes']
   return layout(2, [cell(0, 0, first, 1, 1, true), cell(1, 0, rest, 1, 1, true)], [1.2, 1])
 }
 function canvasXs(screen: 'phone' | 'cw'): BoardLayout {
@@ -128,7 +138,7 @@ function canvasXs(screen: 'phone' | 'cw'): BoardLayout {
     ...(screen === 'cw' ? ['decode', 'sent'] : []),
     'contact', 'spots', 'filterDsp', 'levels', 'bandGrid', 'meterBars', 'bandSpots',
     ...(screen === 'cw' ? ['copilot'] : []),
-    'needed', 'recent', 'stats',
+    'needed', 'lastContacts', 'stats',
     ...(screen === 'phone' ? ['rigscope', 'freedv'] : []),
     'txMetersPane', 'cockpitBoxes',
   ]
@@ -189,18 +199,24 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
     .map((c) => (c.tabs && c.items.length < 2 ? { ...c, tabs: undefined } : c))
   if (cells.length === 0) return null
   const xs = [...new Set(cells.flatMap((c) => Array.from({ length: c.w }, (_, i) => c.x + i)))].sort((a, b) => a - b)
-  const ys = [...new Set(cells.map((c) => c.y))].sort((a, b) => a - b)
+  // A row is kept where some cell stands in it alone: a row only cells taller than one row cross (the meters' row
+  // with the meters hidden) holds nothing of its own, and closes up.
+  const rows = [...new Set(cells.flatMap((c) => Array.from({ length: c.h }, (_, i) => c.y + i)))].sort((a, b) => a - b)
+  const own = rows.filter((r) => cells.some((c) => c.h === 1 && c.y === r))
+  const ys = own.length > 0 ? own : rows.slice(0, 1)
   const out: BoardLayout = {
     cols: xs.length,
     cells: cells.map((c) => {
       const x = xs.indexOf(c.x)
       const w = xs.filter((v) => v >= c.x && v < c.x + c.w).length
-      const next: BoardCell = { ...c, x, y: ys.indexOf(c.y), w }
+      const span = ys.filter((v) => v >= c.y && v < c.y + c.h)
+      const next: BoardCell = { ...c, x, y: Math.max(0, ys.indexOf(span[0] ?? ys[0])), w, h: Math.max(1, span.length) }
       if (next.tabs === undefined) delete next.tabs
       return next
     }),
   }
   if (l.colWeights) out.colWeights = xs.map((x) => l.colWeights![x] ?? 1)
+  if (l.rowWeights && ys.length > 1) out.rowWeights = ys.map((y) => l.rowWeights![y] ?? 1)
   return out
 }
 

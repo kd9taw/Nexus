@@ -805,6 +805,21 @@ button.rw-band {
   max-width: none;
 }
 
+/* ── The large TX meters pane's height in these frames ─────────────────────────────────────── */
+/* The pane spans two columns of the canvas, so its dials are sized by its HEIGHT. Its row stands at this floor (the
+   board gives the row no more: features/widgets/radio/radioBoards METER_ROWS): a function of the window's width, which
+   is what the operator's half-size dial follows from one screen to the next (a wider screen drew a wider dial; the two
+   width terms are fitted to the half-size dial at 1366, 1920 and 2560 px, measured by the txmeterspane probe), never
+   more than a share of its height. Only the frame's knob for the pane's floor; the pane and the row are the board's. */
+.board-frame[data-frame='phone'] {
+  --txmeters-pane-floor-ft: min(calc(0.112 * var(--vw-eff, 100vw) - 89px), calc(0.0665 * var(--vw-eff, 100vw)), calc(0.2 * var(--vh-eff, 100vh)));
+}
+/* CW's dial was smaller than Phone's on a 1080-tall screen (its decode took the height), so its half is too: the same
+   width terms under a tighter share of the height. */
+.board-frame[data-frame='cw'] {
+  --txmeters-pane-floor-ft: min(calc(0.112 * var(--vw-eff, 100vw) - 89px), calc(0.0665 * var(--vw-eff, 100vw)), calc(0.14 * var(--vh-eff, 100vh) - 31px));
+}
+
 /* ── The meters and the scope in the head ──────────────────────────────────────────────────── */
 /* The needle is no wider than its labels need to stay 12 px: in a wider column it stands centred. Its box is ONE
    HEIGHT (the face's height at that width), and the face is drawn whole inside it: in a column a little narrower
