@@ -1208,9 +1208,10 @@ export function AprsCockpit({
     [roster],
   )
 
-  return (
-    <main className="layout single needed-panel aprs-cockpit">
-      <div className="np-head">
+  // THE SCREEN'S PARTS, each built once: the cockpit below stands them where they always stood, and the board frame
+  // (`frame`) stands them in its radio line, strip, board and dock. Every handler is the one they always had.
+  const npHeadEl = (
+    <>
         <h2>{APRS_MODE}</h2>
         <span className="np-count">{rows.length}</span>
         {heard.length !== rows.length && (
@@ -1219,6 +1220,10 @@ export function AprsCockpit({
           </span>
         )}
         <span className="np-hint">{t('aprs.head.hint')}</span>
+    </>
+  )
+  const channelEl = (
+    <>
         {onTune && (
           <>
             <select
@@ -1268,6 +1273,10 @@ export function AprsCockpit({
             </button>
           </>
         )}
+    </>
+  )
+  const dialEl = (
+    <>
         {radio && (
           <span
             className="aprs-dial"
@@ -1276,6 +1285,10 @@ export function AprsCockpit({
             {radio.dialMhz.toFixed(3)} {MHZ_UNIT} · {radio.band} · {radio.sideband || '—'}
           </span>
         )}
+    </>
+  )
+  const monitorEl = (
+    <>
         {/* Three states, because "decoding" and "may transmit an ack by itself" are different
             things and the operator has to be able to tell them apart. Auto-armed must never look
             ack-capable — see aprs_auto_ack's gate. */}
@@ -1298,6 +1311,10 @@ export function AprsCockpit({
               ? t('aprs.monitor.label.explicit')
               : t('aprs.monitor.label.off')}
         </button>
+    </>
+  )
+  const healthEl = (
+    <>
         {/* Decode health, carrying the live input level. An empty APRS screen used to be one
             answer to several different questions — dead capture, squelched channel, unreadable
             signal, quiet band. Only ONE of those is a fault, and the first cut of this chip
@@ -1309,6 +1326,10 @@ export function AprsCockpit({
         >
           {decode.label}
         </span>
+    </>
+  )
+  const radioNoteEl = (
+    <>
         {/* One-click resolution for the one state that has one. The chip names who owns the
             dial; this button takes it back. */}
         {radioNote && (
@@ -1316,6 +1337,10 @@ export function AprsCockpit({
             {radioNote.label}
           </span>
         )}
+    </>
+  )
+  const tuneFixEl = (
+    <>
         {/* `wrongfreq` cannot arise while `freq` is null — the status takes no view of the dial
             without a channel to compare it to — but say so structurally rather than by inference. */}
         {decode.state === 'wrongfreq' && onTune && freq != null && (
@@ -1328,6 +1353,10 @@ export function AprsCockpit({
             {t('aprs.tuneFix.label', { freq: freq.toFixed(3) })}
           </button>
         )}
+    </>
+  )
+  const inetEl = (
+    <>
         {/* The OTHER inlet's health. Deliberately a second chip, not a merged one: the RF chain
             and the internet feed fail independently, and seeing a green internet chip beside a
             silent RF chip is the whole diagnostic — it proves the fault is in the radio path. */}
@@ -1419,6 +1448,10 @@ export function AprsCockpit({
             </div>
           )}
         </div>
+    </>
+  )
+  const showInetEl = (
+    <>
         {/* Hide everything our own antenna has not heard. The count is named so the effect of
             the click is never a surprise. */}
         {inetOnly > 0 && (
@@ -1438,27 +1471,15 @@ export function AprsCockpit({
               : t('aprs.showInet.label.hidden', { count: inetOnly })}
           </button>
         )}
-      </div>
-
-      {txStrip}
-
-      {/* ⭐ APRS IS A GEOGRAPHIC MODE AND HAD NO MAP. Everything lived in one
-          vertical stack, so on any real window the controls bunched into the
-          top-left and the rest of the section was empty — operator, 2026-07-29:
-          "all information is in a small area in the top left, and you still have
-          three-quarters of a black box of items."
-          The controls and lists become a left rail; the map takes the space they
-          were not using. Positions were already in the packets (AprsHeard carries
-          lat/lon, course and speed) — nothing new is decoded for this. */}
-      <div
-        className="aprs-body"
-        ref={bodyRef}
-        data-map={mapLeft ? 'left' : undefined}
-        style={railPx == null ? undefined : ({ '--aprs-rail-w': aprsRailValue(railPx) } as React.CSSProperties)}
-      >
-        <div className="aprs-rail" ref={railRef}>
-      <div className="aprs-beacon">
+    </>
+  )
+  const beaconTitleEl = (
+    <>
         <span className="aprs-beacon-title">{t('aprs.beacon.title')}</span>
+    </>
+  )
+  const latLonEl = (
+    <>
         <label>
           {t('aprs.beacon.lat.label')}
           <input value={lat} onChange={(e) => setLat(e.target.value)} inputMode="decimal" size={9} />
@@ -1467,6 +1488,10 @@ export function AprsCockpit({
           {t('aprs.beacon.lon.label')}
           <input value={lon} onChange={(e) => setLon(e.target.value)} inputMode="decimal" size={9} />
         </label>
+    </>
+  )
+  const gridNoteEl = (
+    <>
         {/* #330: Lat and Lon look as if they move the map, and they do not; the map centres on the
             station grid, which lives in Settings. Say so, and link there when Settings can open. */}
         <p className="aprs-beacon-note">
@@ -1481,6 +1506,10 @@ export function AprsCockpit({
             }}
           />
         </p>
+    </>
+  )
+  const identityEl = (
+    <>
         {/* Symbol / Comment / Path are the operator's PERSISTED beacon identity (Settings ▸
             Digital ▸ APRS ▸ Over the air) rather than session state, so they survive a restart.
             The symbol writes on change; the two text fields write on BLUR — every write is a
@@ -1537,6 +1566,10 @@ export function AprsCockpit({
             </option>
           ))}
         </select>
+    </>
+  )
+  const issHintEl = (
+    <>
         {/* The ISS digipeater answers to the ARISS path. Offered, never applied by itself: the
             path is the operator's. */}
         {issWantsAriss && (
@@ -1547,6 +1580,10 @@ export function AprsCockpit({
             </button>
           </p>
         )}
+    </>
+  )
+  const dopplerEl = (
+    <>
         {/* The ISS channel's Doppler correction: its switch (on by default) and what it is doing.
             The engine owns the behaviour; this only saves the switch and says the state. */}
         {freq === ISS && (
@@ -1567,14 +1604,27 @@ export function AprsCockpit({
             )}
           </>
         )}
+    </>
+  )
+  const beaconSendEl = (
+    <>
         <button type="button" className="np-chip aprs-beacon-send" onClick={sendBeacon}>
           {t('aprs.beacon.send')}
         </button>
+    </>
+  )
+  const statusEl = (
+    <>
         {status && <span className="aprs-status">{status}</span>}
-      </div>
-
-      <div className="aprs-beacon aprs-message-compose">
+    </>
+  )
+  const msgTitleEl = (
+    <>
         <span className="aprs-beacon-title">{t('aprs.msg.title')}</span>
+    </>
+  )
+  const msgToEl = (
+    <>
         <label>
           {t('aprs.msg.to.label')}
           <input
@@ -1584,6 +1634,10 @@ export function AprsCockpit({
             size={9}
           />
         </label>
+    </>
+  )
+  const msgTextEl = (
+    <>
         <label className="aprs-beacon-comment">
           {t('aprs.msg.text.label')}
           <input
@@ -1594,12 +1648,47 @@ export function AprsCockpit({
             onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
           />
         </label>
+    </>
+  )
+  const msgCountEl = (
+    <>
         <span className="aprs-msg-count">{msgText.length}/67</span>
+    </>
+  )
+  const msgSendEl = (
+    <>
         <button type="button" className="np-chip aprs-beacon-send" onClick={sendMessage}>
           {t('aprs.msg.send')}
         </button>
+    </>
+  )
+  const beaconEl = (
+    <>
+      <div className="aprs-beacon">
+        {beaconTitleEl}
+        {latLonEl}
+        {gridNoteEl}
+        {identityEl}
+        {issHintEl}
+        {dopplerEl}
+        {beaconSendEl}
+        {statusEl}
       </div>
-
+    </>
+  )
+  const messageEl = (
+    <>
+      <div className="aprs-beacon aprs-message-compose">
+        {msgTitleEl}
+        {msgToEl}
+        {msgTextEl}
+        {msgCountEl}
+        {msgSendEl}
+      </div>
+    </>
+  )
+  const messagesEl = (
+    <>
       {messages.length > 0 && (
         <div className="aprs-messages">
           <span className="aprs-beacon-title">{t('aprs.messages.title')}</span>
@@ -1619,7 +1708,10 @@ export function AprsCockpit({
           </ul>
         </div>
       )}
-
+    </>
+  )
+  const stationsEl = (
+    <>
       {rows.length === 0 ? (
         <div className="np-empty">{decode.detail}</div>
       ) : (
@@ -1685,8 +1777,10 @@ export function AprsCockpit({
           </tbody>
         </table>
       )}
-        </div>
-        <div className="aprs-map">
+    </>
+  )
+  const mapViewEl = (
+    <>
           <MapView
             embedded={{ aprs: true }}
             aprs={visibleStations}
@@ -1821,6 +1915,10 @@ export function AprsCockpit({
               </>
             }
           />
+    </>
+  )
+  const streetSheetEl = (
+    <>
           {streetOffered && (
             <StreetDownloadSheet
               open={sheetOpen}
@@ -1834,6 +1932,50 @@ export function AprsCockpit({
               }}
             />
           )}
+    </>
+  )
+  return (
+    <main className="layout single needed-panel aprs-cockpit">
+      <div className="np-head">
+        {npHeadEl}
+        {channelEl}
+        {dialEl}
+        {monitorEl}
+        {healthEl}
+        {radioNoteEl}
+        {tuneFixEl}
+        {inetEl}
+        {showInetEl}
+      </div>
+
+      {txStrip}
+
+      {/* ⭐ APRS IS A GEOGRAPHIC MODE AND HAD NO MAP. Everything lived in one
+          vertical stack, so on any real window the controls bunched into the
+          top-left and the rest of the section was empty — operator, 2026-07-29:
+          "all information is in a small area in the top left, and you still have
+          three-quarters of a black box of items."
+          The controls and lists become a left rail; the map takes the space they
+          were not using. Positions were already in the packets (AprsHeard carries
+          lat/lon, course and speed) — nothing new is decoded for this. */}
+      <div
+        className="aprs-body"
+        ref={bodyRef}
+        data-map={mapLeft ? 'left' : undefined}
+        style={railPx == null ? undefined : ({ '--aprs-rail-w': aprsRailValue(railPx) } as React.CSSProperties)}
+      >
+        <div className="aprs-rail" ref={railRef}>
+      {beaconEl}
+
+      {messageEl}
+
+      {messagesEl}
+
+      {stationsEl}
+        </div>
+        <div className="aprs-map">
+          {mapViewEl}
+          {streetSheetEl}
         </div>
         <AprsRailSeam
           body={bodyRef}
