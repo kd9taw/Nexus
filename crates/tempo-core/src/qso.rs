@@ -835,14 +835,15 @@ impl Station {
     /// The operator's roger choice changed while this station is live (Settings, Alt+R / Ctrl+R, an
     /// FT8 <-> FT4 switch, a new call: the engine's `confirm_with_rrr`). WSJT-X applies it at once
     /// (`on_txrb4_doubleClicked` → `genStdMsgs` rewrites Tx4, and auto-sequencing sends Tx4 as it
-    /// then reads), so the next roger this station chooses follows it, and a roger it has chosen but
-    /// not yet put on the air (`Confirming` with nothing of the step sent, `tx_count == 0`) is
-    /// rewritten. Judged on this station's state, never a timer: once our RR73 or RRR has keyed it
-    /// stays as sent, and a roger the operator queued by clicking its row is the operator's.
-    /// Nothing else changes: not the state, the partner, the counters or the transcript.
+    /// then reads), so the next roger this station chooses follows it, and the roger it has queued
+    /// (`Confirming`) is rewritten: one not yet on the air, and the next repeat of one that is (an
+    /// RRR repeats each over; an RR73 goes once, so after it keys nothing is queued to rewrite).
+    /// Judged on this station's state, never a timer, and never mid-over: an over already planned
+    /// keeps the text it was planned with. A roger the operator queued by clicking its row is the
+    /// operator's. Nothing else changes: not the state, the partner, the counters or the transcript.
     pub fn set_confirm_with_rrr(&mut self, rrr: bool) {
         self.confirm_with_rrr = rrr;
-        if self.state != State::Confirming || self.tx_count != 0 || self.pending_by_operator {
+        if self.state != State::Confirming || self.pending_by_operator {
             return;
         }
         self.pending = match self.pending.take() {
@@ -2937,12 +2938,20 @@ mod harq_seq_tests {
             (s.state, s.dxcall.clone(), s.rx_report, s.tx_count),
             (state, dx, rx, 0)
         );
-        // On the air: stays as sent.
+        // On the air (an RRR repeats): the next repeat is what Tx4 now says.
         s.after_tx();
         s.set_confirm_with_rrr(false);
         assert!(
-            matches!(s.pending, Some(Msg::Rrr { .. })),
-            "a keyed RRR repeats as RRR"
+            matches!(s.pending, Some(Msg::Rr73 { .. })),
+            "the RRR repeat becomes RR73"
+        );
+        // …which goes once: after it keys there is nothing left to rewrite.
+        s.after_tx();
+        assert_eq!(s.pending, None);
+        s.set_confirm_with_rrr(true);
+        assert_eq!(
+            s.pending, None,
+            "a sent RR73 is not queued again by a change"
         );
         // The operator's click: theirs.
         let mut o = roger_due();

@@ -3818,9 +3818,6 @@ struct RecentPartner {
     call: String,
     /// Which single over this partner may still earn.
     answer: LateAnswer,
-    /// The operator's RRR-vs-RR73 preference AS IT WAS during the contact, so a re-sent
-    /// roger is the same over they missed rather than whatever the setting says now.
-    confirm_with_rrr: bool,
     /// Last slot this may act on. Past it the record is dropped, unexamined.
     until_slot: u64,
     /// The over their late message earned — built when it arrived, transmitted ONCE.
@@ -36066,7 +36063,10 @@ contact yourself."
             self.recent_partner = None;
             return;
         }
-        let (call, answer, rrr) = (p.call.clone(), p.answer, p.confirm_with_rrr);
+        // A re-sent roger is what Tx4 says now, as WSJT-X re-sends Tx4 as it reads after a changed
+        // RR73/RRR choice (`genStdMsgs`), not the choice the contact started with.
+        let rrr = self.confirm_with_rrr();
+        let (call, answer) = (p.call.clone(), p.answer);
         let mycall = self.settings.mycall.clone();
         let same = |a: &str, b: &str| tempo_core::message::same_call(a, b);
         for d in decodes {
@@ -36602,7 +36602,6 @@ contact yourself."
                         } else {
                             LateAnswer::Roger
                         },
-                        confirm_with_rrr: station.confirm_with_rrr,
                         until_slot: slot.saturating_add(LATE_REPLY_SLOTS),
                         owed: None,
                     });

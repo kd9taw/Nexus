@@ -718,7 +718,6 @@ fn clearing_drops_the_late_answer_owed_to_the_last_partner() {
         e.recent_partner = Some(RecentPartner {
             call: "W1AW".into(),
             answer: LateAnswer::Bye73,
-            confirm_with_rrr: false,
             until_slot: 100,
             owed: None,
         });

@@ -1199,8 +1199,8 @@ shown is one station's.*
   shows that: with such a call it reads on and cannot be changed. A change to this
   switch (or Alt+R / Ctrl+R, or a switch between FT8 and FT4) in the middle of a
   contact applies at once, as in WSJT-X: the next RR73 or RRR you send follows it,
-  unless that over is already on the air or you queued it yourself by clicking its
-  Tx row. One deliberate difference from WSJT-X: Nexus keeps your own choice. WSJT-X
+  a repeat included (an RRR on the air is followed by RR73), unless you queued it
+  yourself by clicking its Tx row. An over already on the air finishes as it is. One deliberate difference from WSJT-X: Nexus keeps your own choice. WSJT-X
   rewrites and saves its RR73 choice when it forces it (on entering FT4, and on
   start-up for such a call), so it stays forced after you leave FT4 or change your
   call; Nexus applies the rule each time it sends, and your choice comes back.
