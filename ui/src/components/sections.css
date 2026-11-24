@@ -546,3 +546,57 @@
   font-size: var(--fs-micro);
   color: var(--text-dim);
 }
+
+/* ── THE CONTEST PAGE (App's `.contest-screen`: the entry while a contest runs, Last contacts, the screen below;
+   components/ContestLogger, ContestView), restyled in place ───────────────────────────────────────────────────
+   The page keeps its one scrolling column, its block order and both height dividers (the contest log's and the last
+   contacts'). What changes is the look: the blocks stand on the board's gutters (6 px between and round them, 16 px
+   at the sides, 8 px on a laptop-sized window) as panels, the entry's bar and the Last contacts title are pane heads,
+   Log FD is neutral and bold (the Logbook's Log QSO), and the event banner is neutral. Running and S&P, the tabs and
+   the mode switch keep the calm selection look they already had. Scoped to the main window's page: the logger window
+   draws the same entry under its own sheet.
+   Colour: the banner's accent tint and Log FD's accent fill were DECORATION (the accent marks selection and focus
+   only); the MULT chip, the mode chips, the confirmed sections and the RUNNING state keep their colours (MEANING). */
+.contest-screen {
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .contest-screen,
+[data-viewport='sm'] .contest-screen,
+[data-viewport='xs'] .contest-screen {
+  padding: 6px 8px;
+}
+.contest-screen > .contest-logger-entry,
+.contest-screen > .contest-logger-recent {
+  border: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+  background: var(--panel);
+}
+.contest-screen > .layout.single {
+  padding: 0;
+}
+.contest-screen > .contest-logger-recent ~ main.layout.single {
+  border-top: 0;
+}
+.contest-screen .contest-logger-bar {
+  min-height: 28px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.contest-screen .contest-logger-recent-title {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.contest-screen .le-fd-log-btn {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: var(--hairline, 1px) solid var(--border);
+  color: var(--text);
+  font-weight: 800;
+}
+.contest-screen .fd-event-banner {
+  background: var(--panel);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}

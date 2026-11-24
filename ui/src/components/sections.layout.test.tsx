@@ -269,3 +269,66 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
     }
   })
 })
+
+// THE CONTEST PAGE, RESTYLED IN PLACE (components/ContestView and the entry over it, App's `.contest-screen`): its
+// blocks are panels on the board's gutters, its primary action is neutral and bold, its banner is neutral (the accent
+// marks selection and focus only). Nothing moves: the block order and both height dividers are the page's own.
+function contestScreen() {
+  render(
+    <div className="contest-screen">
+      <section className="contest-logger-entry">
+        <div className="contest-logger-bar">
+          <span className="contest-logger-title">Log a contact</span>
+        </div>
+        <button type="button" className="le-log-btn le-fd-log-btn">
+          Log FD
+        </button>
+      </section>
+      <section className="contest-logger-recent">
+        <div className="contest-logger-recent-body">
+          <h2 className="contest-logger-recent-title">Last contacts</h2>
+        </div>
+      </section>
+      <main className="layout single">
+        <section className="conversation panel fieldday">
+          <div className="fd-event-banner" />
+        </section>
+      </main>
+    </div>,
+  )
+}
+
+describe('the Contest page, restyled in place', () => {
+  it('stands on the board’s gutters: 6 px between its blocks and round them, 16 px at the sides (8 px on a laptop)', () => {
+    contestScreen()
+    expect(winner(q('.contest-screen'), 'gap')).toBe('6px')
+    expect(winner(q('.contest-screen'), 'padding')).toBe('6px 16px')
+    expect(winner(q('.contest-screen > .layout.single'), 'padding')).toBe('0')
+    cleanup()
+    document.documentElement.setAttribute('data-viewport', 'md')
+    contestScreen()
+    expect(winner(q('.contest-screen'), 'padding')).toBe('6px 8px')
+  })
+
+  it('draws the entry and the last contacts as panels, their bars as pane heads', () => {
+    contestScreen()
+    for (const sel of ['.contest-logger-entry', '.contest-logger-recent']) {
+      expect(winner(q(sel), 'border'), sel).toBe('var(--hairline, 1px) solid var(--border-soft)')
+      expect(winner(q(sel), 'border-radius'), sel).toBe('var(--radius-panel, var(--radius))')
+      expect(winner(q(sel), 'background'), sel).toBe('var(--panel)')
+    }
+    for (const sel of ['.contest-logger-bar', '.contest-logger-recent-title']) {
+      expect(winner(q(sel), 'min-height'), sel).toBe('28px')
+      expect(winner(q(sel), 'border-bottom'), sel).toBe('var(--hairline, 1px) solid var(--border-soft)')
+    }
+  })
+
+  it('makes Log FD neutral and bold, and the banner neutral: no accent fill', () => {
+    contestScreen()
+    const log = q('.le-fd-log-btn')
+    expect(winner(log, 'background')).toBe('color-mix(in srgb, var(--text) 6%, transparent)')
+    expect(winner(log, 'color')).toBe('var(--text)')
+    expect(winner(log, 'font-weight')).toBe('800')
+    expect(winner(q('.fd-event-banner'), 'background')).toBe('var(--panel)')
+  })
+})
