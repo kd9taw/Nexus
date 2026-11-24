@@ -3689,12 +3689,12 @@ function App() {
     neededBoard,
     satsBoard: { snap, onSnap: setSnap, onOpenLogbook: openLogbookFor, focusSat: satFocus, focusNorad: satFocusNorad },
   })
-  // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
-  // them. The FT cockpit still reads its props; nothing reads these yet.
   // THE RADIO, SELF-FED (features/selfFed/radio): what the Phone and CW boards' readouts draw (the meters, the
   // filter, the band plan) and the Spots section's band map reads (the band, the dial, the privileges), from the
   // snapshot's radio as the cockpits read it.
   stageRadio(snap.radio)
+  // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
+  // them. The FT cockpit still reads its props; nothing reads these yet.
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
   const cockpitBoxes = boxSource
   // ONCE PER SCREEN, ACROSS THE COCKPIT AND THE RAIL BESIDE IT (the operator's "Once per screen"): one reading
@@ -3876,8 +3876,9 @@ function App() {
   )
 
   // What a section board's detail column reads (features/sections/SectionBoard): the station a row selected, the
-  // window's selection, which the row's own click sets.
-  const sectionSelection = { call: activePeer, onSelect: (call: string | null) => call && handleSelect(call) }
+  // window's selection, which the row's own click sets. A null (the Selected box's ✕) clears it, as a cockpit's
+  // deselect does (select_peer with null).
+  const sectionSelection = { call: activePeer, onSelect: handleMapSelect }
   let workspace: JSX.Element | null
   switch (effectiveView) {
     case 'fieldDay':
