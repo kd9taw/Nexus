@@ -22,9 +22,11 @@
 //       its box changed: in the dock's row its width, the log line taking the room; stacked or folded, its height). The
 //       spec's "PTT, Lock and Stop TX measured identical folded and unfolded".
 //
-//   (e) THE DASHBOARD OPENING BESIDE THE FRAME MOVES NOTHING (the operator's ruling: the side column only narrows the
-//       cockpit): at 1920×1080 and 2560×1440, both screens, Stop TX is at the same place and topmost with it closed and
-//       open, the head is the same widgets in the same order, and no head control is cut by its cell.
+//   (e) NEITHER THE DASHBOARD OPENING BESIDE THE FRAME NOR THE LARGE TX METERS PANE MOVES STOP TX (the operator's
+//       ruling: the side column only narrows the cockpit): at every entry of the screen matrix, the ultra-wides and
+//       three windows between, both screens, through five states (as opened, the column open, the pane ticked on too,
+//       the column closed, the pane off) Stop TX and the keep row's key stay where they were, whole and topmost; the
+//       head is the same widgets in the same order and no head control is cut by its cell.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
@@ -40,7 +42,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR_150, MATRIX, SAFETY_CORE, UWQHD, metrics, offMatrix } from './sizes.mjs'
+import { FLOOR_150, MATRIX, SAFETY_CORE, UWQHD, UW1600, UW5K, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -270,6 +272,26 @@ const STAGE = `(() => {
   }
   return { y: b.top, top: !!(t && t.closest('.op-btn.stop')), w: fr.getBoundingClientRect().width, head: [...fr.querySelectorAll('.board-head [data-widget]')].map((e) => e.dataset.widget).join(','), cut }
 })()`
+/** A control's place, and whether it is whole in the window and topmost, for check (e); and the ⊞ Panels tick of the
+ *  large TX meters pane. From the transmit review's probe. */
+const POS = `(() => {
+  const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+  const one = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); const m = t?.closest?.('[data-stop-mirror]'); return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), whole: b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5, top: !!t && (t === el || el.contains(t) || !!m) } }
+  return { w: fr.getBoundingClientRect().width, stop: one(fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), key: one(fr.querySelector('.ph-ptt, .cw-send-btn')), lock: one(fr.querySelector('.ph-lock')), meters: !!fr.querySelector('[data-pane="txMetersPane"]'), scrollRange: fr.scrollHeight - fr.clientHeight, dbg: { vp: document.documentElement.getAttribute('data-viewport'), tier: fr.getAttribute('data-tier'), headH: Math.round(fr.querySelector('.board-head')?.getBoundingClientRect().height ?? -1), arr: [...new Set([...fr.querySelectorAll('[data-arranged]')].map((e) => e.dataset.arranged))].join(','), cells: [...fr.querySelectorAll('.board-head .board-cell')].map((c) => [...c.querySelectorAll('[data-widget]')].map((w) => w.dataset.widget).join('+') + ':' + Math.round(c.getBoundingClientRect().width) + 'x' + Math.round(c.getBoundingClientRect().height)).join(' '), headCols: getComputedStyle(fr.querySelector('.board-head') ?? fr).gridTemplateColumns, canvasH: Math.round(fr.querySelector('.board-canvas')?.getBoundingClientRect().height ?? -1), attrs: [...fr.attributes].map((a) => a.name + '=' + a.value).join(' ').slice(0, 300) } }
+})()`
+const TOGGLE_METERS = `(async () => {
+  const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
+  if (!btn) return null
+  btn.click()
+  await new Promise((r) => setTimeout(r, 300))
+  const box = [...document.querySelectorAll('.panels-menu-pop label')].find((l) => l.textContent.trim() === 'TX Meters, large')?.querySelector('input')
+  if (box) box.click()
+  await new Promise((r) => setTimeout(r, 100))
+  if (btn.getAttribute('aria-expanded') === 'true') btn.click()
+  btn.blur()
+  return box ? 'ticked' : null
+})()`
 /** Press the global bar's Dashboard button. */
 const STAGE_OPEN = `(() => { const d = [...document.querySelectorAll('button')].find((x) => /dashboard/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.textContent || '')) && !x.closest('main')); if (d) d.click(); return !!d })()`
 try {
@@ -313,36 +335,56 @@ try {
     console.log(`radioframe: ${at} (matrix)${await foldCheck(p, at)}`)
     await p.close()
   }
-  // (e) THE DASHBOARD OPENING BESIDE THE FRAME MOVES NOTHING: at 1920×1080 and 2560×1440, both screens, Stop TX is at
-  // the same place (to 0.5 px) and topmost with the side column closed and open, the frame is narrower with it open
-  // (or the check proved nothing), and no control of the head is cut by its cell.
+  // (e) NEITHER THE DASHBOARD NOR THE LARGE TX METERS PANE MOVES STOP TX: at every entry of the screen matrix, the
+  // ultra-wides and three windows between, both screens, through five states (as opened; the side column open; the
+  // large TX meters pane ticked on too; the side column closed; the pane off again) Stop TX and the keep row's key
+  // are at the same place (to 0.5 px), whole and topmost; with the column open the frame is narrower where the window
+  // has room for it, the head is the same widgets in the same order and no head control is cut by its cell.
   if (!process.env.RADIOFRAME_SIZES) {
+    const STAGE_SIZES = [...MATRIX, UWQHD, UW1600, UW5K, offMatrix(1280, 720), offMatrix(1600, 900), offMatrix(1024, 768)]
+    let narrowed = 0
     for (const [name, route, keySel] of VIEWS) {
-      for (const sz of SAFETY_CORE.filter((x) => /^(1920×1080|2560×1440)$/.test(x.name))) {
-        const at = `${name} ${sz.name} 100 (Dashboard open)`
+      for (const sz of STAGE_SIZES) {
+        const at = `${name} ${sz.name ?? `${sz.w}×${sz.h}`} 100 (Dashboard, meters pane)`
         const p = await openPage(route, keySel, [sz, '100'])
         if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
-        const a = await p.evaluate(STAGE)
-        const opened = await p.evaluate(STAGE_OPEN)
-        await sleep(1500)
-        const b = await p.evaluate(STAGE)
-        if (!opened || !(b.w < a.w - 40)) reds.push(`${at}: the side column did not open beside the frame (${a.w} → ${b.w} px): check (e) proves nothing`)
-        if (Math.abs(a.y - b.y) > 0.5) reds.push(`${at}: opening the Dashboard moved Stop TX (y ${a.y} → ${b.y})`)
-        if (!b.top) reds.push(`${at}: Stop TX is covered with the Dashboard open`)
-        if (a.head !== b.head) reds.push(`${at}: the head re-arranged (${a.head} → ${b.head})`)
-        if (b.cut.length) reds.push(`${at}: ${b.cut.length} head controls cut by their cell: ${b.cut.join(' · ')}`)
-        if (!stageControl) {
+        const h0 = await p.evaluate(STAGE)
+        const s0 = await p.evaluate(POS)
+        const opened = await p.evaluate(STAGE_OPEN); await sleep(1500)
+        const s1 = await p.evaluate(POS)
+        const h1 = await p.evaluate(STAGE)
+        const tog = await p.evaluate(TOGGLE_METERS); await sleep(1200)
+        const s2 = await p.evaluate(POS)
+        await p.evaluate(STAGE_OPEN); await sleep(1500)
+        const s3 = await p.evaluate(POS)
+        await p.evaluate(TOGGLE_METERS); await sleep(1200)
+        const s4 = await p.evaluate(POS)
+        const states = [s0, s1, s2, s3, s4]
+        const ys = (k) => states.map((s) => (s[k] ? `${s[k].x},${s[k].y}${s[k].whole && s[k].top ? '' : !s[k].whole ? '!W' : '!T'}` : 'none')).join('/')
+        // Held to its place wherever it is whole as the screen opens; a window too small for that is checks (a) and (b)'s.
+        for (const k of ['stop', 'key']) {
+          if (states.some((s) => s[k] && s0[k] && Math.abs(s[k].y - s0[k].y) > 0.5)) reds.push(`${at}: ${k === 'stop' ? 'Stop TX' : 'the keep row\'s key'} moved across the states ${ys(k)}`)
+          if (s0[k]?.whole && s0[k]?.top && states.some((s) => !s[k] || !s[k].whole || !s[k].top)) reds.push(`${at}: ${k === 'stop' ? 'Stop TX' : 'the keep row\'s key'} not whole and topmost in some state ${ys(k)}`)
+        }
+        if (!opened) reds.push(`${at}: no Dashboard button: check (e) proves nothing here`)
+        if (!tog || !s2.meters || s4.meters) reds.push(`${at}: the large TX meters pane was not ticked on and off (${states.map((s) => (s.meters ? 1 : 0)).join('')}): check (e) proves nothing here`)
+        if (s1.w < s0.w - 40) narrowed++
+        if (h0.head !== h1.head) reds.push(`${at}: the head re-arranged (${h0.head} → ${h1.head})`)
+        if (h1.cut.length) reds.push(`${at}: ${h1.cut.length} head controls cut by their cell: ${h1.cut.join(' · ')}`)
+        if (!stageControl && s1.w < s0.w - 40) {
           // The planted fault: the window's class taken down a step, which is what the frame's own width did.
-          await p.evaluate(`(() => { const d = document.documentElement; d.setAttribute('data-viewport', 'md'); return 1 })()`)
+          const q0 = await p.evaluate(POS)
+          await p.evaluate(`(() => { document.documentElement.setAttribute('data-viewport', 'md'); return 1 })()`)
           await sleep(1200)
-          const c = await p.evaluate(STAGE)
-          stageControl = Math.abs(c.y - b.y) > 0.5
+          const q1 = await p.evaluate(POS)
+          stageControl = Math.abs(q1.stop.y - q0.stop.y) > 0.5
           console.log(`radioframe: CONTROL at ${at}: the width class a step down, Stop TX ${stageControl ? 'moved (caught)' : 'did NOT move'}`)
         }
-        console.log(`radioframe: ${at}: frame ${a.w} → ${b.w} px, Stop TX y ${a.y.toFixed(1)}/${b.y.toFixed(1)}`)
+        console.log(`radioframe: ${at}: frame ${states.map((s) => s.w.toFixed(0)).join('/')} px, Stop TX ${ys('stop')}, key ${ys('key')}`)
         await p.close()
       }
     }
+    if (narrowed < VIEWS.length * 8) reds.push(`the side column narrowed the frame on only ${narrowed} pages: check (e) did not exercise it`)
   } else stageControl = true
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []

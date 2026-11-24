@@ -598,4 +598,13 @@ describe('a tier held to the window’s', () => {
     expect(held.tier).toBe('lg')
     expect(held.cells[0].items[0].widget).toBe('wide')
   })
+
+  it('keeps the held layout’s column tracks on a region too narrow for its cells; unheld, the tracks merge', () => {
+    const two: BoardLayout = { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'a', widget: 'a' }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ key: 'b', widget: 'b' }] }] }
+    const wide = () => ({ role: 'content' as const, minWidthEm: 30 })
+    // 500 px at 14 px an em is 35 em: two 30 em cells do not fit side by side.
+    const own = { tier: 'lg' as const, width: 500, fontPx: 14 }
+    expect(resolveLayout({ xs: two }, own, wide).cols).toBe(1)
+    expect(resolveLayout({ xs: two, lg: two }, { ...own, hold: 'lg' }, wide).cols).toBe(2)
+  })
 })
