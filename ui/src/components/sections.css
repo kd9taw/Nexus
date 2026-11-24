@@ -623,3 +623,42 @@
   background: var(--panel);
   border-bottom: var(--hairline, 1px) solid var(--border-soft);
 }
+/* …ON A WIDE WINDOW (xl and wider, 2,400 effective px: the sections' widest board), while a contest runs (App adds
+   `.contest-screen-beside` with the entry and Last contacts): the entry keeps the top line across the page, the
+   screen (scoreboard, contest bar and everything under them) takes the left column, and Last contacts stand beside
+   it at the screen's full height, scrolling their own rows (the operator's yes, 2026-11-24). The two height dividers
+   become one: Last contacts' divider stands down (its column is the screen's height, so a height it stored on a
+   narrower window does not cap it), and the contest log's, inside the screen, stays. Narrower windows and a page
+   with no contest running keep the one column above. */
+[data-viewport='xl'] .contest-screen.contest-screen-beside,
+[data-viewport='xxl'] .contest-screen.contest-screen-beside,
+[data-viewport='xxxl'] .contest-screen.contest-screen-beside {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-viewport='xl'] .contest-screen-beside > .contest-logger-entry,
+[data-viewport='xxl'] .contest-screen-beside > .contest-logger-entry,
+[data-viewport='xxxl'] .contest-screen-beside > .contest-logger-entry {
+  grid-column: 1 / -1;
+}
+[data-viewport='xl'] .contest-screen-beside > .layout.single,
+[data-viewport='xxl'] .contest-screen-beside > .layout.single,
+[data-viewport='xxxl'] .contest-screen-beside > .layout.single {
+  grid-column: 1;
+  grid-row: 2;
+  min-height: 0;
+}
+[data-viewport='xl'] .contest-screen-beside > .contest-logger-recent,
+[data-viewport='xxl'] .contest-screen-beside > .contest-logger-recent,
+[data-viewport='xxxl'] .contest-screen-beside > .contest-logger-recent {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  max-height: none;
+}
+[data-viewport='xl'] .contest-screen-beside > .pane-splitter.contest-seam,
+[data-viewport='xxl'] .contest-screen-beside > .pane-splitter.contest-seam,
+[data-viewport='xxxl'] .contest-screen-beside > .pane-splitter.contest-seam {
+  display: none;
+}
