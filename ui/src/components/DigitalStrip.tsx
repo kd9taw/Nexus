@@ -19,6 +19,8 @@
 //   · THE ROTOR: in the strip from lg; at md, the window's 1366-class width where the strip has no room for it, in the
 //     shell's second row (its `modeTools` slot) while this screen is the one on screen. Its ■ stops the rotator, never
 //     a transmission. One home at a time.
+//   · THE AMPLIFIER'S CONTROLS head the METERS cell (AmpStrip, the cockpit header's own), drawing nothing where no amplifier
+//     is configured, so no frame can leave them out.
 //   · Nothing here keys or stops anything that the cockpit did not hand it: every control is the cockpit's own element
 //     or CockpitTxStrip's, on the cockpit's handlers.
 import type { ReactNode } from 'react'
@@ -26,6 +28,8 @@ import { createPortal } from 'react-dom'
 import { CockpitTxStrip, type CockpitTxStripProps } from './CockpitTxStrip'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { useShellSlot } from '../shell/shellSlots'
+import { AmpStrip } from './AmpStrip'
+import { isOnAir } from '../types'
 import './digitalStrip.css'
 
 export interface DigitalStripProps extends Pick<CockpitTxStripProps, 'radio' | 'onSetTxEnabled' | 'onTune' | 'onAtuTune' | 'onAtuBypass' | 'onStopTx' | 'hold' | 'metersPane'> {
@@ -79,6 +83,9 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
         meters={
           power != null || meters != null ? (
             <div className="dstrip-meters">
+              {/* The amplifier's own controls, as every cockpit header drew them: nothing where no amplifier is
+                  configured; its buttons lock on the ON AIR sign's answer. Not a stop control. */}
+              <AmpStrip amp={cluster.radio.amp ?? null} radioTransmitting={isOnAir(cluster.radio)} />
               {power}
               {meters}
             </div>
