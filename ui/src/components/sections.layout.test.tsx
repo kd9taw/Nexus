@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+//
+// THE SECTION TOOLBAR'S RULES, as the cascade resolves them over the real sheets in the order they load (the
+// Logbook's, the sections', then styles.css, and the structural sheet). jsdom lays nothing out, so each promise is a
+// WINNING declaration on a real element, never text present in a sheet:
+//   · a section's toolbar is one line: it does not wrap, its work half never shrinks, its finding half and its
+//     title give way (the title's hint is cut with an ellipsis);
+//   · the Logbook's toolbar, drawn through the same component, keeps its own rules: it still wraps, and no
+//     section rule reaches it;
+//   · the section board is the screen's one bounded column, with the laptop-width inset on a md window.
+import { describe, it, expect, afterEach } from 'vitest'
+import { render, cleanup } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { SectionToolbar } from './SectionToolbar'
+import { cmpSpec, parseRules } from '../cssCascade'
+
+const sheet = (...path: string[]) => readFileSync(resolve(process.cwd(), 'src', ...path), 'utf8')
+const RULES = parseRules(
+  [sheet('components', 'Logbook.css'), sheet('components', 'sections.css'), sheet('styles.css'), sheet('cockpit-panes.css')].join('\n').replace(/\/\*[\s\S]*?\*\//g, ''),
+)
+
+/** The declaration that wins `prop` on `el`: important first, then specificity, then source order. */
+function winner(el: Element, prop: string): string | null {
+  let best: { value: string; important: boolean; spec: readonly number[]; order: number } | null = null
+  for (const rule of RULES) {
+    if (/::/.test(rule.selector)) continue
+    let hit = false
+    try {
+      hit = el.matches(rule.selector)
+    } catch {
+      continue
+    }
+    if (!hit) continue
+    for (const d of rule.decls) {
+      if (d.prop !== prop) continue
+      const important = /!important/.test(d.value)
+      const cand = { value: d.value.replace(/\s*!important\s*/, '').trim(), important, spec: rule.spec, order: rule.order }
+      const beats =
+        !best ||
+        (cand.important && !best.important) ||
+        (cand.important === best.important && (cmpSpec(cand.spec, best.spec) > 0 || (cmpSpec(cand.spec, best.spec) === 0 && cand.order > best.order)))
+      if (beats) best = cand
+    }
+  }
+  return best?.value ?? null
+}
+
+const q = (sel: string) => document.querySelector<HTMLElement>(sel)!
+
+afterEach(() => {
+  cleanup()
+  document.documentElement.removeAttribute('data-viewport')
+})
+
+function section() {
+  render(
+    <SectionToolbar
+      className="section-toolbar"
+      title={
+        <>
+          <h2 className="section-name">Needed</h2>
+          <span className="section-count">3</span>
+          <span className="section-hint">what your log still needs</span>
+        </>
+      }
+      find={<input aria-label="Search" />}
+      work={<button type="button">Pop out</button>}
+    />,
+  )
+}
+
+describe('a section toolbar is one line', () => {
+  it('does not wrap, and its work half keeps its width while the title and the finding half give way', () => {
+    section()
+    expect(winner(q('.section-toolbar'), 'flex-wrap')).toBe('nowrap')
+    expect(winner(q('.section-toolbar > .log-actions'), 'flex')).toBe('0 0 auto')
+    expect(winner(q('.section-toolbar > .log-searchbar'), 'min-width')).toBe('0')
+    expect(winner(q('.section-toolbar > .section-title'), 'min-width')).toBe('0')
+    expect(winner(q('.section-hint'), 'text-overflow')).toBe('ellipsis')
+  })
+
+  it('draws the title first, then the finding half, then the work half', () => {
+    section()
+    expect([...q('.section-toolbar').children].map((c) => c.className)).toEqual(['section-title', 'log-searchbar', 'log-actions'])
+  })
+})
+
+describe('the Logbook toolbar, drawn by the same component, keeps its own rules', () => {
+  it('still wraps, carries no section class, and draws no title', () => {
+    render(
+      <section className="panel log-view logbook">
+        <SectionToolbar find={<input aria-label="Search" />} work={<button type="button">Log QSO</button>} />
+      </section>,
+    )
+    const bar = q('.log-toolbar')
+    expect(bar.className).toBe('log-toolbar')
+    expect(bar.querySelector('.section-title')).toBeNull()
+    expect(winner(bar, 'flex-wrap')).toBe('wrap')
+    expect(winner(q('.logbook .log-toolbar > .log-searchbar'), 'flex')).toBe('1 1 28rem')
+  })
+})
+
+describe('the section board', () => {
+  it('is a bounded column, and takes the narrow inset on a laptop-wide window', () => {
+    render(<div className="section-board" />)
+    const el = q('.section-board')
+    expect(winner(el, 'flex')).toBe('1 1 0')
+    expect(winner(el, 'min-height')).toBe('0')
+    expect(winner(el, '--free-board-inset')).toBeNull()
+    document.documentElement.setAttribute('data-viewport', 'md')
+    expect(winner(el, '--free-board-inset')).toBe('8px')
+  })
+})
+
+describe('the restyled pages fill the frame', () => {
+  it('Statistics: five panes to a row (ten from xl, three below md), the rows sharing the height to the foot', () => {
+    render(
+      <main className="section-page stats-page">
+        <section className="panel section-bar" />
+        <div className="stats-grid">
+          <section className="pane-frame stats-card stats-tl" />
+          <section className="pane-frame stats-card">
+            <div className="stats-bars">
+              <div className="stats-bar-fill" />
+            </div>
+          </section>
+        </div>
+      </main>,
+    )
+    const page = q('.section-page')
+    expect(winner(page, 'padding')).toBe('6px 16px')
+    expect(winner(q('.section-bar'), 'flex')).toBe('0 0 auto')
+    const grid = q('.stats-grid')
+    expect(winner(grid, 'flex')).toBe('1 1 0')
+    expect(winner(grid, 'grid-auto-rows')).toBe('minmax(10em, 1fr)')
+    const cols = () => winner(grid, 'grid-template-columns')
+    for (const [vp, want] of [['md', 5], ['lg', 5], ['xl', 10], ['xxl', 10], ['sm', 3]] as const) {
+      document.documentElement.setAttribute('data-viewport', vp)
+      expect(cols(), vp).toBe(`repeat(${want}, minmax(0, 1fr))`)
+    }
+    expect(winner(q('.stats-tl'), 'grid-column')).toBe('1 / -1')
+    // Data ink, not the accent: the accent marks selection and focus only.
+    expect(winner(q('.stats-bar-fill'), 'background')).toBe('var(--dxc-0)')
+    expect(winner(q('.stats-grid > .stats-card:not(.stats-tl)'), 'padding')).toBe('0')
+  })
+
+  it('Awards: the tabs take the calm selection look; Journey lays its blocks in a row and the ladders across under them', () => {
+    render(
+      <main className="awards-journey section-page">
+        <div className="section-toolbar">
+          <div className="aj-tabs">
+            <button type="button" className="aj-tab active">Journey</button>
+          </div>
+        </div>
+        <div className="aj-scroll">
+          <div className="journey-view">
+            <section className="jy-hero panel" />
+            <section className="jy-section jy-section-ladders pane-frame">
+              <div className="jy-section-head pane-head">
+                <h2>Ladders</h2>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>,
+    )
+    expect(winner(q('.aj-tab.active'), 'color')).toBe('var(--text)')
+    expect(winner(q('.aj-scroll'), 'padding')).toBe('0')
+    const jv = q('.journey-view')
+    expect(winner(jv, 'display')).toBe('grid')
+    expect(winner(jv, 'grid-template-rows')).toBe('auto auto 1fr')
+    expect(winner(q('.jy-hero'), 'grid-column')).toBe('1 / -1')
+    expect(winner(q('.jy-section-ladders'), 'grid-column')).toBe('1 / -1')
+    // The ladders stand in the last row, under every block, and that row takes what the page has left.
+    expect(winner(q('.jy-section-ladders'), 'grid-row')).toBe('-2')
+    expect(winner(q('.jy-section-head > h2'), 'font-size')).toBe('var(--label-size, var(--fs-micro))')
+    document.documentElement.setAttribute('data-viewport', 'md')
+    expect(winner(jv, 'grid-template-columns')).toBe('repeat(3, minmax(0, 1fr))')
+    expect(winner(jv, 'grid-template-rows')).toBe('auto auto auto 1fr')
+  })
+})
+
+describe('the section tables', () => {
+  it('Needed: each need on one 33 px line, the evidence after the headline; Spots keeps its own row height', () => {
+    render(
+      <>
+        <section className="panel needed-panel section-lead np-section needed-section">
+          <div className="np-row" data-testid="need">
+            <span className="np-why">
+              New one<span className="np-evidence">heard by K1ABC</span>
+            </span>
+          </div>
+        </section>
+        <section className="panel needed-panel spots-panel section-lead np-section">
+          <div className="np-row" data-testid="spot" />
+        </section>
+      </>,
+    )
+    const need = document.querySelector('[data-testid=need]')!
+    const spot = document.querySelector('[data-testid=spot]')!
+    expect(winner(need, 'min-height')).toBe('33px')
+    expect(winner(need.querySelector('.np-evidence')!, 'display')).toBe('inline')
+    expect(winner(spot, 'min-height')).not.toBe('33px')
+    // The head is one line on both.
+    expect(winner(q('.np-section'), 'padding')).toBe('0')
+  })
+})
+
+describe('the restyled DXpeditions, Memories and Repeaters', () => {
+  it('DXpeditions: toolbar, Work now and the calendar filling under it; side by side from xl', () => {
+    render(
+      <div className="prop dxped-view section-page dxped-page">
+        <section className="panel section-bar" />
+        <section className="pane-frame dx-section" />
+        <section className="dxped-calendar panel" />
+      </div>,
+    )
+    const page = q('.dxped-page')
+    expect(winner(page, 'display')).toBe('grid')
+    expect(winner(page, 'grid-template-rows')).toBe('auto auto minmax(16em, 1fr)')
+    document.documentElement.setAttribute('data-viewport', 'xxl')
+    expect(winner(page, 'grid-template-columns')).toBe('560px minmax(0, 1fr)')
+    expect(winner(q('.section-bar'), 'grid-column')).toBe('1 / -1')
+  })
+
+  it('Memories: the two band groups stand side by side from xl, each row in its group’s column', () => {
+    render(
+      <section className="memories-view section-memories">
+        <ul className="mv-list mv-scroll" data-bands="2">
+          <li className="mv-section" data-band="hf" />
+          <li className="mv-row" data-band="vu" />
+        </ul>
+      </section>,
+    )
+    const list = q('.mv-list')
+    expect(winner(list, 'display')).not.toBe('grid')
+    document.documentElement.setAttribute('data-viewport', 'xl')
+    expect(winner(list, 'display')).toBe('grid')
+    expect(winner(list, 'grid-auto-flow')).toBe('row dense')
+    expect(winner(q('[data-band=hf]'), 'grid-column')).toBe('1')
+    expect(winner(q('[data-band=vu]'), 'grid-column')).toBe('2')
+  })
+
+  it('Repeaters: Fetch repeaters and Export for CHIRP are neutral and bold, not accent-filled', () => {
+    render(
+      <>
+        <div className="rp-fetch-row">
+          <button type="button" className="filter-chip pota-refresh-btn rp-fetch" />
+        </div>
+        <div className="rp-deliver">
+          <button type="button" className="settings-save rp-export-chirp" />
+        </div>
+      </>,
+    )
+    for (const sel of ['.rp-fetch', '.rp-export-chirp']) {
+      expect(winner(q(sel), 'background'), sel).not.toMatch(/accent/)
+      expect(winner(q(sel), 'color'), sel).toBe('var(--text)')
+      expect(winner(q(sel), 'font-weight'), sel).toBe('800')
+    }
+  })
+})

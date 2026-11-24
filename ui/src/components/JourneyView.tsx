@@ -142,8 +142,8 @@ export function JourneyView() {
 
       {/* Annual marathon — this year's on-air race against your own best. */}
       {j.marathon && (
-        <section className="jy-section">
-          <div className="jy-section-head">
+        <section className="jy-section pane-frame">
+          <div className="jy-section-head pane-head">
             <h2>{t('journey.marathon.head', { year: j.marathon.year })}</h2>
             <span className="jy-section-note">{t('journey.marathon.note')}</span>
           </div>
@@ -178,8 +178,8 @@ export function JourneyView() {
       )}
 
       {/* Firsts — the moments that kill the first-100-QSO motivational dead zone. */}
-      <section className="jy-section">
-        <div className="jy-section-head">
+      <section className="jy-section pane-frame">
+        <div className="jy-section-head pane-head">
           <h2>{t('journey.firsts.head')}</h2>
           <span className="jy-count">
             {firstsDone}/{j.firsts.length}
@@ -193,8 +193,8 @@ export function JourneyView() {
       </section>
 
       {/* Ladders — tiered sub-awards climbing toward the big official awards. */}
-      <section className="jy-section">
-        <div className="jy-section-head">
+      <section className="jy-section jy-section-ladders pane-frame">
+        <div className="jy-section-head pane-head">
           <h2>{t('journey.ladders.head')}</h2>
           <span className="jy-section-note">{t('journey.ladders.note')}</span>
         </div>
@@ -206,8 +206,8 @@ export function JourneyView() {
       </section>
 
       {/* Collections — fill-the-map boards. */}
-      <section className="jy-section">
-        <div className="jy-section-head">
+      <section className="jy-section pane-frame">
+        <div className="jy-section-head pane-head">
           <h2>{t('journey.collections.head')}</h2>
         </div>
         <div className="jy-collections">
@@ -218,8 +218,8 @@ export function JourneyView() {
       </section>
 
       {/* Feats — novel, ham-native accomplishments. */}
-      <section className="jy-section">
-        <div className="jy-section-head">
+      <section className="jy-section pane-frame">
+        <div className="jy-section-head pane-head">
           <h2>{t('journey.feats.head')}</h2>
         </div>
         <div className="jy-feats">
@@ -231,8 +231,8 @@ export function JourneyView() {
 
       {/* Personal bests — your own station records. */}
       {j.bests.length > 0 && (
-        <section className="jy-section">
-          <div className="jy-section-head">
+        <section className="jy-section pane-frame">
+          <div className="jy-section-head pane-head">
             <h2>{t('journey.bests.head')}</h2>
           </div>
           <div className="jy-bests">

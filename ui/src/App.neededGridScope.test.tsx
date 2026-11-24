@@ -54,8 +54,8 @@ describe('the docked Needed board keeps the New grid band scope (control)', () =
     render(<App />)
     await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
     await waitFor(() => {
-      // The Needed view on screen: a hidden keep-alive cockpit (APRS) wears the view's classes too.
-      const board = [...document.querySelectorAll('main.needed-panel')].find((e) => !e.closest('[hidden]'))
+      // The Needed view on screen (the lead of its section's board): a hidden keep-alive cockpit (APRS) wears the view's classes too.
+      const board = [...document.querySelectorAll('.needed-panel:not(.aprs-cockpit)')].find((e) => !e.closest('[hidden]'))
       expect(board, 'the Needed view never mounted').toBeTruthy()
       expect(boardRows(board!)).toEqual([...REPORT_BOARD].sort())
     })

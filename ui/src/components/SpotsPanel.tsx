@@ -106,6 +106,9 @@ export interface SpotsPanelProps {
    *  the filters the view handed over with the press (`adoptPopOutFilters`). Absent, the board opens on its
    *  own copy, or the defaults, as every other host does. */
   poppedOut?: boolean
+  /** The lead of the Spots section's board (features/sections/SectionBoard): the same board, drawn in the board's
+   *  cell as a panel rather than as the window's view, its head the section's toolbar. */
+  section?: boolean
 }
 
 /**
@@ -220,7 +223,7 @@ function adoptPopOutFilters(): void {
   }
 }
 
-export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, onPopOut, myGrid = '', needAlerts, pane, fieldDay, spotMe, poppedOut }: SpotsPanelProps) {
+export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, onPopOut, myGrid = '', needAlerts, pane, fieldDay, spotMe, poppedOut, section }: SpotsPanelProps) {
   const marker = useContestSpotMarker(fieldDay)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
@@ -494,9 +497,10 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
 
   // As a pane the board is CONTENT inside a frame, not a view: no second <main>, none of the
   // view shell's sizing (`.layout.single`), and no heading — the frame's head is its name.
-  const Root = pane ? 'div' : 'main'
+  // On a section board the board's frame is the <main>, and this is the panel in its first cell.
+  const Root = pane ? 'div' : section ? 'section' : 'main'
   return (
-    <Root className={pane ? 'np-board' : 'layout single needed-panel spots-panel'}>
+    <Root className={pane ? 'np-board' : section ? 'panel needed-panel spots-panel section-lead np-section' : 'layout single needed-panel spots-panel'}>
       <div className="np-head">
         {!pane && <h2>{t('spots.title')}</h2>}
         <span className="np-count">{rows.length}</span>

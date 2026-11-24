@@ -1859,6 +1859,55 @@
   padding: 6px 10px;
 }
 
+/* THE SECTION BOARD (features/sections/SectionBoard): a re-laid-out section's screen (Needed, Spots, POTA/SOTA), one
+   FREE board frame and nothing else, its table's toolbar being the table's own head. Structure only, flat selectors.
+   · THE SCREEN (`.section-board`) is a bounded flex column and the frame (`.board-frame`, above) its one grower, so
+     the frame's own valve is the one scroller, as on Conditions.
+   · ITS GUTTERS are the frame's own (a 6 px gap and inset top and bottom, 16 px at the sides, as the operating
+     frames'); components/sections.css hands the frame 8 px sides on a laptop-sized window, where every column
+     counts (a width-class rule cannot stand in this flat sheet). */
+.section-board {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE BAND MAP'S BOX (`.section-bandmap`, features/widgets/sections/BandMapWidget): a bounded column that fills its
+   widget frame, the map's own track filling it (components/BandMap measures that track). */
+.section-bandmap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE MAP'S PANEL (`.section-map`): the Conditions map on a section board, in a panel of its own like every other
+   box there; its one child (`.conditions-cell`) fills it. */
+.section-map {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE ACTIVATING STRIP'S BOX (`.section-activate`, features/widgets/sections/OtaActivateWidget): its own height, the
+   POTA/SOTA view's strip drawn into it; it sizes nothing of the strip's. */
+.section-activate {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE LEAD (`.section-lead`): the section's table, a widget that draws its own frame, drawn bare in the first cell's
+   widget frame. It fills that frame and is a bounded column: its toolbar its own height, its rows the one scroller. */
+.section-lead {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* THE CONDITIONS SCREEN (components/ConditionsScreen): the board bar over one FREE board frame. Structure only,
    flat selectors, one rule each; its look is components/connect/conditions.css.
    · THE SCREEN (`.conditions-screen`) is the shell's screen: a bounded flex column, the bar its own height and

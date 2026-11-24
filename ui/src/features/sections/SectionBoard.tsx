@@ -1,0 +1,107 @@
+// THE SECTION BOARD — a re-laid-out section's screen: one free board frame (features/boards/BoardFrame) whose first
+// column is the section's own table and whose other columns are companion boxes, chosen by the frame's width
+// (features/sections/sectionBoard). Needed, Spots and POTA/SOTA stand on it.
+//
+// WHAT IT GUARANTEES
+//   · NOTHING ON IT TRANSMITS. It is the free frame: no transmit strip, no dock, and no widget that starts a
+//     transmission may stand in it (features/boards/frames). A row's click and a box's ▶ Work move the rig and
+//     open a cockpit, and key nothing. The shell's TX Off, Tune, Stop TX and Hold Tx are the shell's, untouched.
+//   · THE LEAD IS THE SECTION'S OWN: the host draws it (`renderLead`), with its toolbar and its handlers, exactly as
+//     the section drew it before; the board only says where it stands. It leads its cell under one key at every
+//     width, so a change of arrangement never remounts it.
+//   · A COMPANION BOX IS THE SHARED BOX: a Conditions box (Selected, Rotor, Best times) drawn through the one box
+//     body (components/panes/BoxBody) in the board's pane frame, over the slices App lends the cockpits' boxes
+//     (`source`), and the Conditions map through its widget's own body. The boxes read the station the table's row
+//     selected (`selected`: the window's selection, which a row's click already sets), so the detail follows the
+//     row without a second click and without a second QSY. Nothing is published on the widgets' window-wide bus,
+//     so a row here never moves a cockpit's own callsign card. Without `selected` the boxes read that bus. Without `source` (a host that lends nothing) a companion draws nothing. The band
+//     map (features/widgets/sections/BandMapWidget) is self-fed and stands either way.
+//   · FIXED UNTIL THE BOARD EDITOR: no box picker, no ✕, no Panels menu. The board is the section's factory board.
+//   · ITS WIDTH IS ITS OWN: the frame's width is measured here and decides the arrangement; the window's width class
+//     decides nothing (a pop-out window draws the arrangement its own width holds).
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { BoardFrame } from '../boards/BoardFrame'
+import { BoardPane, type BoardItemContext } from '../boards/BoardCanvas'
+import { WIDGET_CATALOG } from '../widgets/registry'
+import { selectStation, toggleBand, useWidgetSelection } from '../widgets/selectionBus'
+import { LentMap } from '../widgets/conditions/ConditionsMapWidget'
+import { BandMapColumn } from '../widgets/sections/BandMapWidget'
+import { OtaActivateWidget } from '../widgets/sections/OtaActivateWidget'
+import { BoxBody } from '../../components/panes/BoxBody'
+import type { BoxSelection, BoxSource } from '../../components/panes/CockpitBox'
+import { paneById } from '../../components/connect/panes'
+import type { PaneId } from '../connectConfig'
+import { MAP_WIDGET } from '../conditions/conditionsBoards'
+import { sectionBoard, type SectionBoardSpec } from './sectionBoard'
+
+/** The frame's width, measured in layout px, rounded to 8 px so a drag does not rebuild the board per pixel. */
+function useWidth(): [React.RefObject<HTMLDivElement>, number | null] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => setW(el.clientWidth > 0 ? Math.round(el.clientWidth / 8) * 8 : null)
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w]
+}
+
+export function SectionBoard({
+  spec,
+  name,
+  renderLead,
+  source,
+  selected,
+}: {
+  spec: SectionBoardSpec
+  /** The board's name (the section's title). */
+  name: string
+  /** The section's table, with its toolbar: drawn as the section drew it. */
+  renderLead: () => ReactNode
+  /** What App lends the cockpits' boxes; the companions draw over it. */
+  source?: BoxSource
+  /** The station the table's rows select, and its setter: the window's selection. */
+  selected?: { call: string | null; onSelect: (call: string | null) => void }
+}) {
+  const [ref, width] = useWidth()
+  const board = useMemo(() => sectionBoard(spec, width, name), [spec, width, name])
+  const { station, band } = useWidgetSelection()
+  const call = selected ? selected.call : station
+  const onSelectCall = selected ? selected.onSelect : selectStation
+  const selection: BoxSelection = useMemo(
+    () => ({ selectedCall: call, onSelectCall, focusBand: band, toggleFocusBand: toggleBand, intent: 'dx' }),
+    [call, onSelectCall, band],
+  )
+  const renderWidget = ({ item }: BoardItemContext) => {
+    if (item.widget === spec.lead) return renderLead()
+    // The band map is self-fed; the window's need tags colour its tags as the rows are coloured.
+    if (item.widget === 'bandMap') return <BandMapColumn needByCall={source?.needByCall} />
+    // The head of POTA/SOTA's Activation column, where the view draws its activating strip.
+    if (item.widget === 'otaActivate') return <OtaActivateWidget instance={`${spec.section}.${item.key}`} />
+    if (!source) return null
+    if (item.widget === MAP_WIDGET)
+      return (
+        <section className="panel section-map">
+          <div className="conditions-cell">
+            <LentMap lent={source} />
+          </div>
+        </section>
+      )
+    const pane = item.widget as PaneId
+    return (
+      <BoardPane item={item} title={paneById(pane)?.title ?? item.widget}>
+        <BoxBody pane={pane} source={source} selection={selection} instance={`${spec.section}.${item.key}`} />
+      </BoardPane>
+    )
+  }
+  return (
+    <div className="section-board" ref={ref} data-section={spec.section}>
+      <BoardFrame frame="free" board={board} factory catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+    </div>
+  )
+}

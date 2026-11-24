@@ -142,7 +142,7 @@ import { js8ComposeConfig } from './js8Compose'
 import { SstvView as SstvViewScreen } from './components/SstvView'
 import { AprsCockpit as AprsCockpitView } from './components/AprsCockpit'
 import { keepAlivePropsEqual, operatePropsEqual } from './keepAliveProps'
-import { PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
+import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { SatellitesView } from './components/SatellitesView'
@@ -244,8 +244,12 @@ import { dxpedWorkMode } from './components/connect/paneFormat'
 import { setStatus } from './status'
 import type { PropagationSnapshot, FeedHealth, NeedAlert, SpotRow, DxpedWindow, WorkableCard, CatTestResult, PointedAt, XrayNow } from './types'
 import { pointedTo } from './components/rotorPointAt'
-import { NeededPanel } from './components/NeededPanel'
-import { SpotsPanel } from './components/SpotsPanel'
+import { SectionBoard } from './features/sections/SectionBoard'
+import { NEEDED_BOARD } from './features/sections/neededBoard'
+import { NeededTable } from './features/widgets/sections/NeededTableWidget'
+import { SPOTS_BOARD } from './features/sections/spotsBoard'
+import { SpotsTable } from './features/widgets/sections/SpotsTableWidget'
+import { POTA_BOARD } from './features/sections/potaBoard'
 import { LogConfirm } from './components/LogConfirm'
 import { ContestView } from './components/ContestView'
 import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
@@ -3686,7 +3690,8 @@ function App() {
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
   // THE RADIO, SELF-FED (features/selfFed/radio): what the Phone and CW boards' readouts draw (the meters, the
-  // filter, the band plan), from the snapshot's radio as the cockpits read it.
+  // filter, the band plan) and the Spots section's band map reads (the band, the dial, the privileges), from the
+  // snapshot's radio as the cockpits read it.
   stageRadio(snap.radio)
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
   const cockpitBoxes = boxSource
@@ -3868,6 +3873,9 @@ function App() {
     />
   )
 
+  // What a section board's detail column reads (features/sections/SectionBoard): the station a row selected, the
+  // window's selection, which the row's own click sets.
+  const sectionSelection = { call: activePeer, onSelect: (call: string | null) => call && handleSelect(call) }
   let workspace: JSX.Element | null
   switch (effectiveView) {
     case 'fieldDay':
@@ -4023,13 +4031,29 @@ function App() {
       )
       break
     case 'needed':
+      // THE NEEDED SECTION'S BOARD (features/sections): its table first, the detail column and the map beside it as
+      // the frame's width allows. The table is the Needed board as before, drawn by its host.
       workspace = (
-        <NeededPanel {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />
+        <SectionBoard
+          spec={NEEDED_BOARD}
+          name={t('needed.title')}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => <NeededTable {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />}
+        />
       )
       break
     case 'spots':
+      // THE SPOTS SECTION'S BOARD (features/sections): its table first, the band map, the detail column and the map
+      // beside it as the frame's width allows. The table is the Spots board as before, drawn by its host.
       workspace = (
-        <SpotsPanel spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />
+        <SectionBoard
+          spec={SPOTS_BOARD}
+          name={t('spots.title')}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => <SpotsTable spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />}
+        />
       )
       break
     case 'awards':
@@ -4053,14 +4077,16 @@ function App() {
       workspace = phoneWorkspace
       break
     case 'pota':
+      // THE POTA/SOTA SECTION'S BOARD (features/sections): the hunt first, the parks map and Activation beside it (the
+      // Selected box too from 1800 px). The hunt is the view as before, drawn by its host.
       workspace = (
-        <main className="layout single">
-          <PotaSotaView
-            snap={snap}
-            onHunt={handleHuntSpot}
-            onSnap={setSnap}
-          />
-        </main>
+        <SectionBoard
+          spec={POTA_BOARD}
+          name={OTA_TITLE}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => <PotaSotaView snap={snap} onHunt={handleHuntSpot} onSnap={setSnap} section />}
+        />
       )
       break
     case 'settings':

@@ -31,7 +31,9 @@ vi.setConfig({ testTimeout: 60_000 })
 
 // FT's own widgets: the cockpit list less the Phone and CW radio readouts it also carries.
 // FT's own: the cockpit list less the Phone/CW radio readouts and the Conditions map (each tested with its own).
-const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id) && w.id !== 'conditionsMap').map((w) => w.id)
+// Not FT's: the radio readouts, the Conditions map and the sections' tables (free boards' widgets).
+const NOT_FT = new Set(['conditionsMap', 'neededTable', 'spotsTable', 'bandMap', 'otaHunt', 'otaActivate'])
+const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id) && !NOT_FT.has(w.id)).map((w) => w.id)
 
 beforeEach(() => {
   localStorage.clear()

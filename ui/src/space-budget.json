@@ -1185,13 +1185,13 @@
     },
     "needed": {
       "kind": "other",
-      "enforce": false,
+      "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 66,
-          "bottom": 0,
+          "content": 90.1,
+          "unalloc": 0.5,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -1200,10 +1200,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 92.6,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 91,
+          "unalloc": 1.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1212,10 +1212,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 94.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.1,
+          "unalloc": 1.2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1224,10 +1224,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 94.4,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.6,
+          "unalloc": 0.9,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1236,10 +1236,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 95,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 94.2,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1248,10 +1248,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.5,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1260,10 +1260,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1272,17 +1272,17 @@
           "tailPx": 0
         }
       },
-      "unclassified": true
+      "unclassified": false
     },
     "spots": {
       "kind": "other",
-      "enforce": false,
+      "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 66,
-          "bottom": 0,
+          "content": 90.1,
+          "unalloc": 0.5,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -1291,10 +1291,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 92.6,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 91,
+          "unalloc": 1.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1303,10 +1303,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 94.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.1,
+          "unalloc": 1.2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1315,10 +1315,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 94.4,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.6,
+          "unalloc": 0.9,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1327,10 +1327,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 95,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 94.2,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1339,10 +1339,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.5,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1351,10 +1351,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1363,7 +1363,7 @@
           "tailPx": 0
         }
       },
-      "unclassified": true
+      "unclassified": false
     },
     "dxped": {
       "kind": "other",
@@ -1731,13 +1731,13 @@
     },
     "pota": {
       "kind": "other",
-      "enforce": false,
+      "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 62.2,
-          "unalloc": 28.4,
-          "top": 76,
-          "bottom": 10,
+          "content": 90.1,
+          "unalloc": 0.5,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -1746,10 +1746,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 52.4,
-          "unalloc": 40.2,
-          "top": 90,
-          "bottom": 12,
+          "content": 91,
+          "unalloc": 1.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1758,10 +1758,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 40.2,
-          "unalloc": 54.1,
-          "top": 90,
-          "bottom": 12,
+          "content": 93.1,
+          "unalloc": 1.2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1770,10 +1770,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 30,
-          "unalloc": 64.5,
-          "top": 90,
-          "bottom": 12,
+          "content": 93.6,
+          "unalloc": 0.9,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1782,10 +1782,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 27,
-          "unalloc": 68,
-          "top": 90,
-          "bottom": 12,
+          "content": 94.2,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1794,10 +1794,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 27.5,
-          "unalloc": 68.8,
-          "top": 90,
-          "bottom": 12,
+          "content": 95.5,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1806,10 +1806,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 20.6,
-          "unalloc": 75.7,
-          "top": 90,
-          "bottom": 12,
+          "content": 95.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1822,13 +1822,13 @@
     },
     "memories": {
       "kind": "other",
-      "enforce": false,
+      "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 66,
-          "bottom": 0,
+          "content": 90.1,
+          "unalloc": 0.5,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -1837,10 +1837,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 92.6,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 91,
+          "unalloc": 1.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1849,10 +1849,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 94.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.1,
+          "unalloc": 1.2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1861,10 +1861,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 94.4,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93.6,
+          "unalloc": 0.9,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1873,10 +1873,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 95,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 94.2,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1885,10 +1885,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.5,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1897,10 +1897,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 95.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -1909,7 +1909,7 @@
           "tailPx": 0
         }
       },
-      "unclassified": true
+      "unclassified": false
     },
     "program": {
       "kind": "other",
@@ -2083,6 +2083,188 @@
           "unalloc": 1,
           "top": 90,
           "bottom": 12,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "sats": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 90.6,
+          "unalloc": 0,
+          "top": 66,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 37,
+            ".shell-row": 29
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 92.6,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 94.3,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 94.4,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 95,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 96.3,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 96.3,
+          "unalloc": 0,
+          "top": 78,
+          "bottom": 0,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": true
+    },
+    "awards": {
+      "kind": "other",
+      "enforce": false,
+      "floors": {
+        "1366×768": {
+          "content": 8.3,
+          "unalloc": 82.3,
+          "top": 115,
+          "bottom": 593,
+          "strips": {
+            ".shell-bar": 37,
+            ".shell-row": 29
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 6.6,
+          "unalloc": 86,
+          "top": 136,
+          "bottom": 874,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 5.1,
+          "unalloc": 89.1,
+          "top": 136,
+          "bottom": 1186,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 5,
+          "unalloc": 89.5,
+          "top": 136,
+          "bottom": 1234,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 4.5,
+          "unalloc": 90.5,
+          "top": 136,
+          "bottom": 1394,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 3.3,
+          "unalloc": 93,
+          "top": 136,
+          "bottom": 1954,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 3.3,
+          "unalloc": 93,
+          "top": 136,
+          "bottom": 1954,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -5598,6 +5780,678 @@
       "from": 57,
       "to": 64,
       "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 90.1,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 71,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.1,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.2,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 93.6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.9,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.2,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.7,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 90.1,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 71,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.1,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.2,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 93.6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.9,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.2,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.7,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 90.1,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 71,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1920×1080",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.1,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.2,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160 @150 % maximised",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 93.6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.9,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3440×1440",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.2,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×1600",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.5,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.7,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "5120×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "memories",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
     }
   ]
 }

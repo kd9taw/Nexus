@@ -36,6 +36,16 @@ export async function startApp(tag) {
   // APRS screen crashes on the generated default.
   stubSrc += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
   stubSrc += "\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\nexport async function getVoiceMessages(): Promise<any> { return [] }\n"
+  // Satellites and Awards, which crash on the generated default and on waterfalls-api.ts's partial Journey: the hosted
+  // page's captured Satellites answer (the birds and passes over its own grid), and a fresh log's whole Journey (level
+  // 1, nothing climbed yet), so both screens draw.
+  const journeySeam = 'export async function getJourney(): Promise<any> { return { firsts: [], feats: [], ladders: [] } }'
+  if (!stubSrc.includes(journeySeam)) throw new Error('realapp: waterfalls-api.ts no longer has its partial getJourney')
+  stubSrc = stubSrc.replace(journeySeam, '')
+  const satellites = JSON.parse(await readFile(join(UI, 'src', 'remote-web', '__fixtures__', 'navigation-satellites.json'), 'utf8')).view
+  const journey = { level: 1, xp: 0, xpIntoLevel: 0, xpForLevel: 100, totalQsos: 0, nextMilestone: null, firsts: [], ladders: [], collections: [], feats: [], bests: [],
+    streak: { enabled: false, weeks: 0, activeThisWeek: false } }
+  stubSrc += `\nexport async function getSatellites(): Promise<any> { return ${JSON.stringify(satellites)} }\nexport async function getJourney(): Promise<any> { return ${JSON.stringify(journey)} }\n`
   const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
   const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
   // A command that answers the snapshot answers the stub's, as txmeterspane-probe's stub does, so a click the probe

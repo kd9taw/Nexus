@@ -45,6 +45,7 @@ import { Tooltip, TooltipProvider } from './ui/Tooltip'
 import { LogContactDock } from './LogContactDock'
 import { QslGlyphCell, QslKey } from './QslGlyphs'
 import './Logbook.css'
+import { SectionToolbar, SectionTray } from './SectionToolbar'
 import { announce } from '../announce'
 import { LogFilterBar } from './LogFilterBar'
 import { PathGradeCell } from './prop/PathGradeCell'
@@ -2494,17 +2495,7 @@ export function Logbook({
   // after the tray closed still lands.
   const trayBox =
     tray === null ? null : (
-      <div
-        id={trayId}
-        className="log-tray"
-        role="group"
-        aria-label={groupLabel(tray)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return
-          e.preventDefault()
-          closeTray()
-        }}
-      >
+      <SectionTray id={trayId} label={groupLabel(tray)} onClose={closeTray}>
         {tray === 'import' && (
           <>
           <button
@@ -2907,7 +2898,7 @@ export function Logbook({
           </button>
           </>
         )}
-      </div>
+      </SectionTray>
     )
   const trayAfter = (g: LogGroup) => (tray === g ? trayBox : null)
 
@@ -2955,8 +2946,9 @@ export function Logbook({
             right, the everyday two as buttons (Upload to LoTW, Log QSO) and the rest in four groups —
             Import, Export, Sync, Tools — each opening its tray under the work buttons. Every button a group
             holds is the one this header always carried, with its own handler. */}
-        <div className="log-toolbar">
-        <div className="log-searchbar">
+        <SectionToolbar
+          find={
+        <>
           {/* The placeholder's words again as a tooltip (pointer or keyboard): a longer translation of
               them is cut by the box on a narrow window, and what the search looks through must still
               be readable. A tooltip of the app's own, not a `title`: it describes the box and leaves
@@ -3004,8 +2996,10 @@ export function Logbook({
               ✕
             </button>
           )}
-        </div>
-          <div className="log-actions">
+        </>
+          }
+          work={
+          <>
             <input
               ref={fileRef}
               type="file"
@@ -3060,8 +3054,9 @@ export function Logbook({
             >
               {showForm ? t('logbook.form.close') : t('logbook.form.open')}
             </button>
-          </div>
-        </div>
+          </>
+          }
+        />
         {/* THE SUMMARY LINE: the log, what the list shows of it, what waits to go out; then the QSL key. */}
         <div className="log-summary">
           <h2>{t('logbook.title')}</h2>

@@ -50,6 +50,12 @@ import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
 import { RADIO_WIDGETS } from './radio/radioWidgets'
 import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
+import { NeededTableWidget } from './sections/NeededTableWidget'
+import { SpotsTableWidget } from './sections/SpotsTableWidget'
+import { BandMapWidget } from './sections/BandMapWidget'
+import { OtaHuntWidget } from './sections/OtaHuntWidget'
+import { OtaActivateWidget } from './sections/OtaActivateWidget'
+import { OTA_TITLE } from '../../components/PotaSotaView'
 
 /** A value on the widgets' selection bus. */
 export type SelectionLink = 'station' | 'band'
@@ -122,4 +128,14 @@ export const COCKPIT_WIDGETS = [
   // The Conditions map (features/widgets/conditions): a free board's widget. A double-click works a station
   // through App's handler (moves the rig, opens a cockpit, keys nothing), as the boxes' Work does.
   { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true },
+  // The sections' tables (features/widgets/sections): each the lead of its section's free board, its toolbar its
+  // head, and on free boards only (a section's table is a section, not a cockpit's pane). A row's click moves the rig and opens a cockpit through App's handlers, as on the section; it keys nothing.
+  { id: 'neededTable', title: () => t('needed.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 84, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: NeededTableWidget, ownFrame: true },
+  { id: 'spotsTable', title: () => t('spots.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 88, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SpotsTableWidget, ownFrame: true },
+  // The Spots section's band map: a click works the spot as its row does (moves the rig, opens a cockpit, keys nothing).
+  { id: 'bandMap', title: () => t('bandMap.title'), role: 'fill', weight: 1, minWidthEm: 12, minHeightEm: 12, usefulWidthEm: 16, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandMapWidget, ownFrame: true },
+  // The POTA/SOTA section's hunt: HUNT moves the rig and tags the next contact; nothing keys.
+  { id: 'otaHunt', title: () => OTA_TITLE, role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 74, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: OtaHuntWidget, ownFrame: true },
+  // The head of the POTA/SOTA board's Activation column: the view's activating strip is drawn into it (no control of its own).
+  { id: 'otaActivate', title: () => t('connect.pane.activation.title'), role: 'content', minWidthEm: 16, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: OtaActivateWidget, ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]
