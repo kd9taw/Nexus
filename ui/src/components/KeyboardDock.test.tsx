@@ -176,6 +176,18 @@ describe('the keyboard dock sheet', () => {
     expect(css(two.container.querySelector('.le-hint')!, 'grid-row')).toBe('2')
   })
 
+  it('folded, its rows are the frame’s flow items and none shrinks: the log form keeps its whole height', () => {
+    // A folded dock's rows stand in the frame's column, whose items may shrink: a log cell at `min-height: 0` shrank to
+    // nothing there, so its form overflowed under the keep row, which then parked over the strip (780x438, measured).
+    const { container } = dockAt('sm')
+    const dock = container.querySelector('.kbd-dock')!
+    dock.setAttribute('data-fold', 'on')
+    for (const row of [container.querySelector('.kbd-keys')!, container.querySelector('.kbd-log-cell')!]) {
+      expect(css(row, 'flex-shrink'), row.className).toBe('0')
+      expect(css(row, 'min-height') ?? 'auto', row.className).toBe('auto')
+    }
+  })
+
   it('folded by the strip, it is no box: no grid of its own wins over the fold', () => {
     const { container } = dockAt('lg')
     const dock = container.querySelector('.kbd-dock')!

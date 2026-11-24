@@ -328,3 +328,11 @@
   background: var(--panel);
   border-radius: inherit;
 }
+/* FOLDED, the dock's rows are items of the frame's own column, which lets its items shrink: none of these may, or the
+   log form shrank to nothing, overflowed under the keep row, and the keep row parked over the strip at the end of the
+   scroll (780x438, measured). Each keeps its whole height and the frame scrolls it. */
+.kbd-dock[data-fold='on'] > .kbd-keys,
+.kbd-dock[data-fold='on'] > .kbd-log-cell {
+  flex-shrink: 0;
+  min-height: auto;
+}
