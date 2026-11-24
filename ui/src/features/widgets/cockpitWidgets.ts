@@ -129,8 +129,8 @@ export const COCKPIT_WIDGETS = [
   { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true },
   // The sections' tables (features/widgets/sections): each the lead of its section's free board, its toolbar its
   // head, and on free boards only (a section's table is a section, not a cockpit's pane). A row's click moves the rig and opens a cockpit through App's handlers, as on the section; it keys nothing.
-  { id: 'neededTable', title: () => t('needed.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 84, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: NeededTableWidget, ownFrame: true },
-  { id: 'spotsTable', title: () => t('spots.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 88, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: SpotsTableWidget, ownFrame: true },
+  { id: 'neededTable', title: () => t('needed.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 84, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: NeededTableWidget, ownFrame: true },
+  { id: 'spotsTable', title: () => t('spots.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 88, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SpotsTableWidget, ownFrame: true },
   // The Spots section's band map: a click works the spot as its row does (moves the rig, opens a cockpit, keys nothing).
   { id: 'bandMap', title: () => t('bandMap.title'), role: 'fill', weight: 1, minWidthEm: 12, minHeightEm: 12, usefulWidthEm: 16, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandMapWidget, ownFrame: true },
   // The POTA/SOTA section's hunt: HUNT moves the rig and tags the next contact; nothing keys.

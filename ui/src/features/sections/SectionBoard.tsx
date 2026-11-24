@@ -11,9 +11,10 @@
 //     width, so a change of arrangement never remounts it.
 //   · A COMPANION BOX IS THE SHARED BOX: a Conditions box (Selected, Rotor, Best times) drawn through the one box
 //     body (components/panes/BoxBody) in the board's pane frame, over the slices App lends the cockpits' boxes
-//     (`source`), and the Conditions map through its widget's own body. They read the selected station from the
-//     selection bus (features/widgets/selectionBus), which the lead publishes, so the detail follows the table's
-//     row without a second click. Without `source` (a host that lends nothing) a companion draws nothing. The band
+//     (`source`), and the Conditions map through its widget's own body. The boxes read the station the table's row
+//     selected (`selected`: the window's selection, which a row's click already sets), so the detail follows the
+//     row without a second click and without a second QSY. Nothing is published on the widgets' window-wide bus,
+//     so a row here never moves a cockpit's own callsign card. Without `selected` the boxes read that bus. Without `source` (a host that lends nothing) a companion draws nothing. The band
 //     map (features/widgets/sections/BandMapWidget) is self-fed and stands either way.
 //   · FIXED UNTIL THE BOARD EDITOR: no box picker, no ✕, no Panels menu. The board is the section's factory board.
 //   · ITS WIDTH IS ITS OWN: the frame's width is measured here and decides the arrangement; the window's width class
@@ -54,6 +55,7 @@ export function SectionBoard({
   name,
   renderLead,
   source,
+  selected,
 }: {
   spec: SectionBoardSpec
   /** The board's name (the section's title). */
@@ -62,13 +64,17 @@ export function SectionBoard({
   renderLead: () => ReactNode
   /** What App lends the cockpits' boxes; the companions draw over it. */
   source?: BoxSource
+  /** The station the table's rows select, and its setter: the window's selection. */
+  selected?: { call: string | null; onSelect: (call: string | null) => void }
 }) {
   const [ref, width] = useWidth()
   const board = useMemo(() => sectionBoard(spec, width, name), [spec, width, name])
   const { station, band } = useWidgetSelection()
+  const call = selected ? selected.call : station
+  const onSelectCall = selected ? selected.onSelect : selectStation
   const selection: BoxSelection = useMemo(
-    () => ({ selectedCall: station, onSelectCall: selectStation, focusBand: band, toggleFocusBand: toggleBand, intent: 'dx' }),
-    [station, band],
+    () => ({ selectedCall: call, onSelectCall, focusBand: band, toggleFocusBand: toggleBand, intent: 'dx' }),
+    [call, onSelectCall, band],
   )
   const renderWidget = ({ item }: BoardItemContext) => {
     if (item.widget === spec.lead) return renderLead()

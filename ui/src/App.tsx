@@ -3868,6 +3868,9 @@ function App() {
     />
   )
 
+  // What a section board's detail column reads (features/sections/SectionBoard): the station a row selected, the
+  // window's selection, which the row's own click sets.
+  const sectionSelection = { call: activePeer, onSelect: (call: string | null) => call && handleSelect(call) }
   let workspace: JSX.Element | null
   switch (effectiveView) {
     case 'fieldDay':
@@ -4030,6 +4033,7 @@ function App() {
           spec={NEEDED_BOARD}
           name={t('needed.title')}
           source={boxSource}
+          selected={sectionSelection}
           renderLead={() => <NeededTable {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />}
         />
       )
@@ -4042,6 +4046,7 @@ function App() {
           spec={SPOTS_BOARD}
           name={t('spots.title')}
           source={boxSource}
+          selected={sectionSelection}
           renderLead={() => <SpotsTable spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />}
         />
       )
@@ -4074,6 +4079,7 @@ function App() {
           spec={POTA_BOARD}
           name={OTA_TITLE}
           source={boxSource}
+          selected={sectionSelection}
           renderLead={() => <PotaSotaView snap={snap} onHunt={handleHuntSpot} onSnap={setSnap} section />}
         />
       )

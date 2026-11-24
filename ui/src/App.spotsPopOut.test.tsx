@@ -147,7 +147,8 @@ async function boardOn(view: 'spots' | 'connect', scope: () => Element | null): 
 
 describe('the Spots view pops out into a window of its own', () => {
   it('shows ⧉ Pop out in its head, and a press opens the Spots window', async () => {
-    const view = await boardOn('spots', () => document.querySelector('main.spots-panel'))
+    // The Spots view is the lead of its section's board (features/sections): the board's frame is the <main>.
+    const view = await boardOn('spots', () => document.querySelector('.spots-panel.section-lead'))
     const popOut = view.querySelector('.np-head .np-popout') as HTMLButtonElement | null
     expect(popOut, 'the Spots view shows Pop out').not.toBeNull()
     expect(popOut!.textContent).toBe(t('spots.popOut.label'))

@@ -96,11 +96,11 @@ describe('the Needed section board by the frame width', () => {
     expect(head.querySelector('.np-rotator-go')).not.toBeNull()
   })
 
-  it('publishes a row’s station on the selection bus, so the detail column follows it', () => {
-    width = 1366
-    let seen: string | null = null
+  it('hands the detail column the station the table selected, and publishes nothing on the window-wide bus', () => {
+    width = 1920
+    let bus: string | null = null
     function Reader() {
-      seen = useWidgetSelection().station
+      bus = useWidgetSelection().station
       return null
     }
     const onSelect = vi.fn()
@@ -111,6 +111,7 @@ describe('the Needed section board by the frame width', () => {
         <SectionBoard
           spec={NEEDED_BOARD}
           name="Needed"
+          selected={{ call: null, onSelect }}
           renderLead={() => <NeededTable alerts={[alert as never]} bandPlan={[]} selectedCall={null} onQsy={() => {}} onSelect={onSelect} />}
         />
       </>,
@@ -118,6 +119,6 @@ describe('the Needed section board by the frame width', () => {
     const row = container.querySelector<HTMLElement>('.np-row:not(.np-header)')!
     act(() => row.click())
     expect(onSelect).toHaveBeenCalledWith('JA1ABC')
-    expect(seen).toBe('JA1ABC')
+    expect(bus).toBeNull()
   })
 })
