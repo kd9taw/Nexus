@@ -17,7 +17,7 @@ import * as api from '../api'
 import type { AppSnapshot, RttyState } from '../types'
 import { ShellSlotHost } from '../shell/shellSlots'
 import { panelsWith } from './stop-line.testkit'
-import type { RttyPanelId } from '../features/panelState'
+import { RTTY_PANEL_IDS, type RttyPanelId } from '../features/panelState'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -75,7 +75,8 @@ const IDLE = {
 const STATES: Record<string, Partial<RttyState>> = {
   idle: {},
   'Auto on, idle, a CQ heard': { auto: true, heardCq: 'DL1XYZ' },
-  'a sequence running': { auto: true, seqState: 'answering', peer: 'DL1XYZ', peerExchange: [['RST', '599']] } as Partial<RttyState>,
+  // A CQ heard too: while a sequence runs the cockpit drew no Answer, so a heard CQ must not make it live.
+  'a sequence running': { auto: true, seqState: 'answering', peer: 'DL1XYZ', peerExchange: [['RST', '599']], heardCq: 'K1ABC' } as Partial<RttyState>,
   'a sequence done': { auto: true, seqState: 'done', peer: 'DL1XYZ' } as Partial<RttyState>,
   'continuous TX latched': { latched: true, sending: true, txText: 'CQ CQ DE KD9TAW', txKeyed: 5 } as Partial<RttyState>,
   'a keyer error': { keyerError: 'The FSK keyline did not open' } as Partial<RttyState>,
@@ -212,4 +213,16 @@ describe('RTTY in its board frame', () => {
     expect(document.querySelector('.board-tools-host')!.textContent).toMatch(/panels/i)
     expect(document.querySelector('[data-widget="rttyStream"]')).toBeNull()
   })
+
+  it('keeps the sequencer\u2019s Abort live and outside the board under every hide while a sequence runs', async () => {
+    const hides: RttyPanelId[][] = [[], ...RTTY_PANEL_IDS.map((id) => [id]), [...RTTY_PANEL_IDS]]
+    for (const removed of hides) {
+      await framed(STATES['a sequence running'], removed)
+      const abort = within(strip()).getByRole('button', { name: /^esc\s*abort$/i }) as HTMLButtonElement
+      expect(abort.disabled, `Abort with ${removed.join('+') || 'nothing'} hidden`).toBe(false)
+      expect(abort.closest('.board-canvas, .board-head, .pane-frame'), 'Abort stands in a pane').toBeNull()
+      cleanup()
+    }
+  })
 })
+
