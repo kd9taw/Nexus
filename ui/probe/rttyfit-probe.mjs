@@ -7,7 +7,7 @@
 // common screens (probe/sizes.mjs: 1366×768 at 175 %, under the comfort floor, to 4K at 200 %, OS-scaled where named;
 // at the zoom the app fits there) and at stored 125 % and 150 % pins on 1920×1080 and 1366×768 (held to the comfort-floor
 // ceiling), with the tuning scope shown (its default) and hidden, and asserts:
-//   1. THE COCKPIT SCROLLS NO MORE THAN 1.21.0 DID: `main.rtty-cockpit`'s own scroll range (the deficit valve,
+//   1. THE COCKPIT SCROLLS NO MORE THAN 1.21.0 DID: RTTY's board frame's own scroll range (the deficit valve,
 //      which scrolls the header away) is at most BEFORE's for that size, measured with this probe on 1.21.0;
 //      0 wherever it was 0. The page itself never scrolls.
 //   2. Wherever the cockpit does not scroll, Stop TX, Tune, the dock's Esc/Stop macro and the TX latch are on
@@ -59,11 +59,12 @@ const BEFORE = {
 }
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true } })
 const NO_TUNING = { 'nexus.panels.rtty.main': JSON.stringify({ v: 1, state: { tuning: 'removed' }, share: {} }) }
-const PLANT = '.rtty-cockpit > .rtty-wf-row, .rtty-cockpit > .waterfall-wrap { margin-bottom: 120px !important }'
+// RTTY stands in its board frame: the waterfall and the tuning scope are the frame's head (`.board-head`).
+const PLANT = '.board-frame[data-frame="rtty"] > .board-head { margin-bottom: 120px !important }'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
-  const shell = document.querySelector('main.rtty-cockpit')
+  const shell = document.querySelector('main.board-frame[data-frame="rtty"]')
   if (!shell || shell.getBoundingClientRect().height < 1 || !document.documentElement.getAttribute('data-viewport')) return null
   if (!shell.querySelector('.waterfall-canvas')) return null
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
@@ -84,7 +85,7 @@ const MEASURE = `(() => {
     valve: Math.max(0, Math.round(shell.scrollHeight - shell.clientHeight)),
     page: Math.max(0, se.scrollHeight - se.clientHeight),
     shellH: Math.round(shell.getBoundingClientRect().height),
-    strip: (() => { const s = shell.querySelector(':scope > .rtty-wf-row, :scope > .waterfall-wrap'); return s ? Math.round(s.getBoundingClientRect().height) : null })(),
+    strip: (() => { const s = shell.querySelector(':scope > .board-head'); return s ? Math.round(s.getBoundingClientRect().height) : null })(),
     stops: [['Stop TX', btn(/^stop tx$/i)], ['Tune', btn(/^tune$/i)], ['Esc/Stop macro', btn(/^(esc|stop)\\b/i)],
       ['TX latch', shell.querySelector('.cockpit-txstrip button[aria-pressed]') ?? btn(/^tx (on|off)$/i)]]
       .map(([n, b]) => [n, b ? reach(b) : null]),
