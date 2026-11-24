@@ -292,3 +292,112 @@
   display: inline;
   margin: 0 0 0 0.6em;
 }
+
+/* A restyled page drawn inside the window's single-view shell (`.layout.single`, App): the shell becomes a bounded
+   column with no padding of its own, so the page is the one thing that scrolls and its gutters are the board's. */
+.layout.single:has(> .section-page) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+/* ── DXPEDITIONS (components/DxpeditionsView) ─────────────────────────────────────────────────────────────────
+   The headline is the toolbar (title, how many are on the air, the LIVE source, Pop out). Work now is a pane whose
+   cards flow across the width; the calendar (its own panel, its tabs in its head) fills under it. From 2400 px the
+   two stand side by side, the cards stacked in a 560 px column. */
+.dxped-page.section-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(16em, 1fr);
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .dxped-page.section-page {
+  padding: 6px 8px;
+}
+[data-viewport='xl'] .dxped-page.section-page,
+[data-viewport='xxl'] .dxped-page.section-page,
+[data-viewport='xxxl'] .dxped-page.section-page {
+  grid-template-columns: 560px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-viewport='xl'] .dxped-page > .section-bar,
+[data-viewport='xxl'] .dxped-page > .section-bar,
+[data-viewport='xxxl'] .dxped-page > .section-bar {
+  grid-column: 1 / -1;
+}
+.dxped-page > .dx-section {
+  min-height: 0;
+}
+.dxped-view .dx-section .pane-title {
+  margin: 0;
+  font-size: var(--label-size, var(--fs-micro));
+}
+.dxped-page > .dxped-calendar {
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ── MEMORIES (components/MemoriesView) ────────────────────────────────────────────────────────────────────────
+   The groups and the list are two panes on the board's gutters; the list's toolbar names the section, finding on
+   the left, the work on the right, as before; List and Grid take the calm selection look. From 2400 px the list's
+   HF and VHF/UHF groups stand side by side, so a row's Tune is never a screen's width from its name: each row keeps
+   its group's column (its `data-band`), the second group filling from the top beside the first. */
+.memories-view.section-memories {
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .memories-view.section-memories {
+  padding: 6px 8px;
+}
+.section-memories > .mv-side {
+  padding: 6px;
+}
+.section-memories > .mv-main {
+  gap: 0;
+}
+.section-memories .mv-toolbar {
+  padding: 6px 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.section-memories .mv-scroll {
+  padding: 0 6px 6px;
+}
+.section-memories .mv-tool.active {
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+[data-viewport='xl'] .section-memories .mv-list[data-bands='2'],
+[data-viewport='xxl'] .section-memories .mv-list[data-bands='2'],
+[data-viewport='xxxl'] .section-memories .mv-list[data-bands='2'] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  align-content: start;
+  column-gap: 12px;
+}
+[data-viewport='xl'] .section-memories .mv-list[data-bands='2'] > .mv-section,
+[data-viewport='xxl'] .section-memories .mv-list[data-bands='2'] > .mv-section,
+[data-viewport='xxxl'] .section-memories .mv-list[data-bands='2'] > .mv-section {
+  margin-top: 0;
+}
+.section-memories .mv-list > [data-band='hf'] {
+  grid-column: 1;
+}
+.section-memories .mv-list > [data-band='vu'] {
+  grid-column: 2;
+}
+
+/* ── REPEATERS (components/RadioProgView) ─────────────────────────────────────────────────────────────────────
+   The band and show chips ride the Results head. The primary actions (Fetch repeaters, Export for CHIRP) are neutral
+   and bold, as the Logbook's Log QSO is: the accent marks selection and focus only, never a button's fill. */
+.rp-fetch-row > .rp-fetch,
+.rp-deliver .rp-export-chirp {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: var(--hairline, 1px) solid var(--border);
+  color: var(--text);
+  font-weight: 800;
+}

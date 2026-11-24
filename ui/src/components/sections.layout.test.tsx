@@ -206,3 +206,57 @@ describe('the section tables', () => {
     expect(winner(q('.np-section'), 'padding')).toBe('0')
   })
 })
+
+describe('the restyled DXpeditions, Memories and Repeaters', () => {
+  it('DXpeditions: toolbar, Work now and the calendar filling under it; side by side from xl', () => {
+    render(
+      <div className="prop dxped-view section-page dxped-page">
+        <section className="panel section-bar" />
+        <section className="pane-frame dx-section" />
+        <section className="dxped-calendar panel" />
+      </div>,
+    )
+    const page = q('.dxped-page')
+    expect(winner(page, 'display')).toBe('grid')
+    expect(winner(page, 'grid-template-rows')).toBe('auto auto minmax(16em, 1fr)')
+    document.documentElement.setAttribute('data-viewport', 'xxl')
+    expect(winner(page, 'grid-template-columns')).toBe('560px minmax(0, 1fr)')
+    expect(winner(q('.section-bar'), 'grid-column')).toBe('1 / -1')
+  })
+
+  it('Memories: the two band groups stand side by side from xl, each row in its group’s column', () => {
+    render(
+      <section className="memories-view section-memories">
+        <ul className="mv-list mv-scroll" data-bands="2">
+          <li className="mv-section" data-band="hf" />
+          <li className="mv-row" data-band="vu" />
+        </ul>
+      </section>,
+    )
+    const list = q('.mv-list')
+    expect(winner(list, 'display')).not.toBe('grid')
+    document.documentElement.setAttribute('data-viewport', 'xl')
+    expect(winner(list, 'display')).toBe('grid')
+    expect(winner(list, 'grid-auto-flow')).toBe('row dense')
+    expect(winner(q('[data-band=hf]'), 'grid-column')).toBe('1')
+    expect(winner(q('[data-band=vu]'), 'grid-column')).toBe('2')
+  })
+
+  it('Repeaters: Fetch repeaters and Export for CHIRP are neutral and bold, not accent-filled', () => {
+    render(
+      <>
+        <div className="rp-fetch-row">
+          <button type="button" className="filter-chip pota-refresh-btn rp-fetch" />
+        </div>
+        <div className="rp-deliver">
+          <button type="button" className="settings-save rp-export-chirp" />
+        </div>
+      </>,
+    )
+    for (const sel of ['.rp-fetch', '.rp-export-chirp']) {
+      expect(winner(q(sel), 'background'), sel).not.toMatch(/accent/)
+      expect(winner(q(sel), 'color'), sel).toBe('var(--text)')
+      expect(winner(q(sel), 'font-weight'), sel).toBe('800')
+    }
+  })
+})
