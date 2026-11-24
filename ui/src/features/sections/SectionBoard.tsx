@@ -26,6 +26,7 @@ import { WIDGET_CATALOG } from '../widgets/registry'
 import { selectStation, toggleBand, useWidgetSelection } from '../widgets/selectionBus'
 import { LentMap } from '../widgets/conditions/ConditionsMapWidget'
 import { BandMapColumn } from '../widgets/sections/BandMapWidget'
+import { OtaActivateWidget } from '../widgets/sections/OtaActivateWidget'
 import { BoxBody } from '../../components/panes/BoxBody'
 import type { BoxSelection, BoxSource } from '../../components/panes/CockpitBox'
 import { paneById } from '../../components/connect/panes'
@@ -80,6 +81,8 @@ export function SectionBoard({
     if (item.widget === spec.lead) return renderLead()
     // The band map is self-fed; the window's need tags colour its tags as the rows are coloured.
     if (item.widget === 'bandMap') return <BandMapColumn needByCall={source?.needByCall} />
+    // The head of POTA/SOTA's Activation column, where the view draws its activating strip.
+    if (item.widget === 'otaActivate') return <OtaActivateWidget instance={`${spec.section}.${item.key}`} />
     if (!source) return null
     if (item.widget === MAP_WIDGET)
       return (

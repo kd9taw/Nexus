@@ -81,12 +81,12 @@ describe('the Spots section board', () => {
 })
 
 describe('the POTA/SOTA section board', () => {
-  it('stands the map over Activation beside the hunt at 1366, then Selected over Activation and the map alone', async () => {
+  it('stands the map over the activating strip and Activation beside the hunt at 1366, then Selected over them and the map alone', async () => {
     const { POTA_BOARD } = await import('./potaBoard')
     const cells = (w: number) => only(sectionBoard(POTA_BOARD, w, 'POTA')).cells.map((c) => c.items.map((i) => i.key))
-    expect(cells(1366)).toEqual([['otaHunt'], ['conditionsMap', 'activation']])
-    expect(cells(1920)).toEqual([['otaHunt'], ['selection', 'activation'], ['conditionsMap']])
-    expect(cells(3440)).toEqual([['otaHunt'], ['selection', 'activation'], ['conditionsMap']])
+    expect(cells(1366)).toEqual([['otaHunt'], ['conditionsMap', 'otaActivate', 'activation']])
+    expect(cells(1920)).toEqual([['otaHunt'], ['selection', 'otaActivate', 'activation'], ['conditionsMap']])
+    expect(cells(3440)).toEqual([['otaHunt'], ['selection', 'otaActivate', 'activation'], ['conditionsMap']])
     // The map leads its cell at every width: its cell keeps one key, so it is never remounted.
     for (const w of [1366, 1920, 3440]) expect(cells(w).find((c) => c.includes('conditionsMap'))![0]).toBe('conditionsMap')
   })

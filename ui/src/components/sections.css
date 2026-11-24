@@ -436,3 +436,8 @@
   overflow: hidden;
   white-space: nowrap;
 }
+/* The activating strip at the head of POTA/SOTA's Activation column: the strip's own box, without the margin it
+   takes at the head of the hunt. */
+.section-activate > .pota-activation {
+  margin: 0;
+}

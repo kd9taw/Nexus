@@ -5,6 +5,8 @@
  */
 import { useCallMenu } from './useCallMenu'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useActivateSlot } from '../features/sections/activateSlot'
 import { TreePine, Mountain, Leaf, RefreshCw, X } from 'lucide-react'
 import type { AppSnapshot, OtaSpot, Activation } from '../types'
 import {
@@ -766,65 +768,8 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     return <TreePine size={13} aria-hidden="true" />
   }
 
-  const sectionRoot = section ? { className: 'panel pota-view pota-hunter section-lead pota-section' } : {}
-  const lastUpdatedLabel = lastUpdated
-    ? t('ota.lastUpdated', {
-        time: lastUpdated.toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }),
-      })
-    : ''
-
-  return (
-    // The box is marked by an ATTRIBUTE, never a class on this list: layout-single-deficit.test
-    // reasons about this exact class list, and `[data-ota-box] x` keeps every box rule at (0,2,0),
-    // below Touch density's `:root[data-touch] .filter-chip`.
-    // On the section's board the same root also carries the lead's classes (`sectionRoot`, after the view's own list,
-    // which the single-view shell's deficit test reads as written here).
-    <section className="panel pota-view pota-hunter" {...sectionRoot} data-ota-box={pane ? '' : undefined}>
-      {!pane && <div className="panel-header">
-        <h2>{OTA_TITLE}</h2>
-        <span className="awards-sub">{t('ota.subtitle')}</span>
-        {/* Multi-monitor tear-off — the pop-out the per-surface filter records were
-            built for: a POTA board beside a SOTA board, each keeping its own
-            program/filter/sort. Hidden in the already-torn-off window. */}
-        {!detached && !observed && (
-          <button
-            type="button"
-            className="pota-popout"
-            onClick={() => void openPanelWindow('pota')}
-            title={t('ota.popOut.title')}
-          >
-            {t('ota.popOut.label')}
-          </button>
-        )}
-      </div>}
-
-      {/* Hunting banner — shown when a hunt target is active */}
-      {hunt && (
-        <div className="pota-hunt-banner" role="status" aria-live="polite">
-          <span className="pota-hunt-icon" aria-hidden="true">{progIcon(hunt.program as Program)}</span>
-          <span className="pota-hunt-text">
-            <T
-              k="ota.hunt.banner"
-              tags={{ b: <strong />, note: <span className="pota-hunt-sub" /> }}
-              vals={{ reference: hunt.reference, call: hunt.call }}
-            />
-          </span>
-          {(!observed || remote?.clearHunt) && <button
-            type="button"
-            className="pota-hunt-clear"
-            onClick={() => (observed ? remote?.clearHunt?.() : void handleClearHunt())}
-            title={t('ota.hunt.clear')}
-            aria-label={t('ota.hunt.clear')}
-          >
-            <X size={13} aria-hidden="true" />
-          </button>}
-        </div>
-      )}
-
+  const activationStrip = (
+    <>
       {/* My activation — while active, every QSO I log is stamped with MY park (my_ref). */}
       {!pane && (!observed || activating || remote?.startActivation) && <div className={`pota-activation${activating ? ' active' : ''}`}>
         {activating ? (
@@ -986,6 +931,71 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
           </>
         )}
       </div>}
+    </>
+  )
+  const activateSlot = useActivateSlot()
+  const sectionRoot = section ? { className: 'panel pota-view pota-hunter section-lead pota-section' } : {}
+  const lastUpdatedLabel = lastUpdated
+    ? t('ota.lastUpdated', {
+        time: lastUpdated.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      })
+    : ''
+
+  return (
+    // The box is marked by an ATTRIBUTE, never a class on this list: layout-single-deficit.test
+    // reasons about this exact class list, and `[data-ota-box] x` keeps every box rule at (0,2,0),
+    // below Touch density's `:root[data-touch] .filter-chip`.
+    // On the section's board the same root also carries the lead's classes (`sectionRoot`, after the view's own list,
+    // which the single-view shell's deficit test reads as written here).
+    <section className="panel pota-view pota-hunter" {...sectionRoot} data-ota-box={pane ? '' : undefined}>
+      {!pane && <div className="panel-header">
+        <h2>{OTA_TITLE}</h2>
+        <span className="awards-sub">{t('ota.subtitle')}</span>
+        {/* Multi-monitor tear-off — the pop-out the per-surface filter records were
+            built for: a POTA board beside a SOTA board, each keeping its own
+            program/filter/sort. Hidden in the already-torn-off window. */}
+        {!detached && !observed && (
+          <button
+            type="button"
+            className="pota-popout"
+            onClick={() => void openPanelWindow('pota')}
+            title={t('ota.popOut.title')}
+          >
+            {t('ota.popOut.label')}
+          </button>
+        )}
+      </div>}
+
+      {/* Hunting banner — shown when a hunt target is active */}
+      {hunt && (
+        <div className="pota-hunt-banner" role="status" aria-live="polite">
+          <span className="pota-hunt-icon" aria-hidden="true">{progIcon(hunt.program as Program)}</span>
+          <span className="pota-hunt-text">
+            <T
+              k="ota.hunt.banner"
+              tags={{ b: <strong />, note: <span className="pota-hunt-sub" /> }}
+              vals={{ reference: hunt.reference, call: hunt.call }}
+            />
+          </span>
+          {(!observed || remote?.clearHunt) && <button
+            type="button"
+            className="pota-hunt-clear"
+            onClick={() => (observed ? remote?.clearHunt?.() : void handleClearHunt())}
+            title={t('ota.hunt.clear')}
+            aria-label={t('ota.hunt.clear')}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>}
+        </div>
+      )}
+
+      {/* On the section's board the strip stands at the head of the Activation column (features/sections/activateSlot);
+          anywhere else, or while the board names no place for it, here, as it always has. */}
+      {section && activateSlot ? createPortal(activationStrip, activateSlot) : activationStrip}
 
       {/* Local park directory — download/import once, then search offline in the log form. */}
       {!pane && <div className="pota-parklist">

@@ -1889,6 +1889,13 @@
   display: flex;
   flex-direction: column;
 }
+/* THE ACTIVATING STRIP'S BOX (`.section-activate`, features/widgets/sections/OtaActivateWidget): its own height, the
+   POTA/SOTA view's strip drawn into it; it sizes nothing of the strip's. */
+.section-activate {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
 /* THE LEAD (`.section-lead`): the section's table, a widget that draws its own frame, drawn bare in the first cell's
    widget frame. It fills that frame and is a bounded column: its toolbar its own height, its rows the one scroller. */
 .section-lead {
