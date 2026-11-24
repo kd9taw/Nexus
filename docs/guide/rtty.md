@@ -77,7 +77,7 @@ head carries, in order:
   the rig)." **Opening the section arms it for you**, so most of the time you
   will find it already reading **RX armed** and never press this. It arms by hand
   in two cases: when you have switched **Start receiving when RTTY opens** off in
-  [Settings ▸ Digital ▸ RTTY](settings-reference.md#rtty), and after you have
+  [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty), and after you have
   stopped the decoder yourself — that stop is remembered for the rest of the
   session, so re-entering the section will not restart it behind you. Arming is
   session state and is never persisted either way, so the app never launches with
@@ -185,7 +185,7 @@ last word of the message is complete for the other station's logger. Every over 
 a macro, a line you type in the compose bar, an Auto call over — also starts and
 ends on a new line, so your call starts a line on their screen; that is
 **Start and end each RTTY over on a new line** in
-[Settings ▸ Digital ▸ RTTY](settings-reference.md#rtty), on by default. Turn it off
+[Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty), on by default. Turn it off
 and Nexus adds no new lines of its own; a line you type goes out as typed.
 
 The tokens: `{MYCALL}` is your callsign from
@@ -275,7 +275,7 @@ sequencers can never key together.
    characters. The pill shows the offset it settled on and gains its 🔒.
 4. If the copy is upside down — the classic all-garble against a strong signal —
    turn on **Reverse (swap mark/space)** in
-   [Settings ▸ Digital ▸ RTTY](settings-reference.md#rtty). There is no reverse
+   [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty). There is no reverse
    button in the cockpit; the M and S cursors trading places on the waterfall are
    the only on-screen sign of which sense you are running.
 5. If the AFC locked onto the wrong signal, press **Re-tune** to drop and rebuild
@@ -433,7 +433,7 @@ and any class/section riding the comment field so nothing you copied is lost.
 
 ### Choose a keying backend
 
-Set this in [Settings ▸ Digital ▸ RTTY](settings-reference.md#rtty); the cockpit's
+Set this in [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty); the cockpit's
 pill shows which one is live.
 
 - **AFSK** (default) plays a two-tone waveform through the same TX audio path
@@ -461,7 +461,7 @@ Either way the bit stream is identical — the same framed Baudot, 1 start bit,
 AFSK runs on LSB by default, the RTTY convention MMTTY and N1MM use: mark on
 the lower audio tone, which lands higher on the air. If your station is set up
 for USB instead, set **AFSK sideband** to **USB** in
-[Settings ▸ Digital ▸ RTTY](settings-reference.md#rtty). Nexus then puts the
+[Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty). Nexus then puts the
 rig in its upper data mode (DATA-U / USB-D / DIGU) on every band and swaps the
 tones itself, so mark still lands higher on the air and the decoder still
 copies. Leave **Reverse** off for this; Reverse is for copying a station that
@@ -488,7 +488,7 @@ spot so you can work it from wherever you are.
   your click. The
   auto-sequencer is the only path that writes a QSO on its own, and only when
   **Auto-log QSOs** is on in
-  [Settings ▸ Digital](settings-reference.md#digital-ft8ft4) — with auto-log off,
+  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) — with auto-log off,
   even a completed auto-run contact is not written anywhere. During
   [Field Day](contesting-pota.md) the strip becomes the class/section entry and
   routes the contact to the event log, scored as Digital.
@@ -500,7 +500,7 @@ spot so you can work it from wherever you are.
 - **An unanswered auto CQ repeats indefinitely** — every 30 seconds, by design
   ("the operator owns stopping a run"). A bare repeat deliberately does not reset
   the transmit watchdog, so the **Tx Watchdog** in
-  [Settings ▸ Digital](settings-reference.md#digital-ft8ft4) (6 minutes
+  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) (6 minutes
   by default) is the backstop that eventually disarms TX. Abort and Stop TX are
   the immediate ones.
 - **The report is always 599.** The built-in macros send it literally, the `{RST}`
@@ -514,7 +514,7 @@ spot so you can work it from wherever you are.
 - **A waterfall net lasts for the session.** Clicking a station moves the
   decoder and your AFSK tones onto it, but the next start comes back to the tone
   pair saved in
-  [Settings ▸ Digital ▸ RTTY ▸ Low tone](settings-reference.md#rtty) (2125/2295
+  [Settings ▸ Keyboard modes ▸ RTTY ▸ Low tone](settings-reference.md#rtty) (2125/2295
   unless you change it). To always start on, say, 1275/1445, save it there.
   There is no TX marker on this waterfall, only M and S.
 - **One signal at a time.** A single demodulator sits on a single tone pair, so

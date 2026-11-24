@@ -1638,7 +1638,7 @@ export function Js8Cockpit({
                 ))}
               </span>
               {/* MULTI-DECODE: how many of the speeds the receiver is decoding right now.
-                  Which ones is a Settings choice (Settings ▸ Digital ▸ JS8). */}
+                  Which ones is a Settings choice (Settings ▸ JS8). */}
               <span
                 className="rtty-afc-pill js8-multi"
                 title={t('js8.header.rx.title', { n: rxCount, total: JS8_SPEED_LIST.length })}

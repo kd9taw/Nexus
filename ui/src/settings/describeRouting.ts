@@ -12,7 +12,7 @@ import type { RadioProfile, RouteMode, RoutingRule } from '../types'
  * dropdown, and the radio switch notice). These match the Rust `RouteMode::label`.
  *
  * ⚠️ NOT IN THE CATALOG, DELIBERATELY (i18n phase 2). These five are MODE NAMES — the same
- * invariant vocabulary that keeps the Phone / CW / Digital tabs untranslated — and this array's
+ * invariant vocabulary that keeps the mode tabs (Phone, CW, FT8 / FT4…) untranslated — and this array's
  * own contract is that they match the Rust `RouteMode::label`, which no locale reaches.
  * Translating this copy alone would break that parity. The words around them (`Any mode`,
  * `Satellite`, the rule summary) ARE prose and live in `en.ts`.

@@ -188,7 +188,7 @@ and 64-bit **Raspberry Pi OS** on a Pi 3, 4 or 5 gets its own `.deb` per base �
 `Nexus_<version>_pi_arm64_bookworm.deb` and `Nexus_<version>_pi_arm64_trixie.deb`. All
 platforms build from the same tree and ship together every release. Hamlib is bundled, so CAT
 works out of the box on all three. On a slower Pi,
-**Settings ▸ Digital ▸ Decode depth ▸ Fast** keeps FT8 and FT4 decoding in real time.
+**Settings ▸ FT8 / FT4 ▸ Decode depth ▸ Fast** keeps FT8 and FT4 decoding in real time.
 
 **macOS ships too, since 1.5.0**, as `Nexus_<version>_aarch64.dmg` for Apple Silicon
 (M-series) and, since 1.22.0, `Nexus_<version>_x64.dmg` for Intel Macs, both

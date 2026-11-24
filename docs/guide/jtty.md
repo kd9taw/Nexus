@@ -54,7 +54,7 @@ own layout: the audio frequency, the SNR and the text, wrapped at 40 characters.
 still arriving is dimmed until it ends. The head carries:
 
 - **Arm RX / RX armed** — the decoder. It arms itself when you open the screen; switch
-  **Start receiving when JTTY opens** off in [Settings ▸ Digital ▸ PSK](settings-reference.md#psk)
+  **Start receiving when JTTY opens** off in [Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk)
   to arm it by hand. Stopping it yourself is remembered for the session.
 - **Lower case** and **Include time** — WSJT-X's two display options: messages in lower case,
   and the UTC time each message started in front of it. Both are kept.

@@ -133,7 +133,7 @@ describe('#487 the Tune timeout lives with the other transmit limits', () => {
 
   it('is no longer on the Digital tab, so there is one Tune timeout', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
     await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).toBeTruthy())
     expect(document.querySelectorAll('[data-setting="tuneTimeoutSecs"]')).toHaveLength(0)
   })

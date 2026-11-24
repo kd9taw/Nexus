@@ -17,7 +17,7 @@ and starts decoding every speed at once. Nothing transmits
 until you enable TX in the header, every session. The mode's own switches — transmit
 speed, which speeds to decode, heartbeat interval, heartbeat networking and its rules, the
 three automatic-reply switches, the idle watchdog and your INFO/STATUS/group texts — are in
-[Settings ▸ Digital ▸ JS8](settings-reference.md#js8).
+[Settings ▸ JS8](settings-reference.md#js8).
 
 ## The tour
 
@@ -47,7 +47,7 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
   that opens it. **⋯** ▸ **Clear** empties it and the compose box with it, as JS8Call's does;
   **Clear all lists…** empties the three lists and the compose box after asking. The text and the
   command go, the call in **To** stays; while a message of the compose box is going out, the box
-  keeps what is still to go and the message goes on. Settings ▸ Digital ▸ JS8 ▸ **Reset Band
+  keeps what is still to go and the message goes on. Settings ▸ JS8 ▸ **Reset Band
   activity, the call list and the RX pane at startup** (off, as in JS8Call) starts each run of
   Nexus with the three lists empty, as **Clear all lists…** leaves them.
 - **Band activity** — one row per audio offset holding every frame heard there (the last ten),
@@ -122,7 +122,7 @@ reply's question, **Yes** or **No**; the queue with **Drop queue**; and the
 idle-watchdog readout. **CQ**, **HB**, **REPLY**, **SNR**, **INFO**, **STATUS** and **Saved** are
 greyed out while a message is waiting to go or going out, as JS8Call's are.
 
-**Colours and fonts.** Settings ▸ Digital ▸ JS8 ▸ **Colours and fonts** holds JS8Call's: for the RX
+**Colours and fonts.** Settings ▸ JS8 ▸ **Colours and fonts** holds JS8Call's: for the RX
 pane its background, received text and transmitted text, each text with its font; for Band
 activity and the call list (one set for both, as in JS8Call) the background, text, selected row,
 traffic to you, CQ messages and the two highlights, with a font; and for the compose box its
@@ -140,7 +140,7 @@ speeds in Settings if a small machine struggles. Settings saved before JS8 60 ar
 four speeds they had; tick **JS8 60** under *Decode these speeds* to add it. A long message
 arrives one frame per period and is stitched together by audio offset — you see the frames
 arrive in Band activity (and in RX when they are on your offset or for you), and the finished
-message in Inbox if it was for you. Settings ▸ Digital ▸ JS8 holds JS8Call's lists and marks:
+message in Inbox if it was for you. Settings ▸ JS8 holds JS8Call's lists and marks:
 the callsigns to hide in the RX pane, two highlight lists, the ♢ and …… marks, and a sound for
 each of a CQ, a heartbeat, an ACK for you, a message to you, a message in your Inbox, a new
 callsign and one you have worked (all off, as in JS8Call). Each plays a tone of its own or a WAV
@@ -162,7 +162,7 @@ see it: only JS8Call 3.0 and later decode it.
 ## Composing
 
 The compose box works as JS8Call 3.0's does. Its switches and texts are in
-[Settings ▸ Digital ▸ JS8](settings-reference.md#js8), under **Composing**.
+[Settings ▸ JS8](settings-reference.md#js8), under **Composing**.
 
 - **Pills.** As you type, the parts of a message JS8Call recognises are drawn as coloured
   pills: who it goes to (a call, a relay route such as `W1AW>K1ABC`, or a `@GROUP`), who it is
@@ -201,7 +201,7 @@ The compose box works as JS8Call 3.0's does. Its switches and texts are in
 3.578, 5.363, 7.078, 10.130, 14.078, 18.104, 21.078, 24.922, 28.078, 50.318 and
 144.178 MHz, all USB. JS8Call 3 moved 160 m up to 1.8435 and added 60 m at 5.363; 60 m is
 channelised and differs by country, so check your own band plan there. Your own list is
-in [Settings ▸ Digital ▸ JS8](settings-reference.md#js8) under **Frequencies**: change, add
+in [Settings ▸ JS8](settings-reference.md#js8) under **Frequencies**: change, add
 or remove a row and the list becomes yours, each row with a description if you like.
 **Reset** puts JS8Call's list back, **Export…** saves yours to Downloads, and **Import…**
 reads such a file back. Opening JS8 tunes the first frequency of the list on the current
@@ -222,7 +222,7 @@ is uneven. Your RX offset moves with it, so you stay on the same station, and th
 heard move to their new offsets. It never moves the rig while you are transmitting or while
 a message is going out.
 
-**The band schedule** (Settings ▸ Digital ▸ JS8 ▸ **Change frequency by schedule**, off by
+**The band schedule** (Settings ▸ JS8 ▸ **Change frequency by schedule**, off by
 default, as in JS8Call) changes the rig's frequency **by itself**, with nobody at the radio.
 Give each row a frequency and a UTC window. When a window opens, the JS8 screen shows a
 notice, and 30 seconds later the frequency changes unless you press **Cancel**. It never
@@ -330,7 +330,7 @@ adds no text then. A macro typed into the box meanwhile is replaced as **Send** 
 or when you press **Stop TX**.
 
 **When a frame keys.** As in JS8Call, each frame keys the radio a moment before its period
-begins, the **TX delay** (0.2 seconds unless you change it in Settings ▸ Digital ▸ JS8, from 0.1 to
+begins, the **TX delay** (0.2 seconds unless you change it in Settings ▸ JS8, from 0.1 to
 0.5), and sends silence up to the period's start delay, so its first tone goes out on time however
 long the radio takes to switch to transmit, and a station hearing you reads your timing (DT) near
 0.0. A radio slow to key plays less of that silence; one that keys after the start delay leaves out
@@ -347,7 +347,7 @@ frame goes out.
 **Between frames.** The radio drops PTT after each frame and keys again for the next, as JS8Call
 does by default: at Normal it is unkeyed for about 1.4 seconds between two frames (Slow about 3.8,
 Fast and JS8 40 about 1.5, JS8 60 about 0.9). Turn on **Hold PTT between frames** in Settings ▸
-Digital ▸ JS8 and it stays keyed from the end of one frame of a message to the start of the next
+JS8 and it stays keyed from the end of one frame of a message to the start of the next
 instead, and each frame after the first starts on its period, the radio being keyed already. It
 still drops after the message's last frame, never holds from one message into the next, and drops
 at once on **Stop TX** or **TX Off**.
@@ -402,7 +402,7 @@ When another station relays an APRS message to you this way, it lands in your In
 
 Loggers, maps and message tools made for JS8Call's API can read from Nexus as they read from
 JS8Call. Turn on **TCP API** or **UDP API** in
-[Settings ▸ Digital ▸ JS8](settings-reference.md#js8). Both are off until you do, and they use
+[Settings ▸ JS8](settings-reference.md#js8). Both are off until you do, and they use
 JS8Call's ports: 2442 for TCP, 2242 for UDP.
 
 - **What a program gets:** what Nexus hears, as it hears it (every frame, and every directed

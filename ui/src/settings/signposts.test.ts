@@ -27,6 +27,8 @@ import { EN } from '../i18n/en'
 import {
   SETTINGS_TABS,
   SETTINGS_SECTIONS,
+  TAB_ALIASES,
+  resolveTarget,
   sectionSlug,
   sectionsForTab,
   type SettingsTabId,
@@ -73,7 +75,12 @@ function step(words: string, at?: Place): Place | null {
   const sec =
     secs.find((s) => slug(s.label) === slug(words) || s.id === slug(words)) ??
     secs.find((s) => s.keywords.some((k) => slug(k) === slug(words)))
-  return sec ? { tab: at.tab, section: sec.id } : null
+  if (sec) return { tab: at.tab, section: sec.id }
+  // A tab whose one section shares its name (JS8, SSTV, APRS, CW): the step names a control of
+  // that section ("Settings ▸ JS8 ▸ Sounds").
+  const label = SETTINGS_TABS.find((t) => t.id === at.tab)?.label ?? ''
+  const namesake = secs.find((s) => slug(s.label) === slug(label))
+  return namesake ? { tab: at.tab, section: namesake.id } : null
 }
 
 /** Walk a path. The LAST step runs on into the sentence ("Station to download around…"), so it
@@ -149,7 +156,62 @@ describe('every "Settings ▸" in the English catalog names a place that exists'
     expect(walk('your grid (Settings ▸ Station ▸ Grid) to know when')).toEqual([
       { tab: 'station', section: 'operator-radio' },
     ])
-    expect(walk('Settings ▸ Beacons (WSPR & FST4W)')).toEqual([{ tab: 'digital', section: 'beacons-wspr-fst4w' }])
+    expect(walk('Settings ▸ Beacons (WSPR & FST4W)')).toEqual([{ tab: 'weaksignal', section: 'beacons-wspr-fst4w' }])
+    // The Digital tab split into six: its name is an alias now, not a place.
+    expect(walk('Choose another output in Settings ▸ Digital ▸ JS8 ▸ Sounds.')).toEqual([null])
+    expect(walk('Choose another output in Settings ▸ JS8 ▸ Sounds.')).toEqual([{ tab: 'js8', section: 'js8' }])
+    expect(walk('the Standard decoder (Settings ▸ FT8 / FT4) is lighter')).toEqual([{ tab: 'ft' }])
+    expect(walk('in Settings ▸ Keyboard modes ▸ PSK')).toEqual([{ tab: 'keyboard', section: 'psk' }])
+    // A tab with no namesake section still holds the step to its own sections.
+    expect(walk('in Settings ▸ Keyboard modes ▸ Sounds')).toEqual([null])
+  })
+})
+
+describe('the backend\'s own "Settings ▸" sentences name no tab the registry declares gone', () => {
+  // Rust writes some of the sentences an operator reads (a refusal, a frequency list's note) and they
+  // are outside the catalog, so the walk above never sees them. Only a DEAD name is flagged here, as
+  // the docs guard does: the backend also names other programs' settings (WSJT-X's), which the
+  // registry has never heard of and must not be flagged.
+  const repoRoot = resolve(src, '..', '..')
+  const rustFiles = (dir: string) =>
+    (readdirSync(resolve(repoRoot, dir), { recursive: true }) as string[])
+      .filter((rel) => rel.endsWith('.rs'))
+      .map((rel) => ({ rel: `${dir}/${rel.split(sep).join('/')}`, text: readFileSync(resolve(repoRoot, dir, rel), 'utf8') }))
+  const live = (name: string) => walkSettingsPath([name]) != null
+  /** The dead first steps of the "Settings ▸" paths in `text` (a comment's `//` between lines is
+   *  skipped). "WSJT-X Settings ▸ Frequencies" and "JS8Call 3.0.3's Settings ▸ Frequencies" are
+   *  another program's menu: a program name or a possessive right before "Settings" leaves it out. */
+  const deadSteps = (text: string) =>
+    settingsPaths(
+      text
+        .replace(/\n\s*\/\/[/!]?/g, ' ')
+        .replace(/(?:WSJT-X|JS8Call|JTDX|N1MM\+?|\S+'s)\s+Settings\b/g, 'its settings'),
+    )
+      .filter((path) => path.length > 0)
+      .map((path) => path[0].split(/\s+/))
+      .flatMap((words) => {
+        for (let n = words.length; n >= 1; n--) {
+          const name = words.slice(0, n).join(' ')
+          if (live(name)) return []
+          if (name.toLowerCase() in TAB_ALIASES) return [name]
+        }
+        return []
+      })
+
+  it('CONTROL: an old tab name fires, a live one and another program\'s menu do not', () => {
+    expect(deadSteps('"Your own JS8 frequency (Settings ▸ Digital ▸ JS8)"')).toEqual(['Digital'])
+    expect(deadSteps('// (Settings ▸\n    // Digital ▸ JS8)')).toEqual(['Digital'])
+    expect(deadSteps('"Your own JS8 frequency (Settings ▸ JS8)"')).toEqual([])
+    expect(deadSteps('/// Settings ▸ Frequencies overrides')).toEqual(['Frequencies'])
+    expect(deadSteps('/// WSJT-X Settings ▸ Frequencies tab')).toEqual([])
+    expect(deadSteps("// (JS8Call\n    // 3.0.3's Settings ▸ Frequencies)")).toEqual([])
+  })
+
+  it('holds for every Rust source in crates/ and src-tauri/', () => {
+    const files = [...rustFiles('crates'), ...rustFiles('src-tauri/src')]
+    expect(files.length).toBeGreaterThan(50)
+    const dead = files.flatMap(({ rel, text }) => deadSteps(text).map((n) => `${rel}: Settings ▸ ${n}`))
+    expect(dead).toEqual([])
   })
 })
 
@@ -158,6 +220,20 @@ describe('every Settings deep link in the app is a section id', () => {
     const links = deepLinkLiterals(appModules())
     expect(links.length).toBeGreaterThan(5)
     expect(links.filter(([, id]) => !isSectionId(id))).toEqual([])
+  })
+
+  it('lands every one on its section, on the tab the registry names, after the Digital split', () => {
+    const links = deepLinkLiterals(appModules())
+    const lands = new Map(links.map(([, id]) => [id, resolveTarget(id)]))
+    for (const [file, id] of links) {
+      expect(lands.get(id), `${file}: ${id}`).toEqual({ tab: SETTINGS_SECTIONS.find((s) => s.id === id)!.tab, section: id })
+    }
+    // The two links that moved with the split: JS8's saved messages and the APRS screen.
+    expect(lands.get('js8')).toEqual({ tab: 'js8', section: 'js8' })
+    expect(lands.get('aprs')).toEqual({ tab: 'aprs', section: 'aprs' })
+    // The rest land where they did.
+    expect(lands.get('rig-advanced')).toEqual({ tab: 'radio', section: 'rig-advanced' })
+    expect(lands.get('confirmations')).toEqual({ tab: 'services', section: 'confirmations' })
   })
 
   it('the contest blockers open a section that exists', () => {

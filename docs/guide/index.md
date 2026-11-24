@@ -208,8 +208,8 @@ of a page.
 | Cap transmit power or share the rig with another program | [Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing) |
 | Set up a rotator | [Settings ▸ Radio ▸ Rotator](settings-reference.md#rotator) |
 | Set up an amplifier | [Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) |
-| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ Digital ▸ Digital (FT8/FT4)](settings-reference.md#digital-ft8ft4) |
-| Change the dial frequency a mode starts on | [Settings ▸ Digital ▸ Working Frequencies](settings-reference.md#working-frequencies) |
+| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 / FT4 ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
+| Change the dial frequency a mode starts on | [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
 | Set keyer speed, sidetone or the keying backend | [Settings ▸ CW](settings-reference.md#cw) |
 | Set repeater shift, CTCSS tone or mic gain | [Settings ▸ Phone ▸ Phone (SSB / FM)](settings-reference.md#phone-ssb--fm) |
 | Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |

@@ -70,7 +70,7 @@ carries:
   is blank; ADIF OPERATOR), your grid (MY_GRIDSQUARE) and, on everyday contacts, your
   **State** (MY_STATE), all from [Settings ▸ Station](settings-reference.md#operator--radio);
   the rig (the active radio); and your **Station power** (TX_PWR) from
-  [Settings ▸ Digital](settings-reference.md#digital-ft8ft4) ▸ Station Housekeeping, or no
+  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) ▸ Station Housekeeping, or no
   power when that is blank. A park or summit activation logs the park's state, never your
   home one. Your LoTW uploads leave out a grid or state Nexus filled in itself, so TQSL keeps
   signing from your Station Location.
