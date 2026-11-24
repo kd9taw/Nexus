@@ -9,8 +9,9 @@
 // ⛔ NO HANDLER RIDES THIS SLICE. It is data only: nothing a widget reads here can move the rig, key a
 // transmitter or stop one.
 //
-// Nothing stages this yet: until the Phone/CW frame does, the widgets that read it draw nothing (never a
-// made-up radio). A test or a probe page publishes it.
+// App stages it on every render (the Phone and CW readouts and the Spots section's band map read it). Where nothing
+// stages it (a pop-out window, the hosted page), the widgets that read it draw nothing, never a made-up radio. A test
+// or a probe page publishes it.
 import type { RadioStatus } from '../../types'
 import { sliceStore } from './sliceStore'
 

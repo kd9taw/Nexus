@@ -1,0 +1,625 @@
+/* THE SECTIONS' SHEET (the remaining sections of the redesign: Needed, Spots, POTA/SOTA, Stats, Awards,
+   DXpeditions, Memories, Repeaters). Loaded with the section toolbar (components/SectionToolbar), so BEFORE
+   styles.css: every rule here carries a section class of its own and wins on that, never on order.
+
+   WHAT IT HOLDS: the sections' look (toolbars, titles, the calm selection look, neutral primary actions, data ink),
+   AND the structure of the RESTYLED PAGES (Stats, Awards, DXpeditions, Memories, Repeaters): their page column,
+   their grids of panes and which rows reach the foot, by width class. Those pages are not boards, and their grids
+   follow the width class (`[data-viewport]`), which the flat, fenced structural sheet cannot hold. The SECTION
+   BOARDS' structure (Needed, Spots, POTA/SOTA: the board, the lead, the band map, the map's panel) is
+   cockpit-panes.css's (THE SECTION BOARD), never this sheet's; the one input this sheet hands it is the board's
+   narrower inset on a laptop-sized window.
+
+   Short selectors (a section class, its child or descendant, a width class before it), so the cascade test
+   (components/sections.layout.test.tsx) can compute every winner.
+
+   THE TOOLBAR (`.section-toolbar`) is the Logbook's toolbar (components/SectionToolbar) at the head of a
+   section's table: one line of controls, each `--touch` tall, the section's title, count and hint first, the
+   finding half next, the work half at the right end. It does not wrap at 1366 px in English: what does not fit
+   is the hint first (cut with an ellipsis, its full words in its tooltip), then the title's count. No control
+   folds. A tray opens on a line of its own under the bar, as the Logbook's does.
+
+   Colour: none here means anything. The toolbar, the title and the hint are neutral ink; the accent marks
+   selection and focus only (an open tray's button, a shown tab), as the Logbook's. */
+.section-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 6px 10px;
+}
+/* One line whichever sheet loads last: the toolbar is also a `.log-toolbar`, which the Logbook's sheet lets wrap, and
+   that sheet can load after this one (it comes with the Logbook module). Two classes, so order cannot decide it. */
+.log-toolbar.section-toolbar {
+  flex-wrap: nowrap;
+}
+.section-toolbar > .section-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.section-toolbar > .log-searchbar {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.section-toolbar > .log-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* The section's name in the pane-title face, a step larger: it names the whole board. */
+.section-name {
+  margin: 0;
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.section-count {
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  color: var(--text-dim);
+}
+/* The hint goes first when the line is short: cut, with its words in its tooltip. */
+.section-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(12.5px * var(--text-scale));
+  color: var(--text-dim);
+}
+
+/* THE BOARD'S SIDES ON A LAPTOP-SIZED WINDOW: 8 px instead of the frame's 16 px, where every column counts. The
+   frame reads the input (cockpit-panes.css `.board-frame`); its structure stays that sheet's. */
+[data-viewport='md'] .section-board {
+  --free-board-inset: 8px;
+}
+
+/* ── A RESTYLED SECTION'S PAGE (Stats, Awards, DXpeditions, Memories, Repeaters) ───────────────────────────────
+   The page fills the frame with the board's own gutters (6 px gaps and inset, 16 px sides, 8 px on a laptop-sized
+   window), its toolbar is a pane of its own height at the top (`.section-bar`), and its blocks are panes (28 px
+   head, a body that scrolls) on a grid whose last row reaches the foot. Nothing here is centred in a fixed width. */
+.section-page {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+[data-viewport='md'] .section-page,
+[data-viewport='sm'] .section-page,
+[data-viewport='xs'] .section-page {
+  padding: 6px 8px;
+}
+.section-bar {
+  flex: 0 0 auto;
+}
+
+/* ── STATISTICS (components/StatsView, StatsTimeline) ─────────────────────────────────────────────────────────
+   The four totals are the toolbar's tiles, in neutral ink (all-time figures, not a selection). The timeline is a
+   pane across the grid whose chart grows with the window; the nine breakdowns and Activity by hour stand five to a
+   row (ten from 2400 px), their rows sharing what is left so the last one reaches the foot.
+   Colour: the bars and the hours are data ink in the first series colour of the timeline's own palette (`--dxc-0`,
+   both themes), not the accent, which marks selection and focus only. */
+.stats-page > .stats-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: minmax(13em, 1.1fr);
+  grid-auto-rows: minmax(10em, 1fr);
+  gap: 6px;
+}
+[data-viewport='xl'] .stats-page > .stats-grid,
+[data-viewport='xxl'] .stats-page > .stats-grid,
+[data-viewport='xxxl'] .stats-page > .stats-grid {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-rows: minmax(12em, 1.6fr);
+}
+[data-viewport='xs'] .stats-page > .stats-grid,
+[data-viewport='sm'] .stats-page > .stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.stats-grid > .stats-card {
+  padding: 0;
+}
+.stats-card .pane-title {
+  margin: 0;
+}
+.section-toolbar .stats-summary {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.section-toolbar .stats-stat {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 2px var(--space-3);
+}
+.section-toolbar .stats-num {
+  font-size: calc(17px * var(--text-scale));
+  color: var(--text);
+}
+.stats-bars .stats-bar-fill {
+  background: var(--dxc-0);
+}
+.stats-hours .stats-hour-fill {
+  background: var(--dxc-0);
+}
+.stats-hours-card > .pane-body {
+  display: flex;
+  flex-direction: column;
+}
+.stats-hours-card .stats-hours {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 60px;
+}
+.stats-tl > .stats-tl-head {
+  margin-bottom: 0;
+}
+.stats-tl > .stats-tl-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.stats-tl-body > .stats-tl-chart {
+  flex: 1 1 auto;
+  min-height: 6em;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+/* The range switch is a choice, so it takes the calm selection look: ink over a thin accent rule. */
+.stats-tl-ranges > .filter-chip[aria-pressed='true'] {
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+
+/* ── AWARDS (components/AwardsJourney, JourneyView; the Official tab keeps its own layout in the same frame) ──────
+   The section's name and the two tabs are the toolbar; a tab is a choice, so the shown one is ink over its thin
+   accent rule (the calm selection look), never accent ink. Journey: the level strip across the top, then the blocks
+   (DX Marathon, Firsts, Collections, Feats, Personal bests) side by side, five to a row (three on a laptop-sized
+   window), each a pane, and the ladders across the full width under them, their row reaching the foot. */
+.section-toolbar .aj-tabs {
+  padding: 0;
+  border-bottom: 0;
+}
+.section-toolbar .aj-tab {
+  min-height: var(--touch);
+}
+.section-toolbar .aj-tab.active {
+  color: var(--text);
+}
+.awards-journey > .aj-scroll {
+  padding: 0;
+}
+.aj-scroll > .journey-view {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: auto auto 1fr;
+  gap: 6px;
+  min-height: 100%;
+}
+[data-viewport='md'] .aj-scroll > .journey-view,
+[data-viewport='sm'] .aj-scroll > .journey-view,
+[data-viewport='xs'] .aj-scroll > .journey-view {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto auto 1fr;
+}
+.journey-view > .jy-hero {
+  grid-column: 1 / -1;
+}
+.journey-view > .jy-section-ladders {
+  grid-column: 1 / -1;
+  grid-row: -2;
+}
+.journey-view > .jy-section {
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  overflow-y: auto;
+}
+.jy-section > .jy-section-head {
+  flex: 0 0 auto;
+}
+.jy-section > :not(.jy-section-head) {
+  margin-inline: var(--space-2);
+}
+.jy-section-head.pane-head > h2 {
+  font-size: var(--label-size, var(--fs-micro));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+/* ── NEEDED AND SPOTS (components/NeededPanel and SpotsPanel on their section boards; Spots keeps its 29 px rows,
+   which already show more than 33 px rows would) ─────────────────────────────────────────────────────
+   The board's head is the section toolbar: one line, the title, count and hint first (the hint cut first), then
+   the search, Filter, the rotator box, Pop out and "open at launch". The filter chips open on a line of their own
+   under it. A row is one line of 33 px: the headline with its evidence after it in the faint ink, cut where the row
+   ends (the whole of it in the row's tooltip and in the Selected box). The need stripe and chips keep their colours:
+   they are the row's meaning. */
+.np-section {
+  padding: 0;
+  gap: 0;
+}
+.np-section > .np-head {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.np-section > .np-head > h2 {
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.np-section .np-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.np-section > .np-filters {
+  padding: 0 10px 8px;
+}
+.np-section > .np-grid {
+  border: 0;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: 0;
+}
+.needed-section .np-row:not(.np-header) {
+  min-height: 33px;
+  padding-block: 4px;
+}
+.needed-section .np-evidence {
+  display: inline;
+  margin: 0 0 0 0.6em;
+}
+
+/* A restyled page drawn inside the window's single-view shell (`.layout.single`, App): the shell becomes a bounded
+   column with no padding of its own, so the page is the one thing that scrolls and its gutters are the board's. */
+.layout.single:has(> .section-page),
+.layout.single:has(> .section-memories) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+/* ── DXPEDITIONS (components/DxpeditionsView) ─────────────────────────────────────────────────────────────────
+   The headline is the toolbar (title, how many are on the air, the LIVE source, Pop out). Work now is a pane whose
+   cards flow across the width; the calendar (its own panel, its tabs in its head) fills under it. From 2400 px the
+   two stand side by side, the cards stacked in a 560 px column. */
+.dxped-page.section-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(16em, 1fr);
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .dxped-page.section-page {
+  padding: 6px 8px;
+}
+[data-viewport='xl'] .dxped-page.section-page,
+[data-viewport='xxl'] .dxped-page.section-page,
+[data-viewport='xxxl'] .dxped-page.section-page {
+  grid-template-columns: 560px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-viewport='xl'] .dxped-page > .section-bar,
+[data-viewport='xxl'] .dxped-page > .section-bar,
+[data-viewport='xxxl'] .dxped-page > .section-bar {
+  grid-column: 1 / -1;
+}
+.dxped-page > .dx-section {
+  min-height: 0;
+}
+.dxped-view .dx-section .pane-title {
+  margin: 0;
+  font-size: var(--label-size, var(--fs-micro));
+}
+.dxped-page > .dxped-calendar {
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ── MEMORIES (components/MemoriesView) ────────────────────────────────────────────────────────────────────────
+   The groups and the list are two panes on the board's gutters; the list's toolbar names the section, finding on
+   the left, the work on the right, as before; List and Grid take the calm selection look. From 2400 px the list's
+   HF and VHF/UHF groups stand side by side, so a row's Tune is never a screen's width from its name: each row keeps
+   its group's column (its `data-band`), the second group filling from the top beside the first. */
+.memories-view.section-memories {
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .memories-view.section-memories {
+  padding: 6px 8px;
+}
+.section-memories > .mv-side {
+  padding: 6px;
+}
+.section-memories > .mv-main {
+  gap: 0;
+}
+.section-memories .mv-toolbar {
+  padding: 6px 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.section-memories .mv-scroll {
+  padding: 0 6px 6px;
+}
+.section-memories .mv-tool.active {
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+[data-viewport='xl'] .section-memories .mv-list[data-bands='2'],
+[data-viewport='xxl'] .section-memories .mv-list[data-bands='2'],
+[data-viewport='xxxl'] .section-memories .mv-list[data-bands='2'] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  align-content: start;
+  column-gap: 12px;
+}
+[data-viewport='xl'] .section-memories .mv-list[data-bands='2'] > .mv-section,
+[data-viewport='xxl'] .section-memories .mv-list[data-bands='2'] > .mv-section,
+[data-viewport='xxxl'] .section-memories .mv-list[data-bands='2'] > .mv-section {
+  margin-top: 0;
+}
+.section-memories .mv-list > [data-band='hf'] {
+  grid-column: 1;
+}
+.section-memories .mv-list > [data-band='vu'] {
+  grid-column: 2;
+}
+
+/* ── REPEATERS (components/RadioProgView) ─────────────────────────────────────────────────────────────────────
+   The band and show chips ride the Results head. The primary actions (Fetch repeaters, Export for CHIRP) are neutral
+   and bold, as the Logbook's Log QSO is: the accent marks selection and focus only, never a button's fill. */
+.rp-fetch-row > .rp-fetch,
+.rp-deliver .rp-export-chirp {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: var(--hairline, 1px) solid var(--border);
+  color: var(--text);
+  font-weight: 800;
+}
+
+/* THE SEARCH PANE ON A LAPTOP-SIZED WINDOW: two lines, not four. Its controls flow along the pane's width as on a wide
+   window, but the radius group and the Fetch row give up their boxes (`display: contents`), so their chips, Auto and
+   Fetch each take the room left on a line instead of a line each, the hint last in what the line leaves; the place group stays whole, its box
+   beside its label. The results get the lines back. */
+[data-viewport='md'] .rp-query-body {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+}
+[data-viewport='md'] .rp-query-body > .rp-radius,
+[data-viewport='md'] .rp-query-body > .rp-fetch-row {
+  display: contents;
+}
+/* …and the radius hint stands last and takes what the line leaves, its words wrapping inside it (a hint, not a
+   control: the controls keep their order). */
+[data-viewport='md'] .rp-radius > .rp-hint {
+  order: 1;
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+/* ── POTA / SOTA (components/PotaSotaView on its section board) ───────────────────────────────────────────────
+   The hunt's cards become rows of one line: activator, reference, park (cut), its place, frequency, band and mode,
+   the NEW PARK and BAND OPEN chips, HUNT. Rows share hairlines, not boxes. The chips keep their colours: they are
+   the row's meaning. */
+.pota-section .pota-spot-list {
+  gap: 0;
+}
+.pota-section .pota-spot {
+  min-height: 33px;
+  padding-block: 2px;
+  border: 0;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: 0;
+}
+.pota-section .pota-spot-main {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.pota-section .pota-spot-line1 {
+  flex: 0 0 auto;
+}
+.pota-section .pota-spot-line2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* The activating strip at the head of POTA/SOTA's Activation column: the strip's own box, without the margin it
+   takes at the head of the hunt. */
+.section-activate > .pota-activation {
+  margin: 0;
+}
+
+/* ── SATELLITES (components/SatellitesView on its section board) ────────────────────────────────────────────────
+   The header is the section toolbar: the name and the hint (cut first), the element note and the refresh on the
+   left, the tracking badge and its ■ stop, then Pop out, on the right. The ■ stop never shrinks and never moves to
+   another line: the badge's words are cut first (their whole sentence is the badge's tooltip). The schedule pane's
+   head is its tabs (Schedule, Birds on a laptop-wide window, Sked), a choice, so the shown tab is ink over its thin
+   accent rule (the calm selection look). In a place the bird list and the globe fill their box.
+   Colour: the ■ stop keeps its amber (it stops the rotor and Doppler: MEANING), the badge its accent ring (a
+   tracking state: MEANING); the tabs and the toolbar are neutral. */
+/* The work half after the finding half, the line not spread (the Logbook's sheet spreads its own toolbar). */
+.sats-toolbar.section-toolbar {
+  justify-content: flex-start;
+}
+.sats-toolbar > .log-actions {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.sats-toolbar .sats-tracking-badge {
+  margin-left: 0;
+  min-width: 0;
+  min-height: var(--touch);
+}
+.sats-toolbar .sats-badge-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sats-toolbar .sats-track-stop {
+  flex: none;
+  /* A target the size of the toolbar's other controls, inside the badge's own ring. */
+  min-height: calc(var(--touch) - 6px);
+  padding: 2px 8px;
+  border: 1px solid var(--band-marginal);
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The seed notice is a line of its own under the toolbar (its own height: off the board it is a header child whose
+   basis is the whole line). */
+.sats-lead > .sats-seed-notice {
+  flex: 0 0 auto;
+  margin: 0 10px 6px;
+}
+.sats-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 2px var(--space-3);
+  min-width: 0;
+}
+.sats-tabs > .sats-tab {
+  background: none;
+  border: 0;
+  padding: 2px 2px 4px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.sats-tabs > .sats-tab[aria-selected='true'] {
+  color: var(--sel-ink);
+  box-shadow: var(--sel-mark);
+}
+.sats-tabpanel[hidden] {
+  display: none;
+}
+.sats-pass-graphics.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.section-sat > .sat-globe-box {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+/* In its own box the Frequencies · transponder quadrant is its content's height (its cap shares the old planning
+   column with the schedule, which its own box does not). */
+.section-sat > .sats-radio {
+  max-height: none;
+}
+.section-sat > .sats-favmgr {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.section-sat .sats-favmgr ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.sats-place-idle {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* ── THE CONTEST PAGE (App's `.contest-screen`: the entry while a contest runs, Last contacts, the screen below;
+   components/ContestLogger, ContestView), restyled in place ───────────────────────────────────────────────────
+   The page keeps its one scrolling column, its block order and both height dividers (the contest log's and the last
+   contacts'). What changes is the look: the blocks stand on the board's gutters (6 px between and round them, 16 px
+   at the sides, 8 px on a laptop-sized window) as panels, the entry's bar and the Last contacts title are pane heads,
+   Log FD is neutral and bold (the Logbook's Log QSO), and the event banner is neutral. Running and S&P, the tabs and
+   the mode switch keep the calm selection look they already had. Scoped to the main window's page: the logger window
+   draws the same entry under its own sheet.
+   Colour: the banner's accent tint and Log FD's accent fill were DECORATION (the accent marks selection and focus
+   only); the MULT chip, the mode chips, the confirmed sections and the RUNNING state keep their colours (MEANING). */
+.contest-screen {
+  gap: 6px;
+  padding: 6px 16px;
+}
+[data-viewport='md'] .contest-screen,
+[data-viewport='sm'] .contest-screen,
+[data-viewport='xs'] .contest-screen {
+  padding: 6px 8px;
+}
+.contest-screen > .contest-logger-entry,
+.contest-screen > .contest-logger-recent {
+  border: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+  background: var(--panel);
+}
+.contest-screen > .layout.single {
+  padding: 0;
+}
+.contest-screen > .contest-logger-recent ~ main.layout.single {
+  border-top: 0;
+}
+.contest-screen .contest-logger-bar {
+  min-height: 28px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.contest-screen .contest-logger-recent-title {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.contest-screen .le-fd-log-btn {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border: var(--hairline, 1px) solid var(--border);
+  color: var(--text);
+  font-weight: 800;
+}
+.contest-screen .fd-event-banner {
+  background: var(--panel);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}

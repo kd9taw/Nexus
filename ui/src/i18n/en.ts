@@ -7050,6 +7050,11 @@ export const EN = {
   // ── Satellites ▸ the section ─────────────────────────────────────────────────────────
   'sat.head.title': 'Satellites',
   'sat.head.sub': 'passes over your grid',
+  'sat.pane.pass': 'Pass',
+  'sat.pane.birds': 'Birds',
+  'sat.pane.globe': 'Ground track',
+  'sat.pass.idle': 'Open a bird in the schedule to see its pass here.',
+  'sat.tabs.aria': 'Satellite lists',
   'sat.head.bands.title':
     'Elements past the 14-day line still fly the pass, with drifting times; elements past 30 days are not used at all — each of those birds is listed, with its reason, in the Birds list.',
   'sat.head.stale.title':

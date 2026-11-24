@@ -329,6 +329,9 @@ export interface NeededPanelProps {
   /** Hosted as a PANE of another screen rather than as the Needed view or its pop-out — see
    *  NeededPane. Both of those pass none and are exactly as they were. */
   pane?: NeededPane
+  /** The lead of the Needed section's board (features/sections/SectionBoard): the same board, drawn in the board's
+   *  cell as a panel rather than as the window's view, its head the section's toolbar and its rows one line each. */
+  section?: boolean
 }
 
 /**
@@ -401,6 +404,7 @@ export function NeededPanel({
   contestActive,
   onShowAllSpots,
   pane,
+  section,
 }: NeededPanelProps) {
   // An evidence line's distances ("heard by K9LC (EN52, 26 km)") in the operator's units.
   const units = useUnits()
@@ -581,9 +585,10 @@ export function NeededPanel({
 
   // As a pane the board is CONTENT inside a frame, not a view: no second <main>, none of the
   // view shell's sizing (`.layout.single`), and no heading — the frame's head is its name.
-  const Root = pane ? 'div' : 'main'
+  // On a section board the board's frame is the <main>, and this is the panel in its first cell.
+  const Root = pane ? 'div' : section ? 'section' : 'main'
   return (
-    <Root className={pane ? 'np-board' : 'layout single needed-panel'}>
+    <Root className={pane ? 'np-board' : section ? 'panel needed-panel section-lead np-section needed-section' : 'layout single needed-panel'}>
       <div className="np-head">
         {!pane && <h2>{t('needed.title')}</h2>}
         <span className="np-count">{rows.length}</span>

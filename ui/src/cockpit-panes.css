@@ -1859,6 +1859,110 @@
   padding: 6px 10px;
 }
 
+/* THE SECTION BOARD (features/sections/SectionBoard): a re-laid-out section's screen (Needed, Spots, POTA/SOTA), one
+   FREE board frame and nothing else, its table's toolbar being the table's own head. Structure only, flat selectors.
+   · THE SCREEN (`.section-board`) is a bounded flex column and the frame (`.board-frame`, above) its one grower, so
+     the frame's own valve is the one scroller, as on Conditions.
+   · ITS GUTTERS are the frame's own (a 6 px gap and inset top and bottom, 16 px at the sides, as the operating
+     frames'); components/sections.css hands the frame 8 px sides on a laptop-sized window, where every column
+     counts (a width-class rule cannot stand in this flat sheet). */
+.section-board {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE BAND MAP'S BOX (`.section-bandmap`, features/widgets/sections/BandMapWidget): a bounded column that fills its
+   widget frame, the map's own track filling it (components/BandMap measures that track). */
+.section-bandmap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE MAP'S PANEL (`.section-map`): the Conditions map on a section board, in a panel of its own like every other
+   box there; its one child (`.conditions-cell`) fills it. */
+.section-map {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE ACTIVATING STRIP'S BOX (`.section-activate`, features/widgets/sections/OtaActivateWidget): its own height, the
+   POTA/SOTA view's strip drawn into it; it sizes nothing of the strip's. */
+.section-activate {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE LEAD (`.section-lead`): the section's table, a widget that draws its own frame, drawn bare in the first cell's
+   widget frame. It fills that frame and is a bounded column: its toolbar its own height, its rows the one scroller. */
+.section-lead {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE SATELLITES BOARD (features/sections/satsBoard; components/SatellitesView `section`).
+   · THE LEAD'S BODY (`.sats-lead-body`): under its toolbar, a bounded column: the Next and Best lines and the tabbed
+     schedule pane (the grower, its rows the one scroller), the Frequencies · transponder box at its own height under
+     it, and, on a frame too narrow for their places, the Pass and Log boxes and the bird list after them (stacked,
+     `.sats-lead-stack`). It scrolls only what the frame cannot hold (the planning column's own backstop), never the
+     toolbar above it, where the tracking ■ stop is.
+   · A TAB'S PANEL (`.sats-tabpanel`): the schedule pane's body under its tab strip, filling it; a tab not shown is
+     hidden (components/sections.css holds `[hidden]` over this), never unmounted.
+   · A PLACE (`.section-sat`, features/widgets/sections/SatWidgets): a panel the view draws a part into; it fills its
+     widget frame (a fill place: Pass, Birds, the globe) or is its content's height (a content place: Frequencies,
+     Log), and scrolls what it cannot show.
+   · THE PASS BOX (`.sats-pass-box`): the arm bar over the pass graphics and the pass line, a column of its own
+     height. */
+.sats-lead-body {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+}
+/* …STACKED (a frame too narrow for any place): every part in the body at its own height, one under the other, the body
+   scrolling them; a modifier after the base, so it wins the tie by order. */
+.sats-lead-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+}
+.sats-tabpanel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.section-sat {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-y: auto;
+}
+.sats-pass-box {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* THE CONDITIONS SCREEN (components/ConditionsScreen): the board bar over one FREE board frame. Structure only,
    flat selectors, one rule each; its look is components/connect/conditions.css.
    · THE SCREEN (`.conditions-screen`) is the shell's screen: a bounded flex column, the bar its own height and

@@ -477,7 +477,8 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     clearTxApi()
     const r = await mount(<WidgetView id={id} instance={`open.${id}`} />)
     expect(txApiCalls(), `${id}: mounting it called the backend to transmit`).toEqual([])
-    for (const input of r.container.querySelectorAll('input:not([type=checkbox]):not([type=radio])')) {
+    // A file input holds no text (a browser refuses a typed value); every other box is filled.
+    for (const input of r.container.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file])')) {
       await act(async () => {
         fireEvent.change(input, { target: { value: 'K1CW' } })
       })

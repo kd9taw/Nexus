@@ -17,6 +17,7 @@ import { getDxpedWindows } from '../api'
 import { chasingSet, toggleChasing } from '../features/dxpedChase'
 import { alarmMap, setAlarmLead, toggleAlarm } from '../features/dxpedAlarm'
 import { t } from '../i18n'
+import { SectionToolbar } from './SectionToolbar'
 
 interface Props {
   snap: Pick<PropagationSnapshot, 'dxpeditions' | 'source' | 'asOf'> | null
@@ -121,9 +122,16 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
   const workable = dxpeditions.workableNow.filter((c) => c.status !== 'NotOpen')
 
   return (
-    <div className="prop dxped-view">
-      <div className="prop-hero-row">
-        <div className="prop-hero">
+    // THE PAGE (the sections' restyle, components/sections.css): the headline is the toolbar; Work now is a pane whose
+    // cards flow across the width, the calendar a pane that fills under it (beside it on the widest windows).
+    <div className="prop dxped-view section-page dxped-page">
+      <section className="panel section-bar">
+      <SectionToolbar
+        className="section-toolbar"
+        title={
+        <>
+        <h2 className="section-name">{t('features.dxped.label')}</h2>
+        <span className="section-hint">
           {activeCount > 0
             ? t('dxped.hero.onAir', {
                 count: activeCount,
@@ -132,11 +140,14 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
             : dxpeditions.upcoming.length > 0
               ? t('dxped.hero.noneOnAir', { announced: dxpeditions.upcoming.length })
               : t('dxped.hero.none')}
-        </div>
+        </span>
         <span className={`prop-prov prov-${prov.cls}`} title={t('dxped.prov.title')}>
           {prov.label}
         </span>
-        {!observation && onPopOut && (
+        </>
+        }
+        find={null}
+        work={!observation && onPopOut && (
           <button
             type="button"
             className="dxped-popout"
@@ -146,10 +157,14 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
             {t('dxped.popOut.label')}
           </button>
         )}
-      </div>
+      />
+      </section>
 
-      <section className="dx-section" aria-label={t('dxped.workNow.aria')}>
-        <h2>{t('dxped.workNow.head')}</h2>
+      <section className="pane-frame dx-section" aria-label={t('dxped.workNow.aria')}>
+        <div className="pane-head">
+          <h2 className="pane-title">{t('dxped.workNow.head')}</h2>
+        </div>
+        <div className="pane-body">
         {workable.length === 0 ? (
           <p className="dx-none">{t('dxped.workNow.none')}</p>
         ) : (
@@ -186,6 +201,7 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
             ))}
           </div>
         )}
+        </div>
       </section>
 
       <DxpedCalendar

@@ -5,7 +5,7 @@
 // 56 / 66 / 78 % in Phone and CW, 82 / 87 / 90 % elsewhere (1366×768 / 1920×1080 / 3440×1440 and 4K); at most 2 %
 // unallocated (in no box at all); every pane column ending in a pane that reaches its foot.
 //
-// HOW IT MEASURES. Every section of the real app (save Satellites and Awards, below) (probe/realapp.mjs) at every screen of probe/sizes.mjs `SPEC`, at the
+// HOW IT MEASURES. Every section of the real app (probe/realapp.mjs) at every screen of probe/sizes.mjs `SPEC`, at the
 // app's own fit. The window is cut into 8 px cells and each cell is CHROME (inside the global bar, its second row, a
 // cockpit header, a TX strip, FT's QSO strip or a TX dock), CONTENT (inside a pane, a panel, a waterfall or a
 // canvas) or UNALLOCATED (neither): the dead-space audit's metric, unchanged, so today's numbers and the round-5 mocks'
@@ -71,11 +71,8 @@ const ALL_VIEWS = [
   ['operate', 'digital'], ['chat', 'digital'], ['rtty', 'digital'], ['psk', 'digital'], ['jtty', 'digital'], ['js8', 'digital'],
   ['sstv', 'digital'], ['aprs', 'digital'], ['phone', 'voice'], ['cw', 'voice'],
   ['connect', 'other'], ['needed', 'other'], ['spots', 'other'], ['dxped', 'other'], ['logbook', 'other'], ['stats', 'other'], ['fieldDay', 'other'], ['pota', 'other'], ['memories', 'other'], ['program', 'other'],
-  ['settings', 'other'],
+  ['sats', 'other'], ['awards', 'other'], ['settings', 'other'],
 ]
-// NOT MEASURED YET: Satellites and Awards, which the probe stub cannot draw (each reads an answer the generated
-// default does not have and shows its crash screen). The census contract's fixtures render them; when this probe
-// takes those answers, the two join the list and record their floors.
 const VIEWS = process.env.SPACE_VIEWS ? ALL_VIEWS.filter(([v]) => process.env.SPACE_VIEWS.split(',').includes(v)) : ALL_VIEWS
 const SIZES = process.env.SPACE_SIZES ? SPEC.filter((e) => process.env.SPACE_SIZES.split(',').includes(e.size.name)) : SPEC
 

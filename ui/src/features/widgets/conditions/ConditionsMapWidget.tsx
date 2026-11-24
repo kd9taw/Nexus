@@ -37,7 +37,9 @@ export function ConditionsMapWidget(_props: CockpitWidgetProps) {
   return <LentMap lent={lent} />
 }
 
-function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLentWidgetData>> }) {
+/** The map over what a host hands it: the widget's own body, for a host that holds App's slices itself (a section's
+ *  board, features/sections/SectionBoard) rather than reading them lent. */
+export function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLentWidgetData>> }) {
   const { station, band } = useWidgetSelection()
   const [intent] = useState(lastIntent)
   const selection = useMemo(() => resolveSelection(station, lent.stations, lent.prop), [station, lent.stations, lent.prop])
@@ -66,7 +68,9 @@ function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLentWidge
   const xrayLong = effectiveXray(xrayNow, snapXray(lent.prop?.spaceWx, Date.now()))
   const flareNoaa = useMemo(() => flareNoaaOf(xrayLane, devXrayOverride() != null), [xrayLane])
   return (
-    <section className="board-map" data-widget="conditionsMap">
+    // Conditions' own map box (styles.css `.connect-map`): a column in its cell's one track, the bar on top and the
+    // renderer filling the rest, clipped to its box.
+    <section className="board-map connect-map" data-widget="conditionsMap">
       <ConditionsMap
         intent={intent}
         myGrid={lent.myGrid}

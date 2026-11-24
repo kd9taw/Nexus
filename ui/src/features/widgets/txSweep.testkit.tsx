@@ -78,6 +78,12 @@ export const ALLOWED_WORDS: ReadonlyArray<{ widget: string; text: () => string; 
   // a list by the licence class, and its title says which spots or needs one may transmit to. It keys nothing.
   { widget: 'spotsBoard', text: () => t('spots.filter.privileges.title'), why: 'the My privileges filter’s title: it filters spots by licence class' },
   { widget: 'neededBoard', text: () => t('needed.filter.privileges.title'), why: 'the My privileges filter’s title: it filters needs by licence class' },
+  // The Needed section's table is the same board (components/NeededPanel), the lead of its section's free board: the same chip.
+  { widget: 'neededTable', text: () => t('needed.filter.privileges.title'), why: 'the My privileges filter’s title: it filters needs by licence class' },
+  // The Spots section's table is the same board (components/SpotsPanel): the same chip.
+  { widget: 'spotsTable', text: () => t('spots.filter.privileges.title'), why: 'the My privileges filter’s title: it filters spots by licence class' },
+  // The Spots section's band map: its legend toggle's title names the colour key it shows. It shows a key, keys nothing.
+  { widget: 'bandMap', text: () => t('bandMap.legend.title'), why: 'the legend toggle’s title: it shows or hides the colour and type key' },
   // FT's decode windows and roster (senders): two filter titles that name transmitting to say what they do NOT touch.
   ...(['bandActivity', 'rxfreq'] as const).map((widget) => ({ widget, text: () => t('operate.decodes.search.title'), why: 'the search box’s title: it filters the list; decoding, alerts and transmitting are untouched' })),
   { widget: 'callRoster', text: () => t('operate.roster.filter.distance.title'), why: 'the distance filter’s title: “a station you have not heard SEND a grid”' },

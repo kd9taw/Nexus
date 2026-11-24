@@ -4,7 +4,7 @@
 // these cards slice (data), and the three names in SERVICE_LABELS below — LoTW and eQSL are the
 // services' own names and DX is ham shorthand, all invariant tokens (see `i18n/index.ts`).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { getLogStats } from '../api'
 import { t } from '../i18n'
 import type { GeoLogStats } from '../types'
@@ -12,17 +12,29 @@ import { type LogStats, type Tally } from '../features/logStats'
 import { logSource } from '../features/logSource'
 import { askAgainWhileSaving } from '../features/notAnswered'
 import { StatsTimeline } from './StatsTimeline'
+import { SectionToolbar } from './SectionToolbar'
 
 /** Service names and ham shorthand — the same letters in every language. */
 const SERVICE_LABELS = { lotw: 'LoTW', eqsl: 'eQSL', dx: 'DX' }
+
+/** One breakdown's pane: its name in the pane head, its bars in the body, which scrolls (components/sections.css). */
+function Card({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <section className={className ? `pane-frame stats-card ${className}` : 'pane-frame stats-card'} aria-label={title}>
+      <div className="pane-head">
+        <h3 className="pane-title">{title}</h3>
+      </div>
+      <div className="pane-body">{children}</div>
+    </section>
+  )
+}
 
 /** A horizontal-bar breakdown (CSS width-% bars — the house viz idiom, no chart lib). */
 function BarList({ title, items, max }: { title: string; items: Tally[]; max?: number }) {
   const shown = max ? items.slice(0, max) : items
   const top = shown.reduce((m, i) => Math.max(m, i.count), 1)
   return (
-    <div className="stats-card">
-      <h3>{title}</h3>
+    <Card title={title}>
       {shown.length === 0 ? (
         <p className="stats-empty">—</p>
       ) : (
@@ -40,7 +52,7 @@ function BarList({ title, items, max }: { title: string; items: Tally[]; max?: n
           ))}
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -101,8 +113,16 @@ export function StatsView({ observation }: { observation?: { statistics: LogStat
   const hourMax = s.hourUtc.reduce((m, c) => Math.max(m, c), 1)
   const confRate = Math.round((s.confirmed / s.total) * 100)
 
+  // THE PAGE (the sections' restyle, components/sections.css): the four totals are the toolbar's tiles; the timeline
+  // is a pane across the width that grows with the window; the breakdowns and the hours stand on a grid of panes whose
+  // last row reaches the foot.
   return (
-    <main className="layout single stats-view">
+    <main className="section-page stats-page">
+      <section className="panel section-bar">
+        <SectionToolbar
+          className="section-toolbar"
+          title={<h2 className="section-name">{t('stats.title')}</h2>}
+          find={
       <div className="stats-summary">
         <div className="stats-stat">
           <span className="stats-num mono">{s.total}</span>
@@ -121,6 +141,10 @@ export function StatsView({ observation }: { observation?: { statistics: LogStat
           <span className="stats-lbl">{t('stats.confirmed')}</span>
         </div>
       </div>
+          }
+          work={null}
+        />
+      </section>
 
       <div className="stats-grid">
         {/* The timeline asks the engine itself; a Remote summary carries none. */}
@@ -131,8 +155,7 @@ export function StatsView({ observation }: { observation?: { statistics: LogStat
         <BarList title={t('stats.topEntities.head')} items={s.topEntities} />
         <BarList title={t('stats.byState.head')} items={s.byState} max={12} />
 
-        <div className="stats-card">
-          <h3>{t('stats.byHour.head')}</h3>
+        <Card title={t('stats.byHour.head')} className="stats-hours-card">
           <div className="stats-hours">
             {s.hourUtc.map((c, h) => (
               <div
@@ -153,10 +176,9 @@ export function StatsView({ observation }: { observation?: { statistics: LogStat
               })}
             </p>
           )}
-        </div>
+        </Card>
 
-        <div className="stats-card">
-          <h3>{t('stats.confirmations.head')}</h3>
+        <Card title={t('stats.confirmations.head')}>
           <div className="stats-bars">
             {(
               [
@@ -175,7 +197,7 @@ export function StatsView({ observation }: { observation?: { statistics: LogStat
               </div>
             ))}
           </div>
-        </div>
+        </Card>
 
         {geo && geo.resolved > 0 && <GeoCards geo={geo} />}
       </div>
@@ -193,8 +215,7 @@ function GeoCards({ geo }: { geo: GeoLogStats }) {
   const zones = [...geo.byZone].sort((a, b) => b.qsos - a.qsos).slice(0, 15)
   return (
     <>
-      <div className="stats-card">
-        <h3>{t('stats.byContinent.head')}</h3>
+      <Card title={t('stats.byContinent.head')}>
         {geo.byContinent.length === 0 ? (
           <p className="stats-empty">—</p>
         ) : (
@@ -215,15 +236,14 @@ function GeoCards({ geo }: { geo: GeoLogStats }) {
             ))}
           </div>
         )}
-      </div>
+      </Card>
 
       <BarList
         title={t('stats.byZone.head')}
         items={zones.map((z) => ({ label: t('stats.zone.label', { zone: z.zone }), count: z.qsos }))}
       />
 
-      <div className="stats-card">
-        <h3>{t('stats.dxSplit.head')}</h3>
+      <Card title={t('stats.dxSplit.head')}>
         <div className="stats-bars">
           {(
             [
@@ -251,7 +271,7 @@ function GeoCards({ geo }: { geo: GeoLogStats }) {
             })}
           </p>
         )}
-      </div>
+      </Card>
     </>
   )
 }
