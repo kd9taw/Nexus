@@ -1,11 +1,16 @@
-/* THE SECTIONS' LOOK (the remaining sections of the redesign: Needed, Spots, POTA/SOTA, Stats, Awards,
+/* THE SECTIONS' SHEET (the remaining sections of the redesign: Needed, Spots, POTA/SOTA, Stats, Awards,
    DXpeditions, Memories, Repeaters). Loaded with the section toolbar (components/SectionToolbar), so BEFORE
-   styles.css: every rule here carries a section class of its own and wins on that, never on order. Look only:
-   where a section stands and how big it is are cockpit-panes.css's (THE SECTION BOARD), never this sheet's; the
-   one input it hands that sheet is the board's narrower inset on a laptop-sized window (a width-class rule cannot
-   stand in that flat sheet).
+   styles.css: every rule here carries a section class of its own and wins on that, never on order.
 
-   Flat selectors, one class each (at most a class and its own child), so the cascade test
+   WHAT IT HOLDS: the sections' look (toolbars, titles, the calm selection look, neutral primary actions, data ink),
+   AND the structure of the RESTYLED PAGES (Stats, Awards, DXpeditions, Memories, Repeaters): their page column,
+   their grids of panes and which rows reach the foot, by width class. Those pages are not boards, and their grids
+   follow the width class (`[data-viewport]`), which the flat, fenced structural sheet cannot hold. The SECTION
+   BOARDS' structure (Needed, Spots, POTA/SOTA: the board, the lead, the band map, the map's panel) is
+   cockpit-panes.css's (THE SECTION BOARD), never this sheet's; the one input this sheet hands it is the board's
+   narrower inset on a laptop-sized window.
+
+   Short selectors (a section class, its child or descendant, a width class before it), so the cascade test
    (components/sections.layout.test.tsx) can compute every winner.
 
    THE TOOLBAR (`.section-toolbar`) is the Logbook's toolbar (components/SectionToolbar) at the head of a
