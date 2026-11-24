@@ -10,8 +10,8 @@
 // The probe serves the REAL app (probe/realapp.mjs: index.html, App, every cockpit, src/api.ts swapped for the probe
 // stub) and opens each of RTTY, PSK, JTTY and JS8 at every screen of the matrix (probe/sizes.mjs MATRIX: eight screens at
 // 100–175 %, 4K to 200 %), with nothing open, Set open, Form open, and both open, and with the frame scrolled to its top,
-// its middle and its end. Every stop control in the frame (each `data-stop-control`, the TX latch and the arm/Auto
-// buttons), disabled ones included, must be:
+// its middle and its end. Every stop control in the frame (each `data-stop-control`, the TX latch and RTTY's arm/Auto
+// buttons; not JS8's AUTOREPLY, RELAY and HB ACK, which arm a sender and stop nothing), disabled ones included, must be:
 //   · inside the window,
 //   · the topmost thing at its centre,
 //   · its own (or its stop-layer mirror's) at 90 % or more of a 9 × 5 grid of points over it.
@@ -54,7 +54,7 @@ const PROBE = (frame, want, scroll, plant = false) => `(async () => {
     await new Promise((r) => setTimeout(r, 200))
   }
   const name = (el) => !el ? 'nothing' : el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className ? '.' + el.className.split(' ').slice(0, 2).join('.') : '')
-  const ctl = [...f.querySelectorAll('[data-stop-control], .rtty-tx-latch, .rtty-arm')].filter((b) => b.closest('[hidden]') == null)
+  const ctl = [...f.querySelectorAll('[data-stop-control], .rtty-tx-latch, .rtty-arm:not(.js8-arm)')].filter((b) => b.closest('[hidden]') == null)
   const out = ctl.map((b) => {
     const c = b.getAttribute('data-stop-control') || b.className.split(' ').slice(0, 3).join('.')
     const q = b.getBoundingClientRect()
