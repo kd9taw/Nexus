@@ -1,7 +1,6 @@
 // THE PHONE/CW RADIO WIDGETS, SELF-FED — each face of this folder drawn from the stores, handed its
 // instance and nothing else (features/widgets/cockpitWidgets), so it draws the same wherever a board puts
-// it: the radio status from its slice (features/selfFed/radio), the forecast from the band menu's store,
-// the licence spans from the engine, the selected station from the selection bus, the rotator's heading
+// it: the radio status from its slice (features/selfFed/radio), the licence spans from the engine, the selected station from the selection bus, the rotator's heading
 // from its own read, the operator's call from the shell's slice.
 //
 // WHAT IT GUARANTEES
@@ -9,12 +8,11 @@
 //     the compass draws its empty rose until a rotator or a station gives it a bearing.
 //   · READS ONLY. Every value here is read: the rotator's heading (`readRotator`, the read the rotator
 //     strip already polls), the station's bearing (`useCallBearings`, the read-only twin of the point),
-//     the licence spans. No widget here moves the rig, turns the antenna, keys or stops a transmission;
-//     the band cells are plain until a frame hands them a band handler.
+//     the licence spans. No widget here moves the rig, turns the antenna, keys or stops a transmission.
+//     (The band grid is a frame pane, not one of these: the cockpit hands it the band menu's own pick.)
 import { useEffect, useState } from 'react'
 import { isOnAir } from '../../../types'
 import { useSwrCutoff } from '../../../swrCutoff'
-import { useBandConditions } from '../../../bandConditions'
 import { usePrivilegeSpans } from '../../../spectrum/usePrivilegeSpans'
 import { readRotator, resolveEntity } from '../../../api'
 import { pollSingleFlight } from '../../../singleFlight'
@@ -29,7 +27,6 @@ import { NeedleMeter } from './NeedleMeter'
 import { FilterShape } from './FilterShape'
 import { BandPlanBar } from './BandPlanBar'
 import { planLinesFor, type PlanLines } from './bandPlan'
-import { BandButtons } from './BandButtons'
 import { CompassDial } from './CompassDial'
 import type { RadioStatus } from '../../../types'
 
@@ -136,14 +133,6 @@ export function BandPlanWidget(_: CockpitWidgetProps) {
   const spans = usePrivilegeSpans(radio?.operatingMode, !!radio)
   if (!radio || !lines) return null
   return <BandPlanBar band={radio.band} lines={lines} dialMhz={radio.dialMhz} txMhz={radio.splitTxMhz ?? null} privileges={spans} />
-}
-
-/** The band grid, tinted by the forecast. Plain cells: no frame hands it a band handler yet. */
-export function BandGridWidget(_: CockpitWidgetProps) {
-  const radio = useRadio()
-  const condition = useBandConditions()
-  if (!radio) return null
-  return <BandButtons current={radio.band} condition={condition} />
 }
 
 /** The rotator's heading, read every rotator poll; null while no rotator answers. */

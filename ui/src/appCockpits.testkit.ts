@@ -188,8 +188,9 @@ export function appApiAnswers(): Record<string, unknown> {
 export const COCKPIT_MAIN: Record<string, string> = {
   // FT's screen stands in its board frame (OperateCockpit `framed`), which is its <main>.
   operate: 'main.board-frame[data-frame="ft"]',
-  phone: 'main.phone-cockpit',
-  cw: 'main.cw-cockpit',
+  // Phone and CW stand in their board frames too (PhoneCockpit, CwCockpit `framed`).
+  phone: 'main.board-frame[data-frame="phone"]',
+  cw: 'main.board-frame[data-frame="cw"]',
   rtty: 'main.rtty-cockpit',
   psk: 'main.psk-cockpit',
   sstv: 'main.sstv-view',

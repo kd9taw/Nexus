@@ -59,9 +59,9 @@ export function FtPower({ radio, onSetTxLevel }: { radio: RadioStatus; onSetTxLe
 /** Where the head's heights are kept, per window: one record for both boards, whose heads are the same. */
 const HEAD_FILL_KEY = 'nexus.ft.headFill'
 
-function readHeadFill(): Partial<Record<BoardTier, number>> {
+function readHeadFill(key: string): Partial<Record<BoardTier, number>> {
   try {
-    const raw = JSON.parse(surfaceGet(HEAD_FILL_KEY) ?? '{}') as unknown
+    const raw = JSON.parse(surfaceGet(key) ?? '{}') as unknown
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
     const out: Partial<Record<BoardTier, number>> = {}
     for (const tier of BOARD_TIERS) {
@@ -74,18 +74,24 @@ function readHeadFill(): Partial<Record<BoardTier, number>> {
   }
 }
 
-/** The head's stored heights, and the divider's setter (null: the factory height back). */
-export function useFtHeadFill(): [Partial<Record<BoardTier, number>>, (tier: BoardTier, em: number | null) => void] {
-  const [fill, setFill] = useState(readHeadFill)
+/** A screen's stored head heights under `key` (its own record, per window), and the divider's setter (null: the
+ *  factory height back). */
+export function useHeadFill(key: string): [Partial<Record<BoardTier, number>>, (tier: BoardTier, em: number | null) => void] {
+  const [fill, setFill] = useState(() => readHeadFill(key))
   const set = (tier: BoardTier, em: number | null) => {
-    const next = { ...readHeadFill() }
+    const next = { ...readHeadFill(key) }
     const v = em == null ? null : headFillValue(em)
     if (v == null) delete next[tier]
     else next[tier] = v
-    surfaceSet(HEAD_FILL_KEY, JSON.stringify(next))
+    surfaceSet(key, JSON.stringify(next))
     setFill(next)
   }
   return [fill, set]
+}
+
+/** FT's head's stored heights, and the divider's setter. */
+export function useFtHeadFill(): [Partial<Record<BoardTier, number>>, (tier: BoardTier, em: number | null) => void] {
+  return useHeadFill(HEAD_FILL_KEY)
 }
 
 /** A board with the window's stored head heights over its own. */

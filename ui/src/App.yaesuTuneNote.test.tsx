@@ -82,7 +82,7 @@ async function mountOn(view: string, over: Partial<Settings>): Promise<void> {
 }
 const NOTE = EN['phone.tune.usbAudioNote']
 /** The cockpit each screen mounts (the app keeps the others mounted, hidden). */
-const COCKPIT: Record<string, string> = { phone: 'main.phone-cockpit', cw: 'main.cw-cockpit' }
+const COCKPIT: Record<string, string> = { phone: 'main.board-frame[data-frame="phone"]', cw: 'main.board-frame[data-frame="cw"]' }
 const tuneIn = (view: string) =>
   [...document.querySelectorAll(`${COCKPIT[view]} .cockpit-txstrip button`)].find((b) => /^tune$/i.test(b.textContent?.trim() ?? ''))
 /** The note's line, where it must be: in this screen's TX strip, the one that holds its Tune. */
