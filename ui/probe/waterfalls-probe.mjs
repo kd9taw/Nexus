@@ -682,8 +682,9 @@ try {
     }
     console.log(`waterfalls-probe: DRAG ${dividers} strip dividers dragged 40 px each way with a real mouse; ${movedOnes} had room and moved`)
     if (movedOnes < dividers / 2) red(`only ${movedOnes} of ${dividers} dividers had room to move: the drag check did not exercise the drag`)
-    // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did.
-    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main * { --rtty-wf-h: 22% !important }')
+    // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did. RTTY
+    // stands in its board frame: the strip is the head's fill row (`--board-head-fill-h`).
+    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main * { --board-head-fill-h: 120px !important }')
     const caught = c ? c.dividers.flatMap((d) => d.reds) : []
     if (!c || c.dividers.length === 0) red(`CONTROL — RTTY ${c ? 'showed no strip divider' : 'never drew'} for the drag control: it did not run`)
     else if (c.planted === 0) red('CONTROL — the pin was never in force under a press: the drag control did not run')
