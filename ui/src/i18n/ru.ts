@@ -1002,6 +1002,7 @@ export const RU: PartialCatalog = {
   "topbar.txControls.aria": "Управление передачей",
   "topbar.holdTx.label": "Удерж. Tx",
   "topbar.holdTx.title": "Удерживать частоту Tx: при двойном щелчке по станции для вызова ваше смещение TX остаётся там, где вы его поставили. Если выключено, ваш TX переходит на частоту станции (как в WSJT-X). Простой щелчок по водопаду в любом случае не сдвигает TX.",
+  "strip.tune.noTuner.title": "Радио не сообщает о тюнере: этот экран не включает несущую для настройки.",
   "topbar.slotClock.title": "Время до следующего интервала",
   "topbar.slotClock.label": "след. интервал",
   "topbar.utc.title": "Время UTC",

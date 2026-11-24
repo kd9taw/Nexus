@@ -10222,6 +10222,7 @@ export const JA: PartialCatalog = {
   "topbar.txControls.aria": "送信コントロール",
   "topbar.holdTx.label": "Tx保持",
   "topbar.holdTx.title": "送信周波数を保持:局をダブルクリックして呼ぶときも、自分のTXオフセットを置いた位置に保ちます。オフでは相手の周波数にTXが移動します(WSJT-Xの動作)。どちらの場合も、ウォーターフォールの単純クリックでTXは動きません。",
+  "strip.tune.noTuner.title": "この無線機はチューナーを報告していません。この画面はチューニング用キャリアを送出しません。",
   "topbar.slotClock.title": "次のスロットまでの時間",
   "topbar.slotClock.label": "次スロット",
   "topbar.utc.title": "UTC時刻",

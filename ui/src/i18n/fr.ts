@@ -10210,6 +10210,7 @@ export const FR: PartialCatalog = {
   "topbar.help.label": "Aide",
   "topbar.holdTx.label": "Hold Tx",
   "topbar.holdTx.title": "Hold Tx Freq : garde votre décalage TX là où vous l'avez mis quand vous double-cliquez une station pour la contacter. Désactivé, votre TX se cale sur le sien (comportement WSJT-X). Un simple clic sur la cascade ne déplace jamais le TX, ni dans un sens ni dans l'autre.",
+  "strip.tune.noTuner.title": "Cette radio ne signale aucun coupleur : cet écran n'émet aucune porteuse d'accord.",
   "topbar.operator.single": "Opérateur unique (effacer)",
   "topbar.operator.set": "Définir l'opérateur",
   "topbar.operator.set.title": "Aucun opérateur défini — cliquez pour indiquer qui est au manip",

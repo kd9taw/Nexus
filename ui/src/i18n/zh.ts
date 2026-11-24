@@ -935,6 +935,7 @@ export const ZH: PartialCatalog = {
   "topbar.txControls.aria": "发射控制",
   "topbar.holdTx.label": "锁定发射频率",
   "topbar.holdTx.title": "锁定发射频率：当你双击某电台以通联时，让你的 TX 偏移停留在你放置的位置。关闭时，你的 TX 会移动到对方频率（WSJT-X 的行为）。纯瀑布图点击则无论如何都不移动 TX。",
+  "strip.tune.noTuner.title": "此电台未报告调谐器：此界面不发射调谐载波。",
   "topbar.slotClock.title": "距下一时隙",
   "topbar.slotClock.label": "下一时隙",
   "topbar.utc.title": "UTC 时间",

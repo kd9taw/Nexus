@@ -7646,6 +7646,7 @@ export const DE: PartialCatalog = {
   "topbar.txControls.aria": "Sendesteuerung",
   "topbar.holdTx.label": "TX halten",
   "topbar.holdTx.title": "TX-Frequenz halten: Ihre TX-Ablage bleibt dort, wo Sie sie gesetzt haben, wenn Sie eine Station per Doppelklick arbeiten. Aus wandert Ihr TX auf deren Frequenz (Verhalten von WSJT-X). Ein einfacher Klick im Wasserfall verschiebt TX so oder so nie.",
+  "strip.tune.noTuner.title": "Dieses Funkgerät meldet keinen Tuner: Dieser Bildschirm tastet keinen Abstimmträger.",
   "topbar.slotClock.title": "Zeit bis zum nächsten Slot",
   "topbar.slotClock.label": "nächster Slot",
   "topbar.utc.title": "UTC-Zeit",

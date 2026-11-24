@@ -112,3 +112,13 @@
   gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
+/* The ISS hint in the strip's note: its button first, so it stays on screen as the note cuts its words. */
+.aprs-iss-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

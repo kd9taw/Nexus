@@ -998,6 +998,7 @@ export const IT: PartialCatalog = {
   "topbar.txControls.aria": "Controlli di trasmissione",
   "topbar.holdTx.label": "Hold Tx",
   "topbar.holdTx.title": "Hold Tx Freq: mantiene il tuo offset TX dove l'hai messo quando fai doppio clic su una stazione per collegarla. Disattivato, il tuo TX si sposta sul loro (il comportamento di WSJT-X). Un semplice clic sul waterfall non sposta mai il TX in nessun caso.",
+  "strip.tune.noTuner.title": "Questa radio non segnala alcun accordatore: questa schermata non trasmette portante di accordo.",
   "topbar.slotClock.title": "Tempo al prossimo slot",
   "topbar.slotClock.label": "prossimo slot",
   "topbar.utc.title": "Ora UTC",

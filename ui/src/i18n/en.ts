@@ -16077,6 +16077,7 @@ export const EN = {
   'topbar.holdTx.label': 'Hold Tx',
   'topbar.holdTx.title':
     'Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X\'s behaviour). A plain waterfall click never moves TX either way.',
+  'strip.tune.noTuner.title': 'No tuner reported by this radio: this screen keys no tuning carrier.',
   'topbar.slotClock.title': 'Time to next slot',
   'topbar.slotClock.label': 'next slot',
   'topbar.utc.title': 'UTC time',

@@ -1977,6 +1977,7 @@ export function AprsCockpit({
   // does on every screen), Stop TX. The rail's width divider is gone with the rail, as the operator ruled, until the
   // board editor; the map's side switch picks which side of the board the map stands on. Every handler is unchanged.
   if (frame) {
+    const symbolName = BEACON_SYMBOLS.find(([table, code]) => table === (settings?.aprsSymbolTable ?? '/') && code === (settings?.aprsSymbolCode ?? '>'))?.[2] ?? ''
     const panes: DigitalFramePanes = {
       radioLine: (
         <DigitalLine
@@ -2045,7 +2046,21 @@ export function AprsCockpit({
               onAtuBypass={frame.onAtuBypass}
               onStopTx={frame.onStopTx}
               alarm={frame.alarm}
-              note={decode.state === 'wrongfreq' && onTune && freq != null ? tuneFixEl : undefined}
+              // The strip's note says what would send a packet wrong: the wrong frequency, with its Tune-to; or, on the
+              // ISS channel with a path the ISS ignores, the ARISS hint and its button (the hint's paragraph stands
+              // behind Edit ▴, where a beacon could go out on a WIDE path with no warning in sight).
+              note={
+                decode.state === 'wrongfreq' && onTune && freq != null ? (
+                  tuneFixEl
+                ) : issWantsAriss ? (
+                  <span className="aprs-iss-note" role="status" title={t('aprs.iss.hint', { path: ISS_PATH })}>
+                    <button type="button" className="np-chip" onClick={() => setPathText(ISS_PATH)}>
+                      {t('aprs.iss.useAriss', { path: ISS_PATH })}
+                    </button>{' '}
+                    {t('aprs.iss.hint', { path: ISS_PATH })}
+                  </span>
+                ) : undefined
+              }
             />
           }
           dock={
@@ -2067,7 +2082,9 @@ export function AprsCockpit({
                   {dopplerEl}
                 </>
               }
-              beaconSummary={`${lat || '—'}, ${lon || '—'} · ${path.trim() || '—'}`}
+              // What goes on the air, where the fields are folded: the position, the symbol, the comment and the path
+              // (the path as typed; what is sent is the saved one, settings' aprsPath, written on the field's blur).
+              beaconSummary={[`${lat || '—'}, ${lon || '—'}`, symbolName, comment.trim(), path.trim() || '—'].filter(Boolean).join(' · ')}
               beaconNotes={
                 <>
                   {gridNoteEl}

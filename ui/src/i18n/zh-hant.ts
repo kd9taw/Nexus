@@ -937,6 +937,7 @@ export const ZH_HANT: PartialCatalog = {
   "topbar.txControls.aria": "發射控制",
   "topbar.holdTx.label": "鎖定發射頻率",
   "topbar.holdTx.title": "鎖定發射頻率：當你按兩下某電台以通聯時，讓你的 TX 偏移停留在你放置的位置。關閉時，你的 TX 會移動到對方頻率（WSJT-X 的行為）。純瀑布圖點選則無論如何都不移動 TX。",
+  "strip.tune.noTuner.title": "此無線電未回報調諧器：此畫面不發射調諧載波。",
   "topbar.slotClock.title": "距下一時隙",
   "topbar.slotClock.label": "下一時隙",
   "topbar.utc.title": "UTC 時間",

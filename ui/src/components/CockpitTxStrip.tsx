@@ -173,7 +173,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
         {/* DRAWN, DISABLED, where the screen offers no Tune (`tuneAlways`, APRS without a tuner): Stop TX stands in the
             same place on every screen. It keys nothing. */}
         {!onTune && tuneAlways && (
-          <button type="button" className="op-btn tune" disabled title="No tuner reported by this radio: this screen keys no tuning carrier.">
+          <button type="button" className="op-btn tune" disabled title={t('strip.tune.noTuner.title')}>
             Tune
           </button>
         )}

@@ -10210,6 +10210,7 @@ export const ES: PartialCatalog = {
   "topbar.help.label": "Ayuda",
   "topbar.holdTx.label": "Hold Tx",
   "topbar.holdTx.title": "Hold Tx Freq: mantiene tu offset de TX donde tú lo pusiste cuando haces doble clic en una estación para trabajarla. Desactivado, tu TX se va encima de la suya (el comportamiento de WSJT-X). Un clic normal en la cascada nunca mueve la TX, en ningún caso.",
+  "strip.tune.noTuner.title": "Esta radio no informa de sintonizador: esta pantalla no emite portadora de sintonía.",
   "topbar.operator.single": "Operador único (limpiar)",
   "topbar.operator.set": "Definir operador",
   "topbar.operator.set.title": "No hay ningún operador definido — pulsa para indicar quién está a los mandos",
