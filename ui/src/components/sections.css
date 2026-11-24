@@ -243,3 +243,51 @@
   letter-spacing: 0.04em;
   color: var(--text-dim);
 }
+
+/* ── NEEDED (components/NeededPanel on its section board) ─────────────────────────────────────────────────────
+   The board's head is the section toolbar: one line, the title, count and hint first (the hint cut first), then
+   the search, Filter, the rotator box, Pop out and "open at launch". The filter chips open on a line of their own
+   under it. A row is one line of 33 px: the headline with its evidence after it in the faint ink, cut where the row
+   ends (the whole of it in the row's tooltip and in the Selected box). The need stripe and chips keep their colours:
+   they are the row's meaning. */
+.np-section {
+  padding: 0;
+  gap: 0;
+}
+.np-section > .np-head {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.np-section > .np-head > h2 {
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.np-section .np-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.np-section > .np-filters {
+  padding: 0 10px 8px;
+}
+.np-section > .np-grid {
+  border: 0;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: 0;
+}
+.np-section .np-row:not(.np-header) {
+  min-height: 33px;
+  padding-block: 4px;
+}
+.np-section .np-evidence {
+  display: inline;
+  margin: 0 0 0 0.6em;
+}

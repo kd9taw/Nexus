@@ -117,7 +117,7 @@ describe('the restyled pages fill the frame', () => {
   it('Statistics: five panes to a row (ten from xl, three below md), the rows sharing the height to the foot', () => {
     render(
       <main className="section-page stats-page">
-        <section className="pane-frame section-bar" />
+        <section className="panel section-bar" />
         <div className="stats-grid">
           <section className="pane-frame stats-card stats-tl" />
           <section className="pane-frame stats-card">

@@ -49,7 +49,7 @@ export function AwardsJourney({
   // THE PAGE (the sections' restyle, components/sections.css): the section's toolbar, a pane of its own height,
   // carries its name and the two tabs; the tab's page fills the rest.
   const bar = (tabs: ReactNode) => (
-    <section className="pane-frame section-bar">
+    <section className="panel section-bar">
       <SectionToolbar className="section-toolbar" title={<h2 className="section-name">{t('awards.title')}</h2>} find={tabs} work={null} />
     </section>
   )

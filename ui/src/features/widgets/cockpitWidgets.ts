@@ -50,6 +50,7 @@ import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
 import { RADIO_WIDGETS } from './radio/radioWidgets'
 import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
+import { NeededTableWidget } from './sections/NeededTableWidget'
 
 /** A value on the widgets' selection bus. */
 export type SelectionLink = 'station' | 'band'
@@ -122,4 +123,7 @@ export const COCKPIT_WIDGETS = [
   // The Conditions map (features/widgets/conditions): a free board's widget. A double-click works a station
   // through App's handler (moves the rig, opens a cockpit, keys nothing), as the boxes' Work does.
   { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true },
+  // The sections' tables (features/widgets/sections): each the lead of its section's free board, its toolbar its
+  // head, and on free boards only (a section's table is a section, not a cockpit's pane). A row's click moves the rig and opens a cockpit through App's handlers, as on the section; it keys nothing.
+  { id: 'neededTable', title: () => t('needed.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 84, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: NeededTableWidget, ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]

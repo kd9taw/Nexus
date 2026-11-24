@@ -118,7 +118,7 @@ export function StatsView({ observation }: { observation?: { statistics: LogStat
   // last row reaches the foot.
   return (
     <main className="section-page stats-page">
-      <section className="pane-frame section-bar">
+      <section className="panel section-bar">
         <SectionToolbar
           className="section-toolbar"
           title={<h2 className="section-name">{t('stats.title')}</h2>}

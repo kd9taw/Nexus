@@ -243,7 +243,9 @@ import { dxpedWorkMode } from './components/connect/paneFormat'
 import { setStatus } from './status'
 import type { PropagationSnapshot, FeedHealth, NeedAlert, SpotRow, DxpedWindow, WorkableCard, CatTestResult, PointedAt, XrayNow } from './types'
 import { pointedTo } from './components/rotorPointAt'
-import { NeededPanel } from './components/NeededPanel'
+import { SectionBoard } from './features/sections/SectionBoard'
+import { NEEDED_BOARD } from './features/sections/neededBoard'
+import { NeededTable } from './features/widgets/sections/NeededTableWidget'
 import { SpotsPanel } from './components/SpotsPanel'
 import { LogConfirm } from './components/LogConfirm'
 import { ContestView } from './components/ContestView'
@@ -4015,8 +4017,15 @@ function App() {
       )
       break
     case 'needed':
+      // THE NEEDED SECTION'S BOARD (features/sections): its table first, the detail column and the map beside it as
+      // the frame's width allows. The table is the Needed board as before, drawn by its host.
       workspace = (
-        <NeededPanel {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />
+        <SectionBoard
+          spec={NEEDED_BOARD}
+          name={t('needed.title')}
+          source={boxSource}
+          renderLead={() => <NeededTable {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />}
+        />
       )
       break
     case 'spots':

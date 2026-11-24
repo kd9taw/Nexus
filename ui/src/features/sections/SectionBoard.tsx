@@ -71,7 +71,12 @@ export function SectionBoard({
   const renderWidget = ({ item }: BoardItemContext) => {
     if (item.widget === spec.lead) return renderLead()
     if (!source) return null
-    if (item.widget === MAP_WIDGET) return <LentMap lent={source} />
+    if (item.widget === MAP_WIDGET)
+      return (
+        <div className="conditions-cell">
+          <LentMap lent={source} />
+        </div>
+      )
     const pane = item.widget as PaneId
     return (
       <BoardPane item={item} title={paneById(pane)?.title ?? item.widget}>
