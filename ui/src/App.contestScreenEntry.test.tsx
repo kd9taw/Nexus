@@ -269,6 +269,8 @@ async function typeContact(root: Element): Promise<HTMLInputElement[]> {
 describe('the main window’s Contest screen takes contacts', () => {
   it('the entry first — the boxes, the dupe warning right under them — then the last contacts, then the screen', async () => {
     const host = await contestScreen()
+    // While a contest runs the page is marked for the wide window's layout (Last contacts beside the screen, from xl).
+    expect(host.classList.contains('contest-screen-beside')).toBe(true)
     const tagged = (el: Element) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`
     expect([...host.children].map(tagged)).toEqual([
       'section.contest-logger-entry',
@@ -311,6 +313,7 @@ describe('the main window’s Contest screen takes contacts', () => {
       return h!
     })
     expect([...host.children].map((c) => c.tagName.toLowerCase() + '.' + [...c.classList].join('.'))).toEqual(['main.layout.single'])
+    expect(host.classList.contains('contest-screen-beside')).toBe(false)
     expect(document.querySelector('.contest-logger-entry, .contest-logger-recent, .le-fd-input-call')).toBeNull()
   })
 })

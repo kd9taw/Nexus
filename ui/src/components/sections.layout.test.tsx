@@ -297,9 +297,9 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
 // THE CONTEST PAGE, RESTYLED IN PLACE (components/ContestView and the entry over it, App's `.contest-screen`): its
 // blocks are panels on the board's gutters, its primary action is neutral and bold, its banner is neutral (the accent
 // marks selection and focus only). Nothing moves: the block order and both height dividers are the page's own.
-function contestScreen() {
+function contestScreen({ beside = false }: { beside?: boolean } = {}) {
   render(
-    <div className="contest-screen">
+    <div className={beside ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
       <section className="contest-logger-entry">
         <div className="contest-logger-bar">
           <span className="contest-logger-title">Log a contact</span>
@@ -313,9 +313,11 @@ function contestScreen() {
           <h2 className="contest-logger-recent-title">Last contacts</h2>
         </div>
       </section>
+      <div className="pane-splitter horizontal contest-seam" data-seam="recent" role="separator" />
       <main className="layout single">
         <section className="conversation panel fieldday">
           <div className="fd-event-banner" />
+          <div className="pane-splitter horizontal contest-seam" data-seam="log" role="separator" />
         </section>
       </main>
     </div>,
@@ -354,5 +356,51 @@ describe('the Contest page, restyled in place', () => {
     expect(winner(log, 'color')).toBe('var(--text)')
     expect(winner(log, 'font-weight')).toBe('800')
     expect(winner(q('.fd-event-banner'), 'background')).toBe('var(--panel)')
+  })
+})
+
+// THE CONTEST PAGE ON A WIDE WINDOW (xl and wider: 2,400 effective px, the sections' widest board): while a contest runs
+// (App marks the page `.contest-screen-beside`, the entry and Last contacts drawn) the entry keeps the top line, the
+// screen (the scoreboard and everything under it) takes the left column and Last contacts stand beside it at the
+// full height. The two height dividers become one: Last contacts' divider stands down there (the column is the
+// screen's height), the contest log's stays. Narrower windows, and a page with no contest running, are as they were.
+describe('the Contest page on a wide window', () => {
+  const seam = (which: 'recent' | 'log') => q(`[data-seam="${which}"]`)
+  for (const vp of ['xl', 'xxl', 'xxxl']) {
+    it(`${vp}: Last contacts beside the screen, the entry over both, one height divider`, () => {
+      document.documentElement.setAttribute('data-viewport', vp)
+      contestScreen({ beside: true })
+      expect(winner(q('.contest-screen'), 'display')).toBe('grid')
+      expect(winner(q('.contest-screen'), 'grid-template-columns')).toBe('minmax(0, 2fr) minmax(0, 1fr)')
+      expect(winner(q('.contest-screen'), 'grid-template-rows')).toBe('auto minmax(0, 1fr)')
+      expect(winner(q('.contest-logger-entry'), 'grid-column')).toBe('1 / -1')
+      expect(winner(q('.contest-screen > .layout.single'), 'grid-column')).toBe('1')
+      expect(winner(q('.contest-screen > .layout.single'), 'grid-row')).toBe('2')
+      expect(winner(q('.contest-logger-recent'), 'grid-column')).toBe('2')
+      expect(winner(q('.contest-logger-recent'), 'grid-row')).toBe('2')
+      // A height the divider stored on a narrower window does not cap the column.
+      q('.contest-logger-recent').setAttribute('data-sized', '')
+      expect(winner(q('.contest-logger-recent'), 'max-height')).toBe('none')
+      expect(winner(seam('recent'), 'display')).toBe('none')
+      expect(winner(seam('log'), 'display')).not.toBe('none')
+    })
+  }
+
+  for (const vp of ['lg', 'md', 'sm']) {
+    it(`${vp}: one column as before, both height dividers`, () => {
+      document.documentElement.setAttribute('data-viewport', vp)
+      contestScreen({ beside: true })
+      expect(winner(q('.contest-screen'), 'display')).toBe('flex')
+      expect(winner(q('.contest-logger-recent'), 'grid-column')).toBeNull()
+      expect(winner(seam('recent'), 'display')).not.toBe('none')
+      expect(winner(seam('log'), 'display')).not.toBe('none')
+    })
+  }
+
+  it('xl with no contest running (no entry, no Last contacts): the screen alone, as before', () => {
+    document.documentElement.setAttribute('data-viewport', 'xl')
+    contestScreen()
+    expect(winner(q('.contest-screen'), 'display')).toBe('flex')
+    expect(winner(q('.contest-screen > .layout.single'), 'grid-column')).toBeNull()
   })
 })

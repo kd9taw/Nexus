@@ -40,15 +40,18 @@ export function clearSatSlot(id: SatSlot, el: HTMLElement): void {
   tell()
 }
 
+/** Hear every naming and withdrawal as it happens (synchronously, inside the place's own mount or unmount). */
+export function subscribeSatSlots(l: () => void): () => void {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
+/** The places standing on the board at this moment. */
+export const satSlotsNow = (): SatSlots => slots
+
 /** The places standing on the board now; a part whose place is absent is drawn in the view's own box. */
 export function useSatSlots(): SatSlots {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l)
-      return () => {
-        listeners.delete(l)
-      }
-    },
-    () => slots,
-  )
+  return useSyncExternalStore(subscribeSatSlots, satSlotsNow)
 }
