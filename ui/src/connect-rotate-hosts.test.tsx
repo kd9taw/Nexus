@@ -11,6 +11,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react'
 
 const fx = vi.hoisted(() => ({
   props: [] as Array<Record<string, unknown>>,
+  screenProps: [] as Array<Record<string, unknown>>,
   SNAP: {
     mycall: 'KD9TAW',
     mygrid: 'EN52',
@@ -36,6 +37,13 @@ const fx = vi.hoisted(() => ({
   },
 }))
 
+// The main window's Conditions is on boards (components/ConditionsScreen): stubbed the same way.
+vi.mock('./components/ConditionsScreen', () => ({
+  ConditionsScreen: (p: Record<string, unknown>) => {
+    fx.screenProps.push(p)
+    return <div className="conditions-screen" data-testid="conditions-screen" />
+  },
+}))
 vi.mock('./components/ConnectView', () => ({
   ConnectView: (p: Record<string, unknown>) => {
     fx.props.push(p)
@@ -110,6 +118,7 @@ vi.setConfig({ testTimeout: 15_000 })
 
 beforeEach(() => {
   fx.props.length = 0
+  fx.screenProps.length = 0
   localStorage.clear()
   globalThis.ResizeObserver = class {
     observe() {}
@@ -148,9 +157,12 @@ describe('which Connect rotates a slot’s tabs', () => {
     localStorage.setItem('nexus.workspace', 'dx')
     window.location.hash = '#connect'
     render(<App />)
-    const p = await lastProps()
-    // Control: this is the main window's ConnectView — the one that offers ⧉ Pop out.
-    expect(typeof p.onPopOut, 'control: the main window renders it').toBe('function')
-    expect(p.autoRotate).not.toBe(true)
+    // The main window's Conditions is the board screen, which takes no rotation at all (it hands its
+    // boxes no interval and no Rotate entry); ConnectView, which can rotate, is not drawn there.
+    await waitFor(() => expect(fx.screenProps.length, 'control: the main window renders its Conditions').toBeGreaterThan(0))
+    const p = fx.screenProps[fx.screenProps.length - 1]
+    expect(typeof p.onPopOut, 'control: the main window’s, the one that offers ⧉ Pop out').toBe('function')
+    expect('autoRotate' in p).toBe(false)
+    expect(fx.props).toHaveLength(0)
   })
 })

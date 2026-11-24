@@ -80,6 +80,15 @@ export interface CompassDialProps {
   beamDeg?: number
   /** The compact face's size, CSS px (the strip glyph's own 22 by default). */
   px?: number
+  /** A rotator is configured, so the full face is the live form even while no heading is read (no needle and a
+   *  "—" in the centre then): a rotator that does not report is still a rotator. */
+  configured?: boolean
+  /** The heading is the last one read, not a live one: the needle, its wedge and the centre are drawn dimmed. */
+  stale?: boolean
+  /** Where the rotator was last commanded to and is still on its way to: a second, dashed needle. */
+  commandedDeg?: number | null
+  /** In the live form, the station's bearing also as a dotted line from the hub to the rim, under the needles. */
+  stationLine?: boolean
 }
 
 /** The compass face. No hook here: the full face is its own component, the compact one a plain drawing. */
@@ -151,9 +160,10 @@ function HubLine({ line, text }: { line: 0 | 1; text: string }) {
 /** Where a label sits on the face: just outside the hub, clear of the numbers' ring, along its bearing. */
 const R_LABEL = R_HUB + 19
 
-function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, targetGrid = null, beamDeg = DEFAULT_BEAM_DEG }: CompassDialProps) {
+function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, targetGrid = null, beamDeg = DEFAULT_BEAM_DEG, configured = false, stale = false, commandedDeg = null, stationLine = false }: CompassDialProps) {
   const units = useUnits()
-  const live = azDeg != null
+  const live = azDeg != null || configured
+  const heading = azDeg
   const ticks = Array.from({ length: 72 }, (_, i) => i * 5)
   const cards: [number, string][] = [
     [0, t('radioWidgets.compass.n')],
@@ -162,17 +172,19 @@ function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, ta
     [270, t('radioWidgets.compass.w')],
   ]
   const lp = targetDeg == null ? null : norm(targetDeg + 180)
-  const delta = live && targetDeg != null ? signedDelta(azDeg, targetDeg) : null
-  const name = live
+  const delta = heading != null && targetDeg != null ? signedDelta(heading, targetDeg) : null
+  const name = heading != null
     ? targetDeg != null
-      ? t('radioWidgets.compass.aria.target', { az: Math.round(azDeg), target: Math.round(targetDeg) })
-      : t('radioWidgets.compass.aria.live', { az: Math.round(azDeg) })
+      ? t('radioWidgets.compass.aria.target', { az: Math.round(heading), target: Math.round(targetDeg) })
+      : t('radioWidgets.compass.aria.live', { az: Math.round(heading) })
+    : live
+      ? t('radioWidgets.compass.none')
     : targetDeg != null
       ? t('radioWidgets.compass.aria.bearing', { sp: Math.round(targetDeg), lp: Math.round(lp!) })
       : t('radioWidgets.compass.none')
   const readouts: { key: string; dt: string; dd: string; target?: boolean }[] = live
     ? [
-        { key: 'az', dt: AZ, dd: `${azDeg.toFixed(1)}°` },
+        { key: 'az', dt: AZ, dd: heading != null ? `${heading.toFixed(1)}°` : '—' },
         ...(targetDeg != null
           ? [
               { key: 'target', dt: t('radioWidgets.compass.target'), dd: `${targetDeg.toFixed(1)}°`, target: true },
@@ -210,16 +222,16 @@ function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, ta
     )
   }
   return (
-    <div className="rw-compass" data-variant={live ? 'live' : 'bearing'}>
+    <div className="rw-compass" data-variant={live ? 'live' : 'bearing'} data-stale={stale ? '' : undefined}>
       <div className="rw-compass-caption">{live ? t('radioWidgets.compass.live') : t('radioWidgets.compass.bearingOnly')}</div>
       <svg viewBox="0 0 300 300" role="img" aria-label={name}>
         <circle className="rw-compass-face" cx={CX} cy={CY} r={R_FACE} />
-        {live && (
+        {heading != null && (
           <path
             className="rw-compass-beam"
-            data-from={azDeg - beamDeg / 2}
-            data-to={azDeg + beamDeg / 2}
-            d={sector(azDeg - beamDeg / 2, azDeg + beamDeg / 2, R_HUB, R_FACE - 6)}
+            data-from={heading - beamDeg / 2}
+            data-to={heading + beamDeg / 2}
+            d={sector(heading - beamDeg / 2, heading + beamDeg / 2, R_HUB, R_FACE - 6)}
           />
         )}
         {ticks.map((d) => {
@@ -252,8 +264,14 @@ function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, ta
             <line className="rw-compass-path" data-path="lp" x1={compassPoint(lp!, R_HUB)[0]} y1={compassPoint(lp!, R_HUB)[1]} x2={compassPoint(lp!, R_FACE)[0]} y2={compassPoint(lp!, R_FACE)[1]} />
           </>
         )}
-        {live && (
-          <line className="rw-compass-needle" x1={compassPoint(azDeg, R_HUB + 3)[0]} y1={compassPoint(azDeg, R_HUB + 3)[1]} x2={compassPoint(azDeg, R_FACE - 8)[0]} y2={compassPoint(azDeg, R_FACE - 8)[1]} />
+        {live && stationLine && targetDeg != null && (
+          <line className="rw-compass-station" data-deg={targetDeg} x1={CX} y1={CY} x2={compassPoint(targetDeg, R_FACE - 2)[0]} y2={compassPoint(targetDeg, R_FACE - 2)[1]} />
+        )}
+        {live && commandedDeg != null && (
+          <line className="rw-compass-commanded" data-deg={commandedDeg} x1={compassPoint(commandedDeg, R_HUB + 3)[0]} y1={compassPoint(commandedDeg, R_HUB + 3)[1]} x2={compassPoint(commandedDeg, R_FACE - 4)[0]} y2={compassPoint(commandedDeg, R_FACE - 4)[1]} />
+        )}
+        {heading != null && (
+          <line className="rw-compass-needle" data-deg={heading} x1={compassPoint(heading, R_HUB + 3)[0]} y1={compassPoint(heading, R_HUB + 3)[1]} x2={compassPoint(heading, R_FACE - 8)[0]} y2={compassPoint(heading, R_FACE - 8)[1]} />
         )}
         {live && targetDeg != null && (
           <path
@@ -266,7 +284,7 @@ function FullCompass({ azDeg, targetDeg = null, targetCall = null, km = null, ta
         )}
         <circle className="rw-compass-hub" cx={CX} cy={CY} r={R_HUB} />
         <text className="rw-compass-az" x={CX} y={CY + 8} textAnchor="middle">
-          {live ? `${azDeg.toFixed(1)}°` : targetDeg != null ? `${Math.round(targetDeg)}° ${SP}` : '—'}
+          {heading != null ? `${heading.toFixed(1)}°` : live ? '—' : targetDeg != null ? `${Math.round(targetDeg)}° ${SP}` : '—'}
         </text>
         <HubLine line={0} text={live ? t('radioWidgets.compass.currentAz').toUpperCase() : t('radioWidgets.compass.noRotator').toUpperCase()} />
         {delta != null && <HubLine line={1} text={`${DELTA} ${Math.abs(delta).toFixed(1)}°`} />}

@@ -268,12 +268,16 @@ describe('the width divider', () => {
   const width = () => rail().style.getPropertyValue('--dash-rail-w')
 
   it('tells the shell what it takes, for what sizes itself from the window beside it, until it goes', () => {
+    // As App draws it: on the shell's side stage, a slot after the cockpit inside `.shell`.
     const { container, unmount } = render(
-      <div data-testid="shell">
-        <OwnedDashRail {...props()} />
+      <div className="shell" data-testid="shell">
+        <aside className="shell-stage">
+          <OwnedDashRail {...props()} />
+        </aside>
       </div>,
     )
     const shell = container.querySelector<HTMLElement>('[data-testid="shell"]')!
+    expect(container.querySelector<HTMLElement>('.shell-stage')!.style.getPropertyValue('--dash-rail-taken'), 'told the stage, not the shell').toBe('')
     expect(shell.style.getPropertyValue('--dash-rail-taken')).toBe(width())
     unmount()
     expect(shell.style.getPropertyValue('--dash-rail-taken')).toBe('')

@@ -111,7 +111,7 @@ const styleOf = (el: Element): Partial<CSSStyleDeclaration> | null => {
 /** The resize observers that watch the rotor's box, so a test can drag its divider. */
 let boxObservers: Array<() => void> = []
 
-beforeAll(() => loadSheets())
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'features/widgets/radio/radio.css', 'components/prop/RotorPane.css']))
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('nexus.units', 'metric')
@@ -251,7 +251,7 @@ describe('the Rotor box in the dashboard rail grows into its box', () => {
 describe('the sheet draws what is stamped', () => {
   const parts = (pane: HTMLElement) => {
     const q = (s: string) => pane.querySelector<HTMLElement>(s)!
-    return { row: q('.rotor-row'), rose: q('.rotor-rose'), az: q('.rotor-az'), el: q('.rotor-el'), entry: q('.rotor-entry'), aim: q('.rotor-aim'), hint: q('.rotor-hint'), needle: q('.rotor-needle:not(.target)'), ring: q('.rotor-ring'), tick: q('.rotor-tick') }
+    return { row: q('.rotor-row'), rose: q('.rotor-rose'), az: q('.rotor-az'), el: q('.rotor-el'), entry: q('.rotor-entry'), aim: q('.rotor-aim'), hint: q('.rotor-hint'), needle: q('.rw-compass-needle'), ring: q('.rw-compass-face'), tick: q('.rw-compass-tick') }
   }
 
   it('centred: the rose and the column beside it between two equal spacers, moved down by the stamp', async () => {
@@ -292,25 +292,29 @@ describe('the sheet draws what is stamped', () => {
     const at = <T,>(vars: Record<string, string>, fn: () => T): T =>
       Object.entries(vars).reduce<() => T>((f, [k, v]) => () => atToken(k, v, f), fn)()
     expect(at({ '--rotor-rose': '157px' }, () => pxOf(p.rose, 'min-width'))).toBe(157)
-    // On a 395 px rose (a 720 px rail) the needle is 6.7 px, not the compact rose's 2.5.
-    expect(at({ '--rotor-rose': '395px' }, () => pxOf(p.needle, 'stroke-width'))).toBeCloseTo(6.715, 3)
-    expect(at({ '--rotor-rose': '395px' }, () => pxOf(p.ring, 'stroke-width'))).toBeCloseTo(3.95, 3)
-    expect(at({ '--rotor-rose': '60px' }, () => pxOf(p.needle, 'stroke-width')), 'a small rose keeps the pane’s own widths').toBe(2.5)
+    // On a 395 px rose (a 720 px rail) the needle is 3.95 px, the dial's 3 on its 300-unit face, not the
+    // compact rose's 3 px.
+    expect(at({ '--rotor-rose': '395px' }, () => pxOf(p.needle, 'stroke-width'))).toBeCloseTo(3.95, 3)
+    expect(at({ '--rotor-rose': '395px' }, () => pxOf(p.ring, 'stroke-width'))).toBeCloseTo(1.3035, 3)
+    expect(at({ '--rotor-rose': '395px' }, () => pxOf(p.tick, 'stroke-width'))).toBeCloseTo(1.3035, 3)
+    expect(at({ '--rotor-rose': '60px' }, () => pxOf(p.needle, 'stroke-width')), 'a small rose keeps the dial’s own widths').toBe(3)
+    expect(at({ '--rotor-rose': '60px' }, () => pxOf(p.ring, 'stroke-width')), 'a small rose keeps the dial’s own widths').toBe(1)
     // The station's line with them, and its dots apart in step, or a big rose's would run into a solid line.
     const line = await vi.waitFor(() => {
-      const l = p.rose.querySelector<SVGElement>('.rotor-bearing-line')
+      const l = p.rose.querySelector<SVGElement>('.rw-compass-station')
       if (!l) throw new Error('the station’s line is not drawn yet')
       return l
     })
     const gapAt = (rose: string) => {
       const v = at({ '--rotor-rose': rose }, () => css(line, 'stroke-dasharray')) ?? ''
-      const arms = /^0 max\((.+)\)$/.exec(v)?.[1].split(',').map((a) => parseFloat(a)) ?? []
+      // The gap is the second of the two `max(…)` arms: `max(dot) max(gap)`.
+      const arms = /^max\(.+?\) max\((.+)\)$/.exec(v)?.[1].split(',').map((a) => parseFloat(a)) ?? []
       return arms.length === 2 ? Math.max(...arms) : NaN
     }
-    expect(at({ '--rotor-rose': '395px' }, () => pxOf(line, 'stroke-width'))).toBeCloseTo(3.95, 3)
-    expect(at({ '--rotor-rose': '60px' }, () => pxOf(line, 'stroke-width')), 'a small rose keeps the pane’s own width').toBe(1.5)
-    expect(gapAt('395px')).toBeCloseTo(10.665, 3)
-    expect(gapAt('60px'), 'a small rose keeps the pane’s own dots').toBe(4)
+    expect(at({ '--rotor-rose': '395px' }, () => pxOf(line, 'stroke-width'))).toBeCloseTo(1.975, 3)
+    expect(at({ '--rotor-rose': '60px' }, () => pxOf(line, 'stroke-width')), 'a small rose keeps the dial’s own width').toBe(1.5)
+    expect(gapAt('395px')).toBeCloseTo(5.2535, 3)
+    expect(gapAt('60px'), 'a small rose keeps the dial’s own dots').toBe(4)
     expect(at({ '--rotor-az': '31px' }, () => pxOf(p.az, 'font-size'))).toBe(31)
     expect(at({ '--rotor-el': '21px' }, () => pxOf(p.el, 'font-size'))).toBe(21)
     expect(at({ '--rotor-az': '10px' }, () => pxOf(p.az, 'font-size')), 'the bearing’s floor is the compact 1.25em').toBe(17.5)

@@ -110,6 +110,15 @@ const MIGRATED = [
   'features/widgets/cockpitWidgets.ts',
   // FT's factory boards (features/widgets/ft/ftBoards): born migrated, each board named by the layout picker's words.
   'features/widgets/ft/ftBoards.tsx',
+  // Conditions on boards (step 4): the screen, its boards, the map moved out of ConnectView and the map's
+  // widget — born migrated.
+  'components/ConditionsScreen.tsx',
+  'components/connect/ConditionsMap.tsx',
+  'features/conditions/conditionsBoards.ts',
+  'features/conditions/conditionsMigrate.ts',
+  'features/widgets/conditions/ConditionsMapWidget.tsx',
+  'components/connect/MapLayersMenu.tsx',
+  'features/conditions/mapLayers.ts',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',

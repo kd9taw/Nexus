@@ -276,7 +276,13 @@ describe('THE CANVAS is the frame’s one grower, and its floor is legal', () =>
   })
 
   it('the sheet and the engine agree on the gap and on a column’s useful minimum', () => {
-    expect(of('board-frame', '--board-gap')).toBe(`${BOARD_GAP_PX}px`)
+    // The frame's gap is the engine's unless a host hands it one (`--free-board-gap`), and a host may only hand
+    // it a SMALLER one: the engine counts a row's room with its own gap, so a tighter sheet leaves it room to
+    // spare, and a wider one would have it place a column that does not fit.
+    expect(of('board-frame', '--board-gap')).toBe(`var(--free-board-gap, ${BOARD_GAP_PX}px)`)
+    const handed = rules(SHEET).flatMap((r) => [...r.body.matchAll(/--free-board-gap:\s*([\d.]+)px/g)].map((m) => Number(m[1])))
+    expect(handed.length, 'control: the Conditions screen hands the frame its gap').toBeGreaterThan(0)
+    for (const px of handed) expect(px).toBeLessThanOrEqual(BOARD_GAP_PX)
     expect(of('board-frame', '--board-col-min')).toBe(`${CELL_MIN_EM}em`)
     expect(of('board-canvas', 'gap')).toBe(`var(--board-gap, ${BOARD_GAP_PX}px)`)
   })

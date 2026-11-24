@@ -1560,6 +1560,16 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+/* The full stage's two columns (DashRail, from xxl): a row of two `.dash-rail-col`s, each the column the
+   narrow rail is, sharing the stage's width equally. */
+.dash-rail-cols {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-3);
+}
 
 /* RTTY'S FLOORS ON A SHORT COCKPIT (2026-10-27). RTTY's decoded text and log strip stood as bare fill frames
    under the waterfall strip until they moved into the cockpit's pane region (2026-11-04), so their floors and
@@ -1779,8 +1789,8 @@
   padding: var(--board-gap) var(--board-inset);
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
   scroll-padding-bottom: var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px)));
-  --board-gap: 6px;
-  --board-inset: 16px;
+  --board-gap: var(--free-board-gap, 6px);
+  --board-inset: var(--free-board-inset, 16px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
 }
@@ -1845,4 +1855,41 @@
   overflow-x: hidden;
   overflow-y: auto;
   padding: 6px 10px;
+}
+
+/* THE CONDITIONS SCREEN (components/ConditionsScreen): the board bar over one FREE board frame. Structure only,
+   flat selectors, one rule each; its look is components/connect/conditions.css.
+   · THE SCREEN (`.conditions-screen`) is the shell's screen: a bounded flex column, the bar its own height and
+     the frame (`.board-frame`, above) the one grower, so the frame's own valve is the one scroller.
+   · A CELL'S CONTENT (`.conditions-cell`) is the one box a Conditions board draws in a widget frame, round a
+     box (`.pane-frame`) or the map (`.connect-map`). It fills its widget frame and hands its one child all of
+     it: a one-track grid whose track is named `center`, the area the map's own rule (styles.css `.connect-map`,
+     `grid-area: center`) already asks for, so the map stands in the track and not in an implicit one. A box in
+     a strip's place is its own height (the widget frame's role); a feed's shares the surplus. */
+/* THE SCREEN'S TIGHT GUTTER: one 4 px gutter between the boxes and round them, in place of the cockpits' 6 px
+   gap and 16 px inset. The frame has one rule and no variant, so the screen hands it these two inputs (the
+   frame reads them with the cockpits' values as its fallbacks). A cockpit's inset lines its panes up with its
+   strip and dock; a free board has neither, and the screen's budget (content at least 87 / 91 / 93 % of the
+   window at 1366×768 / 1920×1080 / 3440×1440) leaves under 2 % of the window for every gutter once the two
+   bars are paid. */
+.conditions-screen {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  --free-board-gap: 4px;
+  --free-board-inset: 4px;
+}
+.conditions-boardbar {
+  flex: 0 0 auto;
+}
+.conditions-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-areas: 'center';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }

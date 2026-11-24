@@ -358,7 +358,6 @@ describe('#215 text size: EVERY font size in the sheet scales with the pick', ()
     // someone put it on an SVG <text>, and it should be read before it is accepted.
     expect([...SVG_TEXT_CLASSES].sort()).toEqual([
       'rose-label',
-      'rotor-cardinal',
       // The Phone/CW radio widgets' faces (features/widgets/radio): the compass dial's and the needle
       // face's labels, in the drawing's own units, scaled with the face.
       'rw-compass-az',

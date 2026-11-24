@@ -140,6 +140,17 @@ export const ALLOWED_CONTENT: ReadonlyArray<{ widget: string; text: () => string
   })),
 ]
 
+/** THE CONDITIONS MAP'S OWN WORDS (features/widgets/conditions): layer names that carry "CQ" or "TX" because
+ *  that is what the layer draws, and the flare preview's ■ stop, which stops the preview's animation. None of
+ *  them keys a transmitter or stops one. Each one exact catalogue string, on the map only, in the one place
+ *  it stands (a slider's aria-label, a picker's title, a button's own name). */
+export const ALLOWED_MAP: ReadonlyArray<{ text: () => string; where: 'label' | 'title' | 'name'; why: string }> = [
+  { text: () => t('map.layer.opacity.aria', { layer: t('map.layer.cqzones.label') }), where: 'label', why: 'the CQ-zone layer’s opacity slider' },
+  { text: () => t('map.layer.opacity.aria', { layer: t('map.layer.txPaths.label') }), where: 'label', why: 'the heard-you (TX) paths layer’s opacity slider' },
+  { text: () => t('map.coverage.dim.title'), where: 'title', why: 'the coverage layer’s grid-or-CQ-zone picker' },
+  { text: () => t('map.flare.preview.stop'), where: 'name', why: 'the flare preview’s stop: it stops the preview animation' },
+]
+
 /** Every control in `root` the stop line would treat as a transmit or stop control, as "widget: string".
  *  Every word a control carries is read, TOGETHER and not first-non-empty: its accessible name, its
  *  aria-label, its content, its title, its id and its name attribute — a label saying "Hold" over content
@@ -165,6 +176,7 @@ export function txControls(widget: string, root: Element): string[] {
       if (widget === 'radioLine' && ((asTitle && ALLOWED_RADIO_LINE_TITLES().includes(str)) || (asLabel && ALLOWED_RADIO_LINE_LABELS().includes(str)))) continue
       // The waterfall's title bar holds the radio line's decode tools where the line has no room (toolHomes).
       if (widget === 'waterfall' && ((asTitle && ALLOWED_DECODE_TOOLS_TITLES().includes(str)) || (asLabel && ALLOWED_DECODE_TOOLS_LABELS().includes(str)))) continue
+      if (widget === 'conditionsMap' && ALLOWED_MAP.some((a) => a.text() === str && (a.where === 'label' ? asLabel : a.where === 'title' ? asTitle : str === name && isButton(el)))) continue
       out.push(`${widget}: ${str}`)
     }
   }

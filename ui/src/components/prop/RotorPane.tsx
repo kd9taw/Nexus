@@ -37,7 +37,7 @@
 //
 // THE STATION ON THE ROSE (2026-10-14, asked for by a user as an instant indication of how far the
 // antenna is off and whether to point): line 2's bearing is drawn on the rose too, dotted from the
-// hub to a bug on the rim, under both needles, and line 2 says how far off it the antenna is, "20°
+// hub to a marker on the rim, under both needles, and line 2 says how far off it the antenna is, "20°
 // off", the short way round. It is line 2's own answer, so it shows exactly when line 2 has a
 // bearing: no call, no station placed, no grid of your own, a failed read or a browser draws
 // neither. The rose is TRUE north up: the needle is the rotator's reading, and the bearing is the
@@ -53,8 +53,21 @@
 // the line also gives the next EME window with that station (the Moon above the horizon at both
 // ends). Rotators only: nothing here keys, tunes or corrects Doppler.
 //
+// THE FACE IS THE SHARED COMPASS DIAL (features/widgets/radio/CompassDial), so every place a rotation is shown
+// draws one compass: the needle and the beam wedge on the heading (dimmed while the reading is stale), the
+// commanded bearing as a dashed needle while the mast is on its way, the station's bearing as a dotted line with
+// its marker, call and "Δ" on the face. The controls are this pane's own and unchanged: a click on the face turns
+// the antenna there (`slew`, the same function, with the bearing the click points at), the typed bearing,
+// ■ STOP, Point and LP. A click beside the face (the dial's caption or its readings) turns nothing.
+//
+// NO ROTATOR, A STATION SELECTED: the box is the shared compass dial's bearing-only face (features/widgets/radio/
+// CompassDial, the operator's reference: the short-path line and the dashed long-path line with their bearings,
+// the bearing in the centre, SP / LP / DISTANCE / GRID under it), so a rotation direction is shown on the one
+// compass everywhere. It is a drawing with nothing to press: no rotator, nothing to point.
+//
 // IN THE DASHBOARD RAIL the pane is compact in a short box and grows into a taller or wider one: the
-// rose and the readings as big as the box holds, centred (rotorFit.ts measures the box; styles.css draws).
+// rose and the readings as big as the box holds, centred (rotorFit.ts measures the box; styles.css places
+// the parts, and RotorPane.css draws the dial as its face alone there, with the rail's line widths).
 import { useEffect, useRef, useState } from 'react'
 import {
   getDeclination,
@@ -79,9 +92,9 @@ import { FRESH, observe, shown as liveView, type Liveness } from '../../features
 import { fmtDistanceKm, useUnits } from '../../units'
 import { pointedTo, rotorPointAt } from '../rotorPointAt'
 import { useRotorFit } from './rotorFit'
+import { CompassDial } from '../../features/widgets/radio/CompassDial'
+import './RotorPane.css'
 
-const SIZE = 148
-const R = SIZE / 2 - 10
 
 /** The on-air abbreviation for the reciprocal heading: an invariant token, as on RotorStrip. */
 const LONG_PATH = 'LP'
@@ -101,16 +114,19 @@ function utcHm(unix: number): string {
   return new Date(unix * 1000).toISOString().slice(11, 16)
 }
 
-/** The instrument's own marks: the compass points, and the abbreviation the bearing field asks
- *  for. Tokens, named so the catalog guard reads them as a decision. */
-const CARDINALS = ['N', 'E', 'S', 'W']
+/** The abbreviation the bearing field asks for. A token, named so the catalog guard reads it as a decision. */
 const AZ_ENTRY = 'az°'
 /** The elevation's plate and the abbreviation its entry field asks for. */
 const EL_PLATE = 'EL'
 const EL_ENTRY = 'el°'
 
-function azFromClick(e: React.MouseEvent<SVGSVGElement>): number {
-  const rect = e.currentTarget.getBoundingClientRect()
+/** The bearing a click on the rose points at, measured on the compass face's own drawing (the shared dial's
+ *  square svg, centred on its hub), north up, clockwise; null for a click off the face (its caption or its
+ *  readings), which turns nothing. */
+function azFromClick(e: React.MouseEvent<HTMLElement>): number | null {
+  const face = e.currentTarget.querySelector('svg')
+  if (!face || !face.contains(e.target as Node)) return null
+  const rect = face.getBoundingClientRect()
   const dx = e.clientX - rect.left - rect.width / 2
   const dy = e.clientY - rect.top - rect.height / 2
   return (Math.atan2(dx, -dy) * (180 / Math.PI) + 360) % 360
@@ -128,7 +144,15 @@ function noBearing(e: unknown): NoBearing {
 /** The station's last answer for line 2, and the call it answered for. */
 type EntryAim = { call: string } & ({ bearing: CallBearing } | { why: NoBearing })
 
-export function RotorPane({ entryCall = null }: { entryCall?: string | null } = {}) {
+/** The selected station as the bearing-only face draws it (no rotator configured). */
+export interface RotorStation {
+  call: string
+  deg: number
+  km: number
+  grid: string | null
+}
+
+export function RotorPane({ entryCall = null, station = null }: { entryCall?: string | null; station?: RotorStation | null } = {}) {
   // null = never read (no rotator / daemon down) → pane hides itself.
   const [az, setAz] = useState<number | null>(null)
   const [target, setTarget] = useState<number | null>(null)
@@ -272,7 +296,15 @@ export function RotorPane({ entryCall = null }: { entryCall?: string | null } = 
   // that is configured but not reporting keeps its whole control surface with an honest "—" where
   // the needle would be. A fake needle would be the dishonest half; a missing STOP button is the
   // dangerous one.
-  if (!shown) return <p className="pane-basic">{t('connect.pane.rotor.basic')}</p>
+  if (!shown)
+    return station ? (
+      <section className="rotor-pane rotor-pane--bearing panel">
+        <CompassDial azDeg={null} targetDeg={station.deg} targetCall={station.call} km={station.km} targetGrid={station.grid} />
+        <p className="pane-basic">{t('connect.pane.rotor.basic')}</p>
+      </section>
+    ) : (
+      <p className="pane-basic">{t('connect.pane.rotor.basic')}</p>
+    )
 
   const slew = (deg: number) => {
     const d = ((Math.round(deg) % 360) + 360) % 360
@@ -324,12 +356,6 @@ export function RotorPane({ entryCall = null }: { entryCall?: string | null } = 
       })
   }
 
-  const needle = (deg: number, len: number) => {
-    const rad = (deg - 90) * (Math.PI / 180)
-    return { x: SIZE / 2 + len * Math.cos(rad), y: SIZE / 2 + len * Math.sin(rad) }
-  }
-  const cur = az != null ? needle(az, R - 8) : null
-  const tgt = target != null ? needle(target, R - 2) : null
   const mag = az != null ? magneticDeg(az, declination) : null
   const silent = az == null && reading === 'notAnswering'
   // An answer is for the call it was asked about: one for the call before is no answer.
@@ -377,14 +403,14 @@ export function RotorPane({ entryCall = null }: { entryCall?: string | null } = 
   return (
     <section className="rotor-pane panel" ref={pane}>
       <div className="rotor-row">
-        {/* The viewBox lets the sheet draw the rose smaller (the dashboard rail's box) without cropping it;
-            at its own size it changes nothing. */}
-        <svg
-          width={SIZE}
-          height={SIZE}
-          viewBox={`0 0 ${SIZE} ${SIZE}`}
+        {/* The shared compass face (see the header). A click on the face turns the antenna there, as the
+            rose always did: the same `slew`, with the bearing measured on the face's own drawing. */}
+        <div
           className="rotor-rose"
-          onClick={(e) => slew(azFromClick(e))}
+          onClick={(e) => {
+            const d = azFromClick(e)
+            if (d != null) slew(d)
+          }}
           role="img"
           aria-label={
             az != null
@@ -392,49 +418,16 @@ export function RotorPane({ entryCall = null }: { entryCall?: string | null } = 
               : t('rotor.pane.rose.aria.unknown')
           }
         >
-          <circle cx={SIZE / 2} cy={SIZE / 2} r={R} className="rotor-ring" />
-          {CARDINALS.map((c, i) => {
-            const p = needle(i * 90, R - 14)
-            return (
-              <text key={c} x={p.x} y={p.y + 4} textAnchor="middle" className="rotor-cardinal">
-                {c}
-              </text>
-            )
-          })}
-          {Array.from({ length: 12 }, (_, i) => {
-            const a = i * 30
-            const o = needle(a, R)
-            const inn = needle(a, R - 5)
-            return <line key={a} x1={inn.x} y1={inn.y} x2={o.x} y2={o.y} className="rotor-tick" />
-          })}
-          {/* The station's bearing, under both needles. Drawn at north and turned, so it scales with the
-              rose; it takes no clicks (styles.css), so a click on it slews as the rose does. */}
-          {toward != null && (
-            <g className="rotor-bearing" transform={`rotate(${toward} ${SIZE / 2} ${SIZE / 2})`}>
-              <line x1={SIZE / 2} y1={SIZE / 2} x2={SIZE / 2} y2={SIZE / 2 - R} className="rotor-bearing-line" />
-              <path d={`M ${SIZE / 2} ${SIZE / 2 - R} l -4 -7 h 8 z`} className="rotor-bearing-bug" />
-            </g>
-          )}
-          {tgt && (
-            <line
-              x1={SIZE / 2}
-              y1={SIZE / 2}
-              x2={tgt.x}
-              y2={tgt.y}
-              className="rotor-needle target"
-            />
-          )}
-          {cur && (
-            <line
-              x1={SIZE / 2}
-              y1={SIZE / 2}
-              x2={cur.x}
-              y2={cur.y}
-              className={stale ? 'rotor-needle stale' : 'rotor-needle'}
-            />
-          )}
-          <circle cx={SIZE / 2} cy={SIZE / 2} r={3} className="rotor-hub" />
-        </svg>
+          <CompassDial
+            azDeg={az}
+            configured
+            stale={stale}
+            commandedDeg={target != null && (az == null || Math.abs(((target - az + 540) % 360) - 180) > 2) ? target : null}
+            targetDeg={toward}
+            targetCall={toward != null ? aimCall : null}
+            stationLine
+          />
+        </div>
         <div className="rotor-side">
           <div
             className={stale ? 'rotor-az mono stale' : 'rotor-az mono'}

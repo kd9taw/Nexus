@@ -870,8 +870,8 @@ const ESC_SCREENS: EscScreen[] = [
   { view: 'jtty', area: 'dx', drawn: () => shown('main.jtty-cockpit'), esc: ['halt_tx'] },
   { view: 'aprs', area: 'dx', drawn: () => shown('main.aprs-cockpit'), esc: ['halt_tx'] },
   { view: 'sats', area: 'dx', drawn: () => shown('.sats-view'), esc: ['halt_tx'] },
-  // Connect draws no top bar, so no Stop TX of its own: App's halt is its stop.
-  { view: 'connect', area: 'dx', drawn: () => shown('main .connect-shell'), esc: ['halt_tx'] },
+  // Connect draws no top bar, so no Stop TX of its own: App's halt is its stop. It is on boards: its free frame.
+  { view: 'connect', area: 'dx', drawn: () => shown('.conditions-screen main.board-frame'), esc: ['halt_tx'] },
 ]
 
 /** The window's title on `view`: its label, but Conditions' title still says "(formerly Connect)". */
@@ -1115,7 +1115,8 @@ describe('Connect — no radio controls, and Esc stops (the operator’s ruled e
     everySectionOn()
     await mountOn('connect')
   })
-  const connectShell = (): HTMLElement | null => document.querySelector('main .connect-shell')
+  // Conditions on boards: the board bar over its free frame (components/ConditionsScreen).
+  const connectShell = (): HTMLElement | null => document.querySelector('.conditions-screen')
 
   it('draws no second row and no radio control: no frequency control, band menu, TX Off, Tune or Stop TX anywhere on the screen', () => {
     expect(connectShell(), 'control: Connect is the screen on show').not.toBeNull()
@@ -1151,34 +1152,20 @@ describe('Connect — no radio controls, and Esc stops (the operator’s ruled e
 })
 
 // …BUT CONNECT KEEPS THE TIME (the operator, 2026-10-01: "things like time are very good" on a
-// second monitor or the TV). The bar's other items stay off Connect; its clock rides in Connect's own
-// header, with the local clock beside it when Settings ▸ Workspace asks for one, as in the bar.
+// second monitor or the TV). The shell's global bar is drawn on every screen, Conditions included, so its
+// UTC clock is Conditions' clock, with the local clock beside it when Settings ▸ Workspace asks for one; the
+// board bar draws no second one. (The dashboard window and the TV page keep their own bar and clock.)
 describe('Connect keeps the station clock', () => {
-  it('the top bar’s UTC clock rides in Connect’s header, the local clock beside it when Settings asks', async () => {
+  it('the global bar’s UTC clock is on Conditions, the local clock beside it when Settings asks', async () => {
     everySectionOn()
     localStorage.setItem(LOCAL_CLOCK_STORAGE_KEY, '1')
     await mountOn('connect')
-    const header = document.querySelector('main .connect-shell .connect-header')
-    expect(header, 'control: Connect is the screen on show').not.toBeNull()
+    expect(document.querySelector('.conditions-screen'), 'control: Connect is the screen on show').not.toBeNull()
     expect(document.querySelector('.shell-row'), 'control: the second row is not drawn').toBeNull()
-    const clocks = [...header!.querySelectorAll('.utc-clock')]
+    const clocks = [...document.querySelectorAll('header.shell-bar .utc-clock')]
     expect(clocks.map((c) => c.querySelector('.utc-label')?.textContent)).toEqual(['UTC', 'Local'])
     expect(clocks[0].querySelector('.utc-time')?.textContent).toMatch(/^\d\d:\d\d:\d\d$/)
-  })
-
-  it('Frame + bar puts the dashboard bar over Connect, with the station from the snapshot, and its clock stands for the header’s', async () => {
-    everySectionOn()
-    await mountOn('connect')
-    const shell = document.querySelector('main .connect-shell') as HTMLElement
-    expect(shell, 'control: Connect is the screen on show').not.toBeNull()
-    expect(shell.querySelector(':scope > .dash-bar'), 'control: no bar before the tap').toBeNull()
-    fireEvent.click(within(shell.querySelector('.connect-header') as HTMLElement).getByRole('button', { name: 'Layout' }))
-    fireEvent.click(within(screen.getByRole('group', { name: 'Layout' })).getByRole('button', { name: 'Frame + bar (default)' }))
-    const bar = shell.querySelector(':scope > .dash-bar') as HTMLElement
-    expect(bar, 'the bar is over the view').not.toBeNull()
-    expect([bar.querySelector('.dash-call')?.textContent, bar.querySelector('.dash-grid')?.textContent]).toEqual(['KD9TAW', 'EN52'])
-    expect(shell.querySelector('.connect-header .utc-clock'), 'one clock: the bar’s').toBeNull()
-    expect(document.querySelector('.shell-row'), 'and still no second row').toBeNull()
+    expect(document.querySelector('.conditions-screen .utc-clock'), 'one clock: the bar’s').toBeNull()
   })
 })
 

@@ -85,7 +85,7 @@ const drawn = (scope: string) =>
 /** The station's line on the rose, once line 2's bearing has arrived (Point shows before it does). */
 const stationLine = (pane: HTMLElement) =>
   vi.waitFor(() => {
-    const line = pane.querySelector<SVGElement>('.rotor-bearing-line')
+    const line = pane.querySelector<SVGElement>('.rw-compass-station')
     if (!line) throw new Error('the Rotor pane has not drawn the station’s line yet')
     return line
   })
@@ -109,6 +109,9 @@ const parts = (pane: HTMLElement) => {
     to: q('.rotor-aim-to'),
     point: q('.rotor-aim-point'),
     hint: q('.rotor-hint'),
+    face: q('.rotor-rose svg'),
+    caption: q('.rotor-rose .rw-compass-caption'),
+    reads: q('.rotor-rose .rw-compass-reads'),
   }
 }
 
@@ -165,7 +168,7 @@ const roseWidthAt = (rose: Element, railPx: number) => {
   return evalPx(decl)
 }
 
-beforeAll(() => loadSheets())
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'features/widgets/radio/radio.css', 'components/prop/RotorPane.css']))
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('nexus.units', 'metric')
@@ -183,7 +186,12 @@ describe('the Rotor box in the dashboard rail', () => {
     mountRail()
     const p = parts(await drawn('.dash-rail'))
     // The drawing scales with the size the sheet gives it: with no viewBox a smaller box would crop it.
-    expect(p.rose.getAttribute('viewBox'), 'a smaller rose would show only its top-left corner').toBe('0 0 148 148')
+    expect(p.face.getAttribute('viewBox'), 'a smaller rose would show only its top-left corner').toBe('0 0 300 300')
+    expect(css(p.face, 'width'), 'the face fills the rose’s box').toBe('100%')
+    // The rose's box is the face alone, a square, as rotorFit measures it: the dial's caption and readings
+    // are not drawn here (the bearing stands beside the rose, the station's on line 2).
+    expect(css(p.caption, 'display'), 'the dial’s caption makes the rose taller than it is wide').toBe('none')
+    expect(css(p.reads, 'display'), 'the dial’s readings make the rose taller than it is wide').toBe('none')
     expect(css(p.row, 'display'), 'the rose stands over the readings, and STOP is a scroll down inside the box').toBe('grid')
     expect(css(p.side, 'display'), 'line 2 stays in the column beside the rose, two or three lines tall').toBe('contents')
     expect(css(p.rose, 'grid-row'), 'the rose sets the height of one row and pushes everything under it').toBe('1 / span 3')
@@ -228,7 +236,11 @@ describe('the Rotor box in the dashboard rail', () => {
     const line = await stationLine(await drawn('.dash-rail'))
     expect(css(line, 'vector-effect'), 'the line is drawn at the rose’s scale, 0.4 px wide in a 56 px rose').toBe('non-scaling-stroke')
     expect(css(line, 'stroke-width')).toBe('1.5')
-    expect(css(line, 'stroke-dasharray'), 'the line is no longer dotted in the rail').toBe('0 4')
+    expect(css(line, 'stroke-dasharray'), 'the line is no longer dotted in the rail').toBe('1 4')
+    // …and the needles and the face's lines with it.
+    const pane = line.closest<HTMLElement>('.rotor-pane')!
+    for (const cls of ['rw-compass-face', 'rw-compass-tick', 'rw-compass-needle', 'rw-compass-hub'])
+      expect(css(pane.querySelector(`.${cls}`)!, 'vector-effect'), `${cls} is drawn at the rose’s scale`).toBe('non-scaling-stroke')
   })
 
   it('■ STOP is the same button, enabled, with nothing between it and the box that could hide it', async () => {
@@ -270,7 +282,7 @@ describe('everywhere else the pane keeps its own layout', () => {
       const p = parts(await drawn('.host'))
       expect(css(p.row, 'display')).toBe('flex')
       expect(css(p.side, 'display')).toBe('flex')
-      expect(css(p.rose, 'width'), 'the rose is drawn smaller here too').toBeNull()
+      expect(css(p.rose, 'width'), 'the rose is drawn smaller here too').toBe('148px')
       expect(css(p.rose, 'grid-row')).toBeNull()
       expect(css(p.aim, 'grid-column')).toBeNull()
       // The stock `.settings-input` floor, `--touch` at Standard: 30 px since the 1080p pass (it was 44).
@@ -279,8 +291,9 @@ describe('everywhere else the pane keeps its own layout', () => {
       expect(css(p.aim, 'flex-wrap')).toBe('wrap')
       expect(css(p.az, 'font-size')).toBe('1.6em')
       expect(css(await stationLine(p.row.closest<HTMLElement>('.rotor-pane')!), 'vector-effect'), 'the rail’s fixed widths reach the line').toBeNull()
-      // The drawing is the same at its own size: a viewBox of the size it is drawn at changes nothing.
-      expect([p.rose.getAttribute('width'), p.rose.getAttribute('height')]).toEqual(['148', '148'])
+      // The whole dial is drawn here: its caption and its readings with the face.
+      expect(css(p.caption, 'display')).toBeNull()
+      expect(css(p.reads, 'display')).toBe('grid')
     })
   }
 })

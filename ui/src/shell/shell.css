@@ -460,6 +460,9 @@
   min-width: 28px;
   padding-left: 6px;
   padding-right: 6px;
+  /* A square cell, not the chips' round end: pressed, the selection mark under it is a straight rule, as
+     under every other selected control (on a circle it read as an arc). */
+  border-radius: var(--radius-pill, 6px);
 }
 
 /* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */
@@ -796,15 +799,12 @@
 }
 
 /* ── the side stage ────────────────────────────────────────────────────────────────────────────── */
-/* The body's last child, from xxl up (the component draws it nowhere else). A column of its own
-   beside the screen: it never overlays a cockpit. Empty, it is `hidden` and takes no room. */
+/* The body's last child, at every size (shell/SideStage). A SLOT, not a box: what it holds (the dashboard,
+   cockpit-panes.css `.dash-rail`) is the shell's flex item beside the screen, its width the stored one fitted
+   into the window, so the stage never overlays a cockpit and adds no box of its own. Empty, it is `hidden`
+   and takes no room. */
 .shell-stage {
-  flex: 0 0 auto;
-  width: min(32%, 60em);
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  border-left: var(--hairline, 1px) solid var(--border);
+  display: contents;
 }
 .shell-stage[hidden] {
   display: none;

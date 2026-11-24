@@ -1,0 +1,291 @@
+/* THE CONDITIONS SCREEN'S LOOK (components/ConditionsScreen): the board bar over the board. Its structure (the
+   screen's column, a cell's one grid track) is cockpit-panes.css's, THE CONDITIONS SCREEN; this sheet is look
+   only — the second row's own values (shell/shell.css `.shell-row`, `.shell-section`), so the bar reads as the
+   row Conditions does not otherwise have. Colour only where it means something: the board on screen carries
+   the selection treatment (the accent mark), nothing else is coloured. */
+.conditions-boardbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  column-gap: 10px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.conditions-boardbar-lead,
+.conditions-mapbar > .map-bar-lead {
+  flex: none;
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.08em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+  white-space: nowrap;
+}
+.conditions-boards {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  min-width: 0;
+}
+.conditions-board {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill, 6px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.conditions-board:hover {
+  background: var(--pill-bg, var(--bg-elev-2));
+  color: var(--text);
+}
+.conditions-board.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+.conditions-boardbar-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+
+/* THE MAP'S PART OF THE BAR (connect/ConditionsMap draws its controls into this slot): a hairline, then "Map",
+   the views, the map style, and the layers. One line, each thing at its own width; what gives way when the
+   line is full is ConditionsScreen's BAR_FIT, by level, below. The segmented groups are the map toolbar's own
+   (`.map-proj`), a line shorter here so the bar keeps the second row's height. */
+.conditions-mapbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: var(--hairline, 1px) solid var(--border);
+}
+.conditions-mapbar:empty {
+  display: none;
+}
+.conditions-mapbar .map-proj {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.conditions-mapbar .map-proj button {
+  min-height: 24px;
+  padding: 0 9px;
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+}
+/* The Layers menu opens under the bar's right part, inside the bar's own width: anchored to the bar, not to
+   its button, so on a narrow host (the side stage) it never leaves the window. */
+.conditions-mapbar > .map-bar-layers {
+  position: static;
+  flex: none;
+}
+.conditions-mapbar .map-bar-layers-pop {
+  top: calc(100% + 2px);
+  left: auto;
+  right: 6px;
+  max-width: calc(100% - 12px);
+}
+.conditions-boardbar:not([data-fit='0']) .conditions-boardbar-lead,
+.conditions-boardbar:not([data-fit='0']) .map-bar-lead {
+  display: none;
+}
+.conditions-boardbar:not([data-fit='0']):not([data-fit='1']) .map-bar-pin {
+  display: none;
+}
+.conditions-boardbar[data-fit='3'] .map-style-segments,
+.conditions-boardbar[data-fit='4'] .map-style-segments {
+  display: none;
+}
+.conditions-boardbar[data-fit='4'] {
+  flex-wrap: wrap;
+  column-gap: 6px;
+  padding: 0 6px;
+}
+.conditions-boardbar[data-fit='4'] .conditions-board {
+  padding: 0 6px;
+}
+/* What the map has to say stays over the map (a stand-in's reason, the scrubbed hour): one quiet line. */
+.connect-map-bar.connect-map-notes {
+  padding: var(--space-1) var(--space-3);
+}
+
+/* THE MAP BAR'S LAYERS (components/connect/MapLayersMenu): pinned layer chips, then Layers ▾ and its menu over the
+   map. A layer the map on screen cannot draw is DASHED (its outline), its switch disabled and its reason said. */
+.map-bar-layers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-bar-pin,
+.map-bar-layers-btn {
+  min-height: 24px;
+  padding: 0 8px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-pill, 6px);
+  background: var(--pill-bg, transparent);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-bar-pin.active,
+.map-bar-layers-btn.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+.map-bar-pin[data-unavailable] {
+  border-style: dashed;
+  cursor: default;
+  opacity: 0.6;
+}
+.map-bar-layers-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(14em, 1fr));
+  gap: 8px 16px;
+  max-height: calc(0.7 * var(--vh-eff));
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, 8px);
+}
+.map-bar-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.map-bar-group > legend {
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.08em);
+  color: var(--label-color, var(--text-faint));
+}
+.map-bar-layer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: calc(12.5px * var(--text-scale));
+}
+.map-bar-layer[data-unavailable] > label {
+  border-bottom: var(--hairline, 1px) dashed var(--border);
+  color: var(--text-faint);
+}
+.map-bar-layer-why {
+  font-size: calc(11px * var(--text-scale));
+  color: var(--text-faint);
+}
+.map-bar-layer > input[type='range'] {
+  width: 6em;
+}
+
+/* THE MUF AT YOUR QTH (components/connect/ConditionsMap): a card over the map's top right while the MUF rings are
+   drawn. The figure is a reading, so it is in the readout ink; nothing else is coloured. */
+.connect-map:has(> .map-muf-card) {
+  position: relative;
+}
+.map-muf-card {
+  position: absolute;
+  top: 44px;
+  /* Clear of the map's folded Conditions rail, which keeps the right edge. */
+  right: 3rem;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 18em;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, 8px);
+  pointer-events: none;
+}
+.map-muf-card-head {
+  font-size: var(--label-size, calc(11px * var(--text-scale)));
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.08em);
+  color: var(--label-color, var(--text-faint));
+}
+.map-muf-card-value {
+  font-family: var(--font-readout, var(--font-mono));
+  font-size: calc(24px * var(--text-scale));
+  color: var(--readout, var(--text));
+}
+.map-muf-card-line {
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+
+/* A BOX ON A BOARD READS AS IT DOES IN CONNECT'S LAYOUTS. styles.css fits the Space Wx gauges and the Band
+   Advisor's rows to a box under `.connect .pane-body`; a board's cell is not inside `.connect`, so without
+   these the gauges stood one per row (the strip is also a `.panel`, whose flex display wins) and a Space Wx
+   box took a whole column. Here a cell is wider than Connect's rail, so the gauges stand three to a row; the
+   rest is Connect's, value for value. */
+.conditions-cell .pane-body .swx-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.conditions-cell .pane-body .swx-vu {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.conditions-cell .pane-body .swx-head {
+  flex-wrap: wrap;
+}
+.conditions-cell .pane-body .ba-row {
+  grid-template-columns: 40px 1fr 78px;
+}
+.conditions-cell .pane-body .ba-dir,
+.conditions-cell .pane-body .ba-people {
+  display: none;
+}
+.conditions-cell .pane-body .ba-reason {
+  grid-column: 1 / -1;
+  font-size: var(--fs-micro);
+  color: var(--text-faint);
+}
+.conditions-cell .pane-body .ba-rows {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+/* THE MAP'S CELL IS A BOX LIKE ITS NEIGHBOURS: the boxes' own line and corner round the map and its toolbar. */
+.conditions-cell > .connect-map {
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius));
+  overflow: hidden;
+}
+/* With no grid set the map is one message: it stands in the middle of its cell, not at the top of a tall one. */
+.conditions-cell > .connect-map > .map-view:not([data-projection]) {
+  justify-content: center;
+}
+/* Over the board, the Layers menu is lifted like every other menu. */
+.conditions-mapbar .map-bar-layers-pop {
+  box-shadow: var(--elev-2);
+}

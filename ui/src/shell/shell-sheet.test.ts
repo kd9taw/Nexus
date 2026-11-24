@@ -210,14 +210,20 @@ describe('readability floors in the chrome: 12 px text, 28 px controls', () => {
 })
 
 describe('the side stage', () => {
-  it('is a column of its own after the screen, never an overlay; empty, it takes no room', () => {
-    const { q } = mount('xxl')
+  it.each(VIEWPORT_TIERS)('[data-viewport=%s] a slot after the screen: what it holds is the shell’s own column, in flow, never an overlay; empty, it takes no room', (vp) => {
+    const { q } = mount(vp)
     const stage = q('.shell-stage')
     expect(q('.shell').lastElementChild).toBe(stage)
-    expect(css(stage, 'position'), 'in flow beside the screen').toBeNull()
     expect(css(stage, 'display'), 'empty and hidden').toBe('none')
     stage.removeAttribute('hidden')
-    expect(css(stage, 'display')).not.toBe('none')
-    expect(css(stage, 'flex')).toBe('0 0 auto')
+    stage.setAttribute('data-stage', vp === 'xxl' || vp === 'xxxl' ? 'full' : 'narrow')
+    // A slot: no box of its own, so the column it holds is the shell's flex item, sized as the rail always was.
+    expect(css(stage, 'display')).toBe('contents')
+    stage.innerHTML = '<section class="dash-rail"><div class="dash-rail-col"></div></section>'
+    const col = q('.dash-rail')
+    // Its basis is `--dash-rail-w` (the fitted width the rail writes inline; this reads the sheet's fallback).
+    expect(css(col, 'flex'), 'the column’s width is its fitted width, shrinking first').toBe('0 1 300px')
+    expect(css(col, 'position'), 'in flow beside the screen').toBe('relative')
+    expect(css(col, 'min-width')).toBe('200px')
   })
 })

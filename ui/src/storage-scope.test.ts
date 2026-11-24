@@ -47,6 +47,9 @@ export const PER_SURFACE = [
   // The boards each frame keeps and which one it shows (features/boards/boardStore): what THIS window is
   // arranged as. A pop-out opens on the main window's boards and keeps its own from its first change.
   'nexus.boards',
+  // Conditions' board record (features/conditions/conditionsBoardState): the board THIS window shows, the
+  // operator's changes beside each factory board and the personal board migrated from its old layout.
+  'nexus.conditions.boards',
   // Which tab each tabbed cell of a board shows (features/boards/boardTabs): UI state of THIS window, never
   // the board's, like the Awards view's tab below.
   'nexus.boards.tabs',
@@ -123,6 +126,11 @@ export const PER_SURFACE = [
   'nexus.dashrail.config',
   'nexus.dashrail.sections',
   'nexus.dashrail.width',
+  // The side stage the rail stands on (features/dashRail, features/conditions/conditionsBoardState): the full
+  // stage's width, the board it shows, and its own Conditions record — statements about THIS window.
+  'nexus.stage.board',
+  'nexus.stage.conditions',
+  'nexus.stage.width',
   'nexus.decodes.filter',
   // The Phone cockpit's Needed pane's own filter record (#345). The board's `neededFilters`
   // under another name, for the same reason: what THIS board shows. Never that key — a chip in
@@ -581,6 +589,8 @@ function sources(dir: string, out: string[] = []): string[] {
 const INDIRECT: Record<string, string[]> = {
   'usePaneWidths.ts:key': ['tempo-right-rail-w', 'tempo-left-rail-w'],
   'components/ConnectView.tsx:key': ['nexus.connect.intent'],
+  // Conditions' board record: the screen's own, or the side stage's (components/ConditionsScreen `stage`).
+  'features/conditions/conditionsBoardState.ts:key': ['nexus.conditions.boards', 'nexus.stage.conditions'],
   // The Spots view's remembered modes and bands: the hook that keeps them, and the Pop out's hand-off
   // (SpotsPanel's REMEMBERED_FILTERS), which reads the view's copy and writes the window's.
   'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands'],
@@ -852,6 +862,11 @@ describe('call sites agree with the classification', () => {
     ]) {
       expect(readFileSync(join(SRC, file), 'utf8')).toContain(`storageKey="${key}"`)
     }
+    // Conditions' board record: the default is the screen's key, and the stage's is the one other.
+    const cond = readFileSync(join(SRC, 'features/conditions/conditionsBoardState.ts'), 'utf8')
+    expect(cond).toContain("const KEY = 'nexus.conditions.boards'")
+    expect(cond).toContain("export const STAGE_RECORD_KEY = 'nexus.stage.conditions'")
+    expect(cond).toContain('export type RecordKey = typeof KEY | typeof STAGE_RECORD_KEY')
     // The Spots view's remembered lists: each key is passed to the hook, and named in the hand-off's list.
     const spotsBoard = readFileSync(join(SRC, 'components/SpotsPanel.tsx'), 'utf8')
     for (const k of INDIRECT['useRememberedList.ts:key']) {

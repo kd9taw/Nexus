@@ -126,12 +126,12 @@ async function choose(value: string) {
 }
 
 describe('the Map style row', () => {
-  it('is in Connect’s Layers panel, on Atlas, with Atlas and Dark', async () => {
+  it('is in Connect’s Layers panel, on Atlas, with Atlas, Dark and Night', async () => {
     await open()
     const panel = screen.getByRole('combobox', { name: 'Map style' }).closest('.map-layers') as HTMLElement
     expect(panel).not.toBeNull()
     expect(within(panel).getByRole('combobox', { name: 'Map style' })).toBe(pick())
-    expect(options()).toEqual(['atlas', 'dark'])
+    expect(options()).toEqual(['atlas', 'dark', 'night'])
     expect(pick().value).toBe('atlas')
     expect(paintsIn(STANDARD_MAP)).toBe(true)
   })
@@ -203,7 +203,7 @@ describe('a dark built-in theme keeps its own map until the operator picks one',
   it('no pick paints the theme’s map, and the row offers it', async () => {
     await act(wearLagoon)
     await open()
-    expect(options()).toEqual(['theme', 'atlas', 'dark'])
+    expect(options()).toEqual(['theme', 'atlas', 'dark', 'night'])
     expect(pick().value).toBe('theme')
     expect(paintsIn(lagoon)).toBe(true)
   })

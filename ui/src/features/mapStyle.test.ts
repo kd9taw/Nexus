@@ -32,7 +32,7 @@ import {
   type Mode,
   type Rgb,
 } from '../cssCascade'
-import { MAP_TOKENS, SKINS, STANDARD_MAP, type MapToken } from './skins'
+import { MAP_TOKENS, SKINS, STANDARD_MAP, skinOf, type MapToken } from './skins'
 import {
   DARK_MAP,
   MAP_STYLES,
@@ -40,6 +40,7 @@ import {
   mapPaletteFor,
   mapStyleOf,
   mapStyleOptions,
+  effectiveMapStyle,
   mapStylePick,
   mapStyleShown,
   saveMapStyle,
@@ -55,8 +56,8 @@ afterEach(() => {
 })
 
 describe('the pick is a validated enum, clamped on load', () => {
-  it('names exactly Atlas and Dark', () => {
-    expect([...MAP_STYLES]).toEqual(['atlas', 'dark'])
+  it('names exactly Atlas, Dark and Night', () => {
+    expect([...MAP_STYLES]).toEqual(['atlas', 'dark', 'night'])
   })
 
   it('reads back what was saved, per window', () => {
@@ -138,10 +139,33 @@ describe('precedence: a pick wins, no pick is the theme’s map', () => {
   })
 
   it('the control offers the theme’s own map only where the theme brings one', () => {
-    expect(mapStyleOptions(null)).toEqual(['atlas', 'dark'])
-    expect(mapStyleOptions(paper.id)).toEqual(['atlas', 'dark'])
+    expect(mapStyleOptions(null)).toEqual(['atlas', 'dark', 'night'])
+    expect(mapStyleOptions(paper.id)).toEqual(['atlas', 'dark', 'night'])
     expect(midnight.map).toBeDefined()
-    expect(mapStyleOptions(midnight.id)).toEqual(['theme', 'atlas', 'dark'])
+    expect(mapStyleOptions(midnight.id)).toEqual(['theme', 'atlas', 'dark', 'night'])
+  })
+
+  it('Night is the default under the near-black palette: no pick paints Night on the dark theme, Atlas on the light', () => {
+    expect(effectiveMapStyle(null, null, 'dark')).toBe('night')
+    expect(mapPaletteFor(effectiveMapStyle(null, null, 'dark'))).toEqual(skinOf('console')!.map)
+    expect(effectiveMapStyle(null, null, 'light')).toBeNull()
+    expect(effectiveMapStyle(null, 'console', 'light')).toBe('night')
+    // A dark built-in theme with a map of its own keeps it; a pick always wins.
+    expect(effectiveMapStyle(null, midnight.id, 'dark')).toBeNull()
+    expect(effectiveMapStyle('atlas', null, 'dark')).toBe('atlas')
+    // The control shows Night there, choosing Night stores no pick, and Atlas becomes a pick of its own.
+    expect(mapStyleShown(null, null, 'dark')).toBe('night')
+    expect(mapStylePick('night', null, 'dark')).toBeNull()
+    expect(mapStylePick('atlas', null, 'dark')).toBe('atlas')
+  })
+
+  it('Night is the Console theme’s map, offered under every theme; under Console it is that theme’s own, so no pick', () => {
+    expect(mapPaletteFor('night')).toEqual(skinOf('console')!.map)
+    expect(mapStyleOptions('console')).toEqual(['atlas', 'dark', 'night'])
+    expect(mapStyleShown(null, 'console')).toBe('night')
+    expect(mapStylePick('night', 'console')).toBeNull()
+    expect(mapStylePick('night', null)).toBe('night')
+    expect(mapStylePick('atlas', 'console')).toBe('atlas')
   })
 
   it('the control shows what the map paints', () => {
