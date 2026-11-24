@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|overlaystop
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -221,6 +221,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on one line) that must be caught; and the prompt to log's Prop mode taking
                         its whole row, wide enough for its longest name, on the supported screens
                         (ui/probe/stopabove-probe.mjs; it builds nothing)
+  --desktop overlaystop the RTTY, PSK and JTTY frames at every matrix screen with nothing, the dock's
+                        Set panel, its open log form and both open, at the frame's top, middle and
+                        end: every stop control inside the window and topmost (its centre and 90 %
+                        of a 9 × 5 grid its own or its mirror's), with a plain box planted over
+                        Stop TX as the control that must be caught (ui/probe/overlaystop-probe.mjs;
+                        it builds nothing)
   --desktop menustop    with a menu open (Help, and the band pill's where the screen draws it),
                         on the Logbook and on Operate at 700×800 (xs) and 2560×1440 (xl): one
                         real click on Stop TX stops once, closes the menu and leaves the keyboard
@@ -448,13 +454,13 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe), `areamenu` (its quick lists) and `ftdock` are APPENDED, so no probe before them changed
-# shard; fold them into the next re-cut.
+# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock` and `overlaystop` are APPENDED, so no probe
+# before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock)
+  callcard rotor jtty shell areamenu ftdock overlaystop)
 
 SCENARIO='stream'
 SHARD=''
@@ -577,6 +583,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = opchip ] && exec node "$ROOT/ui/probe/opchip-probe.mjs"
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
+  [ "$DESKTOP" = overlaystop ] && exec node "$ROOT/ui/probe/overlaystop-probe.mjs"
   [ "$DESKTOP" = overflow ] && exec node "$ROOT/ui/probe/overflow-probe.mjs"
   [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
   [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
