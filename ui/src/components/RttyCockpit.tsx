@@ -712,7 +712,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // The tuning scope (⊞ `tuning`). `keyed` is the waterfall's own: our over, a latched stream or a
   // tune. Its nudges net through `rtty_net`, which moves the AFSK transmit tone as well as the
   // decoder, so they are off while keyed (RttyTuningScope.tsx).
-  const tuningScope = (close?: { onRemove?: () => void; hideNote?: string }) => (
+  const tuningScope = (close?: { onRemove?: () => void; hideNote?: string }, free = false) => (
     <RttyTuningScope
       active={active}
       armed={armed}
@@ -723,6 +723,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         void rttyNet(hz).then(setRtty).catch(() => {})
       }}
       closeProps={close}
+      free={free}
     />
   )
   const latchedRef = useRef(latched)
@@ -1546,7 +1547,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         />
       ) : null,
       waterfall: shown('scope') ? waterfallEl : null,
-      rttyTuning: shown('tuning') ? tuningScope(closeProps('tuning')) : null,
+      rttyTuning: shown('tuning') ? <div className="rtty-tuning-cell">{tuningScope(closeProps('tuning'), true)}</div> : null,
       rfScope: shown('rfScope') ? rfScopeEl : null,
       rttyStream: shown('stream') ? (
         <CockpitPaneFrame title={t('rtty.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
@@ -1569,14 +1570,14 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       ),
       spotsBoard:
         snap && spotsFeed ? (
-          <CockpitPaneFrame title={t('phone.pane.spots.title')} paneId="spots">
+          <CockpitPaneFrame title={t('phone.pane.spots.title')} paneId="spotsBoard">
             <div className="np-pane">
               <SpotsPanel {...spotsFeed.board} spots={spotsFeed.rows} pane={{ scope: RTTY_SPOTS_SCOPE, modes: RTTY_SPOT_MODES, band: snap.radio.band }} fieldDay={snap.fieldDay ?? null} />
             </div>
           </CockpitPaneFrame>
         ) : null,
       neededBoard: neededBoard ? (
-        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="needed">
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="neededBoard">
           <div className="np-pane">
             <NeededPanel {...neededBoard} pane={{ filterKey: RTTY_NEEDED_FILTERS, modes: RTTY_NEEDED_MODES }} />
           </div>

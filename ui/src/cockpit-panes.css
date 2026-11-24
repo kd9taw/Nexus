@@ -1916,12 +1916,17 @@
   white-space: nowrap;
 }
 /* RTTY'S TUNING SCOPE IN THE FRAME'S HEAD (the `rttyTuning` widget): its square is capped by the height of the box it
-   stands in (`100cqh`, `.rtty-tuning-box` above), which in the cockpit is the waterfall's row; in the frame it is the
-   widget's own box, sized by the head's row, so that box is the size container. The column has the whole cell, not
-   45 % of a row it shares with the waterfall: the board's column already gives the waterfall the larger share. */
-.board-widget[data-widget='rttyTuning'] {
+   stands in (`100cqh`, `.rtty-tuning-box` above), which in the cockpit is the waterfall's row; in the frame it is its
+   cell (`.rtty-tuning-cell`, the widget's whole box, sized by the head's row), so the cell is the size container. The
+   column has the whole cell (`.rtty-tuning-free`), not 45 % of a row it shares with the waterfall: the board's column
+   already gives the waterfall the larger share. */
+.rtty-tuning-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
   container-type: size;
 }
-.board-widget[data-widget='rttyTuning'] > .rtty-tuning {
+.rtty-tuning-free {
   max-width: none;
 }

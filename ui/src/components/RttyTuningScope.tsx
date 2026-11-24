@@ -78,6 +78,7 @@ export function RttyTuningScope({
   spaceHz,
   onNet,
   closeProps,
+  free = false,
 }: {
   /** False while the cockpit is kept alive behind another screen: no poll. */
   active: boolean
@@ -91,6 +92,8 @@ export function RttyTuningScope({
   onNet: (hz: number) => void
   /** The column's own ✕ when it carries its own head; omitted inside a frame that has one. */
   closeProps?: { onRemove?: () => void; hideNote?: string }
+  /** In a board frame's head: the column has its whole cell (`.rtty-tuning-free`), not 45 % of a row it shares. */
+  free?: boolean
 }) {
   const [scope, setScope] = useState<RttyScope | null>(null)
   const [unavailable, setUnavailable] = useState(false)
@@ -296,7 +299,7 @@ export function RttyTuningScope({
   const plate = !armed ? t('rtty.tuning.disarmed') : keyed ? t('rtty.tuning.keyed') : null
   const title = t('rtty.tuning.title')
   return (
-    <div className="rtty-tuning" role="group" aria-label={title}>
+    <div className={`rtty-tuning${free ? ' rtty-tuning-free' : ''}`} role="group" aria-label={title}>
       {/* The square (cockpit-panes.css): the window's share, capped by the strip's height where the
           operator drags the strip shorter, and the picture is drawn as the largest square that fits. Its
           ✕ sits in its corner rather than on a head row of its own, which would cost the picture. */}
