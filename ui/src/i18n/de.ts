@@ -7579,6 +7579,7 @@ export const DE: PartialCatalog = {
   "digital.dock.set.label": "Satz ▾",
   "digital.dock.set.title": "Tastensatz und seine Werkzeuge zeigen",
   "digital.dock.set.close": "Werkzeuge des Tastensatzes ausblenden",
+  "digital.dock.set.aria": "Werkzeuge des Tastensatzes",
   "digital.dock.form.openNote": "Das vollständige Formular ist oben geöffnet",
   "digital.dock.form.pinned": "Die Contest-Eingabe bleibt offen, solange ein Contest läuft",
   "digital.dock.form.close": "Vollständiges Log-Formular schließen",

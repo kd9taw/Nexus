@@ -8181,6 +8181,7 @@ export const JA: PartialCatalog = {
   "digital.dock.set.label": "セット ▾",
   "digital.dock.set.title": "キーセットとツールを表示",
   "digital.dock.set.close": "キーセットのツールを隠す",
+  "digital.dock.set.aria": "キーセットのツール",
   "digital.dock.form.openNote": "完全なフォームは上に開いています",
   "digital.dock.form.pinned": "コンテスト中はコンテスト入力が開いたままです",
   "digital.dock.form.close": "完全なログフォームを閉じる",

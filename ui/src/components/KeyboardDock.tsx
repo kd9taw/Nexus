@@ -19,7 +19,7 @@
 //     keys then have the whole grid, eight columns, so a key's text has half as much width again.
 //   · THE SEND LINE IS THE KEEP ROW (`.cockpit-txdock-keep`), a direct child, so where the transmit strip folds the dock
 //     into the flow (CockpitTxStrip decideFold) it is the row that stays parked, with Esc Stop and the latch in it.
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { t } from '../i18n'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
@@ -74,6 +74,9 @@ export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = fals
   const form = keyboardDockForm(tier)
   const home = fixedOnLine && form !== 'stack' ? 'line' : fixedHome(tier, keyCount)
   const [setOpen, setSetOpen] = useState(false)
+  const setPanelId = useId()
+  const setPanel = useRef<HTMLDivElement>(null)
+  useFormRoom(setPanel, setOpen && fixed != null && home === 'send')
   return (
     <section
       className={`cockpit-txdock kbd-dock${editing ? ' cockpit-txdock-editing' : ''}`}
@@ -89,13 +92,21 @@ export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = fals
         {keys}
         {fixed != null && home === 'keys' && <div className="kbd-fixed">{fixed}</div>}
       </div>
-      {fixed != null && home === 'send' && setOpen && <div className="kbd-set-panel">{fixed}</div>}
+      {fixed != null && home === 'send' && setOpen && (
+        // A dialog to the stop layer (components/StopLayer): a stop control this panel covers gets its mirror above
+        // it, as under every overlay. Not modal: the page behind stays live. Its height is capped at the room under
+        // the transmit strip, as the open log form's is (keyboardDock.css).
+        <div id={setPanelId} className="kbd-set-panel" role="dialog" aria-label={t('digital.dock.set.aria')} ref={setPanel}>
+          {fixed}
+        </div>
+      )}
       <div className={`cockpit-txdock-keep kbd-send ${sendClass}`.trim()}>
         {fixed != null && home === 'send' && (
           <button
             type="button"
             className={`kbd-set-btn${setOpen ? ' on' : ''}`}
             aria-expanded={setOpen}
+            aria-controls={setOpen ? setPanelId : undefined}
             onClick={() => setSetOpen((o) => !o)}
             title={setOpen ? t('digital.dock.set.close') : t('digital.dock.set.title')}
           >

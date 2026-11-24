@@ -2989,6 +2989,7 @@ export const IT: PartialCatalog = {
   "digital.dock.set.label": "Set ▾",
   "digital.dock.set.title": "Mostra il set di tasti e i suoi strumenti",
   "digital.dock.set.close": "Nascondi gli strumenti del set di tasti",
+  "digital.dock.set.aria": "Strumenti del set di tasti",
   "digital.dock.form.openNote": "Il modulo completo è aperto sopra",
   "digital.dock.form.pinned": "L’inserimento contest resta aperto mentre il contest è in corso",
   "digital.dock.form.close": "Chiudi il modulo completo",

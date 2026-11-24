@@ -3050,6 +3050,7 @@ export const RU: PartialCatalog = {
   "digital.dock.set.label": "Набор ▾",
   "digital.dock.set.title": "Показать набор клавиш и его инструменты",
   "digital.dock.set.close": "Скрыть инструменты набора клавиш",
+  "digital.dock.set.aria": "Инструменты набора клавиш",
   "digital.dock.form.openNote": "Полная форма открыта выше",
   "digital.dock.form.pinned": "Ввод для соревнования открыт, пока идёт соревнование",
   "digital.dock.form.close": "Закрыть полную форму журнала",

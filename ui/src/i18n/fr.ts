@@ -5280,6 +5280,7 @@ export const FR: PartialCatalog = {
   "digital.dock.set.label": "Jeu ▾",
   "digital.dock.set.title": "Afficher le jeu de touches et ses outils",
   "digital.dock.set.close": "Masquer les outils du jeu de touches",
+  "digital.dock.set.aria": "Outils du jeu de touches",
   "digital.dock.form.openNote": "Le formulaire complet est ouvert au-dessus",
   "digital.dock.form.pinned": "La saisie de concours reste ouverte pendant un concours",
   "digital.dock.form.close": "Fermer le formulaire complet",

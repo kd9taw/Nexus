@@ -138,6 +138,12 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 -6px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+  overflow-y: auto;
+}
+/* Standing on the dock's top edge, no taller than the room under the transmit strip (`--kbd-form-room`, measured as
+   for the open log form; with no measurement it has no height at all): it cannot reach Stop TX. */
+.kbd-dock:not([data-fold='on']) .kbd-set-panel {
+  max-height: var(--kbd-form-room, 0px);
 }
 
 /* The log: one line, the whole form upward behind Form ▴, or (folded) the whole form in the flow. */

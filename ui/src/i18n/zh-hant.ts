@@ -2909,6 +2909,7 @@ export const ZH_HANT: PartialCatalog = {
   "digital.dock.set.label": "組 ▾",
   "digital.dock.set.title": "顯示按鍵組及其工具",
   "digital.dock.set.close": "隱藏按鍵組工具",
+  "digital.dock.set.aria": "按鍵組工具",
   "digital.dock.form.openNote": "完整表單已在上方開啟",
   "digital.dock.form.pinned": "比賽進行時比賽輸入保持開啟",
   "digital.dock.form.close": "關閉完整日誌表單",

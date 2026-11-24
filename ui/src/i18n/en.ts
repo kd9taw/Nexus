@@ -12922,6 +12922,7 @@ export const EN = {
   'digital.dock.set.label': 'Set ▾',
   'digital.dock.set.title': 'Show the key set and its tools',
   'digital.dock.set.close': 'Hide the key set\'s tools',
+  'digital.dock.set.aria': 'The key set’s tools',
   'digital.dock.form.openNote': 'The full form is open above',
   'digital.dock.form.pinned': 'The contest entry stays open while a contest runs',
   'digital.dock.form.close': 'Close the full log form',

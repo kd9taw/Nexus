@@ -117,6 +117,15 @@ describe('the keyboard dock', () => {
     expect(own.map((b) => b.className).sort()).toEqual(['kbd-log-formbtn', 'kbd-set-btn'])
   })
 
+  it('opens the fixed controls behind Set as a dialog, so the stop layer mirrors any Stop TX it would cover', () => {
+    const { container, getByRole, queryByRole } = dockAt('md')
+    expect(queryByRole('dialog')).toBeNull()
+    fireEvent.click(container.querySelector('.kbd-set-btn')!)
+    const panel = getByRole('dialog', { name: 'The key set\u2019s tools' })
+    expect(panel.classList.contains('kbd-set-panel')).toBe(true)
+    expect(panel.textContent).toContain('Everyday')
+  })
+
   it('opens the whole log form behind Form, and a pinned form stays open', () => {
     const { container, getByRole } = render(<DockLog><div>form</div></DockLog>)
     const box = container.querySelector('.kbd-log')!
@@ -196,6 +205,17 @@ describe('the keyboard dock sheet', () => {
       expect(css(row, 'flex-shrink'), row.className).toBe('0')
       expect(css(row, 'min-height') ?? 'auto', row.className).toBe('auto')
     }
+  })
+
+  it('caps the open Set panel at the room under the transmit strip, and folded it joins the flow uncapped', () => {
+    const { container } = dockAt('md')
+    fireEvent.click(container.querySelector('.kbd-set-btn')!)
+    const panel = container.querySelector('.kbd-set-panel')!
+    // The cap is the measured room (`--kbd-form-room`); unmeasured, the panel has no height at all.
+    expect(css(panel, 'max-height')).toBe('0px')
+    expect(css(panel, 'overflow-y')).toBe('auto')
+    container.querySelector('.kbd-dock')!.setAttribute('data-fold', 'on')
+    expect(css(panel, 'max-height') ?? 'none').toBe('none')
   })
 
   it('folded by the strip, it is no box: no grid of its own wins over the fold', () => {
