@@ -132,3 +132,12 @@
   gap: var(--space-2);
   padding: var(--space-1) 0;
 }
+
+/* A MODE'S PILLS ON A DIGITAL RADIO LINE (Tempo's TempoFast and TempoDeep): the name and its slot on one row, so the
+   line is one control tall, as RTTY's, PSK's and JTTY's are (two rows took 4 px of the window from the board). */
+.digital-line .cockpit-mode {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-block: 4px;
+}
