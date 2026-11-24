@@ -107,6 +107,10 @@ const TX_VERBS = new Set([
   'atu_tune',
   'arm_stream_mic',
   'release_stream_mic',
+  // The digital frames' senders (the frames' sweep below).
+  'aprs_send_beacon',
+  'aprs_send_message',
+  'js8_send',
 ])
 
 /** Every transmit-path command since `mark`, rendered as `cmd` or `cmd {"key":value}` — the
@@ -138,6 +142,9 @@ async function fire(action: () => void): Promise<string[]> {
 // keyed into a dummy load until the tune watchdog expires. The two clicks are different code
 // paths — `onTune(!radio.tuning)` — so only a backend that remembers can exercise both.
 let tuning = false
+/** The radio's tuner as the snapshot reports it: absent (no tuner, the default every screen above boots on), or there
+ *  and bypassed (`false`), for the frames' ATU and APRS's Tune, which App hands the strip only with a tuner. */
+let atuAnswer: boolean | undefined = undefined
 /** What `get_settings` answers. Null (no settings file) everywhere but the one screen that needs a
  *  switch in it: Field Day is drawn only with its master switch (`fdActive`) on. */
 let settingsAnswer: unknown = null
@@ -249,7 +256,7 @@ const js8State = {
 function respond(cmd: string, args?: Record<string, unknown>): unknown {
   if (cmd === 'set_tune') tuning = args?.on === true
   if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq)$/.test(cmd)) {
-    return { ...snapshot, radio: { ...snapshot.radio, tuning } }
+    return { ...snapshot, radio: { ...snapshot.radio, tuning, ...(atuAnswer === undefined ? {} : { atu: atuAnswer }) } }
   }
   if (/^(get_rtty_state|rtty_)/.test(cmd)) return rttyState
   if (/^(get_psk_state|psk_)/.test(cmd)) return pskState
@@ -301,6 +308,7 @@ beforeEach(() => {
   pastTheSwitch()
   bridgeCalls.length = 0
   tuning = false
+  atuAnswer = undefined
   settingsAnswer = null
   // THE WHOLE POINT OF THIS FILE: the real `./api` module, a fake bridge under it.
   window.__TAURI_INTERNALS__ = {
@@ -1307,3 +1315,117 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
     expect(within(document.querySelector<HTMLElement>('header.shell-bar')!).queryByRole('button', { name: STOP_TX })).toBeNull()
   })
 })
+
+// ── the board frames' strips, every one ───────────────────────────────────────────────────────
+//
+// Every screen in a digital board frame draws App's or its cockpit's handlers into ONE strip (DigitalStrip):
+// TX On/Off, Tune, ATU, Stop TX. A frame that wired one control to another's handler (Stop TX to the ATU, the latch to
+// nothing) would still render every button, so each is pressed here, in the frame's own strip, and must send exactly
+// its own command, once. Tune only where the radio reports a tuner on APRS (App hands it `onTune` only then; without
+// one it is drawn disabled and has no handler). The senders the frames moved (APRS's Send beacon and Send message,
+// JS8's Send) are pressed too.
+const FRAMES: Array<{ view: string; area: 'dx' | 'msg'; frame: string; stop: string[] }> = [
+  { view: 'rtty', area: 'dx', frame: 'rtty', stop: ['rtty_stop', 'halt_tx'] },
+  { view: 'psk', area: 'dx', frame: 'psk', stop: ['psk_stop', 'halt_tx'] },
+  { view: 'jtty', area: 'dx', frame: 'jtty', stop: ['halt_tx'] },
+  { view: 'sstv', area: 'dx', frame: 'sstv', stop: ['halt_tx'] },
+  { view: 'chat', area: 'msg', frame: 'tempo', stop: ['halt_tx'] },
+  { view: 'aprs', area: 'dx', frame: 'aprs', stop: ['halt_tx'] },
+  { view: 'js8', area: 'dx', frame: 'js8', stop: ['halt_tx'] },
+]
+/** A button by name in the frame's own transmit strip (the strip is a direct child of the frame). */
+async function stripButton(frame: string, name: RegExp): Promise<HTMLButtonElement> {
+  let found: HTMLButtonElement | undefined
+  await waitFor(() => {
+    const strip = document.querySelector<HTMLElement>(`main.board-frame[data-frame="${frame}"] > .cockpit-txstrip`)
+    expect(strip, `${frame}: the frame's strip is not on screen`).not.toBeNull()
+    found = within(strip!).getAllByRole('button', { name, hidden: true }).find((b) => b.closest('[hidden]') == null) as HTMLButtonElement
+    expect(found, `${frame}: no ${name} in the strip`).toBeDefined()
+  })
+  return found!
+}
+
+describe('the board frames: each strip control sends exactly its own command', () => {
+  it.each(FRAMES.map((f) => [f.frame, f] as const))('%s', async (_name, f) => {
+    everySectionOn()
+    atuAnswer = false
+    await mountOn(f.view, f.area)
+    const stop = await stripButton(f.frame, STOP_TX)
+    expect(await fire(() => fireEvent.click(stop))).toEqual(f.stop)
+    const latch = await stripButton(f.frame, TX_LATCH)
+    expect(await fire(() => fireEvent.click(latch))).toEqual(['set_tx_enabled {"enabled":false}'])
+    const atu = await stripButton(f.frame, /^atu/i)
+    expect(atu.disabled, `${f.frame}: ATU is disabled with a tuner reported`).toBe(false)
+    expect(await fire(() => fireEvent.click(atu))).toEqual(['atu_tune'])
+    const tune = await stripButton(f.frame, TUNE)
+    expect(tune.disabled, `${f.frame}: Tune is disabled with a tuner reported`).toBe(false)
+    expect(await fire(() => fireEvent.click(tune))).toEqual(['set_tune {"on":true}'])
+  })
+
+  it('APRS without a tuner: Tune is drawn, disabled, and sends nothing', async () => {
+    everySectionOn()
+    await mountOn('aprs')
+    const tune = await stripButton('aprs', TUNE)
+    expect(tune.disabled).toBe(true)
+    const m = mark()
+    fireEvent.click(tune)
+    await pause(200)
+    expect(firedSince(m)).toEqual([])
+    // …and the rest of its strip still answers.
+    const stop = await stripButton('aprs', STOP_TX)
+    expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+  })
+
+  it("APRS's Send beacon and Send message each send their own packet", async () => {
+    everySectionOn()
+    await mountOn('aprs')
+    const dock = await waitFor(() => {
+      const d = document.querySelector<HTMLElement>('main.board-frame[data-frame="aprs"] > .cockpit-txdock')
+      expect(d).not.toBeNull()
+      return d!
+    })
+    const msgLine = dock.querySelector<HTMLElement>('.aprs-dock-message')!
+    const [to, text] = within(msgLine).getAllByRole('textbox') as HTMLInputElement[]
+    fireEvent.change(to, { target: { value: 'W1AW' } })
+    fireEvent.change(text, { target: { value: 'hello' } })
+    expect(await fire(() => fireEvent.click(within(msgLine).getByRole('button', { name: /send message/i })))).toEqual([
+      'aprs_send_message {"addressee":"W1AW","text":"hello"}',
+    ])
+    // The beacon's position stands behind Edit ▴ below lg; open it, fill it, send.
+    const beacon = dock.querySelector<HTMLElement>('.aprs-dock-beacon')!
+    const edit = within(beacon).getByRole('button', { name: /edit/i })
+    if (dock.querySelector('.aprs-dock-beacon .aprs-dock-fields') == null) fireEvent.click(edit)
+    const fields = await waitFor(() => {
+      const el = dock.querySelector<HTMLElement>('.aprs-dock-fields')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const [lat, lon] = within(fields).getAllByRole('textbox') as HTMLInputElement[]
+    fireEvent.change(lat, { target: { value: '42.1' } })
+    fireEvent.change(lon, { target: { value: '-87.9' } })
+    const fired = await fire(() => fireEvent.click(within(beacon).getByRole('button', { name: /send beacon/i })))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^aprs_send_beacon /)
+    expect(fired[0]).toContain('"lat":42.1')
+  })
+
+  it("JS8's Send sends what the box holds to the call in To", async () => {
+    everySectionOn()
+    await mountOn('js8')
+    const keep = await waitFor(() => {
+      const k = document.querySelector<HTMLElement>('main.board-frame[data-frame="js8"] > .cockpit-txdock > .cockpit-txdock-keep')
+      expect(k).not.toBeNull()
+      return k!
+    })
+    fireEvent.change(within(keep).getByRole('combobox', { name: /addressee/i }), { target: { value: 'W1AW' } })
+    const box = keep.querySelector<HTMLInputElement>('input.js8-compose')
+    expect(box, 'the compose box').not.toBeNull()
+    fireEvent.change(box!, { target: { value: 'HELLO' } })
+    const send = within(keep).getByRole('button', { name: /^send$/i }) as HTMLButtonElement
+    await waitFor(() => expect(send.disabled).toBe(false))
+    const fired = await fire(() => fireEvent.click(send))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^js8_send /)
+  })
+})
+
