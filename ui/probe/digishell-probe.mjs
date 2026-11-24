@@ -129,13 +129,18 @@ const SHORTEST_MENU_PX = 60
 const PLANT = ".cockpit-header-pinned, .cockpit-header-pinned[data-pin='off'] { position: sticky !important; top: 0 !important; z-index: 9 !important }"
 const NO_LIFT = ".cockpit-header-pinned[data-menu='open'] { z-index: 4 !important }"
 const NO_FOLD = ".cockpit-txdock[data-fold='on'] { display: flex !important } .cockpit-txdock-keep[data-fold='on'] { position: static !important; padding: 0 !important; border: 0 !important }"
-const NO_CLAMP = '.panels-menu-pop { translate: none !important }'
+/** Check 4's plant: the menu's own clamp undone and the menu pushed past the window's right edge. Removing the clamp alone
+ *  left a ⊞ menu in the shell's row inside the window (its natural place fits), so the control could not fail once every
+ *  screen here stood in a board frame; pushed out, the overhang is what check 4 must see. */
+const NO_CLAMP = '.panels-menu-pop { translate: 60vw 0 !important }'
 /** Check 1's plant on a screen whose header scrolls (no screen left pins its own): the header forced to stick on top. */
 const PLANT_ANY = '.cockpit-header { position: sticky !important; top: 0 !important; z-index: 9 !important }'
 const OVER_STOP = '.panels-menu-pop { position: fixed !important; top: 5% !important; bottom: 5% !important; left: 5% !important; right: 5% !important; width: auto !important; max-width: none !important; max-height: none !important; translate: none !important }'
 const TINY_MENU = '.panels-menu-pop { max-height: 20px !important }'
 const KEEP_OVER_ALL = ".cockpit-txdock-keep[data-fold='on']::before { content: ''; position: absolute; left: 0; right: 0; top: -900px; bottom: 0 }"
-const NO_FIT = ".panels-menu-pop { max-height: calc(0.7 * var(--vh-eff, 100vh)) !important; top: 100% !important; bottom: auto !important }"
+/** Check 4b's plant: the menu's sizing undone and the menu made taller than the window, opening downward (a 0.7 × window
+ *  cap opening downward from the shell's row still fit; 1.5 × cannot). */
+const NO_FIT = ".panels-menu-pop { max-height: none !important; min-height: calc(1.5 * var(--vh-eff, 100vh)) !important; top: 100% !important; bottom: auto !important; translate: none !important }"
 /** Check 13: a large notice (toastcorner-probe's sentence, with a short action), raised sticky through the real toast bus.
  *  Its body is click-through in the app; here it is made to answer hit tests, so whatever it hides from the eye reads as
  *  covered. */
@@ -935,7 +940,7 @@ try {
   const size5 = [FLOOR_150, '100']
   const m5 = await measureAt('js8', 'main.board-frame[data-frame="js8"]', size5, NO_FIT)
   const caught5 = m5 ? reds(`JS8 at ${tagOf(size5)} (menu sizing removed)`, m5).filter((r) => r.includes('runs past')) : []
-  if (caught5.length === 0) red('CONTROL FAILED — a ⊞ Panels menu sized at 0.7 × the window, opening downward, stayed inside it; check 4b cannot fail')
+  if (caught5.length === 0) red('CONTROL FAILED — a ⊞ Panels menu 1.5 × the window tall, opening downward, stayed inside it; check 4b cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught5[0]} (caught)`)
   const size6 = [BELOW_FLOOR, '100']
   const m6 = await measureAt('rtty', 'main.board-frame[data-frame="rtty"]', size6, OVER_STOP, false, true)
