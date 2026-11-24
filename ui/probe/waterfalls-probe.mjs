@@ -149,7 +149,13 @@ const MEASURE = `(() => {
     // the strip's width is the head's, as the cockpit's strip was the row holding both.
     framed: !!headSeam,
     // The waterfall's own cell in a board frame's head (its widget box): what a waterfall alone in the row fills.
-    cellW: headSeam ? Math.round((strip.closest('.board-widget') ?? strip).getBoundingClientRect().width) : null,
+    cellW: headSeam ? (() => {
+      // The box the waterfall stands in inside its cell (a frame's picture box, its border inside the cell): its
+      // content width, in window px.
+      const box = strip.querySelector('.waterfall-wrap')?.parentElement ?? strip
+      const st = getComputedStyle(box), z = zoomOf(box)
+      return Math.round(box.getBoundingClientRect().width - ((parseFloat(st.borderLeftWidth) || 0) + (parseFloat(st.borderRightWidth) || 0)) * z)
+    })() : null,
     px: { w: Math.round(headSeam ? strip.closest('.board-head').getBoundingClientRect().width : r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), canvasW: Math.round(c.width), canvasH: Math.round(c.height) },
     stops: stops.map((b) => [b.textContent.trim(), reach(b)]),
     ptt: ptt ? reach(ptt) : null,
