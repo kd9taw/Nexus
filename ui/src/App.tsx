@@ -3932,7 +3932,9 @@ function App() {
       // while the window is open, one line stands where the screen was, with Bring it back, and the
       // entry, its operator box and Ctrl+O stay this window's. ContestScreenWindow.tsx has the rest.
       workspace = (
-        <div className="contest-screen">
+        // While a contest runs (the entry and Last contacts drawn), a wide window stands Last contacts beside the
+        // screen (components/sections.css). A class, not a different element, so the screen never re-parents.
+        <div className={snap.fieldDay ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
           {snap.fieldDay && (
             <ContestLargeEntry
               snap={snap}

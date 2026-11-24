@@ -26,7 +26,7 @@
 // binding prints (MODE_FM/MODE_SSB below), and the sky dome's own plate text —
 // those plates are SIZED from the string by the viewBox arithmetic this file
 // documents at length, so they are instrument tick labels, not prose.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import type {
   AppSnapshot,
@@ -104,7 +104,7 @@ import { useFocusReturn } from '../focusReturn'
 import { useTheme } from '../useTheme'
 import { fmtDistanceKm, fmtSpeedKmS, useUnits } from '../units'
 import { SectionToolbar } from './SectionToolbar'
-import { useSatSlots, type SatSlot } from '../features/sections/satSlots'
+import { satSlotsNow, subscribeSatSlots, useSatSlots, type SatSlot } from '../features/sections/satSlots'
 
 interface Props {
   /** Bird to select (map click hand-off). The section follows changes. */
@@ -2373,6 +2373,55 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const globeSlot = place('satGlobe')
   const globeInto = (el: ReactElement) => (globeSlot ? createPortal(el, globeSlot) : el)
   const [satTab, setSatTab] = useState<'schedule' | 'birds' | 'sked'>('schedule')
+  // THE LOG BOX NEVER REMOUNTS AS THE BOARD REARRANGES. A portal whose target changes (the Log place appearing or
+  // going as the window crosses a frame line) mounts its content afresh, and LogEntry holds the contact in its own
+  // state: a contest strip keeps no draft, so during Field Day a half-typed contact was lost, and the caret dropped
+  // out of the box at any time. So on the board the strip is portaled ONCE, into a host of its own that never
+  // changes, and it is the host that moves: into the Log place while one stands, else into its home in the lead's
+  // body (`logHomeRef`, where the strip stood before). It moves the instant a place is named or withdrawn (the
+  // place's own mount/unmount, before the withdrawn place leaves the page), and a box the operator was typing in
+  // gets the focus back. `display: contents`: the host draws no box, so the strip lays out exactly as it did.
+  // THE MOVE IS NOT A BLUR. Chromium fires focusout when a node holding the focus is re-inserted, and the call box's
+  // blur is a commit (it binds a contest serial to the call during Field Day, starts a lookup otherwise): a half-typed
+  // call must not be committed because the window crossed a frame line. So the move uses `moveBefore` where the engine
+  // has it (an atomic move: the focus stays and no focus event fires), and any focusout during the move is stopped at
+  // the host, before the strip's handlers hear it (the fallback engines, which then get the focus handed back).
+  const [logHost] = useState(() => {
+    const el = document.createElement('div')
+    el.className = 'sats-log-host'
+    el.style.display = 'contents'
+    return el
+  })
+  const logHomeRef = useRef<HTMLDivElement>(null)
+  const settleLogHost = useCallback(() => {
+    const to = satSlotsNow().satLog ?? logHomeRef.current
+    if (!to || logHost.parentNode === to) return
+    const active = document.activeElement
+    const typing = active instanceof HTMLElement && logHost.contains(active) ? active : null
+    const hush = (e: FocusEvent) => e.stopPropagation()
+    logHost.addEventListener('focusout', hush, true)
+    try {
+      // `moveBefore` moves only within one document tree: the host's first placement (detached) is an insert.
+      const atomic = (to as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore
+      if (atomic && logHost.isConnected && to.isConnected) atomic.call(to, logHost, null)
+      else to.appendChild(logHost)
+    } finally {
+      logHost.removeEventListener('focusout', hush, true)
+    }
+    if (typing && document.activeElement !== typing) typing.focus({ preventScroll: true })
+  }, [logHost])
+  useLayoutEffect(() => {
+    if (!section) return
+    const off = subscribeSatSlots(settleLogHost)
+    return () => {
+      off()
+      logHost.remove()
+    }
+  }, [section, logHost, settleLogHost])
+  // …and after every render, for the home's first appearance (it mounts with the lead).
+  useLayoutEffect(() => {
+    if (section) settleLogHost()
+  })
 
   // Map click hand-off: follow later clicks too, not just the mount value.
   useEffect(() => {
@@ -4550,7 +4599,6 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const sectionView = () => {
     const passSlot = place('satPass')
     const radioSlot = place('satRadio')
-    const logSlot = place('satLog')
     const birdsSlot = place('satBirds')
     const into = (el: ReactElement, slot: HTMLElement | null) => (slot ? createPortal(el, slot) : el)
     // THE BIRDS TAB stands only on a laptop-wide board (the Pass box beside the schedule, no Birds box): with a Birds
@@ -4640,7 +4688,9 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             </>
           )}
           {into(passBox, passSlot)}
-          {into(logStrip, logSlot)}
+          {/* The Log box's home: its host stands here while the board has no Log place (see `logHost`). */}
+          <div ref={logHomeRef} style={{ display: 'contents' }} />
+          {createPortal(logStrip, logHost)}
           {birdsSlot ? createPortal(birdsList, birdsSlot) : !birdsTab && birdsList}
           {globeSlot && !opened && createPortal(<p className="sats-place-idle">{t('sat.pass.idle')}</p>, globeSlot)}
         </div>

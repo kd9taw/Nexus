@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|satstop
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|satstop|satblur
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -336,6 +336,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         floor, the smallest window and 1080p): the tracking ■ stop is drawn once, in the section
                         toolbar, wholly inside the window and the topmost thing over its whole face, in no tab. A box
                         planted over it must be caught (ui/probe/satstop-probe.mjs; it builds nothing)
+  --desktop satblur     the Satellites section's Log box in the real app, a call half-typed, the window walked across
+                        the board's frame lines and back, with Field Day running and without: the call stays, the caret
+                        stays in the box, and the box's blur (a commit: contest_working, a lookup) is never heard. A real
+                        blur must reach contest_working (ui/probe/satblur-probe.mjs; it builds nothing)
   --desktop opchip      the top bar's operator chip in the real app at 1366×768 at 175 % and at the floor, at 100 %
                         and the fit, in English, French and Russian: turning contest mode on leaves every
                         Stop TX where it stood on FT, Field Day, the Logbook and CW, and the chip shows the
@@ -459,13 +463,13 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe` and `satstop` are APPENDED, so no
+# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `satstop` and `satblur` are APPENDED, so no
 # probe before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe satstop)
+  callcard rotor jtty shell areamenu ftdock radioframe satstop satblur)
 
 SCENARIO='stream'
 SHARD=''
@@ -587,6 +591,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = sstvlayout ] && exec node "$ROOT/ui/probe/sstvlayout-probe.mjs"
   [ "$DESKTOP" = stopvisible ] && exec node "$ROOT/ui/probe/stopvisible-probe.mjs"
   [ "$DESKTOP" = satstop ] && exec node "$ROOT/ui/probe/satstop-probe.mjs"
+  [ "$DESKTOP" = satblur ] && exec node "$ROOT/ui/probe/satblur-probe.mjs"
   [ "$DESKTOP" = opchip ] && exec node "$ROOT/ui/probe/opchip-probe.mjs"
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
