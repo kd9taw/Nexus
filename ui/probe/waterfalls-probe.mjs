@@ -620,11 +620,15 @@ try {
     if (r == null) red('CONTROL FAILED — the radio-scope CW strip passed the 25 % check; check 1 cannot catch a no-scope CW strip opening at 40 %')
     else console.log(`waterfalls-probe: CONTROL — ${r} (caught)`)
   }
-  const step = await measure('js8', LAPTOP, {}, async (evaluate) => {
-    await evaluate(`(() => { const s = document.querySelector('.js8-cockpit > .pane-splitter.horizontal'); s.focus(); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return 1 })()`)
-  })
-  if (!step || defaultRed('JS8 moved one step', step) == null) red('CONTROL FAILED — JS8 with its divider moved off the default passed check 1; the check cannot fail')
-  else console.log(`waterfalls-probe: CONTROL — ${defaultRed('JS8 moved one step', step)} (caught)`)
+  // Check 1's own control, on JS8's cockpit divider. JS8 stands in its board frame now (step six), as every screen on this
+  // probe's list does, so check 1 (the 25 % default) holds no screen and its control has no page to run on. Said, not passed.
+  if (!NO_HEIGHT.has('JS8')) {
+    const step = await measure('js8', LAPTOP, {}, async (evaluate) => {
+      await evaluate(`(() => { const s = document.querySelector('.js8-cockpit > .pane-splitter.horizontal'); s.focus(); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return 1 })()`)
+    })
+    if (!step || defaultRed('JS8 moved one step', step) == null) red('CONTROL FAILED — JS8 with its divider moved off the default passed check 1; the check cannot fail')
+    else console.log(`waterfalls-probe: CONTROL — ${defaultRed('JS8 moved one step', step)} (caught)`)
+  } else console.log('waterfalls-probe: CONTROL — check 1 (the 25 % default) has no screen left to hold: every screen here stands in a board frame')
   const wide = await measure('phone', LAPTOP, {}, async (evaluate) => {
     await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-head [data-widget="radioScope"] { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
   })
