@@ -501,8 +501,8 @@ async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null)
 }
 const MIRROR = [
   ['FT parked line, Stop TX', 'operate', px(BELOW_FLOOR), '100', 'en', 'plain', 'main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, Stop TX', 'sstv', null, '100', null, 'keyedAlarm', 'main.sstv-view .cockpit-txstrip .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '100', null, 'keyedAlarm', 'main.sstv-view .sstv-tx-bar .sstv-tx-stop', 'sstv'],
+  ['SSTV squeezed bar, Stop TX', 'sstv', null, '100', null, 'keyedAlarm', 'main.board-frame[data-frame="sstv"] .cockpit-txstrip .op-btn.stop', 'halts'],
+  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '100', null, 'keyedAlarm', 'main.board-frame[data-frame="sstv"] .sstv-tx-bar .sstv-tx-stop', 'sstv'],
 ]
 /** Where SSTV's bar really squeezes while sending under an alarm, the first of these: the shell's room depends on the top
  *  bar and the header, which other changes move (a top bar that no longer grows for a status message squeezes far less),
@@ -517,7 +517,7 @@ async function squeezedSstv() {
       let m = null
       for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
       await settle(p, await apply(p, STATES.keyedAlarm, 'sstv'))
-      if (await p.evaluate("!!document.querySelector(\"main.sstv-view .sstv-tx-bar[data-squeeze='on']\")")) return [size, loc]
+      if (await p.evaluate("!!document.querySelector(\"main.board-frame[data-frame='sstv'] .sstv-tx-bar[data-squeeze='on']\")")) return [size, loc]
     } finally {
       await p.close()
     }

@@ -110,14 +110,14 @@ const SIZES = [
 ]
 /** CW and Phone at the sizes where their docks were taller than the room left (and two that fit, and the fit). */
 const SMALL = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null]]
-// RTTY, PSK and JTTY stand in their board frames, as FT does: they are check 8's below (the frame has no cockpit header to
+// RTTY, PSK, JTTY and SSTV stand in their board frames, as FT does: they are check 8's below (the frame has no cockpit header to
 // pin, fold under or cover from); the stopvisible probe holds their stops through the frame's scroll.
-const VIEWS = [['SSTV', 'sstv', 'main.sstv-view', SIZES, true], ['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
+const VIEWS = [['CW', 'cw', 'main.cw-cockpit', SMALL, true], ['Phone', 'phone', 'main.phone-cockpit', SMALL, true],
   ['JS8', 'js8', 'main.js8-cockpit', SMALL, true]]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })
 /** Check 8's other screens, the ones in a board frame, whose ⊞ Panels is in the shell's row: FT (it has no
- *  `.cockpit-txstrip`), RTTY, PSK and JTTY. */
-const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]'], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]'], ['PSK', 'psk', 'main.board-frame[data-frame="psk"]'], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]']]
+ *  `.cockpit-txstrip`), RTTY, PSK, JTTY and SSTV. */
+const COVER_ONLY = [['Operate', 'operate', 'main.board-frame[data-frame="ft"]'], ['RTTY', 'rtty', 'main.board-frame[data-frame="rtty"]'], ['PSK', 'psk', 'main.board-frame[data-frame="psk"]'], ['JTTY', 'jtty', 'main.board-frame[data-frame="jtty"]'], ['SSTV', 'sstv', 'main.board-frame[data-frame="sstv"]']]
 const COVER_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [BELOW_FLOOR, '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100']]
 /** The shortest a menu with more to show may be, in window px: 26 px showed less than one entry (measured). */
 const SHORTEST_MENU_PX = 60
@@ -891,25 +891,22 @@ try {
   // 100 %: 900×600 at 175 % is a 514×342 window, 700×800 at 175 % a 400×457 one, and 1366×768 at 150 % is the OS's 150 %.
   const TINY = offMatrix(514, 342)
   const size = [TINY, '100']
-  const m = await measureAt('sstv', 'main.sstv-view', size, PLANT, false)
-  const caught = m ? reds(`SSTV at ${tagOf(size)} (planted)`, m).filter((r) => r.includes('the header covers')) : []
+  const m = await measureAt('cw', 'main.cw-cockpit', size, PLANT, false)
+  const caught = m ? reds(`CW at ${tagOf(size)} (planted)`, m).filter((r) => r.includes('the header covers')) : []
   if (caught.length === 0) red('CONTROL FAILED — a header forced to stick on top covered nothing the probe could see; check 1 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught[0]} (caught)`)
-  // SSTV's ⊞ Panels is short: at the laptop it ends above the strip, so the pinned header's lift is tested where the
-  // menu does reach it (RTTY's long menu was the control before RTTY stood in its board frame).
-  const size2 = [FLOOR_150, '100']
-  const m2 = await measureAt('sstv', 'main.sstv-view', size2, NO_LIFT)
-  const caught2 = m2 ? reds(`SSTV at ${tagOf(size2)} (lift removed)`, m2).filter((r) => r.includes('items covered')) : []
-  if (caught2.length === 0) red('CONTROL FAILED — a header held under the strip with its menu open covered no item; check 4 cannot fail')
-  else console.log(`digishell-probe: CONTROL — ${caught2[0]} (caught)`)
+  // THE LIFT'S CONTROL planted on a screen that pins its cockpit header (SSTV, RTTY and PSK did). All three stand in
+  // board frames now, which have no cockpit header, and no screen left on this probe's list pins one, so check 4's lift
+  // guards nothing in the main window and its control has no page to run on. Said, not passed.
+  console.log('digishell-probe: CONTROL — the header lift (check 4) has no pinned header left to plant on: SSTV, RTTY and PSK stand in board frames')
   const size3 = [TINY, '100']
   const m3 = await measureAt('js8', 'main.js8-cockpit', size3, NO_FOLD, false)
   const caught3 = m3 ? reds(`JS8 at ${tagOf(size3)} (fold removed)`, m3).filter((r) => r.includes('stop or send control not reachable')) : []
   if (caught3.length === 0) red('CONTROL FAILED — a dock kept whole where it does not fit covered no stop or send control; check 5 cannot fail')
   else console.log(`digishell-probe: CONTROL — ${caught3[0]} (caught)`)
   const size4 = [offMatrix(400, 457), '100']
-  const m4 = await measureAt('sstv', 'main.sstv-view', size4, NO_CLAMP)
-  const caught4 = m4 ? reds(`SSTV at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
+  const m4 = await measureAt('cw', 'main.cw-cockpit', size4, NO_CLAMP)
+  const caught4 = m4 ? reds(`CW at ${tagOf(size4)} (clamp removed)`, m4).filter((r) => r.includes('off the window')) : []
   if (caught4.length === 0) red('CONTROL FAILED — an unclamped ⊞ Panels menu stayed inside the window; check 4 cannot see an overhang')
   else console.log(`digishell-probe: CONTROL — ${caught4[0]} (caught)`)
   const size5 = [FLOOR_150, '100']

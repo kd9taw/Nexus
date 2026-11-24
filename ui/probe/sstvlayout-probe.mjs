@@ -68,7 +68,8 @@ const LANGS = ['en', 'ru']
  *  controls alone (debugging aids). */
 const ONLY = process.env.SSTVLAYOUT_ONLY?.split(':') ?? null
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
-const SEL = 'main.sstv-view'
+// SSTV stands in its board frame (the main window's screen).
+const SEL = 'main.board-frame[data-frame="sstv"]'
 /** The engine's sentence for a dropped picture, long enough to wrap at 175 %. */
 const DROPPED = 'SSTV: the picture was dropped while it waited for the transmitter, because transmit went off.'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
