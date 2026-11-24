@@ -2381,6 +2381,11 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   // body (`logHomeRef`, where the strip stood before). It moves the instant a place is named or withdrawn (the
   // place's own mount/unmount, before the withdrawn place leaves the page), and a box the operator was typing in
   // gets the focus back. `display: contents`: the host draws no box, so the strip lays out exactly as it did.
+  // THE MOVE IS NOT A BLUR. Chromium fires focusout when a node holding the focus is re-inserted, and the call box's
+  // blur is a commit (it binds a contest serial to the call during Field Day, starts a lookup otherwise): a half-typed
+  // call must not be committed because the window crossed a frame line. So the move uses `moveBefore` where the engine
+  // has it (an atomic move: the focus stays and no focus event fires), and any focusout during the move is stopped at
+  // the host, before the strip's handlers hear it (the fallback engines, which then get the focus handed back).
   const [logHost] = useState(() => {
     const el = document.createElement('div')
     el.className = 'sats-log-host'
@@ -2393,8 +2398,17 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
     if (!to || logHost.parentNode === to) return
     const active = document.activeElement
     const typing = active instanceof HTMLElement && logHost.contains(active) ? active : null
-    to.appendChild(logHost)
-    typing?.focus({ preventScroll: true })
+    const hush = (e: FocusEvent) => e.stopPropagation()
+    logHost.addEventListener('focusout', hush, true)
+    try {
+      // `moveBefore` moves only within one document tree: the host's first placement (detached) is an insert.
+      const atomic = (to as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore
+      if (atomic && logHost.isConnected && to.isConnected) atomic.call(to, logHost, null)
+      else to.appendChild(logHost)
+    } finally {
+      logHost.removeEventListener('focusout', hush, true)
+    }
+    if (typing && document.activeElement !== typing) typing.focus({ preventScroll: true })
   }, [logHost])
   useLayoutEffect(() => {
     if (!section) return

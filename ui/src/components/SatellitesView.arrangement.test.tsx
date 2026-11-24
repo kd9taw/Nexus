@@ -38,6 +38,7 @@ const api = vi.hoisted(() => ({
   fetchTlesNow: vi.fn(() => Promise.resolve(null)),
   getSatSked: vi.fn(() => Promise.resolve(null)),
   fdLogManual: vi.fn(async () => ({})),
+  contestWorking: vi.fn(async () => ({})),
   contestLogManual: vi.fn(async () => ({})),
   logQso: vi.fn(async () => ({})),
   lookupPark: vi.fn(async () => null),
@@ -237,3 +238,54 @@ for (const [label, fieldDay] of [
     })
   })
 }
+
+// AN ENGINE THAT BLURS A MOVED BOX. Chromium fires focusout on the focused box when the node holding it is re-inserted
+// (jsdom does not, and has no `moveBefore`), and the call box's blur is a commit: during Field Day it binds a contest
+// serial to the call (contest_working). Modelled here by blurring the focused box whenever a connected node holding it
+// is inserted again: the half-typed call must cross every frame line without being committed.
+describe('the Log box across arrangement changes in an engine that blurs a moved box', () => {
+  const realAppend = Node.prototype.appendChild
+  const realInsert = Node.prototype.insertBefore
+  beforeEach(() => {
+    const blurFirst = (node: Node) => {
+      const a = document.activeElement
+      if (node.isConnected && a instanceof HTMLElement && a !== document.body && node.contains(a)) a.blur()
+    }
+    Node.prototype.appendChild = function <T extends Node>(this: Node, node: T): T {
+      blurFirst(node)
+      return realAppend.call(this, node) as T
+    }
+    Node.prototype.insertBefore = function <T extends Node>(this: Node, node: T, child: Node | null): T {
+      blurFirst(node)
+      return realInsert.call(this, node, child) as T
+    }
+  })
+  afterEach(() => {
+    Node.prototype.appendChild = realAppend
+    Node.prototype.insertBefore = realInsert
+  })
+
+  it('during Field Day: no contest serial is bound to the half-typed call, and the caret stays', async () => {
+    const r = render(<Board places={[...ARRANGEMENTS.laptop]} fieldDay={FIELD_DAY} />)
+    await screen.findByRole('button', { name: /lock on/i })
+    const call = callBox()
+    await act(async () => {
+      fireEvent.change(call, { target: { value: 'W1A' } })
+      call.focus()
+    })
+    for (const a of ORDER) {
+      r.rerender(<Board places={[...ARRANGEMENTS[a]]} fieldDay={FIELD_DAY} />)
+      await act(async () => {
+        await new Promise((res) => setTimeout(res, 30))
+      })
+      expect(api.contestWorking, `${a}: the call box's blur was heard`).not.toHaveBeenCalled()
+      expect(call.value, a).toBe('W1A')
+      expect(document.activeElement, `${a}: the caret`).toBe(call)
+    }
+    // Control: a real blur still commits the call, as it always has.
+    await act(async () => {
+      call.blur()
+    })
+    expect(api.contestWorking).toHaveBeenCalledWith('W1A')
+  })
+})

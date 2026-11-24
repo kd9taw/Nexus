@@ -647,7 +647,6 @@
 [data-viewport='xxxl'] .contest-screen-beside > .layout.single {
   grid-column: 1;
   grid-row: 2;
-  min-height: 0;
 }
 [data-viewport='xl'] .contest-screen-beside > .contest-logger-recent,
 [data-viewport='xxl'] .contest-screen-beside > .contest-logger-recent,
