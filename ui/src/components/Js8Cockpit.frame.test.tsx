@@ -5,7 +5,7 @@
 //     three arms (AUTOREPLY, RELAY, HB ACK) — the arms in the dock, never the strip.
 //   · THE ROWS THAT CAME AND WENT are reserved cells, always drawn: the "reply?" Yes and No before Send (disabled while
 //     nothing asks, live while a reply asks, and answering it is the cockpit's own call), the queue's Drop queue in
-//     the strip's GOING OUT (disabled while the queue is empty).
+//     the strip, beside the idle readout, never cut (disabled while the queue is empty).
 //   · F5 = LOG: the dock's log box's own Log, pressed, while JS8 is the screen on show; it sends nothing.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, act, fireEvent, within } from '@testing-library/react'
@@ -74,10 +74,11 @@ describe('JS8 in its board frame', () => {
     expect(vi.mocked(api.js8AnswerReply), 'Yes is the cockpit’s own answer').toHaveBeenCalledWith(true, 'W1AW: KD9TAW SNR -10', expect.any(Number))
   })
 
-  it('draws Drop queue in GOING OUT always, disabled while the queue is empty', async () => {
+  it('draws Drop queue in the strip always, beside the idle readout, disabled while the queue is empty', async () => {
     await framed()
     const drop = within(strip()).getByRole('button', { name: /drop queue/i }) as HTMLButtonElement
     expect(drop.disabled).toBe(true)
+    expect(drop.closest('.dstrip-state'), 'Drop queue stands in STATE, a cell never cut').not.toBeNull()
     cleanup()
     await framed({ queue: [{ display: 'CQ CQ', origin: 'operator', first: true, last: true }] as never })
     const live = within(strip()).getByRole('button', { name: /drop queue/i }) as HTMLButtonElement

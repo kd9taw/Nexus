@@ -2008,8 +2008,8 @@ export function Js8Cockpit({
   // and the canvas (RX, Band activity, the stations, the inbox, the callsign card, Stats, the last contacts, Needed)
   // are the board's; the strip and the dock are this cockpit's own, on the same handlers. What moved, and only moved:
   // the speeds, the multi-decode count and the TX plate to the radio line's mode group, the typed offsets to its
-  // fields; the idle watchdog's readout to the strip's STATE; the queue and Drop queue to GOING OUT, Drop queue always
-  // drawn (disabled while the queue is empty); the "reply?" Yes and No to a pair reserved before Send, always drawn
+  // fields; the idle watchdog's readout and Drop queue to the strip's STATE, Drop queue always drawn (disabled while the
+  // queue is empty); the queue to GOING OUT; the "reply?" Yes and No to a pair reserved before Send, always drawn
   // (disabled while nothing asks); REPLY, SNR?, INFO?, STATUS, Saved, CQ, then HB NET, HB, AUTOREPLY, RELAY and
   // HB ACK to the dock's keys in that order (the arms in the same row as today); the log form to the dock's log box,
   // with F5 = Log. Drive, the meters and the rotor to the strip. Arrange is dropped until the board editor, as the
@@ -2085,9 +2085,18 @@ export function Js8Cockpit({
             .catch((e) => pushToast(String(e), 'error'))
         }
         alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
-        state={idleEl}
+        // Drop queue stands beside the idle readout (STATE, its own width, never cut): in GOING OUT, a cell cut at its end,
+        // a narrow window put it out of reach (digishell, 400x457 and 780x438). It is NOT a stop; Stop TX is the cluster's.
+        state={
+          <>
+            {idleEl}
+            <button type="button" className="cw-macro js8-drop" onClick={dropQueue} disabled={queueEmpty} title={t('js8.dock.queue.drop.title')}>
+              {t('js8.dock.queue.drop.label')}
+            </button>
+          </>
+        }
         out={
-          // THE QUEUE — one frame leaves per period once TX is on. Drop queue is NOT a stop; Stop TX is the cluster's.
+          // THE QUEUE — one frame leaves per period once TX is on.
           <span className="js8-queue-line" title={t('js8.dock.queue.title')}>
             {queueEmpty ? (
               <span className="js8-queue-empty">{t('js8.dock.queue.empty')}</span>
@@ -2101,9 +2110,6 @@ export function Js8Cockpit({
                 </span>
               ))
             )}
-            <button type="button" className="cw-macro js8-drop" onClick={dropQueue} disabled={queueEmpty} title={t('js8.dock.queue.drop.title')}>
-              {t('js8.dock.queue.drop.label')}
-            </button>
           </span>
         }
         note={js8?.lastError ? <span role="alert">⚠ {js8.lastError}</span> : undefined}

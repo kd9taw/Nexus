@@ -64,6 +64,7 @@ export const PER_SURFACE = [
   'nexus.jtty.headFill',
   'nexus.sstv.headFill',
   'nexus.tempo.headFill',
+  'nexus.js8.headFill',
   // …and Phone's and CW's (components/PhoneCockpit, CwCockpit through ftScreen `useHeadFill`), the same kind.
   'nexus.phone.headFill',
   'nexus.cw.headFill',
