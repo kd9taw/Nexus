@@ -433,6 +433,9 @@ const MIGRATED = [
   // The gear's name, "<tab> settings" (2026-11-24): born migrated. A mode tab's name is a mode name,
   // the same word in every language, and is quoted from the registry as data.
   'settings/gear.ts',
+  // The Settings section list (2026-11-25): born migrated; its rows are the panel's own legends and
+  // titles, read from the page as drawn.
+  'components/SettingsSectionList.tsx',
   'components/ContestView.tsx',
   'components/ContestOperators.tsx',
   // The activator's pane and its Stop checklist (2026-10-25): born migrated.

@@ -85,6 +85,9 @@ async function openTab(name: string, fieldset: string) {
 }
 
 
+// jsdom lays nothing out and has no scrollIntoView; the keys and the list call it as a browser has it.
+Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
+
 const open = async () => {
   await openTab('Station', 'settings-operator-radio')
   return screen.getByRole('tablist')
@@ -120,6 +123,20 @@ describe('the Settings tab list', () => {
     await waitFor(() => expect(tabs()[17].getAttribute('aria-selected')).toBe('true'))
     fireEvent.keyDown(tabs()[17], { key: 'Home' })
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
+  })
+
+  it('lists the open tab\'s sections and their named groups beside the cards, and a click lands there', async () => {
+    await openTab('JS8', 'settings-js8')
+    const list = await screen.findByRole('navigation', { name: 'Sections of this tab' })
+    await waitFor(() => expect(within(list).getAllByRole('link').map((r) => r.textContent)).toContain('Lists and marks'))
+    const rows = within(list).getAllByRole('link')
+    expect(rows[0].textContent).toBe('JS8')
+    const target = document.getElementById('settings-js8--lists-and-marks')
+    expect(target, 'the group card carries its anchor').not.toBeNull()
+    const spy = vi.fn()
+    target!.scrollIntoView = spy
+    fireEvent.click(rows.find((r) => r.textContent === 'Lists and marks')!)
+    await waitFor(() => expect(spy).toHaveBeenCalled())
   })
 
   it('draws the open tab\'s sections as cards in one scroller', async () => {

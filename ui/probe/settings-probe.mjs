@@ -17,15 +17,16 @@
 //      1366×768 175 % in Russian, where the transmit row is at its tightest.
 //   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab rail holds all eighteen tabs
 //      without scrolling or clipping (it wraps onto a second line until the tab list replaces it).
-// It also RECORDS each tab's scroll length in screens at the three sizes (`SETTINGS_PROBE_OUT`, JSON): the baseline
-// the redesigned frame is held to ("no tab scrolls further than today").
+//   6. NO TAB SCROLLS FURTHER THAN IT DID before the Settings frame: each tab's scroll length in screens at the three
+//      sizes is held to probe/settings-baseline.json (recorded on the old one-section-per-row layout), 0.05 of a
+//      screen allowed for rounding. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
 // so instead of passing.
 //
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { startApp, sleep } from './realapp.mjs'
 import { BELOW_FLOOR, FHD, FLOOR, UWQHD } from './sizes.mjs'
 
@@ -43,6 +44,7 @@ let code = 0
 const red = (msg) => { console.error(`settings-probe: RED ${msg}`); code = code || 1 }
 const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
 
+const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', import.meta.url), 'utf8'))
 const app = await startApp('settings')
 const reg = await app.server.ssrLoadModule('/src/settings/registry.ts')
 const gear = await app.server.ssrLoadModule('/src/settings/gear.ts')
@@ -192,6 +194,8 @@ try {
       const m = await p.evaluate(`(() => { const sc = document.querySelector('.settings-scroll'), rail = document.querySelector('.settings-tabs')
         return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
       record.sizes[key][tabs[i]] = m.screens
+      const was = BASELINE.screens[key]?.[tabs[i]]
+      if (was !== undefined && m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} before the frame`)
       if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
       if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
     }

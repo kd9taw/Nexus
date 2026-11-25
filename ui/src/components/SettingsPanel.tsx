@@ -1,5 +1,5 @@
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { RemoteStation } from '../remote-native/RemoteStation'
 import { ConnectEntry } from '../lan/ConnectEntry'
 import { LanStation } from '../remote-native/LanStation'
@@ -299,6 +299,7 @@ import { WatchlistPanel } from './WatchlistPanel'
 import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
 import { SettingsSearch } from './SettingsSearch'
+import { SettingsSectionList } from './SettingsSectionList'
 import { SettingsLicenses } from './SettingsLicenses'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
 import { ContestSetupWizard, SETUP_KEYS } from './ContestSetupWizard'
@@ -310,7 +311,7 @@ import { Js8HeartbeatSettings } from './Js8HeartbeatSettings'
 import { Js8ListsSettings } from './Js8ListsSettings'
 import { Js8PaneStyleSettings } from './Js8PaneStyleSettings'
 import { pickJs8SoundFile } from '../api'
-import { resolveTarget, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
+import { SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
@@ -975,6 +976,21 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'appearance', label: 'Appearance', labelKey: 'settings.tabs.appearance' },
   { id: 'app', label: 'App', labelKey: 'settings.tabs.app' },
 ]
+
+/** Marks each card in `scroller` taller than ~0.9 of the scroller's height `data-tall` (and clears
+ *  the mark from the rest). Nothing is measured where nothing is laid out (a height of 0). */
+function markTallCards(scroller: HTMLElement | null): void {
+  const limit = (scroller?.clientHeight ?? 0) * 0.9
+  if (!scroller || limit <= 0) return
+  const cards = scroller.querySelectorAll<HTMLElement>(
+    '.settings-cards > .settings-section:not([data-cards]), .settings-cards > .settings-section[data-cards] > *:not(legend):not(.settings-subsections), .settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section',
+  )
+  for (const el of cards) {
+    const height = [...el.getClientRects()].reduce((sum, r) => sum + r.height, 0)
+    const tall = height > limit
+    if (tall !== el.hasAttribute('data-tall')) el.toggleAttribute('data-tall', tall)
+  }
+}
 
 /** The tab list's four groups, in order, each with its word (read when drawn, so a language switch
  *  takes). Which tab is in which group is the registry's (`SettingsTabDef.group`). */
@@ -2050,6 +2066,13 @@ export function SettingsPanel({
   // folds, the panel exactly as it always was. Show all unfolds the tab for this visit; a search
   // pick or deep link opens its own section, and every section it sits inside, whatever the fold.
   const [unfoldedTabs, setUnfoldedTabs] = useState<Set<string>>(() => new Set())
+  // A section that shows its named groups (registry `groups`), or holds sections of its own (the
+  // weak-signal modes), is drawn as those cards: its own box flows across the columns and each card
+  // keeps to one (settings-frame.test.ts).
+  const cards = (sectionId: string): { 'data-cards'?: 'true' } =>
+    sectionById(sectionId)?.groups?.length || SETTINGS_SECTIONS.some((s) => s.parent === sectionId && !s.advanced)
+      ? { 'data-cards': 'true' }
+      : {}
   const fold = (sectionId: string): { 'data-folded'?: 'true' } =>
     startsFolded(sectionId, form?.experienceLevel) && !unfoldedTabs.has(tab) && !targetOpens(sectionId, openTarget)
       ? { 'data-folded': 'true' }
@@ -2065,8 +2088,35 @@ export function SettingsPanel({
   useEffect(() => {
     if (!resolvedTarget) return
     setTab(resolvedTarget.tab)
-    setOpenTarget(resolvedTarget.section ?? null)
+    setOpenTarget(resolvedTarget.group ?? resolvedTarget.section ?? null)
   }, [resolvedTarget])
+  // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // A card taller than the scroller shows may continue in the next column (styles.css `data-tall`): it
+  // cannot be seen whole anyway, and kept to one column it would make the tab scroll further than one
+  // section per row did. Measured after every render and when the scroller changes size; a card's own
+  // height is the sum of its fragments, so marking it does not change the measure.
+  useLayoutEffect(() => markTallCards(scrollRef.current))
+  useEffect(() => {
+    const sc = scrollRef.current
+    if (!sc || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => markTallCards(sc))
+    ro.observe(sc)
+    return () => ro.disconnect()
+  }, [])
+  // A named group's card carries its anchor (`settings-<group id>`), so a deep link, a search pick or
+  // the section list lands on it as on a section. Stamped on every render, by the registry's order of
+  // the section's groups, which registry.groups.test.tsx holds to the order the panel draws them.
+  useLayoutEffect(() => {
+    for (const s of sectionsForTab(tab as SettingsTabId)) {
+      if (!s.groups?.length) continue
+      const cards = document.querySelectorAll(`#settings-${s.id} > .settings-featgroup`)
+      s.groups.forEach((g, i) => {
+        const el = cards[i]
+        if (el && el.id !== `settings-${g.id}`) el.id = `settings-${g.id}`
+      })
+    }
+  })
   // Scroll AFTER the tab's JSX has mounted — only the active tab renders, so the anchor does not
   // exist until the tab switch has painted. Two frames: one for the tab body, one for a
   // disclosure that `SettingsGroup` opens in its own effect. Every request scrolls, a repeat of
@@ -4668,13 +4718,13 @@ export function SettingsPanel({
             to answer. Picking a result reuses the same deep-link machinery a pointer elsewhere
             in the app uses: it opens the tab, scrolls the section in and expands it if it is a
             collapsed disclosure. */}
-        <SettingsSearch onPick={(sectionId) => {
+        <SettingsSearch onPick={(where) => {
           // `target`, not `t` — `t` is the catalog lookup, and shadowing it here would make
           // the next translated string added inside this callback silently uncallable.
-          const target = resolveTarget(sectionId)
+          const target = resolveTarget(where)
           if (!target) return
           setTab(target.tab)
-          setOpenTarget(target.section ?? null)
+          setOpenTarget(target.group ?? target.section ?? null)
         }} />
         <span className="settings-build" title={t('settings.panel.build.title')}>
           {t('settings.panel.build', { id: __BUILD_ID__ })}
@@ -4764,7 +4814,17 @@ export function SettingsPanel({
             </div>
           ))}
         </div>
-        <div className="settings-scroll">
+        <SettingsSectionList
+          scroller={scrollRef}
+          tab={tab}
+          onPick={(id) => {
+            // A second click on the same place scrolls again; a new one lands as a deep link does
+            // (the effect below), opening a disclosure on the way.
+            if (id === openTarget) document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            else setOpenTarget(id)
+          }}
+        />
+        <div className="settings-scroll" ref={scrollRef}>
           {/* For the two "new" experience answers, a tab opens on the sections a first-hour
               operator needs; the rest show their heading only, until Show all (or a search or
               deep link to one of them, which opens that one). */}
@@ -5441,7 +5501,7 @@ export function SettingsPanel({
 
           {/* ---- Features (modular toggles + goal profiles) ---- */}
           {tab === 'app' && (
-          <fieldset className="settings-section" id="settings-features" {...fold('features')}>
+          <fieldset className="settings-section" id="settings-features" {...fold('features')} {...cards('features')}>
             <legend>{t('settings.features.legend')}</legend>
             <div className="settings-field">
               <span className="settings-label">{t('settings.features.profile.label')}</span>
@@ -7885,7 +7945,7 @@ export function SettingsPanel({
               />
             </div>
           )}
-          <fieldset className="settings-section" id="settings-audio" {...fold('audio')}>
+          <fieldset className="settings-section" id="settings-audio" {...fold('audio')} {...cards('audio')}>
             <legend>{t('settings.audio.legend')}</legend>
             <div className="settings-grid">
               <label className="settings-field">
@@ -9452,7 +9512,7 @@ export function SettingsPanel({
 
           {/* ---- FT8 and FT4 — was "Operating", then "Digital (FT8/FT4)"; ~90% FT8 sequencing/decoder knobs ---- */}
           {tab === 'ft' && (
-          <fieldset className="settings-section" id="settings-digital-ft8-ft4" {...fold('digital-ft8-ft4')}>
+          <fieldset className="settings-section" id="settings-digital-ft8-ft4" {...fold('digital-ft8-ft4')} {...cards('digital-ft8-ft4')}>
             <legend>{t('settings.digital.legend')}</legend>
             {/* ⚠️ THE NEXT TWO SUB-GROUPS ARE DELIBERATELY NOT MIGRATED, and stay in English
                 here until the transmit-path batch moves them. "Transmit & Sequencing" and
@@ -10154,7 +10214,7 @@ export function SettingsPanel({
               keeping its own legend and anchor. For a new operator the whole group folds to its
               heading; a deep link or search pick to one of the five opens it. ---- */}
           {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')}>
+          <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')} {...cards('weak-signal')}>
             <legend>{t('settings.weakSignal.legend')}</legend>
             <div className="settings-subsections">
           {/* ---- JT65: submode only. One fixed 60 s period, unlike the others. ---- */}
@@ -10422,7 +10482,7 @@ export function SettingsPanel({
                and the rest of the per-mode sections. The <select> VALUES are persisted tokens
                and stay here, as do the CTCSS tones and their unit. */}
           {tab === 'phone' && (
-          <fieldset className="settings-section" id="settings-phone" {...fold('phone')}>
+          <fieldset className="settings-section" id="settings-phone" {...fold('phone')} {...cards('phone')}>
             <legend>{t('settings.phone.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.phone.mode.title')}</span>
@@ -10501,7 +10561,7 @@ export function SettingsPanel({
 
           {/* ---- CW — the standalone CW home (keyer + F-key macros) ---- */}
           {tab === 'cw' && (
-          <fieldset className="settings-section" id="settings-cw" {...fold('cw')}>
+          <fieldset className="settings-section" id="settings-cw" {...fold('cw')} {...cards('cw')}>
             <legend>{t('settings.cw.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.cw.keyer.title')}</span>
@@ -10808,7 +10868,7 @@ export function SettingsPanel({
 
           {/* ---- RTTY — keying backend + signal parameters (TX + RX demod both) ---- */}
           {tab === 'keyboard' && (
-          <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')}>
+          <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')} {...cards('rtty')}>
             <legend>{t('settings.rtty.legend')}</legend>
             {/* RTTY was the ONLY decode mode without an auto-arm — PSK, APRS and SSTV all arm on
                 entering their view, and RTTY's decoder only ever started from the Arm RX button
@@ -11035,7 +11095,7 @@ export function SettingsPanel({
                open the screen, click a trace, read the text — so everything else
                (netted frequency, AFC, squelch) is cockpit/decoder state, not schema. ---- */}
           {tab === 'keyboard' && (
-          <fieldset className="settings-section" id="settings-psk" {...fold('psk')}>
+          <fieldset className="settings-section" id="settings-psk" {...fold('psk')} {...cards('psk')}>
             <legend>{t('settings.psk.legend')}</legend>
             <div className="settings-field">
               <label className="settings-toggle">
@@ -11087,7 +11147,7 @@ export function SettingsPanel({
                deliberately NOT here: it is session-only (the cockpit's HB chip) and never
                persists (spec G3). Speed names are the mode's own vocabulary (js8Vocab). ---- */}
           {tab === 'js8' && (
-          <fieldset className="settings-section" id="settings-js8" {...fold('js8')}>
+          <fieldset className="settings-section" id="settings-js8" {...fold('js8')} {...cards('js8')}>
             <legend>{t('settings.js8.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.js8.receiving.title')}</span>
@@ -11502,7 +11562,7 @@ export function SettingsPanel({
                switch used to live in Rig & CAT, where nothing about it is a rig model, port,
                baud, framing or keying; it is here now, beside the rest of SSTV. ---- */}
           {tab === 'sstv' && (
-          <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')}>
+          <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')} {...cards('sstv')}>
             <legend>{t('settings.sstv.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.sstv.receiving.title')}</span>
@@ -11638,7 +11698,7 @@ export function SettingsPanel({
                the other per-mode settings, because that is where operators look for it: the first
                person to go hunting for these went to APRS, not to Integrations & Feeds. ---- */}
           {tab === 'aprs' && (
-          <fieldset className="settings-section" id="settings-aprs" {...fold('aprs')}>
+          <fieldset className="settings-section" id="settings-aprs" {...fold('aprs')} {...cards('aprs')}>
             <legend>{t('settings.aprs.legend')}</legend>
             {/* The RF side. ⚠️ NOTHING HERE MAY CARRY `disabled={!form.aprsIsEnabled}` — that is
                 the internet feed's gate, and copying it down would put RF APRS behind an
@@ -12646,7 +12706,7 @@ export function SettingsPanel({
               <span className="settings-hint">{t('settings.dataFolder.snapshots.hint')}</span>
             </label>
           </fieldset>
-          <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')}>
+          <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')} {...cards('callbook')}>
             <legend>{t('settings.callbook.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title here is a service's own name and nothing else — invariant,
@@ -13232,7 +13292,7 @@ export function SettingsPanel({
 
           {/* ---- Network integrations ---- */}
           {tab === 'services' && (
-          <fieldset className="settings-section" id="settings-integrations-feeds" {...fold('integrations-feeds')}>
+          <fieldset className="settings-section" id="settings-integrations-feeds" {...fold('integrations-feeds')} {...cards('integrations-feeds')}>
             <legend>{t('settings.integrations.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">
@@ -14016,7 +14076,7 @@ export function SettingsPanel({
           {/* ---- Confirmations (LoTW / eQSL / QRZ / ClubLog accounts) ---- */}
           {tab === 'services' && (
           <>
-          <fieldset className="settings-section" id="settings-confirmations" {...fold('confirmations')}>
+          <fieldset className="settings-section" id="settings-confirmations" {...fold('confirmations')} {...cards('confirmations')}>
             <legend>{t('settings.confirmations.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title in this fieldset is a service's own name and nothing

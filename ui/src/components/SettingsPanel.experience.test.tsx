@@ -310,7 +310,8 @@ describe('a folded section shows only its heading (computed cascade)', () => {
     const body = section('weak-signal').querySelector(':scope > :not(legend)') as HTMLElement
     expect(getComputedStyle(body).display).toBe('none')
     fireEvent.click(screen.getByText(SHOW_ALL))
-    expect(getComputedStyle(body).display).toBe('flex')
+    // Open: the five modes' box is drawn (as `contents`: each mode is a card of its own in the columns).
+    expect(getComputedStyle(body).display).not.toBe('none')
     for (const id of ['jt65', 'msk144', 'beacons-wspr-fst4w', 'fst4', 'q65']) {
       expect(section(id).parentElement, id).toBe(body)
       expect(getComputedStyle(section(id)).display, id).not.toBe('none')

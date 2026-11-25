@@ -36,11 +36,37 @@ const CARDS = el('div', ['settings-cards'])
 const SECTION = el('fieldset', ['settings-section'], { id: 'settings-radios' })
 
 describe('the frame: the tab list beside one scroller of cards', () => {
-  it('is a grid of two tracks, the cards one a shrinkable grower, at every tier', () => {
+  it('is a grid whose last track (the cards) is a shrinkable grower; three tracks from md, the section list between', () => {
     for (const tier of TIERS) {
       expect(value(chain(tier), 'display'), tier).toBe('grid')
-      const cols = value(chain(tier), 'grid-template-columns')
+      const cols = value(chain(tier), 'grid-template-columns')!
       expect(cols, tier).toMatch(/minmax\(0, ?1fr\)$/)
+      expect(cols.split(/\s+(?![^(]*\))/).length, tier).toBe(tier === 'xs' || tier === 'sm' ? 2 : 3)
+    }
+    // Below md the section list is not drawn (its track is gone); from md it is.
+    const list = (tier: Tier) => value(chain(tier, el('nav', ['settings-sections'])), 'display')
+    expect(list('sm')).toBe('none')
+    expect(list('md')).not.toBe('none')
+  })
+
+  it('keeps Save\'s bar pinned: the frame takes the form\'s free height and only the cards scroll', () => {
+    for (const tier of TIERS) {
+      const form = chain(tier).slice(0, -1)
+      expect(value(form, 'display'), tier).toBe('flex')
+      expect(value(form, 'flex-direction'), tier).toBe('column')
+      expect(value(chain(tier), 'min-height'), tier).toBe('0')
+      expect(value(chain(tier), 'flex'), tier).toBe('1')
+      const bar = form.concat(el('div', ['settings-actions']))
+      expect(value(bar, 'flex'), tier).toBe('0 0 auto')
+    }
+  })
+
+  it('shows every help text in full: nothing clamps or hides a field\'s hint', () => {
+    for (const tier of TIERS) {
+      const hint = chain(tier, SCROLL, CARDS, SECTION, el('span', ['settings-hint']))
+      expect(value(hint, 'display'), tier).not.toBe('none')
+      expect(value(hint, '-webkit-line-clamp', 'line-clamp'), tier).toBeNull()
+      expect(value(hint, 'max-height'), tier).toBeNull()
     }
   })
 
@@ -93,8 +119,26 @@ describe('the cards: balanced columns in the one scroller', () => {
     for (const tier of TIERS) expect(value(chain(tier, SCROLL, CARDS, SECTION), 'break-inside'), tier).toBe('avoid')
   })
 
-  it('spans the three wide cards across every column: Decode highlighting, Working Frequencies, Alerts', () => {
-    for (const id of ['highlighting', 'working-frequencies', 'alerts']) {
+  it('draws a section with named groups as its groups\' cards: its box flows across columns, each group keeps to one', () => {
+    const cardsSection = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
+    for (const tier of TIERS) {
+      const box = chain(tier, SCROLL, CARDS, cardsSection)
+      expect(value(box, 'break-inside'), tier).toBe('auto')
+      expect(value(box, 'border', 'border-style'), tier).toMatch(/^(none|0)/)
+      for (const child of [el('div', ['settings-featgroup']), el('div', ['settings-field']), el('p', ['settings-note'])]) {
+        const card = chain(tier, SCROLL, CARDS, cardsSection, child)
+        expect(value(card, 'break-inside'), `${tier} ${child.classes[0]}`).toBe('avoid')
+        expect(value(card, 'border'), `${tier} ${child.classes[0]}`).toBe('1px solid var(--border-soft)')
+      }
+      // The section's own heading is no card.
+      expect(value(chain(tier, SCROLL, CARDS, cardsSection, el('legend')), 'border'), tier).not.toBe('1px solid var(--border-soft)')
+    }
+  })
+
+  it('spans the two tables across every column: Decode highlighting, Working Frequencies', () => {
+    // Alerts keeps to the columns: it is taller than a screen there, so it continues in the next
+    // column (data-tall) and balances, where spanning them all made Spots & Alerts longer than before.
+    for (const id of ['highlighting', 'working-frequencies']) {
       const c = chain('xl', SCROLL, CARDS, el('fieldset', ['settings-section'], { id: `settings-${id}` }))
       expect(value(c, 'column-span'), id).toBe('all')
     }
