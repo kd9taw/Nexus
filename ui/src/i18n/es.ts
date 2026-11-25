@@ -11083,4 +11083,14 @@ export const ES: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "El área Caza",
   "frame.moved.sats.to": "Un área propia en la barra superior, después de Caza, en cuanto marques un satélite con estrella. Hasta entonces sigue en Caza.",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "Campo tranquilo: los caminos son estables, también los que cruzan los polos.",
+  "connect.answer.spaceWx.unsettled": "Campo inestable: los caminos polares y de latitudes altas están débiles; el resto, normales.",
+  "connect.answer.spaceWx.storm": "Tormenta geomagnética: los caminos polares y de latitudes altas están degradados. Los más cercanos al ecuador son los que mejor aguantan.",
+  "connect.answer.spaceWx.flare": "Hay una fulguración en curso ({{xray}}): las bandas bajas se desvanecen en el lado diurno hasta que pase.",
+  "connect.answer.spaceWx.blackout": "Apagón de radio R{{scale}}: la HF se absorbe en el lado diurno, sobre todo las bandas bajas.",
+  "connect.answer.basis.measured": "medido",
+  "connect.answer.basis.modelled": "modelado",
+  "connect.answer.basis.measured.title": "A partir de informes y mediciones en directo, no es una previsión.",
+  "connect.answer.basis.modelled.title": "Calculado por el modelo de propagación para tu cuadrícula, no escuchado en el aire.",
 }

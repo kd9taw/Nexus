@@ -11066,4 +11066,14 @@ export const JA: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "「ハント」エリア",
   "frame.moved.sats.to": "衛星に星を付けると、上部バーの「ハント」の次に専用エリアとして表示されます。それまでは「ハント」の中にあります。",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "地磁気は静穏: 極を越える経路も含め、伝搬は安定しています。",
+  "connect.answer.spaceWx.unsettled": "地磁気はやや不安定: 極越えと高緯度の経路は弱く、それ以外は通常どおりです。",
+  "connect.answer.spaceWx.storm": "地磁気嵐: 極越えと高緯度の経路は劣化しています。赤道寄りの経路が最も安定しています。",
+  "connect.answer.spaceWx.flare": "フレア発生中 ({{xray}}): 収まるまで、昼側ではローバンドが弱くなります。",
+  "connect.answer.spaceWx.blackout": "電波障害 R{{scale}}: 昼側で HF が吸収され、ローバンドほど強く影響を受けます。",
+  "connect.answer.basis.measured": "実測",
+  "connect.answer.basis.modelled": "モデル",
+  "connect.answer.basis.measured.title": "ライブのレポートと観測値に基づくもので、予報ではありません。",
+  "connect.answer.basis.modelled.title": "あなたのグリッドに対する伝搬モデルの計算値で、実際に聞こえたものではありません。",
 }

@@ -11073,4 +11073,14 @@ export const DE: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "Der Bereich Jagd",
   "frame.moved.sats.to": "Ein eigener Bereich in der oberen Leiste, nach Jagd, sobald du einen Satelliten mit Stern markiert hast. Bis dahin bleibt es unter Jagd.",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "Ruhiges Feld: Die Wege sind stabil, auch die über die Pole.",
+  "connect.answer.spaceWx.unsettled": "Unruhiges Feld: Wege über die Pole und in hohen Breiten sind schwach, die übrigen normal.",
+  "connect.answer.spaceWx.storm": "Geomagnetischer Sturm: Polare Wege und Wege in hohen Breiten sind gestört. Äquatornahe Wege halten am besten.",
+  "connect.answer.spaceWx.flare": "Ein Flare ist im Gang ({{xray}}): Auf der Tagseite schwinden die unteren Bänder, bis er vorüber ist.",
+  "connect.answer.spaceWx.blackout": "Funkausfall R{{scale}}: Auf der Tagseite wird KW absorbiert, die unteren Bänder am stärksten.",
+  "connect.answer.basis.measured": "gemessen",
+  "connect.answer.basis.modelled": "modelliert",
+  "connect.answer.basis.measured.title": "Aus aktuellen Meldungen und Messungen, keine Vorhersage.",
+  "connect.answer.basis.modelled.title": "Vom Ausbreitungsmodell für dein Locatorfeld berechnet, nicht auf dem Band gehört.",
 }

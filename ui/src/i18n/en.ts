@@ -12104,6 +12104,16 @@ export const EN = {
   // the sentence: a literal frequency in a catalog is one a translator can reformat.
   'connect.basic.es.season': 'Es season: watch {{freq}} for sudden 6m DX.',
   'connect.basic.es.quiet': '6m quiet — outside Es season.',
+  // The answer first: the sentence a Conditions box says above its instrument
+  'connect.answer.spaceWx.quiet': 'Quiet field: paths are stable, including the ones over the poles.',
+  'connect.answer.spaceWx.unsettled': 'Unsettled field: paths over the poles and at high latitudes are weak; the rest are normal.',
+  'connect.answer.spaceWx.storm': 'Geomagnetic storm: polar and high-latitude paths are degraded. Paths nearer the equator hold up best.',
+  'connect.answer.spaceWx.flare': 'A flare is in progress ({{xray}}): the low bands fade on the daylight side until it passes.',
+  'connect.answer.spaceWx.blackout': 'Radio blackout R{{scale}}: HF is absorbed on the daylight side, the low bands most.',
+  'connect.answer.basis.measured': 'measured',
+  'connect.answer.basis.modelled': 'modelled',
+  'connect.answer.basis.measured.title': 'From live reports and measurements, not a forecast.',
+  'connect.answer.basis.modelled.title': 'Calculated by the propagation model for your grid, not heard on the air.',
 
   // ── Tempo — the conversation, its composer, the bubbles and the CQ launchpad ────────
   // The CQ line itself (`CQ KD9TAW EN52`) and the YOURCALL / ---- stand-ins it uses before

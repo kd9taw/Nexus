@@ -11045,4 +11045,14 @@ export const IT: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "L’area Caccia",
   "frame.moved.sats.to": "Un’area propria nella barra superiore, dopo Caccia, non appena hai contrassegnato un satellite con la stella. Fino ad allora resta sotto Caccia.",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "Campo quieto: i percorsi sono stabili, anche quelli sopra i poli.",
+  "connect.answer.spaceWx.unsettled": "Campo instabile: i percorsi polari e alle alte latitudini sono deboli; gli altri sono normali.",
+  "connect.answer.spaceWx.storm": "Tempesta geomagnetica: i percorsi polari e alle alte latitudini sono degradati. Quelli più vicini all’equatore reggono meglio.",
+  "connect.answer.spaceWx.flare": "È in corso un brillamento ({{xray}}): le bande basse si attenuano sul lato diurno finché non passa.",
+  "connect.answer.spaceWx.blackout": "Blackout radio R{{scale}}: le HF sono assorbite sul lato diurno, soprattutto le bande basse.",
+  "connect.answer.basis.measured": "misurato",
+  "connect.answer.basis.modelled": "modellato",
+  "connect.answer.basis.measured.title": "Da rapporti e misure in tempo reale, non una previsione.",
+  "connect.answer.basis.modelled.title": "Calcolato dal modello di propagazione per il tuo locatore, non ascoltato in aria.",
 }

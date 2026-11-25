@@ -11083,4 +11083,14 @@ export const FR: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "La zone Chasse",
   "frame.moved.sats.to": "Une zone à part dans la barre du haut, après Chasse, dès que vous avez marqué un satellite d’une étoile. D’ici là, il reste sous Chasse.",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "Champ calme : les trajets sont stables, y compris ceux qui passent par les pôles.",
+  "connect.answer.spaceWx.unsettled": "Champ agité : les trajets polaires et de haute latitude sont faibles ; les autres sont normaux.",
+  "connect.answer.spaceWx.storm": "Orage géomagnétique : les trajets polaires et de haute latitude sont dégradés. Les trajets proches de l’équateur tiennent le mieux.",
+  "connect.answer.spaceWx.flare": "Une éruption est en cours ({{xray}}) : les bandes basses s’affaiblissent côté jour jusqu’à sa fin.",
+  "connect.answer.spaceWx.blackout": "Black-out radio R{{scale}} : la HF est absorbée côté jour, surtout les bandes basses.",
+  "connect.answer.basis.measured": "mesuré",
+  "connect.answer.basis.modelled": "modélisé",
+  "connect.answer.basis.measured.title": "D’après des rapports et des mesures en direct, pas une prévision.",
+  "connect.answer.basis.modelled.title": "Calculé par le modèle de propagation pour votre locator, pas entendu sur l’air.",
 }

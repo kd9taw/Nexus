@@ -11046,4 +11046,14 @@ export const RU: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "Область «Охота»",
   "frame.moved.sats.to": "Собственная область в верхней панели, после «Охоты», как только вы отметите спутник звёздочкой. До этого раздел остаётся в «Охоте».",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "Поле спокойное: трассы устойчивы, включая полярные.",
+  "connect.answer.spaceWx.unsettled": "Поле неспокойное: полярные и высокоширотные трассы ослаблены, остальные в норме.",
+  "connect.answer.spaceWx.storm": "Геомагнитная буря: полярные и высокоширотные трассы ухудшены. Лучше всего держатся трассы ближе к экватору.",
+  "connect.answer.spaceWx.flare": "Идёт вспышка ({{xray}}): на дневной стороне нижние диапазоны затухают, пока она не закончится.",
+  "connect.answer.spaceWx.blackout": "Радиоблэкаут R{{scale}}: на дневной стороне КВ поглощаются, сильнее всего нижние диапазоны.",
+  "connect.answer.basis.measured": "измерено",
+  "connect.answer.basis.modelled": "по модели",
+  "connect.answer.basis.measured.title": "По текущим сообщениям и измерениям, а не по прогнозу.",
+  "connect.answer.basis.modelled.title": "Рассчитано моделью распространения для вашего квадрата, а не услышано в эфире.",
 }

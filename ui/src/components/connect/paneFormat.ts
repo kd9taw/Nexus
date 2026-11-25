@@ -220,6 +220,26 @@ export function spaceWxLine(c: PaneContext): string {
   return t('connect.basic.spaceWx', vals)
 }
 
+/** Space Wx's answer: what the readings do to a path, said before the readings (the gauges under it
+ *  have the numbers). One whole sentence for the field, from the Kp gauge's own thresholds (propViz
+ *  `kpImpact`), then one for what the sun is doing to the daylight side: NOAA's radio-blackout scale
+ *  when it is raised, else a flare in progress. Null when Kp is not a measured, fresh reading: a
+ *  stand-in is no consequence at all. */
+export function spaceWxAnswer(c: PaneContext): string | null {
+  const w = c.prop?.spaceWx
+  if (!w || c.prop?.source === 'offline') return null
+  const now = Date.now()
+  if (!wxUsable(w, 'kp', now)) return null
+  const field = w.kp >= 5 ? t('connect.answer.spaceWx.storm') : w.kp >= 4 ? t('connect.answer.spaceWx.unsettled') : t('connect.answer.spaceWx.quiet')
+  const sun =
+    c.scales && c.scales.r >= 1
+      ? t('connect.answer.spaceWx.blackout', { scale: c.scales.r })
+      : w.flare && wxUsable(w, 'xray', now)
+        ? t('connect.answer.spaceWx.flare', { xray: w.xrayClass })
+        : null
+  return sun ? `${field} ${sun}` : field
+}
+
 /** A Start fresh time narrows the count, so the sentence names it whenever one is set. */
 export function getoutLine(c: PaneContext): string {
   const g = c.getout

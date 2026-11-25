@@ -11039,4 +11039,14 @@ export const ZH_HANT: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "「狩獵」區域",
   "frame.moved.sats.to": "為某顆衛星加上星號後，它在頂列「狩獵」之後擁有自己的區域。在此之前仍位於「狩獵」之下。",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "地磁平靜：各路徑穩定，跨極路徑也是如此。",
+  "connect.answer.spaceWx.unsettled": "地磁不穩：跨極和高緯度路徑較弱，其餘正常。",
+  "connect.answer.spaceWx.storm": "地磁暴：跨極和高緯度路徑變差。靠近赤道的路徑最為穩定。",
+  "connect.answer.spaceWx.flare": "閃焰進行中（{{xray}}）：結束之前，日照一側的低波段會衰落。",
+  "connect.answer.spaceWx.blackout": "無線電中斷 R{{scale}}：日照一側的 HF 被吸收，低波段最嚴重。",
+  "connect.answer.basis.measured": "實測",
+  "connect.answer.basis.modelled": "模型",
+  "connect.answer.basis.measured.title": "來自即時報告和測量，不是預報。",
+  "connect.answer.basis.modelled.title": "由傳播模型依您的網格計算得出，並非在空中實際聽到。",
 }

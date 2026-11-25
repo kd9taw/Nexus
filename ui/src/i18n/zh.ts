@@ -11037,4 +11037,14 @@ export const ZH: PartialCatalog = {
   // Satellites takes its own area once a satellite is starred
   "frame.moved.sats.from": "“狩猎”区域",
   "frame.moved.sats.to": "为某颗卫星加星标后，它在顶栏“狩猎”之后拥有自己的区域。在此之前仍位于“狩猎”之下。",
+  // The answer first: the sentence a Conditions box says above its instrument
+  "connect.answer.spaceWx.quiet": "地磁平静：各路径稳定，跨极路径也是如此。",
+  "connect.answer.spaceWx.unsettled": "地磁不稳：跨极和高纬度路径较弱，其余正常。",
+  "connect.answer.spaceWx.storm": "地磁暴：跨极和高纬度路径变差。靠近赤道的路径最为稳定。",
+  "connect.answer.spaceWx.flare": "耀斑进行中（{{xray}}）：结束之前，日照一侧的低波段会衰落。",
+  "connect.answer.spaceWx.blackout": "无线电中断 R{{scale}}：日照一侧的 HF 被吸收，低波段最严重。",
+  "connect.answer.basis.measured": "实测",
+  "connect.answer.basis.modelled": "模型",
+  "connect.answer.basis.measured.title": "来自实时报告和测量，不是预报。",
+  "connect.answer.basis.modelled.title": "由传播模型按您的网格计算得出，并非在空中实际听到。",
 }
