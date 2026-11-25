@@ -9982,7 +9982,8 @@ select optgroup {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
 }
 .jy-bar-fill.confirmed {
-  background: var(--state-good);
+  /* The good-state colour, eased toward the track: a long bar on every ladder is a lot of it. Still 3:1 off the track. */
+  background: color-mix(in srgb, var(--state-good) 80%, var(--bg-elev-2));
 }
 .jy-dim {
   color: var(--text-faint);
@@ -10283,13 +10284,20 @@ select optgroup {
   font-size: var(--fs-micro);
   color: var(--text-dim);
 }
-.jy-cell.worked {
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+/* A cell's state is a TINT of its colour on the card, never a block of it: a collection is a hundred cells and more,
+   and a block of the good-state colour on each made the page glare. Worked: a tint of the accent. Confirmed: a tint
+   of the good-state colour inside an edge of it (a shape, so confirmed is never hue alone). The lettering is the
+   full ink on both; the labelled cells' rule is one class heavier, so these name the labelled cell too. */
+.jy-cell.worked,
+.jy-cells.labelled .jy-cell.worked {
+  background: color-mix(in srgb, var(--accent) 30%, var(--bg-elev));
   color: var(--text);
 }
-.jy-cell.confirmed {
-  background: var(--state-good);
-  color: var(--accent-ink);
+.jy-cell.confirmed,
+.jy-cells.labelled .jy-cell.confirmed {
+  background: color-mix(in srgb, var(--state-good) 30%, var(--bg-elev));
+  border-color: var(--state-good);
+  color: var(--text);
 }
 
 /* Feats. */
@@ -24936,7 +24944,7 @@ button.cq-skiptx1.on {
   border-radius: 999px;
 }
 .aw-fill.good {
-  background: var(--state-good);
+  background: color-mix(in srgb, var(--state-good) 80%, var(--bg-elev-2));
 }
 .awards-body {
   display: grid;
@@ -25830,7 +25838,7 @@ button.cq-skiptx1.on {
 }
 .aw-confirmed {
   height: 100%;
-  background: var(--state-good);
+  background: color-mix(in srgb, var(--state-good) 80%, var(--bg-elev-2));
   border-radius: var(--radius-sm);
 }
 .aw-bandnum {
