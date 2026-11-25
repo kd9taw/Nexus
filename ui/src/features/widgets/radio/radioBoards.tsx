@@ -12,7 +12,10 @@
 //     the scope at the window's width). By the window (Console from 1600 px wide and a 1080-class height, Strip on
 //     a laptop) until the operator picks one (`radioBoardArranged`, `effectiveArrangement`).
 //   · CW'S OWN PLACES. CW's Levels is a speed and a pitch, so in the Console it has no column of its own: it stands
-//     at the foot of the Filter and DSP column, at a small share.
+//     at the foot of the Filter and DSP column, at a small share. The Copilot stands under the decode, in the
+//     decode's own column (the decode's live edge is its last line, so that is where the eyes are), and Band
+//     activity leads the column right beside the decode, over the Spots list it summarises: always on screen from
+//     1100 px, never a tab, never the last column.
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the
 //     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
 //     Stop TX are the frame's own strip and dock, never a board's.
@@ -130,17 +133,20 @@ const CW_HEADS: Record<RadioArrangement, Tiers> = {
 }
 
 // ── THE CANVAS ────────────────────────────────────────────────────────────────────────────────────────────────
-// Three columns under the strip: who you are working, what is on the band, what you have logged. Each column ends
-// in a pane that takes its spare height (the contact card, the spots feed, the last pane of the third), so a tall
-// window leaves no blank under a column of strips. Under the Strip a fourth column leads: Filter and DSP and
+// PHONE: three columns under the strip: who you are working, what is on the band, what you have logged. Each column
+// ends in a pane that takes its spare height (the contact card, the spots feed, the last pane of the third), so a
+// tall window leaves no blank under a column of strips. Under the Strip a fourth column leads: Filter and DSP and
 // Levels, one shown at a time.
+// CW: the decode leads, with the Copilot under it; then what is on the band (the Band activity strip over the Spots
+// list it summarises), who you are working, what you have logged.
 const who = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['rigscope', 'stats', 'contact'] : ['stats', 'contact'])
-// The band strip stands over the last contacts (two short panes), so the Spots feed keeps its column's height.
-const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['freedv', 'spots'] : ['copilot', 'spots'])
+// Phone: the band strip stands over the last contacts (two short panes), so the Spots feed keeps its column's height.
+const band = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['freedv', 'spots'] : ['bandSpots', 'spots'])
 // The last contacts are the column's feed (`lastContacts`, the cockpit's Recent contacts pane): a column of strips
 // alone could not span the meters' row.
-const logged = ['bandSpots', 'lastContacts', 'needed', 'cockpitBoxes']
-const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent'], 1, 2)] : [])
+const logged = (screen: 'phone' | 'cw') => (screen === 'phone' ? ['bandSpots', 'lastContacts', 'needed', 'cockpitBoxes'] : ['lastContacts', 'needed', 'cockpitBoxes'])
+// The decode leads its cell at every width class (it is never remounted); the Copilot is the cell's foot.
+const copy = (screen: 'phone' | 'cw') => (screen === 'cw' ? [cell(0, 0, ['decode', 'sent', 'copilot'], 1, 2)] : [])
 // THE LARGE TX METERS PANE, ticked on purpose (the operator's ruling): one row over the "who" and "band" columns, two
 // columns wide, so its dials have the width their size needs. Its row stands at the pane's own floor (the frame's
 // knob, components/radioScreen.css: a share of the window's width), never more: the least row weight, so the two
@@ -152,29 +158,28 @@ const meters = (x: number) => cell(x, 0, ['txMetersPane'], 2)
 function canvasPlain(screen: 'phone' | 'cw'): BoardLayout {
   const lead = copy(screen)
   const x = lead.length
-  return layout(
-    3 + x,
-    [...lead, meters(x), cell(x + 2, 0, logged, 1, 2), cell(x, 1, who(screen)), cell(x + 1, 1, band(screen))],
-    x ? [1.5, 1, 1.15, 0.9] : [1, 1.25, 1],
-    METER_ROWS,
-  )
+  // CW: the band's column stands beside the decode and is the wider of the two.
+  if (x) return layout(4, [...lead, meters(1), cell(3, 0, logged(screen), 1, 2), cell(1, 1, band(screen)), cell(2, 1, who(screen))], [1.5, 1.35, 1, 0.9], METER_ROWS)
+  return layout(3, [meters(0), cell(2, 0, logged(screen), 1, 2), cell(0, 1, who(screen)), cell(1, 1, band(screen))], [1, 1.25, 1], METER_ROWS)
 }
 function canvasWithLevels(screen: 'phone' | 'cw'): BoardLayout {
   const lead = copy(screen)
   const x = lead.length
-  if (x) return layout(4, [...lead, meters(1), cell(3, 0, logged, 1, 2), cell(1, 1, ['filterDsp', 'levels'], 1, 1, true), cell(2, 1, [...who(screen), ...band(screen)], 1, 1, true)], [1.5, 1, 1.15, 0.9], METER_ROWS)
-  return layout(4, [cell(0, 0, ['filterDsp', 'levels'], 1, 2, true), meters(1), cell(3, 0, logged, 1, 2), cell(1, 1, who(screen)), cell(2, 1, band(screen))], [1, 1, 1.2, 0.95], METER_ROWS)
+  // CW: the band's column beside the decode, always on screen; Filter and DSP and Levels one at a time; the contact
+  // over what is logged.
+  if (x) return layout(4, [...lead, meters(1), cell(3, 0, [...who(screen), ...logged(screen)], 1, 2), cell(1, 1, band(screen)), cell(2, 1, ['filterDsp', 'levels'], 1, 1, true)], [1.5, 1.15, 1, 0.9], METER_ROWS)
+  return layout(4, [cell(0, 0, ['filterDsp', 'levels'], 1, 2, true), meters(1), cell(3, 0, logged(screen), 1, 2), cell(1, 1, who(screen)), cell(2, 1, band(screen))], [1, 1, 1.2, 0.95], METER_ROWS)
 }
 function canvasSm(screen: 'phone' | 'cw'): BoardLayout {
-  const first = screen === 'cw' ? ['decode', 'sent', 'contact', 'spots', 'bandSpots', 'copilot', 'needed'] : ['contact', 'spots', 'bandSpots', 'needed', 'freedv']
+  const first = screen === 'cw' ? ['decode', 'sent', 'copilot', 'bandSpots', 'spots', 'contact', 'needed'] : ['contact', 'spots', 'bandSpots', 'needed', 'freedv']
   const rest = ['filterDsp', 'levels', 'bandGrid', 'lastContacts', 'stats', ...(screen === 'phone' ? ['rigscope'] : []), 'txMetersPane', 'cockpitBoxes']
   return layout(2, [cell(0, 0, first, 1, 1, true), cell(1, 0, rest, 1, 1, true)], [1.2, 1])
 }
 function canvasXs(screen: 'phone' | 'cw'): BoardLayout {
   const all = [
-    ...(screen === 'cw' ? ['decode', 'sent'] : []),
-    'contact', 'spots', 'filterDsp', 'levels', 'bandGrid', 'meterBars', 'bandSpots',
-    ...(screen === 'cw' ? ['copilot'] : []),
+    ...(screen === 'cw' ? ['decode', 'sent', 'copilot', 'bandSpots'] : []),
+    'contact', 'spots', 'filterDsp', 'levels', 'bandGrid', 'meterBars',
+    ...(screen === 'phone' ? ['bandSpots'] : []),
     'needed', 'lastContacts', 'stats',
     ...(screen === 'phone' ? ['rigscope', 'freedv'] : []),
     'txMetersPane', 'cockpitBoxes',

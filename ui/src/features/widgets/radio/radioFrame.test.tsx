@@ -195,6 +195,30 @@ describe('the factory boards', () => {
     for (const { name, head } of cwLayouts()) expect(head.cells.filter((c) => c.items.every((i) => i.widget === 'levels')), name).toEqual([])
   })
 
+  it('cw: the Copilot stands in the decode’s own column, under the decode', () => {
+    for (const { name, canvas } of cwLayouts()) {
+      const cell = cellOf(canvas, 'decode')!
+      const stack = cell.items.map((i) => i.widget)
+      expect(stack[0], `${name}: the decode leads its cell (never remounted)`).toBe('decode')
+      expect(stack, name).toContain('copilot')
+      expect(cell.tabs, `${name}: on screen with the decode, not a tab behind it`).toBeUndefined()
+    }
+  })
+
+  it('cw: Band activity stands in the column right beside the decode, always on screen, and never in the last column', () => {
+    for (const { name, canvas } of cwLayouts()) {
+      const decode = cellOf(canvas, 'decode')!
+      const cell = cellOf(canvas, 'bandSpots')!
+      expect(cell.x, `${name}: beside the decode`).toBe(decode.x + decode.w)
+      expect(cell.items[0].widget, `${name}: it leads its column`).toBe('bandSpots')
+      expect(cell.tabs, `${name}: never a tab`).toBeUndefined()
+      expect(cell.x + cell.w, `${name}: not the last column`).toBeLessThan(canvas.cols)
+      // Its column is at least as wide a share as any column to its right.
+      const w = (x: number) => canvas.colWeights?.[x] ?? 1
+      for (let x = cell.x + 1; x < canvas.cols; x++) expect(w(cell.x), `${name}: against column ${x}`).toBeGreaterThanOrEqual(w(x))
+    }
+  })
+
   it('phone: its head and canvas are as they were (Levels keeps its column: it is a column of levels there)', () => {
     const lg = layoutForTier(PHONE_BOARD.head!, 'lg')!
     expect(lg.cells.find((c) => c.items[0].widget === 'levels')!.items.map((i) => i.widget)).toEqual(['levels'])
