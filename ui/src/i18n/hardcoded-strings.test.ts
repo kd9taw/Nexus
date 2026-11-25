@@ -453,6 +453,7 @@ const MIGRATED = [
   'components/ContestSoon.tsx',
   // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.
   'components/BoardControl.tsx',
+  'components/boardActions.ts',
   // Build your own contest (2026-11-14): born migrated — every string is a catalog key; the operator's
   // contest names and captions are data, mode names and WSJT-X's message names invariant tokens.
   'components/CustomContestBuilder.tsx',

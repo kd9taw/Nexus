@@ -105,10 +105,11 @@ import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse } from '../features/widgets/boardHost'
-import { factoryBoards, factoryIdsOf } from '../features/widgets/factoryBoards'
+import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { editOwnBoard, makeOwnBoard, refuseLocked } from './boardActions'
 import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
-import { copyOf, removeBoard, replaceBoard, restoreTarget } from '../features/boards/boardLibrary'
+import { restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
 import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
@@ -778,19 +779,12 @@ export function OperateCockpit({
   const ownBoardLive = useRef(ownBoard)
   ownBoardLive.current = ownBoard
   const boardHolds = (id: OperatePanelId) => ownBoard != null && FT_TOGGLED.includes(id)
-  /** An edit of the own board on screen, applied to the board as the library holds it now and saved. */
-  const editOwnBoard = (edit: (board: Board, ctx: EditContext) => EditResult) => {
+  /** An edit of the own board on screen (components/boardActions): the board as the library holds it now, saved. */
+  const editOwn = (edit: (board: Board, ctx: EditContext) => EditResult) => {
     const id0 = ownBoardLive.current?.id
-    changeBoardLibrary((library) => {
-      const now = library.homes.ft?.boards.find((b) => b.id === id0)
-      if (!now) return null
-      const edited = edit(now, { catalog: WIDGET_CATALOG, home: 'ft', factoryIds: factoryIdsOf })
-      if (!edited.ok) return null
-      const saved = replaceBoard(library, 'ft', edited.board)
-      return saved.ok ? saved.library : null
-    })
+    if (id0) editOwnBoard('ft', id0, edit)
   }
-  const tickOwnBoard = (id: OperatePanelId, on: boolean) => editOwnBoard((b, ctx) => (on ? addWidget(b, id, ctx) : removeWidget(b, id, ctx)))
+  const tickOwnBoard = (id: OperatePanelId, on: boolean) => editOwn((b, ctx) => (on ? addWidget(b, id, ctx) : removeWidget(b, id, ctx)))
   const layoutStateOf = (id: OperatePanelId): PanelState =>
     boardHolds(id)
       ? boardHas(ownBoard!, id)
@@ -808,7 +802,7 @@ export function OperateCockpit({
   const tickFactoryBoard = useRef<(id: OperatePanelId, on: boolean) => void>(() => {})
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) => {
     if (framed && FT_TOGGLED.includes(id)) {
-      if (boardLock) return void pushToast(boardLock === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
+      if (boardLock) return refuseLocked(boardLock)
       return ownBoard ? tickOwnBoard(id, s !== 'removed') : tickFactoryBoard.current(id, s !== 'removed')
     }
     return extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
@@ -1680,8 +1674,8 @@ export function OperateCockpit({
         source={boxes}
         selection={boxSel}
         onScreen={(e) => boardHas(ownBoard, e)}
-        onPick={(e) => editOwnBoard((b, ctx) => replaceWidget(b, box, e, ctx))}
-        onRemove={() => editOwnBoard((b, ctx) => removeWidget(b, box, ctx))}
+        onPick={(e) => editOwn((b, ctx) => replaceWidget(b, box, e, ctx))}
+        onRemove={() => editOwn((b, ctx) => removeWidget(b, box, ctx))}
         stacked={false}
       />
     ) : null
@@ -1760,35 +1754,7 @@ export function OperateCockpit({
       ),
       headFill,
     )
-    const factoryId = changed.id
-    let made: Board | null = null
-    let why: string | null = null
-    const saved = changeBoardLibrary((library) => {
-      const res = copyOf(library, 'ft', changed, t('boards.name.my', { name: boardName }), factoryBoards('ft'))
-      if (!res.ok) {
-        why = res.reason
-        return null
-      }
-      made = res.board
-      return res.library
-    })
-    const copy = made as Board | null
-    if (!saved || !copy) {
-      if (boardLibraryState().newer) pushToast(t('boards.toast.newer'), 'error')
-      else if (why === 'full') pushToast(t('boards.toast.full'), 'info')
-      return
-    }
-    showBoard('ft', copy.id)
-    pushToast(t('boards.toast.copied', { name: copy.name, from: boardName }), 'info', 10_000, {
-      actionLabel: t('boards.toast.undo'),
-      action: () => {
-        changeBoardLibrary((library) => {
-          const res = removeBoard(library, 'ft', copy.id)
-          return res.ok ? res.library : null
-        })
-        showBoard('ft', factoryId)
-      },
-    })
+    makeOwnBoard({ place: 'ft', home: 'ft', changed, from: boardName })
   }
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
@@ -1955,7 +1921,7 @@ export function OperateCockpit({
               // Reset is the stock layout: this window's record back to stock, and from a board of the operator's own
               // back to the factory board it came from (the board itself is kept). Not on the air, as any switch.
               onReset={() => {
-                if (ownBoard && boardLock) return void pushToast(boardLock === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
+                if (ownBoard && boardLock) return refuseLocked(boardLock)
                 panels.reset()
                 const target = ownBoard ? restoreTarget(ownBoard, factoryBoards('ft')) : null
                 if (!target) return
