@@ -28,10 +28,11 @@ describe('the MUF field', () => {
   it('cuts one ring per band, each where the field crosses that band’s edge', () => {
     const rings = mufRings(NA, 2)
     expect(rings.map((r) => r.band)).toEqual(MUF_BANDS.map((b) => b.band))
-    const twenty = rings.find((r) => r.band === '20m')!
-    expect(twenty.lines.length).toBeGreaterThan(0)
+    // 15 m: its ring holds the three southern sounders (20 m's would ring the lone 9 MHz one, a bullseye).
+    const fifteen = rings.find((r) => r.band === '15m')!
+    expect(fifteen.lines.length).toBeGreaterThan(0)
     const pts = usableStations(NA)
-    for (const line of twenty.lines) for (const [la, lo] of line) expect(Math.abs(fieldAt(pts, la, lo)! - 14)).toBeLessThan(2.5)
+    for (const line of fifteen.lines) for (const [la, lo] of line) expect(Math.abs(fieldAt(pts, la, lo)! - 21)).toBeLessThan(2.5)
   })
 
   it('reads the figure at the QTH with the bands open there', () => {
@@ -43,11 +44,11 @@ describe('the MUF field', () => {
   })
 })
 
-describe('which side of a ring is closed', () => {
+describe('which side of a ring is open, and islands that are closed', () => {
   // The live picture the operator reported (KC2G, 2026-11-25 15:32 UTC): two Alaskan sounders far below the
   // rest. The 30 m and 40 m rings close around them, and inside those rings 30 m and 40 m are CLOSED; the
   // 10 m ring around the Argentine pair has 10 m OPEN inside. A ring alone cannot say which, so every ring
-  // carries ticks on the side where its band is closed.
+  // carries ticks on its open side, and a ring closed inside is labelled so.
   const LIVE = [
     st(40.8, 0.5, 23.0), st(42.6, -71.5, 28.1), st(50.0, 14.6, 19.1), st(54.6, 13.4, 16.0), st(50.1, 4.6, 26.7),
     st(2.8, -60.7, 40.4), st(35.0, 33.2, 11.5), st(-33.3, 26.5, 25.9), st(-34.4, 19.2, 25.7), st(69.6, 19.2, 10.3),
@@ -57,38 +58,64 @@ describe('which side of a ring is closed', () => {
   ]
   const pts = usableStations(LIVE)
   const rings = mufRings(LIVE)
-  const near = (ring: { lines: Array<Array<[number, number]>> }, lat: number, lon: number) =>
-    ring.lines.filter((l) => l.some(([la, lo]) => gcKm(la, lo, lat, lon) < 1500))
+  const ringOf = (band: string) => rings.find((r) => r.band === band)!
+  /** The lines of a ring with a point within `km` of (lat, lon). */
+  const near = (band: string, lat: number, lon: number, km = 1500) =>
+    ringOf(band).lines.map((l, i) => ({ l, i })).filter(({ l }) => l.some(([la, lo]) => gcKm(la, lo, lat, lon) < km))
 
-  it('every tick stands on the ring and points to where the band is closed', () => {
+  it('every tick stands on the ring and points to where the band is open', () => {
     let n = 0
     for (const ring of rings) {
-      for (const t of ring.closedTicks) {
+      for (const t of ring.openTicks) {
         n++
         expect(Math.abs(fieldAt(pts, t.at[0], t.at[1])! - ring.mhz)).toBeLessThan(3)
-        expect(fieldAt(pts, t.toward[0], t.toward[1])!).toBeLessThan(ring.mhz)
+        expect(fieldAt(pts, t.toward[0], t.toward[1])!).toBeGreaterThan(ring.mhz)
       }
     }
     expect(n, 'CONTROL: the live field has ticks to check').toBeGreaterThan(10)
   })
 
-  it('the Alaskan 30 m and 40 m rings are closed inside; the Argentine 10 m ring is open inside', () => {
-    const inward = (band: string, lat: number, lon: number) => {
-      const ring = rings.find((r) => r.band === band)!
-      expect(near(ring, lat, lon).length, `CONTROL: a ${band} ring near ${lat},${lon}`).toBeGreaterThan(0)
-      const ticks = ring.closedTicks.filter((t) => gcKm(t.at[0], t.at[1], lat, lon) < 1500)
+  it('the Alaskan 30 m island (both sounders inside) is drawn, labelled closed, ticked outward', () => {
+    for (const band of ['30m']) {
+      const lines = near(band, 63.7, -146.2)
+      expect(lines.length, `CONTROL: a ${band} ring around the Alaskan pair`).toBeGreaterThan(0)
+      for (const { i } of lines) expect(ringOf(band).closedInside[i]).toBe(true)
+      const ticks = ringOf(band).openTicks.filter((t) => gcKm(t.at[0], t.at[1], 63.7, -146.2) < 1500)
       expect(ticks.length).toBeGreaterThan(0)
-      // Inward: the tick's end is nearer the island's centre than its foot.
-      return ticks.every((t) => gcKm(t.toward[0], t.toward[1], lat, lon) < gcKm(t.at[0], t.at[1], lat, lon))
+      for (const t of ticks) expect(gcKm(t.toward[0], t.toward[1], 63.7, -146.2)).toBeGreaterThan(gcKm(t.at[0], t.at[1], 63.7, -146.2))
     }
-    expect(inward('30m', 63.7, -146.2)).toBe(true)
-    expect(inward('40m', 63.7, -146.2)).toBe(true)
-    const outward = (band: string, lat: number, lon: number) => {
-      const ring = rings.find((r) => r.band === band)!
-      const ticks = ring.closedTicks.filter((t) => gcKm(t.at[0], t.at[1], lat, lon) < 2000)
-      expect(ticks.length, `CONTROL: ${band} ticks near ${lat},${lon}`).toBeGreaterThan(0)
-      return ticks.every((t) => gcKm(t.toward[0], t.toward[1], lat, lon) > gcKm(t.at[0], t.at[1], lat, lon))
-    }
-    expect(outward('10m', -33, -63.8)).toBe(true)
+  })
+
+  it('the Alaskan 40 m ring holds only Gakona (4.8 MHz; Poker Flat reads 8.5, above 40 m), so it is not drawn', () => {
+    expect(near('40m', 63.7, -146.2)).toEqual([])
+  })
+
+  it('the Argentine 10 m ring is open inside: not labelled closed, ticked inward', () => {
+    const lines = near('10m', -33, -63.8, 2000)
+    expect(lines.length, 'CONTROL: a 10 m ring around the Argentine pair').toBeGreaterThan(0)
+    for (const { i } of lines) expect(ringOf('10m').closedInside[i]).toBe(false)
+    const ticks = ringOf('10m').openTicks.filter((t) => gcKm(t.at[0], t.at[1], -33, -63.8) < 2000)
+    expect(ticks.length).toBeGreaterThan(0)
+    for (const t of ticks) expect(gcKm(t.toward[0], t.toward[1], -33, -63.8)).toBeLessThan(gcKm(t.at[0], t.at[1], -33, -63.8))
+  })
+
+  // A bullseye: one sounder far from its neighbours draws a ring around itself alone. That is one reading,
+  // not a region, so it is not drawn; two sounders that agree are.
+  const flat = [st(40, -100, 25), st(40, -80, 25), st(30, -90, 25), st(50, -90, 25), st(48, -102, 25), st(32, -78, 25)]
+  const loopsAround = (ring: { lines: Array<Array<[number, number]>> }, lat: number, lon: number) =>
+    ring.lines.filter((l) => l.length > 2 && l.some(([la, lo]) => gcKm(la, lo, lat, lon) < 800))
+
+  it('does not draw a ring around a single sounder', () => {
+    const one = mufRings([...flat, st(40, -90, 5)], 1)
+    expect(loopsAround(one.find((r) => r.band === '30m')!, 40, -90)).toEqual([])
+    expect(loopsAround(one.find((r) => r.band === '40m')!, 40, -90)).toEqual([])
+  })
+
+  it('still draws the ring around two sounders, labelled closed', () => {
+    const two = mufRings([...flat, st(40, -91, 5), st(41, -89, 6)], 1)
+    const thirty = two.find((r) => r.band === '30m')!
+    const loops = thirty.lines.map((l, i) => ({ l, i })).filter(({ l }) => l.some(([la, lo]) => gcKm(la, lo, 40.5, -90) < 800))
+    expect(loops.length).toBeGreaterThan(0)
+    for (const { i } of loops) expect(thirty.closedInside[i]).toBe(true)
   })
 })

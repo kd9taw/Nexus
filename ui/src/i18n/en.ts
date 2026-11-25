@@ -16518,6 +16518,7 @@ export const EN = {
   'map.bar.group.stations': 'Stations',
   'map.bar.group.reference': 'Reference',
   'map.layer.mufBands.label': 'MUF bands (rings)',
+  'map.mufBands.closed': '{{band}} closed',
   'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',

@@ -10960,6 +10960,7 @@ export const IT: PartialCatalog = {
   "map.bar.group.stations": "Stazioni",
   "map.bar.group.reference": "Riferimento",
   "map.layer.mufBands.label": "Bande MUF (anelli)",
+  "map.mufBands.closed": "{{band}} chiusa",
   "map.muf.qth.head": "MUF (3000 km) · al tuo QTH",
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} è la banda aperta più alta · {{open}} aperte",
