@@ -11023,6 +11023,7 @@ export const RU: PartialCatalog = {
   "boards.name.blank": "Моя доска",
   "boards.own.title": "Ваша доска «{{name}}»",
   "boards.toast.deleted": "«{{name}}» удалена",
+  "boards.toast.copied": "Создана «{{name}}» из «{{from}}». Заводская доска не изменена.",
   "boards.toast.undo": "Отменить",
   "boards.toast.full": "На этом экране уже 24 доски. Удалите одну, чтобы создать новую.",
   "boards.toast.newer": "Эти доски сохранены более новой версией Nexus, здесь их изменить нельзя.",

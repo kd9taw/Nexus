@@ -11060,6 +11060,7 @@ export const ES: PartialCatalog = {
   "boards.name.blank": "Mi tablero",
   "boards.own.title": "Su tablero «{{name}}»",
   "boards.toast.deleted": "«{{name}}» eliminado",
+  "boards.toast.copied": "Se creó «{{name}}» a partir de {{from}}. El tablero de fábrica no cambia.",
   "boards.toast.undo": "Deshacer",
   "boards.toast.full": "Esta pantalla ya guarda 24 tableros. Elimine uno para crear otro.",
   "boards.toast.newer": "Estos tableros los guardó un Nexus más reciente y no se pueden cambiar aquí.",

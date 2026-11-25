@@ -11022,6 +11022,7 @@ export const IT: PartialCatalog = {
   "boards.name.blank": "La mia scheda",
   "boards.own.title": "La tua scheda «{{name}}»",
   "boards.toast.deleted": "«{{name}}» eliminata",
+  "boards.toast.copied": "Creata «{{name}}» da {{from}}. La scheda di fabbrica resta invariata.",
   "boards.toast.undo": "Annulla",
   "boards.toast.full": "Questa schermata conserva già 24 schede. Eliminane una per crearne un’altra.",
   "boards.toast.newer": "Queste schede sono state salvate da un Nexus più recente e non si possono modificare qui.",

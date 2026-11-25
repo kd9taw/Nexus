@@ -11016,6 +11016,7 @@ export const ZH_HANT: PartialCatalog = {
   "boards.name.blank": "我的佈局",
   "boards.own.title": "您的佈局「{{name}}」",
   "boards.toast.deleted": "已刪除「{{name}}」",
+  "boards.toast.copied": "已從 {{from}} 建立「{{name}}」。原廠佈局保持不變。",
   "boards.toast.undo": "復原",
   "boards.toast.full": "此畫面已儲存 24 個佈局。請先刪除一個再新增。",
   "boards.toast.newer": "這些佈局由較新版本的 Nexus 儲存，無法在此變更。",

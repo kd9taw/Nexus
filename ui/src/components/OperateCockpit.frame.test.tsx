@@ -9,7 +9,7 @@
 //     live on the air (the two boards' heads are one).
 //   · SHOW AND HIDE STAY: ⊞ Panels in the row ticks what the board shows, each pane's ✕ hides it, and Reset is there.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('../api', async (importOriginal) =>
   (await import('./stop-line.api.testkit')).stopLineApi(await importOriginal<Record<string, unknown>>()),
@@ -327,7 +327,9 @@ describe('Boards ▾: a board of the operator’s own, made, shown, renamed, del
   const own = () => boardLibraryState().library.homes.ft?.boards ?? []
   const choose = async (label: string) => {
     await openBoards()
-    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: exact(label) })))
+    // Found, not assumed: a dialog that has just closed gives the page back to the menu a moment later.
+    const item = await screen.findByRole('menuitem', { name: exact(label) })
+    await act(async () => void fireEvent.click(item))
   }
 
   beforeEach(() => {
@@ -382,6 +384,7 @@ describe('Boards ▾: a board of the operator’s own, made, shown, renamed, del
     fireEvent.change(box, { target: { value: '  Contest   run ' } })
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('boards.rename.save') })))
     expect(own().map((b) => [b.id, b.name])).toEqual([['my-classic', 'Contest run']])
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.queryByRole('textbox', { name: t('boards.rename.label') })).toBeNull()
     await choose(t('boards.menu.delete'))
     expect(own()).toEqual([])
@@ -429,25 +432,67 @@ describe('Boards ▾: a board of the operator’s own, made, shown, renamed, del
 
 describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕, and Reset', () => {
   const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
-  it('the list ticks what the board shows; an untick and a pane’s ✕ write the same record; Reset is there', async () => {
+  it('the list ticks what the board shows; THE FIRST UNTICK ON A FACTORY BOARD MAKES THE COPY ("My Roster" without that pane, shown, said in one line with Undo); the next ✕ writes that board; Reset is the factory board again', async () => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
     const set = vi.fn()
     const reset = vi.fn()
     const removed: OperatePanelId[] = [...(OPERATE_PANELS.defaultRemoved ?? [])]
     const panels = { ...panelsWith<OperatePanelId>(removed), setPanelState: set, reset }
     screenOf({ framed: true, layout: 'roster', shell: true, panels })
     await act(async () => {})
+    const own = () => boardLibraryState().library.homes.ft?.boards ?? []
+    const before = widgets()
     fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
-    const tick = screen.getByRole('checkbox', { name: 'Band Activity' }) as HTMLInputElement
-    expect(tick.checked).toBe(true)
+    const tick = () => screen.getByRole('checkbox', { name: 'Band Activity' }) as HTMLInputElement
+    expect(tick().checked).toBe(true)
     expect(screen.queryByRole('checkbox', { name: 'Tx Messages' }), 'a tick for the Tx rows, which are always in the dock').toBeNull()
-    fireEvent.click(tick)
-    expect(set).toHaveBeenLastCalledWith('bandActivity', 'removed')
-    expect(screen.getByRole('button', { name: t('panels.reset') })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: t('panels.reset') }))
+    await act(async () => void fireEvent.click(tick()))
+    // A board of the operator's own, from Roster, without the pane; the factory board and the record are untouched.
+    const myName = t('boards.name.my', { name: t('operate.header.layout.roster.label') })
+    expect(own().map((b) => [b.id, b.name, b.base])).toEqual([['my-roster', myName, 'factory:ft-roster']])
+    expect(widgetsOf(own()[0]).sort()).toEqual(before.filter((w) => w !== 'bandActivity').sort())
+    expect(loadBoardPlaces().places.ft).toBe('my-roster')
+    expect(widgets()).toEqual(before.filter((w) => w !== 'bandActivity'))
+    expect(tick().checked).toBe(false)
+    expect(set, 'the window’s record was written for a board pane').not.toHaveBeenCalled()
+    const [message, kind, ttl, opts] = last(vi.mocked(pushToast).mock.calls)
+    expect([message, kind, ttl]).toEqual([t('boards.toast.copied', { name: myName, from: t('operate.header.layout.roster.label') }), 'info', 10_000])
+    // The next change writes that board: no second copy.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ })))
+    expect(own().length).toBe(1)
+    expect(widgetsOf(own()[0])).not.toContain('callRoster')
+    expect(set).not.toHaveBeenCalled()
+    // Reset: the stock layout. The record's own reset, and the factory board on screen again; the board is kept.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('panels.reset') })))
     expect(reset).toHaveBeenCalledTimes(1)
-    set.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ }))
-    expect(set).toHaveBeenLastCalledWith('callRoster', 'removed')
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-roster')
+    expect(own().length).toBe(1)
+    expect(widgets()).toEqual(before)
+    // Undo of the copy takes it away (here after the fact: the board goes, the factory board stays on screen).
+    await act(async () => opts!.action!())
+    expect(own()).toEqual([])
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-roster')
+  })
+
+  it('a tick is refused on the air and under a contest’s lock, with the reason, and makes no board', async () => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+    const set = vi.fn()
+    const panels = { ...panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])]), setPanelState: set }
+    screenOf({ framed: true, layout: 'roster', shell: true, panels, transmitting: true })
+    await act(async () => {})
+    const before = widgets()
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: 'Band Activity' })))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ })))
+    expect(boardLibraryState().library.homes.ft).toBeUndefined()
+    expect(set).not.toHaveBeenCalled()
+    expect(widgets()).toEqual(before)
+    expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air'), t('boards.lock.air')])
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
   })
 
   it('what the record hides is off the board, and what it ticks on is on it', async () => {
@@ -615,9 +660,18 @@ describe('Needed on this band: its tick says whether it stands at the width on s
       expect(screen.getByRole('button', { name: /^⊞ panels/i }).textContent, vp).toBe(t('panels.button'))
       fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
       expect(tick().checked, vp).toBe(on)
-      fireEvent.click(tick())
-      expect(set, vp).toHaveBeenLastCalledWith('neededBand', on ? 'removed' : 'docked')
+      // One tick: a board of the operator's own with it the other way round, at this width; the record is not written.
+      __resetDurableForTest()
+      __resetBoardHostForTests()
+      await act(async () => void fireEvent.click(tick()))
+      expect(set, vp).not.toHaveBeenCalled()
+      expect(loadBoardPlaces().places.ft, vp).toBe('my-roster')
+      expect(widgets().includes('neededBand'), vp).toBe(!on)
+      expect(tick().checked, vp).toBe(!on)
       cleanup()
+      localStorage.clear()
+      __resetDurableForTest()
+      __resetBoardHostForTests()
     }
   })
 

@@ -105,10 +105,10 @@ import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { changeBoardLibrary, useBoardInUse } from '../features/widgets/boardHost'
-import { factoryIdsOf } from '../features/widgets/factoryBoards'
+import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { factoryBoards, factoryIdsOf } from '../features/widgets/factoryBoards'
 import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
-import { replaceBoard } from '../features/boards/boardLibrary'
+import { copyOf, removeBoard, replaceBoard, restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
 import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
@@ -801,8 +801,18 @@ export function OperateCockpit({
           ? 'docked'
           : 'removed'
         : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
-  const layoutSetPanelState = (id: OperatePanelId, s: PanelState) =>
-    boardHolds(id) ? tickOwnBoard(id, s !== 'removed') : extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
+  // A TICK ON A FACTORY BOARD MAKES THE COPY (the frame's panes only): a factory board is never changed, so the first
+  // change makes a board of the operator's own from the board on screen with that change in it, shows it, and says
+  // so in one line with Undo (`tickFactoryBoard`, below where the board is made). And a board is not changed on the
+  // air or under a contest's lock: the tick is refused with the reason, as a switch of boards is.
+  const tickFactoryBoard = useRef<(id: OperatePanelId, on: boolean) => void>(() => {})
+  const layoutSetPanelState = (id: OperatePanelId, s: PanelState) => {
+    if (framed && FT_TOGGLED.includes(id)) {
+      if (boardLock) return void pushToast(boardLock === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
+      return ownBoard ? tickOwnBoard(id, s !== 'removed') : tickFactoryBoard.current(id, s !== 'removed')
+    }
+    return extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
+  }
   // THE BOXES (2026-10-07): what each box on screen shows — none where the window lends them nothing
   // (Phone's rule), and none while this keep-alive cockpit is not the one on screen: a box's body polls
   // the Conditions feeds while it is mounted, and a hidden FT must not keep them asking (JS8's rule).
@@ -1732,6 +1742,54 @@ export function OperateCockpit({
     if (ownBoard) return withHeadFill(ownBoard, headFill)
     return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
   }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey, ownBoard])
+  // THE FIRST CHANGE TO A FACTORY BOARD (see `layoutSetPanelState`): the board on screen with one pane ticked on or
+  // off, placed exactly where the factory board's own rules put it (features/widgets/ft/ftBoards), saved as a board
+  // of the operator's own named after the factory board, and shown. The factory board and this window's record are
+  // left as they are; Undo takes the copy away and shows the factory board again.
+  tickFactoryBoard.current = (id, tickOn) => {
+    const on = new Set(shownKey.split(','))
+    const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
+    const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    const changed = withHeadFill(
+      ftBoardOf(
+        ftFactoryBoard(layoutMode),
+        layoutMode,
+        (w) => (w === id ? tickOn : on.has(w)),
+        (w) => w === 'neededBand' && (id === 'neededBand' ? tickOn : neededTicked),
+        stored,
+      ),
+      headFill,
+    )
+    const factoryId = changed.id
+    let made: Board | null = null
+    let why: string | null = null
+    const saved = changeBoardLibrary((library) => {
+      const res = copyOf(library, 'ft', changed, t('boards.name.my', { name: boardName }), factoryBoards('ft'))
+      if (!res.ok) {
+        why = res.reason
+        return null
+      }
+      made = res.board
+      return res.library
+    })
+    const copy = made as Board | null
+    if (!saved || !copy) {
+      if (boardLibraryState().newer) pushToast(t('boards.toast.newer'), 'error')
+      else if (why === 'full') pushToast(t('boards.toast.full'), 'info')
+      return
+    }
+    showBoard('ft', copy.id)
+    pushToast(t('boards.toast.copied', { name: copy.name, from: boardName }), 'info', 10_000, {
+      actionLabel: t('boards.toast.undo'),
+      action: () => {
+        changeBoardLibrary((library) => {
+          const res = removeBoard(library, 'ft', copy.id)
+          return res.ok ? res.library : null
+        })
+        showBoard('ft', factoryId)
+      },
+    })
+  }
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1894,7 +1952,17 @@ export function OperateCockpit({
               onToggle={(id, show) => layoutSetPanelState(id as OperatePanelId, show ? 'docked' : 'removed')}
               onUndo={panels.undo}
               canUndo={panels.canUndo}
-              onReset={panels.reset}
+              // Reset is the stock layout: this window's record back to stock, and from a board of the operator's own
+              // back to the factory board it came from (the board itself is kept). Not on the air, as any switch.
+              onReset={() => {
+                if (ownBoard && boardLock) return void pushToast(boardLock === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
+                panels.reset()
+                const target = ownBoard ? restoreTarget(ownBoard, factoryBoards('ft')) : null
+                if (!target) return
+                showBoard('ft', target.id)
+                const mode = target.id === 'factory:ft-classic' ? 'classic' : 'roster'
+                if (mode !== layoutMode) onLayoutMode(mode)
+              }}
               stopRoot='main.board-frame[data-frame="ft"]'
             />
           }

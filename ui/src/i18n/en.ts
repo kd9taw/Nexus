@@ -16580,6 +16580,7 @@ export const EN = {
   'boards.name.blank': 'My board',
   'boards.own.title': 'Your board “{{name}}”',
   'boards.toast.deleted': 'Deleted “{{name}}”',
+  'boards.toast.copied': 'Made “{{name}}” from {{from}}. The factory board is unchanged.',
   'boards.toast.undo': 'Undo',
   'boards.toast.full': 'This screen already keeps 24 boards. Delete one to make another.',
   'boards.toast.newer': 'These boards were saved by a newer Nexus and cannot be changed here.',
