@@ -165,7 +165,8 @@ describe('no id of the pane vocabulary can take a transmit control off the pop-o
       await open(layout, [])
       const baseline = census()
       // The baseline is a reading: each control is on screen exactly once.
-      for (const [label] of TX_CONTROLS) expect(baseline[label].split(',').length, `${label} is not on screen once with nothing hidden: ${JSON.stringify(baseline)}`).toBe(1)
+      // (Read as "exactly one, live or disabled": a control that is not there at all reads as the empty string.)
+      for (const [label] of TX_CONTROLS) expect(baseline[label], `${label} is not on screen once with nothing hidden: ${JSON.stringify(baseline)}`).toMatch(/^(live|disabled)$/)
       expect(baseline[TX_CONTROLS[0][0]], 'Stop TX is not live').toBe('live')
       cleanup()
       const cases: Array<[string, readonly string[]]> = [...OPERATE_PANEL_IDS.map((id): [string, readonly string[]] => [id, [id]]), ['every id at once', OPERATE_PANEL_IDS]]
