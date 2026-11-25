@@ -11,9 +11,9 @@
 //     Show on map and the operation's page.
 //   · WORK, CHASE AND THE ALARM ARE THE SAME HANDLERS the cards and the list had. None keys anything.
 //   · A PART WITH NO DATA IS LEFT OUT, never drawn empty or guessed.
-import type { CalendarEntry, DxpedDayBest, WorkableCard } from '../../types'
-import type { OnAirRow } from '../../features/dxpedBoard'
-import { nextWindow } from '../../features/dxpedBoard'
+import type { CalendarEntry, DxpedDayBest } from '../../types'
+import type { OnAirRow, WorkTarget } from '../../features/dxpedBoard'
+import { announcedOutlook, nextWindow } from '../../features/dxpedBoard'
 import { workabilityVar } from '../../propViz'
 import { azimuthLabel, azimuthTitle, backendAzimuth } from '../../grid'
 import { fmtDistanceKm, useUnits } from '../../units'
@@ -61,7 +61,7 @@ export function pickSentences(p: DxpedPick, nowUnix: number): string[] {
   const out: string[] = []
   const need = p.row ? p.row.need : (p.entry?.need ?? null)
   if (need) out.push(needSays(need))
-  const outlook = p.row?.outlook ?? (p.window?.outlook?.length ? p.window.outlook : (p.entry?.outlook ?? []))
+  const outlook = p.row?.outlook ?? announcedOutlook(p.window?.outlook?.length ? p.window.outlook : (p.entry?.outlook ?? []), p.entry?.bands ?? [])
   if (p.row) {
     const n = p.row.next
     if (n.kind === 'open') out.push(n.untilUnix == null ? t('dxped.say.openAllDay', { band: n.band }) : t('dxped.say.open', { band: n.band, time: utcTime(n.untilUnix) }))
@@ -119,7 +119,7 @@ export function DxpedDetail({
   alarm?: { leadMin: number }
   onToggleAlarm?: (call: string) => void
   onAlarmLead?: (call: string, leadMin: number) => void
-  onWork?: (card: WorkableCard) => void
+  onWork?: (target: WorkTarget) => void
   onShowOnMap?: (call: string) => void
   onOpenPage?: (entry: Pick<CalendarEntry, 'call'> & { website?: string | null }) => void
 }) {
@@ -141,7 +141,9 @@ export function DxpedDetail({
   const entity = entry?.entity ?? row?.entity ?? ''
   const bearing = entry ? { deg: entry.bearingDeg, km: entry.distanceKm } : first ? { deg: first.bearingDeg, km: first.distanceKm } : null
   const az = bearing ? backendAzimuth(bearing.deg, bearing.km) : null
-  const outlook = row?.outlook ?? (win?.outlook?.length ? win.outlook : (entry?.outlook ?? []))
+  const outlook = row?.outlook ?? announcedOutlook(win?.outlook?.length ? win.outlook : (entry?.outlook ?? []), entry?.bands ?? [])
+  // Open now on a band no longer needed: it has no line under "Bands you still need", and can still be worked.
+  const extraWork = row?.work && !row.cards.some((c) => c.status !== 'NotOpen' && c.band === row.work!.band) ? row.work : null
   const link = dxpedLink({ call: pick.call, website: entry?.website })
   const workable = row?.cards.filter((c) => c.status !== 'NotOpen') ?? []
   const superfox = row?.cards.some((c) => c.ft8Mode === 'SuperFox') ?? false
@@ -172,7 +174,7 @@ export function DxpedDetail({
           )}
           {entry && (
             <>
-              <dt>{t('dxped.detail.dates')}</dt>
+              <dt>{row ? t('dxped.detail.dates') : t('dxped.detail.datesAnnounced')}</dt>
               <dd>
                 {utcDate(entry.startUnix)} – {lastDay(entry.endUnix)}
                 {row && ` · ${t('dxped.detail.daysLeft', { days: Math.max(1, Math.ceil((entry.endUnix - nowUnix) / 86_400)) })}`}
@@ -230,7 +232,7 @@ export function DxpedDetail({
                     </span>
                   )}
                   {onWork && (
-                    <button type="button" className="wn-work" onClick={() => onWork(c)} title={t('dxped.card.work.title', { band: c.band })}>
+                    <button type="button" className="wn-work" onClick={() => onWork({ call: c.call, band: c.band, modes: entry?.modes ?? c.modes ?? [] })} title={t('dxped.card.work.title', { band: c.band })}>
                       {t('dxped.card.work.label', { band: c.band })}
                     </button>
                   )}
@@ -256,6 +258,11 @@ export function DxpedDetail({
           </div>
         )}
         <div className="dxv-acts">
+          {onWork && extraWork && (
+            <button type="button" className="wn-work" onClick={() => onWork(extraWork)} title={t('dxped.card.work.title', { band: extraWork.band })}>
+              {t('dxped.card.work.label', { band: extraWork.band })}
+            </button>
+          )}
           {onToggleChase && (
             <button
               type="button"

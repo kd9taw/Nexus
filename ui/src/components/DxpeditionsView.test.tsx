@@ -85,7 +85,7 @@ function snap(over: Partial<PropagationSnapshot['dxpeditions']> = {}): Pick<Prop
       onAir: [
         entry('VP8G', 'South Georgia', NOW - 3 * DAY, NOW + 7 * DAY, 'NewBand'),
         entry('3Y0K', 'Bouvet', NOW - 2 * DAY, NOW + 14 * DAY, 'Atno', { website: 'https://example.org/3y0k', mostWantedRank: 2 }),
-        entry('J8W', 'St Vincent', NOW - DAY, NOW + 4 * DAY, 'Satisfied'),
+        entry('J8W', 'St Vincent', NOW - DAY, NOW + 4 * DAY, 'Satisfied', { bands: ['20m', '17m'] }),
       ],
       upcoming: [entry('FT4GL', 'Glorioso', NOW + 3 * DAY, NOW + 20 * DAY, 'Atno'), entry('5X1XA', 'Uganda', NOW + 20 * DAY, NOW + 30 * DAY, 'Satisfied')],
       ...over,
@@ -128,16 +128,24 @@ afterEach(() => {
 
 describe('On the air now', () => {
   it('one row per operation on the air, worked or not, in the order of the next chance, each saying its window', async () => {
-    await mount()
+    await mount(snap(), { onWorkSpot: vi.fn() })
     const rows = onAir().getAllByRole('row').slice(1)
     expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual(['VP8G', 'J8W', '3Y0K'])
     expect(rows[0].textContent).toContain('OPEN NOW · 15m until 17:00')
     expect(rows[0].textContent).toContain('New band')
     expect(rows[0].textContent).toContain('South Georgia')
-    // Worked on every band: no card, still a row with its window, and no Work button to press.
+    // Worked on every band: no card, still a row with its window; open now, so it can still be worked.
     expect(rows[1].textContent).toContain('Worked')
     expect(rows[1].textContent).toContain('OPEN NOW · 17m until 21:00')
-    expect(within(rows[1]).queryByRole('button', { name: /Work/ })).toBeNull()
+    expect(within(rows[1]).getByRole('button', { name: '▶ Work 17m' })).toBeTruthy()
+    // EVERY ROW'S WORK BUTTON NAMES THE BAND ITS WINDOW NAMES, and its controls stand right after its call.
+    for (const r of rows) {
+      const work = within(r).queryByRole('button', { name: /Work/ })
+      const band = /(\d+m)/.exec(r.querySelector('.dxped-window')!.textContent!)![1]
+      expect(work?.textContent).toBe(`▶ Work ${band}`)
+      expect(r.children[1].className).toBe('dxo-acts')
+      expect(r.children[1].contains(work)).toBe(true)
+    }
     expect(rows[2].textContent).toContain('20m · opens in 2 h 49 m')
     expect(rows[2].textContent).toContain('Never worked')
   })
@@ -220,6 +228,31 @@ describe('the selected operation', () => {
     expect(api.openDxpedPage).toHaveBeenCalledWith('3Y0K', 'https://example.org/3y0k')
   })
 
+  it('an operation that has not started says "Dates", not "On the air"; a contact still to confirm is pending, not a green tick', async () => {
+    await mount(snap({ upcoming: [entry('FT4GL', 'Glorioso', NOW + 3 * DAY, NOW + 20 * DAY, 'Confirm')] }))
+    fireEvent.click(coming().getByRole('button', { name: /FT4GL/ }))
+    const terms = Array.from(detail().getByRole('heading', { name: /FT4GL/ }).closest('section')!.querySelectorAll('dt')).map((d) => d.textContent)
+    expect(terms).toContain('Dates')
+    expect(terms).not.toContain('On the air')
+    const chip = document.querySelector<HTMLElement>('.dxped-detail .dxped-need')!
+    expect(chip.textContent).toBe('◌ Not confirmed')
+    expect(chip.style.color).toBe('var(--state-pending)')
+  })
+
+  it('dates are written in the app’s language, not the computer’s', async () => {
+    const { installCatalog, setLocale } = await import('../i18n')
+    const { DE } = await import('../i18n/de')
+    installCatalog('de', DE)
+    setLocale('de')
+    try {
+      await mount()
+      // 2026-11-22 in German: day first, "Nov." with its full stop.
+      expect(document.querySelector('.dxped-detail .dxv-facts')!.textContent).toMatch(/22\. Nov\.? – 2\. Dez/)
+    } finally {
+      setLocale('en')
+    }
+  })
+
   it('SuperFox is said ahead of every Work button of the panel', async () => {
     await mount(snap({ workableNow: [card('VP8G', 'South Georgia', '15m', 'WorkNow', { ft8Mode: 'SuperFox' })] }), { onWorkSpot: vi.fn() })
     const warn = detail().getByText('Nexus does not decode SuperFox in this version — work this one in WSJT-X.')
@@ -236,11 +269,17 @@ describe('the selected operation', () => {
 })
 
 describe('Coming up', () => {
-  it('is a time line, one row per operation on the air or announced; the calendar switch is gone', async () => {
+  it('is a time line that starts at what is coming; the operations on the air join it on request; the calendar switch is gone', async () => {
     await mount()
-    const names = coming().getAllByRole('listitem').filter((li) => li.classList.contains('dxt-row'))
-    expect(names.map((li) => li.querySelector('.dxt-call')!.textContent)).toEqual(['VP8G', '3Y0K', 'J8W', 'FT4GL', '5X1XA'])
+    const calls = () => Array.from(document.querySelectorAll('.dxt-call')).map((n) => n.textContent)
+    // The ones on the air have their table above: the first row here is the next to start.
+    expect(calls()).toEqual(['FT4GL', '5X1XA'])
     expect(coming().getByRole('button', { name: /FT4GL/ }).textContent).toContain('in 3 d')
+    const too = coming().getByRole('button', { name: 'On the air too' })
+    expect(too.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(too)
+    expect(too.getAttribute('aria-pressed')).toBe('true')
+    expect(calls()).toEqual(['VP8G', '3Y0K', 'J8W', 'FT4GL', '5X1XA'])
     expect(coming().getByRole('button', { name: /VP8G/ }).textContent).toContain('on the air')
     expect(screen.queryAllByRole('tab')).toEqual([])
     expect(screen.queryAllByRole('tablist')).toEqual([])
@@ -265,9 +304,11 @@ describe('Coming up', () => {
     await mount()
     fireEvent.click(coming().getByRole('button', { name: 'Only what I need' }))
     const calls = () => Array.from(document.querySelectorAll('.dxt-call')).map((n) => n.textContent)
-    expect(calls()).toEqual(['VP8G', '3Y0K', 'FT4GL'])
+    expect(calls()).toEqual(['FT4GL'])
+    fireEvent.click(coming().getByRole('button', { name: 'All' }))
+    expect(calls()).toEqual(['FT4GL', '5X1XA'])
     fireEvent.click(coming().getByRole('button', { name: 'Starting within 7 days' }))
-    expect(calls()).toEqual(['VP8G', '3Y0K', 'J8W', 'FT4GL'])
+    expect(calls()).toEqual(['FT4GL'])
     cleanup()
     await mount(snap({ active: [], workableNow: [], onAir: [], upcoming: [entry('5X1XA', 'Uganda', NOW + 20 * DAY, NOW + 30 * DAY, 'Satisfied')] }))
     fireEvent.click(coming().getByRole('button', { name: 'Only what I need' }))

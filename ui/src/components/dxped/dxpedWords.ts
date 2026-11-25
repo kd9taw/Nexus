@@ -2,20 +2,29 @@
 // One wording per fact, so the table, the time line and the detail panel never say one thing three ways.
 //
 // What it guarantees:
-//   · TIMES ARE UTC AND DATES ARE THE ANNOUNCEMENT'S UTC DAYS, in every panel. An announced end is the
+//   · TIMES ARE UTC AND DATES ARE THE ANNOUNCEMENT'S UTC DAYS, in every panel, written in the app's
+//     own language (the one picked in Settings), never the computer's. An announced end is the
 //     second AFTER the last day on the air, so the last day shown is the one before it.
 //   · A NEED IS A GLYPH AND A WORD in its own colour (the status table's, statusMeta), never colour alone.
+//   · A CONTACT STILL TO BE CONFIRMED IS PENDING, NOT DONE: a hollow mark in the neutral pending ink,
+//     never the green tick the status table gives a confirmed one.
 //   · A STATION THAT DID NOT JUDGE AN OPERATION gets no chip: unknown is not drawn as "worked".
 import type { NeedKind } from '../../types'
 import type { NextWindow } from '../../features/dxpedBoard'
 import { needMeta } from '../../propViz'
-import { t } from '../../i18n'
+import { getLocale, t } from '../../i18n'
 
 const DATE_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'UTC' }
 
-/** A UTC day, e.g. "25 Nov". Date formatting, not catalogue prose. */
+/** A UTC day, e.g. "25 Nov", in the app's language. Date formatting, not catalogue prose. */
 export function utcDate(unix: number): string {
-  return new Date(unix * 1000).toLocaleDateString(undefined, DATE_FMT)
+  const d = new Date(unix * 1000)
+  try {
+    return d.toLocaleDateString(getLocale(), DATE_FMT)
+  } catch {
+    // A language tag this runtime does not know: the computer's own format, never a crash.
+    return d.toLocaleDateString(undefined, DATE_FMT)
+  }
 }
 
 /** The last UTC day an operation is on the air (its `endUnix` is exclusive). */
@@ -83,5 +92,6 @@ function needWord(need: NeedKind): string {
 export function needChip(need: NeedKind | null | undefined): { glyph: string; label: string; cssVar: string } | null {
   if (!need) return null
   const m = needMeta(need)
+  if (need === 'Confirm') return { glyph: '◌', label: needWord(need), cssVar: '--state-pending' }
   return { glyph: m.glyph, label: needWord(need), cssVar: m.cssVar }
 }

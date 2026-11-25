@@ -10991,7 +10991,7 @@ export const RU: PartialCatalog = {
   "dxped.onAir.col.forYou": "Для вас",
   "dxped.onAir.col.ends": "Окончание",
   "dxped.onAir.col.window": "Ваше ближайшее окно",
-  "dxped.onAir.col.today": "Сегодня по часам (UTC)",
+  "dxped.onAir.col.today": "Сегодня (UTC)",
   "dxped.onAir.col.actions": "Действия",
   "dxped.onAir.until": "до {{date}}",
   "dxped.onAir.pick.title": "Показать {{call}} в панели сведений",
@@ -11056,4 +11056,12 @@ export const RU: PartialCatalog = {
   "connect.answer.basis.modelled": "по модели",
   "connect.answer.basis.measured.title": "По текущим сообщениям и измерениям, а не по прогнозу.",
   "connect.answer.basis.modelled.title": "Рассчитано моделью распространения для вашего квадрата, а не услышано в эфире.",
+  // Review round: the time line's on-air toggle, an upcoming operation's dates, the band answer by board
+  "dxped.coming.withOnAir": "И те, что в эфире",
+  "dxped.detail.datesAnnounced": "Даты",
+  "connect.answer.band.open": "Лучший диапазон сейчас: {{band}}, открыт.",
+  "connect.answer.band.openRegion": "Лучший диапазон сейчас: {{band}}, открыт на {{region}}.",
+  "connect.answer.band.marginal": "Лучший диапазон сейчас: {{band}}, но лишь на грани.",
+  "connect.answer.band.marginalRegion": "Лучший диапазон сейчас: {{band}} на {{region}}, но лишь на грани.",
+  "connect.answer.band.none": "Сейчас не открыт ни один диапазон этой доски.",
 }

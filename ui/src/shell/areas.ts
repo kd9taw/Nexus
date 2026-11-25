@@ -7,8 +7,9 @@
 //     (areas.test.ts holds it to the registry, both ways the list can stand), so a section added to the
 //     registry is a red test until it is given an area: nothing can exist with no way to reach it.
 //   · SATELLITES IS AN AREA OF ITS OWN ONCE A SATELLITE IS SET UP, AND UNDER HUNT UNTIL THEN. "Set up"
-//     is a starred satellite (features/satChase, the favourites the Satellites screen is driven by; the
-//     app has no satellite-radio setting to read, the rig is routed per pick). A station that never
+//     is a satellite THE OPERATOR starred or unstarred (features/satSeed `satSetUpByOperator`; the app
+//     has no satellite-radio setting to read, the rig is routed per pick). The stars the Satellites
+//     screen sets by itself the first time it is opened are its suggestion and do not count. A station that never
 //     opened Satellites keeps the shipped eight areas and finds Satellites where it was, in Hunt's row
 //     and list, so the screen that sets it up is always one press away. The first star gives it its own
 //     place in the bar, after Hunt. IT NEVER GOES BACK WHILE THE WINDOW IS OPEN: clearing the last star
@@ -24,7 +25,7 @@
 //     that section is still switched on, else the area's home section, else its first that is on.
 import { orderNav } from '../navOrder'
 import type { View } from '../features/registry'
-import { satChasingSet } from '../features/satChase'
+import { satSetUpByOperator } from '../features/satSeed'
 import { t, type MessageKey } from '../i18n'
 
 export type AreaId = 'operate' | 'conditions' | 'hunt' | 'satellites' | 'log' | 'events' | 'station' | 'networks' | 'settings'
@@ -76,7 +77,7 @@ export function areasFor(satellitesOwn: boolean): readonly AreaDef[] {
 // Whether Satellites stands as its own area in this window: read from the stars on first use, and only
 // ever turned on after that (see the header).
 let satellitesOwn: boolean | null = null
-const starred = () => satChasingSet().size > 0
+const starred = () => satSetUpByOperator()
 
 /** Whether Satellites is an area of its own in this window. */
 export function satellitesOwnArea(): boolean {

@@ -11011,7 +11011,7 @@ export const JA: PartialCatalog = {
   "dxped.onAir.col.forYou": "あなたには",
   "dxped.onAir.col.ends": "終了",
   "dxped.onAir.col.window": "次の窓",
-  "dxped.onAir.col.today": "今日の時間別 (UTC)",
+  "dxped.onAir.col.today": "今日 (UTC)",
   "dxped.onAir.col.actions": "操作",
   "dxped.onAir.until": "{{date}} まで",
   "dxped.onAir.pick.title": "{{call}} を詳細パネルに表示",
@@ -11076,4 +11076,12 @@ export const JA: PartialCatalog = {
   "connect.answer.basis.modelled": "モデル",
   "connect.answer.basis.measured.title": "ライブのレポートと観測値に基づくもので、予報ではありません。",
   "connect.answer.basis.modelled.title": "あなたのグリッドに対する伝搬モデルの計算値で、実際に聞こえたものではありません。",
+  // Review round: the time line's on-air toggle, an upcoming operation's dates, the band answer by board
+  "dxped.coming.withOnAir": "オンエア中も表示",
+  "dxped.detail.datesAnnounced": "日程",
+  "connect.answer.band.open": "今のベストバンド: {{band}}（オープン）。",
+  "connect.answer.band.openRegion": "今のベストバンド: {{band}}（{{region}} 方面にオープン）。",
+  "connect.answer.band.marginal": "今のベストバンド: {{band}}（ただしぎりぎり）。",
+  "connect.answer.band.marginalRegion": "今のベストバンド: {{region}} 方面の {{band}}（ただしぎりぎり）。",
+  "connect.answer.band.none": "このボードが対象とするバンドは、今はどれもオープンしていません。",
 }

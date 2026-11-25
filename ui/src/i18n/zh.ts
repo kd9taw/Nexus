@@ -10982,7 +10982,7 @@ export const ZH: PartialCatalog = {
   "dxped.onAir.col.forYou": "对您而言",
   "dxped.onAir.col.ends": "结束",
   "dxped.onAir.col.window": "您的下一个窗口",
-  "dxped.onAir.col.today": "今日逐小时 (UTC)",
+  "dxped.onAir.col.today": "今日 (UTC)",
   "dxped.onAir.col.actions": "操作",
   "dxped.onAir.until": "至 {{date}}",
   "dxped.onAir.pick.title": "在详情面板中显示 {{call}}",
@@ -11047,4 +11047,12 @@ export const ZH: PartialCatalog = {
   "connect.answer.basis.modelled": "模型",
   "connect.answer.basis.measured.title": "来自实时报告和测量，不是预报。",
   "connect.answer.basis.modelled.title": "由传播模型按您的网格计算得出，并非在空中实际听到。",
+  // Review round: the time line's on-air toggle, an upcoming operation's dates, the band answer by board
+  "dxped.coming.withOnAir": "也显示正在通联的",
+  "dxped.detail.datesAnnounced": "日期",
+  "connect.answer.band.open": "当前最佳波段：{{band}}，已开通。",
+  "connect.answer.band.openRegion": "当前最佳波段：{{band}}，对 {{region}} 开通。",
+  "connect.answer.band.marginal": "当前最佳波段：{{band}}，但只是勉强可用。",
+  "connect.answer.band.marginalRegion": "当前最佳波段：对 {{region}} 的 {{band}}，但只是勉强可用。",
+  "connect.answer.band.none": "此面板关注的波段目前都未开通。",
 }

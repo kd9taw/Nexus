@@ -11028,7 +11028,7 @@ export const FR: PartialCatalog = {
   "dxped.onAir.col.forYou": "Pour vous",
   "dxped.onAir.col.ends": "Fin",
   "dxped.onAir.col.window": "Votre prochaine fenêtre",
-  "dxped.onAir.col.today": "Aujourd’hui par heure (UTC)",
+  "dxped.onAir.col.today": "Aujourd’hui (UTC)",
   "dxped.onAir.col.actions": "Actions",
   "dxped.onAir.until": "jusqu’au {{date}}",
   "dxped.onAir.pick.title": "Afficher {{call}} dans le panneau de détail",
@@ -11093,4 +11093,12 @@ export const FR: PartialCatalog = {
   "connect.answer.basis.modelled": "modélisé",
   "connect.answer.basis.measured.title": "D’après des rapports et des mesures en direct, pas une prévision.",
   "connect.answer.basis.modelled.title": "Calculé par le modèle de propagation pour votre locator, pas entendu sur l’air.",
+  // Review round: the time line's on-air toggle, an upcoming operation's dates, the band answer by board
+  "dxped.coming.withOnAir": "Aussi celles en l’air",
+  "dxped.detail.datesAnnounced": "Dates",
+  "connect.answer.band.open": "Meilleure bande maintenant : {{band}}, ouverte.",
+  "connect.answer.band.openRegion": "Meilleure bande maintenant : {{band}}, ouverte vers {{region}}.",
+  "connect.answer.band.marginal": "Meilleure bande maintenant : {{band}}, mais seulement marginale.",
+  "connect.answer.band.marginalRegion": "Meilleure bande maintenant : {{band}} vers {{region}}, mais seulement marginale.",
+  "connect.answer.band.none": "Aucune des bandes de ce tableau n’est ouverte pour le moment.",
 }

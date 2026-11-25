@@ -81,6 +81,7 @@ import {
   openingsLine,
   spaceWxLine,
   spaceWxAnswer,
+  bandAnswer,
   getoutLine,
   bestbandLine,
   activityLine,
@@ -495,7 +496,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandAdvisorLine,
-    answer: true,
+    answer: bandAnswer,
     expert: (c) =>
       c.prop && c.prop.source !== 'offline' ? (
         <BandAdvisor
@@ -517,7 +518,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandAdvisorLine,
-    answer: true,
+    answer: bandAnswer,
     expert: (c) =>
       c.prop ? (
         <BandTiles

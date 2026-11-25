@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react'
 import { ChromeNav, ALL_ON } from './chrome.testkit'
 import type { View } from '../features/registry'
-import { satChasingSet, toggleSatChasing } from '../features/satChase'
+import { toggleSatChasing } from '../features/satChase'
 import { resetSatellitesArea } from './areas'
 
 const onSelect = vi.fn()
@@ -27,7 +27,6 @@ const litArea = () => document.querySelector('.shell-areas > .shell-area[aria-cu
 
 beforeEach(() => {
   localStorage.clear()
-  for (const name of satChasingSet()) toggleSatChasing(name)
   resetSatellitesArea()
   onSelect.mockClear()
 })
@@ -69,6 +68,17 @@ describe('Satellites in the bar', () => {
     renderNav('spots')
     expect(litArea()).toBe('Hunt')
     expect(sectionLabels()).toEqual(['Needed', 'Spots', 'DXped'])
+  })
+
+  it('the stars the screen set by itself on first open leave it under Hunt', () => {
+    renderNav('sats')
+    // As the seed leaves it: its stars, and its record of them.
+    localStorage.setItem('nexus.sats.seeded', JSON.stringify({ at: 1, names: ['RS-44'] }))
+    act(() => {
+      toggleSatChasing('RS-44', 44909, 'seed')
+    })
+    expect(areaLabels()).not.toContain('Satellites')
+    expect(sectionLabels()).toEqual(['Needed', 'Spots', 'DXped', 'Satellites'])
   })
 
   it('clearing the last star leaves the bar as it is while the window is open', () => {

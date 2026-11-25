@@ -8,12 +8,12 @@
 // window-open alert (features/dxpedChase).
 import { useCallMenu } from './useCallMenu'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CalendarEntry, DxpedWindow, PropagationSnapshot, WorkableCard } from '../types'
+import type { CalendarEntry, DxpedWindow, PropagationSnapshot } from '../types'
 import { StateBlock } from './StateBlock'
 import { DxpedOnAir } from './dxped/DxpedOnAir'
 import { DxpedTimeline } from './dxped/DxpedTimeline'
 import { DxpedDetail, type DxpedPick } from './dxped/DxpedDetail'
-import { onAirRows } from '../features/dxpedBoard'
+import { onAirRows, type WorkTarget } from '../features/dxpedBoard'
 import { modeClassOf } from '../features/needs'
 import { getDxpedWindows, openDxpedPage } from '../api'
 import { withErrorToast } from '../toast'
@@ -153,7 +153,7 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
     if (!viewportAtLeast(vc, 'md')) requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'nearest' }))
   }
   const onWork = onWorkSpot
-    ? (card: WorkableCard) => onWorkSpot({ call: card.call, band: card.band, mode: dxpedWorkMode(card.modes), freqMhz: null })
+    ? (w: WorkTarget) => onWorkSpot({ call: w.call, band: w.band, mode: dxpedWorkMode(w.modes), freqMhz: null })
     : undefined
   // The hosted page opens a page through its own adapter, which is handed the announcement itself.
   const openPage = (e: Pick<CalendarEntry, 'call'> & { website?: string | null }) => {

@@ -258,7 +258,11 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
       expect(winner(page, 'grid-template-rows'), vc).toBe('auto fit-content(45%) minmax(0, 1fr)')
       expect(winner(page, 'overflow'), vc).toBe('hidden')
       expect(winner(slot, 'grid-column'), vc).toBe('2')
-      expect(winner(slot, 'grid-row'), vc).toBe('2 / 4')
+      // To 2400 px the detail runs down both rows beside the lists. From there it stands beside On the air now
+      // only, and Coming up takes the whole width under both.
+      const wide = ['xl', 'xxl', 'xxxl'].includes(vc)
+      expect(winner(slot, 'grid-row'), vc).toBe(wide ? '2' : '2 / 4')
+      expect(winner(q('.dxped-coming'), 'grid-column'), vc).toBe(wide ? '1 / -1' : '1')
       expect(winner(q('.dxped-onair'), 'grid-column'), vc).toBe('1')
       expect(winner(q('.dxped-coming'), 'min-height'), vc).toBe('0')
     }
@@ -292,15 +296,6 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
         </button>
       </div>,
     )
-    // A ROW'S CONTROLS NEVER LEAVE THE PANE: where the table is wider than its pane (a narrow window, a long
-    // language) the strip scrolls under them and Work, the star and the alarm stay at the pane's right edge.
-    for (const vc of ['xs', 'sm', 'md', 'lg', 'xxl']) {
-      document.documentElement.setAttribute('data-viewport', vc)
-      expect(winner(q('.dxo-acts'), 'position'), vc).toBe('sticky')
-      expect(winner(q('.dxo-acts'), 'right'), vc).toBe('0')
-      // Opaque, so what scrolls under them does not show through.
-      expect(winner(q('.dxo-acts'), 'background'), vc).toBe('var(--bg)')
-    }
     // THE STRIP GIVES WAY FIRST: its cell takes the slack and asks for none (a cell of no minimum width that
     // clips), so the table only outgrows its pane once the strip is gone, never while it is still drawn.
     document.documentElement.setAttribute('data-viewport', 'md')

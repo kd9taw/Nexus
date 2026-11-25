@@ -24,7 +24,7 @@ vi.mock('../../api', async (importOriginal) => {
 
 import { PaneBody } from './PaneFrame'
 import { PANES } from './panes'
-import { spaceWxAnswer } from './paneFormat'
+import { bandAnswer, spaceWxAnswer } from './paneFormat'
 import type { PaneContext } from './paneContext'
 
 const NOW_S = Date.UTC(2026, 10, 25, 15, 11) / 1000
@@ -134,5 +134,33 @@ describe('Space Wx says the consequence, from what was measured', () => {
     expect(spaceWxAnswer(ctx({ prop: prop({ source: 'offline' }) }))).toBeNull()
     // And the box then draws its instrument (or its one line) with no answer over it.
     expect(body('spacewx', ctx({ prop: prop({ spaceWx: wx({ kpAt: NOW_S - 86_400 * 3 }) }) })).querySelector('.pane-answer')).toBeNull()
+  })
+})
+
+describe('the band answer is about the board it stands on', () => {
+  const band = (b: string, modeled: 'Open' | 'Marginal' | 'Closed', region?: string) => ({
+    band: b, tier: 'Quiet', score: 0.5, nHearMe: 0, nIHear: 0, confidence: 'Low', reason: '', modeled,
+    bestRegion: region ? { region, octant: 'NE', bearingDeg: 45, stations: 3, bidirectional: false } : null,
+  })
+  const say = (intent: string, bands: ReturnType<typeof band>[]) =>
+    bandAnswer(ctx({ intent, prop: prop({ advisory: { headline: '', banners: [], bands } } as never) } as never))
+
+  it('a chase board never answers 60 m, which earns no DXCC credit; a board about any band does', () => {
+    const bands = [band('60m', 'Open'), band('20m', 'Open', 'Europe')]
+    expect(say('dx', bands)).toBe('Best band now: 20m, open to Europe.')
+    expect(say('casual', bands)).toBe('Best band now: 60m, open.')
+  })
+
+  it('a contest board answers a contest band, and the VHF board a VHF band', () => {
+    const bands = [band('17m', 'Open'), band('15m', 'Marginal'), band('6m', 'Marginal', 'North America')]
+    expect(say('contest', bands)).toBe('Best band now: 15m, but only marginal.')
+    expect(say('vhf', bands)).toBe('Best band now: 6m to North America, but only marginal.')
+  })
+
+  it('an open band beats a marginal one listed before it; none open is said; no data is no answer', () => {
+    expect(say('dx', [band('40m', 'Marginal'), band('20m', 'Open')])).toBe('Best band now: 20m, open.')
+    expect(say('dx', [band('60m', 'Open'), band('20m', 'Closed')])).toBe('No band this board is about is open right now.')
+    expect(say('dx', [])).toBeNull()
+    expect(bandAnswer(ctx({ prop: prop({ source: 'offline' }) }))).toBeNull()
   })
 })

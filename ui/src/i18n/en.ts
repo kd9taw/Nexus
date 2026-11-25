@@ -4647,7 +4647,7 @@ export const EN = {
   'dxped.onAir.col.forYou': 'For you',
   'dxped.onAir.col.ends': 'Ends',
   'dxped.onAir.col.window': 'Your next window',
-  'dxped.onAir.col.today': 'Today by hour (UTC)',
+  'dxped.onAir.col.today': 'Today (UTC)',
   'dxped.onAir.col.actions': 'Actions',
   'dxped.onAir.until': 'until {{date}}',
   'dxped.onAir.pick.title': 'Show {{call}} in the detail panel',
@@ -12114,6 +12114,14 @@ export const EN = {
   'connect.answer.basis.modelled': 'modelled',
   'connect.answer.basis.measured.title': 'From live reports and measurements, not a forecast.',
   'connect.answer.basis.modelled.title': 'Calculated by the propagation model for your grid, not heard on the air.',
+  // Review round: the time line's on-air toggle, an upcoming operation's dates, the band answer by board
+  'dxped.coming.withOnAir': 'On the air too',
+  'dxped.detail.datesAnnounced': 'Dates',
+  'connect.answer.band.open': 'Best band now: {{band}}, open.',
+  'connect.answer.band.openRegion': 'Best band now: {{band}}, open to {{region}}.',
+  'connect.answer.band.marginal': 'Best band now: {{band}}, but only marginal.',
+  'connect.answer.band.marginalRegion': 'Best band now: {{band}} to {{region}}, but only marginal.',
+  'connect.answer.band.none': 'No band this board is about is open right now.',
 
   // ── Tempo — the conversation, its composer, the bubbles and the CQ launchpad ────────
   // The CQ line itself (`CQ KD9TAW EN52`) and the YOURCALL / ---- stand-ins it uses before

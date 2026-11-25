@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { BandOutlook, CalendarEntry, DxpedWindow, NeedKind, WorkableCard } from '../types'
-import { dayStrip, nextWindow, onAirRows, passesFilter, strongestNeed, timeline } from './dxpedBoard'
+import { announcedOutlook, dayStrip, nextWindow, onAirRows, passesFilter, strongestNeed, timeline } from './dxpedBoard'
 
 // 2026-11-25 15:11 UTC.
 const NOW = Date.UTC(2026, 10, 25, 15, 11) / 1000
@@ -15,7 +15,7 @@ function outlook(band: string, open: number[], level = 0.6): BandOutlook {
 const win = (call: string, o: BandOutlook[]): DxpedWindow => ({ call, engine: 'p533', best: '', outlook: o })
 
 function entry(call: string, startUnix: number, endUnix: number, need: NeedKind | null = 'Atno', o: BandOutlook[] = []): CalendarEntry {
-  return { call, entity: `${call} land`, region: 'Africa', startUnix, endUnix, bands: ['20m'], modes: ['CW'], octant: 'E', bearingDeg: 90, distanceKm: 9000, outlook: o, best: '', need }
+  return { call, entity: `${call} land`, region: 'Africa', startUnix, endUnix, bands: ['20m', '17m', '15m'], modes: ['CW'], octant: 'E', bearingDeg: 90, distanceKm: 9000, outlook: o, best: '', need }
 }
 function card(call: string, band: string, status: WorkableCard['status'], need: NeedKind = 'NewBand'): WorkableCard {
   return { call, entity: `${call} land`, need, band, bearingDeg: 90, octant: 'E', distanceKm: 9000, status, likelihood: 'Good', likelihoodScore: 0.6, liveConfirmed: false, howToCall: '', windowHint: 'best 1800–2000Z', priority: 1 }
@@ -74,13 +74,57 @@ describe('the rows of On the air now', () => {
     // The worked one has no card and is still a whole row: its entity, its end date, its day.
     const j8 = rows[1]
     expect(j8.cards).toEqual([])
-    expect(j8.workCard).toBeNull()
+    // Worked on every band and open now: it can still be worked, on the window's band.
+    expect(j8.work).toEqual({ call: 'J8W', band: '17m', modes: ['CW'] })
     expect([j8.entity, j8.need, j8.entry?.endUnix]).toEqual(['J8W land', 'Satisfied', NOW + 4 * DAY])
     expect(j8.strip).toHaveLength(24)
-    // Work works the best card the model does not call closed.
-    expect(rows[0].workCard?.band).toBe('15m')
-    expect(rows[2].workCard?.band).toBe('20m')
-    expect(rows[3].workCard).toBeNull()
+    // Work works the window's own band: open now, or opening later on a band still needed.
+    expect(rows[0].work?.band).toBe('15m')
+    expect(rows[2].work?.band).toBe('20m')
+    expect(rows[3].work?.band).toBe('20m')
+    for (const r of rows) if (r.work && (r.next.kind === 'open' || r.next.kind === 'opens')) expect(r.work.band).toBe(r.next.band)
+  })
+
+  it('the window names only a band the operation announced, however open the model calls another', () => {
+    // Announced on 20 m and 30 m. The model sweeps every band and calls 10 m open now.
+    const e = { ...entry('T32AZ', NOW - DAY, NOW + 5 * DAY, 'NewMode'), bands: ['20m', '30m'] }
+    const dash = { active: ['T32AZ'], workableNow: [card('T32AZ', '20m', 'OpeningPredicted', 'NewMode')], onAir: [e] }
+    const windows = new Map([['T32AZ', win('T32AZ', [outlook('10m', [14, 15, 16], 0.9), outlook('20m', [3, 4]), outlook('30m', [2, 3, 4, 5])])]])
+    const [row] = onAirRows(dash, windows, NOW)
+    expect(row.next).toEqual({ kind: 'opens', band: '20m', atUnix: TODAY + DAY + 3 * 3600 })
+    expect(row.work).toEqual({ call: 'T32AZ', band: '20m', modes: ['CW'] })
+    expect(row.outlook.map((o) => o.band)).toEqual(['20m', '30m'])
+    expect(row.strip![15]).toBe(0.05)
+    expect(announcedOutlook([outlook('10m', [1])], [])).toHaveLength(1)
+  })
+
+  it('a band still needed comes first: its window is the row’s while it opens today; else any announced band’s', () => {
+    // 17 m (worked) is open now; 20 m (needed) opens at 18.
+    const e = { ...entry('VP8G', NOW - DAY, NOW + 5 * DAY, 'NewBand'), bands: ['20m', '17m'] }
+    const windows = new Map([['VP8G', win('VP8G', [outlook('17m', [14, 15, 16]), outlook('20m', [18, 19])])]])
+    const needed = onAirRows({ active: ['VP8G'], workableNow: [card('VP8G', '20m', 'OpeningPredicted')], onAir: [e] }, windows, NOW)[0]
+    expect(needed.next).toMatchObject({ kind: 'opens', band: '20m' })
+    expect(needed.work?.band).toBe('20m')
+    // The needed band has no opening today: the row falls back to what is open.
+    const closed = new Map([['VP8G', win('VP8G', [outlook('17m', [14, 15, 16]), outlook('20m', [])])]])
+    const other = onAirRows({ active: ['VP8G'], workableNow: [card('VP8G', '20m', 'NotOpen')], onAir: [e] }, closed, NOW)[0]
+    expect(other.next).toMatchObject({ kind: 'open', band: '17m' })
+    expect(other.work?.band).toBe('17m')
+  })
+
+  it('live reports toward its region outrank a model that calls the band closed', () => {
+    const e = { ...entry('VP8G', NOW - DAY, NOW + 5 * DAY, 'NewBand'), bands: ['20m'] }
+    const dash = { active: ['VP8G'], workableNow: [{ ...card('VP8G', '20m', 'WorkNow'), liveConfirmed: true }], onAir: [e] }
+    const [row] = onAirRows(dash, new Map([['VP8G', win('VP8G', [outlook('20m', [22])])]]), NOW)
+    expect(row.next).toMatchObject({ kind: 'card', open: true, band: '20m' })
+    expect(row.work?.band).toBe('20m')
+  })
+
+  it('no window, no Work: an operation with no opening today offers nothing to press', () => {
+    const e = { ...entry('3Y0K', NOW - DAY, NOW + 5 * DAY, 'Atno'), bands: ['20m'] }
+    const [row] = onAirRows({ active: ['3Y0K'], workableNow: [card('3Y0K', '20m', 'NotOpen', 'Atno')], onAir: [e] }, new Map([['3Y0K', win('3Y0K', [outlook('20m', [])])]]), NOW)
+    expect(row.next).toEqual({ kind: 'none' })
+    expect(row.work).toBeNull()
   })
 
   it('a station too old to send `onAir` is read from its cards and its active calls', () => {
@@ -118,12 +162,12 @@ describe('the time line of Coming up', () => {
   ]
 
   it('every operation still to end, by start; one that has ended is not listed', () => {
-    const t = timeline(list, NOW, 8)
+    const t = timeline(list, NOW, 8, true)
     expect(t.rows.map((r) => r.entry.call)).toEqual(['LONG', 'VP8G', 'FT4GL', 'H40WA'])
   })
 
   it('a bar stays on its track: clipped at both ends, and absent when the operation is past the last week', () => {
-    const t = timeline(list, NOW, 8)
+    const t = timeline(list, NOW, 8, true)
     for (const r of t.rows) {
       if (!r.bar) continue
       expect(r.bar.left).toBeGreaterThanOrEqual(0)
@@ -138,7 +182,7 @@ describe('the time line of Coming up', () => {
   })
 
   it('"now" stands a week into the track, ticks are weekly from today, and a later start says in how many days', () => {
-    const t = timeline(list, NOW, 8)
+    const t = timeline(list, NOW, 8, true)
     expect(t.startUnix).toBe(TODAY - 7 * DAY)
     expect(t.endUnix).toBe(TODAY + 56 * DAY)
     expect(t.now).toBeCloseTo((7 * DAY + (NOW - TODAY)) / (63 * DAY))
@@ -149,9 +193,17 @@ describe('the time line of Coming up', () => {
     expect([by.FT4GL.onAir, by.FT4GL.startsInDays]).toEqual([false, 3])
   })
 
+  it('by default it starts at what is coming: the operations on the air have their table, and the track starts today', () => {
+    const t = timeline(list, NOW, 8)
+    expect(t.rows.map((r) => r.entry.call)).toEqual(['FT4GL', 'H40WA'])
+    expect(t.startUnix).toBe(TODAY)
+    expect(t.endUnix).toBe(TODAY + 56 * DAY)
+    expect(t.rows.every((r) => !r.onAir)).toBe(true)
+  })
+
   it('an operation listed twice (on the air and coming) is one row', () => {
     const e = entry('VP8G', TODAY - 3 * DAY, TODAY + 7 * DAY)
-    expect(timeline([e, { ...e }], NOW, 6).rows).toHaveLength(1)
+    expect(timeline([e, { ...e }], NOW, 6, true).rows).toHaveLength(1)
   })
 
   it('the filters: what I still need keeps the unjudged, soon is a start within seven days', () => {

@@ -368,6 +368,18 @@
   grid-column: 2;
   grid-row: 2 / 4;
 }
+/* From 2400 px the detail stands beside On the air now only, and Coming up takes the whole width under both: the
+   time line gets the room a short detail panel left empty. */
+[data-viewport='xl'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xxl'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xxxl'] .dxped-page > .dxped-detail-slot {
+  grid-row: 2;
+}
+[data-viewport='xl'] .dxped-page > .dxped-coming,
+[data-viewport='xxl'] .dxped-page > .dxped-coming,
+[data-viewport='xxxl'] .dxped-page > .dxped-coming {
+  grid-column: 1 / -1;
+}
 .dxped-detail-slot > .dxped-detail {
   flex: 1 1 auto;
 }
@@ -482,23 +494,16 @@
   width: 100%;
   max-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-/* A ROW'S CONTROLS NEVER LEAVE THE PANE. Where the table is wider than its pane (a narrow window, a long language)
-   the pane's body scrolls sideways and the controls stay at its right edge, opaque, with the row's own tint when it
-   is the hovered or the selected one. */
+/* The modelled label after a column's words is the column head's size. */
+.dxo-table th > .pane-basis {
+  font-size: inherit;
+}
+/* A row's controls stand right after its call (the star, the alarm, Work), so they are never off the pane's edge
+   in a narrow window and never a screen's width from the call on a wide one. */
 .dxo-table .dxo-acts {
-  position: sticky;
-  right: 0;
-  padding-left: 6px;
-  padding-right: 0;
-  text-align: right;
-  background: var(--bg);
-}
-.dxo-row:hover > .dxo-acts {
-  background: color-mix(in srgb, var(--text) 5%, var(--bg));
-}
-.dxo-row[data-selected] > .dxo-acts {
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  padding-right: 14px;
 }
 .dxo-acts > button + button {
   margin-left: var(--space-1);
@@ -627,15 +632,16 @@
   padding: 0;
   list-style: none;
 }
+/* Tight rows: the time line is read at a glance, and thirty operations must not need a scroll to see what is soon. */
 .dxt-row {
-  min-height: var(--touch, 28px);
+  min-height: 22px;
 }
 .dxt-row + .dxt-row {
-  margin-top: 3px;
+  margin-top: 1px;
 }
 .dxt-name {
   min-width: 0;
-  min-height: var(--touch, 28px);
+  min-height: 22px;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -676,7 +682,7 @@
 }
 .dxt-track {
   position: relative;
-  height: 16px;
+  height: 12px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--text) 6%, transparent);
   overflow: hidden;

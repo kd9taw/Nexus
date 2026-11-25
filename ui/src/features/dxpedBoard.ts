@@ -11,6 +11,13 @@
 //     Open now names the band that is strongest this hour and when its run of open hours ends;
 //     otherwise the earliest hour any band opens. Nothing is invented when no outlook exists: the
 //     row then says what its work-now card says, or nothing.
+//   · THE WINDOW NAMES ONLY A BAND THE OPERATION ANNOUNCED. The model sweeps every band; a band the
+//     operation is not on is no window. Among the announced bands, the ones the operator still needs
+//     come first: the window of a needed band is the row's window while one opens today.
+//   · THE WINDOW AND THE WORK BUTTON NAME ONE BAND. Work works the window's band, so a row never
+//     says one band and offers another. An operation that is open now can be worked whether or not
+//     the operator still needs it; one that opens later is offered ahead of time only on a band
+//     still needed.
 //   · THE ROWS ARE IN THE ORDER OF THE OPERATOR'S NEXT CHANCE: open now first (the strongest need
 //     first), then by how soon the window opens, then the ones with no opening today.
 //   · A BAR NEVER LEAVES ITS TRACK. A time line clips each operation to the weeks it shows and says
@@ -77,6 +84,20 @@ export function dayStrip(outlook: readonly BandOutlook[]): number[] | null {
   return Array.from({ length: 24 }, (_, h) => Math.max(...bands.map((o) => o.hourly[h] ?? 0)))
 }
 
+/** What a Work button hands the app: the call, the band, and the announced modes it routes by. */
+export interface WorkTarget {
+  call: string
+  band: string
+  modes: string[]
+}
+
+/** An outlook limited to the bands an operation announced (all of it when it announced none). */
+export function announcedOutlook(outlook: readonly BandOutlook[], announced: readonly string[]): BandOutlook[] {
+  if (announced.length === 0) return [...outlook]
+  const on = new Set(announced.map((b) => b.toLowerCase()))
+  return outlook.filter((o) => on.has(o.band.toLowerCase()))
+}
+
 /** One operation on the air. */
 export interface OnAirRow {
   call: string
@@ -87,8 +108,8 @@ export interface OnAirRow {
   need: NeedKind | null
   /** Its work-now cards (one per band still needed), the station's order (best first). */
   cards: WorkableCard[]
-  /** The card a row's Work button works: the best one the model does not call closed. */
-  workCard: WorkableCard | null
+  /** What the row's Work button works: the window's own band. Null when there is no window to work. */
+  work: WorkTarget | null
   window: DxpedWindow | undefined
   /** The band-by-hour outlook the row reads (the modelled window's, else the announcement's). */
   outlook: BandOutlook[]
@@ -132,22 +153,33 @@ export function onAirRows(
     const entry = entries.get(k) ?? null
     const cards = cardsBy.get(k) ?? []
     const window = windows.get(k)
-    const outlook = window?.outlook?.length ? window.outlook : (entry?.outlook ?? [])
-    const workCard = cards.find((c) => c.status !== 'NotOpen') ?? null
-    let next = nextWindow(outlook, nowUnix)
+    const outlook = announcedOutlook(window?.outlook?.length ? window.outlook : (entry?.outlook ?? []), entry?.bands ?? [])
+    // A card exists only for a band still needed.
+    const needed = new Set(cards.map((c) => c.band.toLowerCase()))
+    const ofNeeded = nextWindow(outlook.filter((o) => needed.has(o.band.toLowerCase())), nowUnix)
+    let next = ofNeeded.kind === 'open' || ofNeeded.kind === 'opens' ? ofNeeded : nextWindow(outlook, nowUnix)
+    // Live reports toward its region outrank a model that calls the band closed this hour.
+    const heard = cards.find((c) => c.status === 'WorkNow' && c.liveConfirmed)
+    if (next.kind !== 'open' && heard) next = { kind: 'card', open: true, band: heard.band, hint: heard.windowHint }
     if (next.kind === 'unknown' && cards.length > 0) {
-      const c = workCard ?? cards[0]
+      const c = cards.find((x) => x.status !== 'NotOpen') ?? cards[0]
       next = { kind: 'card', open: c.status === 'WorkNow', band: c.band, hint: c.windowHint }
     }
+    const call = entry?.call ?? cards[0]?.call ?? dash.active.find((c) => c.toUpperCase() === k) ?? k
+    const band = next.kind === 'open' || next.kind === 'opens' || next.kind === 'card' ? next.band : null
+    const onNeeded = band != null && needed.has(band.toLowerCase())
+    const openNow = next.kind === 'open' || (next.kind === 'card' && next.open)
+    const work: WorkTarget | null =
+      band != null && (openNow || onNeeded) ? { call, band, modes: entry?.modes ?? cards.find((c) => c.band === band)?.modes ?? cards[0]?.modes ?? [] } : null
     return {
-      call: entry?.call ?? cards[0]?.call ?? dash.active.find((c) => c.toUpperCase() === k) ?? k,
+      call,
       entry,
       entity: entry?.entity ?? cards[0]?.entity ?? '',
       // A card exists only for a band still needed, so with no entry and no card the station has
       // said it is on the air and nothing is left to work: worked.
       need: entry ? (entry.need ?? null) : (strongestNeed(cards.map((c) => c.need)) ?? (dash.onAir ? null : 'Satisfied')),
       cards,
-      workCard,
+      work,
       window,
       outlook,
       next,
@@ -194,19 +226,22 @@ export interface Timeline {
   rows: TimelineBar[]
 }
 
-/** How far before today the track starts, so an operation on the air shows how long it has been on. */
+/** How far before today the track starts when it lists the operations on the air, so each shows how
+ *  long it has been on. */
 const LEAD_DAYS = 7
 
-/** The time line of `weeks` weeks from today: every entry still to end, by start date. */
-export function timeline(entries: readonly CalendarEntry[], nowUnix: number, weeks: number): Timeline {
+/** The time line of `weeks` weeks from today, by start date: the operations still to start, and with
+ *  `withOnAir` the ones on the air too (they have their own table above, so they are left out unless
+ *  asked for: what is coming is then the first thing on the track). */
+export function timeline(entries: readonly CalendarEntry[], nowUnix: number, weeks: number, withOnAir = false): Timeline {
   const today = nowUnix - (((nowUnix % DAY) + DAY) % DAY)
-  const startUnix = today - LEAD_DAYS * DAY
+  const startUnix = today - (withOnAir ? LEAD_DAYS : 0) * DAY
   const endUnix = today + weeks * 7 * DAY
   const span = endUnix - startUnix
   const at = (unix: number) => (unix - startUnix) / span
   const seen = new Set<string>()
   const rows = [...entries]
-    .filter((e) => e.endUnix > nowUnix)
+    .filter((e) => e.endUnix > nowUnix && (withOnAir || e.startUnix > nowUnix))
     .sort((a, b) => a.startUnix - b.startUnix || a.call.localeCompare(b.call))
     .filter((e) => {
       // An operation the station lists both as on the air and as coming is one row.

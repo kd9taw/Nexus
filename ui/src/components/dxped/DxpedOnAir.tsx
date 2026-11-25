@@ -7,11 +7,12 @@
 //   · A ROW'S CALL IS THE BUTTON THAT SELECTS IT for the detail panel; the row's other controls
 //     (Work, the chase star, the alarm) act on that operation and do not change the selection.
 //   · ▶ WORK moves the rig and opens a cockpit, exactly as the work-now card's did. It keys nothing.
+//     It works the band the row's window names, and stands beside the call, so on the widest window
+//     it is never a screen's width from the station it works.
+//   · THE WINDOW IS THE MODEL'S, and its column says so.
 //   · THE CALL MENU IS THE ROW'S, as it was the card's: a right-click or the menu key on a row.
-//   · A row with no card to work (worked on every band, or no band open per the model) has no Work
-//     button, never a dead one.
-import type { OnAirRow } from '../../features/dxpedBoard'
-import type { WorkableCard } from '../../types'
+//   · A row with no window to work (no band opens today) has no Work button, never a dead one.
+import type { OnAirRow, WorkTarget } from '../../features/dxpedBoard'
 import type { CallMenu } from '../useCallMenu'
 import { OPEN_THRESHOLD } from '../../propViz'
 import { t } from '../../i18n'
@@ -54,7 +55,7 @@ export function DxpedOnAir({
   onToggleChase?: (call: string) => void
   alarms?: Record<string, { leadMin: number }>
   onToggleAlarm?: (call: string) => void
-  onWork?: (card: WorkableCard) => void
+  onWork?: (target: WorkTarget) => void
   /** The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row. */
   menu?: CallMenu
 }) {
@@ -75,17 +76,22 @@ export function DxpedOnAir({
             <thead>
               <tr>
                 <th scope="col">{t('dxped.onAir.col.call')}</th>
+                <th scope="col" className="dxo-acts">
+                  <span className="sr-only">{t('dxped.onAir.col.actions')}</span>
+                </th>
                 <th scope="col">{t('dxped.onAir.col.where')}</th>
                 <th scope="col">{t('dxped.onAir.col.forYou')}</th>
                 <th scope="col" className="dxo-ends">
                   {t('dxped.onAir.col.ends')}
                 </th>
-                <th scope="col">{t('dxped.onAir.col.window')}</th>
+                <th scope="col">
+                  {t('dxped.onAir.col.window')}
+                  <span className="pane-basis" title={t('connect.answer.basis.modelled.title')}>
+                    {t('connect.answer.basis.modelled')}
+                  </span>
+                </th>
                 <th scope="col" className="dxo-today">
                   {t('dxped.onAir.col.today')}
-                </th>
-                <th scope="col" className="dxo-acts">
-                  <span className="sr-only">{t('dxped.onAir.col.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -98,33 +104,15 @@ export function DxpedOnAir({
                 const isChased = chasing?.has(key) ?? false
                 const alarm = alarms?.[key]
                 return (
-                  <tr key={key} className={`dxo-row${isSel ? ' selected' : ''}`} data-selected={isSel || undefined} onClick={() => onSelect(r.call)} {...menu?.on(key, r.call, { band: r.workCard?.band })}>
+                  <tr key={key} className={`dxo-row${isSel ? ' selected' : ''}`} data-selected={isSel || undefined} onClick={() => onSelect(r.call)} {...menu?.on(key, r.call, { band: r.work?.band })}>
                     <th scope="row" className="dxo-call">
                       {menu?.at(key)}
                       <button type="button" className="dxo-pick" aria-pressed={isSel} title={t('dxped.onAir.pick.title', { call: r.call })} onClick={() => onSelect(r.call)}>
                         {r.call}
                       </button>
                     </th>
-                    <td className="dxo-where">{r.entity}</td>
-                    <td className="dxo-for">
-                      {chip && (
-                        <span className="dxped-need" style={{ color: `var(${chip.cssVar})` }}>
-                          <span aria-hidden="true">{chip.glyph}</span> {chip.label}
-                        </span>
-                      )}
-                    </td>
-                    <td className="dxo-ends">{r.entry ? t('dxped.onAir.until', { date: lastDay(r.entry.endUnix) }) : ''}</td>
-                    <td className="dxo-window">
-                      <span className={`dxped-window ${win.state}`}>{win.text}</span>
-                    </td>
-                    <td className="dxo-today">{r.strip && <DayStrip strip={r.strip} nowUnix={nowUnix} label={t('dxped.onAir.strip.aria', { call: r.call })} />}</td>
                     {/* The row's own controls: a press on one is not a press on the row. */}
                     <td className="dxo-acts" onClick={(e) => e.stopPropagation()}>
-                      {onWork && r.workCard && (
-                        <button type="button" className="wn-work dxo-work" onClick={() => onWork(r.workCard!)} title={t('dxped.card.work.title', { band: r.workCard.band })}>
-                          {t('dxped.card.work.label', { band: r.workCard.band })}
-                        </button>
-                      )}
                       {onToggleChase && (
                         <button
                           type="button"
@@ -147,7 +135,25 @@ export function DxpedOnAir({
                           ⏰
                         </button>
                       )}
+                      {onWork && r.work && (
+                        <button type="button" className="wn-work dxo-work" onClick={() => onWork(r.work!)} title={t('dxped.card.work.title', { band: r.work.band })}>
+                          {t('dxped.card.work.label', { band: r.work.band })}
+                        </button>
+                      )}
                     </td>
+                    <td className="dxo-where">{r.entity}</td>
+                    <td className="dxo-for">
+                      {chip && (
+                        <span className="dxped-need" style={{ color: `var(${chip.cssVar})` }}>
+                          <span aria-hidden="true">{chip.glyph}</span> {chip.label}
+                        </span>
+                      )}
+                    </td>
+                    <td className="dxo-ends">{r.entry ? t('dxped.onAir.until', { date: lastDay(r.entry.endUnix) }) : ''}</td>
+                    <td className="dxo-window">
+                      <span className={`dxped-window ${win.state}`}>{win.text}</span>
+                    </td>
+                    <td className="dxo-today">{r.strip && <DayStrip strip={r.strip} nowUnix={nowUnix} label={t('dxped.onAir.strip.aria', { call: r.call })} />}</td>
                   </tr>
                 )
               })}

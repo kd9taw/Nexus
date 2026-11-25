@@ -3,7 +3,10 @@
 // cells, and "what is on, what starts when, what overlaps" is read here without scrolling a calendar.
 //
 // What it guarantees:
-//   · EVERY ANNOUNCED OPERATION STILL TO END HAS A ROW, whatever the weeks shown: one that starts
+//   · IT STARTS AT WHAT IS COMING. The operations on the air have their own table above, so the
+//     track starts today and its first row is the next operation to start; "On the air too" puts
+//     them back (with the week before today, so each shows how long it has been on).
+//   · EVERY ANNOUNCED OPERATION STILL TO START HAS A ROW, whatever the weeks shown: one that starts
 //     after the last week has no bar and says in how many days it starts.
 //   · A ROW'S NAME IS THE BUTTON THAT SELECTS IT for the detail panel (its dates, bands, alarm, page).
 //     The bar is a picture of the same dates and takes no press of its own.
@@ -50,10 +53,12 @@ export function DxpedTimeline({
   chasing?: Set<string>
 }) {
   const [filter, setFilter] = useState<TimelineFilter>('all')
+  const [withOnAir, setWithOnAir] = useState(false)
   const line = timeline(
     entries.filter((e) => passesFilter(e, filter, nowUnix)),
     nowUnix,
     weeks,
+    withOnAir,
   )
   const judged = entries.some((e) => e.need != null)
   return (
@@ -72,6 +77,9 @@ export function DxpedTimeline({
               {f.label}
             </button>
           ))}
+          <button type="button" className={`dxt-filter${withOnAir ? ' on' : ''}`} aria-pressed={withOnAir} onClick={() => setWithOnAir((v) => !v)}>
+            {t('dxped.coming.withOnAir')}
+          </button>
         </div>
         {judged && (
           <ul className="dxt-legend">
@@ -89,7 +97,7 @@ export function DxpedTimeline({
       </div>
       <div className="pane-body dxt-body">
         {line.rows.length === 0 ? (
-          <p className="dx-none">{entries.length === 0 ? t('dxped.calendar.empty') : t('dxped.coming.none')}</p>
+          <p className="dx-none">{filter === 'all' ? t('dxped.calendar.empty') : t('dxped.coming.none')}</p>
         ) : (
           <div className="dxt" style={{ '--dxt-now-f': line.now.toFixed(5) } as CSSProperties}>
             <div className="dxt-axis" aria-hidden="true">
