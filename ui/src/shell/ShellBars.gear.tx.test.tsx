@@ -34,7 +34,7 @@ function txSpies() {
 /** The only backend commands the row may run while the gear is pressed: its own live reads (the RX
  *  level's meter poll). Anything else, a transmit command above all, fails the test. */
 const READ_ONLY = new Set(['get_meters'])
-const sent = () => invoke.mock.calls.map((c) => String(c[0])).filter((cmd) => !READ_ONLY.has(cmd))
+const sent = () => (invoke.mock.calls as unknown[][]).map((c) => String(c[0])).filter((cmd) => !READ_ONLY.has(cmd))
 
 const VIEWS = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'sstv', 'aprs', 'logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'sats'] as const
 
