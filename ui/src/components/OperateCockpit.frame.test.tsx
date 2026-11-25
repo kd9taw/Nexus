@@ -251,8 +251,8 @@ describe('Needed on this band: its tick says whether it stands at the width on s
   }
   afterEach(() => document.documentElement.removeAttribute('data-viewport'))
 
-  it('with no choice made: on the Roster board from lg and ticked; at md off the board and unticked, one tick adds it', async () => {
-    for (const [vp, on] of [['lg', true], ['md', false]] as const) {
+  it('with no choice made it is off the board and unticked at every width (the factory boards do not hold it); one tick adds it', async () => {
+    for (const [vp, on] of [['lg', false], ['md', false]] as const) {
       document.documentElement.setAttribute('data-viewport', vp)
       const { set, panels } = recordOf({})
       screenOf({ framed: true, layout: 'roster', shell: true, panels })
@@ -268,9 +268,11 @@ describe('Needed on this band: its tick says whether it stands at the width on s
     }
   })
 
-  it('ticked on, it stands at md too (the second column); unticked, nowhere; Classic holds it only once ticked', async () => {
+  it('ticked on, it stands at every width (the second column): an operator who added it keeps it; unticked, nowhere; Classic holds it only once ticked', async () => {
     for (const [layout, state, vp, on] of [
       ['roster', { neededBand: 'docked' }, 'md', true],
+      ['roster', { neededBand: 'docked' }, 'lg', true],
+      ['roster', {}, 'lg', false],
       ['roster', { neededBand: 'removed' }, 'lg', false],
       ['classic', {}, 'lg', false],
       ['classic', { neededBand: 'docked' }, 'lg', true],
