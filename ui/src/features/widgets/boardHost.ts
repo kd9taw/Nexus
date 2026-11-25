@@ -22,6 +22,7 @@ import type { Board } from '../boards/boardSchema'
 import {
   BOARD_LIBRARY_KEY,
   boardInUse,
+  lastOwnBoard,
   loadBoardLibrary,
   loadBoardPlaces,
   placeHome,
@@ -121,6 +122,13 @@ export function useBoardInUse(place: string): Board | null {
     const home = placeHome(place)
     return home == null ? null : boardInUse(library, here, place, factoryBoards(home))
   }, [library, here, place])
+}
+
+/** The last board of the operator's own this place showed, where its home still has it (boardStore `lastOwnBoard`). */
+export function useLastOwnBoard(place: string): Board | null {
+  const library = useBoardLibrary()
+  const here = useSyncExternalStore(subscribe, currentPlaces)
+  return useMemo(() => lastOwnBoard(library, here, place), [library, here, place])
 }
 
 /** Tests: forget what is in memory, so the next read is the disk's. */

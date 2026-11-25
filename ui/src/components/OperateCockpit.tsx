@@ -25,7 +25,7 @@ import type {
   SourceKind,
   Tier,
 } from '../types'
-import { isRxOnly, isBeacon } from '../types'
+import { isRxOnly, isBeacon, isOnAir } from '../types'
 import type { NeedBandScopes } from '../features/needs'
 import { lookupCall } from '../callsign'
 import { bandLabelForMhz } from '../band'
@@ -110,6 +110,7 @@ import { factoryIdsOf } from '../features/widgets/factoryBoards'
 import { addWidget, boardHas, removeWidget } from '../features/boards/boardEdit'
 import { replaceBoard } from '../features/boards/boardLibrary'
 import { isFactoryBoardId } from '../features/boards/boardSchema'
+import type { BoardLock } from './BoardControl'
 import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -765,6 +766,14 @@ export function OperateCockpit({
   // widgets (`FT_TOGGLED`). Everything else in the list (the meters in the dock, the boxes) is this window's record,
   // as ever. Tx1–Tx6, the strip and the dock are the frame's, on no board and in no list.
   const boardInUse = useBoardInUse('ft')
+  // BOARDS ARE NOT SWITCHED ON THE AIR, AND A RUNNING CONTEST LOCKS THEM until the operator unlocks them on purpose
+  // (for that contest: the lock is back when the next one starts). The board control greys with the reason.
+  const contestRunning = snap.fieldDay?.running === true
+  const [boardsUnlocked, setBoardsUnlocked] = useState(false)
+  useEffect(() => {
+    if (!contestRunning) setBoardsUnlocked(false)
+  }, [contestRunning])
+  const boardLock: BoardLock = isOnAir(snap.radio) ? 'air' : contestRunning && !boardsUnlocked ? 'contest' : null
   const ownBoard = framed && boardInUse && !isFactoryBoardId(boardInUse.id) ? boardInUse : null
   const ownBoardLive = useRef(ownBoard)
   ownBoardLive.current = ownBoard
@@ -1857,6 +1866,9 @@ export function OperateCockpit({
           active={active}
           layout={layoutMode}
           onLayout={onLayoutMode}
+          board={board}
+          locked={boardLock}
+          onUnlock={() => setBoardsUnlocked(true)}
           onPopOut={onPopOut}
           panels={
             <PanelsMenu

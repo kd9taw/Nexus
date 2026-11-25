@@ -29,6 +29,8 @@ import { t } from '../i18n'
 import type { AppSnapshot } from '../types'
 import { OPERATE_PANELS, type OperatePanelId, type PanelLayoutApi } from '../features/panelState'
 import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
+import { loadBoardPlaces } from '../features/boards/boardStore'
+import { pushToast } from '../toast'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { FT_ROSTER_BOARD } from '../features/widgets/ft/ftBoards'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
@@ -131,6 +133,53 @@ function screenOf(opts: { framed: boolean; layout: 'classic' | 'roster'; active?
   )
 }
 
+/** Open Boards ▾ as the keyboard does (the menu primitive opens on a key or a pointer press, not a bare click). */
+async function openBoards() {
+  fireEvent.keyDown(screen.getByRole('button', { name: new RegExp(`^${t('boards.menu.button')}`) }), { key: 'Enter' })
+  return screen.findByRole('menu')
+}
+const exact = (label: string) => new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+const last = <T,>(xs: readonly T[]): T => xs[xs.length - 1]
+
+/** The framed FT screen on Roster with a snapshot of the test's own (for a rerender with another one). */
+function FramedFt({ snap, onLayoutMode }: { snap: AppSnapshot; onLayoutMode: (m: 'classic' | 'roster') => void }) {
+  const noop = () => {}
+  return (
+    <OperateCockpit
+      snap={snap}
+      theme="dark"
+      tier="FT8"
+      onTierChange={noop}
+      bandPlan={[]}
+      onSetFrequency={noop}
+      onSourceChange={noop}
+      onTune={noop}
+      onCall={noop}
+      onSetTxLevel={noop}
+      onSetMode={noop}
+      onSetTxEven={noop}
+      onSetTxCycleAuto={noop}
+      onResend={noop}
+      onFreetext={noop}
+      onLog={noop}
+      onOverrideTx={noop}
+      onHaltTx={noop}
+      onSetTxEnabled={noop}
+      onSetTune={noop}
+      onSetHoldTxFreq={noop}
+      roster={<div data-testid="stations-roster" />}
+      needByCall={new Map()}
+      selectedCall={null}
+      onSelect={noop}
+      layoutMode="roster"
+      onLayoutMode={onLayoutMode}
+      panels={panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])}
+      active
+      framed
+    />
+  )
+}
+
 /** Each control that keys or stops on this screen, by its accessible name, and how many are drawn. */
 function census() {
   const count = (name: RegExp) => screen.queryAllByRole('button', { name }).length
@@ -206,14 +255,170 @@ describe('the board tools in the shell’s row', () => {
     expect(tools()).not.toBeNull()
   })
 
-  it('the layout pick calls the host once, on the air as off it (both boards stand under one head)', async () => {
+  it('a factory board’s pick calls the host once and is remembered as the place’s board', async () => {
+    const onLayoutMode = vi.fn()
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
+    await act(async () => {})
+    const pick = screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
+    expect(pick.disabled).toBe(false)
+    expect(screen.getByRole('button', { name: t('operate.header.layout.roster.label') }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(pick)
+    expect(onLayoutMode.mock.calls).toEqual([['classic']])
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-classic')
+  })
+
+  it('NOT ON THE AIR: while a transmission is on the air no board is switched, and each control says why', async () => {
     const onLayoutMode = vi.fn()
     screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode, transmitting: true })
     await act(async () => {})
     const pick = screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
-    expect(pick.disabled).toBe(false)
+    expect(pick.disabled).toBe(true)
+    expect(pick.title).toBe(t('boards.lock.air'))
     fireEvent.click(pick)
+    expect(onLayoutMode).not.toHaveBeenCalled()
+    expect(loadBoardPlaces().places.ft).toBeUndefined()
+    // The board on screen keeps its mark, and Stop TX is where it was: the row holds no transmit control.
+    expect(screen.getByRole('button', { name: t('operate.header.layout.roster.label') }).getAttribute('aria-pressed')).toBe('true')
+    await openBoards()
+    for (const label of [t('boards.menu.duplicate'), t('boards.menu.newBlank'), t('boards.menu.rename'), t('boards.menu.delete'), t('boards.menu.restore')]) {
+      const item = screen.getByRole('menuitem', { name: exact(label) })
+      expect(item.getAttribute('aria-disabled'), label).toBe('true')
+      expect(item.textContent, label).toContain(t('boards.lock.air'))
+      fireEvent.click(item)
+    }
+    expect(boardLibraryState().library.homes.ft, 'a board was made on the air').toBeUndefined()
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+  })
+
+  it('A RUNNING CONTEST LOCKS THE BOARD until it is unlocked on purpose, for that contest', async () => {
+    const onLayoutMode = vi.fn()
+    const view = (running: boolean) => (
+      <>
+        <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+        <FramedFt snap={{ ...snapOf(), fieldDay: running ? { running: true, state: 'running', log: [], composing: [], operators: [] } : null } as unknown as AppSnapshot} onLayoutMode={onLayoutMode} />
+      </>
+    )
+    const r = render(view(true))
+    await act(async () => {})
+    const classic = () => screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
+    expect(classic().disabled).toBe(true)
+    expect(classic().title).toBe(t('boards.lock.contest'))
+    await openBoards()
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: t('boards.lock.contest.unlock') })))
+    expect(classic().disabled).toBe(false)
+    fireEvent.click(classic())
     expect(onLayoutMode.mock.calls).toEqual([['classic']])
+    // The contest ends and another starts: locked again.
+    r.rerender(view(false))
+    await act(async () => {})
+    r.rerender(view(true))
+    await act(async () => {})
+    expect(classic().disabled).toBe(true)
+  })
+})
+
+describe('Boards ▾: a board of the operator’s own, made, shown, renamed, deleted and put back', () => {
+  const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
+  const own = () => boardLibraryState().library.homes.ft?.boards ?? []
+  const choose = async (label: string) => {
+    await openBoards()
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: exact(label) })))
+  }
+
+  beforeEach(() => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+  })
+
+  it('Duplicate on a factory board makes "My Roster" from the board ON SCREEN (what this window hides is hidden on it), shows it, and pins it beside the factory boards', async () => {
+    const removed: OperatePanelId[] = ['bandActivity', ...(OPERATE_PANELS.defaultRemoved ?? [])]
+    screenOf({ framed: true, layout: 'roster', shell: true, panels: panelsWith<OperatePanelId>(removed) })
+    await act(async () => {})
+    const before = widgets()
+    expect(before).not.toContain('bandActivity')
+    await choose(t('boards.menu.duplicate'))
+    expect(own().map((b) => [b.id, b.name, b.base])).toEqual([['my-roster', t('boards.name.my', { name: t('operate.header.layout.roster.label') }), 'factory:ft-roster']])
+    expect(loadBoardPlaces().places.ft).toBe('my-roster')
+    expect(widgets()).toEqual(before)
+    const pinned = screen.getByRole('button', { name: own()[0].name })
+    expect(pinned.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: t('operate.header.layout.roster.label') }).getAttribute('aria-pressed')).toBe('false')
+    // The factory board is one click away, and so is the own one again.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('operate.header.layout.roster.label') })))
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-roster')
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: own()[0].name })))
+    expect(loadBoardPlaces().places.ft).toBe('my-roster')
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+  })
+
+  it('a factory board cannot be renamed or deleted, and Restore has nowhere to go from it', async () => {
+    screenOf({ framed: true, layout: 'roster', shell: true })
+    await act(async () => {})
+    await openBoards()
+    for (const label of [t('boards.menu.rename'), t('boards.menu.delete'), t('boards.menu.restore')]) {
+      const item = screen.getByRole('menuitem', { name: exact(label) })
+      expect(item.getAttribute('aria-disabled'), label).toBe('true')
+      fireEvent.click(item)
+    }
+    expect(own()).toEqual([])
+    expect(loadBoardPlaces().places.ft).toBeUndefined()
+  })
+
+  it('Rename asks one question and saves the cleaned name; Delete goes at once to the factory board it came from, with Undo', async () => {
+    const onLayoutMode = vi.fn()
+    screenOf({ framed: true, layout: 'classic', shell: true, onLayoutMode })
+    await act(async () => {})
+    await choose(t('boards.menu.duplicate'))
+    expect(own()[0].base).toBe('factory:ft-classic')
+    await choose(t('boards.menu.rename'))
+    const box = screen.getByRole('textbox', { name: t('boards.rename.label') }) as HTMLInputElement
+    expect(box.value).toBe(own()[0].name)
+    fireEvent.change(box, { target: { value: '  Contest   run ' } })
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('boards.rename.save') })))
+    expect(own().map((b) => [b.id, b.name])).toEqual([['my-classic', 'Contest run']])
+    expect(screen.queryByRole('textbox', { name: t('boards.rename.label') })).toBeNull()
+    await choose(t('boards.menu.delete'))
+    expect(own()).toEqual([])
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-classic')
+    const [message, kind, ttl, opts] = last(vi.mocked(pushToast).mock.calls)
+    expect([message, kind, ttl]).toEqual([t('boards.toast.deleted', { name: 'Contest run' }), 'info', 10_000])
+    expect(opts!.actionLabel).toBe(t('boards.toast.undo'))
+    await act(async () => opts!.action!())
+    expect(own().map((b) => b.name)).toEqual(['Contest run'])
+    expect(loadBoardPlaces().places.ft).toBe('my-classic')
+  })
+
+  it('a new blank board is the frame with nothing on its board: the head, the canvas and every transmit control as they stand', async () => {
+    screenOf({ framed: true, layout: 'roster', shell: true })
+    await act(async () => {})
+    await choose(t('boards.menu.newBlank'))
+    expect(own().map((b) => [b.name, b.frame, widgetsOf(b)])).toEqual([[t('boards.name.blank'), 'ft', []]])
+    expect(widgets()).toEqual([])
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+    // Restore factory board switches back and deletes nothing.
+    await choose(t('boards.menu.restore'))
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-roster')
+    expect(own().length).toBe(1)
+    expect(widgets()).toContain('callRoster')
+  })
+
+  it('the 25th board is refused in one line, and nothing is saved', async () => {
+    changeBoardLibrary((l) => {
+      let cur = l
+      for (let i = 0; i < 24; i++) {
+        const res = copyOf(cur, 'ft', FT_ROSTER_BOARD, `B${i}`, factoryBoards('ft'))
+        if (!res.ok) throw new Error(res.reason)
+        cur = res.library
+      }
+      return cur
+    })
+    screenOf({ framed: true, layout: 'roster', shell: true })
+    await act(async () => {})
+    await choose(t('boards.menu.duplicate'))
+    expect(own().length).toBe(24)
+    expect(last(vi.mocked(pushToast).mock.calls).slice(0, 2)).toEqual([t('boards.toast.full'), 'info'])
+    expect(loadBoardPlaces().places.ft).toBeUndefined()
   })
 })
 

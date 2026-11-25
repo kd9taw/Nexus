@@ -193,6 +193,9 @@ export interface BoardPlaces {
   v: typeof BOARD_PLACES_VERSION
   /** The id of the board each place shows: one of its home's boards, or a factory board's. */
   places: Record<string, string>
+  /** The last board of the operator's own each place showed: the one its board control keeps one click away
+   *  beside the factory boards. Absent where none was shown. */
+  last?: Record<string, string>
 }
 
 const STORED_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
@@ -200,17 +203,22 @@ const STORED_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
 /** Valid places from any input: a name that is a place, an id that could be a board's. Whether the board still
  *  exists is `boardInUse`'s to answer, on every read. */
 export function coerceBoardPlaces(raw: unknown): BoardPlaces {
-  const places: Record<string, string> = {}
-  const out: BoardPlaces = { v: BOARD_PLACES_VERSION, places }
-  if (!isObject(raw)) return out
-  const src = raw.v === BOARD_PLACES_VERSION && isObject(raw.places) ? raw.places : null
-  if (src) {
+  const out: BoardPlaces = { v: BOARD_PLACES_VERSION, places: {} }
+  if (!isObject(raw) || raw.v !== BOARD_PLACES_VERSION) return out
+  const read = (src: unknown, ok: (id: string) => boolean): Record<string, string> => {
+    const kept: Record<string, string> = {}
+    if (!isObject(src)) return kept
     for (const place of Object.keys(src).slice(0, MAX_PLACES * 4)) {
       const id = src[place]
-      if (Object.keys(places).length >= MAX_PLACES) break
-      if (placeHome(place) != null && typeof id === 'string' && (STORED_ID.test(id) || isFactoryBoardId(id))) places[place] = id
+      if (Object.keys(kept).length >= MAX_PLACES) break
+      if (placeHome(place) != null && typeof id === 'string' && ok(id)) kept[place] = id
     }
+    return kept
   }
+  out.places = read(raw.places, (id) => STORED_ID.test(id) || isFactoryBoardId(id))
+  // The last own board is never a factory board's id.
+  const last = read(raw.last, (id) => STORED_ID.test(id))
+  if (Object.keys(last).length > 0) out.last = last
   return out
 }
 
@@ -221,7 +229,7 @@ export function loadBoardPlaces(): BoardPlaces {
 
 /** Write this window's places. */
 export function saveBoardPlaces(places: BoardPlaces): void {
-  surfaceSet(BOARD_PLACES_KEY, JSON.stringify({ v: places.v, places: { ...places.places } }))
+  surfaceSet(BOARD_PLACES_KEY, JSON.stringify({ v: places.v, places: { ...places.places }, ...(places.last ? { last: { ...places.last } } : {}) }))
 }
 
 /**
@@ -239,8 +247,21 @@ export function boardInUse(library: BoardLibrary, places: BoardPlaces, place: st
   return [...own, ...stock].find((b) => b.id === want) ?? stock[0] ?? own[0] ?? null
 }
 
-/** The places with `place` showing board `id` (a new record; the one given is not changed). */
+/** The places with `place` showing board `id` (a new record; the one given is not changed). A board of the
+ *  operator's own is also remembered as the place's last own board. */
 export function withBoardInUse(places: BoardPlaces, place: string, id: string): BoardPlaces {
   if (placeHome(place) == null) return places
-  return { v: places.v, places: { ...places.places, [place]: id } }
+  const last = isFactoryBoardId(id) || !STORED_ID.test(id) ? places.last : { ...places.last, [place]: id }
+  return { v: places.v, places: { ...places.places, [place]: id }, ...(last ? { last } : {}) }
+}
+
+/** The last board of the operator's own a place showed, where the home still has it: the one kept one click
+ *  away beside the factory boards. Else the home's first own board, else none. */
+export function lastOwnBoard(library: BoardLibrary, places: BoardPlaces, place: string): Board | null {
+  const home = placeHome(place)
+  if (home == null) return null
+  const frame = homeFrame(home)
+  const own = (library.homes[home]?.boards ?? []).filter((b) => b.frame === frame)
+  const want = places.last && Object.prototype.hasOwnProperty.call(places.last, place) ? places.last[place] : undefined
+  return own.find((b) => b.id === want) ?? own[0] ?? null
 }

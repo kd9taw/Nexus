@@ -1,0 +1,271 @@
+// THE BOARD CONTROL — which board a place shows, in the row of board tools: the factory boards as one-click
+// segments, the operator's own board last shown there beside them, and "Boards ▾" for the list and what is
+// done to a board (a blank one, a duplicate, rename, delete, back to the factory board).
+//
+// WHAT IT GUARANTEES
+//   · IT SWITCHES A BOARD, AND A BOARD IS PANELS ONLY. Nothing here keys, arms, tunes, sends or stops, and a
+//     board cannot name the transmit strip or the dock (features/boards/boardSchema): whichever board is picked,
+//     the frame draws its own strip and dock from code. The control stands in the tools row, never in a frame.
+//   · NOT ON THE AIR, NOT UNDER A CONTEST'S LOCK. While a transmission is on the air every switch and every
+//     change here is off, each saying why; a running contest locks the board until it is unlocked on purpose
+//     (`locked`, the host's reading). Another board's head may be another height, and the transmit strip
+//     stands right under the head, so the board under a transmission never changes.
+//   · A FACTORY BOARD IS NEVER CHANGED OR DELETED. Duplicate makes a board of the operator's own from the
+//     board on screen; Rename and Delete are offered for an own board only; "Restore factory board" switches
+//     back to the factory board and deletes nothing.
+//   · A DELETE IS PUT BACK FROM ONE LINE: the board goes at once, with Undo for ten seconds. No dialog asks.
+//   · EVERY CHANGE GOES THROUGH THE LIBRARY'S OWN OPERATIONS (features/boards/boardLibrary) over the library
+//     as it is on disk (features/widgets/boardHost): a board never changes home or frame, an id is never a
+//     factory board's, and a refusal (the home is full, a newer build's library) is said in one line.
+import { useState } from 'react'
+import { t } from '../i18n'
+import { pushToast } from '../toast'
+import { copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
+import { BOARD_NAME_MAX, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import type { BoardLibrary } from '../features/boards/boardStore'
+import type { HomeId } from '../features/boards/homes'
+import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useBoardLibrary, useLastOwnBoard } from '../features/widgets/boardHost'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { useFocusReturn } from '../focusReturn'
+import { Dialog } from './ui/Dialog'
+import { Menu, type MenuEntry } from './ui/Menu'
+
+/** Why boards cannot be switched or changed now, or null. */
+export type BoardLock = 'air' | 'contest' | null
+
+/** A factory board as its segment names it. */
+export interface FactoryChoice {
+  id: string
+  label: string
+  title?: string
+}
+
+/** How long a deleted board can be put back from its line. */
+const UNDO_MS = 10_000
+/** The most of an own board's name its segment shows; the whole name is its tooltip. */
+const SEGMENT_NAME_MAX = 18
+const short = (name: string) => (name.length > SEGMENT_NAME_MAX ? `${name.slice(0, SEGMENT_NAME_MAX - 1).trimEnd()}…` : name)
+
+export function BoardControl({
+  place,
+  home,
+  factory,
+  current,
+  locked,
+  onUnlock,
+  onShow,
+}: {
+  /** The place whose board this picks (features/boards/boardStore `placeHome`). */
+  place: string
+  home: HomeId
+  /** The home's factory boards, in the order their segments stand. */
+  factory: readonly FactoryChoice[]
+  /** The board as the screen draws it now: what Duplicate copies, and the board marked as on screen. */
+  current: Board
+  locked: BoardLock
+  /** Unlock the boards for the contest that is running. Absent: no way offered here. */
+  onUnlock?: () => void
+  /** A board was picked: the host's own follow-up (FT keeps its layout pick in step with a factory board). */
+  onShow?: (id: string) => void
+}) {
+  // The place's board is read so a change of it (another window's delete) draws this again; what is ON SCREEN is
+  // the host's own answer (`current`): a host may still keep its factory pick in a record of its own.
+  useBoardInUse(place)
+  const library = useBoardLibrary()
+  const lastOwn = useLastOwnBoard(place)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const own = (library.homes[home]?.boards ?? []).filter((b) => b.frame === current.frame)
+  const onScreen = current.id
+  const ownOnScreen = own.find((b) => b.id === onScreen) ?? null
+  const lockHint = locked === 'air' ? t('boards.lock.air') : locked === 'contest' ? t('boards.lock.contest') : undefined
+  const labelOf = (id: string) => factory.find((f) => f.id === id)?.label ?? id
+
+  const show = (id: string) => {
+    if (locked) return
+    showBoard(place, id)
+    onShow?.(id)
+  }
+  /** Apply a library operation to the library as it is on disk; says in one line why it was refused. */
+  const apply = (op: (library: BoardLibrary) => LibraryResult): Board | null => {
+    if (locked) return null
+    let made: Board | null = null
+    let why: string | null = null
+    const saved = changeBoardLibrary((l) => {
+      const res = op(l)
+      if (!res.ok) {
+        why = res.reason
+        return null
+      }
+      made = res.board
+      return res.library
+    })
+    if (!saved) {
+      if (boardLibraryState().newer) pushToast(t('boards.toast.newer'), 'error')
+      else if (why === 'full') pushToast(t('boards.toast.full'), 'info')
+      return null
+    }
+    return made
+  }
+  const newBlank = () => {
+    const b = apply((l) => createBlank(l, home, t('boards.name.blank'), factoryBoards(home)))
+    if (b) show(b.id)
+  }
+  const duplicate = () => {
+    const name = isFactoryBoardId(current.id) ? t('boards.name.my', { name: labelOf(current.id) }) : current.name
+    const b = apply((l) => copyOf(l, home, current, name, factoryBoards(home)))
+    if (b) show(b.id)
+  }
+  const restore = () => {
+    const target = restoreTarget(ownOnScreen ?? current, factoryBoards(home))
+    if (target) show(target.id)
+  }
+  const remove = () => {
+    if (locked || !ownOnScreen) return
+    let removed: RemovedBoard | null = null
+    const gone = changeBoardLibrary((l) => {
+      const res = removeBoard(l, home, ownOnScreen.id)
+      if (!res.ok) return null
+      removed = res.removed
+      return res.library
+    })
+    if (!gone || !removed) return
+    const back: RemovedBoard = removed
+    const target = restoreTarget(back.board, factoryBoards(home))
+    if (target) {
+      showBoard(place, target.id)
+      onShow?.(target.id)
+    }
+    pushToast(t('boards.toast.deleted', { name: back.board.name }), 'info', UNDO_MS, {
+      actionLabel: t('boards.toast.undo'),
+      action: () => {
+        const ok = changeBoardLibrary((l) => {
+          const res = putBack(l, back)
+          return res.ok ? res.library : null
+        })
+        if (ok) {
+          showBoard(place, back.board.id)
+          onShow?.(back.board.id)
+        }
+      },
+    })
+  }
+
+  const whyNot = lockHint ?? (ownOnScreen ? undefined : t('boards.menu.factoryOnly'))
+  const items: MenuEntry[] = [
+    ...(locked === 'contest' && onUnlock ? [{ label: t('boards.lock.contest.unlock'), onSelect: onUnlock } satisfies MenuEntry] : []),
+    ...factory.map(
+      (f, i): MenuEntry => ({
+        label: f.label,
+        icon: onScreen === f.id ? '✓' : undefined,
+        hint: lockHint && onScreen !== f.id ? lockHint : t('boards.menu.factory.hint'),
+        onSelect: () => show(f.id),
+        disabled: locked != null,
+        focusableWhenDisabled: true,
+        separatorBefore: i === 0 && locked === 'contest' && onUnlock != null,
+      }),
+    ),
+    ...own.map(
+      (b, i): MenuEntry => ({
+        label: b.name,
+        icon: onScreen === b.id ? '✓' : undefined,
+        hint: lockHint && onScreen !== b.id ? lockHint : b.base && factory.some((f) => f.id === b.base) ? t('boards.menu.from', { name: labelOf(b.base) }) : t('boards.menu.own.hint'),
+        onSelect: () => show(b.id),
+        disabled: locked != null,
+        focusableWhenDisabled: true,
+        separatorBefore: i === 0,
+      }),
+    ),
+    { label: t('boards.menu.duplicate'), onSelect: duplicate, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true, separatorBefore: true },
+    { label: t('boards.menu.newBlank'), onSelect: newBlank, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true },
+    { label: t('boards.menu.rename'), onSelect: () => ownOnScreen && setRenaming(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: whyNot, focusableWhenDisabled: true },
+    { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
+    {
+      label: t('boards.menu.restore'),
+      onSelect: restore,
+      disabled: locked != null || !ownOnScreen,
+      hint: lockHint ?? (ownOnScreen ? t('boards.menu.restore.hint') : t('boards.menu.restore.onIt')),
+      focusableWhenDisabled: true,
+      separatorBefore: true,
+    },
+  ]
+
+  return (
+    <>
+      <div className="cockpit-layout-toggle" role="group" aria-label={t('boards.control.aria')}>
+        {factory.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            className={`clt-opt${onScreen === f.id ? ' active' : ''}`}
+            aria-pressed={onScreen === f.id}
+            disabled={locked != null && onScreen !== f.id}
+            onClick={() => show(f.id)}
+            title={locked && onScreen !== f.id ? lockHint : f.title}
+          >
+            {f.label}
+          </button>
+        ))}
+        {lastOwn && (
+          <button
+            type="button"
+            className={`clt-opt${onScreen === lastOwn.id ? ' active' : ''}`}
+            aria-pressed={onScreen === lastOwn.id}
+            disabled={locked != null && onScreen !== lastOwn.id}
+            onClick={() => show(lastOwn.id)}
+            title={locked && onScreen !== lastOwn.id ? lockHint : t('boards.own.title', { name: lastOwn.name })}
+          >
+            {short(lastOwn.name)}
+          </button>
+        )}
+      </div>
+      <Menu
+        trigger={
+          <button type="button" className="cockpit-map-btn" title={t('boards.menu.button.title')}>
+            {t('boards.menu.button')} ▾
+          </button>
+        }
+        items={items}
+      />
+      {renaming != null && (
+        <BoardNameDialog
+          name={own.find((b) => b.id === renaming)?.name ?? ''}
+          onClose={() => setRenaming(null)}
+          onSave={(name) => {
+            apply((l) => renameBoard(l, home, renaming, name))
+            setRenaming(null)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** The one question a rename asks: the board's new name. Enter saves, Esc and Cancel leave it as it was. */
+function BoardNameDialog({ name, onClose, onSave }: { name: string; onClose: () => void; onSave: (name: string) => void }) {
+  const [value, setValue] = useState(name)
+  // The keyboard goes back to the control the rename was asked from (the Boards button) when it closes.
+  const onCloseAutoFocus = useFocusReturn(true)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()} title={t('boards.rename.title')} onCloseAutoFocus={onCloseAutoFocus}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSave(value)
+        }}
+      >
+        <label className="settings-field">
+          <span>{t('boards.rename.label')}</span>
+          <input type="text" value={value} maxLength={BOARD_NAME_MAX} onChange={(e) => setValue(e.target.value)} autoFocus />
+        </label>
+        <div className="confirm-actions">
+          <button type="button" className="settings-refresh" onClick={onClose}>
+            {t('boards.rename.cancel')}
+          </button>
+          <button type="submit" className="settings-save" disabled={value.trim() === ''}>
+            {t('boards.rename.save')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

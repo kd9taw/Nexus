@@ -12,6 +12,7 @@ import {
   coerceBoardLibrary,
   coerceBoardPlaces,
   emptyBoardLibrary,
+  lastOwnBoard,
   loadBoardLibrary,
   loadBoardPlaces,
   placeHome,
@@ -262,6 +263,24 @@ describe('the places: which board each place of a window shows', () => {
     expect(window.localStorage.getItem(`${BOARD_PLACES_KEY}.operate`)).not.toBeNull()
     setUrl('')
     expect(loadBoardPlaces().places, 'the main window’s places were not written').toEqual({ ft: 'b1' })
+  })
+
+  it('the last board of the operator’s own a place showed is remembered beside its choice, and is never a factory board', () => {
+    const library = storeOf({ v: 2, homes: { ft: { boards: [board('a'), board('b')] }, cw: { boards: [board('c', 'cw')] } } }, CATALOG)
+    let p = withBoardInUse(coerceBoardPlaces(null), 'ft', 'b')
+    expect(lastOwnBoard(library, p, 'ft')!.id).toBe('b')
+    // Back on a factory board, the own one is still one click away.
+    p = withBoardInUse(p, 'ft', 'factory:ft-roster')
+    expect(p.places.ft).toBe('factory:ft-roster')
+    expect(lastOwnBoard(library, p, 'ft')!.id).toBe('b')
+    saveBoardPlaces(p)
+    expect(loadBoardPlaces()).toEqual(p)
+    // With none remembered, or one that is gone, the home's first; never another home's; none where the home has none.
+    expect(lastOwnBoard(library, coerceBoardPlaces(null), 'ft')!.id).toBe('a')
+    expect(lastOwnBoard(library, coerceBoardPlaces({ v: 1, places: {}, last: { ft: 'gone' } }), 'ft')!.id).toBe('a')
+    expect(lastOwnBoard(library, coerceBoardPlaces({ v: 1, places: {}, last: { ft: 'c' } }), 'ft')!.id).toBe('a')
+    expect(lastOwnBoard(library, p, 'phone')).toBeNull()
+    expect(coerceBoardPlaces({ v: 1, places: {}, last: { ft: 'factory:ft-roster', dock: 'a', cw: 7 } }).last).toBeUndefined()
   })
 
   it('withBoardInUse answers a new record and refuses a name that is no place', () => {
