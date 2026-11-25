@@ -7769,6 +7769,7 @@ export const IT: PartialCatalog = {
   "rotor.strip.lost.open.aria": "{{state}}: apri le impostazioni del rotore",
   "rotor.strip.lost.open.title": "{{detail}}. Clicca per aprirle",
   "amp.strip.aria": "Amplificatore",
+  "amp.strip.cap": "AMP",
   "amp.strip.toOperate.title": "Metti l'amplificatore in Operate.",
   "amp.strip.toStandby.title": "Metti l'amplificatore in Standby. Questo NON ferma una trasmissione: l'eccitatore continua a trasmettere e il pilotaggio passa direttamente.",
   "amp.strip.keyed.title": "Non mentre stai trasmettendo. Cambiare banda o modo con l'amplificatore in trasmissione può danneggiarlo.",

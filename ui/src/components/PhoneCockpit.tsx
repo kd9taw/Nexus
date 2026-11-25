@@ -3488,15 +3488,16 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     </RadioVfo>
   )
   // THE TUNING ROW: the header's tuning strip (the nudges, the step, A/B, RIT, XIT), then its occasional controls
-  // (the receive level, the amplifier, the memories, Spot, Rec). RF power stands with the levels; here only where
-  // the operator has hidden that pane, so it is never without a home.
+  // (the amplifier, the memories, Spot, Rec), one group that follows the strip. RF power stands with the levels;
+  // here only where the operator has hidden that pane, so it is never without a home. No receive meter of its own:
+  // the window's top bar shows the receive level, named, on this screen too, and an unnamed bar beside the
+  // amplifier's Operate chip read as the amplifier's state.
   const tuningPane = framed && (
     <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
       <div className="radio-tune-end">
-        {rxMeterEl}
         {!hasTransmitterPane && <CockpitPower power={powerSpec} />}
-        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
         {memoryEl}
         <FrameNarrow>{rotorEl}</FrameNarrow>
         {spotBtn}

@@ -7524,6 +7524,7 @@ export const ZH_HANT: PartialCatalog = {
   "rotor.strip.lost.open.aria": "{{state}} — 開啟旋轉器設定",
   "rotor.strip.lost.open.title": "{{detail}}。點選開啟",
   "amp.strip.aria": "功放",
+  "amp.strip.cap": "功放",
   "amp.strip.toOperate.title": "把功放切換到「執行」。",
   "amp.strip.toStandby.title": "把功放切換到「待機」。這不會停止發射 — 激勵器仍在鍵控，驅動力會直接透過。",
   "amp.strip.keyed.title": "發射期間不可操作。在已鍵控的功放上切換波段或模式可能損壞裝置。",

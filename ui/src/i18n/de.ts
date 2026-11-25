@@ -1878,6 +1878,7 @@ export const DE: PartialCatalog = {
   "connect.pane.amp.title": "Endstufe",
   "connect.pane.amp.basic": "Die Messwerte der Endstufe erscheinen hier, sobald du unter Einstellungen ▸ Funkgerät ▸ Endstufe ein Modell und einen Port wählst.",
   "amp.strip.aria": "Endstufe",
+  "amp.strip.cap": "PA",
   "amp.strip.toOperate.title": "Endstufe auf Betrieb schalten.",
   "amp.strip.toStandby.title": "Endstufe auf Standby schalten. Das beendet KEINE Aussendung — der Treiber tastet weiter und die Ansteuerung läuft durch.",
   "amp.strip.keyed.title": "Nicht während der Aussendung. Ein Band- oder Moduswechsel an einer getasteten Endstufe kann sie beschädigen.",

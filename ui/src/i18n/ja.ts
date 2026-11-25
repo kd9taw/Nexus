@@ -10068,6 +10068,7 @@ export const JA: PartialCatalog = {
   "rotor.strip.lost.open.aria": "{{state}} — ローテーター設定を開く",
   "rotor.strip.lost.open.title": "{{detail}}。クリックで開きます",
   "amp.strip.aria": "リニアアンプ",
+  "amp.strip.cap": "アンプ",
   "amp.strip.toOperate.title": "アンプをオペレートにします。",
   "amp.strip.toStandby.title": "アンプをスタンバイにします。送信は停止しません — エキサイターはキーイングを続け、ドライブはそのまま通過します。",
   "amp.strip.keyed.title": "送信中は操作できません。キーイング中のアンプでバンドやモードを変えると故障の原因になります。",

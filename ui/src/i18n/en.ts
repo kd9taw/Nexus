@@ -15826,6 +15826,7 @@ export const EN = {
   // NO PLURAL ENTRIES — see the Settings ▸ Amplifier block for why.
   // The amplifier's cockpit strip. Same invariant-token rule as the pane above: W stays W.
   'amp.strip.aria': 'Amplifier',
+  'amp.strip.cap': 'AMP',
   'amp.strip.toOperate.title': 'Put the amplifier into Operate.',
   'amp.strip.toStandby.title': 'Put the amplifier into Standby. This does NOT stop a transmission — the exciter keeps keying and the drive passes straight through.',
   'amp.strip.keyed.title': 'Not while you are transmitting. Changing band or mode on a keyed amplifier can damage it.',

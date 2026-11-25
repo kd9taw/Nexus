@@ -762,6 +762,7 @@ export const FR: PartialCatalog = {
   "amp.k.power": "Puissance de sortie",
   "amp.k.temp": "Temp. du PA",
   "amp.strip.aria": "Amplificateur",
+  "amp.strip.cap": "AMPLI",
   "amp.strip.toOperate.title": "Mettre l'amplificateur en service.",
   "amp.strip.toStandby.title": "Mettre l'amplificateur en veille. Cela n'arrête PAS une émission : l'excitateur continue de manipuler et la puissance passe quand même.",
   "amp.strip.keyed.title": "Pas pendant l'émission. Changer de bande ou de mode sur un amplificateur excité peut l'endommager.",

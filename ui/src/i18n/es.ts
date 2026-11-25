@@ -762,6 +762,7 @@ export const ES: PartialCatalog = {
   "amp.k.power": "Potencia de salida",
   "amp.k.temp": "Temp. de la PA",
   "amp.strip.aria": "Amplificador",
+  "amp.strip.cap": "AMP",
   "amp.strip.toOperate.title": "Poner el amplificador en operación.",
   "amp.strip.toStandby.title": "Poner el amplificador en espera. Esto NO detiene una transmisión: el excitador sigue manipulando y la excitación pasa igual.",
   "amp.strip.keyed.title": "No mientras transmites. Cambiar de banda o de modo con el amplificador excitado puede dañarlo.",

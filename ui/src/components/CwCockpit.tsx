@@ -3296,7 +3296,7 @@ export function CwCockpit({
     <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
       <div className="radio-tune-end">
-        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
         {memoryEl}
         <FrameNarrow>{rotorEl}</FrameNarrow>
         {recEl}

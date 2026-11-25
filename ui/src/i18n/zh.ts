@@ -7522,6 +7522,7 @@ export const ZH: PartialCatalog = {
   "rotor.strip.lost.open.aria": "{{state}} — 打开旋转器设置",
   "rotor.strip.lost.open.title": "{{detail}}。点击打开",
   "amp.strip.aria": "功放",
+  "amp.strip.cap": "功放",
   "amp.strip.toOperate.title": "把功放切换到“运行”。",
   "amp.strip.toStandby.title": "把功放切换到“待机”。这不会停止发射 — 激励器仍在键控，驱动力会直接通过。",
   "amp.strip.keyed.title": "发射期间不可操作。在已键控的功放上切换波段或模式可能损坏设备。",
