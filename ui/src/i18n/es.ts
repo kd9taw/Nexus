@@ -6255,6 +6255,7 @@ export const ES: PartialCatalog = {
   "psk.compose.send.label": "Enviar",
   "psk.drive.text": "Mantén el ALC del equipo cerca de cero — una señal PSK31 sobreexcitada ensucia la banda (IMD). Baja el audio de TX hasta que la aguja del ALC apenas se mueva.",
   "psk.drive.title": "PSK31 es un modo con envolvente de amplitud: si el ALC del equipo comprime, la señal se mete en los vecinos (IMD). Nexus transmite con un drive modesto por defecto — ajusta el audio de TX y la potencia para que la aguja del ALC apenas se mueva.",
+  "psk.txline.title": "Lo que transmite esta estación: el turno que sale ahora, o el último. Los caracteres subrayados ya salieron; el resto todavía no. Si se detiene un turno, lo que nunca salió aparece tachado.",
   "jtty.panel.waterfall": "Cascada",
   "jtty.pane.all.title": "Todas las decodificaciones",
   "jtty.pane.rx.title": "Frecuencia del QSO",

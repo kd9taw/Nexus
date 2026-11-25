@@ -6569,6 +6569,7 @@ export const ZH: PartialCatalog = {
   "psk.type.failed": "PSK 打字发射被拒绝",
   "psk.drive.text": "让电台 ALC 保持在接近零的位置 — 过驱的 PSK31 信号会产生杂散（IMD）。降低发射音频，直到 ALC 表几乎不动。",
   "psk.drive.title": "PSK31 是幅度成形模式：若电台 ALC 在压缩，信号就会溅到邻频（IMD）。Nexus 默认以适中的驱动力发射 — 请调整发射音频/功率，使电台 ALC 表几乎不动。",
+  "psk.txline.title": "本站正在发送的内容：当前发出的这一发段，或上一发段。已发出的字符带下划线；其余尚未发出。发段被中止时，未发出的部分会加删除线。",
   "js8.panel.scope": "瀑布图",
   "js8.panel.activity": "接收",
   "js8.panel.stations": "台站",

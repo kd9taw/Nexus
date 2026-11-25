@@ -6255,6 +6255,7 @@ export const FR: PartialCatalog = {
   "psk.compose.send.label": "Envoyer",
   "psk.drive.text": "Gardez l'ALC de la radio proche de zéro — un signal PSK31 surmodulé éclabousse (IMD). Baissez l'audio TX jusqu'à ce que l'aiguille ALC bouge à peine.",
   "psk.drive.title": "Le PSK31 est un mode à enveloppe : si l'ALC de la radio compresse, le signal éclabousse les voisins (IMD). Nexus émet par défaut à un niveau modeste — réglez l'audio TX et la puissance pour que l'aiguille ALC bouge à peine.",
+  "psk.txline.title": "Ce que cette station émet : le passage en cours, ou le dernier. Les caractères soulignés sont partis ; le reste pas encore. Quand un passage est arrêté, ce qui n’est jamais parti est barré.",
   "jtty.panel.waterfall": "Cascade",
   "jtty.pane.all.title": "Tous les décodages",
   "jtty.pane.rx.title": "Fréquence du QSO",

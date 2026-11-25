@@ -8953,6 +8953,7 @@ export const DE: PartialCatalog = {
   "psk.type.failed": "PSK-Eingabe abgelehnt",
   "psk.drive.text": "Die ALC des Funkgeräts nahe null halten — ein übersteuertes PSK31-Signal spritzt (IMD). Das Sendeaudio so weit senken, dass die ALC-Anzeige kaum ausschlägt.",
   "psk.drive.title": "PSK31 ist eine amplitudengeformte Betriebsart: Komprimiert die ALC des Funkgeräts, spritzt das Signal in die Nachbarn (IMD). Nexus tastet standardmäßig mit mäßiger Aussteuerung — Sendeaudio und Leistung so einstellen, dass die ALC-Anzeige kaum ausschlägt.",
+  "psk.txline.title": "Was diese Station sendet: die Sendung, die gerade hinausgeht, oder die letzte. Unterstrichene Zeichen sind hinausgegangen, der Rest noch nicht. Wird eine Sendung gestoppt, ist durchgestrichen, was nie hinausging.",
   "jtty.panel.waterfall": "Wasserfall",
   "jtty.pane.all.title": "Alle Dekodierungen",
   "jtty.pane.rx.title": "QSO-Frequenz",

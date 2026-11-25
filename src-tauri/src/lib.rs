@@ -28852,6 +28852,13 @@ struct PskStateDto {
     /// Stop control is live from the instant the latch goes up).
     latched: bool,
     keyer_error: Option<String>,
+    /// THE TX LINE: the over going out now — or the last one — then anything still waiting
+    /// behind it. Empty before the first over of the session. RTTY's `tx_text` contract.
+    tx_text: String,
+    /// How many characters at the start of `tx_text` have gone to the air.
+    tx_keyed: usize,
+    /// The over was stopped before its end: the rest of `tx_text` was never keyed.
+    tx_cut: bool,
 }
 
 fn psk_state_dto(eng: &Engine) -> PskStateDto {
@@ -28872,6 +28879,32 @@ fn psk_state_dto(eng: &Engine) -> PskStateDto {
         sending: s.sending,
         latched: s.latched,
         keyer_error: s.keyer_error,
+        tx_text: s.tx_text,
+        tx_keyed: s.tx_keyed,
+        tx_cut: s.tx_cut,
+    }
+}
+
+#[cfg(test)]
+mod psk_state_dto_tests {
+    use tempo_app::engine::Engine;
+
+    /// The PSK TX line reaches the cockpit under the names RTTY's uses (`txText` / `txKeyed`
+    /// / `txCut`), so the one TX-line component reads both modes' state.
+    #[test]
+    fn the_psk_tx_line_crosses_the_bridge_in_rttys_shape() {
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        let idle = serde_json::to_value(super::psk_state_dto(&e)).unwrap();
+        assert_eq!(idle["txText"], "");
+        assert_eq!(idle["txKeyed"], 0);
+        assert_eq!(idle["txCut"], false);
+        e.psk_over_keyed("CQ DE W9XYZ", tempo_core::psk::PskModeKind::Bpsk31, 0.0);
+        e.psk_over_cut(2_200.0); // the 1.5 s preamble, then a few characters
+        let v = serde_json::to_value(super::psk_state_dto(&e)).unwrap();
+        assert_eq!(v["txText"], "CQ DE W9XYZ");
+        let keyed = v["txKeyed"].as_u64().unwrap();
+        assert!(keyed > 0 && keyed < 11, "part of the over went: {keyed}");
+        assert_eq!(v["txCut"], true);
     }
 }
 

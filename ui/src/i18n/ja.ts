@@ -8442,6 +8442,7 @@ export const JA: PartialCatalog = {
   "psk.type.failed": "PSK の入力送信が拒否されました",
   "psk.drive.text": "無線機の ALC はほぼゼロに保ってください — 過大入力の PSK31 信号はスプラッタ（IMD）を出します。ALC メーターがほとんど振れなくなるまで TX オーディオを下げてください。",
   "psk.drive.title": "PSK31 は振幅整形されたモードです。無線機の ALC が圧縮をかけると信号が隣にスプラッタします（IMD）。Nexus はデフォルトで控えめなドライブでキーイングします — 無線機の ALC メーターがほとんど振れないように TX オーディオ / 出力を設定してください。",
+  "psk.txline.title": "この局の送信内容：いま出ている送信、または直前の送信。下線の文字は送信済みで、残りはまだ送信されていません。途中で停止すると、送信されなかった部分に取り消し線が付きます。",
   "jtty.panel.waterfall": "ウォーターフォール",
   "jtty.pane.all.title": "すべてのデコード",
   "jtty.pane.rx.title": "QSO周波数",

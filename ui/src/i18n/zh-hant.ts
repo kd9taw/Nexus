@@ -6571,6 +6571,7 @@ export const ZH_HANT: PartialCatalog = {
   "psk.type.failed": "PSK 打字發射被拒絕",
   "psk.drive.text": "讓電台 ALC 保持在接近零的位置 — 過驅的 PSK31 訊號會產生雜散（IMD）。降低發射音訊，直到 ALC 表幾乎不動。",
   "psk.drive.title": "PSK31 是幅度成形模式：若電台 ALC 在壓縮，訊號就會濺到鄰頻（IMD）。Nexus 預設以適中的驅動力發射 — 請調整發射音訊/功率，使電台 ALC 表幾乎不動。",
+  "psk.txline.title": "本站正在傳送的內容：目前發出的這一發段，或上一發段。已發出的字元帶下劃線；其餘尚未發出。發段被中止時，未發出的部分會加刪除線。",
   "js8.panel.scope": "瀑布圖",
   "js8.panel.activity": "接收",
   "js8.panel.stations": "台站",

@@ -2593,6 +2593,15 @@ export interface PskState {
   latched: boolean
   /** The last TX failure to surface (PTT refused, the ceiling note). */
   keyerError: string | null
+  /** THE TX LINE: the over going out now — or the last one — then anything still waiting
+   * behind it. RttyState's `txText` contract; optional for the same reason (an older station
+   * sends none, and the line stays empty). */
+  txText?: string
+  /** How many characters at the start of `txText` have gone to the air (code points — PSK
+   * sends ASCII only, so they are also UTF-16 units). */
+  txKeyed?: number
+  /** The over was stopped before its end: `txText` past `txKeyed` was never keyed. */
+  txCut?: boolean
 }
 
 // ---- JTTY (the `get_jtty_state` poll; mirrors tempo_app::dto::JttyState field for field) ----

@@ -137,6 +137,9 @@ const MIGRATED = [
   // the three stops a transmission; PskCockpit.tsx stays on PARTIAL for its stop controls.
   'components/MacroEditor.tsx',
   'components/PskMacroEditor.tsx',
+  // The keyboard-mode TX line RTTY and PSK share — born migrated: display only, it stops
+  // nothing, and its plate tokens are named constants.
+  'components/KeyboardTxLine.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',

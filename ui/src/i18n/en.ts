@@ -13267,6 +13267,10 @@ export const EN = {
     "Keep the rig's ALC near zero — an overdriven PSK31 signal splatters (IMD). Lower TX audio until the ALC meter barely moves.",
   'psk.drive.title':
     "PSK31 is an amplitude-shaped mode: if the rig's ALC is compressing, the signal splatters into the neighbors (IMD). Nexus keys at a modest drive by default — set TX audio / power so the rig's ALC meter barely moves.",
+  // ── PSK ▸ the TX line: RTTY's line and words, minus the transcript promise (PSK's decoded
+  // text keeps no sent marks) ──
+  'psk.txline.title':
+    'What this station is sending: the over going out now, or the last one. Underlined characters have gone out; the rest has not gone yet. When an over is stopped, what never went out is struck through.',
 
   // ── JTTY ▸ the cockpit (receive) ────────────────────────────────────────────────────────
   // JTTY, WSJT-X, Rx, F Tol, Hz and the decoded lines are tokens and stay in the code. The two

@@ -6802,6 +6802,7 @@ export const IT: PartialCatalog = {
   "psk.type.failed": "Scrittura PSK rifiutata",
   "psk.drive.text": "Tieni l'ALC della radio vicino a zero — un segnale PSK31 sovrapilotato crea splatter (IMD). Abbassa l'audio TX finché lo strumento ALC si muove appena.",
   "psk.drive.title": "Il PSK31 è un modo con ampiezza sagomata: se l'ALC della radio sta comprimendo, il segnale invade i vicini (IMD). Nexus trasmette di default con un pilotaggio moderato — regola audio TX / potenza in modo che lo strumento ALC della radio si muova appena.",
+  "psk.txline.title": "Cosa sta inviando questa stazione: la trasmissione in uscita ora, o l'ultima. I caratteri sottolineati sono usciti; il resto non ancora. Quando una trasmissione viene fermata, ciò che non è mai uscito è barrato.",
   "js8.panel.scope": "Waterfall",
   "js8.panel.activity": "RX",
   "js8.panel.stations": "Stazioni",
