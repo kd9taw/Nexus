@@ -177,13 +177,13 @@ export function validateLedger(raw: unknown, manifest: Entry[], today = new Date
         if (kind === 'folded' && depth(k.state) <= depth(from.state))
           fail(`a folded control goes behind a click: "to" ${showKey(k)} must be in a deeper state than "${from.state}"`)
         if (kind === 'renamed' && same) fail(`"to" ${showKey(k)} has the same role, name and shortcut; that is "moved"`)
-        // Several unnamed controls share one key: a rename of that key cannot say which of them got the
-        // new name, so it would call them all renamed while one changed.
-        if (kind === 'renamed' && !from.name && (countIn.get(entryKey(from)) ?? 0) > 1)
-          fail(`"from" is ${countIn.get(entryKey(from))} unnamed controls under one key; name each in the UI, or map them as "moved"`)
         if (kind === 'merged' && inManifest.has(entryKey(k)))
           fail(`"to" ${showKey(k)} is a control the manifest already lists; one merged into a control that keeps its key is a removal of the absorbed control`)
       }
+      // Several unnamed controls share one key: a rename of that key must name where EACH went (one
+      // "to" per control), or it would call them all renamed while one changed.
+      if (kind === 'renamed' && !from.name && (countIn.get(entryKey(from)) ?? 0) > to.length)
+        fail(`"from" is ${countIn.get(entryKey(from))} unnamed controls under one key and "to" names ${to.length}; name where each went`)
       if (new Set(to.map(jobOf)).size > 1) fail('"to" spans two census jobs; write one row per job the control went to')
     }
     if (!bad) rows.push({ from, kind, to, note: o.note as string, ...(approved ? { approved } : {}) })

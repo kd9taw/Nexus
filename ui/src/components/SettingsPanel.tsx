@@ -310,7 +310,7 @@ import { Js8HeartbeatSettings } from './Js8HeartbeatSettings'
 import { Js8ListsSettings } from './Js8ListsSettings'
 import { Js8PaneStyleSettings } from './Js8PaneStyleSettings'
 import { pickJs8SoundFile } from '../api'
-import { resolveTarget, sectionsForTab, type SettingsTabId } from '../settings/registry'
+import { resolveTarget, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
@@ -974,6 +974,15 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'contesting', label: 'Contesting', labelKey: 'settings.tabs.contesting' },
   { id: 'appearance', label: 'Appearance', labelKey: 'settings.tabs.appearance' },
   { id: 'app', label: 'App', labelKey: 'settings.tabs.app' },
+]
+
+/** The tab list's four groups, in order, each with its word (read when drawn, so a language switch
+ *  takes). Which tab is in which group is the registry's (`SettingsTabDef.group`). */
+const TAB_GROUPS: { id: SettingsTabGroup; label: () => string }[] = [
+  { id: 'station', label: () => t('settings.tabs.group.station') },
+  { id: 'modes', label: () => t('settings.tabs.group.modes') },
+  { id: 'logging', label: () => t('settings.tabs.group.logging') },
+  { id: 'program', label: () => t('settings.tabs.group.program') },
 ]
 
 /** How the OmniRig connection option is offered, as a function of the platform.
@@ -4707,21 +4716,52 @@ export function SettingsPanel({
         />
       )}
       <form className="settings-form" onSubmit={handleSubmit}>
-        <div className="settings-tabs" role="tablist" aria-label={t('settings.panel.tabs.aria')}>
-          {/* Contesting is always visible now (0.17.0 decision) — capability, not config, gates
-              tabs; the Field Day master switch lives inside the Contesting tab.
-              The loop variable is `tb`, not `t`: `t` is the catalog lookup this file calls. */}
-          {SETTINGS_TABS.map((tb) => (
-            <button
-              key={tb.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === tb.id}
-              className={`settings-tab${tab === tb.id ? ' active' : ''}`}
-              onClick={() => setTab(tb.id)}
-            >
-              {tb.labelKey ? t(tb.labelKey) : tb.label}
-            </button>
+        <div className="settings-frame">
+        {/* THE TAB LIST: the eighteen tabs down the side, in the registry's four quiet groups. The
+            groups are not tabs (no role, no link target); a group's word is a line from lg and a
+            hairline below it. One tablist: Up and Down walk it, Home and End jump, and the move
+            opens the tab, as a click does. Contesting is always visible (0.17.0 decision) —
+            capability, not config, gates tabs. The loop variable is `tb`, not `t`: `t` is the
+            catalog lookup this file calls. */}
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={t('settings.panel.tabs.aria')}
+          onKeyDown={(e) => {
+            const at = SETTINGS_TABS.findIndex((tb) => tb.id === tab)
+            const n = SETTINGS_TABS.length
+            const next =
+              e.key === 'ArrowDown' ? (at + 1) % n
+              : e.key === 'ArrowUp' ? (at - 1 + n) % n
+              : e.key === 'Home' ? 0
+              : e.key === 'End' ? n - 1
+              : -1
+            if (next < 0) return
+            e.preventDefault()
+            setTab(SETTINGS_TABS[next].id)
+            const btn = e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]
+            btn?.focus({ preventScroll: true })
+            btn?.scrollIntoView({ block: 'nearest' })
+          }}
+        >
+          {TAB_GROUPS.map((g) => (
+            <div key={g.id} className="settings-tabgroup" role="presentation" data-group={g.id}>
+              <span className="settings-tabgroup-label" aria-hidden="true">{g.label()}</span>
+              {SETTINGS_TABS.filter((tb) => tabById(tb.id)?.group === g.id).map((tb) => (
+                <button
+                  key={tb.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === tb.id}
+                  tabIndex={tab === tb.id ? 0 : -1}
+                  className={`settings-tab${tab === tb.id ? ' active' : ''}`}
+                  onClick={() => setTab(tb.id)}
+                >
+                  {tb.labelKey ? t(tb.labelKey) : tb.label}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
         <div className="settings-scroll">
@@ -4740,6 +4780,10 @@ export function SettingsPanel({
               </button>
             </div>
           )}
+          {/* THE CARDS: each section a card, flowed into up to three balanced columns (at least
+              420 px each) in this one scroller, never broken across two. Deep links and search
+              picks scroll a card into view here as they always did. */}
+          <div className="settings-cards">
           {/* ---- Workspace (UI-only prefs, applied live like the theme) ---- */}
           {tab === 'appearance' && (
           <fieldset className="settings-section" id="settings-workspace" {...fold('workspace')}>
@@ -5962,6 +6006,8 @@ export function SettingsPanel({
                       <input
                         className="settings-input radio-name-input"
                         type="text"
+                        // No room for a visible label in the card's head: the name says what the box is.
+                        aria-label={t('settings.radios.name.aria')}
                         defaultValue={r.name}
                         placeholder={t('settings.radios.name.placeholder')}
                         onBlur={(e) => {
@@ -9168,11 +9214,12 @@ export function SettingsPanel({
                 that used to live separately is merged here: two share affordances meant neither
                 told the whole story. */}
             <div className="settings-field">
-              <span className="settings-label">{t('settings.transmit.share.label')}</span>
+              <span className="settings-label" id="settings-label-catBroker">{t('settings.transmit.share.label')}</span>
               <div className="rig-share-row">
                 <button disabled={locked('catBroker')} data-setting="catBroker"
                   type="button"
                   role="switch"
+                  aria-labelledby="settings-label-catBroker"
                   aria-checked={form.catBroker}
                   className={`toggle${form.catBroker ? ' on' : ''}`}
                   onClick={() => updateBool('catBroker', !form.catBroker)}
@@ -9251,10 +9298,11 @@ export function SettingsPanel({
               )}
               {form.catBroker && (
                 <div className="settings-field">
-                  <span className="settings-label">{t('settings.transmit.foreignPtt.label')}</span>
+                  <span className="settings-label" id="settings-label-catBrokerPtt">{t('settings.transmit.foreignPtt.label')}</span>
                   <button disabled={locked('catBrokerPtt')} data-setting="catBrokerPtt"
                     type="button"
                     role="switch"
+                    aria-labelledby="settings-label-catBrokerPtt"
                     aria-checked={form.catBrokerPtt ?? false}
                     className={`toggle${form.catBrokerPtt ? ' on' : ''}`}
                     onClick={() => updateBool('catBrokerPtt', !form.catBrokerPtt)}
@@ -16239,8 +16287,9 @@ export function SettingsPanel({
             )}
             <div className="settings-grid">
               <div className="settings-field">
-                <span className="settings-label">{t('settings.fdClub.eventName.label')}</span>
+                <span className="settings-label" id="settings-label-fdEventName">{t('settings.fdClub.eventName.label')}</span>
                 <input
+                  aria-labelledby="settings-label-fdEventName"
                   className="settings-input"
                   value={form.fdEventName ?? ''}
                   onChange={(e) => update('fdEventName', e.target.value)}
@@ -16248,8 +16297,9 @@ export function SettingsPanel({
                 <span className="settings-hint">{t('settings.fdClub.eventName.hint')}</span>
               </div>
               <div className="settings-field">
-                <span className="settings-label">{t('settings.fdClub.hostPort.label')}</span>
+                <span className="settings-label" id="settings-label-fdHostPort">{t('settings.fdClub.hostPort.label')}</span>
                 <input
+                  aria-labelledby="settings-label-fdHostPort"
                   className="settings-input mono"
                   type="number"
                   min={1024}
@@ -16267,8 +16317,9 @@ export function SettingsPanel({
             </div>
             <div className="settings-grid">
               <div className="settings-field">
-                <span className="settings-label">{t('settings.fdClub.join.label')}</span>
+                <span className="settings-label" id="settings-label-fdJoinAddr">{t('settings.fdClub.join.label')}</span>
                 <input data-setting="fdJoinAddr"
+                  aria-labelledby="settings-label-fdJoinAddr"
                   className="settings-input mono"
                   value={form.fdJoinAddr ?? ''}
                   onChange={(e) => update('fdJoinAddr', e.target.value)}
@@ -16441,6 +16492,8 @@ export function SettingsPanel({
             )}
           </fieldset>
           )}
+          </div>
+        </div>
         </div>
 
         <div className="settings-actions">
