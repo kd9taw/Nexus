@@ -4,6 +4,7 @@
 //
 //   Board = id + name + frame + one snap-grid layout per size tier + per-widget settings + version
 //           (+ for an operating frame: one HEAD layout per tier and the head's fill height per tier)
+//           (+ where it was copied from a factory board: `base`; + its activity `tags`)
 //
 // WHAT THIS MODULE GUARANTEES
 //   · READING IS VALIDATION, NOT TRUST. `coerceBoard` takes anything (a stored record, an imported
@@ -32,9 +33,23 @@
 //     window by the sheet on every resize (cockpit-panes.css `.board-head`). A free frame has no head.
 //     Adding the head did not bump the version: version 1 has still never been written for an
 //     operator (the rule below), and a version-1 record without a head reads as it did.
+//   · ABOVE THE TRANSMIT STRIP STANDS ONLY WHAT KEEPS ITS HEIGHT (`mayStandInHead`). Stop TX stands right
+//     under the head, so a widget whose height moves with a contact must not be there. A FEED qualifies: the
+//     head's fill row is one fixed height, whatever a feed in it draws. A STRIP is its own content's height,
+//     so it qualifies only where its entry says its height is fixed for a given width (`BoardWidgetSpec.head`).
+//     A strip that does not, found in a head, is MOVED to the foot of the canvas's last column, at every
+//     size, and named (`moved`).
+//   · A WIDGET BOUND TO A HOME (`BoardWidgetSpec.homes`: the Satellites view's parts, the Activation head, each
+//     filled by its own section's view and empty anywhere else) is dropped from a board read for another home,
+//     and named. The home is the caller's to say (`opts.home`); a board read for no home keeps them.
+//   · `base` AND `tags` ARE LABELS, NEVER BEHAVIOUR. `base` is the factory board a copy was made from: kept only
+//     where it is a `factory:` id the caller says this build has for the board's frame (`opts.factoryIds`), and
+//     used only to name "Restore factory board" and "from Roster". `tags` come from a fixed list (`BOARD_TAGS`),
+//     four at most. Neither adds a field that could describe the strip or the dock: the frame decides those
+//     from code. Adding the two did not bump the version, for the head's reason below.
 //   · NOTHING IS LOST SILENTLY. Whatever the gate does not keep as it was written is named in its
-//     answer: `dropped` (widgets: unknown, not allowed in the frame, or a second copy of one that
-//     stands once) and `droppedKeys` (names: a key that was a transmit control's word or not a key
+//     answer: `dropped` (widgets: unknown, not allowed in the frame, bound to another home, a second
+//     copy of one that stands once, or past the most a region holds at one size) and `droppedKeys` (names: a key that was a transmit control's word or not a key
 //     at all, a key that named two widgets, settings filed under no widget). Where a widget is
 //     only RENAMED (its key was such a word, or no key), its settings move to its new key.
 //   · VERSION 1 CHANGED SHAPE ONCE WITHOUT A BUMP: a cell was one widget (`{key, widget, x, y, w,
@@ -75,6 +90,13 @@ export interface BoardWidgetSpec {
   readonly usefulWidthEm?: number
   /** May stand on one board more than once (each with its own settings). Absent: once per board. */
   readonly multiple?: boolean
+  /** A STRIP that may stand in an operating frame's HEAD, above the transmit strip: its height is fixed for a
+   *  given width, so Stop TX under it never moves with a contact. Absent: a strip stands in the canvas only. A
+   *  feed needs no flag (`mayStandInHead`). */
+  readonly head?: boolean
+  /** The homes (features/boards/boardStore `HomeId`) it is bound to, where narrower than `frames`: a part its
+   *  own section's view fills, empty anywhere else. Absent: any home its frames allow. */
+  readonly homes?: readonly string[]
 }
 
 export interface BoardCatalog {
@@ -140,6 +162,12 @@ export function boardCatalog(specs: readonly BoardWidgetSpec[]): BoardCatalog {
   return { get: (id) => byId.get(id), ids: [...byId.keys()] }
 }
 
+/** Whether a widget may stand above the transmit strip (see the header): a feed, whose row in the head is one
+ *  fixed height, or a strip whose entry says its own height is fixed. */
+export function mayStandInHead(spec: BoardWidgetSpec): boolean {
+  return spec.role === 'fill' || spec.head === true
+}
+
 /** Whether a frame may host a widget (see `BoardWidgetSpec`). */
 export function widgetAllowed(spec: BoardWidgetSpec, frame: FrameId): boolean {
   if (FRAMES[frame].kind === 'free' && spec.transmits !== 'never') return false
@@ -176,6 +204,23 @@ export interface Board {
   head?: Partial<Record<BoardTier, BoardLayout>>
   /** The head's fill-row height per tier, em (`headFillEm` reads it with the factory values). */
   headFill?: Partial<Record<BoardTier, number>>
+  /** The factory board this one was copied from (a `factory:` id of its frame). A label: it names "Restore
+   *  factory board" and "from Roster", and decides nothing. */
+  base?: string
+  /** Its activity tags, from `BOARD_TAGS`, in that list's order; four at most. A label too. */
+  tags?: BoardTag[]
+}
+
+/** The activities a board may be tagged for. A fixed list: a tag is offered in one quiet line when its activity
+ *  starts, so a free-text tag would be an operator's word in the app's voice. */
+export const BOARD_TAGS = ['contest', 'activation', 'satpass', 'dxchase', 'fieldday'] as const
+export type BoardTag = (typeof BOARD_TAGS)[number]
+export const BOARD_TAGS_MAX = 4
+
+/** Tags from any input: the listed ones, once each, in the list's order, four at most. */
+export function cleanTags(v: unknown): BoardTag[] {
+  if (!Array.isArray(v)) return []
+  return BOARD_TAGS.filter((tag) => v.includes(tag)).slice(0, BOARD_TAGS_MAX)
 }
 
 /** The head's fill height's range in em, as the gate keeps it. The window's own cap is the sheet's. */
@@ -199,7 +244,7 @@ export function headFillValue(v: unknown): number | null {
 const WIDGET_ID = /^[A-Za-z][A-Za-z0-9_-]{0,47}$/
 const CELL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** A stored or imported board's id. No `:`, so never a factory id. */
-const BOARD_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
+export const BOARD_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
 const FACTORY_ID = /^factory:[a-z0-9][a-z0-9_-]{0,47}$/
 
 /** Whether an id is a factory board's: the only ids a store may remember that it does not hold. */
@@ -224,13 +269,35 @@ export type BoardRefusal =
   /** It asks for a transmit control, or a part of the frame's transmit chrome, as a widget. */
   | 'names-tx-control'
 
+/** Why a widget a board asked for was left out. */
+export type LeftOutReason =
+  /** This build has no such widget. */
+  | 'unknown'
+  /** Its frame may not host it (another mode's pane; a free frame has no head for it). */
+  | 'frame'
+  /** It may start a transmission, and a free board never transmits. */
+  | 'transmits'
+  /** A second copy of a widget that stands once on a board. */
+  | 'copy'
+  /** It is bound to another home (a part another section's view fills). */
+  | 'home'
+  /** Past the most widgets one region of a board holds at one size (boardGrid `MAX_ITEMS`). */
+  | 'full'
+
 export type CoercedBoard =
   | {
       ok: true
       board: Board
-      /** Widget ids that were dropped: unknown, not allowed in the frame, or a second copy of a
-       *  widget that stands once on a board. */
+      /** Widget ids that were dropped: unknown, not allowed in the frame, bound to another home, or a second
+       *  copy of a widget that stands once on a board. */
       dropped: string[]
+      /** The same widgets, each with why (the first reason met), in `dropped`'s order: what an import says. */
+      left: Array<{ widget: string; why: LeftOutReason }>
+      /** Widgets found in the head that may not stand above the transmit strip, moved to the canvas. */
+      moved: string[]
+      /** The size tiers whose layout was not kept as written (a size clamped, an overlap undone, a track
+       *  closed up, a widget left out or moved). */
+      adjusted: BoardTier[]
       /** Names that were not kept as written: a widget's key that was a transmit control's word or
        *  not a key at all (the widget stands under its own id, and its settings moved with it); a
        *  key already naming another widget, in this layout or in a narrower tier's (the later one
@@ -247,7 +314,8 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-function cleanName(v: unknown): string {
+/** A board's name from any input: control and bidi characters out, white space to single spaces, 64 characters. */
+export function cleanName(v: unknown): string {
   if (typeof v !== 'string') return ''
   // Control characters and the bidi overrides out; runs of white space to one space.
   return v.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, BOARD_NAME_MAX)
@@ -297,6 +365,10 @@ const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.i
 /** What is carried from one tier's layout to the next while a board is read. */
 interface ReadState {
   dropped: Set<string>
+  /** Why each was dropped: the first reason met. */
+  why: Map<string, LeftOutReason>
+  /** The home the board is read for, where the caller said one. */
+  home?: string
   droppedKeys: Set<string>
   /** The widget each key names, over every tier: one key is one widget on a board. */
   widgetOf: Map<string, string>
@@ -317,19 +389,35 @@ function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: R
   const { keys, seen } = tier
   let count = 0
   for (const c of raw.cells.slice(0, MAX_ITEMS * 4)) {
-    if (count >= MAX_ITEMS) break
     if (!isObject(c) || !Array.isArray(c.items)) continue
     const items: BoardItem[] = []
     for (const it of c.items.slice(0, MAX_ITEMS * 4)) {
-      if (count >= MAX_ITEMS) break
       if (!isObject(it) || typeof it.widget !== 'string') continue
       const spec = WIDGET_ID.test(it.widget) ? catalog.get(it.widget) : undefined
-      if (!spec || !widgetAllowed(spec, frame)) {
-        st.dropped.add(it.widget.slice(0, 64))
+      const leave = (why: LeftOutReason) => {
+        const id = (spec?.id ?? (it.widget as string)).slice(0, 64)
+        st.dropped.add(id)
+        if (!st.why.has(id)) st.why.set(id, why)
+      }
+      if (!spec) {
+        leave('unknown')
+        continue
+      }
+      if (!widgetAllowed(spec, frame)) {
+        leave(FRAMES[frame].kind === 'free' && spec.transmits !== 'never' ? 'transmits' : 'frame')
+        continue
+      }
+      if (spec.homes && st.home !== undefined && !spec.homes.includes(st.home)) {
+        leave('home')
         continue
       }
       if (seen.has(spec.id) && !spec.multiple) {
-        st.dropped.add(spec.id)
+        leave('copy')
+        continue
+      }
+      // The region is full at this size: what it would have held is named, not cut off in silence.
+      if (count >= MAX_ITEMS) {
+        leave('full')
         continue
       }
       // An item's key is its own, or its widget's id. A key that is a transmit control's word, or
@@ -372,12 +460,96 @@ function coerceLayout(raw: unknown, frame: FrameId, catalog: BoardCatalog, st: R
   )
 }
 
+/** A raw layout as it was written, with the format's defaults filled in: what `adjusted` compares. */
+function asWritten(l: unknown): string {
+  if (!isObject(l)) return ''
+  const item = (i: unknown) => (isObject(i) ? { key: i.key ?? i.widget, widget: i.widget, weight: i.weight ?? 1 } : i)
+  const cell = (c: unknown) =>
+    isObject(c) ? { x: c.x, y: c.y, w: c.w ?? 1, h: c.h ?? 1, tabs: c.tabs === true, items: Array.isArray(c.items) ? c.items.map(item) : c.items } : c
+  return JSON.stringify({ cols: l.cols, cells: Array.isArray(l.cells) ? l.cells.map(cell) : l.cells, colWeights: l.colWeights ?? null, rowWeights: l.rowWeights ?? null })
+}
+
 /**
- * A board from any input, or a refusal (see the header). `factory`: the caller is reading a board
- * that ships in code, whose id is a `factory:` one; everything else is held to a stored id. Said by
- * the caller, never read off the id: an id is data.
+ * The raw head and canvas with every widget that may not stand above the transmit strip taken out of the head
+ * and put at the foot of the canvas's last column, at every size it is not already in the canvas (see the
+ * header). Only a widget this frame may host is moved: anything else is left for the gate to drop and name.
  */
-export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { factory?: boolean } = {}): CoercedBoard {
+function spillHead(raw: Record<string, unknown>, frame: FrameId, catalog: BoardCatalog): { head: unknown; layouts: unknown; moved: string[] } {
+  const same = { head: raw.head, layouts: raw.layouts, moved: [] as string[] }
+  if (!isObject(raw.head)) return same
+  const moved = new Map<string, unknown>()
+  const head: Record<string, unknown> = {}
+  for (const tier of BOARD_TIERS) {
+    const l = raw.head[tier]
+    if (l === undefined) continue
+    if (!isObject(l) || !Array.isArray(l.cells)) {
+      head[tier] = l
+      continue
+    }
+    head[tier] = {
+      ...l,
+      cells: l.cells.slice(0, MAX_ITEMS * 4).map((c) => {
+        if (!isObject(c) || !Array.isArray(c.items)) return c
+        const items = c.items.slice(0, MAX_ITEMS * 4).filter((it) => {
+          if (!isObject(it) || typeof it.widget !== 'string' || !WIDGET_ID.test(it.widget)) return true
+          const spec = catalog.get(it.widget)
+          if (!spec || mayStandInHead(spec) || !widgetAllowed(spec, frame)) return true
+          if (!moved.has(spec.id)) moved.set(spec.id, it)
+          return false
+        })
+        return { ...c, items }
+      }),
+    }
+  }
+  if (moved.size === 0) return same
+  const src = isObject(raw.layouts) ? raw.layouts : {}
+  const layouts: Record<string, unknown> = {}
+  let placed = false
+  for (const tier of BOARD_TIERS) {
+    const l = src[tier]
+    if (l === undefined) continue
+    if (!isObject(l) || !Array.isArray(l.cells)) {
+      layouts[tier] = l
+      continue
+    }
+    placed = true
+    const cells = l.cells.slice(0, MAX_ITEMS * 4)
+    const here = new Set(cells.flatMap((c) => (isObject(c) && Array.isArray(c.items) ? c.items.flatMap((i) => (isObject(i) && typeof i.widget === 'string' ? [i.widget] : [])) : [])))
+    const add = [...moved].filter(([id]) => !here.has(id)).map(([, it]) => it)
+    if (add.length === 0) {
+      layouts[tier] = l
+      continue
+    }
+    // The last column's lowest cell: the widgets join its stack.
+    let last = -1
+    cells.forEach((c, i) => {
+      if (!isObject(c) || !Array.isArray(c.items)) return
+      const at = (j: number) => cells[j] as Record<string, unknown>
+      if (last < 0 || num(c.x, 0) > num(at(last).x, 0) || (num(c.x, 0) === num(at(last).x, 0) && num(c.y, 0) >= num(at(last).y, 0))) last = i
+    })
+    if (last < 0) cells.push({ x: 0, y: 0, w: 1, h: 1, items: add })
+    else cells[last] = { ...(cells[last] as Record<string, unknown>), items: [...((cells[last] as Record<string, unknown>).items as unknown[]), ...add] }
+    layouts[tier] = { ...l, cells }
+  }
+  // A board with a head and no canvas at all: the widgets stand in one, at the widest size.
+  if (!placed) layouts.xl = { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [...moved.values()] }] }
+  return { head, layouts, moved: [...moved.keys()].sort() }
+}
+
+export interface CoerceOptions {
+  /** The caller is reading a board that ships in code, whose id is a `factory:` one; everything else is held
+   *  to a stored id. Said by the caller, never read off the id: an id is data. */
+  factory?: boolean
+  /** The home the board is read for (features/boards/boardStore `HomeId`): a widget bound to other homes is
+   *  dropped. Absent: no home is held against it. */
+  home?: string
+  /** The factory boards this build has for a frame, by id: a `base` that is none of them is dropped. Absent:
+   *  any `factory:` id is kept. */
+  factoryIds?: (frame: FrameId) => readonly string[]
+}
+
+/** A board from any input, or a refusal (see the header). */
+export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceOptions = {}): CoercedBoard {
   if (!isObject(input)) return { ok: false, reason: 'not-a-board' }
   let raw = input
   let v = raw.v
@@ -389,26 +561,36 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
   if (!isFrameId(raw.frame)) return { ok: false, reason: 'frame' }
   if (widgetsNamedIn(raw).some(namesTxControl)) return { ok: false, reason: 'names-tx-control' }
   const frame = raw.frame
-  const st: ReadState = { dropped: new Set(), droppedKeys: new Set(), widgetOf: new Map(), renamed: new Map() }
+  const st: ReadState = { dropped: new Set(), why: new Map(), home: opts.home, droppedKeys: new Set(), widgetOf: new Map(), renamed: new Map() }
   const layouts: Partial<Record<BoardTier, BoardLayout>> = {}
   const head: Partial<Record<BoardTier, BoardLayout>> = {}
   const operating = FRAMES[frame].kind === 'operating'
+  // What may not stand above the strip leaves the head for the canvas before either is read.
+  const spilled = operating ? spillHead(raw, frame, catalog) : { head: raw.head, layouts: raw.layouts, moved: [] }
+  const adjusted = new Set<BoardTier>()
   for (const tier of BOARD_TIERS) {
     // The head first, then the canvas, sharing the tier's keys and the widgets standing.
     const shared: TierState = { keys: new Set(), seen: new Set() }
-    if (isObject(raw.head) && raw.head[tier] !== undefined) {
+    const rawHead = isObject(raw.head) ? raw.head[tier] : undefined
+    const rawCanvas = isObject(raw.layouts) ? raw.layouts[tier] : undefined
+    if (isObject(spilled.head) && spilled.head[tier] !== undefined) {
       if (operating) {
-        const h = coerceLayout(raw.head[tier], frame, catalog, st, shared)
+        const h = coerceLayout(spilled.head[tier], frame, catalog, st, shared)
         if (h && h.cells.length > 0) head[tier] = h
       } else {
         // A free frame has no head: whatever it names there is dropped, and said.
-        for (const id of widgetsNamedIn({ layouts: { [tier]: raw.head[tier] } })) st.dropped.add(id.slice(0, 64))
+        for (const id of widgetsNamedIn({ layouts: { [tier]: spilled.head[tier] } })) {
+          st.dropped.add(id.slice(0, 64))
+          if (!st.why.has(id.slice(0, 64))) st.why.set(id.slice(0, 64), catalog.get(id) ? 'frame' : 'unknown')
+        }
       }
     }
-    if (isObject(raw.layouts)) {
-      const layout = coerceLayout(raw.layouts[tier], frame, catalog, st, shared)
+    if (isObject(spilled.layouts)) {
+      const layout = coerceLayout(spilled.layouts[tier], frame, catalog, st, shared)
       if (layout) layouts[tier] = layout
     }
+    if (rawHead !== undefined && asWritten(rawHead) !== asWritten(head[tier])) adjusted.add(tier)
+    if ((rawCanvas !== undefined || layouts[tier]) && asWritten(rawCanvas) !== asWritten(layouts[tier])) adjusted.add(tier)
   }
   // A board always has a layout: with none readable it is the empty board at the widest tier.
   if (Object.keys(layouts).length === 0) layouts.xl = { cols: 1, cells: [] }
@@ -429,6 +611,10 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
     }
     if (Object.keys(fill).length > 0) board.headFill = fill
   }
+  // The two labels (see the header). A factory board is copied from nothing.
+  if (!opts.factory && typeof raw.base === 'string' && FACTORY_ID.test(raw.base) && (!opts.factoryIds || opts.factoryIds(frame).includes(raw.base))) board.base = raw.base
+  const tags = cleanTags(raw.tags)
+  if (tags.length > 0) board.tags = tags
   if (isObject(raw.settings)) {
     const src = raw.settings
     const own = (k: string) => (Object.prototype.hasOwnProperty.call(src, k) && isObject(src[k]) ? (src[k] as Record<string, unknown>) : null)
@@ -449,7 +635,18 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
     // Settings filed under a name that is no widget's on this board.
     for (const k of Object.keys(src).slice(0, MAX_ITEMS * 4)) if (!keys.has(k) && !used.has(k)) st.droppedKeys.add(k.slice(0, 64))
   }
-  return { ok: true, board, dropped: [...st.dropped].sort(), droppedKeys: [...st.droppedKeys].sort() }
+  const dropped = [...st.dropped].sort()
+  // A widget taken out of the head and then left out all the same (bound to another home) was not moved anywhere.
+  const standing = new Set(Object.values(layouts).flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.widget))))
+  return {
+    ok: true,
+    board,
+    dropped,
+    left: dropped.map((widget) => ({ widget, why: st.why.get(widget) ?? 'unknown' })),
+    moved: spilled.moved.filter((id) => standing.has(id)),
+    adjusted: BOARD_TIERS.filter((t) => adjusted.has(t)),
+    droppedKeys: [...st.droppedKeys].sort(),
+  }
 }
 
 // ── ONE BOARD AS A FILE ──────────────────────────────────────────────────────────────────────────
@@ -460,11 +657,37 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: { facto
 export const BOARD_FILE_MAX_CHARS = 256 * 1024
 const FILE_MARK = 'nexus-board'
 
-export function exportBoard(board: Board): string {
-  return JSON.stringify({ format: FILE_MARK, board }, null, 2)
+/** A board as a file. `app`: the Nexus version writing it, shown by an import and never used to decide anything. */
+export function exportBoard(board: Board, app?: string): string {
+  return JSON.stringify({ format: FILE_MARK, ...(app ? { app: cleanAppVersion(app) } : {}), board }, null, 2)
 }
 
-export function importBoard(text: string, catalog: BoardCatalog): CoercedBoard {
+/** A version string as a file may carry it: short, printable, or absent. */
+function cleanAppVersion(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  const clean = v.replace(/[^A-Za-z0-9.+_-]/g, '').slice(0, 32)
+  return clean === '' ? undefined : clean
+}
+
+/** What an import read: the gate's answer, the version that wrote the file where it says one, and, for a board
+ *  that loaded, the widgets it holds (each once, in reading order), for the import's check list. */
+export type ImportedBoard = CoercedBoard & { app?: string; placed?: string[] }
+
+/** Every widget on a board, each once: the head's, then the canvas's, widest size first. */
+export function widgetsOf(board: Pick<Board, 'layouts' | 'head'>): string[] {
+  const out = new Set<string>()
+  for (const region of [board.head ?? {}, board.layouts]) {
+    for (const tier of [...BOARD_TIERS].reverse()) for (const c of region[tier]?.cells ?? []) for (const i of c.items) out.add(i.widget)
+  }
+  return [...out]
+}
+
+/**
+ * A board from a file's text. The same gate as storage (`coerceBoard`, with the caller's home and factory
+ * boards), so an import can hold nothing a stored board cannot. The answer names everything that was not
+ * kept as written (`left`, `moved`, `adjusted`, `droppedKeys`), which is what an import shows before it adds.
+ */
+export function importBoard(text: string, catalog: BoardCatalog, opts: Omit<CoerceOptions, 'factory'> = {}): ImportedBoard {
   if (typeof text !== 'string' || text.length > BOARD_FILE_MAX_CHARS) return { ok: false, reason: 'not-a-board' }
   let parsed: unknown
   try {
@@ -473,5 +696,7 @@ export function importBoard(text: string, catalog: BoardCatalog): CoercedBoard {
     return { ok: false, reason: 'not-a-board' }
   }
   if (!isObject(parsed) || parsed.format !== FILE_MARK) return { ok: false, reason: 'not-a-board' }
-  return coerceBoard(parsed.board, catalog)
+  const res = coerceBoard(parsed.board, catalog, { home: opts.home, factoryIds: opts.factoryIds })
+  const app = cleanAppVersion(parsed.app)
+  return res.ok ? { ...res, ...(app ? { app } : {}), placed: widgetsOf(res.board) } : { ...res, ...(app ? { app } : {}) }
 }

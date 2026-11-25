@@ -2874,13 +2874,15 @@ fn every_store_command_is_a_registered_station_command() {
 }
 
 /// The durable keys that belong to the computer the operator sits at: the UI scale's cap, the
-/// rail's order, which modes the rail shows, and the main window's one-time layout switch. The main
-/// window's pane layouts (`nexus.panels.<view>.main`) are durable by prefix and stay there too.
+/// rail's order, which modes the rail shows, the main window's one-time layout switch, and the
+/// library of boards (how this computer's screens are arranged). The main window's pane layouts
+/// (`nexus.panels.<view>.main`) are durable by prefix and stay there too.
 const OWN_KEYS: &[&str] = &[
     "nexus-ui-scale-cap",
     "nexus.navOrder",
     "nexus.features.v1",
     "nexus.connect.switch.main",
+    "nexus.boards.library",
 ];
 
 #[test]

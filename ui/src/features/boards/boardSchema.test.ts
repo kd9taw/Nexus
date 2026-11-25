@@ -13,6 +13,10 @@ import {
   namesTxControl,
   specRefusal,
   widgetAllowed,
+  widgetsOf,
+  mayStandInHead,
+  BOARD_TAGS,
+  cleanTags,
   type Board,
   type CoercedBoard,
 } from './boardSchema'
@@ -24,7 +28,7 @@ import { CATALOG, FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng, stacked 
 // past `coerceBoard` as anything but a valid board or a refusal.
 
 const [F1, F2] = FILL_IDS
-const [S1] = STRIP_IDS
+const [S1, S2] = STRIP_IDS
 
 // Cells are written flat here, one widget each, and `stacked` (the testkit) puts each in the
 // format's own shape; the stacks' own cases write `items` out.
@@ -81,7 +85,8 @@ function expectBoard(board: Board) {
   }
   // It round-trips: through JSON and through the gate again, it is the same board.
   const again = coerceBoard(JSON.parse(JSON.stringify(board)), CATALOG)
-  expect(again).toEqual({ ok: true, board, dropped: [], droppedKeys: [] })
+  // …and a board that passed the gate is a fixed point of it: nothing left out, moved or adjusted the second time.
+  expect(again).toEqual({ ok: true, board, dropped: [], left: [], moved: [], adjusted: [], droppedKeys: [] })
 }
 
 describe('a well-formed board loads as it was written', () => {
@@ -244,7 +249,7 @@ describe('nothing is lost silently: what was not kept as written is named, and a
 
   it('a board that was read once reports nothing the second time: the reports are of changes, and there are none left', () => {
     const first = one([stack([{ key: 'ptt', widget: F1 }, { widget: F1 }, { widget: 'noSuch' }])], { ptt: { rows: 1 }, ghost: {} })
-    expect(coerceBoard(JSON.parse(JSON.stringify(ok(first))), CATALOG)).toEqual({ ok: true, board: ok(first), dropped: [], droppedKeys: [] })
+    expect(coerceBoard(JSON.parse(JSON.stringify(ok(first))), CATALOG)).toEqual({ ok: true, board: ok(first), dropped: [], left: [], moved: [], adjusted: [], droppedKeys: [] })
   })
 })
 
@@ -546,7 +551,7 @@ describe('400 generated hostile records: the gate never throws, and whatever it 
 describe('one board as a file: importing is the same gate', () => {
   it('an exported board imports as the same board', () => {
     const board = ok(coerceBoard(raw({ settings: { a: { filter: 'needed' } } }), CATALOG))
-    expect(importBoard(exportBoard(board), CATALOG)).toEqual({ ok: true, board, dropped: [], droppedKeys: [] })
+    expect(importBoard(exportBoard(board), CATALOG)).toEqual({ ok: true, board, dropped: [], left: [], moved: [], adjusted: [], droppedKeys: [], placed: widgetsOf(board) })
   })
 
   it('an exported board carries placements and settings and nothing else', () => {
@@ -566,5 +571,252 @@ describe('one board as a file: importing is the same gate', () => {
     const file = (board: unknown) => JSON.stringify({ format: 'nexus-board', board })
     expect(importBoard(file(raw({ layouts: { lg: { cols: 1, cells: [{ widget: 'stopTx' }] } } })), CATALOG)).toEqual({ ok: false, reason: 'names-tx-control' })
     expect(importBoard(file(raw({ v: 2 })), CATALOG)).toEqual({ ok: false, reason: 'version' })
+  })
+})
+
+// ── THE HEAD RULE, THE HOMES, THE LABELS AND WHAT AN IMPORT SAYS ────────────────────────────────────────────
+
+/** A catalogue with a strip that says it may stand above the transmit strip, a feed (which may, as every feed
+ *  does), the shared strips (which may not), and a widget bound to a home. */
+const HEADY = boardCatalog([
+  ...SHARED_SPECS,
+  ...SENDER_SPECS,
+  { id: 'line', role: 'content', frames: ['ft', 'cw'], transmits: 'never', head: true },
+  { id: 'scopeUp', role: 'fill', frames: ['ft', 'cw'], transmits: 'never' },
+  { id: 'satPart', role: 'fill', frames: ['free'], transmits: 'never', homes: ['section-sats'] },
+])
+const items = (l: BoardLayout | undefined) => (l?.cells ?? []).map((c) => c.items.map((i) => i.widget))
+/** A board that passed the gate is a fixed point of it: read again, nothing is left out, moved or adjusted. */
+function roundTrips(board: Board, catalog = CATALOG) {
+  expect(coerceBoard(JSON.parse(JSON.stringify(board)), catalog)).toEqual({ ok: true, board, dropped: [], left: [], moved: [], adjusted: [], droppedKeys: [] })
+}
+
+describe('above the transmit strip stands only what keeps its height', () => {
+  const headed = (head: unknown, layouts: unknown = { lg: { cols: 2, cells: [{ x: 0, y: 0, items: [{ widget: 'callRoster' }] }, { x: 1, y: 0, items: [{ widget: F2 }] }] } }) => ({ v: 1, id: 'b', name: 'b', frame: 'ft', head, layouts })
+
+  it('a feed and a strip that says so are kept in the head; a strip that does not is moved to the foot of the canvas’s last column, and named', () => {
+    const res = coerceBoard(headed({ xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'line' }] }, { x: 0, y: 1, items: [{ widget: 'scopeUp' }, { key: 'mine', widget: S1 }, { widget: F1, weight: 2 }, { widget: S2 }] }] } }), HEADY)
+    if (!res.ok) throw new Error(res.reason)
+    expect(items(res.board.head!.xs)).toEqual([['line'], ['scopeUp', F1]])
+    // The last column's stack, after what it held, in the order they stood in the head; a key is kept.
+    expect(items(res.board.layouts.lg)).toEqual([['callRoster'], [F2, S1, S2]])
+    expect(res.board.layouts.lg!.cells[1].items[1]).toEqual({ key: 'mine', widget: S1 })
+    expect(res.moved).toEqual([S1, S2].sort())
+    expect(res.dropped).toEqual([])
+    expect(res.adjusted).toEqual(['xs', 'lg'])
+    roundTrips(res.board, HEADY)
+  })
+
+  it('it is moved at EVERY size the canvas has, once, and never doubled where the canvas already holds it', () => {
+    const layouts = {
+      xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'callRoster' }] }] },
+      lg: { cols: 2, cells: [{ x: 0, y: 0, items: [{ widget: 'callRoster' }] }, { x: 1, y: 0, items: [{ widget: S1 }] }] },
+    }
+    const res = coerceBoard(headed({ xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'line' }, { widget: S1 }] }] } }, layouts), HEADY)
+    if (!res.ok) throw new Error(res.reason)
+    expect(items(res.board.head!.xs)).toEqual([['line']])
+    expect(items(res.board.layouts.xs)).toEqual([['callRoster', S1]])
+    expect(items(res.board.layouts.lg)).toEqual([['callRoster'], [S1]])
+    roundTrips(res.board, HEADY)
+  })
+
+  it('a head with no canvas under it still loses nothing: the moved widgets stand in a canvas of their own', () => {
+    const res = coerceBoard({ v: 1, id: 'b', name: 'b', frame: 'ft', head: { md: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: S1 }, { widget: 'line' }] }] } } }, HEADY)
+    if (!res.ok) throw new Error(res.reason)
+    expect(items(res.board.head!.md)).toEqual([['line']])
+    expect(widgetsOf(res.board).sort()).toEqual([S1, 'line'].sort())
+    roundTrips(res.board, HEADY)
+  })
+
+  it('the stop line holds through it: a transmit control in a head is a refusal, not a move, and junk in a head is not a crash', () => {
+    expect(coerceBoard(headed({ xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'stopTx' }] }] } }), HEADY)).toEqual({ ok: false, reason: 'names-tx-control' })
+    for (const junk of [7, 'x', null, [], { xs: 7 }, { xs: { cells: 'x' } }, { xs: { cols: 1, cells: [7, null, { items: 7 }, { items: [7, null, { widget: 7 }, { widget: '__proto__' }, { widget: 'constructor' }] }] } }]) {
+      const res = coerceBoard(headed(junk), HEADY)
+      expect(res.ok, JSON.stringify(junk)).toBe(true)
+    }
+  })
+
+  it('a free frame has no head: what one names there is left out with its reason', () => {
+    const res = coerceBoard({ v: 1, id: 'b', name: 'b', frame: 'free', head: { xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: F1 }, { widget: 'noSuch' }] }] } }, layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: S1 }] }] } } }, HEADY)
+    if (!res.ok) throw new Error(res.reason)
+    expect(res.board.head).toBeUndefined()
+    expect(res.left).toEqual([{ widget: F1, why: 'frame' }, { widget: 'noSuch', why: 'unknown' }].sort((a, b) => a.widget.localeCompare(b.widget)))
+  })
+})
+
+describe('a widget bound to a home stands on that home’s boards alone', () => {
+  const sat = { v: 1, id: 'b', name: 'b', frame: 'free', layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'satPart' }, { widget: F1 }] }] } } }
+
+  it('kept where the board is read for its home, dropped and named for another, and not held against a board read for none', () => {
+    const own = coerceBoard(sat, HEADY, { home: 'section-sats' })
+    const other = coerceBoard(sat, HEADY, { home: 'free' })
+    const none = coerceBoard(sat, HEADY)
+    if (!own.ok || !other.ok || !none.ok) throw new Error('refused')
+    expect(widgetsOf(own.board)).toEqual(['satPart', F1])
+    expect(widgetsOf(other.board)).toEqual([F1])
+    expect(other.left).toEqual([{ widget: 'satPart', why: 'home' }])
+    expect(widgetsOf(none.board)).toEqual(['satPart', F1])
+  })
+})
+
+describe('why a widget was left out is said, one reason each', () => {
+  it('unknown, another frame’s, a sender on a free board, a second copy', () => {
+    const cells = (...ws: string[]) => ({ lg: { cols: 1, cells: [{ x: 0, y: 0, items: ws.map((widget) => ({ widget })) }] } })
+    const free = coerceBoard({ v: 1, id: 'b', name: 'b', frame: 'free', layouts: cells('noSuch', 'callRoster', 'line', F1, F1) }, HEADY)
+    if (!free.ok) throw new Error(free.reason)
+    expect(free.left).toEqual([
+      { widget: F1, why: 'copy' },
+      { widget: 'callRoster', why: 'transmits' },
+      { widget: 'line', why: 'frame' },
+      { widget: 'noSuch', why: 'unknown' },
+    ].sort((a, b) => (a.widget < b.widget ? -1 : 1)))
+    expect(free.dropped).toEqual(free.left.map((l) => l.widget))
+    const cw = coerceBoard({ v: 1, id: 'b', name: 'b', frame: 'cw', layouts: cells('callRoster') }, HEADY)
+    if (!cw.ok) throw new Error(cw.reason)
+    expect(cw.left).toEqual([{ widget: 'callRoster', why: 'frame' }])
+  })
+
+  it('past the most widgets a board holds at one size, the rest are named, not cut off in silence', () => {
+    const many = boardCatalog(Array.from({ length: MAX_ITEMS + 3 }, (_, i) => ({ id: `w${i}`, role: 'fill' as const, frames: 'any' as const, transmits: 'never' as const })))
+    const res = coerceBoard({ v: 1, id: 'b', name: 'b', frame: 'free', layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, items: many.ids.map((widget) => ({ widget })) }] } } }, many)
+    if (!res.ok) throw new Error(res.reason)
+    expect(widgetsOf(res.board).length).toBe(MAX_ITEMS)
+    expect(res.left).toEqual([MAX_ITEMS, MAX_ITEMS + 1, MAX_ITEMS + 2].map((i) => ({ widget: `w${i}`, why: 'full' })))
+  })
+
+  it('a size that was not kept as written names its tier; a board written in the gate’s own form names none', () => {
+    const res = coerceBoard(stacked({ v: 1, id: 'b', name: 'b', frame: 'ft', layouts: { md: { cols: 2, cells: [{ widget: F1, x: 0, y: 0 }] }, lg: { cols: 2, cells: [{ widget: F1, x: 0, y: 0, w: 400 }] } } }), CATALOG)
+    if (!res.ok) throw new Error(res.reason)
+    expect(res.adjusted).toContain('lg')
+    const again = coerceBoard(JSON.parse(JSON.stringify(res.board)), CATALOG)
+    expect(again.ok && again.adjusted).toEqual([])
+  })
+})
+
+describe('the two labels: where a board was copied from, and its activity tags', () => {
+  const b = (extra: Record<string, unknown>) => stacked({ v: 1, id: 'b', name: 'b', frame: 'ft', layouts: { lg: { cols: 1, cells: [{ widget: F1, x: 0, y: 0 }] } }, ...extra })
+  const read = (extra: Record<string, unknown>, opts = {}) => ok(coerceBoard(b(extra), CATALOG, opts))
+
+  it('`base` is kept only as a factory id, and only one the caller says this build has for the board’s frame', () => {
+    expect(read({ base: 'factory:ft-roster' }).base).toBe('factory:ft-roster')
+    const known = { factoryIds: (frame: string) => (frame === 'ft' ? ['factory:ft-roster'] : ['factory:phone']) }
+    expect(read({ base: 'factory:ft-roster' }, known).base).toBe('factory:ft-roster')
+    expect(read({ base: 'factory:phone' }, known).base, 'another frame’s factory board').toBeUndefined()
+    expect(read({ base: 'factory:gone' }, known).base).toBeUndefined()
+    for (const junk of ['b', 'ft-roster', 'factory:', 'factory:Stop TX', 'factory:../x', 7, null, {}, ['factory:ft-roster']]) expect(read({ base: junk }).base, String(junk)).toBeUndefined()
+  })
+
+  it('a factory board is copied from nothing', () => {
+    expect(ok(coerceBoard({ ...b({ base: 'factory:ft-roster' }), id: 'factory:ft-classic' }, CATALOG, { factory: true })).base).toBeUndefined()
+  })
+
+  it('`tags` are the listed ones, once each, in the list’s order, four at most; anything else is left out', () => {
+    expect(read({ tags: ['fieldday', 'contest', 'contest', 'Stop TX', 7, 'CONTEST', 'dxchase'] }).tags).toEqual(['contest', 'dxchase', 'fieldday'])
+    expect(read({ tags: [...BOARD_TAGS].reverse() }).tags).toEqual(BOARD_TAGS.slice(0, 4))
+    for (const junk of [[], 'contest', 7, null, {}, ['nope']]) expect(read({ tags: junk }).tags, JSON.stringify(junk)).toBeUndefined()
+    expect(cleanTags(undefined)).toEqual([])
+  })
+
+  it('both round-trip, and neither is a field the frame reads: a board says nothing about the strip or the dock', () => {
+    const board = read({ base: 'factory:ft-roster', tags: ['contest'] })
+    roundTrips(board)
+    expect(Object.keys(board).sort()).toEqual(['base', 'frame', 'id', 'layouts', 'name', 'tags', 'v'])
+    // A field that tries to describe the frame's own parts is not kept, whatever it is called.
+    const reach = read({ strip: false, dock: null, stopTx: 'hidden', transmit: { hide: true }, parts: ['canvas'], frameParts: [] })
+    expect(Object.keys(reach).sort()).toEqual(['frame', 'id', 'layouts', 'name', 'v'])
+  })
+})
+
+describe('a file says which Nexus wrote it, and an import says what it holds', () => {
+  const board = () => ok(coerceBoard(raw({ base: 'factory:ft-roster', tags: ['contest'] }), CATALOG))
+
+  it('`app` is written where the caller gives it, read back cleaned, and decides nothing', () => {
+    const file = JSON.parse(exportBoard(board(), '1.26.0'))
+    expect(Object.keys(file)).toEqual(['format', 'app', 'board'])
+    expect(file.app).toBe('1.26.0')
+    const res = importBoard(exportBoard(board(), '1.26.0'), CATALOG)
+    expect(res.ok && res.app).toBe('1.26.0')
+    // A file from a build far newer, older, or with a version that is not one, loads the same board.
+    for (const app of ['99.0.0', '0.1.0', '<script>alert(1)</script>', 7, null, 'x'.repeat(500)]) {
+      const text = JSON.stringify({ format: 'nexus-board', app, board: board() })
+      const got = importBoard(text, CATALOG)
+      expect(got.ok && got.board).toEqual(board())
+      if (got.ok && got.app != null) expect(got.app).toMatch(/^[A-Za-z0-9.+_-]{1,32}$/)
+    }
+  })
+
+  it('an import lists the panels placed, and everything it left out, moved or adjusted', () => {
+    const text = JSON.stringify({
+      format: 'nexus-board',
+      app: '1.26.0',
+      board: { v: 1, id: 'x', name: 'Mine', frame: 'ft', head: { xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'line' }, { widget: S1 }] }] } }, layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'callRoster' }, { widget: 'tempoStations' }, { widget: 'noSuch' }] }] } } },
+    })
+    const res = importBoard(text, HEADY, { home: 'ft', factoryIds: () => [] })
+    if (!res.ok) throw new Error(res.reason)
+    expect(res.placed).toEqual(['line', 'callRoster', S1])
+    expect(res.left).toEqual([{ widget: 'noSuch', why: 'unknown' }, { widget: 'tempoStations', why: 'frame' }])
+    expect(res.moved).toEqual([S1])
+    expect(res.adjusted).toEqual(['xs', 'lg'])
+    expect(res.app).toBe('1.26.0')
+  })
+
+  it('a refused file still says which Nexus wrote it', () => {
+    expect(importBoard(JSON.stringify({ format: 'nexus-board', app: '9.0.0', board: { v: 9 } }), CATALOG)).toEqual({ ok: false, reason: 'version', app: '9.0.0' })
+  })
+})
+
+describe('whatever a file holds, the gate answers and the answer is a board of the catalogue (fuzz)', () => {
+  it('random JSON, deep nesting, huge counts, prototype keys and stop words in every position: never a throw, never an id outside the catalogue, always a fixed point', () => {
+    const next = rng(20261125)
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]
+    const WORDS = ['stopTx', 'ptt', 'Stop TX', 'tune', 'txmsgs', 'voiceKeyer', 'cq', 'dock', 'strip', '__proto__', 'constructor', 'prototype', 'toString', F1, F2, S1, 'callRoster', 'line', 'scopeUp', 'satPart', 'noSuch', '', 'factory:ft-roster', 'window:x']
+    // One long chain, object in array in object: deeper than anything a reader may recurse into unbounded.
+    const deep = (n: number): unknown => (n === 0 ? pick(WORDS) : next() < 0.5 ? { [pick(WORDS) || 'k']: deep(n - 1) } : [deep(n - 1)])
+    const value = (depth: number): unknown => {
+      const r = next()
+      if (r < 0.15) return pick(WORDS)
+      if (r < 0.3) return pick([0, 1, -1, 1e9, -1e9, 0.5, Number.MAX_SAFE_INTEGER, 7])
+      if (r < 0.36) return pick([null, true, false])
+      if (depth <= 0) return pick(WORDS)
+      if (r < 0.6) return Array.from({ length: Math.floor(next() * 5) }, () => value(depth - 1))
+      return Object.fromEntries(Array.from({ length: Math.floor(next() * 5) }, () => [pick(WORDS) || 'k', value(depth - 1)]))
+    }
+    // A widget named for a transmit control refuses the whole board, so most items name something else: the
+    // sweep must spend most of its boards on the far side of that refusal.
+    const SAFE = WORDS.filter((w) => !namesTxControl(w))
+    const item = () => (next() < 0.8 ? { key: next() < 0.5 ? pick(WORDS) : undefined, widget: next() < 0.01 ? pick(WORDS) : pick(SAFE), weight: value(1) } : value(2))
+    const cell = () => (next() < 0.85 ? { x: value(0), y: value(0), w: value(0), h: value(0), tabs: value(0), items: next() < 0.9 ? Array.from({ length: Math.floor(next() * 6) }, item) : value(2) } : value(2))
+    const layout = () => (next() < 0.9 ? { cols: value(0), cells: Array.from({ length: Math.floor(next() * 6) }, cell), colWeights: value(1), rowWeights: value(1) } : value(2))
+    const region = () => (next() < 0.9 ? Object.fromEntries(['xs', 'sm', 'md', 'lg', 'xl', 'nope', '__proto__'].filter(() => next() < 0.4).map((t) => [t, layout()])) : value(2))
+    const boardOf = () => ({ v: next() < 0.9 ? 1 : value(0), id: value(0), name: value(1), frame: next() < 0.9 ? pick(FRAME_IDS) : value(0), base: value(0), tags: value(1), head: region(), headFill: value(2), layouts: region(), settings: value(3), strip: value(1), dock: value(1) })
+    const known = new Set(HEADY.ids)
+    let loaded = 0
+    let refused = 0
+    for (let i = 0; i < 1500; i++) {
+      const input = i % 9 === 0 ? value(4) : i % 31 === 0 ? { ...boardOf(), layouts: deep(400), settings: deep(400), head: deep(400) } : boardOf()
+      for (const home of [undefined, 'free', 'ft', 'section-sats']) {
+        let res: CoercedBoard
+        expect(() => {
+          res = coerceBoard(input, HEADY, { home })
+        }, JSON.stringify(input).slice(0, 200)).not.toThrow()
+        res = coerceBoard(input, HEADY, { home })
+        if (!res.ok) {
+          refused++
+          continue
+        }
+        loaded++
+        const ids = widgetsOf(res.board)
+        expect(ids.filter((id) => !known.has(id)), 'a widget outside the catalogue').toEqual([])
+        expect(ids.filter(namesTxControl), 'a transmit word as a widget').toEqual([])
+        for (const l of Object.values(res.board.head ?? {})) for (const c of l.cells) for (const it of c.items) expect(mayStandInHead(HEADY.get(it.widget)!), `${it.widget} above the strip`).toBe(true)
+        if (res.board.frame === 'free') expect(res.board.head).toBeUndefined()
+        const again = coerceBoard(JSON.parse(JSON.stringify(res.board)), HEADY, { home })
+        expect(again).toEqual({ ok: true, board: res.board, dropped: [], left: [], moved: [], adjusted: [], droppedKeys: [] })
+      }
+      // The same text as a file: an import never throws either.
+      expect(() => importBoard(JSON.stringify({ format: 'nexus-board', app: value(1), board: input }), HEADY)).not.toThrow()
+    }
+    expect(loaded, 'the generator must reach the far side of the gate').toBeGreaterThan(1500)
+    expect(refused, 'and be refused too').toBeGreaterThan(100)
   })
 })

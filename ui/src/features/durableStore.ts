@@ -87,6 +87,12 @@ export const DURABLE_KEYS: readonly string[] = [
   // `switchKey`), so a pop-out's `nexus.connect.switch.<surface>` is not on this list and stays in
   // localStorage, per-surface chrome.
   'nexus.connect.switch.main',
+  // THE LIBRARY OF BOARDS (features/boards/boardStore): every board the operator made, for every mode, section
+  // and free board. Hours of arranging, and one library for all the station's windows, so it is beside the
+  // settings and in the backup. Which board each place of a window shows is that window's own and stays in
+  // localStorage (`nexus.boards.place`), like every other per-window choice. It stays on the computer the
+  // operator sits at: a board is how THIS screen is arranged, not the station's data (not a `STATION_KEYS` entry).
+  'nexus.boards.library',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.

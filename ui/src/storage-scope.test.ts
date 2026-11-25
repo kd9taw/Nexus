@@ -44,9 +44,13 @@ export const PER_SURFACE = [
   'nexus.aprs.map.layers',
   'nexus.aprs.mapSide',
   'nexus.aprs.railWidth',
-  // The boards each frame keeps and which one it shows (features/boards/boardStore): what THIS window is
-  // arranged as. A pop-out opens on the main window's boards and keeps its own from its first change.
+  // The record of boards before the library (features/boards/boardStore): one per window, read where there is
+  // no library yet and never written.
   'nexus.boards',
+  // Which board each place of THIS window shows (features/boards/boardStore): a pop-out opens on the main
+  // window's choices and keeps its own from its first change. The library of boards itself is one for the
+  // station's windows, and durable (features/durableStore `nexus.boards.library`).
+  'nexus.boards.place',
   // Conditions' board record (features/conditions/conditionsBoardState): the board THIS window shows, the
   // operator's changes beside each factory board and the personal board migrated from its old layout.
   'nexus.conditions.boards',

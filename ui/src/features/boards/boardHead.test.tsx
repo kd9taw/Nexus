@@ -15,8 +15,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame, FOLD_SLACK_EM, dockFolds } from './BoardFrame'
 import { HEAD_FILL_ROW, resolveLayout } from './boardGrid'
-import { HEAD_FILL_FACTORY_EM, HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board } from './boardSchema'
-import { CATALOG, FILL_IDS, STRIP_IDS, cell } from './boards.testkit'
+import { HEAD_FILL_FACTORY_EM, HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, boardCatalog, coerceBoard, headFillEm, sizingOf, type Board } from './boardSchema'
+import { FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, cell } from './boards.testkit'
+
+/** The fixtures' catalogue, with its first two strips saying they may stand above the transmit strip (a strip
+ *  that does not is moved out of a head: boardSchema.test.ts holds that rule; this file is about the head itself). */
+const CATALOG = boardCatalog([...SHARED_SPECS.map((s) => ((STRIP_IDS.slice(0, 2) as string[]).includes(s.id) ? { ...s, head: true } : s)), ...SENDER_SPECS])
 
 /** The window's size class, as useViewport publishes it on <html>: what an unmeasured head reads. */
 const windowClass = (tier: string) => {

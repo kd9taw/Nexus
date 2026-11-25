@@ -162,6 +162,10 @@ interface WidgetBase {
   readonly minHeightEm?: number
   readonly minHeightKnob?: string
   readonly usefulWidthEm?: number
+  /** A strip that may stand above the transmit strip (boardSchema `BoardWidgetSpec.head`). */
+  readonly head?: true
+  /** The homes it is bound to (boardSchema `BoardWidgetSpec.homes`). */
+  readonly homes?: readonly string[]
 }
 
 /** A Conditions box, drawn through the box body. */
@@ -236,6 +240,8 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     defaults: d.defaults,
     component: d.component,
     ...(d.ownFrame ? { ownFrame: true as const } : {}),
+    ...(d.head ? { head: true as const } : {}),
+    ...(d.homes ? { homes: d.homes } : {}),
     ...sizes,
     ...role,
   }
@@ -252,6 +258,8 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.minHeightEm !== undefined ? { minHeightEm: w.minHeightEm } : {}),
     ...(w.minHeightKnob !== undefined ? { minHeightKnob: w.minHeightKnob } : {}),
     ...(w.usefulWidthEm !== undefined ? { usefulWidthEm: w.usefulWidthEm } : {}),
+    ...(w.head ? { head: true } : {}),
+    ...(w.homes ? { homes: w.homes } : {}),
   }
 }
 

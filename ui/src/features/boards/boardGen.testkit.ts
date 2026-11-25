@@ -18,7 +18,7 @@
 // The jsdom half sweeps seeds 1-6 per frame, the Chrome half seeds 1-3 (each file's header says so).
 import { WIDGET_CATALOG, type WidgetEntry } from '../widgets/registry'
 import { BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, normalizeLayout, type BoardCell, type BoardTier } from './boardGrid'
-import { coerceBoard, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
+import { coerceBoard, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
 import { isOperatingFrame, type FrameId } from './frames'
 import { rng } from './boards.testkit'
 
@@ -56,7 +56,9 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
   const next = rng(hash(frame) ^ Math.imul(seed, 0x9e3779b1))
   const pick = (n: number) => Math.floor(next() * n)
   const all = widgetsFor(frame, catalog)
-  const ids = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(all.length))
+  // From one widget to every one the frame may host, and never more than a board holds at one size: past that the
+  // gate leaves widgets out and names them, and a generated board is one that passes whole.
+  const ids = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(Math.min(all.length, MAX_ITEMS)))
   const tiers = BOARD_TIERS.filter(() => next() < 0.5)
   if (tiers.length === 0) tiers.push(BOARD_TIERS[pick(BOARD_TIERS.length)])
   const layouts: Partial<Record<BoardTier, unknown>> = {}
@@ -89,15 +91,20 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
 /**
  * The fullest board a frame can hold, in stacks of columns at two tiers: every widget it may host, and,
  * where a widget may stand more than once, repeats of those up to the engine's item limit. A frame that may
- * host more widgets than one region's item limit (Phone and CW: the shared list and their own panes) puts the
- * ones past the limit in its head, so the fullest board still holds every one of them.
+ * host more widgets than one region's item limit (Phone and CW: the shared list and their own panes) puts as
+ * many as are past the limit in its head, so the fullest board still holds every one of them. The head takes
+ * only widgets that may stand above the transmit strip (boardSchema `mayStandInHead`: the gate would move any
+ * other to the canvas, which is full).
  */
 export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
   const ids = widgetsFor(frame, catalog)
   const repeatable = ids.filter((id) => catalog.get(id)!.multiple)
-  const all: Array<{ key: string; widget: string }> = ids.map((id) => ({ key: id, widget: id }))
-  const items = all.slice(0, MAX_ITEMS)
-  const over = all.slice(MAX_ITEMS)
+  const entry = (id: string) => ({ key: id, widget: id })
+  // The last of the widgets that may stand in a head go there, as many as the canvas cannot hold.
+  const headIds = ids.filter((id) => mayStandInHead(catalog.get(id)!)).slice(ids.length > MAX_ITEMS ? -(ids.length - MAX_ITEMS) : ids.length)
+  if (ids.length - headIds.length > MAX_ITEMS) throw new Error(`the ${frame} frame may host more widgets than its canvas and its head hold`)
+  const items: Array<{ key: string; widget: string }> = ids.filter((id) => !headIds.includes(id)).map(entry)
+  const over = headIds.map(entry)
   for (let n = 2; repeatable.length > 0 && items.length < MAX_ITEMS; n++) {
     for (const id of repeatable) if (items.length < MAX_ITEMS) items.push({ key: `${id}-${n}`, widget: id })
   }
