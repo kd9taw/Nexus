@@ -88,9 +88,9 @@ async function sweep(view, sizes, storage = {}, css = null) {
 }
 
 /** Promise 1's reading of one measure: what is wrong with the navigation, as words. */
-function navFaults(m) {
+function navFaults(m, areas = 8) {
   const out = []
-  if (m.areas !== 8) out.push(`${m.areas} areas in the bar, not 8`)
+  if (m.areas !== areas) out.push(`${m.areas} areas in the bar, not ${areas}`)
   if (m.hidden.length) out.push(`not on screen or not on top: ${m.hidden.join(', ')}`)
   if (m.scrollers.length) out.push(`scrolls or clips: ${m.scrollers.join(', ')}`)
   if (m.pageSideways > 0) out.push(`the page scrolls sideways by ${m.pageSideways} px`)
@@ -193,9 +193,8 @@ try {
     for (const [loc, view, name, m, areas] of await pool(jobs, 4)) {
       const at = `${loc} ${view} at ${name}`
       if (!m || m.wrongView !== undefined) { never(`${at}: never drew`); continue }
-      if (m.areas !== areas) red(`${at}: the bar draws ${m.areas} areas, not ${areas}`)
       ;(levels[`${view} at ${name}`] ??= []).push(`${loc} ${m.fit}`)
-      for (const f of navFaults(m)) red(`${at}: ${f}`)
+      for (const f of navFaults(m, areas)) red(`${at}: ${f}`)
       if (COCKPIT_VIEWS.includes(view) && WIDE.includes(m.vp) && m.dash.count === 0) red(`${at} [${m.vp}]: no Dashboard switch in the bar`)
       if (m.barLines !== 1 || Math.abs(m.barH - 44) > 0.6) red(`${at}: the bar is ${m.barLines} line(s), ${m.barH} px (fit ${m.fit}, effective ${m.effW} px)`)
       if (m.rowLines !== 1 || Math.abs(m.rowH - 34) > 0.6) red(`${at}: the second row is ${m.rowLines} line(s), ${m.rowH} px (effective ${m.effW} px)`)
