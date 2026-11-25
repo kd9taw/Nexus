@@ -10,6 +10,11 @@
 //      a screen with no section of its own. Not drawn on Settings or on Conditions (no second row).
 //   3. NOTHING SCROLLS SIDEWAYS. On every tab at 1366×768, 1920×1080 and 3440×1440, the panel's scroller and the
 //      tab rail are no wider than their boxes.
+//   5. THE GEAR IS THE ROW'S LAST FOLD. With room, it is a button in the row; where the row's line is full it is the
+//      Help menu's first item and putting it back would overflow the row (it never folds for nothing); either way
+//      the row's height and Stop TX's place are what they are with the gear taken out (it never pushes the
+//      transmit buttons down): on the Logbook at 1920×1080 in English (room), and on Field Day and POTA at
+//      1366×768 175 % in Russian, where the transmit row is at its tightest.
 //   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab rail holds all eighteen tabs
 //      without scrolling or clipping (it wraps onto a second line until the tab list replaces it).
 // It also RECORDS each tab's scroll length in screens at the three sizes (`SETTINGS_PROBE_OUT`, JSON): the baseline
@@ -22,7 +27,7 @@
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { writeFile } from 'node:fs/promises'
 import { startApp, sleep } from './realapp.mjs'
-import { FHD, FLOOR, UWQHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, UWQHD } from './sizes.mjs'
 
 const SIZES = [FLOOR, FHD, UWQHD]
 const PIN = { 'nexus-ui-scale-mode': '100' }
@@ -131,6 +136,40 @@ try {
     if (crash) red(`${view}: the gear opened Settings and it crashed: ${crash}`)
     else if (w.tab !== want) red(`${view}: the gear opened the ${w.tab} tab, it names ${want}`)
     else if (home && (!w.found || !w.inView)) red(`${view}: the gear opened ${want}, but ${home} is ${w.found ? 'out of view' : 'not drawn'}`)
+    await p.close()
+  }
+
+  // ── 5. the gear is the row's last fold ────────────────────────────────────────────────────────
+  for (const [view, size, locale, folds] of [['logbook', FHD, 'en', false], ['fieldDay', BELOW_FLOOR, 'ru', true], ['pota', BELOW_FLOOR, 'ru', true]]) {
+    const p = await app.openPage(view, size, { ...PIN, 'nexus.locale': locale })
+    if (!(await app.settle(p, `document.querySelector('.shell-row') ? 1 : null`, 80, 300))) { never(`${view} never drew`); await p.close(); continue }
+    await sleep(1500)
+    const m = await p.evaluate(`(() => { const row = document.querySelector('.shell-row'), gear = row.querySelector('.shell-gear')
+      const lines = new Set([...row.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => Math.round(c.getBoundingClientRect().top))).size
+      const stop = [...document.querySelectorAll('[data-stop-control]')].find((e) => !e.closest('.stop-layer'))?.getBoundingClientRect()
+      return { inRow: !!gear, fit: row.getAttribute('data-fit'), spare: row.clientWidth - row.scrollWidth, height: Math.round(row.getBoundingClientRect().height), lines, stopTop: stop ? Math.round(stop.top) : null } })()`)
+    const where = `${view} at ${size.name} in ${locale}`
+    if (!folds && !m.inRow) red(`${where}: the gear left the row although it has room (fit ${m.fit})`)
+    if (folds && m.inRow) red(`${where}: the gear is in a row that is at its tightest (fit ${m.fit}, ${m.height} px)`)
+    // The gear never moves the transmit buttons: with the gear taken out of the page, the row keeps its
+    // height and Stop TX its place. (Below the floor the row may wrap with or without the gear; that is
+    // the size's own, best effort, and not the gear's.)
+    const without = await p.evaluate(`(async () => { const s = document.createElement('style'); s.id = '__nogear'; s.textContent = '.shell-gear{display:none!important}'; document.head.appendChild(s)
+      await new Promise((r) => setTimeout(r, 600)); const row = document.querySelector('.shell-row')
+      const stop = [...document.querySelectorAll('[data-stop-control]')].find((e) => !e.closest('.stop-layer'))?.getBoundingClientRect()
+      const out = { height: Math.round(row.getBoundingClientRect().height), stopTop: stop ? Math.round(stop.top) : null }; s.remove(); return out })()`)
+    if (without.height !== m.height || without.stopTop !== m.stopTop)
+      red(`${where}: the gear moves the row: ${m.height} px tall with Stop TX at ${m.stopTop}, ${without.height} px and ${without.stopTop} without it`)
+    if (!m.inRow) {
+      // Folded: Help's first item names the screen's settings, and the row has no room for the 30 px button back.
+      const first = await p.evaluate(`(async () => { const help = document.querySelector('.shell-tools [aria-haspopup="menu"]')
+        help.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await new Promise((r) => setTimeout(r, 400))
+        const item = document.querySelector('[role=menuitem]')?.textContent.trim() ?? null
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return item })()`)
+      if (!first || first === 'null') red(`${where}: the gear folded but Help's first item is missing`)
+      if (m.spare >= 38) red(`${where}: the gear folded with ${m.spare} px to spare, room enough for it`)
+    }
+    record.gear[`fold ${where}`] = m
     await p.close()
   }
 

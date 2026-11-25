@@ -45,7 +45,7 @@ describe('the gear in the second row', () => {
     const tools = gear.closest('.shell-tools')!
     expect(tools).not.toBeNull()
     expect(tools.firstElementChild).toBe(gear)
-    expect(gear.closest('.tx-cluster, [data-stop-control]')).toBeNull()
+    expect(gear.closest('.op-controls, .shell-tx, [data-stop-control]')).toBeNull()
   })
 
   it('is a button on FT too while the row has room; it leaves for the Help menu only when FT\'s line is full', () => {
