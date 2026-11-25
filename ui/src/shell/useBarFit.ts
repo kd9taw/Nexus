@@ -33,18 +33,21 @@
 //   2  the slot timing is behind one button whose face is the clock chip
 //   3  the button's face is the chip's dot alone and the tools' spacing is tightened, so the row
 //      needs no more width than it does with no slot timing in it
-// Past that the row wraps exactly where it would with no slot timing at all.
+//   4  the Settings gear leaves the row and is the Help menu's first item instead
+// Past that the row wraps exactly where it would with no slot timing and no gear at all, so the gear
+// can never be what pushes the transmit buttons onto another line. Every OTHER row (FT's, the screens
+// with no transmit buttons, and the transmit rows below md, where the timing is not drawn) has one
+// level of its own: the gear leaves the row (ROW_FIT_PLAIN).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** The level from which each thing gives way (see the header). */
 export const FIT = { noVersion: 1, foldRest: 2, foldAll: 3, shortDial: 4, tight: 5, noBrand: 6 } as const
 export const FIT_MAX = FIT.noBrand
 /** The second row's levels (see the header). */
-export const ROW_FIT = { noLabel: 1, fold: 2, tight: 3 } as const
-export const ROW_FIT_MAX = ROW_FIT.tight
-/** The FT screens' row (Operate, Tempo), which keeps its slot timing whole and has no transmit buttons:
- *  its one level is the gear leaving the row for the Help menu's first item. */
-export const ROW_FIT_FT = { gearInHelp: 1 } as const
+export const ROW_FIT = { noLabel: 1, fold: 2, tight: 3, gearInHelp: 4 } as const
+/** Every other row's one level (FT's, the screens with no transmit buttons, the transmit rows below
+ *  md): the gear leaving the row for the Help menu's first item. */
+export const ROW_FIT_PLAIN = { gearInHelp: 1 } as const
 
 /** The width the bar's children need on one line, in the bar's own layout px: each child at its
  *  drawn width (a `data-fit-floor` child at its minimum, which is all it insists on), their margins,
