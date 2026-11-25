@@ -11,7 +11,8 @@
 // stub) and opens each of RTTY, PSK, JTTY and JS8 at every screen of the matrix (probe/sizes.mjs MATRIX: eight screens at
 // 100–175 %, 4K to 200 %), with nothing open, Set open, Form open, and both open, and with the frame scrolled to its top,
 // its middle and its end. Every stop control in the frame (each `data-stop-control`, the TX latch and RTTY's arm/Auto
-// buttons; not JS8's AUTOREPLY, RELAY and HB ACK, which arm a sender and stop nothing), disabled ones included, must be:
+// buttons; not JS8's `.js8-arm` buttons — AUTOREPLY, RELAY, HB ACK, HB, HB NET and the repeating CQ, which arm or
+// send and stop nothing), disabled ones included, must be:
 //   · inside the window,
 //   · the topmost thing at its centre,
 //   · its own (or its stop-layer mirror's) at 90 % or more of a 9 × 5 grid of points over it.

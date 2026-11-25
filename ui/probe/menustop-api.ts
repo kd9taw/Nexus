@@ -74,3 +74,11 @@ export async function getMeters(): Promise<any> { return { rxLevel: 0, smeterDb:
 export async function rttyStop(): Promise<any> { return rtty }
 export async function pskStop(): Promise<any> { return psk }
 export async function jttyStop(): Promise<any> { return jtty }
+// JS8: its state, whole (the cockpit reads its lists, its queue and its switches on every render), so its Saved ▾, HB ▾,
+// ⊞ and the panes' ⋯ menus can be opened over its frame.
+const js8: any = { speed: 'normal', rxSpeeds: 15, txEnabled: true, sending: false, hbOn: false, hbNextAtMs: null, hbIntervalMin: 0,
+  cqOn: false, cqNextAtMs: null, cqIntervalMin: 0, autoreply: true, relay: true, hbAck: false,
+  armed: { autoreply: false, relay: false, hbAck: false, hb: false, cq: false }, idleMinutes: 0, idleLimitMin: 60, idleTripped: false,
+  activity: [], stations: [], inbox: [], queue: [], pendingReply: null, lastError: null }
+export async function getJs8State(): Promise<any> { return js8 }
+export async function js8Enter(): Promise<any> { return js8 }

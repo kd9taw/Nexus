@@ -1662,7 +1662,7 @@ export function Js8Cockpit({
   useEffect(() => {
     if (!active || !framed) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'F5' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      if (e.key !== 'F5' || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
       e.preventDefault()
       const log = document.querySelector<HTMLButtonElement>('main.board-frame[data-frame="js8"] .kbd-log .le-log-btn')
       if (log && !log.disabled) log.click()
@@ -2063,6 +2063,22 @@ export function Js8Cockpit({
       stats: statsPane || null,
     }
     const queueEmpty = !js8 || js8.queue.length === 0
+    // TX DRIVE: the strip's from md, the dock's narrow row below it (with the meters and the rotor), as RTTY's.
+    const js8Drive = snap ? (
+      <CockpitPower
+        power={{
+          value: snap.radio.txLevel,
+          unit: 'drive',
+          onChange: (v: number) => {
+            void setTxLevel(v)
+              .then((s) => onSnap?.(s))
+              .catch(() => {})
+          },
+          label: t('js8.header.power.label'),
+          title: t('js8.header.power.title'),
+        }}
+      />
+    ) : null
     const strip = snap ? (
       <DigitalStrip
         screen="js8"
@@ -2113,21 +2129,7 @@ export function Js8Cockpit({
           </span>
         }
         note={js8?.lastError ? <span role="alert">⚠ {js8.lastError}</span> : undefined}
-        power={
-          <CockpitPower
-            power={{
-              value: snap.radio.txLevel,
-              unit: 'drive',
-              onChange: (v: number) => {
-                void setTxLevel(v)
-                  .then((s) => onSnap?.(s))
-                  .catch(() => {})
-              },
-              label: t('js8.header.power.label'),
-              title: t('js8.header.power.title'),
-            }}
-          />
-        }
+        power={js8Drive}
         meters={<TxMeters radio={snap.radio} strip digital />}
         rotor={rotorEl}
       />
@@ -2139,7 +2141,12 @@ export function Js8Cockpit({
     const pending = js8?.pendingReply ?? null
     const replyPair = (
       <span className="js8-reply-pair" role="group" aria-label={t('js8.dock.reply.aria')}>
-        <span className="js8-pending-text" role="status">
+        <span
+          className="js8-pending-text"
+          role="status"
+          // The whole question on hover: the line may cut it, and a reply must never be confirmed unread.
+          title={pending ? (js8?.txEnabled ? t('js8.dock.confirm', { text: pending.display }) : t('js8.dock.pending.txOff', { to: pending.to, text: pending.display })) : undefined}
+        >
           {pending
             ? js8?.txEnabled
               ? t('js8.dock.confirm', { text: pending.display })
@@ -2171,7 +2178,17 @@ export function Js8Cockpit({
           dock={
             <KeyboardDock
               screen="js8"
-              narrow={snap ? <DigitalMeters radio={snap.radio} meters={<TxMeters radio={snap.radio} strip digital />} /> : undefined}
+              narrow={
+                snap ? (
+                  <>
+                    <DigitalMeters radio={snap.radio} power={js8Drive} meters={<TxMeters radio={snap.radio} strip digital />} />
+                    {rotorEl}
+                    {/* Below md the idle watchdog's readout stands here, not in the strip's STATE (digitalStrip.css), so the
+                        strip's note keeps room for the transmitter's alarm. A readout, not a control. */}
+                    <span className="js8-idle-narrow">{idleEl}</span>
+                  </>
+                ) : undefined
+              }
               keys={
                 <div className="cw-macros js8-keys dock-fkeys" role="group" aria-label={t('js8.dock.aria')}>
                   {quickEl}

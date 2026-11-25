@@ -161,3 +161,11 @@
 .board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='tempo'] .tempo-word {
   display: none;
 }
+
+/* JS8 BELOW MD: the idle watchdog's readout leaves the strip's STATE for the dock's narrow row (Js8Cockpit), so the
+   strip's note keeps room for the transmitter's alarm (400×457 and 780×438 at 100 %: the alarm cell was off screen).
+   Drop queue stays in STATE. */
+.board-frame[data-frame-tier='sm'] .dstrip-state[data-strip='js8'] .js8-idle,
+.board-frame[data-frame-tier='xs'] .dstrip-state[data-strip='js8'] .js8-idle {
+  display: none;
+}

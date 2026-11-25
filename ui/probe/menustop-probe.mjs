@@ -204,7 +204,7 @@ async function run([win], screen, [, trigger], plant) {
 
 /** COVERAGE: the sizes and the screen of checks 4 and 5. */
 const COVER_SIZES = [BELOW_FLOOR, FHD, QHD]
-const COVER_SCREENS = ['operate', 'rtty', 'psk', 'jtty', 'sstv']
+const COVER_SCREENS = ['operate', 'rtty', 'psk', 'jtty', 'sstv', 'js8']
 /** Every visible stop control against the 90 % rule: the share of a 9 × 5 grid across its visible part that is
  *  its own, under the overlay alone (`raw`, the stop layer's mirrors looked through) and as a click would find it
  *  (`eff`, a mirror counting as the button), and whether its centre is its own each way. */

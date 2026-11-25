@@ -383,6 +383,8 @@
   display: none;
 }
 .js8-reply-pair > .js8-pending-text {
+  /* Never squeezed to nothing while a reply asks: Yes must not be pressed on a question the operator cannot read. */
+  min-width: 10em;
   max-width: 22em;
   overflow: hidden;
   text-overflow: ellipsis;
