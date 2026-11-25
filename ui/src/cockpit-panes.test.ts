@@ -1736,6 +1736,41 @@ describe('THE SHORT-WINDOW TIER (1080p pass): the chrome tightens at an effectiv
   })
 })
 
+describe('THE DIGITAL SCREENS’ GUTTERS: a wrapper that is no box hands the frame, the strip and the dock their tight inputs', () => {
+  it('the wrapper is no box, so the frame stays the shell’s own child', () => {
+    expect(classWinner('digital-screen', blockDecl('display'))?.value).toBe('contents')
+  })
+
+  it('hands the frame an 8 px side inset and a 4 px gap, through the two inputs the frame reads', () => {
+    expect(classWinner('digital-screen', blockDecl('--free-board-inset'))?.value).toBe('8px')
+    expect(classWinner('digital-screen', blockDecl('--free-board-gap'))?.value).toBe('4px')
+    expect(classWinner('board-frame', blockDecl('--board-inset'))?.value, 'control: the frame reads the handed inset').toBe('var(--free-board-inset, 8px)')
+  })
+
+  it('hands the strip its TIGHT padding on every window, through the input the strip’s own rule reads', () => {
+    const handed = classWinner('digital-screen', blockDecl('--chrome-txstrip-pad'))?.value
+    expect(handed).toBe('1px')
+    const strip = classChainWinner([['cockpit-txstrip']], 'padding')!.value
+    expect(strip.startsWith('var(--chrome-txstrip-pad, '), 'the strip reads it, with its stepped padding as the fallback').toBe(true)
+    // The handed value is the strip's own tight step, never a smaller one.
+    expect(lengthsAt(strip, 1040)[0]).toBe(1)
+  })
+
+  it('the keyboard dock keeps the small padding above and below on every window, after the dock’s stepped rule', () => {
+    const w = classChainWinner([['cockpit-txdock', 'kbd-dock']], 'padding-block')
+    expect(w?.value).toBe('var(--space-1)')
+    expect(w?.sheet).toBe('cockpit-panes.css')
+    const order = (cls: string) => RULES.find((r) => r.selector === `.${cls}`)!.order
+    expect(order('kbd-dock'), 'later than .cockpit-txdock: equal specificity, so order decides').toBeGreaterThan(order('cockpit-txdock'))
+  })
+
+  it('the picture box fills its widget frame and takes nothing from the picture', () => {
+    expect(classWinner('digital-pane-box', blockDecl('display'))?.value).toBe('grid')
+    expect(classWinner('digital-pane-box', blockDecl('grid-template-rows'))?.value).toBe('minmax(0, 1fr)')
+    expect(classWinner('digital-pane-box', blockDecl('padding')), 'no padding of its own').toBeNull()
+  })
+})
+
 describe('THE COMPACT DOCK (1080p pass): the read-only meters stand in the TX strip, and nothing can wrap a keying row', () => {
   it('the strip’s meters cell has a zero basis, so the strip’s line breaking can never put it on a second line', () => {
     const chain = [['cockpit-txstrip'], ['cockpit-txstrip-meters']]

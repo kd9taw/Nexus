@@ -2,7 +2,7 @@
 //
 // The APRS map took the Connect map's tools: a toolbar (the map picker, the age and kind filters, Tracks,
 // Labels, Map on the left, zoom and Centre), a Layers panel, trails and labels, and the station card over the
-// map. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
+// map; in the board frame the card is a widget of its own beside the map. The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/waterfalls-api.ts with probe/aprsmap-api.ts appended (a small local net, one car with a
 // track), opens APRS with fresh storage at the representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %
 // and the comfort floor up, to 4K at 200 %), and asserts:
@@ -11,7 +11,8 @@
 //   3. Every control of the map's toolbar is inside the map and the topmost thing where it stands, and the
 //      Layers panel is on the map.
 //   4. The map draws: its canvas is the map's size and has stations and land painted on it.
-//   5. A station picked in the list opens its card inside the map, below the toolbar, with Follow on screen,
+//   5. A station picked in the list opens its card (in its own widget, in the window; or inside the map, below the
+//      toolbar, where the board holds no card widget), with Follow on screen,
 //      and Stop TX and the latch are still on screen with the card open.
 // THE CONTROL, run every time: a planted rule that stops the toolbar wrapping (one 3000 px row) at the floor
 // must make check 3 fail. If it passes, the check cannot fail and the probe says so instead of passing.
@@ -34,7 +35,8 @@ const PLANT = '.aprs-map-toolbar { flex-wrap: nowrap !important } .aprs-map-tool
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
-  const shell = document.querySelector('main.aprs-cockpit')
+  // APRS stands in its board frame (AprsCockpit frame): the frame is its shell.
+  const shell = document.querySelector('main.board-frame[data-frame="aprs"]')
   const map = shell?.querySelector('.aprs-map')
   const canvas = map?.querySelector('.map-canvas-wrap > canvas')
   if (!shell || !map || !canvas || !document.documentElement.getAttribute('data-viewport')) return null
@@ -63,7 +65,9 @@ const MEASURE = `(() => {
     const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data
     for (let i = 0; i < d.length; i += 4 * 97) if (d[i + 3] > 0) painted++
   } catch { painted = -1 }
-  const card = map.querySelector('.aprs-card')
+  // In the frame the card is a board widget of its own (aprsStationCard), beside the map, not over it.
+  const card = shell.querySelector('.aprs-card')
+  const cardOwn = card?.closest('[data-widget="aprsStationCard"]') != null
   const se = document.scrollingElement
   return {
     vp: document.documentElement.getAttribute('data-viewport'),
@@ -80,7 +84,10 @@ const MEASURE = `(() => {
     card: card ? (() => {
       const c = card.getBoundingClientRect(), b = bar.getBoundingClientRect()
       const follow = [...card.querySelectorAll('button')].find((x) => /^follow$/i.test(x.textContent.trim()))
-      return { inMap: inMap(card), belowBar: c.top >= b.bottom - 0.5, follow: follow ? reach(follow) : null }
+      // In its own widget the card scrolls in its pane, as the operator scrolls it: Follow is judged scrolled to.
+      if (cardOwn && follow) follow.scrollIntoView({ block: 'nearest' })
+      const inWin = c.top >= -0.5 && c.left >= -0.5 && c.right <= innerWidth + 0.5
+      return { own: cardOwn, inMap: cardOwn ? inWin : inMap(card), belowBar: cardOwn || c.top >= b.bottom - 0.5, follow: follow ? reach(follow) : null }
     })() : null,
   }
 })()`
@@ -177,7 +184,7 @@ function reds(tag, { before: m, after: a }) {
   if (!(m.canvas.painted > 50)) out.push(`${tag}: the map canvas is blank (${m.canvas.painted} painted samples)`)
   if (!a.card) out.push(`${tag}: picking a station in the list opened no card`)
   else {
-    if (!a.card.inMap) out.push(`${tag}: the station card runs outside the map`)
+    if (!a.card.inMap) out.push(`${tag}: the station card runs outside ${a.card.own ? 'the window' : 'the map'}`)
     if (!a.card.belowBar) out.push(`${tag}: the station card covers the map toolbar`)
     if (a.card.follow !== true) out.push(`${tag}: the card's Follow is ${a.card.follow === null ? 'missing' : 'not on screen'}`)
   }
@@ -208,7 +215,7 @@ try {
   const caught = r ? reds(`${SIZES[0].name} (planted)`, r).filter((x) => x.includes('toolbar controls outside')) : []
   if (caught.length === 0) red('CONTROL FAILED — a toolbar forced onto one 3000 px row passed check 3; the check cannot fail')
   else console.log(`aprsmap-probe: CONTROL — ${caught[0]} (caught)`)
-  if (code === 0) console.log(`aprsmap-probe: PASS — the APRS map and its toolbar fit at ${SIZES.map((s) => s.name).join(', ')}, the map draws, the card opens inside it, Stop TX and the TX latch stay on screen, and the control was caught`)
+  if (code === 0) console.log(`aprsmap-probe: PASS — the APRS map and its toolbar fit at ${SIZES.map((s) => s.name).join(', ')}, the map draws, the card opens (in its widget or inside the map), Stop TX and the TX latch stay on screen, and the control was caught`)
   process.exitCode = process.exitCode || code
 } catch (e) {
   if (!process.exitCode) {

@@ -55,11 +55,11 @@ export function isDashRailSection(v: string): v is DashRailSection {
 }
 
 /** THE COCKPITS THE RAIL FOLDS INTO on a window too small for it (the operator's "They move into the
- *  columns", 2026-10-07): the ones whose columns take boxes of their own, Phone, CW and JS8. There the
+ *  columns", 2026-10-07): the ones whose columns take boxes of their own, Phone and CW. There the
  *  rail's boxes stand at the foot of the column the cockpit's own boxes stand in until the window is wide
  *  enough again. Beside RTTY, PSK, SSTV and APRS, which have no such columns, the rail stays hidden there,
- *  and beside FT, whose screen is a board frame: a board holds widgets, not the rail's boxes. */
-export const DASH_RAIL_FOLDS: readonly DashRailSection[] = ['phone', 'cw', 'js8']
+ *  and beside FT and JS8, whose screens are board frames: a board holds widgets, not the rail's boxes. */
+export const DASH_RAIL_FOLDS: readonly DashRailSection[] = ['phone', 'cw']
 
 /** The rail's four slots, top to bottom. */
 export const DASH_SLOT_IDS = ['rail1', 'rail2', 'rail3', 'rail4'] as const

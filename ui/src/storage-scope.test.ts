@@ -56,8 +56,15 @@ export const PER_SURFACE = [
   // FT's radio line: the last other mode used, pinned as a fourth pill (features/widgets/ft/RadioLine) — what
   // THIS window was last switched to, like its tabs.
   'nexus.ft.lastOtherTier',
-  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head.
+  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head. Each
+  // digital screen in its board frame keeps its own, the same kind.
   'nexus.ft.headFill',
+  'nexus.rtty.headFill',
+  'nexus.psk.headFill',
+  'nexus.jtty.headFill',
+  'nexus.sstv.headFill',
+  'nexus.tempo.headFill',
+  'nexus.js8.headFill',
   // …and Phone's and CW's (components/PhoneCockpit, CwCockpit through ftScreen `useHeadFill`), the same kind.
   'nexus.phone.headFill',
   'nexus.cw.headFill',
@@ -227,8 +234,11 @@ export const PER_SURFACE = [
   'nexus.split.psk.waterfall',
   'nexus.split.rtty.waterfall',
   'nexus.split.sstv.stage',
-  // Tempo's waterfall strip (2026-10-26): a % of THIS window's workspace grid, the same kind.
+  // Tempo's three-pane waterfall height (2026-10-26): read once, to carry it into Tempo's head height (TempoFrame
+  // `migrateTempoWaterfall`), a % of THIS window's workspace, the same kind.
   'nexus.split.tempo.waterfall',
+  // …and whether THIS window was offered it (TempoFrame `tempoWaterfallMigration`'s once-per-window marker).
+  'nexus.tempo.headFillFromThreePane',
   // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
   // `nexus.view` is where it left off.
   'nexus.shell.last',
@@ -246,8 +256,8 @@ export const PER_SURFACE = [
   'nexus.waterfall.js8.zoom',
   'nexus.waterfall.jtty.zoom',
   'tempo-left-rail-w',
-  // Which Tempo rail the operator set last — the one that keeps its width when the pair must give
-  // (usePaneWidths.fitRails). A statement about THIS window's two widths, like them.
+  // Which Tempo rail the operator set last (usePaneWidths; the rails went with Tempo's three-pane screen, and
+  // Settings' Reset pane sizes still clears it). A statement about THIS window's two widths, like them.
   'tempo-rail-last',
   'tempo-right-rail-w',
 ]
@@ -612,8 +622,8 @@ const INDIRECT: Record<string, string[]> = {
   // unscoped layout key — which no test could catch, since its literal would not be in the
   // classification either.
   'features/paneLayout.ts:spec': [],
-  // A board frame's head heights (ftScreen `useHeadFill`): FT's record, and Phone's and CW's.
-  'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill'],
+  // A board head's divider (components/ftScreen useHeadFill): each framed screen's own record.
+  'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill', 'nexus.rtty.headFill', 'nexus.psk.headFill', 'nexus.jtty.headFill', 'nexus.sstv.headFill', 'nexus.tempo.headFill', 'nexus.js8.headFill'],
   // Phone's and CW's board arrangement and hidden readouts (radioScreen `useRadioArrangement`, `useRadioReadouts`),
   // one key of each per screen.
   'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement', 'nexus.phone.readouts', 'nexus.cw.readouts'],
@@ -631,7 +641,6 @@ const INDIRECT: Record<string, string[]> = {
     'nexus.split.logbook.globe',
     'nexus.split.contest.log',
     'nexus.split.contest.recent',
-    'nexus.split.tempo.waterfall',
   ],
   // The waterfall's span: FT's when the host passes no `zoomKey`, else the mode's own.
   'components/Waterfall.tsx:zoomKey': [

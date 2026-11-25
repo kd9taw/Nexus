@@ -80,7 +80,8 @@ const SIZES = process.env.SPACE_SIZES ? SPEC.filter((e) => process.env.SPACE_SIZ
 const CFG = {
   // FT's radio line is a widget in its board's head, and chrome all the same: counting it as content would raise the
   // number without giving the operator anything.
-  chrome: ['.shell-bar', '.shell-row', '.cockpit-header', '.radio-line', '.cockpit-txstrip', '.cockpit-qso', '.cockpit-txdock'],
+  // SSTV's bar (mode, Send, Stop, progress) is its dock, under its own class: chrome, as every dock is.
+  chrome: ['.shell-bar', '.shell-row', '.cockpit-header', '.radio-line', '.cockpit-txstrip', '.cockpit-qso', '.cockpit-txdock', '.sstv-tx-bar'],
   content: ['.pane-frame', '.panel', '.cockpit-waterfall', 'canvas'],
 }
 const measureOf = (kind) => `((cfg) => {

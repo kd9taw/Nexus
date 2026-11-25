@@ -138,99 +138,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 71.5,
-          "unalloc": 8.8,
-          "top": 202,
-          "bottom": 10,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 84,
           "strips": {
-            ".cockpit-header": 39,
             ".cockpit-txstrip": 35,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44,
+            ".cockpit-txdock": 77
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 75.4,
-          "unalloc": 9.1,
-          "top": 235,
-          "bottom": 12,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-header": 46,
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 91
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 81.5,
-          "unalloc": 5.9,
-          "top": 239,
-          "bottom": 12,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 81.8,
-          "unalloc": 6,
-          "top": 239,
-          "bottom": 12,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 83.6,
-          "unalloc": 5.4,
-          "top": 239,
-          "bottom": 12,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 88,
-          "unalloc": 3.9,
-          "top": 239,
-          "bottom": 12,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
           "content": 88.2,
-          "unalloc": 3.7,
-          "top": 239,
-          "bottom": 12,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 61,
           "strips": {
-            ".cockpit-header": 46,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 53
           },
           "tails": 0,
           "tailPx": 0
@@ -243,106 +250,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 59.8,
-          "unalloc": 8.1,
-          "top": 140,
-          "bottom": 102,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 85,
           "strips": {
-            ".cockpit-header": 37,
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 79,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 63.7,
-          "unalloc": 10.7,
-          "top": 170,
-          "bottom": 119,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 91,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 69.6,
-          "unalloc": 9.9,
-          "top": 197,
-          "bottom": 131,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 103,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 72.2,
-          "unalloc": 7.4,
-          "top": 197,
-          "bottom": 131,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 103,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 74.8,
-          "unalloc": 6.8,
-          "top": 197,
-          "bottom": 131,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 103,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 79.9,
-          "unalloc": 6.9,
-          "top": 197,
-          "bottom": 131,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 103,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 80.4,
-          "unalloc": 6.4,
-          "top": 197,
-          "bottom": 131,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 103,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -355,106 +362,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 58,
-          "unalloc": 7.8,
-          "top": 167,
-          "bottom": 117,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 85,
           "strips": {
-            ".cockpit-header": 37,
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 93,
+            ".cockpit-txdock": 79,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 62.6,
-          "unalloc": 10.3,
-          "top": 197,
-          "bottom": 137,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 109,
+            ".cockpit-txdock": 91,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 69.2,
-          "unalloc": 8.6,
-          "top": 197,
-          "bottom": 153,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 125,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 71.6,
-          "unalloc": 6.4,
-          "top": 197,
-          "bottom": 153,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 125,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 74.4,
-          "unalloc": 5.8,
-          "top": 197,
-          "bottom": 153,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 125,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 80.1,
-          "unalloc": 5.6,
-          "top": 197,
-          "bottom": 153,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 125,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 80.2,
-          "unalloc": 5.4,
-          "top": 197,
-          "bottom": 153,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 125,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -467,106 +474,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 52.2,
-          "unalloc": 7.4,
-          "top": 167,
-          "bottom": 168,
+          "content": 67.7,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 85,
           "strips": {
-            ".cockpit-header": 37,
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 144,
+            ".cockpit-txdock": 79,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 61.5,
-          "unalloc": 9.9,
-          "top": 197,
-          "bottom": 153,
+          "content": 73.5,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 125,
+            ".cockpit-txdock": 91,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 68.5,
-          "unalloc": 8.1,
-          "top": 197,
-          "bottom": 169,
+          "content": 81.7,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 141,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 70.2,
-          "unalloc": 6.6,
-          "top": 197,
-          "bottom": 169,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 141,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 73.2,
-          "unalloc": 6,
-          "top": 197,
-          "bottom": 169,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 141,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 79.5,
-          "unalloc": 5.5,
-          "top": 197,
-          "bottom": 169,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 141,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 79.8,
-          "unalloc": 5.1,
-          "top": 197,
-          "bottom": 169,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 141,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -579,106 +586,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 58.4,
-          "unalloc": 7.4,
-          "top": 194,
-          "bottom": 0,
+          "content": 68.8,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 83,
           "strips": {
-            ".cockpit-header": 64,
             ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 62,
+            ".cockpit-txdock": 76,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 66.3,
-          "unalloc": 10.3,
-          "top": 197,
-          "bottom": 98,
+          "content": 74.9,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 80,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 70,
+            ".cockpit-txdock": 72,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 72.9,
-          "unalloc": 7.7,
-          "top": 197,
-          "bottom": 110,
+          "content": 80,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 88,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 80,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 74,
-          "unalloc": 6.6,
-          "top": 197,
-          "bottom": 110,
+          "content": 82.4,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 76.8,
-          "unalloc": 5.8,
-          "top": 197,
-          "bottom": 110,
+          "content": 84.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 82.3,
-          "unalloc": 5.2,
-          "top": 197,
-          "bottom": 110,
+          "content": 88.1,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 82.7,
-          "unalloc": 4.8,
-          "top": 197,
-          "bottom": 110,
+          "content": 88.2,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 63,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 82,
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 55,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -691,99 +698,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 54.6,
-          "unalloc": 20.5,
-          "top": 201,
-          "bottom": 51,
+          "content": 72.9,
+          "unalloc": 0,
+          "top": 117,
+          "bottom": 49,
           "strips": {
-            ".cockpit-header": 70,
             ".cockpit-txstrip": 35,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 44,
+            ".sstv-tx-bar": 42
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 64.1,
-          "unalloc": 19,
-          "top": 198,
-          "bottom": 75,
+          "content": 77.1,
+          "unalloc": 0.8,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-header": 44,
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 71.5,
-          "unalloc": 15.4,
-          "top": 198,
-          "bottom": 75,
+          "content": 82.2,
+          "unalloc": 0.6,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 72.7,
-          "unalloc": 14.6,
-          "top": 198,
-          "bottom": 75,
+          "content": 82.9,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 75.9,
-          "unalloc": 12.2,
-          "top": 198,
-          "bottom": 75,
+          "content": 84.6,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 81.5,
-          "unalloc": 9.6,
-          "top": 198,
-          "bottom": 75,
+          "content": 88.5,
+          "unalloc": 0.4,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 81.7,
-          "unalloc": 9.4,
-          "top": 198,
-          "bottom": 75,
+          "content": 88.6,
+          "unalloc": 0.3,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-header": 44,
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
@@ -796,92 +810,106 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 52,
-          "unalloc": 33.4,
-          "top": 208,
-          "bottom": 11,
+          "content": 74.1,
+          "unalloc": 0.9,
+          "top": 147,
+          "bottom": 51,
           "strips": {
             ".cockpit-txstrip": 35,
             ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-row": 29,
+            ".radio-line": 35,
+            ".cockpit-txdock": 44
           },
           "tails": 0,
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 61.3,
-          "unalloc": 26.9,
-          "top": 213,
-          "bottom": 13,
+          "content": 77.9,
+          "unalloc": 0.8,
+          "top": 171,
+          "bottom": 63,
           "strips": {
             ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 55
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 69.2,
-          "unalloc": 21.6,
-          "top": 217,
-          "bottom": 13,
+          "content": 84,
+          "unalloc": 0.6,
+          "top": 171,
+          "bottom": 50,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 73.4,
-          "unalloc": 17.7,
-          "top": 217,
-          "bottom": 13,
+          "content": 84.6,
+          "unalloc": 0.4,
+          "top": 171,
+          "bottom": 50,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 76,
-          "unalloc": 16,
-          "top": 217,
-          "bottom": 13,
+          "content": 86.1,
+          "unalloc": 0.4,
+          "top": 171,
+          "bottom": 50,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 79.2,
-          "unalloc": 14.9,
-          "top": 217,
-          "bottom": 13,
+          "content": 89.6,
+          "unalloc": 0.4,
+          "top": 171,
+          "bottom": 50,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 81.8,
-          "unalloc": 12.3,
-          "top": 217,
-          "bottom": 13,
+          "content": 89.7,
+          "unalloc": 0.3,
+          "top": 171,
+          "bottom": 50,
           "strips": {
-            ".cockpit-txstrip": 44,
+            ".cockpit-txstrip": 40,
             ".shell-bar": 44,
-            ".shell-row": 34
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 42
           },
           "tails": 0,
           "tailPx": 0
@@ -894,10 +922,10 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 70.8,
-          "unalloc": 5.3,
+          "content": 72,
+          "unalloc": 5.1,
           "top": 71,
-          "bottom": 65,
+          "bottom": 0,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 55,
@@ -908,8 +936,8 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 77.2,
-          "unalloc": 4.5,
+          "content": 77.3,
+          "unalloc": 4.3,
           "top": 84,
           "bottom": 19,
           "strips": {
@@ -922,8 +950,8 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 81.3,
-          "unalloc": 3.8,
+          "content": 81.9,
+          "unalloc": 3.7,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -964,8 +992,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 88.2,
-          "unalloc": 2.2,
+          "content": 88.3,
+          "unalloc": 2.1,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -999,10 +1027,10 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 63.9,
-          "unalloc": 11.2,
+          "content": 65.3,
+          "unalloc": 10.8,
           "top": 71,
-          "bottom": 44,
+          "bottom": 0,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 59,
@@ -1013,8 +1041,8 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 73.8,
-          "unalloc": 7.1,
+          "content": 73.9,
+          "unalloc": 6.9,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1027,20 +1055,6 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 79.1,
-          "unalloc": 6,
-          "top": 84,
-          "bottom": 82,
-          "strips": {
-            ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 70,
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "3440×1440": {
           "content": 79.7,
           "unalloc": 5.4,
           "top": 84,
@@ -1054,9 +1068,23 @@
           "tails": 0,
           "tailPx": 0
         },
+        "3440×1440": {
+          "content": 80.5,
+          "unalloc": 5.1,
+          "top": 84,
+          "bottom": 82,
+          "strips": {
+            ".cockpit-txstrip": 44,
+            ".cockpit-txdock": 70,
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
         "3840×1600": {
-          "content": 81.7,
-          "unalloc": 4.9,
+          "content": 82.4,
+          "unalloc": 4.6,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1069,8 +1097,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 86.2,
-          "unalloc": 3.8,
+          "content": 86.9,
+          "unalloc": 3.5,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1083,8 +1111,8 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 86.4,
-          "unalloc": 3.6,
+          "content": 87,
+          "unalloc": 3.4,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1104,10 +1132,10 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 42.1,
-          "unalloc": 52.7,
-          "top": 131,
-          "bottom": 20,
+          "content": 46.1,
+          "unalloc": 48.7,
+          "top": 70,
+          "bottom": 3,
           "strips": {
             ".shell-bar": 37
           },
@@ -1115,10 +1143,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 34.6,
-          "unalloc": 61,
-          "top": 154,
-          "bottom": 24,
+          "content": 56.2,
+          "unalloc": 39.4,
+          "top": 82,
+          "bottom": 4,
           "strips": {
             ".shell-bar": 44
           },
@@ -1126,10 +1154,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 27.3,
-          "unalloc": 69.3,
-          "top": 154,
-          "bottom": 24,
+          "content": 62.9,
+          "unalloc": 33.7,
+          "top": 82,
+          "bottom": 4,
           "strips": {
             ".shell-bar": 44
           },
@@ -1137,10 +1165,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 20.4,
-          "unalloc": 76.3,
-          "top": 154,
-          "bottom": 24,
+          "content": 62.9,
+          "unalloc": 33.7,
+          "top": 82,
+          "bottom": 4,
           "strips": {
             ".shell-bar": 44
           },
@@ -1148,10 +1176,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 18.5,
-          "unalloc": 78.5,
-          "top": 154,
-          "bottom": 24,
+          "content": 63.3,
+          "unalloc": 33.7,
+          "top": 82,
+          "bottom": 4,
           "strips": {
             ".shell-bar": 44
           },
@@ -1159,10 +1187,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 19.1,
-          "unalloc": 78.6,
-          "top": 154,
-          "bottom": 24,
+          "content": 64.3,
+          "unalloc": 33.5,
+          "top": 82,
+          "bottom": 4,
           "strips": {
             ".shell-bar": 44
           },
@@ -1170,10 +1198,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 14.4,
-          "unalloc": 83.4,
-          "top": 154,
-          "bottom": 24,
+          "content": 64,
+          "unalloc": 33.7,
+          "top": 82,
+          "bottom": 4,
           "strips": {
             ".shell-bar": 44
           },
@@ -1188,8 +1216,8 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.1,
-          "unalloc": 0.5,
+          "content": 90.6,
+          "unalloc": 0,
           "top": 71,
           "bottom": 5,
           "strips": {
@@ -1200,8 +1228,8 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 91,
-          "unalloc": 1.5,
+          "content": 91.8,
+          "unalloc": 0.8,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1212,8 +1240,8 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 93.1,
-          "unalloc": 1.2,
+          "content": 93.7,
+          "unalloc": 0.6,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1224,8 +1252,8 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 93.6,
-          "unalloc": 0.9,
+          "content": 94,
+          "unalloc": 0.4,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1236,8 +1264,8 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 94.2,
-          "unalloc": 0.8,
+          "content": 94.6,
+          "unalloc": 0.4,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1248,8 +1276,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 95.5,
-          "unalloc": 0.8,
+          "content": 95.9,
+          "unalloc": 0.4,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1260,8 +1288,8 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 95.7,
-          "unalloc": 0.6,
+          "content": 96,
+          "unalloc": 0.3,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1279,8 +1307,8 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.1,
-          "unalloc": 0.5,
+          "content": 90.6,
+          "unalloc": 0,
           "top": 71,
           "bottom": 5,
           "strips": {
@@ -1291,8 +1319,8 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 91,
-          "unalloc": 1.5,
+          "content": 91.8,
+          "unalloc": 0.8,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1303,8 +1331,8 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 93.1,
-          "unalloc": 1.2,
+          "content": 93.7,
+          "unalloc": 0.6,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1315,8 +1343,8 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 93.6,
-          "unalloc": 0.9,
+          "content": 94,
+          "unalloc": 0.4,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1327,8 +1355,8 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 94.2,
-          "unalloc": 0.8,
+          "content": 94.6,
+          "unalloc": 0.4,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1339,8 +1367,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 95.5,
-          "unalloc": 0.8,
+          "content": 95.9,
+          "unalloc": 0.4,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1351,8 +1379,8 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 95.7,
-          "unalloc": 0.6,
+          "content": 96,
+          "unalloc": 0.3,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -1643,97 +1671,6 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 89.1,
-          "unalloc": 1.6,
-          "top": 76,
-          "bottom": 10,
-          "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "1920×1080": {
-          "content": 90.4,
-          "unalloc": 2.2,
-          "top": 90,
-          "bottom": 12,
-          "strips": {
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "3840×2160 @150 % maximised": {
-          "content": 92.5,
-          "unalloc": 1.7,
-          "top": 90,
-          "bottom": 12,
-          "strips": {
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "3440×1440": {
-          "content": 92.9,
-          "unalloc": 1.5,
-          "top": 90,
-          "bottom": 12,
-          "strips": {
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "3840×1600": {
-          "content": 93.6,
-          "unalloc": 1.4,
-          "top": 90,
-          "bottom": 12,
-          "strips": {
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "3840×2160": {
-          "content": 95.2,
-          "unalloc": 1.1,
-          "top": 90,
-          "bottom": 12,
-          "strips": {
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        },
-        "5120×2160": {
-          "content": 95.3,
-          "unalloc": 1,
-          "top": 90,
-          "bottom": 12,
-          "strips": {
-            ".shell-bar": 44,
-            ".shell-row": 34
-          },
-          "tails": 0,
-          "tailPx": 0
-        }
-      },
-      "unclassified": false
-    },
-    "pota": {
-      "kind": "other",
-      "enforce": true,
-      "floors": {
-        "1366×768": {
           "content": 90.1,
           "unalloc": 0.5,
           "top": 71,
@@ -1808,6 +1745,97 @@
         "5120×2160": {
           "content": 95.7,
           "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        }
+      },
+      "unclassified": false
+    },
+    "pota": {
+      "kind": "other",
+      "enforce": true,
+      "floors": {
+        "1366×768": {
+          "content": 90.6,
+          "unalloc": 0,
+          "top": 71,
+          "bottom": 5,
+          "strips": {
+            ".shell-bar": 37,
+            ".shell-row": 29
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "1920×1080": {
+          "content": 91.8,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160 @150 % maximised": {
+          "content": 93.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3440×1440": {
+          "content": 94,
+          "unalloc": 0.4,
+          "top": 84,
+          "bottom": 6,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×1600": {
+          "content": 94.6,
+          "unalloc": 0.4,
+          "top": 84,
+          "bottom": 6,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "3840×2160": {
+          "content": 95.9,
+          "unalloc": 0.4,
+          "top": 84,
+          "bottom": 6,
+          "strips": {
+            ".shell-bar": 44,
+            ".shell-row": 34
+          },
+          "tails": 0,
+          "tailPx": 0
+        },
+        "5120×2160": {
+          "content": 96,
+          "unalloc": 0.3,
           "top": 84,
           "bottom": 6,
           "strips": {
@@ -2093,15 +2121,15 @@
       },
       "unclassified": false
     },
-    "sats": {
+    "awards": {
       "kind": "other",
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 66,
-          "bottom": 0,
+          "content": 88,
+          "unalloc": 2.6,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -2110,10 +2138,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 92.6,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 89.3,
+          "unalloc": 3.3,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2122,10 +2150,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 94.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 91.7,
+          "unalloc": 2.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2134,10 +2162,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 94.4,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 92.2,
+          "unalloc": 2.2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2146,10 +2174,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 95,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 93,
+          "unalloc": 2,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2158,10 +2186,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 94.6,
+          "unalloc": 1.7,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2170,10 +2198,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 96.3,
-          "unalloc": 0,
-          "top": 78,
-          "bottom": 0,
+          "content": 94.8,
+          "unalloc": 1.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2182,17 +2210,17 @@
           "tailPx": 0
         }
       },
-      "unclassified": true
+      "unclassified": false
     },
-    "awards": {
+    "sats": {
       "kind": "other",
-      "enforce": false,
+      "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 8.3,
-          "unalloc": 82.3,
-          "top": 115,
-          "bottom": 593,
+          "content": 90.6,
+          "unalloc": 0,
+          "top": 71,
+          "bottom": 5,
           "strips": {
             ".shell-bar": 37,
             ".shell-row": 29
@@ -2201,10 +2229,10 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 6.6,
-          "unalloc": 86,
-          "top": 136,
-          "bottom": 874,
+          "content": 91.8,
+          "unalloc": 0.8,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2213,10 +2241,10 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 5.1,
-          "unalloc": 89.1,
-          "top": 136,
-          "bottom": 1186,
+          "content": 93.7,
+          "unalloc": 0.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2225,10 +2253,10 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 5,
-          "unalloc": 89.5,
-          "top": 136,
-          "bottom": 1234,
+          "content": 94,
+          "unalloc": 0.4,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2237,10 +2265,10 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 4.5,
-          "unalloc": 90.5,
-          "top": 136,
-          "bottom": 1394,
+          "content": 94.6,
+          "unalloc": 0.4,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2249,10 +2277,10 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 3.3,
-          "unalloc": 93,
-          "top": 136,
-          "bottom": 1954,
+          "content": 95.9,
+          "unalloc": 0.4,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -2261,10 +2289,10 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 3.3,
-          "unalloc": 93,
-          "top": 136,
-          "bottom": 1954,
+          "content": 96,
+          "unalloc": 0.3,
+          "top": 84,
+          "bottom": 6,
           "strips": {
             ".shell-bar": 44,
             ".shell-row": 34
@@ -5718,6 +5746,286 @@
       "reason": "FT on its board frame (UI redesign step 2): the radio line is a new head strip above the waterfall, and the TX dock stands under the board as the chrome below the content; FT's own content budget still holds"
     },
     {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "rtty",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "psk",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "jtty",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "The radio line is a new strip on this screen, 44 to 51 px tall: in its board frame the screen draws the band, the mode and the dial on the radio line, which the probe counts as chrome, where its old header was not a strip of its own. It is listed as a lowering only because the strip did not exist before (from 0); every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 42,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "1920×1080",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3440×1440",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×1600",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "3840×2160",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
+      "screen": "sstv",
+      "size": "5120×2160",
+      "field": "strips..sstv-tx-bar",
+      "from": 0,
+      "to": 47,
+      "reason": "Two strips are new on SSTV, both listed only because they did not exist before (from 0): the radio line (44 to 51 px), which its board frame draws in place of the old header, and SSTV's own bar (mode, Send, Stop, progress; 42 to 47 px), which is its dock and which the probe now counts as chrome instead of leaving it unallocated. Every other value of the screen improved."
+    },
+    {
       "screen": "phone",
       "size": "1366×768",
       "field": "strips..cockpit-txdock",
@@ -5782,6 +6090,438 @@
       "reason": "Phone and CW on the Console (UI redesign step 3): the dock holds the keyer and the one-line log beside the keys, so it is taller than the PTT row alone, and it is the chrome below the content; the content share rose on every screen"
     },
     {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 77,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "content",
+      "from": 71.5,
+      "to": 67.7,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 10,
+      "to": 84,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 91,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 75.4,
+      "to": 73.5,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 12,
+      "to": 99,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 53,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "chat",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 12,
+      "to": 61,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 62,
+      "to": 76,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 44,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 83,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 70,
+      "to": 72,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "js8",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 35,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 44,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 11,
+      "to": 51,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1920×1080",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 55,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 13,
+      "to": 63,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3440×1440",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×1600",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "5120×2160",
+      "field": "strips..radio-line",
+      "from": 0,
+      "to": 41,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 0,
+      "to": 42,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
+      "screen": "aprs",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 13,
+      "to": 50,
+      "reason": "Step six: Tempo, APRS and JS8 stand in their board frames, which draw the band, mode and dial on a radio line and the senders in a dock, both counted as chrome strips that did not exist before; each screen meets its budget (62/72/82 %) at 1366x768, 1920x1080 and 3440x1440."
+    },
+    {
       "screen": "needed",
       "size": "1366×768",
       "field": "content",
@@ -6452,6 +7192,526 @@
       "from": 0,
       "to": 6,
       "reason": "Needed, Spots, POTA/SOTA and Memories are now boards or pages of panes: their old floors were the whole-view fallback (the view's own box counted as content), which no layout can match; these are their first classified measurements."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 90.1,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 71,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.1,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 1.2,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 93.6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.9,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.2,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.5,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.7,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "top",
+      "from": 78,
+      "to": 84,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 0,
+      "to": 6,
+      "reason": "Satellites became a section board of classified panes: the old floors counted the unclassified view's whole box (92.6 % at 1920×1080 was the view's box, not content); these are the first classified measurements, every one at or above the budget."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.7,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 94,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.9,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 96,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "needed",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.3,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.7,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 94,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.9,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 96,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "spots",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.3,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which measures Needed and Spots as panes on their section boards: the values are that branch's own floors; this branch's earlier ones came from before that step."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 92.6,
+      "to": 91.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.8,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 94.3,
+      "to": 93.7,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 94.4,
+      "to": 94,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 95,
+      "to": 94.6,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 95.9,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.4,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 96.3,
+      "to": 96,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "sats",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.3,
+      "reason": "Merged forward from the sections step (redesign/ui 7bf4c1fd0), which stands Satellites, Needed and Spots on their section boards: the values are that branch's own floors at its tip, lower than an earlier commit of it this branch merged first."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 47.1,
+      "to": 48.7,
+      "reason": "Classified (its boards' panes are measured), misses its budget, not enforced until its own redesign step. The lowering 47.1 to 52.7 % above, part of it since won back: Conditions still does not put the 88 px of width the left rail returned inside a board, and the global bar is taller than the NOW line it replaced. The ratchet recorded 48.7 %, better than 52.7, after the merged sections step; it is listed because it is still worse than 47.1."
     }
   ]
 }

@@ -51,7 +51,7 @@
 //      ResizeObserver loop. A divider's own live paint resizes its neighbours, which it watches: re-fitted there, it
 //      stood still under the pointer and jumped on release (the keyboard's steps cannot show this: each one commits).
 // THE CONTROLS, run every time: JS8 with its divider moved one step (the default no longer 25 %) must fail check
-// 1, and Phone with a planted 360 px margin beside its scope must fail check 2. If either passes, the checks
+// 1, and Phone with a planted 360 px margin on its board head must fail check 2. If either passes, the checks
 // cannot fail and the probe says so instead of passing.
 // Check 8's: the radio-scope CW page held to 25 % must fail. Check 9's: FT at 1366×768 at 175 % with its waterfall's floor taken off
 // (the shape that shipped) must draw too little picture. RTTY's two (6): a planted ceiling on its strip must fail the
@@ -97,7 +97,10 @@ const VIEWS = [
 // Phone and CW stand in their board frames too (2026-11-22, the same ruling as FT's, logged for the operator): their scope
 // is the head's fill row, at the board's head height per width class, so they join FT here; their width, their picture and
 // their stops are still held. CW's taller strip on a radio with its own scope (check 8) is a head height of the board's now.
-const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'Phone', 'CW'])
+// RTTY, PSK, JTTY, Tempo and JS8 stand in their board frames too (step six of the redesign, FT's ruling and the step's
+// design: the head's fill row at the board's head height per width class); their width, their picture and their stops
+// are still held, and RTTY's tuning scope still stands right of the waterfall, in the head's row.
+const NO_HEIGHT = new Set(['SSTV', 'FT8 Roster', 'FT8 Classic', 'Phone', 'CW', 'RTTY', 'PSK', 'JTTY', 'Tempo', 'JS8'])
 /** RTTY's tuning square on screen, CSS px, in its old place left of the decoded text (measured on the tree before
  *  the 2026-10-26 move, in these CSS windows): the size it keeps. 4K at 200 % is the 1920×1080 window; the floor's
  *  780×438 was never measured, so there is nothing to hold it to. */
@@ -147,7 +150,18 @@ const MEASURE = `(() => {
     z: zoomOf(strip),
     now: num('aria-valuenow'), min: num('aria-valuemin'), max: num('aria-valuemax'),
     shellCs: content(shell), stripCs: r.height / zoomOf(strip),
-    px: { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), canvasW: Math.round(c.width), canvasH: Math.round(c.height) },
+    // In a board frame the waterfall shares its head row with other widgets (RTTY's tuning scope, a ticked radio scope):
+    // the strip's width is the head's, as the cockpit's strip was the row holding both.
+    framed: !!headSeam,
+    // The waterfall's own cell in a board frame's head (its widget box): what a waterfall alone in the row fills.
+    cellW: headSeam ? (() => {
+      // The box the waterfall stands in inside its cell (a frame's picture box, its border inside the cell): its
+      // content width, in window px.
+      const box = strip.querySelector('.waterfall-wrap')?.parentElement ?? strip
+      const st = getComputedStyle(box), z = zoomOf(box)
+      return Math.round(box.getBoundingClientRect().width - ((parseFloat(st.borderLeftWidth) || 0) + (parseFloat(st.borderRightWidth) || 0)) * z)
+    })() : null,
+    px: { w: Math.round(headSeam ? strip.closest('.board-head').getBoundingClientRect().width : r.width), h: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), canvasW: Math.round(c.width), canvasH: Math.round(c.height) },
     stops: stops.map((b) => [b.textContent.trim(), reach(b)]),
     ptt: ptt ? reach(ptt) : null,
     region: region ? { h: region.getBoundingClientRect().height / zoomOf(region), floor: parseFloat(getComputedStyle(region).minHeight) || 0 } : null,
@@ -199,7 +213,9 @@ const MEASURE = `(() => {
       return {
         side: Math.round(Math.min(b.width, b.height)), boxW: Math.round(b.width), boxH: Math.round(b.height),
         left: Math.round(q.left), top: Math.round(q.top), bottom: Math.round(q.bottom),
-        wfRight: w ? Math.round(w.right) : null, inStrip: strip.contains(col),
+        wfRight: w ? Math.round(w.right) : null, inStrip: (headSeam ? strip.closest('.board-head') : strip).contains(col),
+        // In a board frame: the height of the cell the square stands in (its row of the head), which caps it.
+        cellH: headSeam && col.closest('.board-widget') ? Math.round(col.closest('.board-widget').getBoundingClientRect().height) : null,
         scrolls: col.scrollHeight > col.clientHeight + 1,
         controls: [...col.querySelectorAll('.rtty-tuning-btn, .rtty-tuning-status')].every(inCol),
       }
@@ -441,7 +457,7 @@ function rttyRed(tag, m, bare, js8, before) {
   if (Math.abs(m.stripCs - bare.stripCs) > 2)
     reds.push(`RTTY at ${tag}: the strip is ${m.stripCs.toFixed(0)} CSS px with the tuning scope, ${bare.stripCs.toFixed(0)} without it`)
   // The common height, wherever the strip without the scope reaches it.
-  if (bare.stripCs >= want - 2) {
+  if (!m.framed && bare.stripCs >= want - 2) {
     if (Math.abs(m.now - want) > 2 || Math.abs(m.stripCs - want) > 2)
       reds.push(`RTTY at ${tag}: the strip is ${m.stripCs.toFixed(0)} CSS px (divider ${m.now}, range ${m.min}–${m.max}), not the common 25 % of its ${m.shellCs.toFixed(0)} px cockpit (${want.toFixed(0)})`)
     if (js8 && Math.abs(m.shellCs - js8.shellCs) <= 2 && Math.abs(m.px.h - js8.px.h) > 3) reds.push(`RTTY at ${tag}: the strip is ${m.px.h} px tall, JS8's ${js8.px.h}`)
@@ -450,10 +466,15 @@ function rttyRed(tag, m, bare, js8, before) {
   if (!t) return [...reds, `RTTY at ${tag}: no tuning scope on screen`]
   if (!t.inStrip) reds.push(`RTTY at ${tag}: the tuning scope is not in the waterfall's strip`)
   if (t.wfRight != null && t.left < t.wfRight) reds.push(`RTTY at ${tag}: the tuning scope starts at ${t.left}, left of the waterfall's right edge ${t.wfRight}`)
-  if (before != null && t.side < before - 1) reds.push(`RTTY at ${tag}: the tuning square is ${t.side} px, smaller than its ${before} px before the move`)
+  // In its board frame the square is capped by the head's row (the board's head height per width class): it must fill
+  // that row's height, and the size it had before the move is held only in the cockpit.
+  if (m.framed) {
+    if (t.cellH != null && t.side < Math.min(before ?? Infinity, t.cellH) - 2) reds.push(`RTTY at ${tag}: the tuning square is ${t.side} px in a ${t.cellH} px row of the head`)
+  } else if (before != null && t.side < before - 1) reds.push(`RTTY at ${tag}: the tuning square is ${t.side} px, smaller than its ${before} px before the move`)
   if (!t.controls) reds.push(`RTTY at ${tag}: the tuning scope's nudges or words are cut off`)
   if (t.scrolls) reds.push(`RTTY at ${tag}: the tuning scope scrolls`)
-  if (m.shellScrolls) reds.push(`RTTY at ${tag}: the cockpit scrolls`)
+  // A board frame's own valve scrolls where it must (the rttyfit probe holds how far); the cockpit's never did.
+  if (m.shellScrolls && !m.framed) reds.push(`RTTY at ${tag}: the cockpit scrolls`)
   return reds
 }
 /** Check 10 for RTTY with its tuning scope: the waterfall's head is one line. */
@@ -530,7 +551,9 @@ try {
         const r10 = headRed(tag, m)
         if (r10) red(r10)
         if (bare.tuning) red(`RTTY at ${tag}: the tuning scope is still shown with its entry hidden`)
-        if (Math.abs(bare.wfW - bare.px.w) > 1) red(`RTTY without its tuning scope at ${tag}: the waterfall is ${bare.wfW} px of a ${bare.px.w} px strip`)
+        // In the board frame the strip is the head, and the waterfall stands in its cell's box (its border inside the head).
+        const stripW = bare.framed ? bare.cellW : bare.px.w
+        if (Math.abs(bare.wfW - stripW) > 1) red(`RTTY without its tuning scope at ${tag}: the waterfall is ${bare.wfW} px of a ${stripW} px strip`)
         for (const [label, ok] of bare.stops) if (!ok) red(`RTTY (no tuning) at ${tag}: ${label} is not on screen or something covers it`)
       }
       if (name === 'CW') {
@@ -597,22 +620,26 @@ try {
     if (r == null) red('CONTROL FAILED — the radio-scope CW strip passed the 25 % check; check 1 cannot catch a no-scope CW strip opening at 40 %')
     else console.log(`waterfalls-probe: CONTROL — ${r} (caught)`)
   }
-  const step = await measure('js8', LAPTOP, {}, async (evaluate) => {
-    await evaluate(`(() => { const s = document.querySelector('.js8-cockpit > .pane-splitter.horizontal'); s.focus(); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return 1 })()`)
-  })
-  if (!step || defaultRed('JS8 moved one step', step) == null) red('CONTROL FAILED — JS8 with its divider moved off the default passed check 1; the check cannot fail')
-  else console.log(`waterfalls-probe: CONTROL — ${defaultRed('JS8 moved one step', step)} (caught)`)
+  // Check 1's own control, on JS8's cockpit divider. JS8 stands in its board frame now (step six), as every screen on this
+  // probe's list does, so check 1 (the 25 % default) holds no screen and its control has no page to run on. Said, not passed.
+  if (!NO_HEIGHT.has('JS8')) {
+    const step = await measure('js8', LAPTOP, {}, async (evaluate) => {
+      await evaluate(`(() => { const s = document.querySelector('.js8-cockpit > .pane-splitter.horizontal'); s.focus(); s.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return 1 })()`)
+    })
+    if (!step || defaultRed('JS8 moved one step', step) == null) red('CONTROL FAILED — JS8 with its divider moved off the default passed check 1; the check cannot fail')
+    else console.log(`waterfalls-probe: CONTROL — ${defaultRed('JS8 moved one step', step)} (caught)`)
+  } else console.log('waterfalls-probe: CONTROL — check 1 (the 25 % default) has no screen left to hold: every screen here stands in a board frame')
   const wide = await measure('phone', LAPTOP, {}, async (evaluate) => {
-    await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-head [data-widget="radioScope"] { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
+    await evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-frame[data-frame="phone"] .board-head { margin-right: 360px }'; document.head.appendChild(s); return 1 })()`)
   })
   const planted = bySize.get('1366×768').map(([n, m]) => [n, n === 'Phone' ? wide : m])
   const caught = wide ? sameRed('1366×768 (planted)', planted).filter((r) => r.includes('widths')) : []
   if (caught.length === 0) red('CONTROL FAILED — Phone with a planted 360 px margin passed check 2; the check cannot fail')
   else console.log(`waterfalls-probe: CONTROL — ${caught[0]} (caught)`)
 
-  // RTTY's controls (check 6): a ceiling planted on its strip, and a planted 60 px square.
+  // RTTY's controls (check 6): its tuning scope taken out of the head's row, and a planted 60 px square.
   for (const [what, css] of [
-    ['a ceiling planted on its strip', '.rtty-cockpit > .rtty-wf-row, .rtty-cockpit > .waterfall-wrap { max-height: 100px !important }'],
+    ['its tuning scope planted out of the head', '.rtty-tuning-cell { display: none !important }'],
     ['a planted 60 px square', '.rtty-tuning-box { width: 60px !important }'],
   ]) {
     const m = await measure('rtty', LAPTOP, {}, async (evaluate) => {
@@ -673,8 +700,9 @@ try {
     }
     console.log(`waterfalls-probe: DRAG ${dividers} strip dividers dragged 40 px each way with a real mouse; ${movedOnes} had room and moved`)
     if (movedOnes < dividers / 2) red(`only ${movedOnes} of ${dividers} dividers had room to move: the drag check did not exercise the drag`)
-    // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did.
-    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main * { --rtty-wf-h: 22% !important }')
+    // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did. RTTY
+    // stands in its board frame: the strip is the head's fill row (`--board-head-fill-h`).
+    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main * { --board-head-fill-h: 120px !important }')
     const caught = c ? c.dividers.flatMap((d) => d.reds) : []
     if (!c || c.dividers.length === 0) red(`CONTROL — RTTY ${c ? 'showed no strip divider' : 'never drew'} for the drag control: it did not run`)
     else if (c.planted === 0) red('CONTROL — the pin was never in force under a press: the drag control did not run')

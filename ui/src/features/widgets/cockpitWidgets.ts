@@ -49,12 +49,14 @@ import {
 import { RadioLineWidget } from './ft/RadioLine'
 import { NeededBandWidget } from './ft/NeededBand'
 import { RADIO_WIDGETS } from './radio/radioWidgets'
+import { DIGITAL_WIDGETS } from './digital/digitalWidgets'
 import { ConditionsMapWidget } from './conditions/ConditionsMapWidget'
 import { NeededTableWidget } from './sections/NeededTableWidget'
 import { SpotsTableWidget } from './sections/SpotsTableWidget'
 import { BandMapWidget } from './sections/BandMapWidget'
 import { OtaHuntWidget } from './sections/OtaHuntWidget'
 import { OtaActivateWidget } from './sections/OtaActivateWidget'
+import { SatBirdsWidget, SatGlobeWidget, SatLogWidget, SatPassWidget, SatRadioWidget, SatScheduleWidget } from './sections/SatWidgets'
 import { OTA_TITLE } from '../../components/PotaSotaView'
 
 /** A value on the widgets' selection bus. */
@@ -99,6 +101,11 @@ interface CockpitWidgetBase {
 export type CockpitWidgetDef = CockpitWidgetBase & WidgetRoleSpec & WidgetPlacement
 
 const SETTINGS = WIDGET_DEFAULT_SETTINGS
+/** The keyboard and image cockpits' frames (step six of the redesign): each fills the radio line, the waterfall and
+ *  the radio's scope with its own element (features/widgets/digital/digitalFrame `FRAME_ONLY`), never FT's. */
+const DIGITAL_FRAMES = ['rtty', 'psk', 'jtty', 'js8', 'tempo', 'sstv', 'aprs'] as const satisfies readonly OperatingFrameId[]
+/** …those of them with a band waterfall (APRS has none). */
+const WATERFALL_FRAMES = ['rtty', 'psk', 'jtty', 'js8', 'tempo', 'sstv'] as const satisfies readonly OperatingFrameId[]
 const NO_LINKS: WidgetLinks = { reads: [], publishes: [] }
 const STATION: WidgetLinks = { reads: ['station'], publishes: ['station'] }
 const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
@@ -111,9 +118,9 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
  *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
  *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
 export const COCKPIT_WIDGETS = [
-  { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true },
-  { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget },
-  { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget, ownFrame: true },
+  { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft', ...DIGITAL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true },
+  { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget },
+  { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget, ownFrame: true },
   { id: 'callRoster', title: () => t('operate.panel.callRoster'), role: 'fill', weight: 1.2, minWidthEm: 30, minHeightEm: 8, usefulWidthEm: 62, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: CallRosterWidget },
   { id: 'bandActivity', title: () => t('operate.panel.bandActivity'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandActivityWidget },
   { id: 'rxfreq', title: () => t('operate.panel.rxfreq'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RxFrequencyWidget },
@@ -122,9 +129,11 @@ export const COCKPIT_WIDGETS = [
   { id: 'recall', title: () => t('operate.panel.recall'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallsignCardWidget, ownFrame: true },
   { id: 'stats', title: () => t('callStats.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 30, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: READS_STATION, component: CallStatsWidget, ownFrame: true },
   { id: 'recent', title: () => t('recentQsos.pane.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 36, frames: 'any', transmits: 'never', remote: true, defaults: SETTINGS, links: NO_LINKS, component: RecentContactsWidget, ownFrame: true },
-  { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'sstv', 'phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
+  { id: 'txMetersPane', title: () => t('meters.tx.pane.title'), role: 'fill', weight: 1, minWidthEm: 14, minHeightEm: 7.8, minHeightKnob: '--txmeters-pane-floor-ft', usefulWidthEm: 40, frames: ['ft', 'phone', 'cw', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: TxMetersWidget, ownFrame: true },
   // The Phone and CW radio readouts (features/widgets/radio/radioWidgets).
   ...RADIO_WIDGETS,
+  // The keyboard and image cockpits' own panes (features/widgets/digital/digitalWidgets).
+  ...DIGITAL_WIDGETS,
   // The Conditions map (features/widgets/conditions): a free board's widget. A double-click works a station
   // through App's handler (moves the rig, opens a cockpit, keys nothing), as the boxes' Work does.
   { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true },
@@ -138,4 +147,12 @@ export const COCKPIT_WIDGETS = [
   { id: 'otaHunt', title: () => OTA_TITLE, role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 74, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: OtaHuntWidget, ownFrame: true },
   // The head of the POTA/SOTA board's Activation column: the view's activating strip is drawn into it (no control of its own).
   { id: 'otaActivate', title: () => t('connect.pane.activation.title'), role: 'content', minWidthEm: 16, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: OtaActivateWidget, ownFrame: true },
+  // The Satellites section: its view as the lead (the tracking ■ stop in its toolbar), and the places it draws its
+  // other parts into. Work this pass, Lock on, the rig binding and the chooser are the view's own controls; nothing keys.
+  { id: 'satSchedule', title: () => t('sat.head.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 60, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatScheduleWidget, ownFrame: true },
+  { id: 'satPass', title: () => t('sat.pane.pass'), role: 'fill', weight: 2, minWidthEm: 24, minHeightEm: 10, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatPassWidget, ownFrame: true },
+  { id: 'satRadio', title: () => `${t('sat.radio.frequencies.head')} · ${t('sat.transponder.head')}`, role: 'content', minWidthEm: 24, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatRadioWidget, ownFrame: true },
+  { id: 'satLog', title: () => t('logEntry.title'), role: 'content', minWidthEm: 24, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatLogWidget, ownFrame: true },
+  { id: 'satBirds', title: () => t('sat.pane.birds'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 6, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatBirdsWidget, ownFrame: true },
+  { id: 'satGlobe', title: () => t('sat.pane.globe'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatGlobeWidget, ownFrame: true },
 ] as const satisfies readonly CockpitWidgetDef[]

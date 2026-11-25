@@ -16,6 +16,8 @@
 //   activation  `capable`, with a POTA activation on the air.
 //   satpass     `capable`, with a satellite pass in progress and the bird list loaded.
 //   transmitting `capable`, with the station on the air (the snapshot says TX on; nothing is sent).
+//   issPath     `capable`, with APRS on the ISS channel and a path the ISS ignores (WIDE1-1), the radio on the
+//               channel: the strip's note offers "Use ARISS".
 //
 // A fixture is DATA only: the snapshot the backend would send, the answers its api calls would give,
 // the settings and the storage keys. Nothing here asserts. The census's manifest is a function of
@@ -35,8 +37,8 @@ import dxpeditions from '../remote-web/__fixtures__/dxpeditions.json'
 import memories from '../remote-web/__fixtures__/memories.json'
 import programming from '../remote-web/__fixtures__/configuration-programming.json'
 
-export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting'
-export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting']
+export type FixtureId = 'bare' | 'capable' | 'contest' | 'activation' | 'satpass' | 'transmitting' | 'issPath'
+export const FIXTURE_IDS: readonly FixtureId[] = ['bare', 'capable', 'contest', 'activation', 'satpass', 'transmitting', 'issPath']
 
 type Answer = (...args: unknown[]) => unknown
 export interface Fixture {
@@ -489,6 +491,13 @@ function transmitting(): Fixture {
   return capable({ ...CAPABLE_SNAPSHOT, radio } as unknown as AppSnapshot)
 }
 
+/** `capable`, with APRS on the ISS channel (145.825 MHz, the radio there too) and a path the ISS ignores: the strip's
+ *  note draws the ARISS hint and its button, which nothing else puts on screen. */
+function issPath(): Fixture {
+  const radio = { ...CAPABLE_RADIO, dialMhz: 145.825, band: '2m', sideband: 'FM' }
+  return capable({ ...CAPABLE_SNAPSHOT, radio } as unknown as AppSnapshot, { ...CAPABLE_SETTINGS, aprsChannelMhz: 145.825, aprsPath: ['WIDE1-1'] })
+}
+
 /** What the census types into a dialog's empty box, by the box's accessible name, when the walk
  *  inside dialogs reaches it (census.testkit.tsx): the valid answers a wizard needs before its Next
  *  lets it on. Field Day's exchange: a class and an ARRL section. */
@@ -506,6 +515,7 @@ function build(): Record<FixtureId, Fixture> {
     activation: activation(),
     satpass: satpass(),
     transmitting: transmitting(),
+    issPath: issPath(),
   }
 }
 

@@ -21,8 +21,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export const ALL_FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true,
   fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, awards: true, stats: true, pota: true } })
 
-/** Start Vite and Chrome. `tag` names the generated stub file (deleted again by `stop`). */
-export async function startApp(tag) {
+/** Start Vite and Chrome. `tag` names the generated stub file (deleted again by `stop`). `stub`: a probe's own answers
+ *  (exported functions, TypeScript), appended to the stub, each in place of the stub's own one-line answer if it has one. */
+export async function startApp(tag, { stub = '' } = {}) {
   const REAL_API = join(UI, 'src', 'api.ts')
   const STUB_API = join(UI, 'probe', `__${tag}-api.ts`)
   const realSrc = await readFile(REAL_API, 'utf8')
@@ -53,6 +54,18 @@ export async function getFccStatesStatus(): Promise<any> { return { count: 76120
 export async function getCtyStatus(): Promise<any> { return { count: 346, fetchedAt: 1795000000, generated: '2026-11-12', activeVer: 'VER20261112', installedVer: 'VER20261112' } }
 export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000 } }
 `
+  if (stub) {
+    // A command the stub already answers in one line (`getSatTrackStatus` → null) gives way to the probe's answer.
+    for (const n of [...stub.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])) {
+      const lines = stubSrc.split('\n')
+      const at = lines.findIndex((l) => new RegExp(`^export (?:async )?function ${n}\\(`).test(l))
+      if (at < 0) continue
+      if (!lines[at].trimEnd().endsWith('}')) throw new Error(`realapp: the probe's stub answers ${n}, which the stub answers on more than one line`)
+      lines.splice(at, 1)
+      stubSrc = lines.join('\n')
+    }
+    stubSrc += '\n' + stub
+  }
   const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
   const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
   // A command that answers the snapshot answers the stub's, as txmeterspane-probe's stub does, so a click the probe

@@ -19,11 +19,17 @@ const sheet = (...path: string[]) => readFileSync(resolve(process.cwd(), 'src', 
 const RULES = parseRules(
   [sheet('components', 'Logbook.css'), sheet('components', 'sections.css'), sheet('styles.css'), sheet('cockpit-panes.css')].join('\n').replace(/\/\*[\s\S]*?\*\//g, ''),
 )
+/** The same sheets with the Logbook's loaded AFTER the sections' — the order the running app can load them in (the
+ *  Logbook's sheet comes with the Logbook module, the sections' with the toolbar; which is imported first depends on
+ *  the import graph, not on anything these sheets control). */
+const RULES_LOGBOOK_LAST = parseRules(
+  [sheet('components', 'sections.css'), sheet('components', 'Logbook.css'), sheet('styles.css'), sheet('cockpit-panes.css')].join('\n').replace(/\/\*[\s\S]*?\*\//g, ''),
+)
 
 /** The declaration that wins `prop` on `el`: important first, then specificity, then source order. */
-function winner(el: Element, prop: string): string | null {
+function winner(el: Element, prop: string, rules = RULES): string | null {
   let best: { value: string; important: boolean; spec: readonly number[]; order: number } | null = null
-  for (const rule of RULES) {
+  for (const rule of rules) {
     if (/::/.test(rule.selector)) continue
     let hit = false
     try {
@@ -74,6 +80,9 @@ describe('a section toolbar is one line', () => {
   it('does not wrap, and its work half keeps its width while the title and the finding half give way', () => {
     section()
     expect(winner(q('.section-toolbar'), 'flex-wrap')).toBe('nowrap')
+    // …whichever of the two sheets loads last: on order alone the Logbook's `.log-toolbar { flex-wrap: wrap }` won in
+    // the running app and Needed's, Spots' and POTA/SOTA's toolbars wrapped.
+    expect(winner(q('.section-toolbar'), 'flex-wrap', RULES_LOGBOOK_LAST)).toBe('nowrap')
     expect(winner(q('.section-toolbar > .log-actions'), 'flex')).toBe('0 0 auto')
     expect(winner(q('.section-toolbar > .log-searchbar'), 'min-width')).toBe('0')
     expect(winner(q('.section-toolbar > .section-title'), 'min-width')).toBe('0')
@@ -242,6 +251,30 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
     expect(winner(q('[data-band=vu]'), 'grid-column')).toBe('2')
   })
 
+  it('Repeaters: on a laptop-sized window the Search pane flows its controls along two lines, the place group whole', () => {
+    document.documentElement.setAttribute('data-viewport', 'md')
+    render(
+      <div className="rp-card-body rp-query-body">
+        <div className="rp-origin" role="group" />
+        <div className="rp-radius" role="group">
+          <span className="rp-hint" />
+        </div>
+        <div className="rp-fetch-row" />
+      </div>,
+    )
+    expect(winner(q('.rp-query-body'), 'flex-direction')).toBe('row')
+    expect(winner(q('.rp-query-body'), 'flex-wrap')).toBe('wrap')
+    // The radius chips, Auto, its hint and Fetch take the room left on a line one by one, instead of each group
+    // taking a line of its own (four lines at 1366, the results getting what was left).
+    expect(winner(q('.rp-radius'), 'display')).toBe('contents')
+    expect(winner(q('.rp-fetch-row'), 'display')).toBe('contents')
+    // The hint goes last and takes what the line leaves, so Fetch is never pushed to a third line by a sentence.
+    expect(winner(q('.rp-hint'), 'order')).toBe('1')
+    expect(winner(q('.rp-hint'), 'min-width')).toBe('0')
+    // The place stays one group: its box never breaks from its label.
+    expect(winner(q('.rp-origin'), 'display')).toBe('flex')
+  })
+
   it('Repeaters: Fetch repeaters and Export for CHIRP are neutral and bold, not accent-filled', () => {
     render(
       <>
@@ -258,5 +291,116 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
       expect(winner(q(sel), 'color'), sel).toBe('var(--text)')
       expect(winner(q(sel), 'font-weight'), sel).toBe('800')
     }
+  })
+})
+
+// THE CONTEST PAGE, RESTYLED IN PLACE (components/ContestView and the entry over it, App's `.contest-screen`): its
+// blocks are panels on the board's gutters, its primary action is neutral and bold, its banner is neutral (the accent
+// marks selection and focus only). Nothing moves: the block order and both height dividers are the page's own.
+function contestScreen({ beside = false }: { beside?: boolean } = {}) {
+  render(
+    <div className={beside ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
+      <section className="contest-logger-entry">
+        <div className="contest-logger-bar">
+          <span className="contest-logger-title">Log a contact</span>
+        </div>
+        <button type="button" className="le-log-btn le-fd-log-btn">
+          Log FD
+        </button>
+      </section>
+      <section className="contest-logger-recent">
+        <div className="contest-logger-recent-body">
+          <h2 className="contest-logger-recent-title">Last contacts</h2>
+        </div>
+      </section>
+      <div className="pane-splitter horizontal contest-seam" data-seam="recent" role="separator" />
+      <main className="layout single">
+        <section className="conversation panel fieldday">
+          <div className="fd-event-banner" />
+          <div className="pane-splitter horizontal contest-seam" data-seam="log" role="separator" />
+        </section>
+      </main>
+    </div>,
+  )
+}
+
+describe('the Contest page, restyled in place', () => {
+  it('stands on the board’s gutters: 6 px between its blocks and round them, 16 px at the sides (8 px on a laptop)', () => {
+    contestScreen()
+    expect(winner(q('.contest-screen'), 'gap')).toBe('6px')
+    expect(winner(q('.contest-screen'), 'padding')).toBe('6px 16px')
+    expect(winner(q('.contest-screen > .layout.single'), 'padding')).toBe('0')
+    cleanup()
+    document.documentElement.setAttribute('data-viewport', 'md')
+    contestScreen()
+    expect(winner(q('.contest-screen'), 'padding')).toBe('6px 8px')
+  })
+
+  it('draws the entry and the last contacts as panels, their bars as pane heads', () => {
+    contestScreen()
+    for (const sel of ['.contest-logger-entry', '.contest-logger-recent']) {
+      expect(winner(q(sel), 'border'), sel).toBe('var(--hairline, 1px) solid var(--border-soft)')
+      expect(winner(q(sel), 'border-radius'), sel).toBe('var(--radius-panel, var(--radius))')
+      expect(winner(q(sel), 'background'), sel).toBe('var(--panel)')
+    }
+    for (const sel of ['.contest-logger-bar', '.contest-logger-recent-title']) {
+      expect(winner(q(sel), 'min-height'), sel).toBe('28px')
+      expect(winner(q(sel), 'border-bottom'), sel).toBe('var(--hairline, 1px) solid var(--border-soft)')
+    }
+  })
+
+  it('makes Log FD neutral and bold, and the banner neutral: no accent fill', () => {
+    contestScreen()
+    const log = q('.le-fd-log-btn')
+    expect(winner(log, 'background')).toBe('color-mix(in srgb, var(--text) 6%, transparent)')
+    expect(winner(log, 'color')).toBe('var(--text)')
+    expect(winner(log, 'font-weight')).toBe('800')
+    expect(winner(q('.fd-event-banner'), 'background')).toBe('var(--panel)')
+  })
+})
+
+// THE CONTEST PAGE ON A WIDE WINDOW (xl and wider: 2,400 effective px, the sections' widest board): while a contest runs
+// (App marks the page `.contest-screen-beside`, the entry and Last contacts drawn) the entry keeps the top line, the
+// screen (the scoreboard and everything under it) takes the left column and Last contacts stand beside it at the
+// full height. The two height dividers become one: Last contacts' divider stands down there (the column is the
+// screen's height), the contest log's stays. Narrower windows, and a page with no contest running, are as they were.
+describe('the Contest page on a wide window', () => {
+  const seam = (which: 'recent' | 'log') => q(`[data-seam="${which}"]`)
+  for (const vp of ['xl', 'xxl', 'xxxl']) {
+    it(`${vp}: Last contacts beside the screen, the entry over both, one height divider`, () => {
+      document.documentElement.setAttribute('data-viewport', vp)
+      contestScreen({ beside: true })
+      expect(winner(q('.contest-screen'), 'display')).toBe('grid')
+      expect(winner(q('.contest-screen'), 'grid-template-columns')).toBe('minmax(0, 2fr) minmax(0, 1fr)')
+      expect(winner(q('.contest-screen'), 'grid-template-rows')).toBe('auto minmax(0, 1fr)')
+      expect(winner(q('.contest-logger-entry'), 'grid-column')).toBe('1 / -1')
+      expect(winner(q('.contest-screen > .layout.single'), 'grid-column')).toBe('1')
+      expect(winner(q('.contest-screen > .layout.single'), 'grid-row')).toBe('2')
+      expect(winner(q('.contest-logger-recent'), 'grid-column')).toBe('2')
+      expect(winner(q('.contest-logger-recent'), 'grid-row')).toBe('2')
+      // A height the divider stored on a narrower window does not cap the column.
+      q('.contest-logger-recent').setAttribute('data-sized', '')
+      expect(winner(q('.contest-logger-recent'), 'max-height')).toBe('none')
+      expect(winner(seam('recent'), 'display')).toBe('none')
+      expect(winner(seam('log'), 'display')).not.toBe('none')
+    })
+  }
+
+  for (const vp of ['lg', 'md', 'sm']) {
+    it(`${vp}: one column as before, both height dividers`, () => {
+      document.documentElement.setAttribute('data-viewport', vp)
+      contestScreen({ beside: true })
+      expect(winner(q('.contest-screen'), 'display')).toBe('flex')
+      expect(winner(q('.contest-logger-recent'), 'grid-column')).toBeNull()
+      expect(winner(seam('recent'), 'display')).not.toBe('none')
+      expect(winner(seam('log'), 'display')).not.toBe('none')
+    })
+  }
+
+  it('xl with no contest running (no entry, no Last contacts): the screen alone, as before', () => {
+    document.documentElement.setAttribute('data-viewport', 'xl')
+    contestScreen()
+    expect(winner(q('.contest-screen'), 'display')).toBe('flex')
+    expect(winner(q('.contest-screen > .layout.single'), 'grid-column')).toBeNull()
   })
 })

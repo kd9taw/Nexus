@@ -184,7 +184,7 @@ describe('the stop line beside the side stage at each of its sizes', () => {
 })
 
 describe('the stop line with the rail’s boxes in the cockpit’s columns, on a window too small for the rail', () => {
-  // Beside FT, Phone, CW and JS8, below md (the UI scale pinned at 100 % on a 1024×768 screen) the rail's boxes stand at the foot of the cockpit's column (the
+  // Beside Phone and CW (FT's and JS8's screens are board frames, which take no rail boxes), below md (the UI scale pinned at 100 % on a 1024×768 screen) the rail's boxes stand at the foot of the cockpit's column (the
   // operator's "They move into the columns"); FT draws its arranged columns for them. Every control on the
   // cockpit's list is still on screen and no more disabled than with the rail off at the same size, and none is
   // in one of those boxes, which are Conditions boxes and hold no transmit control.

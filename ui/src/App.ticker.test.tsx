@@ -170,9 +170,9 @@ async function mountTempo() {
   localStorage.setItem('nexus.workspace', 'msg')
   window.location.hash = '#chat'
   render(<App />)
-  const up = () => document.querySelector('.layout[data-three-pane] [data-testid="stations"]') && seen.push
+  const up = () => document.querySelector('main.board-frame[data-frame="tempo"] [data-testid="stations"]') && seen.push
   for (let i = 0; i < 300 && !up(); i++) await settle(1)
-  expect(document.querySelector('.layout[data-three-pane]'), 'App is on the Tempo three-pane layout').not.toBeNull()
+  expect(document.querySelector('main.board-frame[data-frame="tempo"]'), 'App is on Tempo in its board frame').not.toBeNull()
   expect(document.querySelector('[data-testid="stations"]'), 'the Tempo station list is up').not.toBeNull()
   expect(seen.push, 'App subscribed to snapshots').not.toBeNull()
   await settle()

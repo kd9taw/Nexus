@@ -912,6 +912,13 @@ const MIGRATED = [
   'features/widgets/radio/BandButtons.tsx',
   'features/widgets/radio/CompassDial.tsx',
   'features/widgets/radio/radioWidgets.ts',
+  // The digital frames (features/widgets/digital; components/DigitalStrip, KeyboardDock): born migrated. The frame
+  // panes' own words are their cockpits'; the dock's Set and Form buttons are KeyboardDock's.
+  'features/widgets/digital/digitalFrame.tsx',
+  'features/widgets/digital/digitalBoards.tsx',
+  'components/DigitalStrip.tsx',
+  'components/KeyboardDock.tsx',
+  'components/AprsDock.tsx',
   // The Phone and CW frames (features/widgets/radio/radioFrame, radioBoards; components/radioScreen): born migrated.
   // The frame panes' own words are their cockpits'; the voice keyer's fold button is radioScreen's.
   'features/widgets/radio/radioFrame.tsx',

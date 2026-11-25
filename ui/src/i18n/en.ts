@@ -7051,6 +7051,11 @@ export const EN = {
   // ── Satellites ▸ the section ─────────────────────────────────────────────────────────
   'sat.head.title': 'Satellites',
   'sat.head.sub': 'passes over your grid',
+  'sat.pane.pass': 'Pass',
+  'sat.pane.birds': 'Birds',
+  'sat.pane.globe': 'Ground track',
+  'sat.pass.idle': 'Open a bird in the schedule to see its pass here.',
+  'sat.tabs.aria': 'Satellite lists',
   'sat.head.bands.title':
     'Elements past the 14-day line still fly the pass, with drifting times; elements past 30 days are not used at all — each of those birds is listed, with its reason, in the Birds list.',
   'sat.head.stale.title':
@@ -12348,6 +12353,15 @@ export const EN = {
   'aprs.msg.text.placeholder': 'up to 67 chars',
   'aprs.msg.send': 'Send message',
   'aprs.messages.title': 'Messages',
+  'aprs.pane.map.title': 'Map',
+  'aprs.pane.stations.title': 'Stations',
+  'aprs.pane.card.title': 'Station card',
+  'aprs.pane.card.empty': 'Pick a station on the map or in the list to see its card.',
+  'aprs.pane.messages.empty': 'No messages heard yet.',
+  'aprs.dock.aria': 'Message and beacon',
+  'aprs.dock.edit.label': 'Edit ▴',
+  'aprs.dock.edit.title': 'Show the beacon\'s fields and notes',
+  'aprs.dock.edit.close': 'Hide the beacon\'s fields and notes',
   // What the board says back. `{{call}}` is a callsign and `{{freq}}` a dial reading.
   'aprs.status.badPosition': 'Enter a valid latitude and longitude first.',
   'aprs.status.beacon.sending': 'Sending beacon…',
@@ -12929,6 +12943,14 @@ export const EN = {
   'operate.dock.form.label': 'Form ▴',
   'operate.dock.form.title': 'Open the full log form',
   'operate.dock.form.none': 'The full log form opens from the Logbook here',
+  'digital.dock.aria': 'Keys, send line and log',
+  'digital.dock.set.label': 'Set ▾',
+  'digital.dock.set.title': 'Show the key set and its tools',
+  'digital.dock.set.close': 'Hide the key set\'s tools',
+  'digital.dock.set.aria': 'The key set’s tools',
+  'digital.dock.form.openNote': 'The full form is open above',
+  'digital.dock.form.pinned': 'The contest entry stays open while a contest runs',
+  'digital.dock.form.close': 'Close the full log form',
   'operate.tx.dxCall.label': 'DX Call',
   'operate.tx.dxCall.aria': 'DX callsign',
   'operate.tx.dxGrid.label': 'DX Grid',
@@ -13079,6 +13101,8 @@ export const EN = {
   'rtty.autoAnswer.title': 'Answer {{call}} and auto-run the exchange (search & pounce)',
   'rtty.autoAnswer.none.title':
     'No CQ heard yet — Answer lights up when the decoder surfaces one',
+  'rtty.strip.runCq.label': 'Run CQ',
+  'rtty.strip.autoOff.title': 'Turn Auto on first: the sequencer runs a contact only while Auto is on',
   'rtty.autoAnswer.failed': 'Auto answer refused',
 
   // ── RTTY ▸ the macro row and the compose bar ────────────────────────────────────────
@@ -13354,6 +13378,10 @@ export const EN = {
   'js8.panel.activity': 'RX',
   'js8.panel.stations': 'Stations',
   'js8.panel.inbox': 'Inbox',
+  'js8.log.f5.title': 'F5 logs this contact (it sends nothing)',
+  'js8.dock.reply.idle': 'No reply is asking',
+  'js8.dock.reply.aria': 'Automatic reply',
+  'js8.dock.queue.empty': 'Queue empty',
   'js8.panel.log': 'Log',
   'js8.panel.offsets': 'Band activity',
   'js8.seam.columns.label': 'RX column / Stations column',
@@ -14785,10 +14813,7 @@ export const EN = {
   // themselves live in the cockpits and move with them.
   'shell.tx.announce.on': 'Transmitting',
   'shell.tx.announce.off': 'Receiving',
-  'shell.rail.stations.label': 'stations panel width',
   // The right rail's divider: since 2026-10-26 the rail holds Band Activity, the waterfall a strip of its own.
-  'shell.rail.waterfall.label': 'band activity panel width',
-  'shell.waterfall.splitter.label': 'waterfall height',
   'shell.bandActivity.title': 'Band Activity — heard on the band',
   'shell.roam.aria': 'Roam settings',
   'shell.roam.close.aria': 'Close Roam settings',
@@ -16063,6 +16088,7 @@ export const EN = {
   'topbar.holdTx.label': 'Hold Tx',
   'topbar.holdTx.title':
     'Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X\'s behaviour). A plain waterfall click never moves TX either way.',
+  'strip.tune.noTuner.title': 'No tuner reported by this radio: this screen keys no tuning carrier.',
   'topbar.slotClock.title': 'Time to next slot',
   'topbar.slotClock.label': 'next slot',
   'topbar.utc.title': 'UTC time',

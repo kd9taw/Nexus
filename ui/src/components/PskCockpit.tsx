@@ -7,7 +7,19 @@
 // module, and the baud, AFC and cursor figures are invariant tokens that stay in the code.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppSnapshot, BandChannel, KeyboardMacroProfile, PskState, Settings } from '../types'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { PSK_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { DockLog, KeyboardDock } from './KeyboardDock'
+import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import type { ModeClass } from '../neededFilters'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -113,7 +125,28 @@ interface Props {
   /** Open Settings at a section id: the rotor strip's "configured but not answering" chip
    *  opens the Rotator section through it, as it does in the Phone, CW and FT cockpits. */
   onOpenSettings?: (target: string) => void
+  /** Draw PSK in its board frame (the main window's screen): the board's head and canvas, the cockpit's own strip and
+   *  dock round them. Absent: the cockpit as it always was (the pop-out, the hosted page, the tests that mount it). */
+  framed?: boolean
 }
+
+/** The board widget each of PSK's ⊞ Panels ids shows (the panel record keeps the cockpit's own ids). */
+const PSK_WIDGET_OF: Readonly<Record<PskPanelId, string>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  stream: 'pskStream',
+  recent: 'recent',
+  stats: 'stats',
+}
+/** Where PSK's head heights are kept, per window. */
+const PSK_HEAD_FILL_KEY = 'nexus.psk.headFill'
+/** PSK's Spots pane in its frame: a skimmer's PSK decode and a human spot in a data segment (which names only its
+ *  class); its own copy of the board's session filters, its chips widen it. */
+const PSK_SPOTS_SCOPE = 'psk'
+const PSK_SPOT_MODES: readonly string[] = ['PSK', 'Digital']
+/** PSK's Needed pane's own filter record, and what it opens on while that record is empty: the digital needs. */
+const PSK_NEEDED_FILTERS = 'nexus.psk.neededFilters'
+const PSK_NEEDED_MODES: readonly ModeClass[] = ['Digital']
 
 /** This cockpit's INVARIANT vocabulary — the mode's own technical tokens, gathered as
  *  constants so the i18n guard reads them as the deliberate tokens they are: the baud
@@ -166,7 +199,7 @@ function fmtAfc(hz: number): string {
  * Mounted in a keep-alive host (like RTTY/SSTV) so the decoded stream keeps
  * accumulating while the operator is on another section.
  */
-export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, macros, opName, onMacrosSaved, onOpenSettings }: Props) {
+export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, macros, opName, onMacrosSaved, onOpenSettings, framed = false }: Props) {
   // md and up, the read-only TX meters in the strip's meters cell (SSTV's, JS8's and Phone's
   // arrangement, #489): the audio drive is set against the radio's ALC, and Po shows the carrier.
   const chrome = useCompactChrome()
@@ -445,7 +478,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
   const [editorLeft, setEditorLeft] = useState(0)
   const [confirmSetReset, setConfirmSetReset] = useState(false)
   const [savingMacros, setSavingMacros] = useState(false)
-  const dockRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLElement | null>(null)
   const openEditor = (key: PskMacroKey, focus: MacroEditorFocus = 'title') => {
     // Layout units (`offsetLeft`, against the dock — the key's nearest positioned ancestor), so
     // the app's zoom cancels out; the editor clamps itself against the dock's right edge.
@@ -641,15 +674,88 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
   const streamPin = usePinnedScroll<HTMLDivElement>()
   // The one pane region: one column group, so it fills at every width (see the region below).
   const { ref: panesRef } = useRegionCols<HTMLDivElement>(1, true)
+  // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the Spots and Needed feeds, the head's
+  // stored heights, and the factory board as this window's ⊞ Panels list has it (the cockpit's own panel record).
+  const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  const spotsFeed = useSpotsFeed()
+  const neededBoard = useNeededBoard()
+  const [headFill, setHeadFill] = useHeadFill(PSK_HEAD_FILL_KEY)
+  const shownKey = PSK_PANEL_IDS.filter((id) => shown(id)).join(',')
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    const hidden = new Set(PSK_PANEL_IDS.filter((id) => !on.has(id)).map((id) => PSK_WIDGET_OF[id]))
+    return withHeadFill(digitalBoardShown(PSK_BOARD, (w) => !hidden.has(w)), headFill)
+  }, [shownKey, headFill])
 
-  return (
-    <main className="layout single psk-cockpit">
-      {snap && (
-        <CockpitHeader
-          pinned
-          snap={snap}
-          onSnap={onSnap}
-          power={{
+  // THE PARTS THE COCKPIT AND ITS BOARD FRAME BOTH DRAW: one element each, so the two forms share every handler.
+  const armBtn = <>
+              <button
+                type="button"
+                className={`rtty-arm${armed ? ' on' : ''}`}
+                aria-pressed={armed}
+                onClick={toggleArm}
+                title={armed ? t('psk.arm.on.title') : t('psk.arm.off.title')}
+              >
+                {armed ? t('psk.arm.on.label') : t('psk.arm.off.label')}
+              </button>
+    </>
+  const afcBits = <>
+              {armed && psk && (
+                <span
+                  className={`rtty-afc-pill${psk.signal ? ' locked' : ''}`}
+                  title={psk.signal ? t('psk.carrier.on.title') : t('psk.carrier.off.title')}
+                >
+                  {psk.signal ? '● ' : '○ '}
+                  {fmtAfc(psk.afcHz)}
+                </span>
+              )}
+              {armed && (
+                <button
+                  type="button"
+                  className="rtty-arm"
+                  onClick={() => {
+                    void pskAfcReset()
+                      .then(setPsk)
+                      .catch(() => {})
+                  }}
+                  title={t('psk.afcReset.title')}
+                >
+                  {t('psk.afcReset.label')}
+                </button>
+              )}
+    </>
+  const clearBtn = <>
+              <button
+                className="cw-decode-clear"
+                onClick={() => {
+                  void pskClear()
+                    .then(setPsk)
+                    .catch(() => {})
+                  // A wipe re-pins (the RTTY/Operate rule): the emptied pane must
+                  // follow the next copy even if the operator had scrolled up.
+                  streamPin.repin()
+                }}
+                title={t('psk.clear.title')}
+              >
+                {t('psk.clear.label')}
+              </button>
+    </>
+  const streamText = <>
+            <div className="cw-decode-text" ref={streamPin.ref} onScroll={streamPin.onScroll}>
+              {text_rx ? (
+                runs.map((run, i) => (
+                  <span key={i} style={run.opacity < 1 ? { opacity: run.opacity } : undefined}>
+                    {run.text}
+                  </span>
+                ))
+              ) : (
+                <span className="cw-decode-idle">
+                  {armed ? t('psk.stream.listening') : t('psk.stream.idle')}
+                </span>
+              )}
+            </div>
+    </>
+  const pskPower = (snap: AppSnapshot): CockpitHeaderPower => ({
             value: power,
             unit: '%',
             onChange: (pct: number) => {
@@ -669,7 +775,423 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
             onPointerUp: () => {
               powerDrag.current = false
             },
+          })
+  const logEntry = (snap: AppSnapshot, recallHost?: HTMLElement | null) => (
+          <LogEntry
+            clearCallOnBandChange
+            onOpenLogbook={onOpenLogbook}
+            onEntryCall={(c) => {
+              setStatsCall(c)
+              onEntryCall?.(c)
+            }}
+            onMacroFields={(f) => {
+              logFields.current = f
+            }}
+            snap={snap}
+            // The sub-mode table's names ARE the ADIF Mode tokens (PSK31 / QPSK31), so the
+            // record says which waveform was actually on the air rather than folding QPSK
+            // into its BPSK sibling — and a sub-mode added to `pskModes.ts` logs itself.
+            mode={mode.name}
+            // The dial plus the centre the decoder is netted on, which is where PSK transmits
+            // (every sub-mode) and what the engine adds for a contest row, so both logs agree.
+            // A station that has not sent its PSK state yet logs the dial.
+            logOffsetHz={psk?.centerHz}
+            defaultRst="599"
+            // A PSK operator hunts parks like any other HF operator — the park/summit row is
+            // part of this exchange (the satellite exchange is the only one it is not).
+            exchange="terrestrial"
+            titled={false}
+            // The dock's "their call", settled — see `settledHisCall` above for why this
+            // rides the live machine-fill channel and not `pendingWork`. `confirmed: true`
+            // because the operator TYPED this call; it is a statement, not a decoder guess,
+            // so it is worth one callbook lookup. rst/name stay null: PSK has no decoder
+            // reading an exchange off the air the way the CW copilot does.
+            cwLive={
+              settledHisCall
+                ? { call: settledHisCall, rst: null, name: null, confirmed: true }
+                : null
+            }
+            // …and the strip's call back into the dock: one field (`setCallNow`).
+            onCallChange={setCallNow}
+            onSnap={onSnap}
+            // FIELD DAY IS ALL-MODE, AND PSK IS ITS DIGITAL CLASS. Non-null `snap.fieldDay`
+            // (the master switch, gated engine-side on `fd_active`) flips this strip to the
+            // class/section exchange and routes the contact to the CONTEST log — the only
+            // log that scores it, claims its section and reaches Cabrillo. Phone and CW have
+            // passed these since Field Day went all-mode; PSK was rendered without them, so a
+            // PSK Field Day contact was worked on the air and scored nothing. The prop rides
+            // the snapshot this cockpit already has rather than a new App-level prop.
+            fieldDay={snap.fieldDay ?? null}
+            scoreChip={false}
+            active={active}
+            // The SCORING CLASS is DIG (2 points, dupes against the other digital modes);
+            // the SUBMODE is the waveform that was actually keyed, so the export says PSK31
+            // and not the FT tier the engine would otherwise fill in. Same table as `mode`
+            // above — one source for the ADIF token, casual log and contest log alike.
+            fdMode="DIG"
+            fdSubmode={mode.name}
+            recallHost={recallHost}
+          />
+  )
+  const hisCallInput = (
+        <input
+          className="settings-input rtty-hiscall"
+          value={hisCall}
+          onChange={(e) => setHisCall(upperTyped(e.target))}
+          placeholder={t('psk.hisCall.placeholder')}
+          aria-label={t('psk.hisCall.aria')}
+          autoComplete="off"
+          spellCheck={false}
+        />
+  )
+  const fixedControls = (
+        <PskMacroSetSwitch
+          set={macroSet}
+          customized={slots.some((s) => s.custom)}
+          confirming={confirmSetReset}
+          onConfirming={setConfirmSetReset}
+          onSwitch={switchMacroSet}
+          onReset={resetMacroSet}
+        />
+  )
+  const macroKeys = (
+      <MacroBank
+        label={t('psk.macros.aria')}
+        gridClass="cw-macros rtty-macros psk-macros dock-fkeys"
+        bankClass={`cw-macros macro-bank macro-bank-shared-${slots.length} psk-macros`}
+        quadClass="rtty-macros"
+      >
+        {slots.map((slot) => (
+          <PskMacroButton
+            key={slot.key}
+            slot={slot}
+            editing={editing === slot.key}
+            title={macroTitle(slot.text, slot.key)}
+            onSend={() => sendMacro(slot)}
+            onEdit={(focus) => openEditor(slot.key, focus)}
+          />
+        ))}
+      </MacroBank>
+  )
+  const editorEl = editing ? (
+        <PskMacroEditor
+          key={editing}
+          slot={slots.find((s) => s.key === editing)!}
+          left={editorLeft}
+          saving={savingMacros}
+          focus={editorFocus}
+          onSave={(label, message) =>
+            void saveMacro(slots.find((s) => s.key === editing)!, label, message)
+          }
+          onSendOnce={(message) => sendOnce(editing, message)}
+          onCancel={closeEditor}
+          onReset={() => void resetMacro(editing)}
+        />
+  ) : null
+  const composeAndSend = (
+    <>
+        <input
+          ref={composeRef}
+          className="settings-input cw-type"
+          value={text}
+          onChange={(e) => {
+            if (!latched) setText(e.target.value)
           }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            if (latched) {
+              // Latched, Enter is a NEW LINE on the air (CR LF — both are in
+              // the varicode table), not a send: the transmitter is already up.
+              setText('')
+              void withErrorToast(() => pskType('\r\n'), t('psk.type.failed')).then((s) => {
+                if (s) setPsk(s)
+              })
+            } else {
+              sendTyped()
+            }
+          }}
+          placeholder={
+            latched ? t('psk.compose.placeholder.latched') : t('psk.compose.placeholder')
+          }
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={t('psk.compose.aria')}
+        />
+        <button
+          type="button"
+          className="cw-send-btn"
+          onClick={sendTyped}
+          disabled={latched || !text.trim()}
+        >
+          {t('psk.compose.send.label')}
+        </button>
+    </>
+  )
+  const sendStops = (
+        <span className="rtty-send-stops">
+          {/* ⚠️ NOT MIGRATED — the continuous-TX latch is a transmit-path control, and its
+              tooltip is the wording that states what clicking it off does NOT do (it lets
+              what was typed finish keying). Label and tooltips move with the stop line. */}
+          <button
+            type="button"
+            className={`cw-macro rtty-tx-latch psk-tx-latch send-row-stop${latched ? ' on' : ''}`}
+            aria-pressed={latched}
+            onClick={toggleLatch}
+            title={
+              latched
+                ? 'Continuous TX ON — the transmitter stays keyed and idles on PSK reversals; type and it goes out as you type. Click to stop transmitting once what you have typed has gone out. (Stop TX or Esc cuts immediately.)'
+                : 'Continuous TX — key up and stay keyed, then type into the live transmission (the classic PSK31 ragchew flow), instead of pressing Enter for every line'
+            }
+          >
+            <span className="cw-macro-key">TX</span>
+            <span className="cw-macro-label">{latched ? 'On air' : 'Continuous'}</span>
+          </button>
+          {/* ⚠️ NOT MIGRATED — the Esc/Stop macro is on PSK's stop-line census and is found by
+              ACCESSIBLE NAME by components/stop-line.test.tsx (/^esc\s*stop$/i). Both spans and
+              the tooltip move in the transmit-path batch, with that sweep re-run. */}
+          <button
+            type="button"
+            className="cw-macro rtty-stop psk-stop send-row-stop"
+            data-stop-control="esc-stop"
+            onClick={stop}
+            // `sending || latched`, NOT `sending` alone — RTTY's rule: this is on
+            // the PSK stop-line census, and it must be live from the instant the
+            // latch goes up, before the first chunk is keyed.
+            disabled={!(sending || latched)}
+            title="Stop PSK — abort the transmission in progress, drop anything queued, unkey"
+          >
+            <span className="cw-macro-key">Esc</span>
+            <span className="cw-macro-label">Stop</span>
+          </button>
+        </span>
+  )
+  const rfScopeEl = (
+        <RfScopePane
+          closeProps={closeProps('rfScope')}
+          dialMhz={snap?.radio.dialMhz ?? 0}
+          keyed={sending || latched || (snap?.radio.tuning ?? false)}
+          theme={theme}
+          active={active}
+          privilegeMode={snap?.radio.operatingMode}
+        />
+  )
+  const waterfallEl = psk ? (
+        <Waterfall
+          stripRef={wfRef}
+          {...closeProps('scope')}
+          paneTitle={pskPanelLabels().scope}
+          zoomKey="nexus.waterfall.psk.zoom"
+          theme={theme}
+          active={active}
+          rowMs={50} // live band instrument — rig-scope cadence (the RTTY value)
+          // NO `txBlanks` — RTTY's ruling: a latched over runs to the 10-minute
+          // ceiling and the dark band would read as a dead waterfall.
+          transmitting={snap?.radio.transmitting ?? false}
+          passbandHz={snap?.radio.filterWidthHz ?? null}
+          passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
+          // #230, RTTY's reason: the slot flag never sees a PSK over — and a tune carrier
+          // holds the picture exactly as an over does (see RttyCockpit's note).
+          keyed={sending || latched || (snap?.radio.tuning ?? false)}
+          rxOffsetHz={centerHz}
+          txOffsetHz={0}
+          cursors={[{ hz: centerHz, color: 'var(--rx)', label: 'RX' }]}
+          hint={t('psk.waterfall.hint')}
+          onTune={(hz) => void pskNet(hz).then(setPsk).catch(() => {})}
+        />
+  ) : null
+
+  // ── PSK IN ITS BOARD FRAME (`framed`: the main window's PSK screen) ─────────────────────────────────────────────
+  // RTTY's frame without the sequencer and the tuning scope. What moved, and only moved: the sub-mode, its Rev and the
+  // badge to the radio line; RF power and the meters to the strip's METERS cell; the rotor to ROTOR; the keyer error
+  // and the drive hint to NOTE (an alarm outranks both); the log form to the dock's log box. The keys, Their call,
+  // compose, Send, the latch, Esc Stop and every handler are where and what they were.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="psk"
+          band={
+            onSetFrequency ? (
+              <FrequencyControl channels={plan} dialMhz={snap.radio.dialMhz} band={snap.radio.band} mode={snap.radio.sideband} variant="compact" showReadout={false} showModeToggle={false} onSet={onSetFrequency} />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('psk.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
+              </span>
+            )
+          }
+          mode={
+            <>
+              <span className="cw-mode-badge" title={`${mode.name} — ${mode.hint}`}>
+                {`${mode.name} · ${mode.baud} ${BAUD_SYMBOL}`}
+              </span>
+              {PSK_MODES.length > 1 ? (
+                <select className="settings-input psk-mode-select" value={modeSlug} onChange={(e) => setMode(e.target.value, reverse)} aria-label={t('psk.header.mode.aria')}>
+                  {PSK_MODES.map((m) => (
+                    <option key={m.slug} value={m.slug} title={m.hint}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {modeSlug === 'qpsk31' && (
+                <button type="button" className={`rtty-arm psk-rev${reverse ? ' on' : ''}`} aria-pressed={reverse} onClick={() => setMode(modeSlug, !reverse)} title={reverse ? t('psk.rev.on.title') : t('psk.rev.off.title')}>
+                  {reverse ? t('psk.rev.on.label') : t('psk.rev.off.label')}
+                </button>
+              )}
+            </>
+          }
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+        />
+      ) : null,
+      waterfall: shown('scope') ? waterfallEl : null,
+      rfScope: shown('rfScope') ? rfScopeEl : null,
+      pskStream: shown('stream') ? (
+        <CockpitPaneFrame title={t('psk.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
+          <div className="cw-decode psk-stream" title={t('psk.stream.title')}>
+            <div className="cw-decode-head">
+              <span className="cw-decode-label">{RX_PLATE}</span>
+              {armBtn}
+              {afcBits}
+              {clearBtn}
+            </div>
+            {streamText}
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      // The log form's own card (LogEntry `recallHost`): the same card from the same state, drawn here.
+      recall: (
+        <CockpitPaneFrame title={t('operate.panel.recall')} paneId="recall" fit="content">
+          <div className="digital-card-host" ref={setCardHost} />
+        </CockpitPaneFrame>
+      ),
+      spotsBoard:
+        snap && spotsFeed ? (
+          <CockpitPaneFrame title={t('phone.pane.spots.title')} paneId="spotsBoard">
+            <div className="np-pane">
+              <SpotsPanel {...spotsFeed.board} spots={spotsFeed.rows} pane={{ scope: PSK_SPOTS_SCOPE, modes: PSK_SPOT_MODES, band: snap.radio.band }} fieldDay={snap.fieldDay ?? null} />
+            </div>
+          </CockpitPaneFrame>
+        ) : null,
+      neededBoard: neededBoard ? (
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="neededBoard">
+          <div className="np-pane">
+            <NeededPanel {...neededBoard} pane={{ filterKey: PSK_NEEDED_FILTERS, modes: PSK_NEEDED_MODES }} />
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} /> : null,
+    }
+    const strip = snap ? (
+      <DigitalStrip
+        screen="psk"
+        narrowExtras="dock"
+        active={active}
+        radio={snap.radio}
+        onStopTx={stop}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        note={
+          psk?.keyerError ? (
+            <span role="alert">⚠ {psk.keyerError}</span>
+          ) : snap.fieldDay ? (
+            <ContestScoreChip place="head" fieldDay={snap.fieldDay} />
+          ) : (
+            <span className="psk-drive-hint" title={t('psk.drive.title')}>
+              {t('psk.drive.text')}
+            </span>
+          )
+        }
+        power={<CockpitPower power={pskPower(snap)} />}
+        meters={<TxMeters radio={snap.radio} strip digital />}
+        rotor={<RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    return (
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="psk"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'psk')}
+          tabLabel={digitalTabLabel}
+          onHeadFill={setHeadFill}
+          strip={strip}
+          dock={
+            <KeyboardDock
+              screen="psk"
+              narrow={
+                snap ? (
+                <>
+                  <DigitalMeters radio={snap.radio} power={<CockpitPower power={pskPower(snap)} />} meters={<TxMeters radio={snap.radio} strip digital />} />
+                  <RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />
+                </>
+                ) : undefined
+              }
+              keys={macroKeys}
+              keyCount={slots.length}
+              fixed={fixedControls}
+              send={
+                <>
+                  {hisCallInput}
+                  {composeAndSend}
+                  {sendStops}
+                </>
+              }
+              sendClass="cw-send cw-send-wrap"
+              log={snap ? <DockLog pinned={snap.fieldDay != null}>{logEntry(snap, cardHost)}</DockLog> : undefined}
+              editor={editorEl}
+              editing={editing != null}
+              dockRef={(el) => {
+                dockRef.current = el
+              }}
+            />
+          }
+        />
+        <DigitalBoardTools
+          active={active}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as PskPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                stopRoot='main.board-frame[data-frame="psk"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+    )
+  }
+
+  return (
+    <main className="layout single psk-cockpit">
+      {snap && (
+        <CockpitHeader
+          pinned
+          snap={snap}
+          onSnap={onSnap}
+          power={pskPower(snap)}
           modeIndicator={
             <>
               {/* The sub-mode NAME and its one-line hint come from `pskModes.ts` and move
@@ -773,28 +1295,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           region below, the shell's grower. */}
       {psk && shown('scope') && (
         <>
-        <Waterfall
-          stripRef={wfRef}
-          {...closeProps('scope')}
-          paneTitle={pskPanelLabels().scope}
-          zoomKey="nexus.waterfall.psk.zoom"
-          theme={theme}
-          active={active}
-          rowMs={50} // live band instrument — rig-scope cadence (the RTTY value)
-          // NO `txBlanks` — RTTY's ruling: a latched over runs to the 10-minute
-          // ceiling and the dark band would read as a dead waterfall.
-          transmitting={snap?.radio.transmitting ?? false}
-          passbandHz={snap?.radio.filterWidthHz ?? null}
-          passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
-          // #230, RTTY's reason: the slot flag never sees a PSK over — and a tune carrier
-          // holds the picture exactly as an over does (see RttyCockpit's note).
-          keyed={sending || latched || (snap?.radio.tuning ?? false)}
-          rxOffsetHz={centerHz}
-          txOffsetHz={0}
-          cursors={[{ hz: centerHz, color: 'var(--rx)', label: 'RX' }]}
-          hint={t('psk.waterfall.hint')}
-          onTune={(hz) => void pskNet(hz).then(setPsk).catch(() => {})}
-        />
+        {waterfallEl}
         {/* `--rtty-wf-h`: PSK's strip rides RTTY's rule (styles.css), and the variable is this
             shell's own, so the one name serves both. */}
         <PaneSeam
@@ -853,16 +1354,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
       <div className="cockpit-col">
       {/* THE RF SCOPE PANE — RTTY's placement and reasons: the radio's own panadapter, hidden until
           ticked, a fill frame first in the region under the TX strip, display only (THE STOP LINE). */}
-      {shown('rfScope') && (
-        <RfScopePane
-          closeProps={closeProps('rfScope')}
-          dialMhz={snap?.radio.dialMhz ?? 0}
-          keyed={sending || latched || (snap?.radio.tuning ?? false)}
-          theme={theme}
-          active={active}
-          privilegeMode={snap?.radio.operatingMode}
-        />
-      )}
+      {shown('rfScope') && rfScopeEl}
 
       {/* THE DECODED STREAM — a fill frame in the region's column, transcript scrolling inside. Every control in the head is a DECODER control
           (arm / re-acquire / clear) — none touches PTT.
@@ -880,66 +1372,11 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           <div className="cw-decode psk-stream" title={t('psk.stream.title')}>
             <div className="cw-decode-head">
               <span className="cw-decode-label">{RX_PLATE}</span>
-              <button
-                type="button"
-                className={`rtty-arm${armed ? ' on' : ''}`}
-                aria-pressed={armed}
-                onClick={toggleArm}
-                title={armed ? t('psk.arm.on.title') : t('psk.arm.off.title')}
-              >
-                {armed ? t('psk.arm.on.label') : t('psk.arm.off.label')}
-              </button>
-              {armed && psk && (
-                <span
-                  className={`rtty-afc-pill${psk.signal ? ' locked' : ''}`}
-                  title={psk.signal ? t('psk.carrier.on.title') : t('psk.carrier.off.title')}
-                >
-                  {psk.signal ? '● ' : '○ '}
-                  {fmtAfc(psk.afcHz)}
-                </span>
-              )}
-              {armed && (
-                <button
-                  type="button"
-                  className="rtty-arm"
-                  onClick={() => {
-                    void pskAfcReset()
-                      .then(setPsk)
-                      .catch(() => {})
-                  }}
-                  title={t('psk.afcReset.title')}
-                >
-                  {t('psk.afcReset.label')}
-                </button>
-              )}
-              <button
-                className="cw-decode-clear"
-                onClick={() => {
-                  void pskClear()
-                    .then(setPsk)
-                    .catch(() => {})
-                  // A wipe re-pins (the RTTY/Operate rule): the emptied pane must
-                  // follow the next copy even if the operator had scrolled up.
-                  streamPin.repin()
-                }}
-                title={t('psk.clear.title')}
-              >
-                {t('psk.clear.label')}
-              </button>
+              {armBtn}
+              {afcBits}
+              {clearBtn}
             </div>
-            <div className="cw-decode-text" ref={streamPin.ref} onScroll={streamPin.onScroll}>
-              {text_rx ? (
-                runs.map((run, i) => (
-                  <span key={i} style={run.opacity < 1 ? { opacity: run.opacity } : undefined}>
-                    {run.text}
-                  </span>
-                ))
-              ) : (
-                <span className="cw-decode-idle">
-                  {armed ? t('psk.stream.listening') : t('psk.stream.idle')}
-                </span>
-              )}
-            </div>
+            {streamText}
           </div>
         </CockpitPaneFrame>
       )}
@@ -1004,60 +1441,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           share={streamShare != null ? (2 - streamShare) * STREAM_LOG_SPLIT : undefined}
           paneRef={logFrameRef}
         >
-          <LogEntry
-            clearCallOnBandChange
-            onOpenLogbook={onOpenLogbook}
-            onEntryCall={(c) => {
-              setStatsCall(c)
-              onEntryCall?.(c)
-            }}
-            onMacroFields={(f) => {
-              logFields.current = f
-            }}
-            snap={snap}
-            // The sub-mode table's names ARE the ADIF Mode tokens (PSK31 / QPSK31), so the
-            // record says which waveform was actually on the air rather than folding QPSK
-            // into its BPSK sibling — and a sub-mode added to `pskModes.ts` logs itself.
-            mode={mode.name}
-            // The dial plus the centre the decoder is netted on, which is where PSK transmits
-            // (every sub-mode) and what the engine adds for a contest row, so both logs agree.
-            // A station that has not sent its PSK state yet logs the dial.
-            logOffsetHz={psk?.centerHz}
-            defaultRst="599"
-            // A PSK operator hunts parks like any other HF operator — the park/summit row is
-            // part of this exchange (the satellite exchange is the only one it is not).
-            exchange="terrestrial"
-            titled={false}
-            // The dock's "their call", settled — see `settledHisCall` above for why this
-            // rides the live machine-fill channel and not `pendingWork`. `confirmed: true`
-            // because the operator TYPED this call; it is a statement, not a decoder guess,
-            // so it is worth one callbook lookup. rst/name stay null: PSK has no decoder
-            // reading an exchange off the air the way the CW copilot does.
-            cwLive={
-              settledHisCall
-                ? { call: settledHisCall, rst: null, name: null, confirmed: true }
-                : null
-            }
-            // …and the strip's call back into the dock: one field (`setCallNow`).
-            onCallChange={setCallNow}
-            onSnap={onSnap}
-            // FIELD DAY IS ALL-MODE, AND PSK IS ITS DIGITAL CLASS. Non-null `snap.fieldDay`
-            // (the master switch, gated engine-side on `fd_active`) flips this strip to the
-            // class/section exchange and routes the contact to the CONTEST log — the only
-            // log that scores it, claims its section and reaches Cabrillo. Phone and CW have
-            // passed these since Field Day went all-mode; PSK was rendered without them, so a
-            // PSK Field Day contact was worked on the air and scored nothing. The prop rides
-            // the snapshot this cockpit already has rather than a new App-level prop.
-            fieldDay={snap.fieldDay ?? null}
-            scoreChip={false}
-            active={active}
-            // The SCORING CLASS is DIG (2 points, dupes against the other digital modes);
-            // the SUBMODE is the waveform that was actually keyed, so the export says PSK31
-            // and not the FT tier the engine would otherwise fill in. Same table as `mode`
-            // above — one source for the ADIF token, casual log and contest log alike.
-            fdMode="DIG"
-            fdSubmode={mode.name}
-          />
+          {logEntry(snap)}
           {/* THE RECENT CONTACTS PANE (RecentQsosPane), inside the log strip's frame under the form: the
               last few contacts, a row a click into the Logbook's editor. It takes only the room the form
               leaves. No stop control, nothing sent. */}
@@ -1091,7 +1475,9 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           (keyboard-only, census-only). A FIFTH stop reaches a latched over with no
           control pressed: the engine's per-tick gate re-check, which unkeys within one
           tick on a section change, a QSY out of privileges, a tune, or a radio handoff. */}
-      <div className="cockpit-txdock" ref={dockRef}>
+      <div className="cockpit-txdock" ref={(el) => {
+        dockRef.current = el
+      }}>
       {/* THE KEYS AND THE FIXED ROW, which share one line where the dock is wide enough for
           both and fold into two where it is not. RTTY's `.rtty-dock-keys` structure and its
           class names verbatim — the eight-key row was measured in a real browser there, and
@@ -1102,141 +1488,26 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           RTTY's). Senders, every one — the rule is indifferent to senders, and none of them may
           be captioned as a stop (the editor refuses it). Default Mac keyboards eat bare F-keys as
           media keys, so each key's tooltip carries the cure there. */}
-      <MacroBank
-        label={t('psk.macros.aria')}
-        gridClass="cw-macros rtty-macros psk-macros dock-fkeys"
-        bankClass={`cw-macros macro-bank macro-bank-shared-${slots.length} psk-macros`}
-        quadClass="rtty-macros"
-      >
-        {slots.map((slot) => (
-          <PskMacroButton
-            key={slot.key}
-            slot={slot}
-            editing={editing === slot.key}
-            title={macroTitle(slot.text, slot.key)}
-            onSend={() => sendMacro(slot)}
-            onEdit={(focus) => openEditor(slot.key, focus)}
-          />
-        ))}
-      </MacroBank>
+      {macroKeys}
 
       {/* THE FIXED ROW: the Call box and the set switch (the latch and Esc/Stop stand in the send
           row below, the dock's keep row). */}
       <div className="rtty-dock-row psk-dock-row">
-        <input
-          className="settings-input rtty-hiscall"
-          value={hisCall}
-          onChange={(e) => setHisCall(upperTyped(e.target))}
-          placeholder={t('psk.hisCall.placeholder')}
-          aria-label={t('psk.hisCall.aria')}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <PskMacroSetSwitch
-          set={macroSet}
-          customized={slots.some((s) => s.custom)}
-          confirming={confirmSetReset}
-          onConfirming={setConfirmSetReset}
-          onSwitch={switchMacroSet}
-          onReset={resetMacroSet}
-        />
+        {hisCallInput}
+        {fixedControls}
       </div>
       </div>
 
       {/* THE EDITOR — out of flow, standing on the dock's top edge over the key it edits, so it
           moves and covers no control in the dock; non-modal, so Stop TX in the TX strip stays one
           click away. Esc is decided by the cockpit's keyboard handler above, never here. */}
-      {editing && (
-        <PskMacroEditor
-          key={editing}
-          slot={slots.find((s) => s.key === editing)!}
-          left={editorLeft}
-          saving={savingMacros}
-          focus={editorFocus}
-          onSave={(label, message) =>
-            void saveMacro(slots.find((s) => s.key === editing)!, label, message)
-          }
-          onSendOnce={(message) => sendOnce(editing, message)}
-          onCancel={closeEditor}
-          onReset={() => void resetMacro(editing)}
-        />
-      )}
+      {editorEl}
 
       <div className="cw-send cw-send-wrap cockpit-txdock-keep">
-        <input
-          ref={composeRef}
-          className="settings-input cw-type"
-          value={text}
-          onChange={(e) => {
-            if (!latched) setText(e.target.value)
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return
-            e.preventDefault()
-            if (latched) {
-              // Latched, Enter is a NEW LINE on the air (CR LF — both are in
-              // the varicode table), not a send: the transmitter is already up.
-              setText('')
-              void withErrorToast(() => pskType('\r\n'), t('psk.type.failed')).then((s) => {
-                if (s) setPsk(s)
-              })
-            } else {
-              sendTyped()
-            }
-          }}
-          placeholder={
-            latched ? t('psk.compose.placeholder.latched') : t('psk.compose.placeholder')
-          }
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={t('psk.compose.aria')}
-        />
-        <button
-          type="button"
-          className="cw-send-btn"
-          onClick={sendTyped}
-          disabled={latched || !text.trim()}
-        >
-          {t('psk.compose.send.label')}
-        </button>
+        {composeAndSend}
         {/* THE STOPS — the latch and Esc/Stop at the right end of the send row, RTTY's arrangement and
             reason: this is the dock's keep row, the one row still parked while the dock is folded. */}
-        <span className="rtty-send-stops">
-          {/* ⚠️ NOT MIGRATED — the continuous-TX latch is a transmit-path control, and its
-              tooltip is the wording that states what clicking it off does NOT do (it lets
-              what was typed finish keying). Label and tooltips move with the stop line. */}
-          <button
-            type="button"
-            className={`cw-macro rtty-tx-latch psk-tx-latch send-row-stop${latched ? ' on' : ''}`}
-            aria-pressed={latched}
-            onClick={toggleLatch}
-            title={
-              latched
-                ? 'Continuous TX ON — the transmitter stays keyed and idles on PSK reversals; type and it goes out as you type. Click to stop transmitting once what you have typed has gone out. (Stop TX or Esc cuts immediately.)'
-                : 'Continuous TX — key up and stay keyed, then type into the live transmission (the classic PSK31 ragchew flow), instead of pressing Enter for every line'
-            }
-          >
-            <span className="cw-macro-key">TX</span>
-            <span className="cw-macro-label">{latched ? 'On air' : 'Continuous'}</span>
-          </button>
-          {/* ⚠️ NOT MIGRATED — the Esc/Stop macro is on PSK's stop-line census and is found by
-              ACCESSIBLE NAME by components/stop-line.test.tsx (/^esc\s*stop$/i). Both spans and
-              the tooltip move in the transmit-path batch, with that sweep re-run. */}
-          <button
-            type="button"
-            className="cw-macro rtty-stop psk-stop send-row-stop"
-            data-stop-control="esc-stop"
-            onClick={stop}
-            // `sending || latched`, NOT `sending` alone — RTTY's rule: this is on
-            // the PSK stop-line census, and it must be live from the instant the
-            // latch goes up, before the first chunk is keyed.
-            disabled={!(sending || latched)}
-            title="Stop PSK — abort the transmission in progress, drop anything queued, unkey"
-          >
-            <span className="cw-macro-key">Esc</span>
-            <span className="cw-macro-label">Stop</span>
-          </button>
-        </span>
+        {sendStops}
       </div>
 
       {/* THE DRIVE HINT (the plan's ALC sentence): PSK31's shaped envelope IS the

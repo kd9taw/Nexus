@@ -269,6 +269,19 @@ export const rtty: Case<(typeof RTTY_PANEL_IDS)[number]> = {
   render: (panels) => render(<RttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** RTTY IN ITS BOARD FRAME (the main window's screen, App passes `framed`): the same vocabulary, swept through the same
+ *  hides. The frame draws the strip and the dock itself, outside the board, so no hide may take a stop control there.
+ *  Two more stops are outside every pane here and so are swept: the sequencer's Abort (the strip's STATE cell, ALWAYS
+ *  drawn in the frame, disabled while no sequence runs, which this idle fixture is: the sweep holds its state equal to
+ *  the baseline's, and RttyCockpit.frame.test proves it live while a sequence runs) and the Auto toggle (the strip's
+ *  MODE cell; its off-click stops the sequencer and unkeys). */
+export const rttyFramed: Case<(typeof RTTY_PANEL_IDS)[number]> = {
+  ...rtty,
+  cockpit: 'RTTY in its board frame',
+  stopControls: [...rtty.stopControls, ['Stop (RTTY sequencer abort)', /^esc\s*abort$/i], ['Auto (off stops the sequencer)', /^auto( on)?$/i]],
+  render: (panels) => withFeeds(() => render(<RttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const psk: Case<(typeof PSK_PANEL_IDS)[number]> = {
   cockpit: 'PSK',
   view: 'psk',
@@ -292,6 +305,14 @@ export const psk: Case<(typeof PSK_PANEL_IDS)[number]> = {
   render: (panels) => render(<PskCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** PSK IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops, swept through the same hides; the
+ *  frame draws the strip and the dock itself, outside the board. */
+export const pskFramed: Case<(typeof PSK_PANEL_IDS)[number]> = {
+  ...psk,
+  cockpit: 'PSK in its board frame',
+  render: (panels) => withFeeds(() => render(<PskCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const jtty: Case<(typeof JTTY_PANEL_IDS)[number]> = {
   cockpit: 'JTTY',
   view: 'jtty',
@@ -313,6 +334,14 @@ export const jtty: Case<(typeof JTTY_PANEL_IDS)[number]> = {
   render: (panels) => render(<JttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** JTTY IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops, swept through the same hides; the
+ *  frame draws the strip and the dock itself, outside the board. */
+export const jttyFramed: Case<(typeof JTTY_PANEL_IDS)[number]> = {
+  ...jtty,
+  cockpit: 'JTTY in its board frame',
+  render: (panels) => withFeeds(() => render(<JttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const js8: Case<(typeof JS8_PANEL_IDS)[number]> = {
   cockpit: 'JS8',
   view: 'js8',
@@ -331,6 +360,12 @@ export const js8: Case<(typeof JS8_PANEL_IDS)[number]> = {
   render: (panels) => render(<Js8Cockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} boxes={boxSource} />),
 }
 
+export const js8Framed: Case<(typeof JS8_PANEL_IDS)[number]> = {
+  ...js8,
+  cockpit: 'JS8 in its board frame',
+  render: (panels) => render(<Js8Cockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} boxes={boxSource} framed />),
+}
+
 export const sstv: Case<(typeof SSTV_PANEL_IDS)[number]> = {
   cockpit: 'SSTV',
   view: 'sstv',
@@ -338,6 +373,14 @@ export const sstv: Case<(typeof SSTV_PANEL_IDS)[number]> = {
   stopControls: [['Stop', /^stop$/i], TX_LATCH],
   // Same as App's .sstv-host block.
   render: (panels) => render(<SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
+}
+
+/** SSTV IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops (its transmit bar is the frame's dock),
+ *  swept through the same hides. */
+export const sstvFramed: Case<(typeof SSTV_PANEL_IDS)[number]> = {
+  ...sstv,
+  cockpit: 'SSTV in its board frame',
+  render: (panels) => withFeeds(() => render(<SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -560,12 +603,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, psk, jtty, js8, sstv, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, psk, jtty, js8, sstv, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {

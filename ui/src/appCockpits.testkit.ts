@@ -191,9 +191,10 @@ export const COCKPIT_MAIN: Record<string, string> = {
   // Phone and CW stand in their board frames too (PhoneCockpit, CwCockpit `framed`).
   phone: 'main.board-frame[data-frame="phone"]',
   cw: 'main.board-frame[data-frame="cw"]',
-  rtty: 'main.rtty-cockpit',
-  psk: 'main.psk-cockpit',
-  sstv: 'main.sstv-view',
-  aprs: 'main.aprs-cockpit',
-  js8: 'main.js8-cockpit',
+  // RTTY stands in its board frame (RttyCockpit `framed`).
+  rtty: 'main.board-frame[data-frame="rtty"]',
+  psk: 'main.board-frame[data-frame="psk"]',
+  sstv: 'main.board-frame[data-frame="sstv"]',
+  aprs: 'main.board-frame[data-frame="aprs"]',
+  js8: 'main.board-frame[data-frame="js8"]',
 }
