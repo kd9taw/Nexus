@@ -3577,7 +3577,7 @@ pub struct Settings {
     /// receive 145.800 it tunes nothing on any screen, and says so once a session.
     pub iss_sstv_auto_arm: bool,
 
-    // --- SSTV (Settings ▸ Digital ▸ SSTV) ---
+    // --- SSTV (Settings ▸ SSTV) ---
     /// Whether opening the SSTV view starts the receiver.
     ///
     /// TRUE is today's behaviour and must stay the default: arming used to be manual,

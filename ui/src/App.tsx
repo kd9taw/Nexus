@@ -4424,6 +4424,7 @@ function App() {
       : undefined,
     onOpenGuide: () => setShowGuide(true),
     onOpenWalk: () => setShowWalk(true),
+    onOpenSettings: openSettingsAt,
     now: {
       snap,
       prop,

@@ -33,7 +33,7 @@
 // slot countdown, the callsign and grid, and the four plates below are tokens and measurements
 // and stay in the code.
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Settings as SettingsGlyph } from 'lucide-react'
 import { ListenLevel } from '../components/ListenLevel'
 import type { RadioStatus, Tier } from '../types'
 import { isOnAir, isRxOnly } from '../types'
@@ -58,7 +58,8 @@ import { useShellChrome, type ShellChrome } from '../features/selfFed/shell'
 import { AreaNav, ModeBadge, SectionNav } from './ShellNav'
 import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
-import { FIT, ROW_FIT, ROW_FIT_MAX, useBarFit } from './useBarFit'
+import { gearLabel, settingsHomeFor } from '../settings/gear'
+import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
@@ -874,6 +875,16 @@ function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: Sh
   )
 }
 
+/** The gear: one icon button, named and titled with where it goes ("FT8 / FT4 settings"). */
+function Gear({ home, onOpen }: { home: string | null; onOpen: () => void }) {
+  const label = gearLabel(home)
+  return (
+    <button type="button" className="theme-chip shell-gear" aria-label={label} title={label} onClick={onOpen}>
+      <SettingsGlyph size={14} aria-hidden="true" />
+    </button>
+  )
+}
+
 /** THE SECOND ROW: the area's sections, then the screen's tools, then (on the screens with no
  *  cockpit) the transmit buttons at the right end. Not drawn on Conditions. `onOpenMoved` opens the
  *  "what moved" guide from Help. */
@@ -888,11 +899,26 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // again when the words, the screen or the size class change. The FT screens keep the timing whole.
   const screen = c ? chromeFor(c.view) : null
   const vc = useViewportClass()
-  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, screen?.txCluster && viewportAtLeast(vc, 'md') ? ROW_FIT_MAX : 0)
+  // The transmit rows from md fold through the timing's levels and then the gear's; every other row
+  // that draws the gear has the gear's one level. A row with no gear folds as it always did.
+  const txLevels = !!screen?.txCluster && viewportAtLeast(vc, 'md')
+  const hasGear = !!c?.onOpenSettings && c.view !== 'settings'
+  const gearLevel = txLevels ? ROW_FIT.gearInHelp : ROW_FIT_PLAIN.gearInHelp
+  const fitMax = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
+  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, fitMax)
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c
   const area = areaById(areaOf(c.view))
+  // THE GEAR'S PLACE: an icon button, first in the tools, one click on every screen. Where the row's
+  // line is full it becomes the Help menu's first item instead, the row's LAST fold, so it never pushes
+  // the transmit buttons (or anything else) onto another line: past the timing's levels on a transmit
+  // row (ROW_FIT.gearInHelp), its one level elsewhere (ROW_FIT_PLAIN). It happens at the app's own fit
+  // in every language (FT at 1440×900 from 125 %, Russian on Field Day at 1366×768 175 %…), not only
+  // where a long word is. Same landing, same name, either way.
+  const gearHome = hasGear ? settingsHomeFor(c.view, c.tier) : undefined
+  const gearInMenu = gearHome !== undefined && fit >= gearLevel
+  const openGear = () => c.onOpenSettings?.(gearHome ?? '')
   return (
     <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={fit}>
       <span className="shell-row-label" aria-hidden="true">
@@ -901,6 +927,10 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
       <SectionNav />
 
       <div className="shell-tools" data-fit-content="" role="group" aria-label={t('frame.tools.aria')}>
+        {/* THE GEAR: Settings at this screen's own settings (settings/gear.ts), first in the tools and
+            so never in the transmit cluster, which stands right of them. It opens a screen and sends
+            nothing to the radio. Not on Settings itself. */}
+        {gearHome !== undefined && !gearInMenu && <Gear home={gearHome} onOpen={openGear} />}
         {/* Help is in the group every screen with a row has, so the guide is one click away there. */}
         <Menu
           trigger={
@@ -909,6 +939,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
             </button>
           }
           items={[
+            ...(gearInMenu ? [{ label: gearLabel(gearHome ?? null), onSelect: openGear }] : []),
             { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
             ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
             ...(onOpenMoved ? [{ label: t('frame.moved.title'), onSelect: onOpenMoved }] : []),

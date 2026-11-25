@@ -914,15 +914,16 @@ function routeListText(lines: RouteLine[]): string {
 /** Settings is split into tabbed sections: only the active one renders, so a
  * keystroke re-renders ~one section's worth of inputs instead of the whole panel
  * (fixes typing lag) — and it tames the single-giant-scroll wall. */
-// Nine-tab IA: identity → radio (one rig's facts, in setup order) → the three operating modes the
-// nav rail itself presents (Phone · CW · Digital) → what-am-I-told (spots+alerts) → where-QSOs-go
-// (logging+connectors) → contesting → app prefs.
+// The tabs, in four groups: the station (identity, remote, the radio, satellites) → the modes, one
+// tab per screen an operator works from (Phone · CW · FT8 / FT4 · Weak-signal · Keyboard modes ·
+// JS8 · SSTV · APRS) → logging (spots and alerts, the logbook, services, contesting) → the program
+// (appearance, the app).
 //
-// This replaces the 0.17.0 eight-tab set. `Modes` was one page carrying eleven fieldsets, so the
-// mode an operator came for sat behind every other mode's; it splits into the three the rail
-// already shows, with Digital parenting its six rail sub-items (FT · Tempo · RTTY · SSTV · APRS,
-// plus the weak-signal tiers). `Frequencies` folded into Digital as "Working frequencies
-// (FT8/FT4)" — the table only ever held FT8/FT4 rows while its name promised every band plan.
+// The mode tabs replace Digital, which held fourteen sections and was 25 screens long at
+// 1366×768; it split along its section boundaries, so no setting changed section. Before that,
+// `Modes` was one page carrying eleven fieldsets and `Frequencies` folded into it as "Working
+// frequencies (FT8/FT4)" — the table only ever held FT8/FT4 rows while its name promised every
+// band plan. The old names land on FT8 / FT4 (`TAB_ALIASES` in settings/registry.ts).
 //
 // ⚠️ THIS ARRAY MUST STAY A LITERAL `{ id, label }` LIST. `docs-match-code.test.ts:420-484` parses
 // it out of this file with a regex and asserts the settings-reference manual's `##` headings equal
@@ -935,7 +936,12 @@ type SettingsTab =
   | 'satellites'
   | 'phone'
   | 'cw'
-  | 'digital'
+  | 'ft'
+  | 'weaksignal'
+  | 'keyboard'
+  | 'js8'
+  | 'sstv'
+  | 'aprs'
   | 'spots'
   | 'logbook'
   | 'services'
@@ -945,11 +951,10 @@ type SettingsTab =
 
 //
 // `label` is the ENGLISH source string and stays literal for the two parsers above. What the
-// rail RENDERS is `labelKey` when there is one — and three tabs deliberately have none:
-// **Phone, CW and Digital are mode names**, invariant technical tokens by the same rule that
-// keeps 14.074 MHz out of the catalog (this array's own header calls them "the three
-// operating modes the nav rail itself presents"), so they render from `label` unchanged in
-// every language.
+// rail RENDERS is `labelKey` when there is one — and six tabs deliberately have none:
+// **Phone, CW, FT8 / FT4, JS8, SSTV and APRS are mode names**, invariant technical tokens by the
+// same rule that keeps 14.074 MHz out of the catalog, so they render from `label` unchanged in
+// every language. Weak-signal and Keyboard modes are words, and are translated.
 const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[] = [
   { id: 'station', label: 'Station', labelKey: 'settings.tabs.station' },
   { id: 'remote', label: 'Remote', labelKey: 'settings.tabs.remote' },
@@ -957,7 +962,12 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'satellites', label: 'Satellites', labelKey: 'settings.tabs.satellites' },
   { id: 'phone', label: 'Phone' },
   { id: 'cw', label: 'CW' },
-  { id: 'digital', label: 'Digital' },
+  { id: 'ft', label: 'FT8 / FT4' },
+  { id: 'weaksignal', label: 'Weak-signal', labelKey: 'settings.tabs.weaksignal' },
+  { id: 'keyboard', label: 'Keyboard modes', labelKey: 'settings.tabs.keyboard' },
+  { id: 'js8', label: 'JS8' },
+  { id: 'sstv', label: 'SSTV' },
+  { id: 'aprs', label: 'APRS' },
   { id: 'spots', label: 'Spots & Alerts', labelKey: 'settings.tabs.spots' },
   { id: 'logbook', label: 'Logbook', labelKey: 'settings.tabs.logbook' },
   { id: 'services', label: 'Services', labelKey: 'settings.tabs.services' },
@@ -4230,14 +4240,14 @@ export function SettingsPanel({
       .map((g) => g.trim().toUpperCase())
       .find((g) => JS8_UNJOINABLE_GROUPS.includes(g))
     if (unjoinable) {
-      setTab('digital')
+      setTab('js8')
       setError(t('settings.save.js8GroupCannotJoin', { group: unjoinable }))
       return
     }
     // JS8Call's Settings refuse a CQ message that is not empty, does not start with CQ and does not
     // hold the callsign (Configuration.cpp:3003-3008), and so does this Save.
     if (js8CqTextRefused(form.js8CqText ?? '', form.mycall ?? '')) {
-      setTab('digital')
+      setTab('js8')
       setError(t('settings.save.js8CqText'))
       return
     }
@@ -9392,8 +9402,8 @@ export function SettingsPanel({
 
           {/* ---- Audio ---- */}
 
-          {/* ---- Digital (FT8/FT4) — was "Operating"; ~90% FT8 sequencing/decoder knobs ---- */}
-          {tab === 'digital' && (
+          {/* ---- FT8 and FT4 — was "Operating", then "Digital (FT8/FT4)"; ~90% FT8 sequencing/decoder knobs ---- */}
+          {tab === 'ft' && (
           <fieldset className="settings-section" id="settings-digital-ft8-ft4" {...fold('digital-ft8-ft4')}>
             <legend>{t('settings.digital.legend')}</legend>
             {/* ⚠️ THE NEXT TWO SUB-GROUPS ARE DELIBERATELY NOT MIGRATED, and stay in English
@@ -9665,10 +9675,11 @@ export function SettingsPanel({
                 </div>
 
                 <div className="settings-field">
-                  <span className="settings-label">Best caller (auto-CQ pick)</span>
+                  <span className="settings-label" id="settings-best-caller-label">Best caller (auto-CQ pick)</span>
                   <div className="settings-input-row">
                     <select
                       className="settings-input"
+                      aria-labelledby="settings-best-caller-label"
                       value={form.bestCaller || 'first'}
                       onChange={(e) => update('bestCaller', e.target.value)}
                     >
@@ -10094,12 +10105,12 @@ export function SettingsPanel({
           {/* ---- Weak-signal and beacons: the five rarely needed modes under one heading, each
               keeping its own legend and anchor. For a new operator the whole group folds to its
               heading; a deep link or search pick to one of the five opens it. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')}>
             <legend>{t('settings.weakSignal.legend')}</legend>
             <div className="settings-subsections">
           {/* ---- JT65: submode only. One fixed 60 s period, unlike the others. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-jt65" {...fold('jt65')}>
             <legend>{t('settings.jt65.legend')}</legend>
             <div className="settings-grid">
@@ -10124,7 +10135,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- MSK144: meteor scatter. Period is the whole setting. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-msk144" {...fold('msk144')}>
             <legend>{t('settings.msk144.legend')}</legend>
             <div className="settings-grid">
@@ -10152,7 +10163,7 @@ export function SettingsPanel({
           {/* ---- Beacons (WSPR / FST4W). A SEPARATE surface from the QSO modes:
                there is no exchange, only a schedule. Off by default — beaconing
                keys the radio unattended, so it is always an explicit choice. ---- */}
-          {tab === 'digital' && (() => {
+          {tab === 'weaksignal' && (() => {
           // Round Robin is active only with a real rotation: a slot picked AND ≥2
           // stations in it. slots=1 is degenerate (the rotation would claim every
           // interval), so the engine falls back to the transmit-% schedule (#101b).
@@ -10235,7 +10246,7 @@ export function SettingsPanel({
 
           {/* ---- FST4 / FST4W: one period setting, shared. Same decoder, same
                slot clock; the tier picks QSO vs beacon. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-fst4" {...fold('fst4')}>
             <legend>{t('settings.fst4.legend')}</legend>
             <div className="settings-grid">
@@ -10267,7 +10278,7 @@ export function SettingsPanel({
 
           {/* ---- Q65: period + submode. Both change the on-air signal AND the
                decode frame length, so they belong with the mode, not the radio. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-q65" {...fold('q65')}>
             <legend>{t('settings.q65.legend')}</legend>
             <div className="settings-grid">
@@ -10314,7 +10325,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Digital quick-reply macros (moved out of the old Alerts/Macros orphan) ---- */}
-          {tab === 'digital' && (
+          {tab === 'ft' && (
           <fieldset className="settings-section" id="settings-quick-reply-macros" {...fold('quick-reply-macros')}>
             <legend>{t('settings.quickReply.legend')}</legend>
             <div className="settings-grid">
@@ -10748,7 +10759,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- RTTY — keying backend + signal parameters (TX + RX demod both) ---- */}
-          {tab === 'digital' && (
+          {tab === 'keyboard' && (
           <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')}>
             <legend>{t('settings.rtty.legend')}</legend>
             {/* RTTY was the ONLY decode mode without an auto-arm — PSK, APRS and SSTV all arm on
@@ -10975,7 +10986,7 @@ export function SettingsPanel({
                setting: the auto-arm opt-out. PSK31 must work with ZERO configuration —
                open the screen, click a trace, read the text — so everything else
                (netted frequency, AFC, squelch) is cockpit/decoder state, not schema. ---- */}
-          {tab === 'digital' && (
+          {tab === 'keyboard' && (
           <fieldset className="settings-section" id="settings-psk" {...fold('psk')}>
             <legend>{t('settings.psk.legend')}</legend>
             <div className="settings-field">
@@ -10996,7 +11007,7 @@ export function SettingsPanel({
             </div>
             {macroCountField('pskMacroCount')}
             {/* JTTY — WSJT-X's keyboard mode, the Keyboard section's other modem, so its one
-                setting lives in this section (the Digital tab is at its section ceiling). Its F Tol
+                setting lives in this section (placed here while the Digital tab was at its section ceiling). Its F Tol
                 is kept too, but by the JTTY cockpit, its one writer — never by this form. */}
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.jtty.title')}</span>
@@ -11027,7 +11038,7 @@ export function SettingsPanel({
                too), the idle watchdog, and the INFO / STATUS / group texts. HB on/off is
                deliberately NOT here: it is session-only (the cockpit's HB chip) and never
                persists (spec G3). Speed names are the mode's own vocabulary (js8Vocab). ---- */}
-          {tab === 'digital' && (
+          {tab === 'js8' && (
           <fieldset className="settings-section" id="settings-js8" {...fold('js8')}>
             <legend>{t('settings.js8.legend')}</legend>
             <div className="settings-featgroup">
@@ -11442,7 +11453,7 @@ export function SettingsPanel({
           {/* ---- SSTV — what the SSTV screen starts on, and the ISS pass auto-arm. The ISS
                switch used to live in Rig & CAT, where nothing about it is a rig model, port,
                baud, framing or keying; it is here now, beside the rest of SSTV. ---- */}
-          {tab === 'digital' && (
+          {tab === 'sstv' && (
           <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')}>
             <legend>{t('settings.sstv.legend')}</legend>
             <div className="settings-featgroup">
@@ -11578,7 +11589,7 @@ export function SettingsPanel({
           {/* ---- APRS — the internet feed (APRS-IS) + the receive-only iGate. Lives HERE, beside
                the other per-mode settings, because that is where operators look for it: the first
                person to go hunting for these went to APRS, not to Integrations & Feeds. ---- */}
-          {tab === 'digital' && (
+          {tab === 'aprs' && (
           <fieldset className="settings-section" id="settings-aprs" {...fold('aprs')}>
             <legend>{t('settings.aprs.legend')}</legend>
             {/* The RF side. ⚠️ NOTHING HERE MAY CARRY `disabled={!form.aprsIsEnabled}` — that is
@@ -11898,7 +11909,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Frequencies (working-frequency table overrides) ---- */}
-          {tab === 'digital' && (
+          {tab === 'ft' && (
           <fieldset className="settings-section" id="settings-working-frequencies" {...fold('working-frequencies')}>
             <legend>{t('settings.workingFrequencies.legend')}</legend>
             <p className="settings-note">
@@ -13184,7 +13195,7 @@ export function SettingsPanel({
                   <label className="settings-toggle">
                     {/* ⚠️ A label that is nothing but names — the program, the protocol and
                         the interface — so it is invariant and stays here, exactly as the
-                        Phone/CW/Digital tab labels do. */}
+                        mode tab labels (Phone, CW, FT8 / FT4…) do. */}
                     <span className="settings-label">WSJT-X UDP API</span>
                     <button disabled={locked('wsjtxUdp')} data-setting="wsjtxUdp"
                       type="button"

@@ -93,7 +93,7 @@ To plan a chase:
    strongest opportunity.
 3. When the window comes, work them from the **Work now** grid's **▶ Work *band*** button, or
    through the [Operate cockpit](operate-digital.md) — turn on **Hound** mode for the pileup
-   ([Settings ▸ Digital](settings-reference.md#digital-ft8ft4), or the
+   ([Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4), or the
    DXpedition chip selector in the Operate cockpit). Active expeditions also
    surface on the [Needed board](needed-dx.md) and the
    [Conditions map](connect.md) when heard.

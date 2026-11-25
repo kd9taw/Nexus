@@ -308,7 +308,7 @@ step at a time, and your first contact.
 > Run anyway*. Verify the download against the `SHA-256` published on the
 > [release page](https://github.com/kd9taw/Nexus/releases/latest).
 >
-> On a slower Raspberry Pi, **Settings ▸ Digital ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
+> On a slower Raspberry Pi, **Settings ▸ FT8 / FT4 ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
 
 ## Status — the honest version
 
@@ -440,7 +440,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   JTDX callsign database `ALLCALL7.TXT` it uses to filter false decodes. JTDX's SWL mode, which
   the port left out, is carried over from JTDX 2.2.159 itself. Nexus's **JTDX-style FT4
   decoder** is JTDX 2.2.159's FT4 decoder, vendored at `libtempo/vendor/wsjtx/lib/ft4jtdx/`.
-  WSJT-X's standard decoders stay one setting away (Settings ▸ Digital ▸ Decoder). See
+  WSJT-X's standard decoders stay one setting away (Settings ▸ FT8 / FT4 ▸ Decoder). See
   **[NOTICE](NOTICE)**.
 - **[qracodes](https://github.com/IV3NWV/qracodes)** — **Nico Palermo IV3NWV** / Microtelecom Srl
   (© 2016, GPL-3.0-or-later). The Q-ary Repeat-Accumulate LDPC codec that **Q65** decodes with,

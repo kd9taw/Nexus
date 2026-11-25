@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// THE CONTROL CENSUS, shard 0 of the census's ten (census.testkit.tsx says what it guarantees). The
+// THE CONTROL CENSUS, shard 0 of the census's sixteen (census.testkit.tsx says what it guarantees). The
 // shards are identical but for the number: one file each, so vitest runs them on separate workers.
 import { it, vi } from 'vitest'
 

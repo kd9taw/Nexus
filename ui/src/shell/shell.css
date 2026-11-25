@@ -725,24 +725,30 @@
    still the button's name), and the tools' spacing gives back at least the room the button takes, so
    the row is no wider than it is with no slot timing in it. The transmit buttons, their spacing and
    the row's right edge are not touched. */
-.shell-row[data-fit='3'] {
+.shell-row[data-fit='3'],
+.shell-row[data-fit='4'] {
   column-gap: 4px;
   padding-left: 6px;
 }
-.shell-row[data-fit='3'] .shell-tools {
+.shell-row[data-fit='3'] .shell-tools,
+.shell-row[data-fit='4'] .shell-tools {
   column-gap: 4px;
 }
-.shell-row[data-fit='3'] .shell-tools .tier-btn {
+.shell-row[data-fit='3'] .shell-tools .tier-btn,
+.shell-row[data-fit='4'] .shell-tools .tier-btn {
   padding: 0 7px;
 }
-.shell-row[data-fit='3'] .shell-tools .theme-chip {
+.shell-row[data-fit='3'] .shell-tools .theme-chip,
+.shell-row[data-fit='4'] .shell-tools .theme-chip {
   padding-left: calc(var(--space-2) - 2px);
   padding-right: calc(var(--space-2) - 2px);
 }
-.shell-row[data-fit='3'] .shell-timing-btn {
+.shell-row[data-fit='3'] .shell-timing-btn,
+.shell-row[data-fit='4'] .shell-timing-btn {
   padding: 0 5px;
 }
-.shell-row[data-fit='3'] .shell-timing-btn > .timesync {
+.shell-row[data-fit='3'] .shell-timing-btn > .timesync,
+.shell-row[data-fit='4'] .shell-timing-btn > .timesync {
   min-width: 0;
   max-width: 8px;
   overflow: hidden;
@@ -768,7 +774,8 @@
    to leave it, before the slot timing folds. */
 .shell-row[data-fit='1'] .shell-row-label,
 .shell-row[data-fit='2'] .shell-row-label,
-.shell-row[data-fit='3'] .shell-row-label {
+.shell-row[data-fit='3'] .shell-row-label,
+.shell-row[data-fit='4'] .shell-row-label {
   display: none;
 }
 

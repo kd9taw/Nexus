@@ -15,7 +15,7 @@ come here for the complete picture.
 - **Windows 10 or 11, 64-bit (x64)**, or **Linux**, or a **Mac running macOS 12 or later**, Apple
   Silicon (M-series) or Intel, or a **64-bit Raspberry Pi** (Pi 3/4/5). All four platforms build
   from the same tree and ship together every release. A Mac takes the `.dmg` for its chip:
-  `_aarch64.dmg` for Apple Silicon, `_x64.dmg` for Intel (Apple menu ▸ About This Mac shows the chip). On a slower Pi, **Settings ▸ Digital ▸ Decode depth ▸
+  `_aarch64.dmg` for Apple Silicon, `_x64.dmg` for Intel (Apple menu ▸ About This Mac shows the chip). On a slower Pi, **Settings ▸ FT8 / FT4 ▸ Decode depth ▸
   Fast** keeps FT8 and FT4 decoding in real time.
 - **On a PC, Linux means Ubuntu 22.04 or newer** — Mint 21 and later, Debian 12 (bookworm)
   and 13 (trixie), Fedora 36+, and anything else built on a C library of at least that

@@ -8,7 +8,7 @@
 // from the manifest unnoticed.
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { newControls, pressKey, snapshot } from './census.testkit'
+import { controls, newControls, pressKey, readsWhatItShows, snapshot } from './census.testkit'
 
 const names = (els: Element[]) => els.map((el) => computeAccessibleName(el))
 
@@ -169,5 +169,63 @@ describe('pressKey', () => {
     row.append(b)
     document.body.append(a, row)
     expect(pressKey(a)).toBe(pressKey(b))
+  })
+})
+
+describe('controls', () => {
+  it("reads a native <select> as one control, and none of its options", () => {
+    // Settings draws most of its choices as native selects (Phone's mode, CW's keyer): a census that
+    // skipped them would let a whole setting go unseen.
+    const label = document.createElement('label')
+    label.append('Phone mode ')
+    const select = document.createElement('select')
+    for (const v of ['SSB', 'FM']) {
+      const o = document.createElement('option')
+      o.textContent = v
+      select.append(o)
+    }
+    label.append(select)
+    document.body.append(label)
+    expect(controls()).toEqual([select])
+  })
+
+  it('skips a disabled field inside an aria-hidden subtree: a drawn sample is not a control anyone can reach', () => {
+    const sample = document.createElement('span')
+    sample.setAttribute('aria-hidden', 'true')
+    const box = document.createElement('input')
+    box.disabled = true
+    sample.append(box)
+    const real = document.createElement('button')
+    real.textContent = 'Save'
+    document.body.append(sample, real)
+    expect(controls()).toEqual([real])
+  })
+
+  it('still counts an operable control inside aria-hidden: a mouse can use it, so the operator can lose it', () => {
+    const hidden = document.createElement('div')
+    hidden.setAttribute('aria-hidden', 'true')
+    const button = document.createElement('button')
+    button.textContent = 'Stop TX'
+    hidden.append(button)
+    document.body.append(hidden)
+    expect(controls()).toEqual([button])
+  })
+})
+
+describe('readsWhatItShows', () => {
+  const button = (expanded?: string) => {
+    const b = document.createElement('button')
+    b.textContent = 'Advanced'
+    if (expanded !== undefined) b.setAttribute('aria-expanded', expanded)
+    return b
+  }
+
+  it('reads what a collapsed disclosure shows when pressed one level down (Radio ▸ Advanced)', () => {
+    expect(readsWhatItShows(button('false'))).toBe(true)
+  })
+
+  it("does not read what any other item changes in place (a menu item's filter chip is its effect)", () => {
+    expect(readsWhatItShows(button())).toBe(false)
+    expect(readsWhatItShows(button('true'))).toBe(false)
   })
 })

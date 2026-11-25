@@ -1,4 +1,4 @@
-//! A notification sound's WAV file (JS8's sounds: Settings ▸ Digital ▸ JS8 ▸ Sounds), read and
+//! A notification sound's WAV file (JS8's sounds: Settings ▸ JS8 ▸ Sounds), read and
 //! checked before a sample of it is played. Pure: no device, no engine.
 //!
 //! What is read is bounded at every step, so a path pointing anywhere costs a refusal at most:

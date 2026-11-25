@@ -6989,7 +6989,7 @@ export const EN = {
   // The same pass where no radio here can receive the downlink: said once a session, and nothing
   // is tuned on any screen. The path names the switch where the Settings panel shows it.
   'sat.iss.cannotReceive':
-    "ISS overhead — your radio can't receive {{dial}} MHz, so ISS SSTV auto-arm can't use it. You can turn the auto-arm off in Settings ▸ Digital ▸ SSTV.",
+    "ISS overhead — your radio can't receive {{dial}} MHz, so ISS SSTV auto-arm can't use it. You can turn the auto-arm off in Settings ▸ SSTV.",
 
   // The manual element-refresh result (features/tleMessages.ts) — one composer for the
   // Update-now toast and the Settings "Last refresh" line, so the two can never drift.
@@ -8341,9 +8341,9 @@ export const EN = {
   'settings.panel.saving': 'Saving…',
   'settings.panel.saved': 'Saved',
 
-  // The tab rail. ⚠️ Phone, CW and Digital are MODE NAMES — invariant tokens — so they are
-  // deliberately ABSENT here and render from the panel's own literal list in every language;
-  // `SETTINGS_TABS` in `components/SettingsPanel.tsx` says so at the array.
+  // The tabs. ⚠️ Phone, CW, FT8 / FT4, JS8, SSTV and APRS are MODE NAMES — invariant tokens — so
+  // they are deliberately ABSENT here and render from the panel's own literal list in every
+  // language; `SETTINGS_TABS` in `components/SettingsPanel.tsx` says so at the array.
   'settings.tabs.station': 'Station',
   'settings.tabs.radio': 'Radio',
   'settings.tabs.satellites': 'Satellites',
@@ -8354,6 +8354,8 @@ export const EN = {
   'settings.tabs.contesting': 'Contesting',
   'settings.tabs.appearance': 'Appearance',
   'settings.tabs.app': 'App',
+  'settings.tabs.weaksignal': 'Weak-signal',
+  'settings.tabs.keyboard': 'Keyboard modes',
 
   // Backup & reset, on the App tab. `<em>` marks the OLD location in the note — an operator who knew where these
   // used to be needs to be told they moved, once, rather than left to hunt.
@@ -8375,9 +8377,9 @@ export const EN = {
   'settings.save.callsignFirst': 'Enter your callsign on the Station tab before saving.',
   'settings.save.fdPositionName': 'Name this position on the Contesting tab before hosting or joining a club event — the club band board shows this name.',
   'settings.save.js8GroupCannotJoin':
-    '{{group}} is a group that cannot be joined. Take it out of Groups under JS8 on the Digital tab before saving.',
+    '{{group}} is a group that cannot be joined. Take it out of Groups on the JS8 tab before saving.',
   'settings.save.js8CqText':
-    'The JS8 CQ message must start with CQ or hold your callsign, as in JS8Call. Change it under JS8 on the Digital tab before saving.',
+    'The JS8 CQ message must start with CQ or hold your callsign, as in JS8Call. Change it on the JS8 tab before saving.',
   // `{{port}}` is a port number. The two names are the switches' own labels on the Radio tab.
   'settings.save.tciServerPortClash':
     'Share this radio with other programs and Share by TCI both use port {{port}}, and only one of them can have it. Give one of them another port.',
@@ -9679,7 +9681,7 @@ export const EN = {
   // it, because "it doesn't work" with no cure is what the `.unverified` line already says.
   'settings.transmit.swrStop.noMeterStream':
     'Nexus is not receiving this Flex\'s own SWR meter, so this cutoff will not stop anything, however high the SWR goes. That meter comes from the radio\'s native stream, and it is off. Turn on "Flex native panadapter (Beta)" in Settings \u25b8 Radio \u25b8 Rig & CAT to start it. Until then this setting has no effect.',
-  // #487: the Tune timeout, moved here from Settings ▸ Digital (it applies to Tune on every
+  // #487: the Tune timeout, moved here from the old Digital tab (it applies to Tune on every
   // screen). `s` and `12 s` are units and a number: keep them exactly.
   'settings.transmit.tuneTimeout.label': 'Tune timeout (s)',
   'settings.transmit.tuneTimeout.hint':
@@ -9824,7 +9826,7 @@ export const EN = {
     "Close this program's connection. Anything it is transmitting stops first.",
   'settings.transmit.tciServer.disconnect.failed': 'Nexus could not disconnect the program',
 
-  // ── Settings ▸ Digital (FT8/FT4) ────────────────────────────────────────────────────
+  // ── Settings ▸ FT8 / FT4 ▸ FT8 and FT4 ────────────────────────────────────────────────────
   //
   // ⚠️ TWO SUB-GROUPS OF THIS SECTION ARE MISSING FROM THIS FILE ON PURPOSE. "Transmit &
   // Sequencing" and "Auto-CQ & Caller Selection" are the FT-mode TX / timing / QSO-management
@@ -9846,7 +9848,7 @@ export const EN = {
   // names quoted from its interface. None of them is ever produced by a formatter — they are
   // written here as the prose around them is, and re-pointing or grouping one (a decimal
   // comma, a thousands separator) would be an operating fault, not a cosmetic one.
-  'settings.digital.legend': 'Digital (FT8/FT4)',
+  'settings.digital.legend': 'FT8 and FT4',
 
   // Logging Behavior. "Prompt me to log QSO" is the WSJT-X checkbox this one mirrors, quoted
   // from that program's interface; RRR / RR73 / 73 are the messages themselves.
@@ -9919,7 +9921,7 @@ export const EN = {
   'settings.digital.jtdx.swl.label': 'SWL mode',
   'settings.digital.jtdx.swl.hint': 'JTDX\'s listening mode: a wider time search (±3.5 s) and lower thresholds. More weak decodes, more time.',
   'ft8StepDown.stepped': 'FT8 decoding took {{ms}} ms, more than the {{budget}} ms a reply can wait. The JTDX-style decoder now runs {{to}} instead of {{from}} for this session.',
-  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, more than the {{budget}} ms a reply can wait. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ Digital) is lighter still.',
+  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, more than the {{budget}} ms a reply can wait. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
   'settings.digital.decodeDepth.hint':
     'Deep finds the most signals (WSJT-X default); Fast saves CPU on old hardware. All Decoder settings drive the native decoder — on a WSJT-X UDP source (companion mode) decodes arrive already made and none of them apply.',
   // F low / F high name the two edges of the search range. `F` is the frequency symbol and the
@@ -10523,10 +10525,10 @@ export const EN = {
   'js8.sound.file.badFormat': 'its format is not one Nexus can play, or it is cut short',
   'js8.sound.file.notPicked': 'it was not chosen for this sound in Settings',
   'js8.sound.file.network': 'it is on another computer: Nexus does not open sound files on a network share, which can send your Windows sign-in to that computer; copy it to this computer',
-  'js8.sound.txDevice': 'A JS8 sound did not play: its output is a device your radio transmits from, and a sound there could key the radio on VOX. Choose another output in Settings ▸ Digital ▸ JS8 ▸ Sounds.',
-  'js8.sound.txDefault': 'A JS8 sound did not play: a TX audio device (the station’s, or a radio profile’s that has none) is set to the system default output, so a sound there could key a radio on VOX. Choose a specific output in Settings ▸ Digital ▸ JS8 ▸ Sounds.',
-  'js8.sound.txUnsure': 'A JS8 sound did not play: Nexus cannot tell its output apart from a device your radio transmits from. The sound server’s default output may be the radio’s sound card, and Nexus cannot see where a device set up in ~/.asoundrc, or another custom ALSA device, sends its sound. Choose the sound card to play on by its card name in Settings ▸ Digital ▸ JS8 ▸ Sounds, and set the radio’s TX audio to its own, different card by its card name too.',
-  'js8.sound.noDevice': 'A JS8 sound did not play: its output is not on this computer now. Choose another in Settings ▸ Digital ▸ JS8 ▸ Sounds.',
+  'js8.sound.txDevice': 'A JS8 sound did not play: its output is a device your radio transmits from, and a sound there could key the radio on VOX. Choose another output in Settings ▸ JS8 ▸ Sounds.',
+  'js8.sound.txDefault': 'A JS8 sound did not play: a TX audio device (the station’s, or a radio profile’s that has none) is set to the system default output, so a sound there could key a radio on VOX. Choose a specific output in Settings ▸ JS8 ▸ Sounds.',
+  'js8.sound.txUnsure': 'A JS8 sound did not play: Nexus cannot tell its output apart from a device your radio transmits from. The sound server’s default output may be the radio’s sound card, and Nexus cannot see where a device set up in ~/.asoundrc, or another custom ALSA device, sends its sound. Choose the sound card to play on by its card name in Settings ▸ JS8 ▸ Sounds, and set the radio’s TX audio to its own, different card by its card name too.',
+  'js8.sound.noDevice': 'A JS8 sound did not play: its output is not on this computer now. Choose another in Settings ▸ JS8 ▸ Sounds.',
   'js8.sound.failed': 'A JS8 sound did not play: its output would not open.',
   'settings.js8.sound.device.label': 'Play the sounds on',
   'settings.js8.sound.device.hint': 'Never a device your radio transmits from: a sound there could key a rig on VOX, so Nexus will not play one there, even if the radio’s TX audio device is changed to it later.',
@@ -10745,7 +10747,7 @@ export const EN = {
   // the program names (WSJT-X, JTDX, JTAlert, GridTracker, HRD) inside these
   // sentences. Two labels are invariant as WHOLE strings and are still in the panel because
   // they are nothing but names — `WSJT-X UDP API` and `PSK Reporter`, the same rule that
-  // leaves the Phone/CW/Digital tab labels literal. So are the cluster presets, which name
+  // leaves the mode tab labels (Phone, CW, FT8 / FT4…) literal. So are the cluster presets, which name
   // real nodes.
   'settings.integrations.legend': 'Integrations & Feeds',
   'settings.integrations.local.title': 'Local APIs & Loggers',
@@ -13386,16 +13388,16 @@ export const EN = {
   'js8.header.power.title':
     'TX audio drive — set it so the rig’s ALC barely moves; JS8 is a constant-envelope mode, but an overdriven sound card still splatters',
   'js8.header.txOffset.held':
-    'The TX offset stays put while a message waits to go or goes out, as in JS8Call. To move it while sending, turn on Settings ▸ Digital ▸ JS8 ▸ Allow TX offset changes while sending.',
+    'The TX offset stays put while a message waits to go or goes out, as in JS8Call. To move it while sending, turn on Settings ▸ JS8 ▸ Allow TX offset changes while sending.',
   'js8.header.speed.title': 'JS8 — JS8Call-compatible keyboard mode on FT8’s waveform',
   'js8.header.speed.aria': 'Transmit speed',
   'js8.header.speed.chip.title':
-    'Transmit at {{speed}} ({{period}} s periods). Receiving decodes every speed ticked in Settings ▸ Digital ▸ JS8, whatever this is set to.',
+    'Transmit at {{speed}} ({{period}} s periods). Receiving decodes every speed ticked in Settings ▸ JS8, whatever this is set to.',
   'js8.header.speed.chip.aliasTitle':
-    'Transmit at {{speed}}, also called {{alias}} ({{period}} s periods). Receiving decodes every speed ticked in Settings ▸ Digital ▸ JS8, whatever this is set to.',
+    'Transmit at {{speed}}, also called {{alias}} ({{period}} s periods). Receiving decodes every speed ticked in Settings ▸ JS8, whatever this is set to.',
   'js8.header.speed.failed': 'JS8 speed change refused',
   'js8.header.rx.title':
-    'Decoding {{n}} of the {{total}} speeds at once — choose them in Settings ▸ Digital ▸ JS8',
+    'Decoding {{n}} of the {{total}} speeds at once — choose them in Settings ▸ JS8',
   'js8.header.band.title': "Showing the rig's current band",
 
   // ── JS8 ▸ the stations pane ──────────────────────────────────────────────────────────
@@ -13450,8 +13452,8 @@ export const EN = {
   'js8.dock.typeahead.sent': 'Sent so far',
   'js8.dock.typeahead.locked': 'A MSG or relay message cannot be changed while it goes out, as in JS8Call.',
   // `{{text}}` is the CQ message as it goes out, macros replaced (a protocol token).
-  'js8.dock.cq.send': 'Call CQ in the next period: {{text}}. The CQ message is set in Settings ▸ Digital ▸ JS8.',
-  'js8.dock.cq.fill': 'Put the CQ message in the compose box, and Send sends it: {{text}}. It is set in Settings ▸ Digital ▸ JS8.',
+  'js8.dock.cq.send': 'Call CQ in the next period: {{text}}. The CQ message is set in Settings ▸ JS8.',
+  'js8.dock.cq.fill': 'Put the CQ message in the compose box, and Send sends it: {{text}}. It is set in Settings ▸ JS8.',
   // JS8Call's one-click buttons and the Saved menu (Js8ComposeActions). REPLY, SNR, INFO and STATUS
   // are the mode's own words and are drawn by the dock.
   'js8.dock.quick.aria': 'One-click messages',
@@ -13461,7 +13463,7 @@ export const EN = {
   'js8.dock.quick.snr.notHeard': 'No report to send: {{call}} has not been heard lately.',
   'js8.dock.quick.snr.send': 'Put the signal report you hear from {{call}} in the compose box and send the box.',
   'js8.dock.quick.snr.fill': 'Put the signal report you hear from {{call}} in the compose box.',
-  'js8.dock.quick.info.unset': 'Set INFO in Settings ▸ Digital ▸ JS8 to send it.',
+  'js8.dock.quick.info.unset': 'Set INFO in Settings ▸ JS8 to send it.',
   'js8.dock.quick.info.send': 'Put your INFO in the compose box and send the box, to the call in the To box or to everyone.',
   'js8.dock.quick.info.fill': 'Put your INFO in the compose box.',
   'js8.dock.quick.status.send': 'Put your STATUS in the compose box and send the box, to the call in the To box or to everyone.',
@@ -13540,16 +13542,16 @@ export const EN = {
     'Repeating CQ is on, but no CQ is scheduled: the interval was 0 when the last one went. Turn it off and on to call again.',
   'js8.dock.repeat.now': 'now',
   'js8.dock.hb.title.off':
-    'Heartbeat schedule is off. Click to send a heartbeat every period’s interval (Settings ▸ Digital ▸ JS8) — it keys only while TX is on, and it is never remembered across launches.',
+    'Heartbeat schedule is off. Click to send a heartbeat every period’s interval (Settings ▸ JS8) — it keys only while TX is on, and it is never remembered across launches.',
   'js8.dock.hb.title.on':
     'Heartbeat schedule is on, but TX is off — nothing keys. Enable TX (the header pill) to let heartbeats go out.',
   'js8.dock.hb.title.armed':
     'Heartbeats are going out on schedule, on a random free slot between 500 and 1000 Hz. Click to stop the schedule.',
   'js8.dock.hb.notArmed.unscheduled':
-    'HB is on, but no heartbeat of yours is scheduled: with the interval at 0 (Settings ▸ Digital ▸ JS8), HB sends one when it is turned on, and that one has gone. Turn HB off and on, or use Send heartbeat now on its menu, for another.',
+    'HB is on, but no heartbeat of yours is scheduled: with the interval at 0 (Settings ▸ JS8), HB sends one when it is turned on, and that one has gone. Turn HB off and on, or use Send heartbeat now on its menu, for another.',
   // ── JS8 ▸ the dock: heartbeat networking (HB NET), HB's menu, the QSO pause (JS8Call 3.0.3) ──
   'js8.dock.hb.paused':
-    'The heartbeat repeat is paused while a call is in the To box (the QSO pause, Settings ▸ Digital ▸ JS8). Clear the To box and it starts again, its first heartbeat one interval later.',
+    'The heartbeat repeat is paused while a call is in the To box (the QSO pause, Settings ▸ JS8). Clear the To box and it starts again, its first heartbeat one interval later.',
   'js8.dock.hb.menu.aria': 'Heartbeat menu',
   'js8.dock.hb.menu.title': 'Heartbeat menu: send one now, or start or stop the repeat. Right-clicking HB opens it too.',
   'js8.dock.hb.menu.start': 'Start heartbeat timer',
@@ -13566,7 +13568,7 @@ export const EN = {
   'js8.dock.hbAck.suppressed.arriving':
     'Heartbeat acknowledgements are on, but held back now: a message is still arriving, as in JS8Call.',
   'js8.dock.hbAck.suppressed.qsoPause':
-    'Heartbeat acknowledgements are on, but held back now: a call is in the To box (the QSO pause, Settings ▸ Digital ▸ JS8). Clear the To box to answer heartbeats again.',
+    'Heartbeat acknowledgements are on, but held back now: a call is in the To box (the QSO pause, Settings ▸ JS8). Clear the To box to answer heartbeats again.',
   'js8.dock.hbAck.rateBlocked':
     'Not answering these stations, which heartbeat more often than every 55 minutes: {{calls}}.',
   'js8.toast.hb.failed': 'Heartbeat not sent',
@@ -16412,6 +16414,9 @@ export const EN = {
   'frame.dial.title': 'Dial frequency and mode',
   'frame.timing.title': 'Slot timing — the countdown, the clock check and DT',
   'frame.tools.aria': 'Screen tools',
+  // The gear in the second row: it opens Settings at this screen's own settings, and says where.
+  'shell.gear.plain': 'Settings',
+  'shell.gear.tab': '{{tab}} settings',
   'frame.stage.aria': 'Side stage',
   'stage.boards.aria': 'Board on the side stage',
   'stage.board.dashboard.title': 'The dashboard: the four boxes beside this cockpit',

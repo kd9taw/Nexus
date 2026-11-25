@@ -432,6 +432,9 @@ const MIGRATED = [
   // buttons' names in the walk are the strip's own untranslated labels, quoted as data.
   'components/FirstContactWalk.tsx',
   'settings/experience.ts',
+  // The gear's name, "<tab> settings" (2026-11-24): born migrated. A mode tab's name is a mode name,
+  // the same word in every language, and is quoted from the registry as data.
+  'settings/gear.ts',
   'components/ContestView.tsx',
   'components/ContestOperators.tsx',
   // The activator's pane and its Stop checklist (2026-10-25): born migrated.

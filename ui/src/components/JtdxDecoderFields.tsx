@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ Decoder: which FT8 decoder and which FT4 decoder run the full pass, and the
+// Settings ▸ FT8 / FT4 ▸ Decoder: which FT8 decoder and which FT4 decoder run the full pass, and the
 // JTDX-style decoders' shared preset and knobs. FT4's JTDX-style decoder (JTDX's own) reads only
 // the preset's SWL; its depth is 3 under every preset and Decode depth under Custom.
 //

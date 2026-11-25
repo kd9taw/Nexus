@@ -188,7 +188,7 @@ describe("the CW dock's keys at each count", () => {
 
 describe('Settings: the Macro keys choice, and the CW grid that shows what it chose', () => {
   const settingsFeatures = { enabled: () => true, setEnabled: vi.fn(), all: () => [], profile: 'full', setProfile: vi.fn() } as unknown as FeaturesApi
-  async function openSettings(tab: 'CW' | 'Digital') {
+  async function openSettings(tab: 'CW' | 'Keyboard modes') {
     for (const name of ['getRigModels', 'getAllRigModels', 'getSerialPortsDetailed', 'getBandPlan', 'getCredentialsStatus', 'getConnectionLog', 'detectRigs'])
       api.get(name).mockImplementation(async () => [])
     api.get('getAudioDevices').mockImplementation(async () => ({ input: [], output: [] }))
@@ -261,7 +261,7 @@ describe('Settings: the Macro keys choice, and the CW grid that shows what it ch
 
   it('RTTY and PSK each have their own choice, written to their own field', async () => {
     withMacros({})
-    await openSettings('Digital')
+    await openSettings('Keyboard modes')
     const [rtty, psk] = countSelects()
     expect([rtty.value, psk.value]).toEqual(['8', '8'])
     fireEvent.change(rtty, { target: { value: '12' } })

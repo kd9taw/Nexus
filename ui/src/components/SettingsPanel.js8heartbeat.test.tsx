@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings ▸ Digital ▸ JS8 — the heartbeat-and-presence switches JS8Call 3.0.3 has: heartbeat
+// Settings ▸ JS8 — the heartbeat-and-presence switches JS8Call 3.0.3 has: heartbeat
 // networking (off), heartbeats outside 500–1000 Hz (off), the QSO pause (ON), the 55-minute
 // acknowledgement rule (off) and not taking part in @ALLCALL (off). Each reads its JS8Call
 // default, a file from before it reads the same, and a click saves its own key and nothing else
@@ -91,7 +91,7 @@ async function openJs8(): Promise<HTMLElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
   await screen.findByText('Transmit speed')
   const fs = document.getElementById('settings-js8')
   expect(fs, 'no <fieldset id="settings-js8">').not.toBeNull()
@@ -116,7 +116,7 @@ async function clickSave() {
   fireEvent.click(save)
 }
 
-describe('Settings ▸ Digital ▸ JS8: heartbeat networking and presence', () => {
+describe('Settings ▸ JS8: heartbeat networking and presence', () => {
   it('a file from before the switches reads each at JS8Call’s default: only the QSO pause on', async () => {
     const fs = await openJs8()
     for (const [label, , on] of SWITCHES) {

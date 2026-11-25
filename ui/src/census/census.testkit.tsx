@@ -33,7 +33,8 @@
 //     only, so a list costs what one row costs; one whose surface differs by the row's kind (the
 //     memory editor: ROW_VARIED) is pressed once per kind, and its surfaces' counts add up.
 //   · One level below: every control a menu, disclosure, tab or in-place change shows is pressed, and
-//     the surface it opens is read; what it changes in place is not. Nothing else below the second
+//     the surface it opens is read; what it changes in place is not, except a collapsed disclosure's
+//     (a Settings tab's Advanced group: `› open:`, read, not walked). Nothing else below the second
 //     level is, except inside dialogs.
 //   · Inside dialogs, after the job's own walk (so nothing pressed in one can change what that walk
 //     read): each dialog it opened is opened again on a fresh mount, by the first route that reached
@@ -120,10 +121,17 @@ const shown = (el: Element): boolean => !el.closest(HIDDEN)
 const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
 
 /** Every reachable control under `root`, in document order. A native <select> is one control; its
- *  options are its value, not controls. Exported for its own test. */
+ *  options are its value, not controls. A DISABLED field inside an aria-hidden subtree is not one: a
+ *  drawn sample (JS8's compose-box preview) is a picture no one can reach, by mouse, keyboard or
+ *  screen reader. Anything else inside aria-hidden is still counted: a control a mouse can use is
+ *  one the operator can lose, whatever a screen reader is told. Exported for its own test. */
 export function controls(root: ParentNode = document.body): Element[] {
-  return [...root.querySelectorAll(INTERACTIVE)].filter((el) => !el.parentElement?.closest('select') && shown(el))
+  return [...root.querySelectorAll(INTERACTIVE)].filter(
+    (el) => !el.parentElement?.closest('select') && !inertSample(el) && shown(el),
+  )
 }
+const inertSample = (el: Element) =>
+  el.closest('[aria-hidden="true"]') != null && (el as HTMLInputElement).disabled === true
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {
@@ -465,6 +473,14 @@ interface Opened {
   els: Element[]
 }
 
+/** Whether pressing `el` one level down reads what it changed in place: only a collapsed disclosure
+ *  does (a Settings tab's Advanced group, read as `› open:`), because what it shows is controls the
+ *  screen holds. What any other item changes in place is its effect, not its surface's (the filter
+ *  chip a menu item adds), and is not read. Exported for its own test. */
+export function readsWhatItShows(el: Element): boolean {
+  return el.getAttribute('aria-expanded') === 'false'
+}
+
 /** What a press did: the surface it opened, the tab or disclosure it showed, or (`after`) whatever it
  *  changed in place. */
 function pressResult(before: Set<Element>, trigger: Element, triggerName: string, kind: 'tab' | 'disclosure' | 'press'): Omit<Opened, 'els'> {
@@ -715,7 +731,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
         // Found again by its signature, its name may now say transmit (a label that changed with the
         // screen): the rule is checked at every press, not only when the item was picked.
         if (!clickable(it)) continue
-        const opened = await pressAndRead(it, state, true)
+        const opened = await pressAndRead(it, state, !readsWhatItShows(it))
         if (opened?.kind === 'dialog') {
           const at = `${state} › dialog: ${opened.label}`
           if (!dialogs.has(at)) dialogs.set(at, [{ ref, within: 'body' }, { ref: item, within: r.roots ? 'surface' : 'body' }])

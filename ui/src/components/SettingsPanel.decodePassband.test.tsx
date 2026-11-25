@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// THE DECODER PASSBAND BOXES CLAMPED ON EVERY KEYSTROKE. Settings ▸ Digital's F low / F high
+// THE DECODER PASSBAND BOXES CLAMPED ON EVERY KEYSTROKE. Settings ▸ FT8 / FT4's F low / F high
 // (200–2900 / 200–4000 Hz) forced each keystroke into range, so the "1" of "1500" became 200 at
 // once and the box could not be typed to any value that does not start with an in-range prefix.
 // The boxes now keep the typed text and clamp when the operator leaves them. Typed ONE KEY AT A
@@ -82,8 +82,8 @@ async function openDigital() {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
-  await screen.findByText('Transmit speed') // the tab has rendered once a JS8 control is up
+  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+  await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).not.toBeNull())
 }
 
 function typeOver(input: HTMLInputElement, text: string) {
@@ -106,7 +106,7 @@ async function saved(): Promise<Settings> {
 const low = () => screen.getByRole('spinbutton', { name: 'Decoder F low (Hz)' }) as HTMLInputElement
 const high = () => screen.getByRole('spinbutton', { name: 'Decoder F high (Hz)' }) as HTMLInputElement
 
-describe('Settings ▸ Digital decoder passband', () => {
+describe('Settings ▸ FT8 / FT4 decoder passband', () => {
   it('types 1500 into F low and 3500 into F high, and saves both', async () => {
     await openDigital()
     typeOver(low(), '1500')

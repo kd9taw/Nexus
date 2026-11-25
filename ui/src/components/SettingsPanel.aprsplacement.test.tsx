@@ -105,7 +105,7 @@ describe('APRS-IS settings live where operators look for them', () => {
     // The whole group moves together — a half-move that stranded the iGate toggle behind the old
     // heading would be worse than not moving at all.
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     for (const label of [
       'APRS-IS feed',
       'Server',
@@ -145,21 +145,26 @@ describe('APRS-IS settings live where operators look for them', () => {
     // could not find it. A setting nobody can find is a setting that does not exist. What the
     // ruling forbids is re-filing APRS under a heading that reads better — moving CW to its own
     // tab does not do that, and the test below still proves APRS has mode neighbours.
+    //
+    // AMENDED again with the Digital tab's split into one tab per mode screen (the redesign's
+    // Settings step, from the operator-approved eighteen-tab list): APRS is now a tab of its own,
+    // and its mode neighbours are the tabs beside it in the list's Modes group, not sections on one
+    // page. The ruling still holds: APRS under its own legend, among the modes, never under Services.
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     const legends = [...document.querySelectorAll('fieldset legend')].map((l) => l.textContent)
-    expect(legends).toContain('APRS')
-    expect(legends).toContain('RTTY')
-    // Still a list of modes, not APRS alone on a page of its own.
-    expect(legends.filter((l) => l && /RTTY|APRS|Q65|MSK144|JT65|FST4|WSPR|Digital/.test(l)).length)
-      .toBeGreaterThan(2)
+    expect(legends).toEqual(['APRS'])
+    // Still among the modes: the tabs beside it are mode tabs.
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    const at = tabs.indexOf('APRS')
+    expect(tabs.slice(at - 3, at)).toEqual(['Keyboard modes', 'JS8', 'SSTV'])
   })
 
   it('the enable-gate survived the move — dependent controls stay disabled until the feed is on', async () => {
     // `disabled={!form.aprsIsEnabled}` on eight controls is easy to drop when re-indenting a
     // 180-line block. The default is feed-off, so every dependent control must start disabled.
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     const server = (await screen.findByText('Server')).closest('label')?.querySelector('input')
     expect(server).toBeTruthy()
     expect(server!.disabled).toBe(true)
@@ -182,7 +187,7 @@ describe('APRS-IS settings live where operators look for them', () => {
 describe('the RF side — "Over the air"', () => {
   it('all five controls sit under the APRS legend', async () => {
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     for (const label of [
       'Channel (RF)',
       'Beacon symbol',
@@ -200,7 +205,7 @@ describe('the RF side — "Over the air"', () => {
     // from these five, and it would be backwards: RF APRS works with the feed off, which is how
     // most stations run it. The fixture has the feed OFF, so a copied gate shows up immediately.
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     for (const label of ['Channel (RF)', 'Beacon symbol', 'Beacon SSID']) {
       const el = (await screen.findByText(label)).closest('label')!.querySelector('select')
       expect(el!.disabled, `"${label}" must not be behind the internet feed`).toBe(false)
@@ -219,7 +224,7 @@ describe('the RF side — "Over the air"', () => {
     // Neither is "unset": null means follow my grid / follow my callsign, and the channel option
     // NAMES the number it derived — which is the whole mitigation for approximate boundaries.
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     const channel = (await screen.findByText('Channel (RF)'))
       .closest('label')!
       .querySelector('select') as HTMLSelectElement
@@ -237,7 +242,7 @@ describe('the RF side — "Over the air"', () => {
 
   it('the digipeater path shows the stored hops and can be emptied to mean "direct"', async () => {
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     const path = (await screen.findByText('Digipeater path'))
       .closest('label')!
       .querySelector('input') as HTMLInputElement
@@ -250,7 +255,7 @@ describe('the RF side — "Over the air"', () => {
     // Digipeater `\#` and iGate `\&` are the two a fixed station running as infrastructure
     // wants, and they are the only reason the symbol TABLE is a stored field at all.
     renderPanel()
-    await openTab('Digital')
+    await openTab('APRS')
     const sym = (await screen.findByText('Beacon symbol'))
       .closest('label')!
       .querySelector('select') as HTMLSelectElement

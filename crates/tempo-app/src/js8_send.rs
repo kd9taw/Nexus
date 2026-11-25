@@ -34,7 +34,7 @@ pub const JS8_RETUNE_LEAD: usize = 1_200;
 /// out. The sentence shape of the adapter's other refusals.
 const JS8_TX_OFFSET_HELD: &str = "TX offset not moved: a JS8 message is waiting to go or going \
      out, and the offset stays put until it has gone, as in JS8Call. To move it while sending, \
-     turn on Settings ▸ Digital ▸ JS8 ▸ Allow TX offset changes while sending.";
+     turn on Settings ▸ JS8 ▸ Allow TX offset changes while sending.";
 /// …and why the compose box's typeahead was not taken.
 const JS8_TYPEAHEAD_GONE: &str =
     "Nothing of yours is going out to type into: the message has gone, or was stopped.";

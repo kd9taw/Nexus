@@ -178,7 +178,7 @@ this screen's pop-out window.
    a bystander never advances your QSO, and portable suffixes are matched by
    base call.
 4. On the final 73, TX disarms (WSJT-X default — see "Disable TX after sending
-   73" in [Settings ▸ Digital](settings-reference.md#digital-ft8ft4)).
+   73" in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)).
    The QSO logs automatically if Auto-log is on.
 
 ![The Operate QSO strip mid-exchange, reading TRANSMITTING · AwaitRr73 · W1AW · −13 dB, with the outgoing line W1AW KD9TAW R-13 beneath it and Send and Log beside it.](../img/manual/operate-qso-sequence.webp)
@@ -200,19 +200,19 @@ not as 59.*
 2. When a station answers, the sequencer works them, then **auto-returns to CQ**
    for the next caller.
 3. Optional guards in
-   [Settings ▸ Digital](settings-reference.md#digital-ft8ft4): "Stop CQ
+   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4): "Stop CQ
    after N calls" ends an unanswered run; "Auto-CQ: drop a silent caller after N
    overs" abandons a station that answered then went quiet.
 
 A call nobody answers goes on until the TX watchdog
-([Settings ▸ Digital](settings-reference.md#digital-ft8ft4) ▸ **Tx Watchdog (min)**) turns
+([Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) ▸ **Tx Watchdog (min)**) turns
 transmit off. The QSO strip then shows **TX watchdog stopped the call** in red in place of the
 sequencer state, and the window's taskbar button flashes once (the dock icon bounces on macOS),
 as WSJT-X does. **TX On** calls again.
 
 Remember to pick your **transmit period** (Tx 1st / even, or Tx 2nd / odd) —
 the two stations in a QSO must be on opposite periods. The choice is on the top
-bar and in [Settings ▸ Digital](settings-reference.md#digital-ft8ft4).
+bar and in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
 
 ### Work a needed station
 
@@ -224,7 +224,7 @@ double-clicking a spot on the [Conditions map](connect.md).
 ### Hound a DXpedition (Fox/Hound)
 
 1. Turn on **DXpedition mode ▸ Hound** in
-   [Settings ▸ Digital](settings-reference.md#digital-ft8ft4) (or start
+   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) (or start
    it from a [DXpedition board](dxpeditions.md) row).
 2. Nexus spreads your initial calls above 1000 Hz (session-salted so callers
    don't stack) and **auto-moves your TX to the Fox's frequency** the moment
@@ -262,7 +262,7 @@ end) is not implemented.
   no reply changes it. A Tx button clicked during an over switches it too.
 - **Decode depth** (Fast / Normal / Deep) and the **decoder passband**
   (default 200–2900 Hz) are in
-  [Settings ▸ Digital](settings-reference.md#digital-ft8ft4).
+  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
 - **`F6`** re-decodes the retained last period and adds only what the first pass
   missed. **`Esc`** halts TX, **`F4`** clears the DX call, **`Alt+1`–`Alt+6`**
   fire the Tx slots.
@@ -375,7 +375,7 @@ On top of the waveform:
   retransmissions are joint-combined (RV0 → RV1 → RV2) until the message lands,
   for a simulated ~+2.5 dB / ~2× completion gain in the marginal zone. A session
   rescue counter in the UI shows how often it saved a frame. Toggle it in
-  [Settings ▸ Digital](settings-reference.md#digital-ft8ft4).
+  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
 - **Coordinated QSY (Roam)** — an announced, plain-text, in-the-clear frequency
   move for keeping an off-grid net together, with deterministic timing and
   automatic return-home on lost sync. It is a net convenience, **not** privacy

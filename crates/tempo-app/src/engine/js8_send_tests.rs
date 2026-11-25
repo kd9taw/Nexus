@@ -54,7 +54,7 @@ fn queue_message(e: &mut Engine) -> usize {
 /// What the cockpit says when the move is refused.
 const HELD: &str = "TX offset not moved: a JS8 message is waiting to go or going out, and the \
      offset stays put until it has gone, as in JS8Call. To move it while sending, turn on \
-     Settings ▸ Digital ▸ JS8 ▸ Allow TX offset changes while sending.";
+     Settings ▸ JS8 ▸ Allow TX offset changes while sending.";
 
 /// ⭐ OFF, AS JS8CALL SHIPS IT: THE TX OFFSET STAYS PUT FROM SEND UNTIL THE MESSAGE HAS GONE. A move
 /// is refused while the message waits for its first frame, between two frames, and while its last
