@@ -19,6 +19,7 @@
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { AppSnapshot, BandChannel, ChatMessage, Conversation as Conv, OpMode, Settings, Tier } from '../types'
+import { isOnAir } from '../types'
 import { bandLabelForMhz } from '../band'
 import { CockpitDial, CockpitPower } from './CockpitHeader'
 import { FrequencyControl } from './FrequencyControl'
@@ -36,7 +37,7 @@ import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widget
 import { TEMPO_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalStrip } from './DigitalStrip'
 import { KeyboardDock } from './KeyboardDock'
-import { DigitalLine } from './digitalScreen'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { headFillValue } from '../features/boards/boardSchema'
@@ -146,11 +147,16 @@ export function TempoFrame(p: TempoFrameProps) {
     if (em != null) for (const tier of BOARD_TIERS) setHeadFill(tier, em)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // THE BOARD IN USE (features/widgets/boardHost): Tempo's place shows a board of the operator's own once one is picked
+  // in the board control; until then the factory board. Tempo has no ⊞ Panels list, so nothing here ticks a pane.
+  const digitalBoard = useDigitalBoardInUse<string>({ screen: 'tempo', framed: true, onAir: isOnAir(snap.radio), contestRunning: snap.fieldDay?.running === true, widgetOf: {} })
+  const ownBoard = digitalBoard.own
   const hideKey = (p.hide ?? []).join(',')
   const board = useMemo(() => {
+    if (ownBoard) return withHeadFill(ownBoard, headFill)
     const hidden = new Set(hideKey.split(','))
     return withHeadFill(digitalBoardShown(TEMPO_BOARD, (w) => !hidden.has(w)), headFill)
-  }, [hideKey, headFill])
+  }, [hideKey, headFill, ownBoard])
   const cq = snap.chatCq ?? 'off'
   const mode: OpMode = snap.mode
   const isBand = p.peer === '*'
@@ -329,7 +335,7 @@ export function TempoFrame(p: TempoFrameProps) {
       <BoardFrame
         frame="tempo"
         board={board}
-        factory
+        factory={ownBoard == null}
         catalog={WIDGET_CATALOG}
         renderWidget={(ctx) => renderDigitalWidget(ctx, 'tempo')}
         tabLabel={digitalTabLabel}
@@ -353,6 +359,9 @@ export function TempoFrame(p: TempoFrameProps) {
         }
         dock={<KeyboardDock screen="tempo" keys={keys} keyCount={replies.length + bandKeys.length} send={sendLine} />}
       />
+      {/* The board control, in the shell's tools row while Tempo is the screen on screen. It switches boards; it holds
+          no transmit control. */}
+      <DigitalBoardTools active={p.active} control={digitalBoard.control(board)} />
     </DigitalFrameProvider>
   )
 }

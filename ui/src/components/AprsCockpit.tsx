@@ -63,12 +63,13 @@ import { packFor, useStreetMaps } from '../features/streetMaps'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import { StreetDownloadSheet } from './StreetDownloadSheet'
 import type { RadioStatus } from '../types'
+import { isOnAir } from '../types'
 import { BoardFrame, useFrameInfo } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { APRS_BOARD, APRS_BOARD_MAP_RIGHT, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalStrip } from './DigitalStrip'
-import { DigitalLine } from './digitalScreen'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { AprsDock } from './AprsDock'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 
@@ -811,6 +812,10 @@ export function AprsCockpit({
   const [sheetOpen, setSheetOpen] = useState(false)
   const mapCentreRef = useRef<LatLon | null>(null)
   const [mapLeft, setMapLeft] = useState(() => surfaceGet(APRS_MAP_SIDE_KEY) === 'left')
+  // THE BOARD IN USE (features/widgets/boardHost), where APRS stands in its board frame: its place shows a board of the
+  // operator's own once one is picked in the board control; until then the factory board, the map on its stored side.
+  // APRS has no ⊞ Panels list, so nothing here ticks a pane.
+  const digitalBoard = useDigitalBoardInUse<string>({ screen: 'aprs', framed: frame != null, onAir: frame != null && isOnAir(frame.radio), contestRunning: false, widgetOf: {} })
   const toggleMapSide = () => {
     const next = !mapLeft
     surfaceSet(APRS_MAP_SIDE_KEY, next ? 'left' : 'right')
@@ -2025,13 +2030,16 @@ export function AprsCockpit({
       ),
     }
     const hidden = new Set(frame.hide ?? [])
-    const board = digitalBoardShown(mapLeft ? APRS_BOARD : APRS_BOARD_MAP_RIGHT, (w) => !hidden.has(w))
+    const board = digitalBoard.own ?? digitalBoardShown(mapLeft ? APRS_BOARD : APRS_BOARD_MAP_RIGHT, (w) => !hidden.has(w))
     return (
       <DigitalFrameProvider panes={panes}>
+        {/* The board control, in the shell's tools row while APRS is the screen on screen. It switches boards; it holds
+            no transmit control. */}
+        <DigitalBoardTools active={active} control={digitalBoard.control(board)} />
         <BoardFrame
           frame="aprs"
           board={board}
-          factory
+          factory={digitalBoard.own == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'aprs')}
           tabLabel={digitalTabLabel}

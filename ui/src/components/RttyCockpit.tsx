@@ -10,6 +10,7 @@
 // `RttyMacroEditor.tsx`.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppSnapshot, BandChannel, KeyboardMacroProfile, RttyState, Settings } from '../types'
+import { isOnAir } from '../types'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
@@ -17,7 +18,7 @@ import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widget
 import { RTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalMeters, DigitalStrip } from './DigitalStrip'
 import { DockLog, KeyboardDock } from './KeyboardDock'
-import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import { SpotsPanel } from './SpotsPanel'
 import { NeededPanel } from './NeededPanel'
@@ -389,8 +390,18 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // bar are pinned; only the decoded-text stream is removable, filling the space between them.
   // NOT "all TX chrome is pinned" — the `stream` pane hosts the Auto toggle, whose off-click is
   // a real stop (see the pane comment below). What is pinned is this cockpit's stop-line census.
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The ⊞ Panels entries that are a
+  // widget of the board read and write the board in use (components/digitalScreen `useDigitalBoardInUse`).
+  const digitalBoard = useDigitalBoardInUse<RttyPanelId>({
+    screen: 'rtty',
+    framed,
+    onAir: snap != null && isOnAir(snap.radio),
+    contestRunning: snap?.fieldDay?.running === true,
+    widgetOf: RTTY_WIDGET_OF,
+  })
   const host = panels
-    ? panelHost(panels, { menu: RTTY_PANEL_IDS, side: [], main: 'stream', labels: rttyPanelLabels(), shipsHidden: RTTY_PANELS.defaultRemoved })
+    ? panelHost(digitalBoard.api(panels), { menu: RTTY_PANEL_IDS, side: [], main: 'stream', labels: rttyPanelLabels(), shipsHidden: RTTY_PANELS.defaultRemoved })
     : null
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
@@ -1085,11 +1096,24 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const neededBoard = useNeededBoard()
   const [headFill, setHeadFill] = useHeadFill(RTTY_HEAD_FILL_KEY)
   const shownKey = RTTY_PANEL_IDS.filter((id) => shown(id)).join(',')
-  const board = useMemo(() => {
-    const on = new Set(shownKey.split(','))
-    const hidden = new Set(RTTY_PANEL_IDS.filter((id) => !on.has(id)).map((id) => RTTY_WIDGET_OF[id]))
+  // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
+  const factoryBoardOf = (ticked: (id: RttyPanelId) => boolean) => {
+    const hidden = new Set(RTTY_PANEL_IDS.filter((id) => !ticked(id)).map((id) => RTTY_WIDGET_OF[id]))
     return withHeadFill(digitalBoardShown(RTTY_BOARD, (w) => !hidden.has(w)), headFill)
-  }, [shownKey, headFill])
+  }
+  const ownBoard = digitalBoard.own
+  const board = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownKey, headFill, ownBoard],
+  )
+  // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
+  // nothing on it.
+  digitalBoard.factoryWith.current = (tick, on) => {
+    const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed
+  }
 
   // THE DECODED TEXT'S PARTS, for the cockpit's pane and the board frame's alike (the frame's head has no Auto and
   // no baud: those stand in the strip and the radio line).
@@ -1693,7 +1717,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         <BoardFrame
           frame="rtty"
           board={board}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'rtty')}
           tabLabel={digitalTabLabel}
@@ -1732,14 +1756,15 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         />
         <DigitalBoardTools
           active={active}
+          control={digitalBoard.control(board)}
           panels={
             host && panels ? (
               <PanelsMenu
                 items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as RttyPanelId, show ? 'docked' : 'removed')}
+                onToggle={(id, show) => digitalBoard.api(panels).setPanelState(id as RttyPanelId, show ? 'docked' : 'removed')}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
-                onReset={panels.reset}
+                onReset={() => digitalBoard.reset(panels.reset)}
                 stopRoot='main.board-frame[data-frame="rtty"]'
               />
             ) : undefined

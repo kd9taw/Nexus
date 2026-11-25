@@ -11,18 +11,138 @@
 //     reorders. Its height is one line from md and depends on nothing the radio does; every control in it is the
 //     screen's own, on the screen's handlers, and none keys or stops a transmission.
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, one record per screen (ftScreen `useHeadFill`).
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { t } from '../i18n'
+import { addWidget, boardHas, removeWidget } from '../features/boards/boardEdit'
+import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards/boardSchema'
+import type { OperatingFrameId } from '../features/boards/frames'
+import type { PanelState } from '../features/panelState'
+import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { editOwnBoard, makeOwnBoard, refuseLocked } from './boardActions'
+import { BoardControl, type BoardLock } from './BoardControl'
 import { useShellSlot } from '../shell/shellSlots'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { radioLineRows } from '../features/widgets/ft/RadioLine'
 import '../features/widgets/ft/radioLine.css'
 
-/** The board tools in the shell's second row (see the header). */
-export function DigitalBoardTools({ active, panels }: { active: boolean; panels?: ReactNode }) {
+/** The board tools in the shell's second row (see the header): the board control (components/BoardControl), then ⊞ Panels. */
+export function DigitalBoardTools({ active, panels, control }: { active: boolean; panels?: ReactNode; control?: ReactNode }) {
   const slot = useShellSlot('boardTools', active)
-  if (!slot.el || panels == null) return null
-  return createPortal(<>{panels}</>, slot.el)
+  if (!slot.el || (panels == null && control == null)) return null
+  return createPortal(
+    <>
+      {control}
+      {panels}
+    </>,
+    slot.el,
+  )
+}
+
+/** Whether a widget stands in the head of one of a home's factory boards, at any size. */
+function inFactoryHead(home: OperatingFrameId, widget: string): boolean {
+  return factoryBoards(home).some((b) => Object.values(b.head ?? {}).some((l) => l.cells.some((c) => c.items.some((i) => i.widget === widget))))
+}
+
+/**
+ * THE BOARD A KEYBOARD OR IMAGE SCREEN SHOWS, AND WHAT ITS ⊞ PANELS LIST DOES TO IT (features/widgets/boardHost,
+ * components/boardActions), as Phone's and CW's (components/radioScreen `useRadioBoardInUse`). The screen's place shows
+ * one of the operator's own boards once one is picked; until then the factory board, drawn from this window's record
+ * as before.
+ *   · ON AN OWN BOARD what is on screen is the board's alone: an entry that is a widget of the board (`widgetOf`), and
+ *     that pane's close button, read and write the board (on at its default place, a head widget in the head; off at
+ *     every size).
+ *   · ON THE FACTORY BOARD the first such change makes the copy (`factoryWith`: the board on screen with that one
+ *     change in it), shown at once and said in one line with Undo.
+ *   · NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a change to a widget of the head (the waterfall, the radio's
+ *     scope, RTTY's tuning scope) is refused with the reason. A pane of the canvas comes and goes as before.
+ * TX On, Tune, ATU, Stop TX, the mode's arming switches and its abort, the keys, the send line, the latches, Esc Stop
+ * and the log box are the frame's own strip and dock: on no board, in no list.
+ */
+export function useDigitalBoardInUse<P extends string>(opts: {
+  screen: OperatingFrameId
+  framed: boolean
+  onAir: boolean
+  contestRunning: boolean
+  /** The ⊞ entries that are a widget of the board each, and that widget's id. */
+  widgetOf: Readonly<Partial<Record<P, string>>>
+}) {
+  const { screen, framed, widgetOf } = opts
+  const inUse = useBoardInUse(screen)
+  const own = framed && inUse && !isFactoryBoardId(inUse.id) ? inUse : null
+  const ownLive = useRef(own)
+  ownLive.current = own
+  const [unlocked, setUnlocked] = useState(false)
+  useEffect(() => {
+    if (!opts.contestRunning) setUnlocked(false)
+  }, [opts.contestRunning])
+  const lock: BoardLock = opts.onAir ? 'air' : opts.contestRunning && !unlocked ? 'contest' : null
+  /** The cockpit's, set on every render: the factory board on screen with one entry flipped, or null where the flip
+   *  changes nothing on it. */
+  const factoryWith = useRef<(tick: P, on: boolean) => Board | null>(() => null)
+  /** One entry changed. True where the board took it (or refused it, on the air); false where it is the record's. */
+  const change = (tick: P, on: boolean): boolean => {
+    const widget = widgetOf[tick]
+    if (!framed || widget == null) return false
+    if (opts.onAir && inFactoryHead(screen, widget)) {
+      refuseLocked('air')
+      return true
+    }
+    const id = ownLive.current?.id
+    if (id) {
+      editOwnBoard(screen, id, (b, ctx) => {
+        if (!on) return removeWidget(b, widget, ctx)
+        const spec = ctx.catalog.get(widget)
+        return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
+      })
+      return true
+    }
+    const changed = factoryWith.current(tick, on)
+    if (!changed) return false
+    makeOwnBoard({ place: screen, home: screen, changed, from: t('boards.factory.name'), name: t('boards.name.blank') })
+    return true
+  }
+  return {
+    own,
+    lock,
+    factoryWith,
+    change,
+    /** A panel record's api with the board's own entries read from the board in use and written to it. */
+    api: <A extends { stateOf: (id: P) => PanelState; setPanelState: (id: P, s: PanelState) => void }>(api: A): A =>
+      framed
+        ? {
+            ...api,
+            stateOf: (id: P) => {
+              const widget = widgetOf[id]
+              return own && widget != null ? (boardHas(own, widget) ? 'docked' : 'removed') : api.stateOf(id)
+            },
+            setPanelState: (id: P, s: PanelState) => {
+              if (!change(id, s !== 'removed')) api.setPanelState(id, s)
+            },
+          }
+        : api,
+    /** ⊞ Reset: the window's record back to stock and, from a board of the operator's own, the factory board on screen
+     *  again (the board is kept). Not while boards are locked, as any switch. */
+    reset: (resetRecord: () => void) => {
+      if (own && lock) return refuseLocked(lock)
+      resetRecord()
+      if (own) showBoard(screen, factoryBoards(screen)[0].id)
+    },
+    /** The board control for the tools row. `current`: the board the frame draws now. */
+    control: (current: Board) => (
+      <BoardControl
+        place={screen}
+        home={screen}
+        factory={factoryBoards(screen).map((b) => ({ id: b.id, label: t('boards.factory.name') }))}
+        factorySegments={false}
+        copyName={t('boards.name.blank')}
+        current={current}
+        locked={lock}
+        onUnlock={() => setUnlocked(true)}
+      />
+    ),
+  }
 }
 
 /** A digital screen's radio line (see the header): each group its screen's own element. */

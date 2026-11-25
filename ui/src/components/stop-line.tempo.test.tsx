@@ -15,6 +15,7 @@ import { Conversation } from './Conversation'
 import { TempoFrame } from './TempoFrame'
 import { TEMPO_BOARD } from '../features/widgets/digital/digitalBoards'
 import { snap } from './stop-line.testkit'
+import { resetBoards, showEmptyOwnBoard } from './ownBoard.testkit'
 import type { Settings } from '../types'
 
 vi.mock('../api', async (importOriginal) =>
@@ -138,6 +139,19 @@ describe('THE STOP LINE ON TEMPO', () => {
   )
   it('the sweep reads a real board: it holds every widget of Tempo’s board', () => {
     expect(WIDGETS.sort()).toEqual(['radioLine', 'tempoBandActivity', 'tempoConversation', 'tempoStations', 'waterfall'])
+  })
+  it('on a board of the operator’s own with EVERY widget taken off it: Stop TX and Tune in the frame’s strip, as on the factory board', () => {
+    resetBoards()
+    showEmptyOwnBoard('tempo')
+    for (const peer of [null, 'W1ABC']) {
+      render(frame(peer, []))
+      expect([...document.querySelectorAll('main.board-frame[data-frame="tempo"] .board-widget')], 'the board on screen is not the empty one').toEqual([])
+      holdsTheLine(`Tempo's frame on an empty board of the operator's own, ${peer ?? 'launchpad'}`)
+      expect(document.querySelector('main.board-frame[data-frame="tempo"] > .cockpit-txstrip .op-btn.stop')).not.toBeNull()
+      expect(document.querySelector('main.board-frame[data-frame="tempo"] > .cockpit-txdock'), 'the dock went with the board').not.toBeNull()
+      cleanup()
+    }
+    resetBoards()
   })
   it.each([[[]] as [string[]], ...WIDGETS.map((w) => [[w]] as [string[]]), [WIDGETS]])('in its board frame, with %j hidden: Stop TX and Tune in the frame’s strip', (hide) => {
     for (const peer of [null, 'W1ABC']) {
