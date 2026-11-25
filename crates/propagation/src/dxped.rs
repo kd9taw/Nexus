@@ -79,6 +79,8 @@ pub struct DxpeditionPlan {
     pub entity: String,
     pub grid: Option<String>,
     pub start_unix: i64,
+    /// EXCLUSIVE: the first instant it is no longer on the air. An announcement names its last
+    /// day; the calendar parser stores the instant after that day (`live::dxped`).
     pub end_unix: i64,
     pub bands: Vec<Band>,
     /// Announced modes (e.g. "CW","SSB","FT8") from the calendar source.
@@ -94,7 +96,7 @@ pub struct DxpeditionPlan {
 
 impl DxpeditionPlan {
     pub fn active(&self, now: i64) -> bool {
-        now >= self.start_unix && now <= self.end_unix
+        now >= self.start_unix && now < self.end_unix
     }
     fn latlon(&self) -> Option<(f64, f64)> {
         self.grid.as_deref().and_then(maidenhead_to_latlon)
