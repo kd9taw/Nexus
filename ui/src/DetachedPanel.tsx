@@ -18,7 +18,7 @@ import { BestTimesCardHost } from './components/BestTimesCard'
 import { ContestSetupHost } from './components/ContestSetupWizard'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { t } from './i18n'
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
@@ -118,6 +118,7 @@ import { OPERATE_PANELS, usePanelLayout } from './features/panelState'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
+import { stageAppWidgetData } from './features/widgets/appLent'
 import { ShellSlotHost } from './shell/shellSlots'
 import { surfaceGet, surfaceSet } from './features/windowScope'
 import { readEnabledModes, readFeatureOn } from './useFeatures'
@@ -513,6 +514,13 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     if (spot.freqMhz != null) apply(workSpot(mode, spot.freqMhz, spot.band, spot.call))
     else qsyBand(spot.band)
   }
+  // WHAT THIS WINDOW LENDS A BOARD'S SHARED PANELS (features/widgets/appLent) needs handlers that stay the same
+  // function from render to render: a lend with a new handler is a new lend, and wakes every panel. Each calls
+  // the handler of the render on screen. Work moves the rig and Point the rotator; neither keys anything.
+  const workSpotLive = useRef(onWorkSpot)
+  workSpotLive.current = onWorkSpot
+  const lentWorkSpot = useCallback((spot: SpotTarget) => void workSpotLive.current(spot), [])
+  const lentPoint = useCallback((call: string) => void pointRotatorAtCall(call).catch(() => {}), [])
   // THIS WINDOW'S BOARD PATHS, named so the boards and the Connect boxes share them. The Needed
   // board's work (below, its arm) and the POTA/SOTA board's hunt: the atomic workSpot, whose
   // snapshot nav-hint (workTick) makes the MAIN window follow to the matching cockpit — this
@@ -1187,6 +1195,25 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // cockpit as it stood before the frame, in which the Tx1–Tx6 machine was a pane that could be
     // ticked away and closed. The frame's widgets are self-fed, so this window stages what App stages
     // for them: the radio and the FT slices, from this window's own snapshot, needs and band plan.
+    // …and what a shared panel (a Conditions box) on the board draws over, as App lends its own windows' boards:
+    // this window's station, its propagation, its needs and its handlers. Kept while nothing in it changed.
+    stageAppWidgetData({
+      myGrid: snap.mygrid ?? '',
+      stationPowerW: settings?.stationPowerW ?? null,
+      antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
+      theme,
+      stations: snap.stations ?? [],
+      prop,
+      needByCall,
+      needAlerts: gatedAlerts,
+      amp: snap.radio.amp ?? null,
+      radioOnAir: isOnAir(snap.radio),
+      rigBand: snap.radio.band ?? null,
+      fieldDay: snap.fieldDay ?? null,
+      activation: { act: snap.activation ?? null, logTick: snap.logTick },
+      onWorkSpot: lentWorkSpot,
+      onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined,
+    })
     stageRadio(snap.radio)
     stageFtSlices(
       ftSlicesFrom(

@@ -59,7 +59,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
+import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
 import { CW_BOARD, CW_BOARD_RIG_SCOPE, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
 import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
@@ -439,6 +439,21 @@ const CW_MENU = CW_PANEL_IDS.filter((id) => !isBoxId(id))
 
 /** Where the board frame's head heights are kept, per window (components/radioScreen). */
 const CW_HEAD_FILL_KEY = 'nexus.cw.headFill'
+/** The ⊞ Panels ticks that keep each of the frame's panes on the board: off the board once every one of them is
+ *  unticked (the panel record keeps the cockpit's own ids). A frame pane not listed has no tick. Read where the board
+ *  is made, and only there: the cockpit hands the board every pane it can build, ticked or not. */
+const CW_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly CwPanelId[]>>> = {
+  radioScope: ['scope'],
+  decode: ['decode'],
+  sent: ['sent'],
+  bandSpots: ['bandActivity'],
+  copilot: ['copilot'],
+  spots: ['spots'],
+  needed: ['needed'],
+  lastContacts: ['recent'],
+  stats: ['stats'],
+  txMetersPane: ['txMetersPane'],
+}
 /** The panes that ship shown in the frame though the cockpit ships them hidden (PhoneCockpit's, for the same reason). */
 const FRAME_STOCK_ON: readonly CwPanelId[] = ['spots', 'recent']
 
@@ -1848,6 +1863,10 @@ export function CwCockpit({
   // `.cw-lower` JSX, hoisted because the region's column budget (maxCols) depends on them.
   // The four station-conditional ones read the SAME booleans the ⊞ menu was built from
   // (up at the panelHost spec), so the menu cannot claim one thing and the region another.
+  // IN THE BOARD FRAME A PANE IS BUILT WHENEVER THE COCKPIT CAN BUILD IT, whatever is ticked: which panes are on
+  // the board is the board's alone (the ticks are applied to the board, below at `board`), so a pane a board places
+  // is never without its element. `inFrame(tick, can)`: in the frame what the station allows, else the tick's own rule.
+  const inFrame = (ticked: boolean, can = true) => (framed ? can : ticked)
   const hasDecodePane = shown('decode')
   const hasSentPane = shown('sent') && sent.length > 0
   const hasScopeCtlPane = shown('scopeCtl') && (civScope || flexScope)
@@ -2038,7 +2057,7 @@ export function CwCockpit({
     </>
   )
 
-  const decodePane = hasDecodePane ? (
+  const decodePane = inFrame(hasDecodePane) ? (
     <CockpitPaneFrame title={t('cw.pane.decode.title')} paneId="decode" weight={3} actions={decodeActions} {...closeProps('decode')}>
       <div className="cw-decode panel" title={t('cw.decode.title', { window: AI_WINDOW_HZ })}>
         {unassisted ? (
@@ -2072,7 +2091,7 @@ export function CwCockpit({
     </CockpitPaneFrame>
   ) : null
 
-  const sentPane = hasSentPane ? (
+  const sentPane = inFrame(hasSentPane, sent.length > 0) ? (
     <CockpitPaneFrame title={t('cw.pane.sent.title')} paneId="sent" fit="content" {...closeProps('sent')}>
       {/* No head row: it held ONE span reading "SENT ▲" under a frame head reading "Sent", and
           what makes the echo readable as YOUR transmissions at a glance is the accent stripe
@@ -2252,7 +2271,7 @@ export function CwCockpit({
 
   // One element per pane (layout L3): ⊞ Arrange places each where the operator put it.
   /* CW spot band-activity strip; ⧉ pops the vertical band map into its own window. */
-  const bandPane = hasBandPane && onWorkSpot ? (
+  const bandPane = inFrame(hasBandPane) && onWorkSpot ? (
         <CockpitPaneFrame title={t('cw.pane.bandActivity.title')} paneId="bandActivity" fit="content" {...closeProps('bandActivity')}>
           <BandStrip
             band={snap.radio.band}
@@ -2280,7 +2299,7 @@ export function CwCockpit({
   /* CW copilot — decoded-call chips + (Guided) the next-step prompt. Configurable for
      new hams (Guided: plain-English prompts + the next key highlighted) vs experienced
      ops (Expert: just the chips). Nothing here transmits — the operator always keys. */
-  const copilotPane = hasCopilotPane ? (
+  const copilotPane = inFrame(hasCopilotPane) ? (
         <CockpitPaneFrame title={t('cw.pane.copilot.title')} paneId="copilot" fit="content" {...closeProps('copilot')}>
           <div className="cw-copilot panel expert">
             <div className="cw-copilot-chips">
@@ -2422,7 +2441,7 @@ export function CwCockpit({
   const metersSplit = (TX_METERS_PANE_WEIGHT.cw + 1) / 2
   const metersFrameRef = useRef<HTMLElement>(null)
   const spotsPane =
-    hasSpotsPane && spotsBoard ? (
+    inFrame(hasSpotsPane) && spotsBoard ? (
       <CockpitPaneFrame
         title={t('cw.pane.spots.title')}
         paneId="spots"
@@ -2442,7 +2461,7 @@ export function CwCockpit({
       </CockpitPaneFrame>
     ) : null
   const neededPane =
-    hasNeededPane && neededBoard ? (
+    inFrame(hasNeededPane) && neededBoard ? (
       <CockpitPaneFrame
         title={t('cw.pane.needed.title')}
         paneId="needed"
@@ -2488,7 +2507,7 @@ export function CwCockpit({
       />
     ) : null
   const paneEls: Partial<Record<CwPanelId, React.ReactNode>> = {
-    txMetersPane: hasMetersPane ? (
+    txMetersPane: inFrame(hasMetersPane, host != null) ? (
       <TxMetersPane
         radio={snap.radio}
         paneRef={metersFrameRef}
@@ -3356,15 +3375,15 @@ export function CwCockpit({
     filterDsp: filterDspPane,
     levels: levelsPane,
     contact: contactPane,
-    radioScope: shown('scope') ? scopeSectionEl(true) : null,
+    radioScope: scopeSectionEl(true),
     decode: decodePane,
     sent: sentPane,
     bandSpots: bandPane,
     copilot: copilotPane,
     spots: spotsPane,
     needed: neededPane,
-    lastContacts: hasRecentPane ? recentPane : null,
-    stats: shown('stats') ? statsPane : null,
+    lastContacts: host != null ? recentPane : null,
+    stats: statsPane,
     txMetersPane: paneEls.txMetersPane ?? null,
     // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the
     // pane region draws (each box's picker, ✕ and body unchanged).
@@ -3374,7 +3393,9 @@ export function CwCockpit({
     })(),
   }
   const [headFill, setHeadFill] = useHeadFill(CW_HEAD_FILL_KEY)
-  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
+  // WHAT IS ON THE BOARD: the factory board, less the panes the cockpit cannot build now and the ones the operator
+  // ticked off in ⊞ Panels (`CW_FRAME_TICKS`). The ticks are read HERE and nowhere in what the cockpit hands over.
+  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (CW_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
   const hiddenReadouts = readouts.hidden
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))

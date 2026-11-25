@@ -122,7 +122,7 @@ import { rotorPointAt } from './rotorPointAt'
 import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
+import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
 import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
 import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
@@ -323,6 +323,23 @@ const PHONE_MENU = PHONE_PANEL_IDS.filter((id) => !isBoxId(id))
 
 /** Where the board frame's head heights are kept, per window (components/radioScreen). */
 const PHONE_HEAD_FILL_KEY = 'nexus.phone.headFill'
+/** The ⊞ Panels ticks that keep each of the frame's panes on the board: off the board once every one of them is
+ *  unticked (the panel record keeps the cockpit's own ids; Levels holds the Receiver's and the Transmitter's levels,
+ *  each group under its own tick). A frame pane not listed has no tick. Read where the board is made, and only there:
+ *  the cockpit hands the board every pane it can build, ticked or not. */
+const PHONE_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly PhonePanelId[]>>> = {
+  radioScope: ['scope'],
+  filterDsp: ['receiver'],
+  levels: ['receiver', 'transmitter'],
+  bandSpots: ['bandActivity'],
+  spots: ['spots'],
+  needed: ['needed'],
+  rigscope: ['rigscope'],
+  freedv: ['freedv'],
+  lastContacts: ['recent'],
+  stats: ['stats'],
+  txMetersPane: ['txMetersPane'],
+}
 /** The panes that ship shown in the frame though the cockpit ships them hidden (see `withFrameStock`). */
 const FRAME_STOCK_ON: readonly PhonePanelId[] = ['spots', 'recent']
 
@@ -1714,6 +1731,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   //
   // ⚠️ THE TWO CHAIN PANES HAVE NO CAPABILITY GATE, and that is the ruling rather than an
   // omission: `shown(id)` is the operator's tick and nothing else may take a pane away.
+  // IN THE BOARD FRAME A PANE IS BUILT WHENEVER THE COCKPIT CAN BUILD IT, whatever is ticked: which panes are on
+  // the board is the board's alone (the ticks are applied to the board, below at `board`), so a pane a board places
+  // is never without its element. `inFrame(tick, can)`: in the frame what the station allows, else the tick's own rule.
+  const inFrame = (ticked: boolean, can = true) => (framed ? can : ticked)
   const hasBandPane = onWorkSpot != null && shown('bandActivity')
   // THE VOICE KEYER'S FOLD: the dock's own key (features/keyerFold), never the panel record. The keyer has
   // no id in the pane vocabulary, so no tick of a pane, no ⊞ Undo, no ⊞ Reset and no arrangement reaches it.
@@ -2148,7 +2169,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   }
 
   const bandPane =
-    hasBandPane && onWorkSpot ? (
+    inFrame(hasBandPane) && onWorkSpot ? (
       <CockpitPaneFrame title={t('phone.pane.bandActivity.title')} paneId="bandActivity" fit="content" {...closeProps('bandActivity')}>
         <BandStrip
           band={snap.radio.band}
@@ -2280,7 +2301,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const metersSplit = (TX_METERS_PANE_WEIGHT.phone + 1) / 2
   const metersFrameRef = useRef<HTMLElement>(null)
   const spotsPane =
-    hasSpotsPane && spotsBoard ? (
+    inFrame(hasSpotsPane) && spotsBoard ? (
       <CockpitPaneFrame
         title={t('phone.pane.spots.title')}
         paneId="spots"
@@ -2300,7 +2321,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       </CockpitPaneFrame>
     ) : null
   const neededPane =
-    hasNeededPane && neededBoard ? (
+    inFrame(hasNeededPane) && neededBoard ? (
       <CockpitPaneFrame
         title={t('phone.pane.needed.title')}
         paneId="needed"
@@ -2336,7 +2357,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // strip's call field through the same hand-off the Needed board's click uses, and nothing else.
   // It renders only where the host offers it (`freedvPane`, the station's own window), which may
   // change the station's settings, so its one settings action is always offered there.
-  const freedvPaneEl = hasFreedvPane ? (
+  const freedvPaneEl = inFrame(hasFreedvPane, freedvPane === true) ? (
     <CockpitPaneFrame title={t('phone.pane.freedv.title')} paneId="freedv" {...closeProps('freedv')}>
       <div className={feedWrap('freedv')}>
         <FreedvPane freedv={snap.freedv} control onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })} />
@@ -2354,7 +2375,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       {/* Rig scope controls (native Icom CI-V only) — drive the RADIO's real panadapter: ref sets
           weak-signal visibility. The radio's span is the scope's own span chips (RF_SPANS), the one
           control that sets it, so it is not offered a second time here. */}
-      {hasRigScopePane && civScope && (
+      {inFrame(hasRigScopePane) && civScope && (
         <CockpitPaneFrame title={t('phone.pane.rigscope.title')} paneId="rigscope" fit="content" {...closeProps('rigscope')}>
           <div className="ph-rigscope" role="group" aria-label={t('phone.rigScope.aria')}>
             <span className="ph-rigscope-lbl" title={t('phone.rigScope.title')}>
@@ -2379,7 +2400,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
       {/* FlexRadio SmartSDR panadapter controls — the Flex pan's reference level. Its bandwidth is
           the scope's own span chips, as for an Icom. */}
-      {hasRigScopePane && flexScope && (
+      {inFrame(hasRigScopePane) && flexScope && (
         <CockpitPaneFrame title={t('phone.pane.rigscope.title')} paneId="rigscope" fit="content" {...closeProps('rigscope')}>
           <div className="ph-rigscope" role="group" aria-label={t('phone.flexPan.aria')}>
             <span className="ph-rigscope-lbl" title={t('phone.flexPan.title')}>
@@ -2889,7 +2910,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       />
     ) : null
   const paneEls: Partial<Record<PhonePanelId, React.ReactNode>> = {
-    txMetersPane: hasMetersPane ? (
+    txMetersPane: inFrame(hasMetersPane, host != null) ? (
       <TxMetersPane
         radio={snap.radio}
         paneRef={metersFrameRef}
@@ -3504,7 +3525,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   // FILTER AND DSP: the receive chain's passband and DSP groups under the filter's shape. The Receiver tick's (its
   // ✕ is the one here); the chain's front end and audio groups stand in Levels.
-  const filterDspPane = framed && hasReceiverPane ? (
+  const filterDspPane = framed ? (
     <CockpitPaneFrame
       title={t('radio.pane.filterDsp.title')}
       paneId="filterDsp"
@@ -3532,7 +3553,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // a transmit level is never beside a receive level with nothing saying which is which. Each group is its chain
   // pane's (the Receiver tick, the Transmitter tick and its ✕).
   const levelsPane =
-    framed && (hasReceiverPane || hasTransmitterPane) ? (
+    framed ? (
       <CockpitPaneFrame title={t('radio.pane.levels.title')} paneId="levels">
         <div className="radio-col">
           {hasReceiverPane && (
@@ -3870,14 +3891,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     filterDsp: filterDspPane,
     levels: levelsPane,
     contact: contactPane,
-    radioScope: shown('scope') ? scopeSectionEl(true) : null,
+    radioScope: scopeSectionEl(true),
     bandSpots: bandPane,
     spots: spotsPane,
     needed: neededPane,
-    rigscope: hasRigScopePane ? rigscopePane : null,
+    rigscope: civScope || flexScope ? rigscopePane : null,
     freedv: freedvPaneEl,
-    lastContacts: hasRecentPane ? recentPane : null,
-    stats: shown('stats') ? statsPane : null,
+    lastContacts: host != null ? recentPane : null,
+    stats: statsPane,
     txMetersPane: paneEls.txMetersPane ?? null,
     // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the
     // pane region draws (each box's picker, ✕ and body unchanged).
@@ -3887,7 +3908,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     })(),
   }
   const [headFill, setHeadFill] = useHeadFill(PHONE_HEAD_FILL_KEY)
-  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
+  // WHAT IS ON THE BOARD: the factory board, less the panes the cockpit cannot build now and the ones the operator
+  // ticked off in ⊞ Panels (`PHONE_FRAME_TICKS`). The ticks are read HERE and nowhere in what the cockpit hands over.
+  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
   const hiddenReadouts = readouts.hidden
   const board = useMemo(() => {
     const on = new Set(shownKey.split(','))

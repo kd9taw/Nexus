@@ -339,6 +339,9 @@ export function Js8Cockpit({
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: Js8PanelId) => (host ? host.shown(id) : !JS8_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: Js8PanelId) => framed || shown(id)
   // The pane's own ✕ — now routed through panelHost like every other cockpit's, so the five
   // hand-rolled `setPanelState(..., 'removed')` calls this cockpit shipped with cannot drift
   // from the ⊞ tick. Same act, same record; `{}` with no panel host.
@@ -1204,7 +1207,7 @@ export function Js8Cockpit({
   // THE RF SCOPE PANE — the radio's own panadapter, hidden until ticked (RF_SCOPE_PANEL_ID). Placed
   // like any region pane (it heads the leading column in the stock grouping); display only, it hosts
   // no stop control and no sender (THE STOP LINE).
-  const rfScopePane = shown('rfScope') && (
+  const rfScopePane = built('rfScope') && (
     <RfScopePane
       closeProps={closeProps('rfScope')}
       dialMhz={snap?.radio.dialMhz ?? 0}
@@ -1522,7 +1525,8 @@ export function Js8Cockpit({
   )
 
   // THE STATS PANE over the log pane: what the log holds for the call the strip reports, settled.
-  const statsPane = snap && paneShown('stats') && (
+  // In the frame it follows the call in the dock's log box, so it is built while that box stands, its own tick aside.
+  const statsPane = snap && (framed ? shown('log') : paneShown('stats')) && (
     <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={JS8} logTick={snap.logTick} />
   )
 
@@ -2025,7 +2029,7 @@ export function Js8Cockpit({
           fields={offsetsEl}
         />
       ) : null,
-      waterfall: shown('scope') ? waterfallEl : null,
+      waterfall: built('scope') ? waterfallEl : null,
       rfScope: rfScopePane || null,
       js8Rx: (
         <CockpitPaneFrame title={t('js8.panel.activity')} paneId="activity" actions={rxMenu} {...closeProps('activity')}>
@@ -2059,7 +2063,7 @@ export function Js8Cockpit({
           </div>
         </CockpitPaneFrame>
       ) : null,
-      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
       stats: statsPane || null,
     }
     const queueEmpty = !js8 || js8.queue.length === 0

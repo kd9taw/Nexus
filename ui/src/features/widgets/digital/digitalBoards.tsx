@@ -5,10 +5,11 @@
 // WHAT IT GUARANTEES
 //   · ONE FRAME PER WIDGET (`renderDigitalWidget`): the cockpit's own pane where the frame hands one over
 //     (digitalFrame), drawn bare, since the cockpit's pane frame draws its title bar and box (the waterfall and RTTY's
-//     tuning scope, which draw no frame, in a pane box as FT's waterfall is, `.digital-pane-box`); a frame-only id the frame
-//     does not hand over draws nothing (never FT's self-fed radio line or waterfall on another mode's screen); a box
-//     widget (Spots, Needed) in the box frame it has everywhere (features/widgets/WidgetView); any other widget in its
-//     own frame or the one box it stands in, `.board-pane`.
+//     tuning scope, which draw no frame, in a pane box as FT's waterfall is, `.digital-pane-box`); a shared panel (a
+//     Conditions box) the frame hands no element for in the box frame it has everywhere, over what the window lends
+//     (features/widgets/WidgetView); a frame-only cockpit widget the frame does not hand over draws nothing (never
+//     FT's self-fed radio line or waterfall on another mode's screen); any other widget in its own frame or the one
+//     box it stands in, `.board-pane`.
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the registry's
 //     guard): TX On, Tune, ATU, Stop TX, the mode's arming switches and abort, the keys, the send line, the latches,
 //     Esc Stop and the log box are the frame's own strip and dock, never a board's.
@@ -87,10 +88,12 @@ function DigitalFrameItem({ widget, instance }: { widget: string; instance: stri
       <>{own}</>
     )
   }
-  if (isDigitalFramePane(widget)) return null
   const entry = widgetById(widget)
   if (!entry) return null
+  // A shared panel (a Conditions box) the frame hands no element of its own for: the box, over what the window lends,
+  // as on every other board. Spots and Needed are the two a frame may fill itself (opened on the screen's own mode).
   if (entry.source === 'box') return <WidgetView id={widget} instance={instance} />
+  if (isDigitalFramePane(widget)) return null
   const Widget = entry.component
   const body = <Widget instance={instance} />
   return entry.ownFrame ? (

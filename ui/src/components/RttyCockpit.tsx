@@ -395,6 +395,9 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: RttyPanelId) => (host ? host.shown(id) : !RTTY_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: RttyPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: RttyPanelId) => (host ? host.closeProps(id) : {})
   // THE DIVIDER BETWEEN THE TRANSCRIPT AND THE LOG STRIP (layout L6): the two fill frames share
@@ -1563,10 +1566,10 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
         />
       ) : null,
-      waterfall: shown('scope') ? waterfallEl : null,
-      rttyTuning: shown('tuning') ? <div className="rtty-tuning-cell">{tuningScope(closeProps('tuning'), true)}</div> : null,
-      rfScope: shown('rfScope') ? rfScopeEl : null,
-      rttyStream: shown('stream') ? (
+      waterfall: built('scope') ? waterfallEl : null,
+      rttyTuning: built('tuning') ? <div className="rtty-tuning-cell">{tuningScope(closeProps('tuning'), true)}</div> : null,
+      rfScope: built('rfScope') ? rfScopeEl : null,
+      rttyStream: built('stream') ? (
         <CockpitPaneFrame title={t('rtty.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
           <div className="cw-decode rtty-stream" title={t('rtty.stream.title')}>
             <div className="cw-decode-head">
@@ -1600,8 +1603,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           </div>
         </CockpitPaneFrame>
       ) : null,
-      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
-      stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
+      recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
     }
     const strip = snap ? (
       <DigitalStrip

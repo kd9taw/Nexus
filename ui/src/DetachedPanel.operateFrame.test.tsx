@@ -82,6 +82,8 @@ import { DetachedPanel } from './DetachedPanel'
 import { ALL_PANEL_VOCABULARIES, OPERATE_PANELS, OPERATE_PANEL_IDS, coercePanelLayout, panelStorageKey, type PanelState } from './features/panelState'
 import { surfaceSet } from './features/windowScope'
 import { resetWidgetStores } from './features/widgets/widgets.testkit'
+import { appLentWidgetData } from './features/widgets/appLent'
+import * as api from './api'
 import { t } from './i18n'
 
 vi.setConfig({ testTimeout: 60_000 })
@@ -205,6 +207,33 @@ describe('⊞ Panels in the pop-out', () => {
     expect(screen.getByRole('checkbox', { name: 'Band Activity' })).toBeTruthy()
     // Nothing in the tools row keys or stops.
     for (const [label, name] of TX_CONTROLS) expect(screen.getAllByRole('button', { name }).some((b) => row!.contains(b)), label).toBe(false)
+  })
+})
+
+describe('the FT pop-out lends its board\'s shared panels this window\'s own data', () => {
+  it('a Conditions box placed on the board would draw here: the station, its handlers, and the same object poll after poll', async () => {
+    let push: (s: unknown) => void = () => {}
+    vi.mocked(api.subscribeSnapshot).mockImplementation(((cb: (s: unknown) => void) => {
+      push = cb
+      cb(SNAP)
+      return () => {}
+    }) as never)
+    await open('roster', [])
+    const first = appLentWidgetData()
+    expect(first, 'nothing is lent in the pop-out').not.toBeNull()
+    expect(first!.myGrid).toBe('EN61')
+    expect(first!.rigBand).toBe('20m')
+    expect(first!.radioOnAir).toBe(false)
+    expect(typeof first!.onWorkSpot).toBe('function')
+    // Three polls that change nothing (each a new object graph, as the bridge decodes them): the same lend.
+    for (let i = 0; i < 3; i++) {
+      await act(async () => push(JSON.parse(JSON.stringify(SNAP))))
+      expect(appLentWidgetData(), 'an unchanged poll replaced the lend').toBe(first)
+    }
+    // A change the panels read is a new lend.
+    await act(async () => push({ ...JSON.parse(JSON.stringify(SNAP)), radio: { ...SNAP.radio, band: '40m' } }))
+    expect(appLentWidgetData()!.rigBand).toBe('40m')
+    expect(appLentWidgetData()).not.toBe(first)
   })
 })
 

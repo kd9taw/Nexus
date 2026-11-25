@@ -28,6 +28,7 @@ import { layoutForTier, type BoardCell, type BoardItem, type BoardLayout, type B
 import type { Board } from '../../boards/boardSchema'
 import { t } from '../../../i18n'
 import { widgetById } from '../registry'
+import { isBoxId } from '../../panelState'
 import { CARD_LINE_KEY } from './FtWidgets'
 import { WidgetView } from '../WidgetView'
 import { useFtFrame } from './ftFrame'
@@ -200,14 +201,15 @@ export function renderFtWidget({ item }: BoardItemContext, scope = 'ft'): ReactN
   )
 }
 
-/** A shared widget kept from one of FT's boxes: the frame's own box where it gives one (its title, picker and ✕),
- *  else the widget in its box frame. Its body asks the Conditions feeds while it is mounted, so it is drawn only
- *  while FT is the screen on screen (a hidden FT must not keep them asking); its place on the board stays, so
- *  nothing beside it moves or remounts when FT is shown again. */
+/** A shared widget on FT's board. Kept from one of FT's six boxes (its key is that box's): the frame's own box where
+ *  it gives one (its title, picker and ✕). Under any other key (a panel placed on the board), and where the frame
+ *  gives no box: the widget in its box frame, over what the window lends. Its body asks the Conditions feeds while
+ *  it is mounted, so it is drawn only while FT is the screen on screen (a hidden FT must not keep them asking); its
+ *  place on the board stays, so nothing beside it moves or remounts when FT is shown again. */
 function FtBoxWidget({ box, id, instance }: { box: string; id: string; instance: string }) {
   const frame = useFtFrame()
   if (frame.active === false) return null
-  return frame.renderBox ? <>{frame.renderBox(box, id)}</> : <WidgetView id={id} instance={instance} />
+  return frame.renderBox && isBoxId(box) ? <>{frame.renderBox(box, id)}</> : <WidgetView id={id} instance={instance} />
 }
 
 /** A tabbed cell's tab: the widget's title. */

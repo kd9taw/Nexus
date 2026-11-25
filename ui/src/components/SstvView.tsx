@@ -669,6 +669,9 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: SstvPanelId) => (host ? host.shown(id) : !SSTV_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: SstvPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: SstvPanelId) => (host ? host.closeProps(id) : {})
   // THE LARGE TX METERS PANE: ships hidden, so with no panel record it stays hidden (CW's and Phone's rule).
@@ -2045,7 +2048,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             </div>
           </div>
     </>
-  const galleryPane = shown('gallery') ? (
+  const galleryPane = built('gallery') ? (
         <CockpitPaneFrame
           title={t('sstv.panel.gallery')}
           paneId="gallery"
@@ -2147,7 +2150,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           </div>
         </CockpitPaneFrame>
   ) : null
-  const composePane = shown('txcompose') ? (
+  const composePane = built('txcompose') ? (
         <CockpitPaneFrame title={t('sstv.panel.txcompose')} paneId="txcompose" fit="content" {...closeProps('txcompose')}>
           {/* Unnamed section: the frame above is the landmark ("Transmit"); the wrapper
               stays for its column layout, with `.pane-body > .panel` stripping the
@@ -2581,7 +2584,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         />
       ) : null,
       // The waterfall alone: the receiver's words stand in the Receive pane, so the head's row is all picture.
-      waterfall: shown('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
+      waterfall: built('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
       sstvReceive: (
         <CockpitPaneFrame title={t('sstv.stage.aria')} paneId="sstvReceive">
           {/* The receive controls as the pane's first row, which wraps (in a pane head they ran past its edge at
@@ -2601,11 +2604,11 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       ),
       sstvGallery: galleryPane,
       sstvComposer: composePane,
-      rfScope: shown('rfScope') ? (
+      rfScope: built('rfScope') ? (
         <RfScopePane closeProps={closeProps('rfScope')} dialMhz={snap?.radio.dialMhz ?? 0} keyed={sending || (snap?.radio.tuning ?? false)} theme={theme} active={active} privilegeMode={snap?.radio.operatingMode} />
       ) : null,
       // In the board the pane fills its widget box; its share of the column is the board item's weight (SSTV_BOARD).
-      txMetersPane: hasMetersPane && snap ? <TxMetersPane radio={snap.radio} weight={1} close={closeProps('txMetersPane')} digital /> : null,
+      txMetersPane: host != null && snap ? <TxMetersPane radio={snap.radio} weight={1} close={closeProps('txMetersPane')} digital /> : null,
       spotsBoard: null,
       neededBoard: null,
     }

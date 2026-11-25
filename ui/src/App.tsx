@@ -110,6 +110,7 @@ import type { BoxSource, RailLink } from './components/panes/CockpitBox'
 import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRailSwitch'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
+import { stageAppWidgetData } from './features/widgets/appLent'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
@@ -3606,6 +3607,10 @@ function App() {
     onWorkSpot: handleWorkMapSpot,
     onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? handlePointAntenna : undefined,
   }
+  // …AND THE SHARED PANELS ON A BOARD ARE LENT THE SAME (features/widgets/appLent): a Conditions box placed on any
+  // board in this window draws over this object. It is kept while nothing in it changed, so a poll that changed
+  // nothing wakes no panel.
+  stageAppWidgetData(boxSource)
   // THE FEEDS, SELF-FED (features/selfFed/feeds): the Spots, POTA/SOTA and Needed boards that the boxes,
   // the rail and the Phone and CW cockpits' Spots and Needed panes draw, read from their store.
   stageFeedBoards({

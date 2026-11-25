@@ -209,6 +209,9 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: PskPanelId) => (host ? host.shown(id) : !PSK_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: PskPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: PskPanelId) => (host ? host.closeProps(id) : {})
   // THE DIVIDER BETWEEN THE TRANSCRIPT AND THE LOG STRIP (layout L6) — RTTY's, for the same shell:
@@ -1044,9 +1047,9 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
         />
       ) : null,
-      waterfall: shown('scope') ? waterfallEl : null,
-      rfScope: shown('rfScope') ? rfScopeEl : null,
-      pskStream: shown('stream') ? (
+      waterfall: built('scope') ? waterfallEl : null,
+      rfScope: built('rfScope') ? rfScopeEl : null,
+      pskStream: built('stream') ? (
         <CockpitPaneFrame title={t('psk.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
           <div className="cw-decode psk-stream" title={t('psk.stream.title')}>
             <div className="cw-decode-head">
@@ -1080,8 +1083,8 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           </div>
         </CockpitPaneFrame>
       ) : null,
-      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
-      stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} /> : null,
+      recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} /> : null,
     }
     const strip = snap ? (
       <DigitalStrip

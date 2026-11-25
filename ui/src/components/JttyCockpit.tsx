@@ -262,6 +262,9 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     : null
   // No panel record: every pane at its vocabulary's default — shown, but the RF scope pane.
   const shown = (id: JttyPanelId) => (host ? host.shown(id) : !JTTY_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: JttyPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: JttyPanelId) => (host ? host.closeProps(id) : {})
   const wfRef = useRef<HTMLDivElement>(null)
@@ -695,7 +698,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // THE RF SCOPE PANE — the radio's own panadapter, hidden until ticked (JTTY_PANELS ships it
   // hidden); it heads the leading column, JS8's place for it. Display only: no stop control, no
   // sender.
-  const rfScopePane = shown('rfScope') ? (
+  const rfScopePane = built('rfScope') ? (
     <RfScopePane
       key="rfScope"
       closeProps={closeProps('rfScope')}
@@ -709,7 +712,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
 
   // ALL DECODES — WSJT-X's left pane: every message, where it started. Its head holds the decoder's
   // controls and the two display options; none touches PTT.
-  const allPane = shown('all') ? (
+  const allPane = built('all') ? (
     <CockpitPaneFrame key="all" title={t('jtty.pane.all.title')} paneId="all" {...closeProps('all')}>
       <div className="cw-decode jtty-pane" title={t('jtty.pane.all.hint')}>
         <div className="cw-decode-head">
@@ -760,7 +763,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   ) : null
 
   // QSO FREQUENCY — WSJT-X's right pane: the messages first heard within F Tol of Rx.
-  const rxPane = shown('rx') ? (
+  const rxPane = built('rx') ? (
     <CockpitPaneFrame key="rx" title={t('jtty.pane.rx.title')} paneId="rx" {...closeProps('rx')}>
       <div className="cw-decode jtty-pane" title={t('jtty.pane.rx.hint')}>
         <div className="cw-decode-text jtty-lines" ref={rxPin.ref} onScroll={rxPin.onScroll}>
@@ -1188,7 +1191,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           fields={rxControls}
         />
       ) : null,
-      waterfall: shown('scope') ? waterfallEl : null,
+      waterfall: built('scope') ? waterfallEl : null,
       rfScope: rfScopePane,
       jttyAll: allPane,
       jttyQso: rxPane,
