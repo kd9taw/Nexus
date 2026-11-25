@@ -67,6 +67,17 @@ export interface CockpitTxStripProps {
   /** A SCREEN'S LAST GROUP, at the line's end (Phone's and CW's rotator readout and its Point in a board frame): after
    *  the meters, its own width. It neither keys nor stops a transmission. */
   tail?: ReactNode
+  /** A SCREEN'S ARMING SWITCHES, in a board frame (RTTY's Auto, Run CQ and Answer; Tempo's Call CQ, Heartbeat and Roam):
+   *  the group right after the cluster and before the TX state, as FT's Call CQ and S&P stand after its cluster. Always
+   *  drawn by the screen that passes it, each control greyed with its reason when it cannot act, so the strip's lines
+   *  never depend on state and the cluster keeps its place. Omitted: the strip is exactly what it was. */
+  lead?: ReactNode
+  /** ATU IN ITS SLOT ALWAYS (the board frames' strip, FT's rule): drawn where the radio reports no tuner too, disabled
+   *  with the reason, and as wide as its widest face, so Stop TX's left edge never depends on the radio. Omitted: ATU
+   *  is drawn only where the radio reports a tuner, as it always was. */
+  atuAlways?: boolean
+  /** Draw Tune disabled where `onTune` is absent, as `atuAlways` draws ATU (the digital frames: Stop TX in one place). */
+  tuneAlways?: boolean
 }
 
 /**
@@ -88,7 +99,7 @@ export interface CockpitTxStripProps {
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, tail }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
   const needle = useTxMeterStyle() === 'needle'
   // THE SIGN WAITS WITH AN ARMED OVER (the operator's pick "Header ON AIR waits too",
@@ -159,6 +170,13 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
             {radio.txEnabled ? 'TX On' : 'TX Off'}
           </span>
         )}
+        {/* DRAWN, DISABLED, where the screen offers no Tune (`tuneAlways`, APRS without a tuner): Stop TX stands in the
+            same place on every screen. It keys nothing. */}
+        {!onTune && tuneAlways && (
+          <button type="button" className="op-btn tune" disabled title={t('strip.tune.noTuner.title')}>
+            Tune
+          </button>
+        )}
         {onTune && (
           <button
             type="button"
@@ -176,6 +194,11 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
             answers "where did my ATU go?" with nothing. It is the ACTION that is unavailable.
             Disabled on the licence lockout exactly like Tune; every other refusal (TX off, busy)
             comes back from the backend with its reason. */}
+        {onAtuTune && radio.atu == null && atuAlways && (
+          <button type="button" className="op-btn atu" disabled title="No tuner reported by this radio.">
+            <StripFaces faces={['ATU', 'ATU ON']} shown={0} />
+          </button>
+        )}
         {onAtuTune && radio.atu != null && (
           <button
             type="button"
@@ -195,7 +218,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
               atuMenu.offered ? ' Right-click or long-press to switch it out.' : ''
             }`}
           >
-            {radio.atu ? 'ATU ON' : 'ATU'}
+            {atuAlways ? <StripFaces faces={['ATU', 'ATU ON']} shown={radio.atu ? 1 : 0} /> : radio.atu ? 'ATU ON' : 'ATU'}
             {atuMenu.offered && onAtuBypass && (
               <AtuSwitchOutMenu
                 open={atuMenu.open}
@@ -228,6 +251,8 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
         )}
       </div>
       {onTune && tuneHint}
+      {/* The screen's arming switches (`lead`): after the cluster, before the TX state. */}
+      {lead != null && <div className="cockpit-txstrip-extras cockpit-txstrip-lead">{lead}</div>}
       {/* The ON AIR sign reads the arbiter (`isOnAir`), never the FT slot flag alone, so a voice
           over, CW, RTTY, a tune or a key held at the radio all light it; an over armed through the
           stream lights it once the voice keys it (`lit`, above). Paint only. */}
@@ -268,6 +293,21 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
       {onTune && <RadioTuneNote radio={radio} />}
       {onTune && tuneNote}
     </div>
+  )
+}
+
+/** Every face a control can show, stacked in one grid cell with only `shown` seen, so the control is its widest
+ *  face's width in every state (FT's strip does the same, OperateQsoStrip `Faces`). The faces not shown are hidden
+ *  from a screen reader, which hears the one shown. */
+function StripFaces({ faces, shown }: { faces: readonly string[]; shown: number }) {
+  return (
+    <span className="txstrip-faces">
+      {faces.map((f, i) => (
+        <span key={i} className="txstrip-face" data-shown={i === shown ? '' : undefined} aria-hidden={i === shown ? undefined : true}>
+          {f}
+        </span>
+      ))}
+    </span>
   )
 }
 

@@ -16,6 +16,7 @@ vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../registry'
 import { COCKPIT_WIDGETS } from '../cockpitWidgets'
 import { RADIO_WIDGETS } from '../radio/radioWidgets'
+import { DIGITAL_WIDGETS } from '../digital/digitalWidgets'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
 import { controlsIn, txControls } from '../txSweep.testkit'
@@ -31,9 +32,9 @@ vi.setConfig({ testTimeout: 60_000 })
 
 // FT's own widgets: the cockpit list less the Phone and CW radio readouts it also carries.
 // FT's own: the cockpit list less the Phone/CW radio readouts and the Conditions map (each tested with its own).
-// Not FT's: the radio readouts, the Conditions map and the sections' tables (free boards' widgets).
+// Not FT's: the radio readouts, the digital frames' panes, the Conditions map and the sections' tables (free boards' widgets).
 const NOT_FT = new Set(['conditionsMap', 'neededTable', 'spotsTable', 'bandMap', 'otaHunt', 'otaActivate', 'satSchedule', 'satPass', 'satRadio', 'satLog', 'satBirds', 'satGlobe'])
-const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id) && !NOT_FT.has(w.id)).map((w) => w.id)
+const FT_IDS = COCKPIT_WIDGETS.filter((w) => !RADIO_WIDGETS.some((r) => r.id === w.id) && !DIGITAL_WIDGETS.some((d) => d.id === w.id) && !NOT_FT.has(w.id)).map((w) => w.id)
 
 beforeEach(() => {
   localStorage.clear()
@@ -238,8 +239,14 @@ describe('only an FT frame makes one send', () => {
   })
 
   it('the senders stand in the FT frame only; the card, the stats and the recent list anywhere', () => {
-    const senders = WIDGETS.filter((w) => w.transmits === 'starts').map((w) => w.id)
+    // FT's own; the digital frames' senders (Tempo's stations and band activity) are held to their frame below.
+    const senders = WIDGETS.filter((w) => w.transmits === 'starts' && !DIGITAL_WIDGETS.some((d) => d.id === w.id)).map((w) => w.id)
     expect(senders).toEqual(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations'])
+    for (const d of DIGITAL_WIDGETS.filter((w) => w.transmits === 'starts')) {
+      const spec = WIDGET_CATALOG.get(d.id)!
+      for (const f of d.frames) expect(widgetAllowed(spec, f), `${d.id} in ${f}`).toBe(true)
+      for (const f of ['ft', 'phone', 'free'] as const) expect(widgetAllowed(spec, f), `${d.id} in ${f}`).toBe(false)
+    }
     for (const id of senders) {
       const spec = WIDGET_CATALOG.get(id)!
       expect(widgetAllowed(spec, 'ft'), id).toBe(true)

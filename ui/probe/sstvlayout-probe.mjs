@@ -68,7 +68,8 @@ const LANGS = ['en', 'ru']
  *  controls alone (debugging aids). */
 const ONLY = process.env.SSTVLAYOUT_ONLY?.split(':') ?? null
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
-const SEL = 'main.sstv-view'
+// SSTV stands in its board frame (the main window's screen).
+const SEL = 'main.board-frame[data-frame="sstv"]'
 /** The engine's sentence for a dropped picture, long enough to wrap at 175 %. */
 const DROPPED = 'SSTV: the picture was dropped while it waited for the transmitter, because transmit went off.'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -119,6 +120,8 @@ const STOPS = `(async () => {
 const ORDER = `(async () => {
   const s = document.querySelector(${JSON.stringify(SEL)}); const col = s.querySelector('.cockpit-col')
   s.scrollTop = s.scrollHeight; if (col) col.scrollTop = col.scrollHeight
+  // In the board frame a stack scrolls in its own cell: each to its end, as the column was.
+  for (const c of s.querySelectorAll('.board-cell')) c.scrollTop = c.scrollHeight
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const box = (sel) => { const e = s.querySelector(sel); return e ? e.getBoundingClientRect() : null }
   const comp = box('[data-pane="txcompose"]'), gal = box('[data-pane="gallery"]'), met = box('[data-pane="txMetersPane"]'), bar = box(':scope > .sstv-tx-bar')
@@ -178,7 +181,8 @@ const REACH_END = `(async () => {
   const warn = s.querySelector('.sstv-tx-notice.warn')
   if (!warn) alarms.push('the composer warning never appeared')
   else if (!(await reach(warn))) alarms.push('the composer warning is hidden')
-  const alert = s.querySelector(':scope > .sstv-tx-bar [role=alert]')
+  // The bar's alert, or in the board frame the strip's note, where the frame says it.
+  const alert = s.querySelector(':scope > .sstv-tx-bar [role=alert]') ?? s.querySelector(':scope > .cockpit-txstrip .dstrip-note [role=alert]')
   if (!alert) alarms.push('the bar alert never appeared')
   else {
     for (const where of ['top', 'end']) {
@@ -319,12 +323,14 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
     await sleep(1200)
     // Check 5: the waterfall's divider, by real keys.
     m.divider = await (async () => {
-      const at = await evaluate(`(() => { const s = document.querySelector(${JSON.stringify(SEL)}); s.scrollTop = 0; const d = s.querySelector(':scope > .pane-splitter'); const st = s.querySelector(':scope > .sstv-canvas'); if (!d || !st) return null; if (getComputedStyle(d).display === 'none') return { hidden: true }; d.focus({ preventScroll: true }); return { h: Math.round(st.getBoundingClientRect().height), travel: Number(d.getAttribute('aria-valuemax')) - Number(d.getAttribute('aria-valuemin')) } })()`)
+      const at = await evaluate(`(() => { const s = document.querySelector(${JSON.stringify(SEL)}); s.scrollTop = 0; const d = s.querySelector(':scope > .pane-splitter') ?? s.querySelector('.board-head-seam'); const st = s.querySelector(':scope > .sstv-canvas') ?? s.querySelector(':scope > .board-head'); if (!d || !st) return null; if (getComputedStyle(d).display === 'none') return { hidden: true }; d.focus({ preventScroll: true }); return { h: Math.round(st.getBoundingClientRect().height), travel: Number(d.getAttribute('aria-valuemax')) - Number(d.getAttribute('aria-valuemin')) } })()`)
       if (at == null) return { none: true }
       if (at.hidden) return { hidden: true }
       const travel = at.travel
       // Up: a stock stage on a short window already stands at the most its neighbours' floors leave it.
-      const h = () => evaluate(`Math.round(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas').getBoundingClientRect().height)`)
+      // The stage the divider sizes: the view's RX stage, or in the board frame the head (the waterfall's row).
+      const stage = `(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas') ?? document.querySelector(${JSON.stringify(SEL)} + ' > .board-head'))`
+      const h = () => evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       for (let i = 0; i < 3; i++) await key('ArrowUp', 'ArrowUp', 38)
       await sleep(200)
       let grown = await h()
@@ -332,7 +338,7 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
       if (grown === at.h) { for (let i = 0; i < 3; i++) await key('ArrowDown', 'ArrowDown', 40); await sleep(200); grown = await h() }
       await key('Backspace', 'Backspace', 8)
       await sleep(200)
-      const back = await evaluate(`Math.round(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas').getBoundingClientRect().height)`)
+      const back = await evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       return { at: at.h, grown, back, travel }
     })()
     return m
@@ -399,8 +405,9 @@ try {
   }
   // THE CONTROLS.
   const controls = [
-    ['the composer ordered above the gallery', ['md', 1366, 768, '100'], '[data-pane="txcompose"] { order: -1 }', (r) => r.includes('not below the gallery')],
-    ['a region sized by its content', ['md', 1366, 768, '100'], '.cockpit-panes { flex: 0 0 auto !important; min-height: 0 !important }', (r) => r.includes('moved after')],
+    // SSTV stands in its board frame: the composer is a widget of a board cell, and the region is the board canvas.
+    ['the composer ordered above the gallery', ['md', 1366, 768, '100'], '[data-widget="sstvComposer"] { order: -1 }', (r) => r.includes('not below the gallery')],
+    ['a region sized by its content', ['md', 1366, 768, '100'], '.board-canvas { flex: 0 0 auto !important; min-height: 0 !important }', (r) => r.includes('moved after')],
     ['a composer body clipped to two lines', ['md', 1366, 768, '100'], '[data-pane="txcompose"] .pane-body { overflow: hidden !important; max-height: 2.5em !important }', (r) => r.includes('never on screen') || r.includes('hidden')],
     // Check 6's: an opaque band over all of the window but its bottom 120 px (a parked surface too tall for the pane, as
     // the pinned header was): no meters pane (186 px here since the half-size dials, 245 in 1.24.0) is whole in what is

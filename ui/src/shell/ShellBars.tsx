@@ -945,9 +945,9 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
           ) : (
             <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
           ))}
-        {/* The FT screen's slot (shell/shellSlots): where the radio line's station tools stand at md. Draws
-            nothing until a radio line holds it. */}
-        {screen.ft && <ShellSlotHost name="modeTools" className="shell-group mode-tools" />}
+        {/* The framed screens' slot (shell/shellSlots): where FT's radio line's station tools, and a digital strip's
+            rotor, stand at md. Draws nothing until one holds it. */}
+        {screen.boardTools && <ShellSlotHost name="modeTools" className="shell-group mode-tools" />}
         {/* The board tools of the screens in a board frame (FT's layout picker, map and pop-out; Phone's and CW's
             ⊞ Panels): drawn only while the screen's frame holds the slot. */}
         {screen.boardTools && <ShellSlotHost name="boardTools" className="shell-group board-tools" />}

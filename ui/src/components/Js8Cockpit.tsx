@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useEscStop } from '../useEscStop'
 import type { AppSnapshot, BandChannel, Js8InboxEntry, Js8InboxState, Js8Origin, Js8Speed, Js8State, Js8Switch, Js8Unarmed, Settings } from '../types'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower } from './CockpitHeader'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -134,6 +134,17 @@ import {
 } from '../js8Vocab'
 import { Js8ComposeBox } from './Js8ComposeBox'
 import { Js8ComposeActions } from './Js8ComposeActions'
+import { NeededPanel } from './NeededPanel'
+import { useNeededBoard } from '../features/selfFed/feeds'
+import type { ModeClass } from '../neededFilters'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { JS8_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { DockLog, KeyboardDock } from './KeyboardDock'
+import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
 import { JS8_COMPOSE_DEFAULTS, js8InsertText, js8MacroSelected, type Js8ComposeConfig } from '../js8Compose'
 import { JS8_DEFAULT_SAVED, JS8_DEFAULT_STATUS, js8FormatSnr, js8MacroValues, replaceJs8Macros } from '../js8Macros'
 import { patchSettings } from '../settings/patch'
@@ -193,6 +204,8 @@ interface Props {
   paneStyle?: Settings['js8PaneStyle']
   /** A station whose Inbox to show, asked by the new-message notice's "Show" (a new `seq` each ask). */
   inboxRequest?: { call: string; seq: number } | null
+  /** The main window's JS8 screen: in its board frame (the hosted page and the tests keep the cockpit). */
+  framed?: boolean
 }
 
 /** What Settings ▸ JS8 holds for the lists (JS8Call 3.0.3's, at its defaults when absent), and the
@@ -232,6 +245,22 @@ const JS8_LIST_DEFAULTS: Js8ListSettings = {
 /** The ⊞ menu's entries: the cockpit's own panes. A box comes and goes through ⊞ Arrange's "+ Add a
  *  box" and its own ✕, never a tick (Phone's rule). */
 const JS8_MENU = JS8_PANEL_IDS.filter((id) => !isBoxId(id))
+/** Each of JS8's ⊞ panes (not the boxes) and the board widget it is in the frame; the log is the dock's log box. */
+const JS8_WIDGET_OF: Readonly<Partial<Record<Js8PanelId, string>>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  activity: 'js8Rx',
+  offsets: 'js8Band',
+  stations: 'js8Stations',
+  inbox: 'js8Inbox',
+  recent: 'recent',
+  stats: 'stats',
+}
+/** Where JS8's head heights are kept, per window. */
+const JS8_HEAD_FILL_KEY = 'nexus.js8.headFill'
+/** JS8's Needed pane's own filter record, and what it opens on while that record is empty: the digital needs. */
+const JS8_NEEDED_FILTERS = 'nexus.js8.neededFilters'
+const JS8_NEEDED_MODES: readonly ModeClass[] = ['Digital']
 
 /** Display labels for the JS8 removable panels — resolved when the menu is BUILT. */
 const js8PanelLabels = (): Record<Exclude<Js8PanelId, BoxId>, string> => ({
@@ -285,6 +314,7 @@ export function Js8Cockpit({
   lists = JS8_LIST_DEFAULTS,
   paneStyle,
   inboxRequest,
+  framed = false,
 }: Props) {
   // The call the Stats pane follows: the strip's call once it has stood (LogEntry `onEntryCall`).
   const [statsCall, setStatsCall] = useState('')
@@ -1323,6 +1353,11 @@ export function Js8Cockpit({
 
   // THE RX PANE (JS8Call's): my offset plus what is addressed to me, a line per message, the end
   // mark after it. Every frame of every offset is in Band activity. A display only.
+  const activityBody = (
+    <>
+      <Js8RxPane lines={rxLines} scrollRef={activityPin.ref} onScroll={activityPin.onScroll} onSelectCall={selectStation} />
+    </>
+  )
   const activityPane = shown('activity') && (
     <CockpitPaneFrame
       title={t('js8.panel.activity')}
@@ -1334,7 +1369,7 @@ export function Js8Cockpit({
       actions={rxMenu}
       {...closeProps('activity')}
     >
-      <Js8RxPane lines={rxLines} scrollRef={activityPin.ref} onScroll={activityPin.onScroll} onSelectCall={selectStation} />
+      {activityBody}
     </CockpitPaneFrame>
   )
 
@@ -1342,6 +1377,20 @@ export function Js8Cockpit({
   // holding every frame heard there. A fill pane with a weight: a table of rows can use surplus
   // height (the role question). It renders no sender and no stop — a double-click moves the RX
   // cursor, a receive control, and its menu's jump moves the offsets — so it is ⊞-hideable.
+  const offsetsBody = (
+    <>
+      <Js8BandActivity
+        rows={bandRows}
+        columns={view.band.columns}
+        labels={view.labels}
+        minimal={view.minimal}
+        nowMs={now}
+        selectedHz={snap?.radio.rxOffsetHz ?? null}
+        onDoubleClick={tuneRx}
+        rowMenu={bandRowMenu}
+      />
+    </>
+  )
   const offsetsPane = shown('offsets') && (
     <CockpitPaneFrame
       title={t('js8.panel.offsets')}
@@ -1353,16 +1402,7 @@ export function Js8Cockpit({
       actions={bandMenu}
       {...closeProps('offsets')}
     >
-      <Js8BandActivity
-        rows={bandRows}
-        columns={view.band.columns}
-        labels={view.labels}
-        minimal={view.minimal}
-        nowMs={now}
-        selectedHz={snap?.radio.rxOffsetHz ?? null}
-        onDoubleClick={tuneRx}
-        rowMenu={bandRowMenu}
-      />
+      {offsetsBody}
     </CockpitPaneFrame>
   )
 
@@ -1410,16 +1450,8 @@ export function Js8Cockpit({
     )
   }
 
-  const stationsPane = shown('stations') && (
-    <CockpitPaneFrame
-      title={t('js8.panel.stations')}
-      paneId="stations"
-      split={heardPair ? 1 : undefined}
-      share={pairedShare(heardPair, 'stations', 1)}
-      paneRef={stationsFrameRef}
-      actions={callMenu}
-      {...closeProps('stations')}
-    >
+  const stationsBody = (
+    <>
       <Js8CallList
         groups={groupRows}
         rows={sortedCallRows}
@@ -1440,18 +1472,24 @@ export function Js8Cockpit({
       />
       <Js8AddStation open={adding} onOpenChange={setAdding} onAdd={addToList} />
       <Js8StoreMessage call={storeFor} onClose={() => setStoreFor(null)} onStored={setJs8} />
+    </>
+  )
+  const stationsPane = shown('stations') && (
+    <CockpitPaneFrame
+      title={t('js8.panel.stations')}
+      paneId="stations"
+      split={heardPair ? 1 : undefined}
+      share={pairedShare(heardPair, 'stations', 1)}
+      paneRef={stationsFrameRef}
+      actions={callMenu}
+      {...closeProps('stations')}
+    >
+      {stationsBody}
     </CockpitPaneFrame>
   )
 
-  const inboxPane = shown('inbox') && (
-    <CockpitPaneFrame
-      title={t('js8.panel.inbox')}
-      paneId="inbox"
-      split={heardPair ? 1 : undefined}
-      share={pairedShare(heardPair, 'inbox', 1)}
-      paneRef={inboxFrameRef}
-      {...closeProps('inbox')}
-    >
+  const inboxBody = (
+    <>
       <Js8InboxPanel
         inbox={js8?.inbox ?? []}
         call={inboxCall}
@@ -1462,6 +1500,18 @@ export function Js8Cockpit({
         tooLong={js8?.inboxTooLong}
         notes={<Js8InboxDropped drops={js8?.inboxDropped} onClear={clearDropped} />}
       />
+    </>
+  )
+  const inboxPane = shown('inbox') && (
+    <CockpitPaneFrame
+      title={t('js8.panel.inbox')}
+      paneId="inbox"
+      split={heardPair ? 1 : undefined}
+      share={pairedShare(heardPair, 'inbox', 1)}
+      paneRef={inboxFrameRef}
+      {...closeProps('inbox')}
+    >
+      {inboxBody}
     </CockpitPaneFrame>
   )
 
@@ -1478,6 +1528,40 @@ export function Js8Cockpit({
 
   // THE LOG STRIP — CW's shape (a LogEntry in the log column), prefilled from the selected
   // station through the live machine-fill channel (no focus steal — see PskCockpit for why).
+  /** THE LOG FORM, one builder for the log pane and the board frame's dock log box (`recallHost`: where the frame
+   *  draws its callsign card; `logHint`: the Log button's tooltip, F5 in the frame). */
+  const logForm = (snap: AppSnapshot, recallHost?: HTMLElement | null, logHint?: string) => (
+        <LogEntry
+          recallHost={recallHost}
+          logHint={logHint}
+          clearCallOnBandChange
+          onOpenLogbook={onOpenLogbook}
+          onEntryCall={(c) => {
+            setStatsCall(c)
+            onEntryCall?.(c)
+          }}
+          snap={snap}
+          // The ADIF token: written as MODE=MFSK SUBMODE=JS8 by the logbook (B5).
+          mode={JS8}
+          defaultRst="599"
+          exchange="terrestrial"
+          titled={false}
+          // JS8Call's log dialog: their SNR here is the report SENT, the start is when the call was
+          // selected, and the frequency is the dial plus the TX offset (mainwindow.cpp:3858-3905).
+          cwLive={
+            selected
+              ? { call: selected.call, rst: null, rstSent: fmtSnr(selected.snrDb), name: null, confirmed: true }
+              : null
+          }
+          startedAt={startedAt}
+          logOffsetHz={snap.radio.txOffsetHz}
+          onSnap={onSnap}
+          fieldDay={snap.fieldDay ?? null}
+          active={active}
+          fdMode="DIG"
+          fdSubmode={JS8}
+        />
+  )
   const logPane = snap && shown('log') && (
     <CockpitPaneFrame
       title={t('js8.panel.log')}
@@ -1485,34 +1569,7 @@ export function Js8Cockpit({
       weight={1.5}
       {...closeProps('log')}
     >
-      <LogEntry
-        clearCallOnBandChange
-        onOpenLogbook={onOpenLogbook}
-        onEntryCall={(c) => {
-          setStatsCall(c)
-          onEntryCall?.(c)
-        }}
-        snap={snap}
-        // The ADIF token: written as MODE=MFSK SUBMODE=JS8 by the logbook (B5).
-        mode={JS8}
-        defaultRst="599"
-        exchange="terrestrial"
-        titled={false}
-        // JS8Call's log dialog: their SNR here is the report SENT, the start is when the call was
-        // selected, and the frequency is the dial plus the TX offset (mainwindow.cpp:3858-3905).
-        cwLive={
-          selected
-            ? { call: selected.call, rst: null, rstSent: fmtSnr(selected.snrDb), name: null, confirmed: true }
-            : null
-        }
-        startedAt={startedAt}
-        logOffsetHz={snap.radio.txOffsetHz}
-        onSnap={onSnap}
-        fieldDay={snap.fieldDay ?? null}
-        active={active}
-        fdMode="DIG"
-        fdSubmode={JS8}
-      />
+      {logForm(snap)}
       {/* Inside the log pane, under the form: it takes only the room the form leaves (RecentQsosPane). */}
       {recentPane}
     </CockpitPaneFrame>
@@ -1589,31 +1646,34 @@ export function Js8Cockpit({
       ...(id === 'stations' && ids[i + 1] === 'inbox' && heardSeam ? [<Fragment key="seam-heard">{heardSeam}</Fragment>] : []),
     ])
 
-  return (
-    <main
-      className="layout single js8-cockpit"
-      ref={cockpitRef}
-      data-pane-drag={dropPane ? '' : undefined}
-      style={js8PaneVars(paneStyle, theme === 'light' ? 'light' : 'dark') as CSSProperties}
-    >
-      {snap && (
-        <CockpitHeader
-          snap={snap}
-          onSnap={onSnap}
-          // TX DRIVE, the FT8 header's control: a configuration control on the transmit
-          // path, not a transmit control.
-          power={{
-            value: snap.radio.txLevel,
-            unit: 'drive',
-            onChange: (v: number) => {
-              void setTxLevel(v)
-                .then((s) => onSnap?.(s))
-                .catch(() => {})
-            },
-            label: t('js8.header.power.label'),
-            title: t('js8.header.power.title'),
-          }}
-          modeIndicator={
+  // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the head's stored heights, the Needed
+  // board, and the factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by JS8's ids).
+  const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  const neededBoard = useNeededBoard()
+  const [headFill, setHeadFill] = useHeadFill(JS8_HEAD_FILL_KEY)
+  const frameShownKey = JS8_PANEL_IDS.filter((id) => !isBoxId(id) && shown(id)).join(',')
+  const frameBoard = useMemo(() => {
+    const on = new Set(frameShownKey.split(','))
+    const hidden = new Set(Object.entries(JS8_WIDGET_OF).filter(([id]) => !on.has(id)).map(([, w]) => w))
+    return withHeadFill(digitalBoardShown(JS8_BOARD, (w) => !hidden.has(w)), headFill)
+  }, [frameShownKey, headFill])
+  // F5 LOGS (decided for JS8, the frame's dock): the log box's own Log button, pressed; it logs and sends nothing. Only
+  // while this is the screen on show, and only in the frame.
+  useEffect(() => {
+    if (!active || !framed) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      e.preventDefault()
+      const log = document.querySelector<HTMLButtonElement>('main.board-frame[data-frame="js8"] .kbd-log .le-log-btn')
+      if (log && !log.disabled) log.click()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, framed])
+
+  // THE HEADER'S AND THE WATERFALL'S PARTS, each built once: the cockpit's header stands them where they always stood,
+  // and the board frame (`framed`) stands them in its radio line and head. Every handler is the one they always had.
+  const js8ModeEl = (
             <>
               <span className="cw-mode-badge" title={t('js8.header.speed.title')}>
                 {JS8}
@@ -1653,8 +1713,8 @@ export function Js8Cockpit({
                 </span>
               )}
             </>
-          }
-          bandControl={
+  )
+  const bandEl = snap ? (
             onSetFrequency ? (
               <FrequencyControl
                 channels={plan}
@@ -1671,14 +1731,8 @@ export function Js8Cockpit({
                 {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
               </span>
             )
-          }
-          onCommitDial={onSetFrequency ? commitDial : undefined}
-          // #448: THE TYPED Rx/Tx OFFSETS, FT8/FT4's Rx/Tx Hz fields (WSJT-X's spinners), right of
-          // the readout with the header's other tuning affordances. Each moves its own offset, as the
-          // waterfall's click and right-click do. The engine clamps and holds; the Tx field stands
-          // disabled where the engine would hold the TX offset (`offsetLocked`, the menus' jump
-          // rule), so a typed value it ignored cannot sit in the box as taken. Nothing here keys.
-          frequencyExtras={
+  ) : null
+  const offsetsEl = snap ? (
             <div className="cockpit-offsets" role="group" aria-label={t('operate.header.offsets.aria')}>
               <DfField
                 key="rx"
@@ -1703,58 +1757,16 @@ export function Js8Cockpit({
                 }}
               />
             </div>
-          }
-          digitTune={onSetFrequency != null}
-          wheelSensitivity={wheelSensitivity}
-          actions={
-            host && panels ? (
-              <PanelsMenu
-                items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as Js8PanelId, show ? 'docked' : 'removed')}
-                onUndo={panels.undo}
-                canUndo={panels.canUndo}
-                onReset={panels.reset}
-                // ⊞ Arrange (layout L3): where each region pane stands. Undo and Reset above cover it.
-                lead={
-                  panels.movePane ? (
-                    <ArrangePanes
-                      spec={JS8_PANELS.arrange!}
-                      layout={panels.layout}
-                      shown={paneShown}
-                      labels={labels}
-                      onMove={(id, move) => panels.movePane!(id, move, paneShown)}
-                      onDrop={dropPane}
-                      // "+ Add a box" only where the window lends them (never the hosted Remote page).
-                      onAddBox={boxes && panels.addBox ? (area) => panels.addBox?.(area, undefined, boxes.rail?.shows) : undefined}
-                      boxesFull={BOX_IDS.every((b) => shown(b))}
-                    />
-                  ) : undefined
-                }
-              />
-            ) : undefined
-          }
-        >
-          {/* THE ROTOR STRIP, in the header's own control cluster as in the keyboard cockpits.
-              → CALL points at the SELECTED station, the heard one the log strip is prefilled
-              from, and not at the To box, which also takes group addresses (@ALLCALL) and calls
-              nobody has heard. `active`, because this cockpit stays mounted while hidden. Its ■
-              stops the rotator, never a transmission. */}
+  ) : null
+  const rotorEl = (
           <RotorStrip
             active={active}
             onOpenSettings={onOpenSettings}
             targetCall={selected?.call ?? null}
             onPointAt={rotorPointAt()}
           />
-        </CockpitHeader>
-      )}
-
-      {/* THE BAND WATERFALL — ⊞-hideable (SCOPE_PANEL_ID). The RX/TX cursors are the engine's
-          audio offsets: a click sets RX, right-click/Shift TX, Ctrl/Command both.
-          It hosts no stop control and no sender. Its divider (layout L2) sits under it, a shell
-          child like Phone's and CW's scope dividers, and goes with it when the strip is hidden:
-          the stored height stays, so ticking the waterfall back brings back the height set. */}
-      {shown('scope') && (
-        <>
+  )
+  const waterfallEl = (
         <Waterfall
           stripRef={wfRef}
           {...closeProps('scope')}
@@ -1794,6 +1806,517 @@ export function Js8Cockpit({
                 .catch(() => {})
           }}
         />
+  )
+  // THE DOCK'S PARTS, each built once: the cockpit's dock stands them in its rows, and the board frame (`framed`) on its
+  // keys and send line. Every handler is the one they always had.
+  const composeEls = (
+    <>
+          <input
+            className="settings-input rtty-hiscall js8-to"
+            list="js8-to-list"
+            value={toCall}
+            onChange={(e) => setToCall(upperTyped(e.target))}
+            placeholder={t('js8.dock.to.placeholder')}
+            aria-label={t('js8.dock.to.aria')}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <datalist id="js8-to-list">
+            {/* Not taking part in @ALLCALL, it leaves the list, as JS8Call's call table drops its row. */}
+            {[...(js8?.presence?.avoidAllcall ? [] : [ALLCALL]), ...(js8?.stations.map((h) => h.call) ?? [])].map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          {/* THE 32-COMMAND PALETTE: ids are the wire values; labels are the trimmed wire
+              texts (invariant tokens). Freetext (31) is a bare space on the wire, so its row
+              gets a word. */}
+          <select
+            className="settings-input js8-cmd-select"
+            value={cmdId === null ? '' : String(cmdId)}
+            onChange={(e) => setCmdId(e.target.value === '' ? null : Number(e.target.value))}
+            aria-label={t('js8.dock.cmd.aria')}
+          >
+            <option value="">{t('js8.dock.cmd.none')}</option>
+            {JS8_COMMANDS.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.id === 31 ? t('js8.dock.cmd.freetext') : c.label}
+              </option>
+            ))}
+          </select>
+          {typeahead.active && (
+            <span className="js8-typeahead-sent" title={t('js8.dock.typeahead.sent')}>
+              {sentTail(typeahead.sent)}
+            </span>
+          )}
+          {/* JS8Call 3.0's compose box: pills for calls and commands, and the dictionary's
+              cheaper words for an underlined one (Js8ComposeBox). Word suggestions ask the
+              station, so the Remote page shows pills only. */}
+          <Js8ComposeBox
+            value={text}
+            onChange={typeahead.type}
+            onEnter={() => {
+              if (canSend) send()
+            }}
+            toCall={toCall}
+            pills={compose.pills}
+            suggest={compose.wordSuggestions}
+            inputRef={composeRef}
+            placeholder={t('js8.dock.compose.placeholder')}
+            ariaLabel={t('js8.dock.compose.aria')}
+            readOnly={typeahead.locked}
+            title={typeahead.locked ? t('js8.dock.typeahead.locked') : undefined}
+          />
+          <span className={`js8-estimate${overCap ? ' over' : ''}`} title={t('js8.dock.estimate.title')}>
+            {typeahead.active ? '' : estimateText}
+          </span>
+    </>
+  )
+  const sendBtn = (
+    <>
+          <button type="button" className="cw-send-btn js8-send" onClick={send} disabled={!canSend}>
+            {t('js8.dock.send.label')}
+          </button>
+    </>
+  )
+  const quickEl = (
+    <>
+          {/* JS8Call's one-click buttons by its compose box: REPLY, SNR, INFO, STATUS and the
+              Saved menu (with "Restore previous message"). Senders, like Send: no ⊞ id, no stop. */}
+          <Js8ComposeActions
+            busy={queued}
+            toCall={toCall}
+            heard={heardSelected() !== null}
+            infoSet={compose.info.trim() !== ''}
+            sendAtOnce={compose.sendAtOnce}
+            saved={compose.savedMessages.map((m) => ({ text: m, shown: replaceJs8Macros(m, macroValues(), false) }))}
+            hasPrevious={previous !== null}
+            composing={text.trim() !== ''}
+            onReply={sendReply}
+            onSnr={sendSnr}
+            onInfo={sendInfo}
+            onStatus={sendStatus}
+            onSaved={sendSaved}
+            onRestore={restorePrevious}
+            onSaveCurrent={saveCurrent}
+            onEditSaved={onOpenSettings ? () => onOpenSettings('js8') : undefined}
+          />
+    </>
+  )
+  const cqEl = (
+    <>
+          {/* CQ — one button, two behaviours, exactly as JS8Call's `cqMacroButton`: a plain
+              one-shot at interval 0, and the checkable auto-repeat above it, carrying the
+              live countdown in its own label. Turning the repeat off cancels the SCHEDULE;
+              it is a sender, not a stop. */}
+          {cqRepeats ? (
+            <button
+              type="button"
+              className={`cw-macro rtty-arm js8-arm js8-cq js8-cq-repeat${js8?.cqOn ? ' on' : ''}${js8?.cqOn && js8.armed.cq ? ' armed' : ''}`}
+              aria-pressed={js8?.cqOn === true}
+              disabled={queued} onClick={toggleCqRepeat}
+              title={cqRepeatTitle}
+            >
+              <span className="cw-macro-label">{cqCount ? `${CQ} (${cqCount})` : CQ}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cw-macro js8-cq"
+              disabled={queued}
+              onClick={callCq}
+              title={compose.sendAtOnce ? t('js8.dock.cq.send', { text: cqLine() }) : t('js8.dock.cq.fill', { text: cqLine() })}
+            >
+              <span className="cw-macro-label">{CQ}</span>
+            </button>
+          )}
+    </>
+  )
+  const hbEls = (
+    <>
+          {/* HB NET, then HB with its menu — only where JS8Call shows its HB button. */}
+          {js8?.presence && (
+            <Js8HbNetChip
+              presence={js8.presence}
+              speed={JS8_SPEEDS[js8.speed].label}
+              onToggle={(on) => toggleSwitch('hbnet', on)}
+            />
+          )}
+          {js8HbShown(js8?.presence) && (
+            <Js8HbButton
+              label={hbCount ? `${HB} (${hbCount})` : HB}
+              title={hbTitle}
+              on={js8?.hbOn === true}
+              armed={js8?.armed.hb === true}
+              canControl={!queued}
+              intervalMin={js8?.hbIntervalMin ?? 0}
+              onToggle={toggleHb}
+              onSendNow={sendHbNow}
+              onOpenChange={setHbMenuOpen}
+            />
+          )}
+    </>
+  )
+  const armChipsEl = (
+    <>
+          {armChip('autoreply', 'js8-autoreply', AUTOREPLY, js8?.autoreply === true, js8?.armed.autoreply === true, [
+            t('js8.dock.autoreply.title.off'),
+            notArmedTitle(js8?.notArmed?.autoreply, t('js8.dock.autoreply.title.on')),
+            t('js8.dock.autoreply.title.armed'),
+          ])}
+          {armChip('relay', 'js8-relay', RELAY, js8?.relay === true, js8?.armed.relay === true, [
+            t('js8.dock.relay.title.off'),
+            notArmedTitle(js8?.notArmed?.relay, t('js8.dock.relay.title.on'), {
+              needsAuto: t('js8.dock.relay.notArmed.needsAuto'),
+            }),
+            t('js8.dock.relay.title.armed'),
+          ])}
+          {armChip('hback', 'js8-hback', HB_ACK, js8?.hbAck === true, js8?.armed.hbAck === true && hbAckHeld === null, [
+            t('js8.dock.hbAck.title.off'),
+            withRateNote(
+              hbAckHeld ??
+                notArmedTitle(js8?.notArmed?.hbAck, t('js8.dock.hbAck.title.on'), {
+                  needsHb: t('js8.dock.hbAck.notArmed.needsHb'),
+                  needsAuto: t('js8.dock.hbAck.notArmed.needsAuto'),
+                  needsHbAndAuto: t('js8.dock.hbAck.notArmed.needsHbAndAuto'),
+                }),
+            ),
+            withRateNote(t('js8.dock.hbAck.title.armed')),
+          ])}
+    </>
+  )
+  const idleEl = (
+    <>
+          {/* JS8Call's idle watchdog (60 min default, floor 5, 0 = off): trips HB / AUTOREPLY /
+              RELAY off and leaves the TX latch alone. An operator verb restarts it. */}
+          {js8 &&
+            (js8.idleTripped ? (
+              <span className="js8-chip js8-idle tripped" role="alert">
+                {t('js8.dock.idle.tripped')}
+              </span>
+            ) : js8.idleLimitMin === 0 ? (
+              <span className="js8-chip js8-idle">{t('js8.dock.idle.off')}</span>
+            ) : (
+              <span className="js8-chip js8-idle">
+                {t('js8.dock.idle', { min: js8.idleMinutes, limit: js8.idleLimitMin })}
+              </span>
+            ))}
+    </>
+  )
+
+  // ── JS8 IN ITS BOARD FRAME (`framed`: the main window's JS8 screen) ───────────────────────────────────────────────
+  // The head (the radio line, the waterfall with JS8Call's controls on its title bar, the radio's scope when ticked)
+  // and the canvas (RX, Band activity, the stations, the inbox, the callsign card, Stats, the last contacts, Needed)
+  // are the board's; the strip and the dock are this cockpit's own, on the same handlers. What moved, and only moved:
+  // the speeds, the multi-decode count and the TX plate to the radio line's mode group, the typed offsets to its
+  // fields; the idle watchdog's readout and Drop queue to the strip's STATE, Drop queue always drawn (disabled while the
+  // queue is empty); the queue to GOING OUT; the "reply?" Yes and No to a pair reserved before Send, always drawn
+  // (disabled while nothing asks); REPLY, SNR?, INFO?, STATUS, Saved, CQ, then HB NET, HB, AUTOREPLY, RELAY and
+  // HB ACK to the dock's keys in that order (the arms in the same row as today); the log form to the dock's log box,
+  // with F5 = Log. Drive, the meters and the rotor to the strip. Arrange is dropped until the board editor, as the
+  // operator ruled; the ticks, Undo and Reset stay. Every handler is unchanged.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="js8"
+          band={bandEl}
+          mode={<div className="js8-line-mode">{js8ModeEl}</div>}
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+          fields={offsetsEl}
+        />
+      ) : null,
+      waterfall: shown('scope') ? waterfallEl : null,
+      rfScope: rfScopePane || null,
+      js8Rx: (
+        <CockpitPaneFrame title={t('js8.panel.activity')} paneId="activity" actions={rxMenu} {...closeProps('activity')}>
+          {activityBody}
+        </CockpitPaneFrame>
+      ),
+      js8Band: (
+        <CockpitPaneFrame title={t('js8.panel.offsets')} paneId="offsets" actions={bandMenu} {...closeProps('offsets')}>
+          {offsetsBody}
+        </CockpitPaneFrame>
+      ),
+      js8Stations: (
+        <CockpitPaneFrame title={t('js8.panel.stations')} paneId="stations" actions={callMenu} {...closeProps('stations')}>
+          {stationsBody}
+        </CockpitPaneFrame>
+      ),
+      js8Inbox: (
+        <CockpitPaneFrame title={t('js8.panel.inbox')} paneId="inbox" {...closeProps('inbox')}>
+          {inboxBody}
+        </CockpitPaneFrame>
+      ),
+      recall: (
+        <CockpitPaneFrame title={t('operate.panel.recall')} paneId="recall" fit="content">
+          <div className="digital-card-host" ref={setCardHost} />
+        </CockpitPaneFrame>
+      ),
+      neededBoard: neededBoard ? (
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="neededBoard">
+          <div className="np-pane">
+            <NeededPanel {...neededBoard} pane={{ filterKey: JS8_NEEDED_FILTERS, modes: JS8_NEEDED_MODES }} />
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: statsPane || null,
+    }
+    const queueEmpty = !js8 || js8.queue.length === 0
+    // TX DRIVE: the strip's from md, the dock's narrow row below it (with the meters and the rotor), as RTTY's.
+    const js8Drive = snap ? (
+      <CockpitPower
+        power={{
+          value: snap.radio.txLevel,
+          unit: 'drive',
+          onChange: (v: number) => {
+            void setTxLevel(v)
+              .then((s) => onSnap?.(s))
+              .catch(() => {})
+          },
+          label: t('js8.header.power.label'),
+          title: t('js8.header.power.title'),
+        }}
+      />
+    ) : null
+    const strip = snap ? (
+      <DigitalStrip
+        screen="js8"
+        narrowExtras="dock"
+        active={active}
+        radio={snap.radio}
+        onStopTx={stop}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        // Drop queue stands beside the idle readout (STATE, its own width, never cut): in GOING OUT, a cell cut at its end,
+        // a narrow window put it out of reach (digishell, 400x457 and 780x438). It is NOT a stop; Stop TX is the cluster's.
+        state={
+          <>
+            {idleEl}
+            <button type="button" className="cw-macro js8-drop" onClick={dropQueue} disabled={queueEmpty} title={t('js8.dock.queue.drop.title')}>
+              {t('js8.dock.queue.drop.label')}
+            </button>
+          </>
+        }
+        out={
+          // THE QUEUE — one frame leaves per period once TX is on.
+          <span className="js8-queue-line" title={t('js8.dock.queue.title')}>
+            {queueEmpty ? (
+              <span className="js8-queue-empty">{t('js8.dock.queue.empty')}</span>
+            ) : (
+              js8.queue.map((r, i) => (
+                <span key={`${i}-${r.display}`} className={`js8-queue-item origin-${r.origin}`}>
+                  <span className="js8-chip">{originLabel(r.origin)}</span>
+                  <span className="js8-queue-text">{r.display}</span>
+                  {r.first && <span className="js8-chip">F</span>}
+                  {r.last && <span className="js8-chip">L</span>}
+                </span>
+              ))
+            )}
+          </span>
+        }
+        note={js8?.lastError ? <span role="alert">⚠ {js8.lastError}</span> : undefined}
+        power={js8Drive}
+        meters={<TxMeters radio={snap.radio} strip digital />}
+        rotor={rotorEl}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    // THE AUTOMATIC REPLY THAT ASKS FIRST: its Yes and No, a pair reserved before Send, always drawn, live while a
+    // reply asks (JS8Call's AutoreplyConfirmation). The question stands beside them while it asks.
+    const pending = js8?.pendingReply ?? null
+    const replyPair = (
+      <span className="js8-reply-pair" role="group" aria-label={t('js8.dock.reply.aria')}>
+        <span
+          className="js8-pending-text"
+          role="status"
+          // The whole question on hover: the line may cut it, and a reply must never be confirmed unread.
+          title={pending ? (js8?.txEnabled ? t('js8.dock.confirm', { text: pending.display }) : t('js8.dock.pending.txOff', { to: pending.to, text: pending.display })) : undefined}
+        >
+          {pending
+            ? js8?.txEnabled
+              ? t('js8.dock.confirm', { text: pending.display })
+              : t('js8.dock.pending.txOff', { to: pending.to, text: pending.display })
+            : ''}
+        </span>
+        <button type="button" className="cw-macro js8-confirm-yes" onClick={() => answerPending(true)} disabled={!pending} title={pending ? t('js8.dock.confirm.yes.title') : t('js8.dock.reply.idle')}>
+          {t('js8.dock.confirm.yes.label')}
+        </button>
+        <button type="button" className="cw-macro js8-confirm-no" onClick={() => answerPending(false)} disabled={!pending} title={pending ? t('js8.dock.confirm.no.title') : t('js8.dock.reply.idle')}>
+          {t('js8.dock.confirm.no.label', { secs: pendingSecs })}
+        </button>
+      </span>
+    )
+    return (
+      // JS8Call's colours and fonts for the panes (Settings ▸ JS8), on a box that draws nothing (`.js8-pane-vars`,
+      // display: contents): the frame's panes inherit them as the cockpit's did.
+      <div className="js8-pane-vars" style={js8PaneVars(paneStyle, theme === 'light' ? 'light' : 'dark') as CSSProperties}>
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="js8"
+          board={frameBoard}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'js8')}
+          tabLabel={digitalTabLabel}
+          onHeadFill={setHeadFill}
+          strip={strip}
+          dock={
+            <KeyboardDock
+              screen="js8"
+              narrow={
+                snap ? (
+                  <>
+                    <DigitalMeters radio={snap.radio} power={js8Drive} meters={<TxMeters radio={snap.radio} strip digital />} />
+                    {rotorEl}
+                    {/* Below md the idle watchdog's readout stands here, not in the strip's STATE (digitalStrip.css), so the
+                        strip's note keeps room for the transmitter's alarm. A readout, not a control. */}
+                    <span className="js8-idle-narrow">{idleEl}</span>
+                  </>
+                ) : undefined
+              }
+              keys={
+                <div className="cw-macros js8-keys dock-fkeys" role="group" aria-label={t('js8.dock.aria')}>
+                  {quickEl}
+                  {cqEl}
+                  {hbEls}
+                  {armChipsEl}
+                </div>
+              }
+              keyCount={10}
+              send={
+                <>
+                  {composeEls}
+                  {replyPair}
+                  {sendBtn}
+                </>
+              }
+              sendClass="js8-compose-row cw-send cw-send-wrap"
+              log={snap && shown('log') ? <DockLog pinned={snap.fieldDay != null} close={{ title: t('js8.panel.log'), ...closeProps('log') }}>{logForm(snap, cardHost, t('js8.log.f5.title'))}</DockLog> : undefined}
+              editing={hbMenuOpen}
+            />
+          }
+        />
+        <DigitalBoardTools
+          active={active}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as Js8PanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                stopRoot='main.board-frame[data-frame="js8"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+      </div>
+    )
+  }
+
+  return (
+    <main
+      className="layout single js8-cockpit"
+      ref={cockpitRef}
+      data-pane-drag={dropPane ? '' : undefined}
+      style={js8PaneVars(paneStyle, theme === 'light' ? 'light' : 'dark') as CSSProperties}
+    >
+      {snap && (
+        <CockpitHeader
+          snap={snap}
+          onSnap={onSnap}
+          // TX DRIVE, the FT8 header's control: a configuration control on the transmit
+          // path, not a transmit control.
+          power={{
+            value: snap.radio.txLevel,
+            unit: 'drive',
+            onChange: (v: number) => {
+              void setTxLevel(v)
+                .then((s) => onSnap?.(s))
+                .catch(() => {})
+            },
+            label: t('js8.header.power.label'),
+            title: t('js8.header.power.title'),
+          }}
+          modeIndicator={
+            js8ModeEl
+          }
+          bandControl={
+            bandEl
+          }
+          onCommitDial={onSetFrequency ? commitDial : undefined}
+          // #448: THE TYPED Rx/Tx OFFSETS, FT8/FT4's Rx/Tx Hz fields (WSJT-X's spinners), right of
+          // the readout with the header's other tuning affordances. Each moves its own offset, as the
+          // waterfall's click and right-click do. The engine clamps and holds; the Tx field stands
+          // disabled where the engine would hold the TX offset (`offsetLocked`, the menus' jump
+          // rule), so a typed value it ignored cannot sit in the box as taken. Nothing here keys.
+          frequencyExtras={
+            offsetsEl
+          }
+          digitTune={onSetFrequency != null}
+          wheelSensitivity={wheelSensitivity}
+          actions={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as Js8PanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                // ⊞ Arrange (layout L3): where each region pane stands. Undo and Reset above cover it.
+                lead={
+                  panels.movePane ? (
+                    <ArrangePanes
+                      spec={JS8_PANELS.arrange!}
+                      layout={panels.layout}
+                      shown={paneShown}
+                      labels={labels}
+                      onMove={(id, move) => panels.movePane!(id, move, paneShown)}
+                      onDrop={dropPane}
+                      // "+ Add a box" only where the window lends them (never the hosted Remote page).
+                      onAddBox={boxes && panels.addBox ? (area) => panels.addBox?.(area, undefined, boxes.rail?.shows) : undefined}
+                      boxesFull={BOX_IDS.every((b) => shown(b))}
+                    />
+                  ) : undefined
+                }
+              />
+            ) : undefined
+          }
+        >
+          {/* THE ROTOR STRIP, in the header's own control cluster as in the keyboard cockpits.
+              → CALL points at the SELECTED station, the heard one the log strip is prefilled
+              from, and not at the To box, which also takes group addresses (@ALLCALL) and calls
+              nobody has heard. `active`, because this cockpit stays mounted while hidden. Its ■
+              stops the rotator, never a transmission. */}
+          {rotorEl}
+        </CockpitHeader>
+      )}
+
+      {/* THE BAND WATERFALL — ⊞-hideable (SCOPE_PANEL_ID). The RX/TX cursors are the engine's
+          audio offsets: a click sets RX, right-click/Shift TX, Ctrl/Command both.
+          It hosts no stop control and no sender. Its divider (layout L2) sits under it, a shell
+          child like Phone's and CW's scope dividers, and goes with it when the strip is hidden:
+          the stored height stays, so ticking the waterfall back brings back the height set. */}
+      {shown('scope') && (
+        <>
+        {waterfallEl}
         <PaneSeam
           axis="y"
           varName="--js8-wf-h"
@@ -1904,174 +2427,16 @@ export function Js8Cockpit({
           finishes) that must never enter the stop-line sweep. */}
       <div className={`cockpit-txdock${hbMenuOpen ? ' cockpit-txdock-editing' : ''}`}>
         <div className="js8-dock-row js8-compose-row cockpit-txdock-keep" role="group" aria-label={t('js8.dock.aria')}>
-          <input
-            className="settings-input rtty-hiscall js8-to"
-            list="js8-to-list"
-            value={toCall}
-            onChange={(e) => setToCall(upperTyped(e.target))}
-            placeholder={t('js8.dock.to.placeholder')}
-            aria-label={t('js8.dock.to.aria')}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <datalist id="js8-to-list">
-            {/* Not taking part in @ALLCALL, it leaves the list, as JS8Call's call table drops its row. */}
-            {[...(js8?.presence?.avoidAllcall ? [] : [ALLCALL]), ...(js8?.stations.map((h) => h.call) ?? [])].map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-          {/* THE 32-COMMAND PALETTE: ids are the wire values; labels are the trimmed wire
-              texts (invariant tokens). Freetext (31) is a bare space on the wire, so its row
-              gets a word. */}
-          <select
-            className="settings-input js8-cmd-select"
-            value={cmdId === null ? '' : String(cmdId)}
-            onChange={(e) => setCmdId(e.target.value === '' ? null : Number(e.target.value))}
-            aria-label={t('js8.dock.cmd.aria')}
-          >
-            <option value="">{t('js8.dock.cmd.none')}</option>
-            {JS8_COMMANDS.map((c) => (
-              <option key={c.id} value={String(c.id)}>
-                {c.id === 31 ? t('js8.dock.cmd.freetext') : c.label}
-              </option>
-            ))}
-          </select>
-          {typeahead.active && (
-            <span className="js8-typeahead-sent" title={t('js8.dock.typeahead.sent')}>
-              {sentTail(typeahead.sent)}
-            </span>
-          )}
-          {/* JS8Call 3.0's compose box: pills for calls and commands, and the dictionary's
-              cheaper words for an underlined one (Js8ComposeBox). Word suggestions ask the
-              station, so the Remote page shows pills only. */}
-          <Js8ComposeBox
-            value={text}
-            onChange={typeahead.type}
-            onEnter={() => {
-              if (canSend) send()
-            }}
-            toCall={toCall}
-            pills={compose.pills}
-            suggest={compose.wordSuggestions}
-            inputRef={composeRef}
-            placeholder={t('js8.dock.compose.placeholder')}
-            ariaLabel={t('js8.dock.compose.aria')}
-            readOnly={typeahead.locked}
-            title={typeahead.locked ? t('js8.dock.typeahead.locked') : undefined}
-          />
-          <span className={`js8-estimate${overCap ? ' over' : ''}`} title={t('js8.dock.estimate.title')}>
-            {typeahead.active ? '' : estimateText}
-          </span>
-          <button type="button" className="cw-send-btn js8-send" onClick={send} disabled={!canSend}>
-            {t('js8.dock.send.label')}
-          </button>
+          {composeEls}
+          {sendBtn}
         </div>
 
         <div className="js8-dock-row js8-beacon-row">
-          {/* JS8Call's one-click buttons by its compose box: REPLY, SNR, INFO, STATUS and the
-              Saved menu (with "Restore previous message"). Senders, like Send: no ⊞ id, no stop. */}
-          <Js8ComposeActions
-            busy={queued}
-            toCall={toCall}
-            heard={heardSelected() !== null}
-            infoSet={compose.info.trim() !== ''}
-            sendAtOnce={compose.sendAtOnce}
-            saved={compose.savedMessages.map((m) => ({ text: m, shown: replaceJs8Macros(m, macroValues(), false) }))}
-            hasPrevious={previous !== null}
-            composing={text.trim() !== ''}
-            onReply={sendReply}
-            onSnr={sendSnr}
-            onInfo={sendInfo}
-            onStatus={sendStatus}
-            onSaved={sendSaved}
-            onRestore={restorePrevious}
-            onSaveCurrent={saveCurrent}
-            onEditSaved={onOpenSettings ? () => onOpenSettings('js8') : undefined}
-          />
-          {/* CQ — one button, two behaviours, exactly as JS8Call's `cqMacroButton`: a plain
-              one-shot at interval 0, and the checkable auto-repeat above it, carrying the
-              live countdown in its own label. Turning the repeat off cancels the SCHEDULE;
-              it is a sender, not a stop. */}
-          {cqRepeats ? (
-            <button
-              type="button"
-              className={`cw-macro rtty-arm js8-arm js8-cq js8-cq-repeat${js8?.cqOn ? ' on' : ''}${js8?.cqOn && js8.armed.cq ? ' armed' : ''}`}
-              aria-pressed={js8?.cqOn === true}
-              disabled={queued} onClick={toggleCqRepeat}
-              title={cqRepeatTitle}
-            >
-              <span className="cw-macro-label">{cqCount ? `${CQ} (${cqCount})` : CQ}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="cw-macro js8-cq"
-              disabled={queued}
-              onClick={callCq}
-              title={compose.sendAtOnce ? t('js8.dock.cq.send', { text: cqLine() }) : t('js8.dock.cq.fill', { text: cqLine() })}
-            >
-              <span className="cw-macro-label">{CQ}</span>
-            </button>
-          )}
-          {/* HB NET, then HB with its menu — only where JS8Call shows its HB button. */}
-          {js8?.presence && (
-            <Js8HbNetChip
-              presence={js8.presence}
-              speed={JS8_SPEEDS[js8.speed].label}
-              onToggle={(on) => toggleSwitch('hbnet', on)}
-            />
-          )}
-          {js8HbShown(js8?.presence) && (
-            <Js8HbButton
-              label={hbCount ? `${HB} (${hbCount})` : HB}
-              title={hbTitle}
-              on={js8?.hbOn === true}
-              armed={js8?.armed.hb === true}
-              canControl={!queued}
-              intervalMin={js8?.hbIntervalMin ?? 0}
-              onToggle={toggleHb}
-              onSendNow={sendHbNow}
-              onOpenChange={setHbMenuOpen}
-            />
-          )}
-          {armChip('autoreply', 'js8-autoreply', AUTOREPLY, js8?.autoreply === true, js8?.armed.autoreply === true, [
-            t('js8.dock.autoreply.title.off'),
-            notArmedTitle(js8?.notArmed?.autoreply, t('js8.dock.autoreply.title.on')),
-            t('js8.dock.autoreply.title.armed'),
-          ])}
-          {armChip('relay', 'js8-relay', RELAY, js8?.relay === true, js8?.armed.relay === true, [
-            t('js8.dock.relay.title.off'),
-            notArmedTitle(js8?.notArmed?.relay, t('js8.dock.relay.title.on'), {
-              needsAuto: t('js8.dock.relay.notArmed.needsAuto'),
-            }),
-            t('js8.dock.relay.title.armed'),
-          ])}
-          {armChip('hback', 'js8-hback', HB_ACK, js8?.hbAck === true, js8?.armed.hbAck === true && hbAckHeld === null, [
-            t('js8.dock.hbAck.title.off'),
-            withRateNote(
-              hbAckHeld ??
-                notArmedTitle(js8?.notArmed?.hbAck, t('js8.dock.hbAck.title.on'), {
-                  needsHb: t('js8.dock.hbAck.notArmed.needsHb'),
-                  needsAuto: t('js8.dock.hbAck.notArmed.needsAuto'),
-                  needsHbAndAuto: t('js8.dock.hbAck.notArmed.needsHbAndAuto'),
-                }),
-            ),
-            withRateNote(t('js8.dock.hbAck.title.armed')),
-          ])}
-          {/* JS8Call's idle watchdog (60 min default, floor 5, 0 = off): trips HB / AUTOREPLY /
-              RELAY off and leaves the TX latch alone. An operator verb restarts it. */}
-          {js8 &&
-            (js8.idleTripped ? (
-              <span className="js8-chip js8-idle tripped" role="alert">
-                {t('js8.dock.idle.tripped')}
-              </span>
-            ) : js8.idleLimitMin === 0 ? (
-              <span className="js8-chip js8-idle">{t('js8.dock.idle.off')}</span>
-            ) : (
-              <span className="js8-chip js8-idle">
-                {t('js8.dock.idle', { min: js8.idleMinutes, limit: js8.idleLimitMin })}
-              </span>
-            ))}
+          {quickEl}
+          {cqEl}
+          {hbEls}
+          {armChipsEl}
+          {idleEl}
         </div>
 
         {/* THE AUTOMATIC REPLY THAT ASKS FIRST (JS8Call's AutoreplyConfirmation, on by default):

@@ -1,0 +1,124 @@
+/* THE APRS DOCK (components/AprsDock): APRS's dock in its board frame. Its own look and its inner places; the dock's
+   sticky parking, its level and its fold are `.cockpit-txdock`'s (cockpit-panes.css), unchanged.
+   Two lines, the message over the beacon; from xl (`data-one-row`) side by side. Each line is one wrapping row of
+   the cockpit's own fields, its Send at the right end. `Edit ▴`'s row (the beacon's notes, and below lg its fields)
+   stands above both, in the flow. Folded by the strip (`data-fold`), the dock is no box and none of the grid applies:
+   each rule here is fenced with `:not([data-fold='on'])`. */
+.aprs-dock:not([data-fold='on'])[data-one-row='on'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-areas: 'edit edit' 'message beacon';
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+.aprs-dock:not([data-fold='on'])[data-one-row='on'] > .aprs-dock-edit {
+  grid-area: edit;
+}
+.aprs-dock:not([data-fold='on'])[data-one-row='on'] > .aprs-dock-message {
+  grid-area: message;
+}
+.aprs-dock:not([data-fold='on'])[data-one-row='on'] > .aprs-dock-beacon {
+  grid-area: beacon;
+}
+.aprs-dock-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+.aprs-dock-line label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.aprs-dock-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+.aprs-dock-line .aprs-beacon-comment {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+.aprs-dock-line .aprs-beacon-comment input {
+  flex: 1 1 auto;
+  min-width: 6em;
+}
+.aprs-dock-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.aprs-dock-spring {
+  flex: 1 1 0;
+}
+.aprs-dock-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--border);
+}
+.aprs-dock-edit .aprs-beacon-note {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.aprs-dock-editbtn.on {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* FOLDED, the dock's rows are items of the frame's own column, which lets its items shrink: none of these may. */
+.aprs-dock[data-fold='on'] > .aprs-dock-edit,
+.aprs-dock[data-fold='on'] > .aprs-dock-message {
+  flex-shrink: 0;
+  min-height: auto;
+}
+
+/* APRS'S BOARD PANES AND RADIO LINE (the frame's, beside its dock). The map fills its pane's body (it measures its box);
+   the stations, the messages and the card scroll their own overflow. The radio line's chips are one wrapping row. */
+.aprs-map-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.aprs-stations-pane,
+.aprs-messages-pane,
+.aprs-card-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.aprs-card-pane > .np-empty,
+.aprs-messages-pane > .np-empty {
+  padding: var(--space-2);
+}
+.aprs-line-channel,
+.aprs-line-fields,
+.aprs-line-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+/* The ISS hint in the strip's note: its button first, so it stays on screen as the note cuts its words. */
+.aprs-iss-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

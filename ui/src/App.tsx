@@ -112,14 +112,11 @@ import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
-import { usePaneWidths, LEFT_MIN, RIGHT_MIN } from './usePaneWidths'
-import { PaneSeam } from './components/PaneSeam'
-import { WATERFALL_SPLIT_MAX, WATERFALL_SPLIT_MIN } from './features/paneSeam'
+import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markMovedSeen } from './shell/whatMoved'
 import { StationList, type StationFilter } from './components/StationList'
-import { Conversation } from './components/Conversation'
-import { TempoHeader } from './components/TempoHeader'
+import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
 import { TxAlarmBanner } from './components/TxAlarmBanner'
 import { Waterfall } from './components/Waterfall'
@@ -480,8 +477,7 @@ function App() {
   // the guide it writes nothing; asked for together with the guide, it opens once the guide closes.
   const [showWalk, setShowWalk] = useState(false)
   // `scale` so the rail clamps re-run on zoom change (ceilings are zoom-relative).
-  const { leftW, rightW, leftMax, rightMax, commitLeft, commitRight, resetLeft, resetRight, resetWidths } =
-    usePaneWidths(scale)
+  const { resetWidths } = usePaneWidths(scale)
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.
@@ -3514,12 +3510,6 @@ function App() {
     />
   )
 
-  // The rail dividers (PaneSeam): a drag paints the rail-width CSS var on <html> directly each
-  // frame (no React re-render), then commits (clamp + persist) once, on release; the arrows,
-  // Home/End and Backspace do the same from the keyboard.
-  const paintRail = (name: '--left-rail-w' | '--right-rail-w') => (px: number) =>
-    document.documentElement.style.setProperty(name, `${px}px`)
-
   const waterfallRail = (
     <aside className="right-rail panel">
       <OperateDecodes
@@ -3541,72 +3531,6 @@ function App() {
       />
       <LinkPill link={snap.link} radio={snap.radio} />
     </aside>
-  )
-
-  // Three-pane workspace: a full-width waterfall strip under the header, then stations | center |
-  // the rail (Band Activity and the link pill), with drag splitters between each. THE WATERFALL
-  // STRIP (2026-10-26, "width and height to be consistent"): every mode's waterfall starts at the
-  // same full width and 25 % of the shell, so Tempo's left the right rail (where it was 299 px wide
-  // at 1366×768) for a strip across the top, sized by its own divider as FT's is. The strip is
-  // the workspace grid's own row (styles.css `.layout[data-three-pane]`, `--tempo-wf-h`) and stays
-  // in the same parent at every width, so it never remounts; on the sm/xs collapse it stacks first.
-  const threePane = (center: JSX.Element, header?: JSX.Element) => (
-    <main className={`layout${header ? ' has-tempo-header' : ''}`} data-three-pane>
-      {header && <div className="grid-header">{header}</div>}
-      <Waterfall
-        stripRef={tempoWfRef}
-        zoomKey="nexus.waterfall.tempo.zoom"
-        transmitting={snap.radio.transmitting}
-        passbandHz={snap.radio.filterWidthHz ?? null}
-        passbandMode={snap.radio.rigMode || snap.radio.sideband}
-        rxOffsetHz={snap.radio.rxOffsetHz}
-        txOffsetHz={snap.radio.txOffsetHz}
-        theme={theme}
-        onTune={handleTune}
-        paletteScope={FT_PALETTE_SCOPE}
-        markerWidthHz={ftMarkerWidthHz}
-        txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
-      />
-      <PaneSeam
-        axis="y"
-        varName="--tempo-wf-h"
-        strip={tempoWfRef}
-        className="tempo-wf-seam"
-        storageKey="nexus.split.tempo.waterfall"
-        min={WATERFALL_SPLIT_MIN}
-        max={WATERFALL_SPLIT_MAX}
-        defaultPct={25}
-        label={t('shell.waterfall.splitter.label')}
-      />
-      <div className="grid-stations">{stationsPanel}</div>
-      <PaneSeam
-        axis="x"
-        className="left"
-        label={t('shell.rail.stations.label')}
-        value={leftW}
-        min={LEFT_MIN}
-        max={leftMax}
-        grows={1}
-        onPaint={paintRail('--left-rail-w')}
-        onCommit={commitLeft}
-        onReset={resetLeft}
-      />
-      <div className="grid-center">{center}</div>
-      {/* This divider is the right rail's LEFT edge: moving it left widens the rail. */}
-      <PaneSeam
-        axis="x"
-        className="right"
-        label={t('shell.rail.waterfall.label')}
-        value={rightW}
-        min={RIGHT_MIN}
-        max={rightMax}
-        grows={-1}
-        onPaint={paintRail('--right-rail-w')}
-        onCommit={commitRight}
-        onReset={resetRight}
-      />
-      <div className="grid-waterfall">{waterfallRail}</div>
-    </main>
   )
 
   // THE SPOTS AND NEEDED BOARDS' WIRING, one object each, shared by the two views below, by the
@@ -3899,7 +3823,7 @@ function App() {
       // read-only monitor), and it took the operator away from the mode's own features to get the
       // exchange boxes those sections already draw.
       //
-      // It does NOT go through `threePane`, and that helper is the reason: it is not a layout,
+      // It never went through the old three-pane helper, and that helper was the reason: it is not a layout,
       // it is the digital OPERATING workspace, and it hardcodes its furniture. Until
       // 2026-08-30 this view was drawn inside it — stations/chat rail on the left, waterfall +
       // band activity + the mesh link pill on the right. It reads and writes none of that.
@@ -4351,54 +4275,65 @@ function App() {
     default:
       workspace = (
         <>
-          {threePane(
-            <Conversation
-              key={activePeer ?? 'launchpad'} // remount per peer: open pinned to the newest message, never inherit the last peer's scroll offset
-              conversation={activeConversation}
-              peer={activePeer}
-              radio={snap.radio}
-              mode={snap.mode}
-              fieldDay={snap.fieldDay}
-              macros={macros}
-              onSend={handleSend}
-              onResend={handleResend}
-              onBroadcast={handleBroadcast}
-              onCallCq={handleCallCq}
-              beaconOn={snap.radio.beacon ?? false}
-              onToggleBeacon={handleToggleBeacon}
-              mycall={snap.mycall}
-              mygrid={snap.mygrid}
-              // Roam (coordinated QSY) lives INSIDE Tempo now: the chip toggles
-              // it, the gear opens the full panel (was its own rail section).
-              roamEnabled={snap.qsy?.enabled ?? false}
-              roamStatus={snap.qsy?.enabled ? (snap.qsy.paused ? 'paused' : (snap.qsy.current ?? 'on')) : undefined}
-              onToggleRoam={() =>
-                void withErrorToast(
-                  () => apiQsySetEnabled(!(snap.qsy?.enabled ?? false)),
-                  t('shell.roam.toggle.failed'),
-                ).then((s) => s && setSnap(s))
-              }
-              onRoamSettings={() => setRoamOpen(true)}
-            />,
-            <TempoHeader
-              snap={snap}
-              onSnap={setSnap}
-              tier={tier}
-              onTierChange={handleTier}
-              bandPlan={bandPlan}
-              onSetFrequency={handleSetFrequency}
-              onSetTxLevel={handleSetTxLevel}
-              wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-              onToggleCqRun={handleToggleCqRun}
-              onResumeCqRun={handleResumeCqRun}
-              onSetTxEnabled={handleSetTxEnabled}
-              onSetTune={handleSetTune}
-              onAtuTune={handleAtuTune}
-              onAtuBypass={handleAtuBypass}
-              onHaltTx={handleHaltTx}
-              onSetHoldTxFreq={handleSetHoldTxFreq}
-            />,
-          )}
+          {/* TEMPO IN ITS BOARD FRAME (components/TempoFrame): the radio line and the waterfall in the head, the stations,
+              the conversation and band activity on the board, the digital strip and the keyboard dock. Every element
+              and handler is the one the three-pane screen had; the two rail dividers are gone with the rails, as the
+              operator ruled, until the board editor. */}
+          <TempoFrame
+            snap={snap}
+            onSnap={setSnap}
+            active={effectiveView === 'chat'}
+            tier={tier}
+            onTierChange={handleTier}
+            bandPlan={bandPlan}
+            onSetFrequency={handleSetFrequency}
+            onSetTxLevel={handleSetTxLevel}
+            wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+            onToggleCqRun={handleToggleCqRun}
+            onResumeCqRun={handleResumeCqRun}
+            onSetTxEnabled={handleSetTxEnabled}
+            onSetTune={handleSetTune}
+            onAtuTune={handleAtuTune}
+            onAtuBypass={handleAtuBypass}
+            onHaltTx={handleHaltTx}
+            onSetHoldTxFreq={handleSetHoldTxFreq}
+            conversation={activeConversation}
+            peer={activePeer}
+            macros={macros}
+            onSend={handleSend}
+            onResend={handleResend}
+            onBroadcast={handleBroadcast}
+            onCallCq={handleCallCq}
+            beaconOn={snap.radio.beacon ?? false}
+            onToggleBeacon={handleToggleBeacon}
+            roamEnabled={snap.qsy?.enabled ?? false}
+            roamStatus={snap.qsy?.enabled ? (snap.qsy.paused ? 'paused' : (snap.qsy.current ?? 'on')) : undefined}
+            onToggleRoam={() =>
+              void withErrorToast(
+                () => apiQsySetEnabled(!(snap.qsy?.enabled ?? false)),
+                t('shell.roam.toggle.failed'),
+              ).then((s) => s && setSnap(s))
+            }
+            onRoamSettings={() => setRoamOpen(true)}
+            waterfall={
+              <Waterfall
+                stripRef={tempoWfRef}
+                zoomKey="nexus.waterfall.tempo.zoom"
+                transmitting={snap.radio.transmitting}
+                passbandHz={snap.radio.filterWidthHz ?? null}
+                passbandMode={snap.radio.rigMode || snap.radio.sideband}
+                rxOffsetHz={snap.radio.rxOffsetHz}
+                txOffsetHz={snap.radio.txOffsetHz}
+                theme={theme}
+                onTune={handleTune}
+                paletteScope={FT_PALETTE_SCOPE}
+                markerWidthHz={ftMarkerWidthHz}
+                txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
+              />
+            }
+            stations={stationsPanel}
+            bandActivity={waterfallRail}
+          />
           {roamOpen && (
             <div className="roam-modal" role="dialog" aria-label={t('shell.roam.aria')}>
               <div className="roam-modal-body">
@@ -4788,6 +4723,8 @@ function App() {
               opName={settings?.opName}
               onMacrosSaved={saveMacrosMirror}
               onOpenSettings={openSettingsAt}
+              // The window's RTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}
@@ -4808,6 +4745,8 @@ function App() {
               opName={settings?.opName}
               onMacrosSaved={saveMacrosMirror}
               onOpenSettings={openSettingsAt}
+              // The window's PSK screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}
@@ -4826,6 +4765,8 @@ function App() {
               theme={theme}
               wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
               panels={jttyPanels}
+              // The window's JTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}
@@ -4852,6 +4793,8 @@ function App() {
               // per radio (it is a property of how one rig is cabled), and the view is about
               // the radio being operated.
               holdDataSubmode={settings?.sstvHoldDataSubmode ?? false}
+              // The window's SSTV screen stands in its board frame (the tests that mount the view keep it).
+              framed
             />
           </div>
         )}
@@ -4878,6 +4821,17 @@ function App() {
                 />
               }
               onOpenSettings={openSettingsAt}
+              // The window's APRS screen stands in its board frame (the tests keep the cockpit): the frame's strip on
+              // the same handlers as the strip above.
+              frame={{
+                radio: snap.radio,
+                onSetTxEnabled: handleSetTxEnabled,
+                onTune: snap.radio.atu != null ? handleSetTune : undefined,
+                onAtuTune: handleAtuTune,
+                onAtuBypass: handleAtuBypass,
+                onStopTx: handleHaltTx,
+                alarm: <TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />,
+              }}
             />
           </div>
         )}
@@ -4909,6 +4863,8 @@ function App() {
               lists={js8Lists}
               paneStyle={settings?.js8PaneStyle}
               inboxRequest={js8InboxAsk}
+              // The window's JS8 screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
         )}

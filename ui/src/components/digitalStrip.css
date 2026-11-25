@@ -1,0 +1,171 @@
+/* THE DIGITAL TRANSMIT STRIP'S CELLS (components/DigitalStrip): the keyboard and image cockpits' cells round every
+   screen's transmit cluster. The strip's own box, its sticky parking and its level are `.cockpit-txstrip`'s
+   (cockpit-panes.css), unchanged; these are the cells inside it.
+   NO CELL'S WIDTH DEPENDS ON STATE: MODE and STATE are drawn whole in every state, each control at a width that does
+   not change with its label (a control whose label changes stacks its faces); GOING OUT and NOTE stand in the strip's
+   readout cell (a zero basis, cut at its end), sharing it on zero bases of their own, so what they hold can never
+   wrap the strip. The note keeps a floor for the alarm's ⚠, its ✕ and the start of its words. */
+.cockpit-txstrip .txstrip-faces {
+  display: inline-grid;
+  justify-items: center;
+}
+.cockpit-txstrip .txstrip-face {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+.cockpit-txstrip .txstrip-face:not([data-shown]) {
+  visibility: hidden;
+}
+.dstrip-mode,
+.dstrip-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.dstrip-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+.dstrip-out {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.dstrip-note {
+  flex: 1 1 0;
+  min-width: 4.5em;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+/* The advisory speaks only while the alarm cell is silent: an alarm always outranks it. */
+.dstrip-note > .ch-txalarm:empty {
+  display: none;
+}
+.dstrip-note > .ch-txalarm:not(:empty) ~ .dstrip-advice {
+  display: none;
+}
+.dstrip-advice {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+}
+.dstrip-meters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.dstrip-rotor {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+/* RTTY'S CELLS: the sequencer's arming switches and its status, each one width whatever it says. Answer carries the
+   heard call (its tooltip says it whole); the status the sequencer's word, the peer and the exchange. */
+.dstrip-mode[data-strip='rtty'] .rtty-auto-answer {
+  width: 9.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.dstrip-state[data-strip='rtty'] .rtty-auto-status {
+  display: inline-flex;
+  gap: var(--space-1);
+  width: 9em;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.dstrip-mode[data-strip='rtty'] .rtty-seq-arm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* METERS: the slider keeps its own width on one line; the bars take what the line leaves them (their grid's tracks
+   yield). The cell's room is the strip's free room shared with the readout, the meters taking three parts in four:
+   a meter read on the air outranks the words beside it. */
+.cockpit-txstrip-meters:has(> .dstrip-meters) {
+  flex-grow: 3;
+}
+.dstrip-meters > .cockpit-pwr {
+  flex: none;
+  white-space: nowrap;
+}
+.dstrip-meters > :not(.cockpit-pwr, .amp-strip) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* AT MD (the 1366-class frame) RTTY's Answer shows its word alone (the heard call is in its tooltip), and the
+   sequencer's status is shorter, so the strip stays one line. */
+.board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='rtty'] .rtty-auto-answer {
+  width: 5.5em;
+}
+.board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='rtty'] .rtty-answer-call {
+  display: none;
+}
+.board-frame[data-frame-tier='md'] .dstrip-state[data-strip='rtty'] .rtty-auto-status {
+  width: 4.5em;
+}
+/* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
+   no room at all there, so it takes a line of its own (the cluster, the mode's switches and the state on the first). */
+.board-frame[data-frame-tier='sm'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame-tier='xs'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
+  flex: 1 1 100%;
+  max-width: none;
+  margin-left: 0;
+}
+/* SSTV'S RECEIVE CONTROLS in its frame's Receive pane: a row that wraps, over the picture. */
+.sstv-rx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+/* A MODE'S PILLS ON A DIGITAL RADIO LINE (Tempo's TempoFast and TempoDeep): the name and its slot on one row, so the
+   line is one control tall, as RTTY's, PSK's and JTTY's are (two rows took 4 px of the window from the board). */
+.digital-line .cockpit-mode {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-block: 4px;
+}
+
+/* JS8'S QUEUE IN GOING OUT: the queued frames and Drop queue on one line (Drop queue always drawn). */
+.js8-queue-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--fs-label);
+}
+.js8-queue-empty {
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* TEMPO'S MODE CELL AT MD: the CQ run's Resume, 📣 Call CQ, the heartbeat and Roam show their icons alone (each button's
+   name stays its whole label), so the strip's note keeps room for the transmitter's alarm on the 1366-class window at
+   the app's own fit (780×438 at 65 %: the note had 10 px). */
+.board-frame[data-frame-tier='md'] .dstrip-mode[data-strip='tempo'] .tempo-word {
+  display: none;
+}
+
+/* JS8 BELOW MD: the idle watchdog's readout leaves the strip's STATE for the dock's narrow row (Js8Cockpit), so the
+   strip's note keeps room for the transmitter's alarm (400×457 and 780×438 at 100 %: the alarm cell was off screen).
+   Drop queue stays in STATE. */
+.board-frame[data-frame-tier='sm'] .dstrip-state[data-strip='js8'] .js8-idle,
+.board-frame[data-frame-tier='xs'] .dstrip-state[data-strip='js8'] .js8-idle {
+  display: none;
+}

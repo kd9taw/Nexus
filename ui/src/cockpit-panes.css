@@ -624,7 +624,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 3px var(--space-2);
-  padding: max(1px, min(3px, (var(--vh-eff, 100vh) - 1100px) * 100)) 10px;
+  padding: var(--chrome-txstrip-pad, max(1px, min(3px, (var(--vh-eff, 100vh) - 1100px) * 100))) 10px;
   background: var(--panel);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
@@ -1702,8 +1702,9 @@
 
    THE FRAME (`.board-frame`) is the cockpit shell's successor and is built the same way: a bounded
    flex column whose own `overflow-y: auto` is the deficit valve, inset from the window's top and bottom by the
-   board's own gap and from its sides by the cockpits' own inset (`--board-inset`, 16 px: the operator's "width and
-   height to be consistent", so FT's waterfall and feeds stand as wide as every other mode's). Its children, in an order fixed in
+   board's own gap and from its sides by the cockpits' own inset (`--board-inset`, 8 px: the operator's "width and
+   height to be consistent", so FT's, Phone's and CW's waterfalls and feeds stand as wide as every other mode's; the
+   digital frames' space pass took theirs to 8 px, and the operator chose to bring these to it, 2026-11-24). Its children, in an order fixed in
    code (features/boards/frames): the HEAD (the radio line, the waterfall: widgets), the TRANSMIT
    STRIP, the CANVAS, the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
    `.cockpit-txdock` above, drawn as direct children of the frame: nothing here restyles them, so
@@ -1792,7 +1793,7 @@
   scroll-padding-top: var(--cockpit-txstrip-h, 0px);
   scroll-padding-bottom: var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))));
   --board-gap: var(--free-board-gap, 6px);
-  --board-inset: var(--free-board-inset, 16px);
+  --board-inset: var(--free-board-inset, 8px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
 }
@@ -1998,6 +1999,83 @@
   grid-template-areas: 'center';
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+}
+
+/* TEMPO'S BOARD PANES (components/TempoFrame): App's stations list and band activity rail and the conversation's thread,
+   each a panel with its own header, handed the whole cell by a one-track grid, as the three-pane grid's cells did. */
+.tempo-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* JS8'S PANE COLOURS (Js8Cockpit `framed`): a box that draws nothing round the board frame, carrying JS8Call's
+   colour and font variables to the frame's panes, which inherit them. */
+.js8-pane-vars {
+  display: contents;
+}
+
+/* ══ THE DIGITAL FRAMES ═══════════════════════════════════════════════════════════════════════════
+   What the keyboard and image screens add to the transmit strip in their board frames (components/DigitalStrip).
+   THE STRIP'S GROUPS (CockpitTxStrip `lead`, `extras`, `tail`): the screen's arming switches after the cluster, its
+   status and its own stop after the TX state, its rotor at the line's end; each its own width, never shrunk below
+   it. THE STRIP'S READOUT (`.cockpit-txstrip-readout`): what goes out and the note, text only: a zero basis growing
+   into the line's free room and cut at its end, so no state of the radio wraps the strip (the
+   `.cockpit-txstrip-catnote` reasoning). The two rules are the Phone and CW frames' (below): one rule each. */
+/* THE DIGITAL SCREENS' PICTURE BOX (`.digital-pane-box`): the one box a digital frame draws round a pane the cockpit
+   hands over with a head and a body but no frame of its own, whose body is a picture (the waterfall, RTTY's tuning
+   scope: digitalBoards `UNFRAMED`). FT's pane box (`.board-pane`) without its padding: it fills its widget frame
+   and hands the pane all of it (a one-track grid), so the box takes nothing from the picture but its border; the
+   pane's own title bar keeps its own padding. Its look is `.panel`'s, which it carries beside it; this rule,
+   later in the cascade, decides its display and its overflow. */
+.digital-pane-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* THE DIGITAL SCREENS' GUTTERS (`.digital-screen`, round the frame: features/widgets/digital/digitalFrame): an 8 px
+   side inset in place of the cockpits' 16, a 4 px gap in place of 6, and the transmit strip's small padding on
+   every window (1 px; the strip's stepped padding gives a tall window 3). The wrapper is no box (`display:
+   contents`), so the frame stays the shell's own child; it hands the frame and the strip the inputs they read
+   (`--free-board-inset` and `--free-board-gap`, as the Conditions screen does; `--chrome-txstrip-pad`). The strip
+   and the dock stand inside the frame's padding, so the panes still line up with both, and Stop TX's left edge
+   comes out where FT's is. Why: the screens' space budget (content at least 62 / 72 / 82 % of the window at
+   1366×768 / 1920×1080 / 3440×1440) leaves the two bars, the radio line, the strip and the dock about 250 px on
+   the ultra-wide, gutters included; six 6 px gutters and a 44 px strip took 270. */
+.digital-screen {
+  display: contents;
+  --free-board-inset: 8px;
+  --free-board-gap: 4px;
+  --chrome-txstrip-pad: 1px;
+}
+/* THE KEYBOARD DOCK'S OWN PADDING (`.kbd-dock`, beside `.cockpit-txdock`, after it, so it wins the tie): the small
+   step on every window. The dock's stepped padding gives a tall window 8 px above and below; the keyboard dock's
+   send line is 44 px on every window (a stop control's floor), so it is one line of 44 px with 4 px round it. */
+.kbd-dock {
+  padding-block: var(--space-1);
+}
+/* RTTY'S TUNING SCOPE IN THE FRAME'S HEAD (the `rttyTuning` widget): its square is capped by the height of the box it
+   stands in (`100cqh`, `.rtty-tuning-box` above), which in the cockpit is the waterfall's row; in the frame it is its
+   cell (`.rtty-tuning-cell`, the widget's whole box, sized by the head's row), so the cell is the size container. The
+   column has the whole cell (`.rtty-tuning-free`), not 45 % of a row it shares with the waterfall: the board's column
+   already gives the waterfall the larger share. */
+.rtty-tuning-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  container-type: size;
+}
+.rtty-tuning-free {
+  max-width: none;
 }
 
 /* ══ THE PHONE AND CW FRAMES ══════════════════════════════════════════════════════════════════════

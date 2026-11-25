@@ -43,6 +43,16 @@ describe('the census contract (compareCensus)', () => {
     expect(v.manifest).toEqual(BASE)
   })
 
+  it('maps an unnamed control: the manifest keys a control with no accessible name by an empty name', () => {
+    // A select with no label reads as name "". It is still a control the operator can lose, so the
+    // ledger must be able to say where it went.
+    const want = [entry('Stop TX'), entry('', 1, 'capable', 'combobox')]
+    const got = [entry('Stop TX'), entry('', 1, 'capable › tab: JS8', 'combobox')]
+    const v = verdict(want, got, [row(key('', 'capable', 'combobox'), 'moved', [key('', 'capable › tab: JS8', 'combobox')])])
+    expect(v.losses).toEqual([])
+    expect(v.problems).toEqual([])
+  })
+
   it('fails a moved control whose row points at a target the UI does not have', () => {
     const v = verdict(BASE, [entry('Stop TX'), entry('Band chip', 3)], [row(key('Tune'), 'moved', [key('Tune', 'capable › menu: More')])])
     expect(v.fails).toMatch(/LEDGER TARGET MISSING[\s\S]*moved operate · capable · button "Tune" → operate · capable › menu: More · button "Tune"/)

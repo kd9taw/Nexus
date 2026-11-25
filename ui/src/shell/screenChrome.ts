@@ -30,7 +30,9 @@ export interface ScreenChrome {
   /** The screen's TX strip draws the transmitter alarm cell, so the bar's lane may be cut. */
   alarmCell: boolean
   /** The row holds a place for the screen's board tools (⊞ Panels and its kind): the screens drawn in a board
-   *  frame (FT, Phone, CW). Nothing is drawn there until the screen's frame claims it (shell/shellSlots). */
+   *  frame (FT, Phone, CW, and the digital screens framed so far). Nothing is drawn there until the screen's frame
+   *  claims it (shell/shellSlots). The same screens hold the mode tools' place (FT's radio line's station tools, a
+   *  digital strip's rotor at md). */
   boardTools: boolean
 }
 
@@ -51,6 +53,9 @@ export const COCKPITS: ReadonlySet<View> = new Set<View>(['operate', 'chat', 'ph
  * Taking the row's buttons from it would take the only stop on the screen from an operator parked
  * on the scoreboard while the rig is keyed from somewhere else.
  */
+/** The keyboard and image screens drawn in a board frame (step six of the redesign), one at a time as each lands. */
+const DIGITAL_FRAMED: ReadonlySet<View> = new Set<View>(['rtty', 'psk', 'jtty', 'sstv', 'js8'])
+
 export function chromeFor(view: View): ScreenChrome {
   const cockpit = COCKPITS.has(view)
   const row = !areaById(areaOf(view)).noRow
@@ -68,6 +73,6 @@ export function chromeFor(view: View): ScreenChrome {
     dialControl: !cockpit && view !== 'sats' && view !== 'connect',
     txCluster,
     alarmCell: ALARM_CELL_VIEWS.has(view),
-    boardTools: ft || view === 'phone' || view === 'cw',
+    boardTools: ft || view === 'phone' || view === 'cw' || DIGITAL_FRAMED.has(view),
   }
 }

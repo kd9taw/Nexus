@@ -6,7 +6,19 @@
 // own words.
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { AppSnapshot, BandChannel, JttyLine, JttyLogPromptAnswer, JttyMessageStyle, JttySent, JttyState, Settings } from '../types'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader } from './CockpitHeader'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { JTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { DockLog, KeyboardDock } from './KeyboardDock'
+import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import type { ModeClass } from '../neededFilters'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -78,7 +90,25 @@ interface Props {
   /** Panel visibility record — host-owned (App) so it survives remounts. Optional: without it
    *  every pane shows at its default and there is no ⊞ menu. */
   panels?: PanelLayoutApi<JttyPanelId>
+  /** Draw JTTY in its board frame (the main window's screen): the board's head and canvas, the cockpit's own strip and
+   *  dock round them. Absent: the cockpit as it always was (the pop-out, the hosted page, the tests that mount it). */
+  framed?: boolean
 }
+
+/** The board widget each of JTTY's ⊞ Panels ids shows (the panel record keeps the cockpit's own ids). */
+const JTTY_WIDGET_OF: Readonly<Record<JttyPanelId, string>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  all: 'jttyAll',
+  rx: 'jttyQso',
+}
+/** Where JTTY's head heights are kept, per window. */
+const JTTY_HEAD_FILL_KEY = 'nexus.jtty.headFill'
+/** JTTY's Spots and Needed in its frame: the digital spots and needs on the radio's band, each its own filter copy. */
+const JTTY_SPOTS_SCOPE = 'jtty'
+const JTTY_SPOT_MODES: readonly string[] = ['Digital']
+const JTTY_NEEDED_FILTERS = 'nexus.jtty.neededFilters'
+const JTTY_NEEDED_MODES: readonly ModeClass[] = ['Digital']
 
 /** This cockpit's INVARIANT vocabulary: the mode's name, WSJT-X's own control names, a unit and
  *  the direction plates — tokens, gathered as constants so the i18n guard reads them as such. */
@@ -223,7 +253,7 @@ function JttyPaneLines({
  * is the visible view). The dock's Live key is a SENDER, not a stop (RTTY's "TX" ruling): clicking
  * it off signs off and lets what is queued go out.
  */
-export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, panels }: Props) {
+export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, panels, framed = false }: Props) {
   // md and up, the read-only TX meters in the strip's meters cell (SSTV's, JS8's and Phone's
   // arrangement, #489): the audio drive is set against the radio's ALC, and Po shows the carrier.
   const chrome = useCompactChrome()
@@ -744,6 +774,31 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     </CockpitPaneFrame>
   ) : null
 
+  const logEntry = (snap: AppSnapshot, recallHost?: HTMLElement | null) => (
+      <LogEntry
+        clearCallOnBandChange
+        onOpenLogbook={onOpenLogbook}
+        snap={snap}
+        mode={MODE_NAME}
+        defaultRst="599"
+        exchange="terrestrial"
+        titled={false}
+        cwLive={grabbed ? { call: grabbed, rst: null, name: null, confirmed: true } : null}
+        onReset={() => setGrabbed(null)}
+        logRequest={logRequest}
+        onLogRequest={onLogRequest}
+        onSnap={onSnap}
+        fieldDay={snap.fieldDay ?? null}
+        scoreChip={false}
+        active={active}
+        fdMode="DIG"
+        fdSubmode={MODE_NAME}
+        // The dial plus JTTY's Tx frequency, as WSJT-X logs a JTTY contact (the dial plus its Tx
+        // box). A station that sends no transmitter logs the dial, as before.
+        logOffsetHz={tx?.txHz}
+        recallHost={recallHost}
+      />
+  )
   // THE LOG STRIP — PSK's, in a column of its own and not ⊞-removable (`paneId` is a test handle,
   // not a vocabulary id). A confirmed call clicked in a pane lands in its Call, which is the one
   // lookup this cockpit makes. It hosts no stop control.
@@ -773,28 +828,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           </button>
         </div>
       )}
-      <LogEntry
-        clearCallOnBandChange
-        onOpenLogbook={onOpenLogbook}
-        snap={snap}
-        mode={MODE_NAME}
-        defaultRst="599"
-        exchange="terrestrial"
-        titled={false}
-        cwLive={grabbed ? { call: grabbed, rst: null, name: null, confirmed: true } : null}
-        onReset={() => setGrabbed(null)}
-        logRequest={logRequest}
-        onLogRequest={onLogRequest}
-        onSnap={onSnap}
-        fieldDay={snap.fieldDay ?? null}
-        scoreChip={false}
-        active={active}
-        fdMode="DIG"
-        fdSubmode={MODE_NAME}
-        // The dial plus JTTY's Tx frequency, as WSJT-X logs a JTTY contact (the dial plus its Tx
-        // box). A station that sends no transmitter logs the dial, as before.
-        logOffsetHz={tx?.txHz}
-      />
+      {logEntry(snap)}
     </CockpitPaneFrame>
   ) : null
 
@@ -808,6 +842,18 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const [lead, aux, logCol] = [[rfScopePane, allPane], [rxPane], [logPane]].map((g) => g.filter((p) => p != null))
   const populated = [lead, aux, logCol].filter((g) => g.length > 0).length
   const { ref: panesRef, cols } = useRegionCols<HTMLDivElement>(Math.max(1, populated) as RegionCols)
+  // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the Spots and Needed feeds, the head's
+  // stored heights, and the factory board as this window's ⊞ Panels list has it (the cockpit's own panel record).
+  const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  const spotsFeed = useSpotsFeed()
+  const neededBoard = useNeededBoard()
+  const [headFill, setHeadFill] = useHeadFill(JTTY_HEAD_FILL_KEY)
+  const shownKey = JTTY_PANEL_IDS.filter((id) => shown(id)).join(',')
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    const hidden = new Set(JTTY_PANEL_IDS.filter((id) => !on.has(id)).map((id) => JTTY_WIDGET_OF[id]))
+    return withHeadFill(digitalBoardShown(JTTY_BOARD, (w) => !hidden.has(w)), headFill)
+  }, [shownKey, headFill])
   const tracks: Array<[key: string, panes: ReactElement[]]> =
     cols === 3
       ? [['main', lead], ['aux', aux], ['log', logCol]]
@@ -815,51 +861,8 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         ? [['main', [...lead, ...aux]], ['log', logCol]]
         : [['main', lead], ['aux', aux]]
 
-  return (
-    <main className="layout single jtty-cockpit">
-      {snap && (
-        <CockpitHeader
-          snap={snap}
-          onSnap={onSnap}
-          modeIndicator={
-            <span className="cw-mode-badge" title={t('jtty.header.mode.title')}>
-              {MODE_NAME}
-            </span>
-          }
-          bandControl={
-            onSetFrequency ? (
-              <FrequencyControl
-                channels={plan}
-                dialMhz={snap.radio.dialMhz}
-                band={snap.radio.band}
-                mode={snap.radio.sideband}
-                variant="compact"
-                showReadout={false}
-                showModeToggle={false}
-                onSet={onSetFrequency}
-              />
-            ) : (
-              <span className="cockpit-ph-pill" title={t('jtty.header.band.title')}>
-                {bandLabelForMhz(snap.radio.dialMhz) || '—'}
-              </span>
-            )
-          }
-          onCommitDial={onSetFrequency ? commitDial : undefined}
-          digitTune={onSetFrequency != null}
-          wheelSensitivity={wheelSensitivity}
-          actions={
-            host && panels ? (
-              <PanelsMenu
-                items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as JttyPanelId, show ? 'docked' : 'removed')}
-                onUndo={panels.undo}
-                canUndo={panels.canUndo}
-                onReset={panels.reset}
-              />
-            ) : undefined
-          }
-        >
-          {/* WSJT-X's two receive controls, always on screen: they decide what is decoded. */}
+  // THE PARTS THE COCKPIT AND ITS BOARD FRAME BOTH DRAW: one element each, so the two forms share every handler.
+  const rxControls = <>
           <span className="jtty-rx-controls" role="group" aria-label={t('jtty.rx.group.aria')}>
             <label className="jtty-rx-field" title={t('jtty.rx.title')}>
               <span>{RX_LABEL}</span>
@@ -940,16 +943,8 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
               <span>{HZ}</span>
             </label>
           </span>
-        </CockpitHeader>
-      )}
-
-      {/* THE BAND WATERFALL — ⊞-hideable, PSK's strip (`.jtty-cockpit .waterfall-wrap` rides the
-          RTTY/PSK rule). It hosts no stop control and no sender: the cursors mark Rx and Tx, a click
-          sets Rx, Shift+click (or a right-click) Tx and Ctrl+click both (WSJT-X's wide graph), and
-          the window it shows is the range the decoder searches its fixed channels in. Its divider
-          sits under it and sets its height, stored per surface. */}
-      {jtty && shown('scope') && (
-        <>
+    </>
+  const waterfallEl = jtty ? <>
           <Waterfall
             stripRef={wfRef}
             {...closeProps('scope')}
@@ -980,6 +975,437 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                 .catch(() => {})
             }}
           />
+    </> : null
+  const fkeyRow = <>
+          <div className="cw-macros rtty-macros jtty-macros dock-fkeys" role="group" aria-label={t('jtty.macros.aria')}>
+            {FKEY_NAMES.map((name, i) => {
+              const template = fkeys[i] ?? ''
+              return editingKeys ? (
+                <label key={name} className="jtty-fkey-edit">
+                  <span className="cw-macro-key">{name}</span>
+                  <input
+                    className="settings-input mono"
+                    value={keyDrafts[i] ?? template}
+                    onChange={(e) => setKeyDrafts((d) => ({ ...d, [i]: e.target.value }))}
+                    onBlur={() => saveKey(i)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        saveKey(i)
+                      }
+                    }}
+                    aria-label={t('jtty.fkeys.edit.aria', { key: name })}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              ) : (
+                <button
+                  key={name}
+                  type="button"
+                  className={`cw-macro${template.trim() ? '' : ' rtty-macro-empty'}`}
+                  onClick={() => sendFkey(i + 1)}
+                  disabled={!template.trim()}
+                  title={template.trim() ? t('jtty.fkey.title', { key: name, template }) : t('jtty.fkey.empty.title', { key: name })}
+                >
+                  <span className="cw-macro-key">{name}</span>
+                  <span className="cw-macro-label">{template.trim() ? template : t('jtty.fkey.empty.label')}</span>
+                </button>
+              )
+            })}
+          </div>
+    </>
+  const hisCallInput = <>
+            <input
+              className="settings-input rtty-hiscall"
+              value={hisCall}
+              onChange={(e) => {
+                setHisCall(upperTyped(e.target))
+                setPicked(null)
+              }}
+              placeholder={t('jtty.hisCall.placeholder')}
+              aria-label={t('jtty.hisCall.aria')}
+              autoComplete="off"
+              spellCheck={false}
+            />
+    </>
+  const jttyFixed = <>
+            <label className="jtty-serial" title={t('jtty.serial.title')}>
+              <span>{SERIAL_LABEL}</span>
+              <input
+                className="settings-input jtty-serial-input"
+                type="number"
+                min={SERIAL_MIN}
+                max={SERIAL_MAX}
+                step={1}
+                aria-label={t('jtty.serial.aria')}
+                value={serialDraft ?? String(serial)}
+                onFocus={() => setSerialDraft(String(serial))}
+                onChange={(e) => setSerialDraft(e.target.value)}
+                onBlur={commitSerial}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitSerial()
+                  }
+                }}
+              />
+            </label>
+            <label className="jtty-style" title={t('jtty.style.title')}>
+              <span>{t('jtty.style.label')}</span>
+              <select
+                className="settings-input"
+                aria-label={t('jtty.style.aria')}
+                value={style}
+                onChange={(e) => setStyle(e.target.value as JttyMessageStyle)}
+              >
+                <option value="contest">{t('jtty.style.contest')}</option>
+                <option value="ft8">{t('jtty.style.ft8')}</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className={`le-qrz jtty-fkeys-edit${editingKeys ? ' on' : ''}`}
+              aria-pressed={editingKeys}
+              onClick={() => setEditingKeys(!editingKeys)}
+              title={editingKeys ? t('jtty.fkeys.done.title') : t('jtty.fkeys.edit.title')}
+            >
+              {editingKeys ? t('jtty.fkeys.done.label') : t('jtty.fkeys.edit.label')}
+            </button>
+            {editingKeys && (
+              <button type="button" className="le-qrz" onClick={resetKeys} title={t('jtty.fkeys.reset.title')}>
+                {t('jtty.fkeys.reset.label')}
+              </button>
+            )}
+    </>
+  const liveBtn = <>
+            {/* A SENDER, not a stop: clicking it off signs off and lets what is queued go out. */}
+            <button
+              type="button"
+              className={`cw-macro rtty-tx-latch jtty-live${live ? ' on' : ''}`}
+              aria-pressed={live}
+              onClick={toggleLive}
+              title={live ? t('jtty.live.off.title') : t('jtty.live.on.title')}
+            >
+              <span className="cw-macro-key">{LIVE_KEY}</span>
+              <span className="cw-macro-label">{live ? t('jtty.live.off.label') : t('jtty.live.on.label')}</span>
+            </button>
+    </>
+  const committedEl = <>
+          {committed && (
+            <span className="jtty-committed" title={t('jtty.compose.committed.title')}>
+              {committed}
+            </span>
+          )}
+    </>
+  const composeInput = <>
+          <input
+            className="settings-input cw-type"
+            value={draft}
+            onChange={(e) => onDraft(e.target.value)}
+            onKeyDown={(e) => {
+              const key = e.key.toLowerCase()
+              if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && key === 'h') {
+                e.preventDefault()
+                insertOpener(e.currentTarget)
+                return
+              }
+              if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && key === 'k') {
+                e.preventDefault()
+                clearBox()
+                return
+              }
+              if (e.key !== 'Enter') return
+              e.preventDefault()
+              if (live) commitLive(true)
+              else sendTyped()
+            }}
+            placeholder={live ? t('jtty.compose.placeholder.live') : t('jtty.compose.placeholder')}
+            aria-label={t('jtty.compose.aria')}
+            autoComplete="off"
+            spellCheck={false}
+          />
+    </>
+  const framesEl = <>
+          {(tx?.framesTotal ?? 0) > 0 && (
+            <span className="jtty-frames" title={t('jtty.frames.title')}>
+              {t('jtty.frames', { sent: tx?.framesSent ?? 0, total: tx?.framesTotal ?? 0 })}
+            </span>
+          )}
+    </>
+  const sendBtn = <>
+          <button
+            type="button"
+            className="cw-send-btn"
+            onClick={sendTyped}
+            disabled={!draft.trim()}
+            title={tx?.pending ? t('jtty.compose.pending.title', { text: tx.pending }) : t('jtty.compose.send.title')}
+          >
+            {(tx?.left ?? 0) > 0 ? t('jtty.compose.send.left', { n: tx?.left ?? 0 }) : t('jtty.compose.send.label')}
+          </button>
+    </>
+  const escStopBtn = <>
+          <button
+            type="button"
+            className="cw-macro rtty-stop jtty-stop"
+            data-stop-control="esc-stop"
+            onClick={stopJtty}
+            disabled={!going}
+            title={t('jtty.stop.title')}
+          >
+            <span className="cw-macro-key">{ESC_KEY}</span>
+            <span className="cw-macro-label">{t('jtty.stop.label')}</span>
+          </button>
+    </>
+
+  // ── JTTY IN ITS BOARD FRAME (`framed`: the main window's JTTY screen) ───────────────────────────────────────────
+  // WSJT-X's two panes are the board's (All decodes, QSO frequency), beside the log form's card, Spots and Needed. What
+  // moved, and only moved: Rx, Tx, Rx→Tx, Tx→Rx and F Tol to the radio line's fields; the committed text and the frame
+  // count to the strip's GOING OUT; the transmitter's reason, the hint and the notice to its NOTE (an alarm outranks them
+  // all); the log prompt over the dock's log box; the Call box, the serial, the style and Edit keys to the keys' fixed columns; Live to the
+  // send line's right end, beside Esc Stop; the log form to the dock's log box. The F-keys, compose, Send, Esc Stop and
+  // every handler are what they were.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="jtty"
+          band={
+            onSetFrequency ? (
+              <FrequencyControl channels={plan} dialMhz={snap.radio.dialMhz} band={snap.radio.band} mode={snap.radio.sideband} variant="compact" showReadout={false} showModeToggle={false} onSet={onSetFrequency} />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('jtty.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '—'}
+              </span>
+            )
+          }
+          mode={
+            <span className="cw-mode-badge" title={t('jtty.header.mode.title')}>
+              {MODE_NAME}
+            </span>
+          }
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+          fields={rxControls}
+        />
+      ) : null,
+      waterfall: shown('scope') ? waterfallEl : null,
+      rfScope: rfScopePane,
+      jttyAll: allPane,
+      jttyQso: rxPane,
+      recall: (
+        <CockpitPaneFrame title={t('operate.panel.recall')} paneId="recall" fit="content">
+          <div className="digital-card-host" ref={setCardHost} />
+        </CockpitPaneFrame>
+      ),
+      spotsBoard:
+        snap && spotsFeed ? (
+          <CockpitPaneFrame title={t('phone.pane.spots.title')} paneId="spotsBoard">
+            <div className="np-pane">
+              <SpotsPanel {...spotsFeed.board} spots={spotsFeed.rows} pane={{ scope: JTTY_SPOTS_SCOPE, modes: JTTY_SPOT_MODES, band: snap.radio.band }} fieldDay={snap.fieldDay ?? null} />
+            </div>
+          </CockpitPaneFrame>
+        ) : null,
+      neededBoard: neededBoard ? (
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="neededBoard">
+          <div className="np-pane">
+            <NeededPanel {...neededBoard} pane={{ filterKey: JTTY_NEEDED_FILTERS, modes: JTTY_NEEDED_MODES }} />
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+    }
+    // THE LOG PROMPT stands in the dock's log box, over its one line, where the contact is logged: the box's height is
+    // the dock's, so the prompt coming and going moves nothing (keyboardDock.css `.kbd-log-prompt`).
+    const logPromptEl = askToLog ? (
+      <div className="jtty-log-prompt kbd-log-prompt" role="group" aria-label={t('jtty.logPrompt.aria')}>
+        <span role="status">{askToLog.call ? t('jtty.logPrompt.text', { call: askToLog.call }) : t('jtty.logPrompt.textNoCall')}</span>
+        {askToLog.replaced && <span className="jtty-log-prompt-note">{t('jtty.logPrompt.replacedNote', { call: askToLog.replaced })}</span>}
+        <button type="button" className="le-qrz jtty-log-prompt-log" onClick={logPrompted}>
+          {t('jtty.logPrompt.log')}
+        </button>
+        <button type="button" className="le-qrz" onClick={notNow}>
+          {t('jtty.logPrompt.dismiss')}
+        </button>
+      </div>
+    ) : null
+    const note = dockReason ? (
+      <span className="jtty-dock-reason" role="status" title={dockReason} onClick={() => pushToast(dockReason, 'info')}>
+        {dockReason}
+      </span>
+    ) : jtty?.notice ? (
+      <span className="jtty-notice" role="status">
+        ⚠ {jtty.notice}
+      </span>
+    ) : snap?.fieldDay ? (
+      <ContestScoreChip place="head" fieldDay={snap.fieldDay} />
+    ) : (
+      <span className="jtty-hint" role="status">
+        {t('jtty.compose.hint')}
+      </span>
+    )
+    const strip = snap ? (
+      <DigitalStrip
+        screen="jtty"
+        narrowExtras="dock"
+        active={active}
+        radio={snap.radio}
+        onStopTx={stop}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on)
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        out={
+          <span className="jtty-going-out">
+            {committedEl}
+            {framesEl}
+          </span>
+        }
+        note={note}
+        meters={<TxMeters radio={snap.radio} strip digital />}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    return (
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="jtty"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'jtty')}
+          tabLabel={digitalTabLabel}
+          onHeadFill={setHeadFill}
+          strip={strip}
+          dock={
+            <KeyboardDock
+              screen="jtty"
+              narrow={
+                snap ? (
+                <>
+                  <DigitalMeters radio={snap.radio} meters={<TxMeters radio={snap.radio} strip digital />} />
+                </>
+                ) : undefined
+              }
+              keys={fkeyRow}
+              keyCount={FKEY_NAMES.length}
+              fixedOnLine
+              fixed={
+                <>
+                  {hisCallInput}
+                  {jttyFixed}
+                </>
+              }
+              send={
+                <>
+                  {composeInput}
+                  {sendBtn}
+                  <span className="rtty-send-stops">
+                    {liveBtn}
+                    {escStopBtn}
+                  </span>
+                </>
+              }
+              sendClass="cw-send cw-send-wrap"
+              log={
+                snap ? (
+                  <DockLog pinned={snap.fieldDay != null}>
+                    {logPromptEl}
+                    {logEntry(snap, cardHost)}
+                  </DockLog>
+                ) : undefined
+              }
+            />
+          }
+        />
+        <DigitalBoardTools
+          active={active}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as JttyPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                stopRoot='main.board-frame[data-frame="jtty"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+    )
+  }
+
+  return (
+    <main className="layout single jtty-cockpit">
+      {snap && (
+        <CockpitHeader
+          snap={snap}
+          onSnap={onSnap}
+          modeIndicator={
+            <span className="cw-mode-badge" title={t('jtty.header.mode.title')}>
+              {MODE_NAME}
+            </span>
+          }
+          bandControl={
+            onSetFrequency ? (
+              <FrequencyControl
+                channels={plan}
+                dialMhz={snap.radio.dialMhz}
+                band={snap.radio.band}
+                mode={snap.radio.sideband}
+                variant="compact"
+                showReadout={false}
+                showModeToggle={false}
+                onSet={onSetFrequency}
+              />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('jtty.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '—'}
+              </span>
+            )
+          }
+          onCommitDial={onSetFrequency ? commitDial : undefined}
+          digitTune={onSetFrequency != null}
+          wheelSensitivity={wheelSensitivity}
+          actions={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as JttyPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+              />
+            ) : undefined
+          }
+        >
+          {/* WSJT-X's two receive controls, always on screen: they decide what is decoded. */}
+          {rxControls}
+        </CockpitHeader>
+      )}
+
+      {/* THE BAND WATERFALL — ⊞-hideable, PSK's strip (`.jtty-cockpit .waterfall-wrap` rides the
+          RTTY/PSK rule). It hosts no stop control and no sender: the cursors mark Rx and Tx, a click
+          sets Rx, Shift+click (or a right-click) Tx and Ctrl+click both (WSJT-X's wide graph), and
+          the window it shows is the range the decoder searches its fixed channels in. Its divider
+          sits under it and sets its height, stored per surface. */}
+      {jtty && shown('scope') && (
+        <>
+          {waterfallEl}
           <PaneSeam
             axis="y"
             varName="--rtty-wf-h"
@@ -1043,173 +1469,19 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           here, at the end of the compose row, is on the stop line too (THE STOP LINE). */}
       <div className="cockpit-txdock">
         <div className="rtty-dock-keys jtty-dock-keys">
-          <div className="cw-macros rtty-macros jtty-macros dock-fkeys" role="group" aria-label={t('jtty.macros.aria')}>
-            {FKEY_NAMES.map((name, i) => {
-              const template = fkeys[i] ?? ''
-              return editingKeys ? (
-                <label key={name} className="jtty-fkey-edit">
-                  <span className="cw-macro-key">{name}</span>
-                  <input
-                    className="settings-input mono"
-                    value={keyDrafts[i] ?? template}
-                    onChange={(e) => setKeyDrafts((d) => ({ ...d, [i]: e.target.value }))}
-                    onBlur={() => saveKey(i)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        saveKey(i)
-                      }
-                    }}
-                    aria-label={t('jtty.fkeys.edit.aria', { key: name })}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                </label>
-              ) : (
-                <button
-                  key={name}
-                  type="button"
-                  className={`cw-macro${template.trim() ? '' : ' rtty-macro-empty'}`}
-                  onClick={() => sendFkey(i + 1)}
-                  disabled={!template.trim()}
-                  title={template.trim() ? t('jtty.fkey.title', { key: name, template }) : t('jtty.fkey.empty.title', { key: name })}
-                >
-                  <span className="cw-macro-key">{name}</span>
-                  <span className="cw-macro-label">{template.trim() ? template : t('jtty.fkey.empty.label')}</span>
-                </button>
-              )
-            })}
-          </div>
+          {fkeyRow}
           <div className="rtty-dock-row jtty-dock-row">
-            <input
-              className="settings-input rtty-hiscall"
-              value={hisCall}
-              onChange={(e) => {
-                setHisCall(upperTyped(e.target))
-                setPicked(null)
-              }}
-              placeholder={t('jtty.hisCall.placeholder')}
-              aria-label={t('jtty.hisCall.aria')}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <label className="jtty-serial" title={t('jtty.serial.title')}>
-              <span>{SERIAL_LABEL}</span>
-              <input
-                className="settings-input jtty-serial-input"
-                type="number"
-                min={SERIAL_MIN}
-                max={SERIAL_MAX}
-                step={1}
-                aria-label={t('jtty.serial.aria')}
-                value={serialDraft ?? String(serial)}
-                onFocus={() => setSerialDraft(String(serial))}
-                onChange={(e) => setSerialDraft(e.target.value)}
-                onBlur={commitSerial}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    commitSerial()
-                  }
-                }}
-              />
-            </label>
-            <label className="jtty-style" title={t('jtty.style.title')}>
-              <span>{t('jtty.style.label')}</span>
-              <select
-                className="settings-input"
-                aria-label={t('jtty.style.aria')}
-                value={style}
-                onChange={(e) => setStyle(e.target.value as JttyMessageStyle)}
-              >
-                <option value="contest">{t('jtty.style.contest')}</option>
-                <option value="ft8">{t('jtty.style.ft8')}</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className={`le-qrz jtty-fkeys-edit${editingKeys ? ' on' : ''}`}
-              aria-pressed={editingKeys}
-              onClick={() => setEditingKeys(!editingKeys)}
-              title={editingKeys ? t('jtty.fkeys.done.title') : t('jtty.fkeys.edit.title')}
-            >
-              {editingKeys ? t('jtty.fkeys.done.label') : t('jtty.fkeys.edit.label')}
-            </button>
-            {editingKeys && (
-              <button type="button" className="le-qrz" onClick={resetKeys} title={t('jtty.fkeys.reset.title')}>
-                {t('jtty.fkeys.reset.label')}
-              </button>
-            )}
-            {/* A SENDER, not a stop: clicking it off signs off and lets what is queued go out. */}
-            <button
-              type="button"
-              className={`cw-macro rtty-tx-latch jtty-live${live ? ' on' : ''}`}
-              aria-pressed={live}
-              onClick={toggleLive}
-              title={live ? t('jtty.live.off.title') : t('jtty.live.on.title')}
-            >
-              <span className="cw-macro-key">{LIVE_KEY}</span>
-              <span className="cw-macro-label">{live ? t('jtty.live.off.label') : t('jtty.live.on.label')}</span>
-            </button>
+            {hisCallInput}
+            {jttyFixed}
+            {liveBtn}
           </div>
         </div>
         <div className="cw-send cw-send-wrap cockpit-txdock-keep">
-          {committed && (
-            <span className="jtty-committed" title={t('jtty.compose.committed.title')}>
-              {committed}
-            </span>
-          )}
-          <input
-            className="settings-input cw-type"
-            value={draft}
-            onChange={(e) => onDraft(e.target.value)}
-            onKeyDown={(e) => {
-              const key = e.key.toLowerCase()
-              if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && key === 'h') {
-                e.preventDefault()
-                insertOpener(e.currentTarget)
-                return
-              }
-              if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && key === 'k') {
-                e.preventDefault()
-                clearBox()
-                return
-              }
-              if (e.key !== 'Enter') return
-              e.preventDefault()
-              if (live) commitLive(true)
-              else sendTyped()
-            }}
-            placeholder={live ? t('jtty.compose.placeholder.live') : t('jtty.compose.placeholder')}
-            aria-label={t('jtty.compose.aria')}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {(tx?.framesTotal ?? 0) > 0 && (
-            <span className="jtty-frames" title={t('jtty.frames.title')}>
-              {t('jtty.frames', { sent: tx?.framesSent ?? 0, total: tx?.framesTotal ?? 0 })}
-            </span>
-          )}
-          <button
-            type="button"
-            className="cw-send-btn"
-            onClick={sendTyped}
-            disabled={!draft.trim()}
-            title={tx?.pending ? t('jtty.compose.pending.title', { text: tx.pending }) : t('jtty.compose.send.title')}
-          >
-            {(tx?.left ?? 0) > 0 ? t('jtty.compose.send.left', { n: tx?.left ?? 0 }) : t('jtty.compose.send.label')}
-          </button>
-          <button
-            type="button"
-            className="cw-macro rtty-stop jtty-stop"
-            data-stop-control="esc-stop"
-            onClick={stopJtty}
-            disabled={!going}
-            title={t('jtty.stop.title')}
-          >
-            <span className="cw-macro-key">{ESC_KEY}</span>
-            <span className="cw-macro-label">{t('jtty.stop.label')}</span>
-          </button>
+          {committedEl}
+          {composeInput}
+          {framesEl}
+          {sendBtn}
+          {escStopBtn}
           {dockReason && (
             <div className="psk-drive-hint jtty-dock-reason" role="status" title={dockReason} onClick={() => pushToast(dockReason, 'info')}>
               {dockReason}

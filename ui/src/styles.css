@@ -7114,102 +7114,6 @@ h2 {
   padding: var(--gap);
 }
 
-/* Three-pane workspace (Tempo): a full-width waterfall strip, then three columns. Fluid
-   side columns driven by CSS vars (drag-resizable via the splitters). The single-panel
-   views (.layout.single) are NOT data-three-pane and are unaffected.
-   THE WATERFALL STRIP (2026-10-26, "width and height to be consistent"): every mode's waterfall
-   starts at the same full width and 25 % of its shell, so Tempo's is a row of this grid (`wf`)
-   across all five tracks, sized by its divider (App `--tempo-wf-h`, written on this element,
-   stored per surface as `nexus.split.tempo.waterfall`) between the yielding floor and the
-   ceiling every waterfall strip has (features/paneSeam WATERFALL_SPLIT_MIN/MAX, the JS8/RTTY
-   rule's own numbers). A track, not the item's height: a percentage resolves against this grid's
-   content height, as a shell child's basis does against its shell. The right rail (`waterfall`,
-   the area's old name) now holds Band Activity and the link pill. */
-.layout[data-three-pane] {
-  grid-template-columns:
-    minmax(var(--rail-min, 200px), var(--left-rail-w))
-    auto
-    minmax(0, 1fr)
-    auto
-    var(--right-rail-w);
-  grid-template-rows:
-    clamp(min(8em, calc(0.28 * var(--vh-eff, 100vh))), var(--tempo-wf-h, 25%), calc(0.45 * var(--vh-eff, 100vh)))
-    minmax(0, 1fr);
-  grid-template-areas:
-    'wf wf wf wf wf'
-    'stations split-left center split waterfall';
-}
-/* Tempo cockpit: a full-width shared header row above the three panes (chat
-   view only — other three-pane views pass no header and are unaffected), so
-   Tempo's header spans the whole workspace like the single-pane cockpits. */
-.layout[data-three-pane].has-tempo-header {
-  grid-template-rows:
-    auto
-    clamp(min(8em, calc(0.28 * var(--vh-eff, 100vh))), var(--tempo-wf-h, 25%), calc(0.45 * var(--vh-eff, 100vh)))
-    minmax(0, 1fr);
-  grid-template-areas:
-    'header header header header header'
-    'wf wf wf wf wf'
-    'stations split-left center split waterfall';
-}
-/* The strip: the Waterfall's own root, a direct grid item, drawn as a panel like the cells beside it. */
-.layout[data-three-pane] > .waterfall-wrap {
-  grid-area: wf;
-  min-width: 0;
-  min-height: 0;
-  background: var(--panel);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-/* Its divider stands in the strip's own cell, on its bottom edge, and hangs into the row gap below:
-   it takes no track of its own (a row of its own would cost the grid a second gap), and it is
-   centred in the gap, over no pane. */
-.pane-splitter.horizontal.tempo-wf-seam {
-  grid-area: wf;
-  align-self: end;
-  margin: 0 0 calc(-0.5 * var(--gap) - var(--space-1));
-}
-.grid-header {
-  grid-area: header;
-  min-width: 0;
-  display: flex;
-  /* A COLUMN since the TX strip moved under Tempo's header (2026-10-01): header, then the
-     strip, each the cell's full width. */
-  flex-direction: column;
-  align-items: stretch;
-}
-.grid-header > .cockpit-header {
-  flex: 1;
-  min-width: 0;
-}
-
-.grid-stations {
-  grid-area: stations;
-  display: flex;
-  min-height: 0;
-  min-width: 0;
-}
-.grid-center {
-  grid-area: center;
-  display: flex;
-  min-height: 0;
-  min-width: 0;
-}
-.grid-waterfall {
-  grid-area: waterfall;
-  display: flex;
-  min-height: 0;
-  min-width: 0;
-}
-.grid-stations > *,
-.grid-center > *,
-.grid-waterfall > * {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-
 /* The pane dividers (components/PaneSeam.tsx). Dragged (mouse/touch/pen) or moved from the
    keyboard (arrows, Home/End, Backspace); the rail ones write the --left-rail-w /
    --right-rail-w CSS vars live during a drag. */
@@ -18850,40 +18754,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   --space-scale: 0.86;
 }
 
-/* Rail tightening keyed on EFFECTIVE width via [data-viewport] (set by
-   useViewport.ts), NOT a raw-px @media query: the UI zoom is applied as
-   `zoom: var(--ui-zoom)` on `.app`, so @media (max-width: …) sees the UNZOOMED
-   window width and mis-fires at every zoom level. data-viewport reasons about
-   `innerWidth / --ui-zoom`, so the rails tighten at the right apparent width on
-   1080p / 1366×768 (and at any UI scale). */
-[data-viewport='sm'] .layout[data-three-pane],
-[data-viewport='xs'] .layout[data-three-pane] {
-  --left-rail-w: 240px;
-  --rail-min: 190px;
-  /* --vw-eff, never raw vw: under `.app { zoom }` a raw 30vw resolved against
-     the UNZOOMED window, so the rail's share of the screen GREW with the
-     operator's zoom (56% at pinned 175) — backwards. */
-  --right-rail-w: clamp(280px, calc(0.3 * var(--vw-eff, 100vw)), 420px);
-}
-[data-viewport='xs'] .layout[data-three-pane] {
-  /* Narrowest desktop class: tighten further and lower the rail floor so the
-     center pane keeps usable width. The rail only narrows. (The waterfall has been a
-     full-width strip above the columns since 2026-10-26, not in this rail.) */
-  --left-rail-w: 210px;
-  --rail-min: 168px;
-  --right-rail-w: clamp(240px, calc(0.32 * var(--vw-eff, 100vw)), 360px);
-}
-/* No xl (ultrawide) rail defaults belong here. A `:root[data-viewport='xl']` block
-   was tried and was dead on arrival: usePaneWidths publishes --left-rail-w /
-   --right-rail-w as INLINE vars on <html> on every mount, and index.html's preseed
-   writes them inline before first paint in EVERY window — the stored width, or the
-   hook's proportional default (0.18/0.22 · effective width) when nothing is stored.
-   Inline beats a stylesheet rule on the same element, and the [data-viewport]
-   attribute is set by those same code paths, so the rule could never apply. The
-   ultrawide default IS that proportional default; change it in usePaneWidths.ts (and
-   the preseed, in lockstep), never here. The sm/xs blocks above are live because they
-   declare on a DESCENDANT (.layout[data-three-pane]), which beats inheritance. */
-
 /* Whole-shell narrow collapse, keyed on EFFECTIVE width (sm/xs = effW < 1100),
    not a raw @media. The old `@media (max-width: 900px)` measured the UNZOOMED
    window: it flipped the entire app to this phone stack at exactly the 900-px
@@ -18900,58 +18770,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   grid-template-columns: 1fr;
   grid-auto-rows: minmax(0, auto);
   overflow-y: auto;
-}
-/* In the narrow collapse, ignore the layout preset + resizing: stack everything
-   in source order, full width, and drop the splitters.
-   This DOES apply to the Tempo-chat header variant: at (0,3,0) it ties
-   `.layout[data-three-pane].has-tempo-header` above and wins on order. The old
-   @media body was (0,2,0) and lost, so chat collapsed into a hybrid — the header
-   rule's 5-column areas over a single 1fr column. Keep this block after it.
-   ROWS AT CONTENT HEIGHT (2026-10-01): they were minmax(0, auto) under cells declared
-   `min-height: 0`, so a cell could shrink below what it holds and spill over the next
-   one, and `.layout`'s `overflow-y: auto` (the stack's scroller) never fired. */
-[data-viewport='sm'] .layout[data-three-pane],
-[data-viewport='xs'] .layout[data-three-pane] {
-  grid-template-columns: 1fr;
-  grid-template-rows: none;
-  grid-template-areas: none;
-  grid-auto-rows: minmax(min-content, auto);
-}
-/* ...AND EVERY CELL GIVES UP ITS AREA NAME (2026-10-01). The block above deletes the template's
-   areas, but each cell still said `grid-area: stations` (and so on); a name with no area
-   resolves to the grid's implicit lines (CSS Grid §8.3.1), the SAME lines for every cell,
-   so the header, the stations rail, the conversation and the waterfall rail all landed in
-   ONE cell, painted over each other: the rail hid the station list and the conversation,
-   and the station search box sat over its first decode row. Placed `auto`, they stack in
-   source order as this collapse always meant. three-pane-collapse.test.tsx. */
-[data-viewport='sm'] .grid-header,
-[data-viewport='sm'] .grid-stations,
-[data-viewport='sm'] .grid-center,
-[data-viewport='sm'] .grid-waterfall,
-[data-viewport='sm'] .layout[data-three-pane] > .waterfall-wrap,
-[data-viewport='sm'] .pane-splitter.horizontal.tempo-wf-seam,
-[data-viewport='xs'] .grid-header,
-[data-viewport='xs'] .grid-stations,
-[data-viewport='xs'] .grid-center,
-[data-viewport='xs'] .grid-waterfall,
-[data-viewport='xs'] .layout[data-three-pane] > .waterfall-wrap,
-[data-viewport='xs'] .pane-splitter.horizontal.tempo-wf-seam {
-  grid-area: auto;
-}
-/* Tempo's waterfall strip (2026-10-26) stacks under the header at the house default share of the
-   window: in the collapse its row is content-height, so the strip carries the height itself (its
-   divider is hidden here, as every divider is). */
-[data-viewport='sm'] .layout[data-three-pane] > .waterfall-wrap,
-[data-viewport='xs'] .layout[data-three-pane] > .waterfall-wrap {
-  height: max(min(8em, calc(0.28 * var(--vh-eff, 100vh))), calc(0.25 * var(--vh-eff, 100vh)));
-}
-[data-viewport='sm'] .grid-stations,
-[data-viewport='sm'] .grid-center,
-[data-viewport='sm'] .grid-waterfall,
-[data-viewport='xs'] .grid-stations,
-[data-viewport='xs'] .grid-center,
-[data-viewport='xs'] .grid-waterfall {
-  display: block;
 }
 [data-viewport='sm'] .pane-splitter,
 [data-viewport='xs'] .pane-splitter {
@@ -22262,7 +22080,7 @@ button.cq-skiptx1.on {
    inside the shared StationList either leaves (Recent chats = Tempo
    conversations, meaningless in FT8/FT4) or slims to one line (the band row),
    so the height goes to "on the band now" rows. Scoped to the cockpit host;
-   the Tempo three-pane keeps the full chrome. */
+   Tempo's board frame keeps the full chrome. */
 .cockpit-roster .recent-chats {
   display: none;
 }
@@ -31709,6 +31527,17 @@ button.sat-chip:disabled {
    1080p pass (48 under Touch). cockpit-shells.test.ts pins it with every other stop and send control's floor. */
 .send-row-stop {
   min-height: max(var(--touch), 44px);
+}
+/* THE RECEIVER'S CONTROLS IN THE RECEIVE PANE'S HEAD (Slant, Armed, Start in a mode, Start): one line at the head's
+   right, wrapping only where the pane is too narrow for it. As inline boxes they stood one per line and the head
+   took four lines from the picture. */
+.sstv-rx-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
 }
 /* SSTV Arm toggle (header) — armed state must read at a glance. */
 .sstv-arm {

@@ -7,7 +7,7 @@
 // common screens (probe/sizes.mjs: 1366×768 at 175 %, under the comfort floor, to 4K at 200 %, OS-scaled where named;
 // at the zoom the app fits there) and at stored 125 % and 150 % pins on 1920×1080 and 1366×768 (held to the comfort-floor
 // ceiling), with the tuning scope shown (its default) and hidden, and asserts:
-//   1. THE COCKPIT SCROLLS NO MORE THAN 1.21.0 DID: `main.rtty-cockpit`'s own scroll range (the deficit valve,
+//   1. THE COCKPIT SCROLLS NO MORE THAN 1.21.0 DID: RTTY's board frame's own scroll range (the deficit valve,
 //      which scrolls the header away) is at most BEFORE's for that size, measured with this probe on 1.21.0;
 //      0 wherever it was 0. The page itself never scrolls.
 //   2. Wherever the cockpit does not scroll, Stop TX, Tune, the dock's Esc/Stop macro and the TX latch are on
@@ -15,7 +15,7 @@
 //      still there).
 //   3. The tuning scope's nudges and words are on screen and its column does not scroll, wherever the cockpit
 //      does not scroll.
-// THE CONTROL, run every time: a planted 120 px margin under the waterfall strip at 1366×768 / 100 % must
+// THE CONTROL, run every time: a planted 480 px margin under the head (the waterfall and the tuning scope) at 1366×768 / 100 % must
 // make check 1 fail. If it passes, the check cannot fail and the probe says so instead of passing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the page never drew RTTY
@@ -49,7 +49,12 @@ const BEFORE = {
   '1366×768 fit': 0, '1536×864 fit': 0, '1920×1080 fit': 0, '2560×1440 fit': 0,
   '1920×1080 125 %': 0,
   // 1.21.0's 1920×1080 / 150 % and 1366×768 / 125 % and 150 %, at their effective windows pinned at 100 % (see SIZES).
-  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 141, [`${FLOOR_150.name} 100 %`]: 239,
+  // 1366×768 at 125 % and 150 % are below the supported floor (1366×768 at 100 %, the operator's 2026-11-21 ruling:
+  // under it the layout is best-effort, the stops alone held). There RTTY's board frame stacks its radio line and folds
+  // its dock into the scroll, as every frame does below md, and scrolls more than 1.21.0's shell: held to the frame's
+  // own measurement (2026-11-24, after the space pass and with the meters and the rotor in the dock below md), so it
+  // cannot grow unseen.
+  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 346, [`${FLOOR_150.name} 100 %`]: 459,
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)
@@ -59,11 +64,13 @@ const BEFORE = {
 }
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true } })
 const NO_TUNING = { 'nexus.panels.rtty.main': JSON.stringify({ v: 1, state: { tuning: 'removed' }, share: {} }) }
-const PLANT = '.rtty-cockpit > .rtty-wf-row, .rtty-cockpit > .waterfall-wrap { margin-bottom: 120px !important }'
+// RTTY stands in its board frame: the waterfall and the tuning scope are the frame's head (`.board-head`). The frame's
+// canvas absorbs a margin up to its floor before the frame scrolls, so the plant is taller than the canvas at the floor.
+const PLANT = '.board-frame[data-frame="rtty"] > .board-head { margin-bottom: 480px !important }'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
-  const shell = document.querySelector('main.rtty-cockpit')
+  const shell = document.querySelector('main.board-frame[data-frame="rtty"]')
   if (!shell || shell.getBoundingClientRect().height < 1 || !document.documentElement.getAttribute('data-viewport')) return null
   if (!shell.querySelector('.waterfall-canvas')) return null
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
@@ -84,7 +91,7 @@ const MEASURE = `(() => {
     valve: Math.max(0, Math.round(shell.scrollHeight - shell.clientHeight)),
     page: Math.max(0, se.scrollHeight - se.clientHeight),
     shellH: Math.round(shell.getBoundingClientRect().height),
-    strip: (() => { const s = shell.querySelector(':scope > .rtty-wf-row, :scope > .waterfall-wrap'); return s ? Math.round(s.getBoundingClientRect().height) : null })(),
+    strip: (() => { const s = shell.querySelector(':scope > .board-head'); return s ? Math.round(s.getBoundingClientRect().height) : null })(),
     stops: [['Stop TX', btn(/^stop tx$/i)], ['Tune', btn(/^tune$/i)], ['Esc/Stop macro', btn(/^(esc|stop)\\b/i)],
       ['TX latch', shell.querySelector('.cockpit-txstrip button[aria-pressed]') ?? btn(/^tx (on|off)$/i)]]
       .map(([n, b]) => [n, b ? reach(b) : null]),
@@ -213,7 +220,7 @@ try {
   const size = [FLOOR, '100']
   const m = await measure(size, {}, PLANT)
   const caught = m ? reds(tagOf(size), 0, m).filter((r) => r.includes('cockpit scrolls')) : []
-  if (caught.length === 0) red(`CONTROL FAILED — a planted 120 px margin under the strip passed check 1 (cockpit scrolls ${m?.valve}); the check cannot fail`)
+  if (caught.length === 0) red(`CONTROL FAILED — a planted 480 px margin under the head passed check 1 (cockpit scrolls ${m?.valve}); the check cannot fail`)
   else console.log(`rttyfit-probe: CONTROL — ${caught[0]} (caught)`)
   if (code === 0) console.log('rttyfit-probe: PASS — RTTY scrolls no more than 1.21.0 did, at every size, its stop controls on screen wherever it does not scroll, and the control was caught')
   process.exitCode = process.exitCode || code
