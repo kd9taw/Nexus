@@ -28,6 +28,14 @@ import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../features/w
 import { t } from '../i18n'
 import type { AppSnapshot } from '../types'
 import { OPERATE_PANELS, type OperatePanelId, type PanelLayoutApi } from '../features/panelState'
+import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { FT_ROSTER_BOARD } from '../features/widgets/ft/ftBoards'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { removeWidget } from '../features/boards/boardEdit'
+import { copyOf, removeBoard, replaceBoard } from '../features/boards/boardLibrary'
+import { widgetsOf, type Board } from '../features/boards/boardSchema'
+import { __resetDurableForTest } from '../features/durableStore'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -238,6 +246,113 @@ describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕
     await act(async () => {})
     expect(widgets()).not.toContain('bandActivity')
     expect(widgets()).toContain('rfScope')
+  })
+})
+
+describe('the operator’s own board, once one is picked for FT, is what the frame draws', () => {
+  const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
+  const stored = () => (boardLibraryState().library.homes.ft?.boards ?? []).find((b) => b.id === 'mine')!
+  const ctx = { catalog: WIDGET_CATALOG, home: 'ft' }
+  /** "Mine": a copy of Roster, shaped by `edit`, picked for FT in this window. */
+  function pickOwn(edit: (b: Board) => Board = (b) => b) {
+    changeBoardLibrary((l) => {
+      const made = copyOf(l, 'ft', FT_ROSTER_BOARD, 'Mine', factoryBoards('ft'))
+      if (!made.ok) throw new Error(made.reason)
+      const saved = replaceBoard(made.library, 'ft', edit(made.board))
+      if (!saved.ok) throw new Error(saved.reason)
+      return saved.library
+    })
+    showBoard('ft', 'mine')
+  }
+  const off = (b: Board, ...keys: string[]) =>
+    keys.reduce((cur, k) => {
+      const res = removeWidget(cur, k, ctx)
+      if (!res.ok) throw new Error(`${k}: ${res.reason}`)
+      return res.board
+    }, b)
+
+  beforeEach(() => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+  })
+
+  it('the board as stored, whatever this window’s panel record hides or ticks on', async () => {
+    pickOwn((b) => off(b, 'callRoster'))
+    // The record hides Band Activity and ticks the RF scope on: neither is the board's, so neither applies.
+    const removed: OperatePanelId[] = ['bandActivity', ...((OPERATE_PANELS.defaultRemoved ?? []).filter((id) => id !== 'rfScope'))]
+    screenOf({ framed: true, layout: 'classic', panels: panelsWith<OperatePanelId>(removed) })
+    await act(async () => {})
+    expect(widgets()).toContain('bandActivity')
+    expect(widgets()).not.toContain('callRoster')
+    expect(widgets()).not.toContain('rfScope')
+    // …and not Classic's board either, though the layout pick says Classic: the place shows the board picked.
+    expect(widgets()).not.toContain('stations')
+    expect(document.querySelector('main.board-frame .board-canvas')!.getAttribute('data-board')).toBe('mine')
+  })
+
+  it('a pane’s tick in ⊞ Panels and its ✕ read and write THE BOARD, and this window’s record is not written', async () => {
+    pickOwn()
+    const set = vi.fn()
+    const panels = { ...panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])]), setPanelState: set }
+    screenOf({ framed: true, layout: 'roster', shell: true, panels })
+    await act(async () => {})
+    expect(widgets()).toContain('bandActivity')
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    const tick = () => screen.getByRole('checkbox', { name: 'Band Activity' }) as HTMLInputElement
+    expect(tick().checked).toBe(true)
+    // The RF scope is on no size of this board: its tick is off, whatever the record says.
+    expect((screen.getByRole('checkbox', { name: t('rfScope.title') }) as HTMLInputElement).checked).toBe(false)
+    await act(async () => void fireEvent.click(tick()))
+    expect(widgetsOf(stored())).not.toContain('bandActivity')
+    expect(widgets()).not.toContain('bandActivity')
+    expect(tick().checked).toBe(false)
+    await act(async () => void fireEvent.click(tick()))
+    expect(widgetsOf(stored())).toContain('bandActivity')
+    expect(widgets()).toContain('bandActivity')
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ })))
+    expect(widgetsOf(stored())).not.toContain('callRoster')
+    expect(set.mock.calls.filter(([id]) => ['bandActivity', 'callRoster', 'rfScope'].includes(id as string)), 'the panel record was written for a board pane').toEqual([])
+    // No entry for the Tx rows, on an own board as on a factory one.
+    expect(screen.queryByRole('checkbox', { name: 'Tx Messages' })).toBeNull()
+  })
+
+  it('every transmit control is on screen once, in the strip and the dock, WHATEVER the board holds: with every pane taken off it, and on the air', async () => {
+    const full = () => census()
+    screenOf({ framed: true, layout: 'roster' })
+    await act(async () => {})
+    const factory = full()
+    cleanup()
+    // Every widget off the board, the head's too: the emptiest board a tick sequence can leave.
+    pickOwn((b) => off(b, ...widgetsOf(b)))
+    expect(widgetsOf(stored())).toEqual([])
+    for (const transmitting of [false, true]) {
+      screenOf({ framed: true, layout: 'roster', transmitting })
+      await act(async () => {})
+      expect(widgets()).toEqual([])
+      expect(full(), transmitting ? 'on the air' : 'idle').toEqual(factory)
+      expect(full()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+      // The frame's own children, in the frame's order: the strip (Stop TX in it), the canvas, the dock (the Tx rows in it).
+      const frame = document.querySelector('main.board-frame[data-frame="ft"]')!
+      const kids = [...frame.children].filter((k) => !k.classList.contains('board-head'))
+      expect(kids.length).toBe(3)
+      expect(kids[0].contains(screen.getByRole('button', { name: /^stop tx$/i }))).toBe(true)
+      expect(kids[1].classList.contains('board-canvas')).toBe(true)
+      expect(kids[2].contains(screen.getByRole('button', { name: /^tx 6\b/i }))).toBe(true)
+      for (const b of screen.getAllByRole('button', { name: /^stop tx$|^tune$|^tx [1-6]\b/i })) expect(b.closest('.board-canvas, .board-head, .board-widget'), b.textContent ?? '').toBeNull()
+      cleanup()
+    }
+  })
+
+  it('a board another window deleted falls back to the factory board of the layout pick, as drawn from the record', async () => {
+    pickOwn((b) => off(b, 'callRoster'))
+    changeBoardLibrary((l) => {
+      const res = removeBoard(l, 'ft', 'mine')
+      return res.ok ? res.library : null
+    })
+    screenOf({ framed: true, layout: 'roster' })
+    await act(async () => {})
+    expect(widgets()).toContain('callRoster')
+    expect(document.querySelector('main.board-frame .board-canvas')!.getAttribute('data-board')).toBe('factory:ft-roster')
   })
 })
 

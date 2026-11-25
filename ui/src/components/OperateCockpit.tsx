@@ -105,6 +105,11 @@ import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { changeBoardLibrary, useBoardInUse } from '../features/widgets/boardHost'
+import { factoryIdsOf } from '../features/widgets/factoryBoards'
+import { addWidget, boardHas, removeWidget } from '../features/boards/boardEdit'
+import { replaceBoard } from '../features/boards/boardLibrary'
+import { isFactoryBoardId } from '../features/boards/boardSchema'
 import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -753,10 +758,41 @@ export function OperateCockpit({
   const neededOff = stateOf('neededBand') === 'removed'
   const neededTicked = !neededOff && panels.layout.state?.neededBand != null
   const neededHere = !neededOff && (neededTicked || ftFactoryHas(ftFactoryBoard(layoutMode), canvasTier, 'neededBand'))
+  // THE BOARD IN USE (features/widgets/boardHost): FT's place shows one of the operator's own boards once one is
+  // picked, and until then the factory board of the layout pick, drawn from this window's panel record as before.
+  // ON AN OWN BOARD WHAT IS ON SCREEN IS THE BOARD'S ALONE: a pane's tick in ⊞ Panels and its ✕ read and write the
+  // board (features/boards/boardEdit: on at its default place, off at every size), for the panes that are board
+  // widgets (`FT_TOGGLED`). Everything else in the list (the meters in the dock, the boxes) is this window's record,
+  // as ever. Tx1–Tx6, the strip and the dock are the frame's, on no board and in no list.
+  const boardInUse = useBoardInUse('ft')
+  const ownBoard = framed && boardInUse && !isFactoryBoardId(boardInUse.id) ? boardInUse : null
+  const ownBoardLive = useRef(ownBoard)
+  ownBoardLive.current = ownBoard
+  const boardHolds = (id: OperatePanelId) => ownBoard != null && FT_TOGGLED.includes(id)
+  const tickOwnBoard = (id: OperatePanelId, on: boolean) => {
+    const id0 = ownBoardLive.current?.id
+    changeBoardLibrary((library) => {
+      const now = library.homes.ft?.boards.find((b) => b.id === id0)
+      if (!now) return null
+      const ctx = { catalog: WIDGET_CATALOG, home: 'ft', factoryIds: factoryIdsOf }
+      const edited = on ? addWidget(now, id, ctx) : removeWidget(now, id, ctx)
+      if (!edited.ok) return null
+      const saved = replaceBoard(library, 'ft', edited.board)
+      return saved.ok ? saved.library : null
+    })
+  }
   const layoutStateOf = (id: OperatePanelId): PanelState =>
-    id === 'neededBand' ? (neededHere ? 'docked' : 'removed') : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
+    boardHolds(id)
+      ? boardHas(ownBoard!, id)
+        ? 'docked'
+        : 'removed'
+      : id === 'neededBand'
+        ? neededHere
+          ? 'docked'
+          : 'removed'
+        : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) =>
-    extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
+    boardHolds(id) ? tickOwnBoard(id, s !== 'removed') : extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
   // THE BOXES (2026-10-07): what each box on screen shows — none where the window lends them nothing
   // (Phone's rule), and none while this keep-alive cockpit is not the one on screen: a box's body polls
   // the Conditions feeds while it is mounted, and a hidden FT must not keep them asking (JS8's rule).
@@ -1617,6 +1653,7 @@ export function OperateCockpit({
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
+  const ownsBoard = ownBoard != null
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
@@ -1629,7 +1666,9 @@ export function OperateCockpit({
       onSpot: (call) => frameLive.current.openSpot(call),
       onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
       onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
-      renderBox: (box, entry) => frameLive.current.renderKeptBox(box, entry),
+      // The frame's own box (its title, picker and ✕) is the panel record's; a shared panel on an own board is the
+      // board's, drawn in its own frame.
+      renderBox: ownsBoard ? undefined : (box, entry) => frameLive.current.renderKeptBox(box, entry),
       active,
       onTierChange: (next) => frameLive.current.onTierChange(next),
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
@@ -1638,12 +1677,13 @@ export function OperateCockpit({
       // A pane's ✕: the ⊞ Panels list's untick for that pane, as each cockpit pane's ✕ always was.
       paneClose: (widget) => frameLive.current.closeProps(widget as OperatePanelId),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
-      waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+      // On an own board the waterfall's presence is the board's; the record still says whether it is out in a window.
+      waterfall: { state: ownsBoard && wfState !== 'popped' ? 'docked' : wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
       // Hound: the cockpit's one state and its one handler, so the strip's HOUND badge follows a toggle made anywhere.
       specialOp,
       onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
@@ -1662,8 +1702,10 @@ export function OperateCockpit({
     const on = new Set(shownKey.split(','))
     const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
     const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    // An own board is drawn as it is stored: nothing in this window's record takes a pane off it.
+    if (ownBoard) return withHeadFill(ownBoard, headFill)
     return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
-  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey])
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey, ownBoard])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1783,7 +1825,7 @@ export function OperateCockpit({
         <BoardFrame
           frame="ft"
           board={board}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           highlight={classicHighlight ? 'classic' : undefined}
           renderWidget={renderFtWidget}
