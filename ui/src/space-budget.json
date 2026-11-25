@@ -1030,7 +1030,7 @@
           "content": 65.3,
           "unalloc": 10.8,
           "top": 71,
-          "bottom": 0,
+          "bottom": 18,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 59,
@@ -1044,7 +1044,7 @@
           "content": 73.9,
           "unalloc": 6.9,
           "top": 84,
-          "bottom": 6,
+          "bottom": 56,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 70,
@@ -7712,6 +7712,22 @@
       "from": 47.1,
       "to": 48.7,
       "reason": "Classified (its boards' panes are measured), misses its budget, not enforced until its own redesign step. The lowering 47.1 to 52.7 % above, part of it since won back: Conditions still does not put the 88 px of width the left rail returned inside a board, and the global bar is taller than the NOW line it replaced. The ratchet recorded 48.7 %, better than 52.7, after the merged sections step; it is listed because it is still worse than 47.1."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 18,
+      "reason": "The earlier floor measured a pane's unclipped box, not chrome: CW's last column overflowed its cell, and the box of its Recent contacts pane, scrolled inside that cell, reached under the dock (to 1073 px of 1080, and past the foot at 768), which read as no chrome under the content. With Band activity over Spots beside the decode the columns overflow less, so the measure now reads the dock that was always there (the same 82 px floor CW has at 3440×1440). Nothing on screen moved down: the dock's own strip floor is unchanged."
+    },
+    {
+      "screen": "cw",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 6,
+      "to": 56,
+      "reason": "The earlier floor measured a pane's unclipped box, not chrome: CW's last column overflowed its cell, and the box of its Recent contacts pane, scrolled inside that cell, reached under the dock (to 1073 px of 1080, and past the foot at 768), which read as no chrome under the content. With Band activity over Spots beside the decode the columns overflow less, so the measure now reads the dock that was always there (the same 82 px floor CW has at 3440×1440). Nothing on screen moved down: the dock's own strip floor is unchanged."
     }
   ]
 }
