@@ -27,6 +27,13 @@ describe('the section list marks the first place in view, in reading order', () 
     expect(firstInView(entries, rects, 100, 800)).toBe('dxkeeper')
   })
 
+  it('prefers the deepest place in view: a group, not the section whose box spans the whole tab', () => {
+    // JS8: one section, eleven groups; the section's box is in view at every scroll position.
+    const entries = [{ id: 'js8', depth: 0 }, { id: 'js8--frequencies', depth: 1 }, { id: 'js8--sending', depth: 1 }]
+    const rects = [{ top: -2000, bottom: 3000 }, { top: -500, bottom: 50 }, { top: 60, bottom: 700 }]
+    expect(firstInView(entries, rects, 100, 800)).toBe('js8--sending')
+  })
+
   it('nothing laid out: the first entry', () => {
     expect(firstInView([e('a'), e('b')], [null, null], 0, 0)).toBe('a')
   })

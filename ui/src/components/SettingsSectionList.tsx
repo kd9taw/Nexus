@@ -42,14 +42,23 @@ function readEntries(roots: HTMLElement[]): Entry[] {
 /** The first entry, in the list's (reading) order, whose anchor is in view between `top` and
  *  `bottom`; the first entry when none is (nothing laid out). Exported for its own test. */
 export function firstInView(
-  entries: { id: string }[],
+  entries: { id: string; depth?: number }[],
   rects: ({ top: number; bottom: number } | null)[],
   top: number,
   bottom: number,
 ): string | null {
-  for (let i = 0; i < entries.length; i++) {
+  const inView = (i: number) => {
     const r = rects[i]
-    if (r && r.bottom > top + 1 && r.top < bottom - 1) return entries[i].id
+    return !!r && r.bottom > top + 1 && r.top < bottom - 1
+  }
+  for (let i = 0; i < entries.length; i++) {
+    if (!inView(i)) continue
+    // The deepest place in view: a section whose groups follow it (JS8's eleven) spans the whole
+    // flow, so the first of ITS entries in view is what is being read.
+    if (!entries[i].depth) {
+      for (let j = i + 1; j < entries.length && entries[j].depth; j++) if (inView(j)) return entries[j].id
+    }
+    return entries[i].id
   }
   return entries[0]?.id ?? null
 }

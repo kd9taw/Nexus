@@ -16460,6 +16460,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-tab {
   min-height: 32px;
   padding: var(--space-1) var(--space-3) var(--space-1) 10px;
+  /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
+     full words in its tooltip and its accessible name (Russian's five long names wrapped and pushed
+     App out of sight at 1366). */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: none;
   border-left: 2px solid transparent;
   background: transparent;
@@ -16467,7 +16473,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(12px * var(--text-scale));
   font-weight: 600;
   text-align: left;
-  overflow-wrap: anywhere;
   cursor: pointer;
   transition: var(--transition);
 }
@@ -16537,6 +16542,27 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-cards [data-tall] {
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+}
+/* A card's title and a section's heading stay with what follows them: never alone at a column's foot. */
+.settings-cards .settings-featgroup-title,
+.settings-cards .settings-section > legend {
+  break-after: avoid;
+}
+.settings-cards .settings-featgroup-title + * {
+  break-before: avoid;
+}
+/* A disclosure's title (Advanced) is neutral: the accent is for selection and focus. */
+.settings-panel .settings-group-toggle {
+  color: var(--text);
+  background: transparent;
+}
+/* The search's results are as wide as its box (it grows with the window), and its Ctrl+K hint
+   is readable. */
+.settings-panel .settings-search-results {
+  min-width: 100%;
+}
+.settings-panel .settings-search-kbd {
+  font-size: calc(11px * var(--text-scale));
 }
 /* The colour rule: a section's heading and Save are neutral bold; the accent marks selection and
    focus only. */

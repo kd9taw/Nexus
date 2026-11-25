@@ -113,6 +113,16 @@ describe('the frame: the tab list beside one scroller of cards', () => {
     expect(value(lgLabel, 'display')).not.toBe('none')
   })
 
+  it('keeps every tab to one line, ellipsized if it must be, so the list fits at md in every language', () => {
+    // Russian's five long names wrapped to two lines in the 150 px column and pushed App out of sight.
+    for (const tier of TIERS) {
+      const tab = chain(tier, TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
+      expect(value(tab, 'white-space'), tier).toBe('nowrap')
+      expect(value(tab, 'text-overflow'), tier).toBe('ellipsis')
+      expect(value(tab, 'overflow', 'overflow-x'), tier).toBe('hidden')
+    }
+  })
+
   it('marks the open tab with the accent as a rule at its edge, not a filled pill', () => {
     const active = chain('lg', TABLIST, GROUP, el('button', ['settings-tab', 'active'], { role: 'tab', 'aria-selected': 'true' }))
     expect(value(active, 'border-left-color')).toBe('var(--accent)')
@@ -178,6 +188,22 @@ describe('the cards: balanced columns in the one scroller', () => {
     expect(value(freq, 'padding-top')).toBe('0')
     const tall = chain('lg', SCROLL, CARDS, el('fieldset', ['settings-section'], { id: 'settings-alerts', 'data-tall': '' }))
     expect(value(tall, 'box-decoration-break')).toBe('clone')
+  })
+
+  it('never leaves a card\'s title or a section\'s heading alone at a column\'s foot', () => {
+    const tall = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
+    const card = el('div', ['settings-featgroup'], { 'data-tall': '' })
+    const title = chain('md', SCROLL, CARDS, tall, card, el('span', ['settings-featgroup-title']))
+    expect(value(title, 'break-after')).toBe('avoid')
+    expect(value(chain('md', SCROLL, CARDS, tall, el('legend')), 'break-after')).toBe('avoid')
+  })
+
+  it('draws a disclosure\'s title neutral, the search results as wide as the box, and the Ctrl+K hint at 11 px', () => {
+    const toggle = chain('lg', SCROLL, CARDS, SECTION, el('div', ['settings-group']), el('button', ['settings-featgroup-title', 'settings-group-toggle'], { 'aria-expanded': 'false' }))
+    expect(value(toggle, 'color')).not.toBe('var(--accent)')
+    const box = (t: string) => [el('html', [], { 'data-viewport': t, 'data-theme': 'dark' }), el('div', ['app']), el('main', ['layout', 'single']), el('section', ['panel', 'settings-panel']), el('div', ['panel-header']), el('div', ['settings-search'])]
+    expect(value([...box('xl'), el('ul', ['settings-search-results'], { role: 'listbox' })], 'min-width')).toBe('100%')
+    expect(value([...box('lg'), el('kbd', ['settings-search-kbd'])], 'font-size')).toBe('calc(11px * var(--text-scale))')
   })
 
   it('section headings and Save are neutral bold: the accent is for selection and focus only', () => {

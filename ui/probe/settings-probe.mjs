@@ -15,8 +15,9 @@
 //      the row's height and Stop TX's place are what they are with the gear taken out (it never pushes the
 //      transmit buttons down): on the Logbook at 1920×1080 in English (room), and on Field Day and POTA at
 //      1366×768 175 % in Russian, where the transmit row is at its tightest.
-//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab rail holds all eighteen tabs
-//      without scrolling or clipping (it wraps onto a second line until the tab list replaces it).
+//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab list holds all eighteen tabs in
+//      sight, without scrolling down or sideways; a name too long for the column ends in an ellipsis, its full
+//      words in its tooltip.
 //   6. NO TAB SCROLLS FURTHER THAN IT DID before the Settings frame: each tab's scroll length in screens at the three
 //      sizes is held to probe/settings-baseline.json (recorded on the old one-section-per-row layout), 0.05 of a
 //      screen allowed for rounding. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
@@ -209,11 +210,14 @@ try {
     if (!p) continue
     const m = await p.evaluate(`(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
       const tabs = [...rail.querySelectorAll('[role=tab]')]
-      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || t.scrollWidth > t.clientWidth + 1 }).map((t) => t.textContent.trim())
-      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, clipped, lines: new Set(tabs.map((t) => Math.round(t.getBoundingClientRect().top))).size } })()`)
+      // A long name may end in an ellipsis (its full words in its tooltip); a tab out of the list's box is clipped.
+      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || (t.scrollWidth > t.clientWidth + 1 && t.title !== t.textContent.trim()) }).map((t) => t.textContent.trim())
+      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped } })()`)
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
     if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
+    // All eighteen in sight at 1366×768: the list does not scroll in any language.
+    if (m.down > 1) red(`${locale}: the tab list scrolls ${m.down} px at 1366×768: a tab is out of sight`)
     await p.close()
   }
 } finally {

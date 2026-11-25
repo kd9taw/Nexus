@@ -4817,19 +4817,24 @@ export function SettingsPanel({
           {TAB_GROUPS.map((g) => (
             <div key={g.id} className="settings-tabgroup" role="presentation" data-group={g.id}>
               <span className="settings-tabgroup-label" aria-hidden="true">{g.label()}</span>
-              {SETTINGS_TABS.filter((tb) => tabById(tb.id)?.group === g.id).map((tb) => (
-                <button
-                  key={tb.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === tb.id}
-                  tabIndex={tab === tb.id ? 0 : -1}
-                  className={`settings-tab${tab === tb.id ? ' active' : ''}`}
-                  onClick={() => setTab(tb.id)}
-                >
-                  {tb.labelKey ? t(tb.labelKey) : tb.label}
-                </button>
-              ))}
+              {SETTINGS_TABS.filter((tb) => tabById(tb.id)?.group === g.id).map((tb) => {
+                const name = tb.labelKey ? t(tb.labelKey) : tb.label
+                return (
+                  <button
+                    key={tb.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === tb.id}
+                    tabIndex={tab === tb.id ? 0 : -1}
+                    className={`settings-tab${tab === tb.id ? ' active' : ''}`}
+                    // The full name, where a long one ends in an ellipsis in a narrow column.
+                    title={name}
+                    onClick={() => setTab(tb.id)}
+                  >
+                    {name}
+                  </button>
+                )
+              })}
             </div>
           ))}
         </div>
