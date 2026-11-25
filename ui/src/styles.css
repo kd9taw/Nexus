@@ -20,11 +20,7 @@
   --log-row-pad-y: 4px;
   --gap: 12px;
   --transition: 140ms ease;
-  /* Workspace layout (overridden live by usePaneWidths / useScale; the
-     no-flash script in index.html also pre-seeds these from localStorage). */
-  --left-rail-w: 300px;
-  --right-rail-w: 360px;
-  --rail-min: 200px;
+  /* The UI zoom (overridden live by useScale; the no-flash script in index.html pre-seeds it). */
   --ui-zoom: 1;
 
   /* --- Design tokens (Phase 0). See ui/DESIGN.md + ui/design/verify.mjs. --- */
@@ -7115,8 +7111,7 @@ h2 {
 }
 
 /* The pane dividers (components/PaneSeam.tsx). Dragged (mouse/touch/pen) or moved from the
-   keyboard (arrows, Home/End, Backspace); the rail ones write the --left-rail-w /
-   --right-rail-w CSS vars live during a drag. */
+   keyboard (arrows, Home/End, Backspace). */
 .pane-splitter {
   cursor: col-resize;
   width: 8px;

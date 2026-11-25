@@ -6,9 +6,9 @@
 // left the rest of each column blank (the space probe: 25 to 40 % of the window unallocated at 1366x768 and wider).
 // Each now stands in a `.tempo-pane`, a one-track grid that hands its panel the whole cell, and none is boxed twice
 // (band activity drew the frame's title bar over its own header).
-import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
-import { TempoFrame, migrateTempoWaterfall } from './TempoFrame'
+import { TempoFrame, tempoWaterfallMigration } from './TempoFrame'
 import { BOARD_TIERS } from '../features/boards/boardGrid'
 import { snap } from './stop-line.testkit'
 import { css, loadSheets } from '../cssCascade.testkit'
@@ -81,44 +81,51 @@ describe("Tempo's board panes", () => {
 })
 
 describe("the operator's old Tempo waterfall height", () => {
+  beforeEach(() => localStorage.clear())
   afterEach(() => localStorage.clear())
   const stored = () => JSON.parse(localStorage.getItem('nexus.tempo.headFill') ?? 'null') as Record<string, number> | null
 
-  it('is carried into the head height once, for every width class, in em of this window', () => {
+  it('is offered once, as em of this window in the head’s own font size', () => {
     localStorage.setItem('nexus.split.tempo.waterfall', '20')
-    // 20 % of an 800 px window is 160 px: 10 em at 16 px.
-    expect(migrateTempoWaterfall(800, 16)).toBe(true)
-    expect(stored()).toEqual(Object.fromEntries(BOARD_TIERS.map((t) => [t, 10])))
+    // 20 % of an 800 px window is 160 px: 10 em at the head's 16 px.
+    expect(tempoWaterfallMigration(800, 16)).toBe(10)
     expect(localStorage.getItem('nexus.split.tempo.waterfall'), 'the old record is left as it was').toBe('20')
-    // Once: a head height of the frame's own wins, and nothing is written again.
+    // Once: the window's marker says it was offered; nothing comes back, even with no head height stored.
+    expect(tempoWaterfallMigration(800, 16)).toBeNull()
+  })
+
+  it('never over a head height the frame already has', () => {
+    localStorage.setItem('nexus.split.tempo.waterfall', '20')
     localStorage.setItem('nexus.tempo.headFill', JSON.stringify({ lg: 12 }))
-    expect(migrateTempoWaterfall(800, 16)).toBe(false)
-    expect(stored()).toEqual({ lg: 12 })
+    expect(tempoWaterfallMigration(800, 16)).toBeNull()
   })
 
   it('is clamped on load to the share of this window the head may take, and to the head’s own range', () => {
     // 60 % stored on a tall monitor, read on a 600 px window: the head may take 30 %, 180 px, 11.25 em.
     localStorage.setItem('nexus.split.tempo.waterfall', '60')
-    expect(migrateTempoWaterfall(600, 16)).toBe(true)
-    expect(stored()?.md).toBe(11.25)
+    expect(tempoWaterfallMigration(600, 16)).toBe(11.25)
     localStorage.clear()
     // 5 % of a 400 px window is 20 px, 1.25 em: the head's floor (5 em) instead.
     localStorage.setItem('nexus.split.tempo.waterfall', '5')
-    expect(migrateTempoWaterfall(400, 16)).toBe(true)
-    expect(stored()?.md).toBe(5)
+    expect(tempoWaterfallMigration(400, 16)).toBe(5)
   })
 
-  it('writes nothing where nothing usable was stored', () => {
-    expect(migrateTempoWaterfall(800, 16)).toBe(false)
+  it('offers nothing where nothing usable was stored', () => {
+    expect(tempoWaterfallMigration(800, 16)).toBeNull()
+    localStorage.clear()
     localStorage.setItem('nexus.split.tempo.waterfall', 'tall')
-    expect(migrateTempoWaterfall(800, 16)).toBe(false)
-    expect(stored()).toBeNull()
+    expect(tempoWaterfallMigration(800, 16)).toBeNull()
   })
 
-  it('reaches the head the frame draws', () => {
+  it('reaches the head the frame draws, for every width class, and a reset head height stays reset', () => {
     localStorage.setItem('nexus.split.tempo.waterfall', '20')
     frame()
-    expect(stored(), 'the frame carried the old height over on mount').not.toBeNull()
+    const first = stored()
+    expect(first && Object.keys(first).sort(), 'the frame carried the old height over on mount').toEqual([...BOARD_TIERS].sort())
+    cleanup()
+    // The operator resets the head (the factory heights back): a later mount does not import the old height again.
+    localStorage.setItem('nexus.tempo.headFill', '{}')
+    frame()
+    expect(stored()).toEqual({})
   })
 })
-

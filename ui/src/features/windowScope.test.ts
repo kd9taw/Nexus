@@ -155,7 +155,7 @@ describe('an upgraded operator: a pop-out cannot rewrite what is already on disk
 
     window.history.replaceState({}, '', '/?panel=needed') // a torn-off window = surface `needed`
     const rails = renderHook(() => usePaneWidths())
-    act(() => rails.result.current.commitRight(280))
+    act(() => rails.result.current.resetWidths())
     const scale = renderHook(() => useScale())
     act(() => scale.result.current.setMode(75))
 
@@ -167,7 +167,7 @@ describe('an upgraded operator: a pop-out cannot rewrite what is already on disk
       before,
     )
     // The pop-out's own choices landed beside them, never on top of them.
-    expect(localStorage.getItem('tempo-right-rail-w.needed')).toBe('280')
+    expect(localStorage.getItem('tempo-right-rail-w.needed')).toBe('null')
     expect(localStorage.getItem('nexus-ui-scale-mode.needed')).toBe('75')
     // …and it invented nothing else: every new key is a twin suffixed with THIS surface.
     // Suffixing with the surface rather than a bare instance is what keeps a second pop-out

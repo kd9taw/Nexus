@@ -237,6 +237,8 @@ export const PER_SURFACE = [
   // Tempo's three-pane waterfall height (2026-10-26): read once, to carry it into Tempo's head height (TempoFrame
   // `migrateTempoWaterfall`), a % of THIS window's workspace, the same kind.
   'nexus.split.tempo.waterfall',
+  // …and whether THIS window was offered it (TempoFrame `tempoWaterfallMigration`'s once-per-window marker).
+  'nexus.tempo.headFillFromThreePane',
   // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
   // `nexus.view` is where it left off.
   'nexus.shell.last',
@@ -254,8 +256,8 @@ export const PER_SURFACE = [
   'nexus.waterfall.js8.zoom',
   'nexus.waterfall.jtty.zoom',
   'tempo-left-rail-w',
-  // Which Tempo rail the operator set last — the one that keeps its width when the pair must give
-  // (usePaneWidths.fitRails). A statement about THIS window's two widths, like them.
+  // Which Tempo rail the operator set last (usePaneWidths; the rails went with Tempo's three-pane screen, and
+  // Settings' Reset pane sizes still clears it). A statement about THIS window's two widths, like them.
   'tempo-rail-last',
   'tempo-right-rail-w',
 ]

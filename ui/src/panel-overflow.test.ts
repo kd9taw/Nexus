@@ -189,7 +189,7 @@ describe('Band Activity: the filter chips wrap instead of clipping in the rail',
   // seven chips are ONE unbreakable atom whose min-content is their sum. In roster mode
   // the full bar renders in `.cockpit-decodes-side`, inside `.cockpit-side` AND
   // `.cockpit-panes` — both `overflow-x: hidden`, so past the floor the row is CLIPPED,
-  // never scrolled. The right rail clamps to RIGHT_MIN = 260px (usePaneWidths), minus
+  // never scrolled. The right rail clamped to 260 px (usePaneWidths, as it stood then), minus
   // panel padding, which the seven-chip sum exceeds: the trailing chips (B4 / New) stop
   // existing for the operator. Adding the WIDEST label to a nowrap row is what tipped it.
   it('.od-filters wraps', () => {

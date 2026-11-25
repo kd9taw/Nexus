@@ -7711,7 +7711,7 @@
       "field": "unalloc",
       "from": 47.1,
       "to": 48.7,
-      "reason": "The lowering 47.1 to 52.7 % above, part of it since won back: Conditions still does not put the 88 px of width the left rail returned inside a board, and the global bar is taller than the NOW line it replaced, until its own redesign step. The ratchet recorded 48.7 %, better than 52.7, after the merged sections step; it is listed because it is still worse than 47.1."
+      "reason": "Classified (its boards' panes are measured), misses its budget, not enforced until its own redesign step. The lowering 47.1 to 52.7 % above, part of it since won back: Conditions still does not put the 88 px of width the left rail returned inside a board, and the global bar is taller than the NOW line it replaced. The ratchet recorded 48.7 %, better than 52.7, after the merged sections step; it is listed because it is still worse than 47.1."
     }
   ]
 }
