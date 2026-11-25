@@ -31,6 +31,11 @@ const ON_AIR = { ...QUIET_RADIO, txEnabled: true, transmitting: true, rigKeyed: 
 function txSpies() {
   return { onSetTxEnabled: vi.fn(), onSetTune: vi.fn(), onHaltTx: vi.fn(), onSetHoldTxFreq: vi.fn(), onSetTxEven: vi.fn(), onSetTxCycleAuto: vi.fn() }
 }
+/** The only backend commands the row may run while the gear is pressed: its own live reads (the RX
+ *  level's meter poll). Anything else, a transmit command above all, fails the test. */
+const READ_ONLY = new Set(['get_meters'])
+const sent = () => invoke.mock.calls.map((c) => String(c[0])).filter((cmd) => !READ_ONLY.has(cmd))
+
 const VIEWS = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'sstv', 'aprs', 'logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'sats'] as const
 
 describe('the gear while transmitting', () => {
@@ -42,11 +47,17 @@ describe('the gear while transmitting', () => {
       render(<ChromeBars view={view} radio={ON_AIR} onOpenSettings={onOpenSettings} {...tx} />)
       const gear = document.querySelector<HTMLButtonElement>('.shell-gear')
       expect(gear, view).not.toBeNull()
-      invoke.mockClear()
-      fireEvent.click(gear!)
-      expect(onOpenSettings, view).toHaveBeenCalledTimes(1)
-      for (const [k, f] of Object.entries(tx)) expect(f, `${view} ${k}`).not.toHaveBeenCalled()
-      expect(invoke, view).not.toHaveBeenCalled()
+      // The meter's poll is frozen across the press, so what is read is what the press did.
+      vi.useFakeTimers()
+      try {
+        invoke.mockClear()
+        fireEvent.click(gear!)
+        expect(onOpenSettings, view).toHaveBeenCalledTimes(1)
+        for (const [k, f] of Object.entries(tx)) expect(f, `${view} ${k}`).not.toHaveBeenCalled()
+        expect(sent(), view).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
       cleanup()
     }
   })
@@ -64,12 +75,18 @@ describe('the gear while transmitting', () => {
       fireEvent.keyDown(help, { key: 'Enter' })
       const items = await screen.findAllByRole('menuitem')
       expect(items[0].textContent, view).toMatch(/settings/i)
-      invoke.mockClear()
-      await act(async () => { fireEvent.keyDown(items[0], { key: 'Enter' }) })
-      expect(onOpenSettings, view).toHaveBeenCalledTimes(1)
-      if (want(view)) expect(onOpenSettings, view).toHaveBeenCalledWith(want(view))
-      for (const [k, f] of Object.entries(tx)) expect(f, `${view} ${k}`).not.toHaveBeenCalled()
-      expect(invoke, view).not.toHaveBeenCalled()
+      // The meter's poll is frozen across the press, so what is read is what the press did.
+      vi.useFakeTimers()
+      try {
+        invoke.mockClear()
+        await act(async () => { fireEvent.keyDown(items[0], { key: 'Enter' }) })
+        expect(onOpenSettings, view).toHaveBeenCalledTimes(1)
+        if (want(view)) expect(onOpenSettings, view).toHaveBeenCalledWith(want(view))
+        for (const [k, f] of Object.entries(tx)) expect(f, `${view} ${k}`).not.toHaveBeenCalled()
+        expect(sent(), view).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
       cleanup()
     }
   })
