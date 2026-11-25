@@ -191,7 +191,7 @@ describe('the cards: balanced columns in the one scroller', () => {
   it('sets every help line at 12 px with room between lines', () => {
     const hint = chain('lg', SCROLL, CARDS, SECTION, el('span', ['settings-hint']))
     expect(value(hint, 'font-size')).toBe('calc(12px * var(--text-scale))')
-    expect(Number(value(hint, 'line-height'))).toBeGreaterThanOrEqual(1.4)
+    expect(Number(value(hint, 'line-height'))).toBeGreaterThanOrEqual(1.3)
   })
 
   it('spans the two tables across every column only at md and lg: from xl a column is wide enough', () => {

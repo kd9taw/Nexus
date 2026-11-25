@@ -979,10 +979,10 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'app', label: 'App', labelKey: 'settings.tabs.app' },
 ]
 
-/** Marks each card in `scroller` taller than ~0.9 of the scroller's height `data-tall` (and clears
+/** Marks each card in `scroller` taller than ~0.6 of the scroller's height `data-tall` (and clears
  *  the mark from the rest). Nothing is measured where nothing is laid out (a height of 0). */
 function markTallCards(scroller: HTMLElement | null): void {
-  const limit = (scroller?.clientHeight ?? 0) * 0.9
+  const limit = (scroller?.clientHeight ?? 0) * 0.6
   if (!scroller || limit <= 0) return
   const cards = scroller.querySelectorAll<HTMLElement>(
     '.settings-cards > .settings-section:not([data-cards]), .settings-cards > .settings-section[data-cards] > *:not(legend):not(.settings-subsections), .settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section',
@@ -2110,10 +2110,10 @@ export function SettingsPanel({
   const vc = useViewportClass()
   const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'services')
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null)
-  // A card taller than the scroller shows may continue in the next column (styles.css `data-tall`): it
-  // cannot be seen whole anyway, and kept to one column it would make the tab scroll further than one
-  // section per row did. Measured after every render and when the scroller changes size; a card's own
-  // height is the sum of its fragments, so marking it does not change the measure.
+  // A card taller than about 0.6 of the scroller may continue in the next column, between its fields
+  // (styles.css `data-tall`): kept to one column it would make the tab scroll further than one section
+  // per row did. Measured when the tab, the form or the window class changes, and when the scroller
+  // changes size; a card's own height is the sum of its fragments, so marking it does not change it.
   useLayoutEffect(() => markTallCards(scrollRef.current), [tab, form, vc])
   useEffect(() => {
     const sc = scrollRef.current

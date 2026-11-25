@@ -16548,10 +16548,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border: 1px solid var(--border);
 }
-/* Help text, always in full under its setting: 12 px, with room between lines. */
+/* Help text, always in full under its setting: 12 px, with room between lines (1.35, above the
+   browser's own ~1.2; 1.45 made APRS scroll further at 1366 than one section per row did). */
 .settings-panel .settings-hint {
   font-size: calc(12px * var(--text-scale));
-  line-height: 1.45;
+  line-height: 1.35;
 }
 /* A section with named groups (registry `groups`, `data-cards`) is drawn as its groups' cards: its own
    box has no frame and flows across the columns, its legend a heading over the first card, and each
@@ -16578,9 +16579,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   break-inside: avoid;
   margin: 0 0 6px;
 }
-/* A card taller than the scroller shows (data-tall, measured by the panel) may continue in the next
-   column: it cannot be seen whole anyway, and kept to one column it would make the tab scroll further
-   than one section per row did. Every other card keeps to one column. */
+/* A card taller than about 0.6 of the scroller (data-tall, measured by the panel) may continue in the
+   next column, between its fields: kept to one column it would make the tab scroll further than one
+   section per row did. Every other card keeps to one column. */
 .settings-cards > .settings-section[data-tall],
 .settings-cards > .settings-section[data-cards] > *[data-tall]:not(legend),
 .settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section[data-tall] {
