@@ -11,6 +11,8 @@
 //     and the scope between them; the needle beside the bars from 1600 px) and the Strip (one row across the top,
 //     the scope at the window's width). By the window (Console from 1600 px wide and a 1080-class height, Strip on
 //     a laptop) until the operator picks one (`radioBoardArranged`, `effectiveArrangement`).
+//   · CW'S OWN PLACES. CW's Levels is a speed and a pitch, so in the Console it has no column of its own: it stands
+//     at the foot of the Filter and DSP column, at a small share.
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the
 //     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
 //     Stop TX are the frame's own strip and dock, never a board's.
@@ -25,8 +27,8 @@ import { widgetById } from '../registry'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { isFramePane, useRadioFramePanes } from './radioFrame'
 
-const item = (widget: string): BoardItem => ({ key: widget, widget })
-const cell = (x: number, y: number, widgets: string[], w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
+const item = (widget: string | BoardItem): BoardItem => (typeof widget === 'string' ? { key: widget, widget } : widget)
+const cell = (x: number, y: number, widgets: Array<string | BoardItem>, w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
 const layout = (cols: number, cells: BoardCell[], colWeights?: number[], rowWeights?: number[]): BoardLayout => ({ cols, cells, ...(colWeights ? { colWeights } : {}), ...(rowWeights ? { rowWeights } : {}) })
 type Tiers = Partial<Record<BoardTier, BoardLayout>>
 
@@ -86,10 +88,45 @@ const HEAD_STRIP_XL = layout(
 const HEAD_SM = layout(2, [cell(0, 0, ['vfoA']), cell(1, 0, ['modeGrid', 'meterBars']), cell(0, 1, ['tuning'], 2), cell(0, 2, ['radioScope'], 2)], [1.2, 1])
 const HEAD_XS = layout(1, [cell(0, 0, ['vfoA']), cell(0, 1, ['modeGrid']), cell(0, 2, ['tuning']), cell(0, 3, ['radioScope'])])
 
-const HEADS: Record<RadioArrangement, Tiers> = {
+// CW'S CONSOLE: the same, less the Levels column. CW's Levels is a speed and a pitch, which a column the head's
+// whole height held as two controls over a blank; it stands at the foot of the Filter and DSP column, at a share
+// that is its two controls' (a third of the filter's), and the meters, the dials and the scope take the width.
+const CW_LEVELS: BoardItem = { key: 'levels', widget: 'levels', weight: 0.45 }
+const HEAD_CW_CONSOLE_LG = layout(
+  4,
+  [
+    cell(0, 0, ['bandGrid', 'modeGrid', 'filterDsp', CW_LEVELS], 1, 4),
+    cell(1, 0, ['meterNeedle']),
+    cell(2, 0, ['meterBars'], 2),
+    cell(1, 1, ['vfoA'], 2),
+    cell(3, 1, ['vfoB']),
+    cell(1, 2, ['tuning'], 3),
+    cell(1, 3, ['radioScope'], 3),
+  ],
+  [1.4, 2.3, 2, 3],
+)
+const HEAD_CW_CONSOLE_MD = layout(
+  3,
+  [
+    cell(0, 0, ['bandGrid', 'modeGrid', 'filterDsp', CW_LEVELS], 1, 4),
+    cell(1, 0, ['meterBars'], 2),
+    cell(1, 1, ['vfoA']),
+    cell(2, 1, ['vfoB']),
+    cell(1, 2, ['tuning'], 2),
+    cell(1, 3, ['radioScope'], 2),
+  ],
+  [1, 1.75, 1.35],
+)
+
+const PHONE_HEADS: Record<RadioArrangement, Tiers> = {
   auto: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_CONSOLE_LG },
   console: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_CONSOLE_MD, lg: HEAD_CONSOLE_LG },
   strip: { xs: HEAD_XS, sm: HEAD_SM, md: HEAD_STRIP_MD, lg: HEAD_STRIP_MD, xl: HEAD_STRIP_XL },
+}
+const CW_HEADS: Record<RadioArrangement, Tiers> = {
+  ...PHONE_HEADS,
+  auto: { ...PHONE_HEADS.auto, lg: HEAD_CW_CONSOLE_LG },
+  console: { ...PHONE_HEADS.console, md: HEAD_CW_CONSOLE_MD, lg: HEAD_CW_CONSOLE_LG },
 }
 
 // ── THE CANVAS ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -167,8 +204,8 @@ const FILLS: Record<RadioArrangement, Board['headFill']> = { auto: RADIO_HEAD_FI
  *  scrolls by the difference, the strip and the dock parked. */
 const RADIO_HEAD_FILL_RIG_SCOPE: Board['headFill'] = { md: 14, lg: 22, xl: 30, xxl: 30, xxxl: 30 }
 
-export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVASES.auto }
-export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: CW_CANVASES.auto }
+export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: PHONE_HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVASES.auto }
+export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: CW_HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: CW_CANVASES.auto }
 /** CW's board with a radio scope's head height: the same board in every other respect. */
 export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FILL_RIG_SCOPE }
 
@@ -178,7 +215,8 @@ export function radioBoardArranged(base: Board, arrangement: RadioArrangement): 
   if (arrangement === 'auto') return base
   // A head height the base carries on purpose (CW's with a radio scope) is kept; the stock one is the arrangement's.
   const headFill = base.headFill === RADIO_HEAD_FILL ? FILLS[arrangement] : base.headFill
-  return { ...base, head: HEADS[arrangement], headFill, layouts: (base.frame === 'cw' ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
+  const cw = base.frame === 'cw'
+  return { ...base, head: (cw ? CW_HEADS : PHONE_HEADS)[arrangement], headFill, layouts: (cw ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
 }
 
 /** The least effective window height at which `auto` stands the Console: its head and the canvas's floor need a

@@ -166,9 +166,46 @@ describe('the factory boards', () => {
       // The Console's side columns are the head's whole height: each spans every row.
       const lg = layoutForTier(board.head!, 'lg')!
       const rows = headRows(lg).length
-      for (const side of ['bandGrid', 'levels']) expect(lg.cells.find((c) => c.items[0].widget === side)!.h, side).toBe(rows)
+      // (CW's Levels is two controls: it has no column of its own, see below.)
+      for (const side of board.frame === 'cw' ? ['bandGrid'] : ['bandGrid', 'levels']) expect(lg.cells.find((c) => c.items[0].widget === side)!.h, side).toBe(rows)
     })
   }
+
+  // CW, from 1100 px, in every arrangement and at every width class.
+  const cwLayouts = () =>
+    RADIO_ARRANGEMENTS.flatMap((arrangement) =>
+      (['md', 'lg', 'xl', 'xxl', 'xxxl'] as const).map((tier) => {
+        const b = radioBoardArranged(CW_BOARD, arrangement)
+        return { name: `${arrangement} ${tier}`, head: layoutForTier(b.head!, tier)!, canvas: layoutForTier(b.layouts, tier)! }
+      }),
+    )
+  const cellOf = (l: BoardLayout, widget: string) => l.cells.find((c) => c.items.some((i) => i.widget === widget))
+
+  it('cw: Levels (a speed and a pitch) has no column of its own in the head: it shares the Filter and DSP column, at no more than a third of its spare height', () => {
+    for (const { name, head } of cwLayouts()) {
+      const cell = cellOf(head, 'levels')
+      if (!cell) continue // the Strip: Levels is a tab of the canvas, not a box of its own
+      expect(cell.items.map((i) => i.widget), name).toContain('filterDsp')
+      const weight = (w: string) => cell.items.find((i) => i.widget === w)!.weight ?? (widgetById(w) as { weight?: number }).weight ?? 1
+      expect(weight('levels') / (weight('levels') + weight('filterDsp')), `${name}: its share`).toBeLessThanOrEqual(1 / 3)
+    }
+    // The Console is the arrangement that had the column: it holds Levels in the head, and no cell there is Levels alone.
+    const lg = layoutForTier(radioBoardArranged(CW_BOARD, 'console').head!, 'lg')!
+    expect(cellOf(lg, 'levels'), 'the Console keeps Levels in the head').toBeDefined()
+    for (const { name, head } of cwLayouts()) expect(head.cells.filter((c) => c.items.every((i) => i.widget === 'levels')), name).toEqual([])
+  })
+
+  it('phone: its head and canvas are as they were (Levels keeps its column: it is a column of levels there)', () => {
+    const lg = layoutForTier(PHONE_BOARD.head!, 'lg')!
+    expect(lg.cells.find((c) => c.items[0].widget === 'levels')!.items.map((i) => i.widget)).toEqual(['levels'])
+    const canvas = layoutForTier(PHONE_BOARD.layouts, 'lg')!
+    expect([...canvas.cells].sort((a, b) => a.x - b.x || a.y - b.y).map((c) => c.items.map((i) => i.widget))).toEqual([
+      ['txMetersPane'],
+      ['rigscope', 'stats', 'contact'],
+      ['freedv', 'spots'],
+      ['bandSpots', 'lastContacts', 'needed', 'cockpitBoxes'],
+    ])
+  })
 
   it('keep only what the ⊞ Panels list shows, closing up the tracks', () => {
     const shown = new Set(['bandGrid', 'modeGrid', 'vfoA', 'tuning', 'meterBars', 'meterNeedle', 'levels', 'spots'])
