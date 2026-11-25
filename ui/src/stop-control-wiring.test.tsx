@@ -116,6 +116,7 @@ const TX_VERBS = new Set([
   'qsy_set_enabled',
   'set_hold_tx_freq',
   'resend_chat',
+  'set_tx_level',
   'aprs_send_beacon',
   'aprs_send_message',
   'js8_send',
@@ -265,7 +266,7 @@ const js8State = {
  *  snapshot or their mode state exactly as the real ones do, so a stop's `.then(setX)` lands. */
 function respond(cmd: string, args?: Record<string, unknown>): unknown {
   if (cmd === 'set_tune') tuning = args?.on === true
-  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq|set_chat_cq|resume_chat_cq|send_message|broadcast|set_beacon|qsy_set_enabled|aprs_tune|select_peer|resend_chat)$/.test(cmd)) {
+  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq|set_chat_cq|resume_chat_cq|send_message|broadcast|set_beacon|qsy_set_enabled|aprs_tune|select_peer|resend_chat|set_tx_level)$/.test(cmd)) {
     const radioOver = (snapOver.radio ?? {}) as Record<string, unknown>
     return { ...snapshot, ...snapOver, radio: { ...snapshot.radio, ...radioOver, tuning, ...(atuAnswer === undefined ? {} : { atu: atuAnswer }) } }
   }
@@ -1512,6 +1513,13 @@ describe("the frames' senders, as App wires them", () => {
     await mountOn('chat', 'msg')
     const bubble = await tempoControl('.bubble.resendable')
     expect(await fire(() => fireEvent.click(bubble))).toEqual(['resend_chat {"peer":"W1AW","ackId":"a7"}'])
+  })
+
+  it("Tempo's Drive sets the TX level, once, with the slider's value (the square law: position 0.5 is level 0.25)", async () => {
+    everySectionOn()
+    await mountOn('chat', 'msg')
+    const drive = (await tempoControl('.cockpit-txstrip .cockpit-pwr input[type="range"]')) as HTMLInputElement
+    expect(await fire(() => fireEvent.change(drive, { target: { value: '0.5' } }))).toEqual(['set_tx_level {"level":0.25}'])
   })
 
   it("APRS on the ISS channel with a WIDE path: the strip's ARISS chip fills the path and sends no beacon", async () => {
