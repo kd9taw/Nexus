@@ -21,6 +21,7 @@
 // by calling it).
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { dirname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EN } from '../i18n/en'
@@ -174,10 +175,13 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
   // the docs guard does: the backend also names other programs' settings (WSJT-X's), which the
   // registry has never heard of and must not be flagged.
   const repoRoot = resolve(src, '..', '..')
+  // The tracked Rust sources only (git's own list): a recursive walk also read every build tree a
+  // worktree holds, and under a loaded suite that took past the test's budget.
   const rustFiles = (dir: string) =>
-    (readdirSync(resolve(repoRoot, dir), { recursive: true }) as string[])
-      .filter((rel) => rel.endsWith('.rs'))
-      .map((rel) => ({ rel: `${dir}/${rel.split(sep).join('/')}`, text: readFileSync(resolve(repoRoot, dir, rel), 'utf8') }))
+    execFileSync('git', ['ls-files', '--', `${dir}/*.rs`], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 << 20 })
+      .split('\n')
+      .filter(Boolean)
+      .map((rel) => ({ rel, text: readFileSync(resolve(repoRoot, rel), 'utf8') }))
   /** The dead first steps of the "Settings ▸" paths in `text` (a comment's `//` between lines is
    *  skipped). "WSJT-X Settings ▸ Frequencies" and "JS8Call 3.0.3's Settings ▸ Frequencies" are
    *  another program's menu: a program name or a possessive right before "Settings" leaves it out. */
@@ -187,7 +191,7 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
         // A Rust string's line continuation (backslash, newline, the next line's indent) is nothing.
         .replace(/\\\n\s*/g, '')
         .replace(/\n\s*\/\/[/!]?/g, ' ')
-        .replace(/(?:WSJT-X|JS8Call|JTDX|N1MM\+?|\S+'s)\s+Settings\b/g, 'its settings'),
+        .replace(/(?:WSJT-X|JS8Call|JTDX|N1MM\+?|[\w.-]{1,40}'s)\s+Settings\b/g, 'its settings'),
     )
       .filter((path) => path.length > 0)
       .flatMap((path) => {

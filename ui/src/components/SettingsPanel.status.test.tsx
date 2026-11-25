@@ -106,6 +106,12 @@ describe('the status column', () => {
     expect(!!level[0].closest('.settings-status'), tier).toBe(tier !== 'md')
   })
 
+  it.each(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])('at %s, Radio draws Prove TX exactly once', async (tier) => {
+    at(tier)
+    await openTab('Radio', 'settings-radios')
+    expect(screen.getAllByRole('button', { name: /prove tx/i }), tier).toHaveLength(1)
+  })
+
   it.each(['md', 'lg'])('at %s, Prove TX is there once, and a press with no yes keys nothing', async (tier) => {
     at(tier)
     proveTx.mockClear()
@@ -129,15 +135,10 @@ describe('the status column', () => {
     await waitFor(() => expect([...list.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toContain('#settings-connections'))
   })
 
-  it('shows Setup health on Station in the column from lg, once, and none below lg (as before)', async () => {
+  it('draws no column on Station: Setup health is Radio\'s', async () => {
     at('lg')
     await openTab('Station', 'settings-operator-radio')
-    await waitFor(() => expect(document.querySelectorAll('.settings-status .setup-health')).toHaveLength(1))
-    expect(document.querySelectorAll('.setup-health')).toHaveLength(1)
-    expect(screen.getAllByRole('button', { name: /prove tx/i })).toHaveLength(1)
-    cleanup()
-    at('md')
-    await openTab('Station', 'settings-operator-radio')
+    expect(document.querySelector('.settings-status')).toBeNull()
     expect(document.querySelector('.setup-health')).toBeNull()
   })
 

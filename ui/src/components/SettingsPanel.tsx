@@ -2094,21 +2094,27 @@ export function SettingsPanel({
   }, [resolvedTarget])
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
   const scrollRef = useRef<HTMLDivElement>(null)
+  // The open tab is always in sight in its list (the list scrolls past its height at the smallest
+  // sizes): a tab opened by a deep link, a search or the keys is brought into view.
+  useEffect(() => {
+    const btn = document.querySelector<HTMLElement>('.settings-tabs [role="tab"][aria-selected="true"]')
+    const list = btn?.closest('.settings-tabs')
+    if (!btn || !list) return
+    // Only when it is out of the list's sight: nothing moves otherwise (the panel's other scrolls are
+    // the deep link's, and a needless call here would be one more).
+    const b = btn.getBoundingClientRect()
+    const l = list.getBoundingClientRect()
+    if (b.top < l.top || b.bottom > l.bottom) btn.scrollIntoView({ block: 'nearest' })
+  }, [tab])
   // The status column: from lg, on the tabs with live read-outs (StatusSlot, SettingsStatus.tsx).
   const vc = useViewportClass()
-  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'services' || tab === 'station')
-  // Setup health's links go to a Radio section (Rig & CAT, Audio); from Station they open that tab.
-  const openSettingsAtSection = (section: string) => {
-    const target = resolveTarget(section)
-    if (target) setTab(target.tab)
-    setOpenTarget(section)
-  }
+  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'services')
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null)
   // A card taller than the scroller shows may continue in the next column (styles.css `data-tall`): it
   // cannot be seen whole anyway, and kept to one column it would make the tab scroll further than one
   // section per row did. Measured after every render and when the scroller changes size; a card's own
   // height is the sum of its fragments, so marking it does not change the measure.
-  useLayoutEffect(() => markTallCards(scrollRef.current))
+  useLayoutEffect(() => markTallCards(scrollRef.current), [tab, form, vc])
   useEffect(() => {
     const sc = scrollRef.current
     if (!sc || typeof ResizeObserver === 'undefined') return
@@ -2128,7 +2134,7 @@ export function SettingsPanel({
         if (el && el.id !== `settings-${g.id}`) el.id = `settings-${g.id}`
       })
     }
-  })
+  }, [tab, form])
   // Scroll AFTER the tab's JSX has mounted — only the active tab renders, so the anchor does not
   // exist until the tab switch has painted. Two frames: one for the tab body, one for a
   // disclosure that `SettingsGroup` opens in its own effect. Every request scrolls, a repeat of
@@ -5905,13 +5911,6 @@ export function SettingsPanel({
             </fieldset>
           )}
 
-          {/* Setup health on Station too, in the status column only (from lg): a station's first stop
-              shows whether the radio answers. Below lg Station has no column and draws none, as before. */}
-          {tab === 'station' && statusOn && (
-            <StatusSlot>
-              <SetupHealth radio={radio} catResult={catResult} onProveTx={onProveTx} onGoTo={(section) => openSettingsAtSection(section)} />
-            </StatusSlot>
-          )}
           {/* ---- Operator & radio ---- */}
           {tab === 'station' && (
           <SettingsStation
@@ -10897,6 +10896,8 @@ export function SettingsPanel({
           {tab === 'keyboard' && (
           <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')} {...cards('rtty')}>
             <legend>{t('settings.rtty.legend')}</legend>
+            {/* The settings this section keeps outside its named groups: one card, not one per field. */}
+            <div className="settings-cardrun">
             {/* RTTY was the ONLY decode mode without an auto-arm — PSK, APRS and SSTV all arm on
                 entering their view, and RTTY's decoder only ever started from the Arm RX button
                 inside a hideable pane. That is very likely what the "RTTY is not decoding"
@@ -10934,6 +10935,7 @@ export function SettingsPanel({
                 </button>
               </label>
               <span className="settings-hint">{t('settings.rtty.overNewlines.hint')}</span>
+            </div>
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.rtty.keying.title')}</span>
@@ -11124,6 +11126,8 @@ export function SettingsPanel({
           {tab === 'keyboard' && (
           <fieldset className="settings-section" id="settings-psk" {...fold('psk')} {...cards('psk')}>
             <legend>{t('settings.psk.legend')}</legend>
+            {/* The settings this section keeps outside its named groups: one card, not one per field. */}
+            <div className="settings-cardrun">
             <div className="settings-field">
               <label className="settings-toggle">
                 <span className="settings-label">{t('settings.psk.rxAutoArm.label')}</span>
@@ -11144,6 +11148,7 @@ export function SettingsPanel({
             {/* JTTY — WSJT-X's keyboard mode, the Keyboard section's other modem, so its one
                 setting lives in this section (placed here while the Digital tab was at its section ceiling). Its F Tol
                 is kept too, but by the JTTY cockpit, its one writer — never by this form. */}
+            </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.jtty.title')}</span>
               <div className="settings-field">

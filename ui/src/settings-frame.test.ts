@@ -61,6 +61,15 @@ describe('the frame: the tab list beside one scroller of cards', () => {
     expect(value([...framed('lg'), el('aside', ['settings-status'])], 'overflow-y')).toBe('auto')
   })
 
+  it('draws Setup health in the column as a list, one full-width row per read-out, and no underlined link', () => {
+    const pane = [...chain('lg').slice(0, -1), el('div', ['settings-frame'], { 'data-status': '' }), el('aside', ['settings-status'])]
+    const health = [...pane, el('div', ['setup-health'], { role: 'status' })]
+    expect(value(health, 'flex-direction')).toBe('column')
+    expect(value(health, 'flex-wrap')).toBe('nowrap')
+    expect(value([...health, el('button', ['health-item', 'health-item-link', 'ok'])], 'width')).toBe('100%')
+    expect(value([...pane, el('div', ['settings-field']), el('button', ['settings-linkbtn'])], 'text-decoration')).toBe('none')
+  })
+
   it('keeps Save\'s bar pinned: the frame takes the form\'s free height and only the cards scroll', () => {
     for (const tier of TIERS) {
       const form = chain(tier).slice(0, -1)
@@ -91,10 +100,12 @@ describe('the frame: the tab list beside one scroller of cards', () => {
     }
   })
 
-  it('draws each tab as a 32 px row, so the eighteen and three group lines fit the md pane at 1366×768', () => {
+  it('draws each tab as a 28 px row at md (32 px from lg), so the eighteen and three group lines fit the md pane', () => {
+    // The pane at 1366×768 is about 548 px between the bars and Save's pinned bar: 18 × 28 + 3 × 9 + 12 =
+    // 543 px fits; 32 px rows (603 px) put Appearance half under the bar and App out of sight.
     const tab = chain('md', TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
-    expect(value(tab, 'min-height')).toBe('32px')
-    // At md the group labels are hairlines: 18 × 32 + 3 × 9 = 603 px against a 626 px pane.
+    expect(value(tab, 'min-height')).toBe('28px')
+    expect(value(chain('lg', TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' })), 'min-height')).toBe('32px')
     const label = chain('md', TABLIST, GROUP, el('span', ['settings-tabgroup-label']))
     expect(value(label, 'display')).toBe('none')
     // From lg the group label is a 22 px line.
@@ -127,6 +138,11 @@ describe('the cards: balanced columns in the one scroller', () => {
     }
   })
 
+  it('keeps three columns at lg beside the status column (each at least 360 px)', () => {
+    const c = [...chain('lg').slice(0, -1), el('div', ['settings-frame'], { 'data-status': '' }), SCROLL, CARDS]
+    expect(value(c, 'columns')).toBe('360px 3')
+  })
+
   it('never breaks a card across two columns', () => {
     for (const tier of TIERS) expect(value(chain(tier, SCROLL, CARDS, SECTION), 'break-inside'), tier).toBe('avoid')
   })
@@ -147,14 +163,83 @@ describe('the cards: balanced columns in the one scroller', () => {
     }
   })
 
+  it('never splits a field, a note or a help line across two columns, even in a card that continues', () => {
+    const tall = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
+    const card = el('div', ['settings-featgroup'], { 'data-tall': '' })
+    for (const tier of TIERS)
+      for (const piece of [el('label', ['settings-field']), el('div', ['settings-field']), el('p', ['settings-note']), el('span', ['settings-hint']), el('label', ['settings-toggle'])])
+        expect(value(chain(tier, SCROLL, CARDS, tall, card, piece), 'break-inside'), `${tier} ${piece.classes[0]}`).toBe('avoid')
+  })
+
+  it('opens Station\'s Band & frequency card with no separator line, and closes a continuing card\'s border at the break', () => {
+    const station = el('fieldset', ['settings-section'], { id: 'settings-operator-radio', 'data-cards': 'true' })
+    const freq = chain('lg', SCROLL, CARDS, station, el('fieldset', ['settings-fieldgroup']), el('div', ['settings-freq']))
+    expect(value(freq, 'border-top', 'border')).toBe('none')
+    expect(value(freq, 'padding-top')).toBe('0')
+    const tall = chain('lg', SCROLL, CARDS, el('fieldset', ['settings-section'], { id: 'settings-alerts', 'data-tall': '' }))
+    expect(value(tall, 'box-decoration-break')).toBe('clone')
+  })
+
+  it('section headings and Save are neutral bold: the accent is for selection and focus only', () => {
+    const legend = chain('lg', SCROLL, CARDS, SECTION, el('legend'))
+    expect(value(legend, 'color')).not.toBe('var(--accent)')
+    expect(value(legend, 'font-weight')).toBe('800')
+    const save = [...chain('lg').slice(0, -1), el('div', ['settings-actions']), el('button', ['settings-save'])]
+    expect(value(save, 'background', 'background-color')).not.toBe('var(--accent)')
+  })
+
+  it('sets every help line at 12 px with room between lines', () => {
+    const hint = chain('lg', SCROLL, CARDS, SECTION, el('span', ['settings-hint']))
+    expect(value(hint, 'font-size')).toBe('calc(12px * var(--text-scale))')
+    expect(Number(value(hint, 'line-height'))).toBeGreaterThanOrEqual(1.4)
+  })
+
+  it('spans the two tables across every column only at md and lg: from xl a column is wide enough', () => {
+    for (const id of ['highlighting', 'working-frequencies']) {
+      for (const [tier, spans] of [['md', true], ['lg', true], ['xl', false], ['xxl', false]] as const) {
+        const c = chain(tier, SCROLL, CARDS, el('fieldset', ['settings-section'], { id: `settings-${id}` }))
+        expect(value(c, 'column-span') === 'all', `${id} at ${tier}`).toBe(spans)
+      }
+    }
+  })
+
   it('spans the two tables across every column: Decode highlighting, Working Frequencies', () => {
     // Alerts keeps to the columns: it is taller than a screen there, so it continues in the next
     // column (data-tall) and balances, where spanning them all made Spots & Alerts longer than before.
     for (const id of ['highlighting', 'working-frequencies']) {
-      const c = chain('xl', SCROLL, CARDS, el('fieldset', ['settings-section'], { id: `settings-${id}` }))
+      const c = chain('lg', SCROLL, CARDS, el('fieldset', ['settings-section'], { id: `settings-${id}` }))
       expect(value(c, 'column-span'), id).toBe('all')
     }
     // Control: an ordinary card keeps to its column.
-    expect(value(chain('xl', SCROLL, CARDS, SECTION), 'column-span')).not.toBe('all')
+    expect(value(chain('lg', SCROLL, CARDS, SECTION), 'column-span')).not.toBe('all')
+  })
+})
+
+describe('the setting search grows with the window (operator, 2026-11-25: "on larger screens it\'s very small")', () => {
+  const input = (tier: Tier) => [
+    el('html', [], { 'data-viewport': tier, 'data-theme': 'dark' }),
+    el('div', ['app']),
+    el('main', ['layout', 'single']),
+    el('section', ['panel', 'settings-panel']),
+    el('div', ['panel-header']),
+    el('div', ['settings-search']),
+    el('input', ['settings-search-input'], { role: 'combobox' }),
+  ]
+  const px = (v: string | null) => Number(/(\d+(?:\.\d+)?)px/.exec(v ?? '')?.[1] ?? NaN)
+  it('is wider, larger and taller tier by tier, from md up', () => {
+    const widths = (['md', 'lg', 'xl', 'xxl'] as const).map((t) => value(input(t), 'width'))
+    expect(widths.every(Boolean), String(widths)).toBe(true)
+    expect(widths[1]).not.toBe(widths[0])
+    expect(widths[2]).not.toBe(widths[1])
+    // Readable text from lg: at least 14 px; a taller target than the old 3 px padding gave.
+    for (const t of ['lg', 'xl', 'xxl'] as const) {
+      expect(px(value(input(t), 'font-size')), t).toBeGreaterThanOrEqual(14)
+      expect(px(value(input(t), 'min-height')), t).toBeGreaterThanOrEqual(34)
+    }
+  })
+
+  it('stays the small box below md, and never wider than 30 % of the window', () => {
+    for (const t of ['xs', 'sm'] as const) expect(value(input(t), 'width'), t).toBe('190px')
+    for (const t of TIERS) expect(value(input(t), 'max-width'), t).toBe('calc(var(--vw-eff) * 0.3)')
   })
 })

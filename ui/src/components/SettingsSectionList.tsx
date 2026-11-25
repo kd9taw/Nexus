@@ -39,6 +39,21 @@ function readEntries(roots: HTMLElement[]): Entry[] {
   return out
 }
 
+/** The first entry, in the list's (reading) order, whose anchor is in view between `top` and
+ *  `bottom`; the first entry when none is (nothing laid out). Exported for its own test. */
+export function firstInView(
+  entries: { id: string }[],
+  rects: ({ top: number; bottom: number } | null)[],
+  top: number,
+  bottom: number,
+): string | null {
+  for (let i = 0; i < entries.length; i++) {
+    const r = rects[i]
+    if (r && r.bottom > top + 1 && r.top < bottom - 1) return entries[i].id
+  }
+  return entries[0]?.id ?? null
+}
+
 export function SettingsSectionList({
   scroller,
   tab,
@@ -78,18 +93,20 @@ export function SettingsSectionList({
     }
   }, [scroller, tab])
 
-  // Mark what is at the top of the cards: the last entry whose anchor has reached the scroller's top.
+  // Mark what the operator is reading: the FIRST entry, in reading order (down the first column, then
+  // the next), that is in view in the scroller. At the top of a tab that is its first section.
   useEffect(() => {
     const sc = scroller.current
     if (!sc) return
     const mark = () => {
-      const top = sc.getBoundingClientRect().top + 12
-      let at: string | null = entries[0]?.id ?? null
-      for (const e of entries) {
+      const view = sc.getBoundingClientRect()
+      // Only what is in the cards' scroller is marked: a section drawn in the status column (Services'
+      // Connections, from lg) is always in view there, and would otherwise hold the mark.
+      const rects = entries.map((e) => {
         const el = document.getElementById(`settings-${e.id}`)
-        if (el && el.getBoundingClientRect().top <= top) at = e.id
-      }
-      setCurrent(at)
+        return el && sc.contains(el) ? el.getBoundingClientRect() : null
+      })
+      setCurrent(firstInView(entries, rects, view.top, view.bottom))
     }
     mark()
     sc.addEventListener('scroll', mark, { passive: true })

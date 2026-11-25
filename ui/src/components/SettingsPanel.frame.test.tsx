@@ -139,6 +139,14 @@ describe('the Settings tab list', () => {
     await waitFor(() => expect(spy).toHaveBeenCalled())
   })
 
+  it('on Keyboard modes, the settings RTTY and PSK keep outside their groups are one card each, not one per field', async () => {
+    await openTab('Keyboard modes', 'settings-rtty')
+    for (const id of ['settings-rtty', 'settings-psk']) {
+      const kids = [...document.getElementById(id)!.children].map((c) => (c.tagName === 'LEGEND' ? 'legend' : c.className))
+      expect(kids.filter((k) => k !== 'legend' && k !== 'settings-featgroup'), id).toEqual(['settings-cardrun'])
+    }
+  })
+
   it('draws the open tab\'s sections as cards in one scroller', async () => {
     await openTab('Radio', 'settings-radios')
     const cards = document.querySelector('.settings-scroll > .settings-cards')

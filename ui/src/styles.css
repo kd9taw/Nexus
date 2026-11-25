@@ -16169,6 +16169,39 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   outline: none;
   border-color: var(--accent);
 }
+/* The search grows with the window (operator, 2026-11-25: "on larger screens it's very small"): wider,
+   larger text and a taller target tier by tier from md, never more than 30 % of the window. Below md it
+   stays the small box, so the toolbar keeps its one line. */
+[data-viewport='md'] .settings-panel .settings-search-input {
+  width: 260px;
+  min-height: 30px;
+  font-size: calc(13px * var(--text-scale));
+}
+[data-viewport='lg'] .settings-panel .settings-search-input {
+  width: 340px;
+  min-height: 34px;
+  font-size: calc(14px * var(--text-scale));
+}
+[data-viewport='xl'] .settings-panel .settings-search-input,
+[data-viewport='xxl'] .settings-panel .settings-search-input,
+[data-viewport='xxxl'] .settings-panel .settings-search-input {
+  width: 440px;
+  min-height: 36px;
+  font-size: calc(14px * var(--text-scale));
+}
+[data-viewport='xxl'] .settings-panel .settings-search-input,
+[data-viewport='xxxl'] .settings-panel .settings-search-input {
+  width: 520px;
+  min-height: 38px;
+  font-size: calc(15px * var(--text-scale));
+}
+/* The icon and the shortcut keep their places in the larger box. */
+[data-viewport='lg'] .settings-panel .settings-search-input,
+[data-viewport='xl'] .settings-panel .settings-search-input,
+[data-viewport='xxl'] .settings-panel .settings-search-input,
+[data-viewport='xxxl'] .settings-panel .settings-search-input {
+  padding-left: 28px;
+}
 /* The shortcut, shown inside the empty box (SettingsSearch.tsx renders it only while the box is
    empty, and gives the input room for it then). A label, never a target: clicks reach the input. */
 .settings-search-input.has-kbd {
@@ -16312,6 +16345,31 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   padding: 6px var(--space-2);
   border-left: 1px solid var(--border-soft);
 }
+/* In the column, Setup health is a list: one row per read-out (its dot, its words), full width, the
+   title over them, the actions (Test CAT, Prove TX) on their own rows; and the wizard's re-entry is a
+   plain left-aligned row, not a centred underlined link. Below lg it is the strip it always was. */
+.settings-status .setup-health {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: var(--space-1);
+  margin-bottom: 0;
+}
+.settings-status .setup-health .health-item {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.settings-status .setup-health .health-item-link {
+  padding: var(--space-1) var(--space-2);
+}
+.settings-status .settings-linkbtn {
+  text-decoration: none;
+  text-align: left;
+  color: var(--text);
+}
 /* The section list: the open tab's sections and what is named inside them, one constant width on every
    tab (so nothing shifts when the tab changes); a click lands where a deep link would. Below md the
    window keeps its width for the cards and the list is not drawn. */
@@ -16388,6 +16446,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+/* At md the rows are 28 px: the eighteen and their hairlines fit the pane at 1366×768 with Save's bar
+   pinned under it (32 px rows put Appearance half under the bar and App out of sight). */
+[data-viewport='md'] .settings-tab {
+  min-height: 28px;
+}
 /* Below lg the group's word gives its line to the tabs: the hairline above it is the group. */
 [data-viewport='xs'] .settings-tabgroup-label,
 [data-viewport='sm'] .settings-tabgroup-label,
@@ -16437,13 +16500,58 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='sm'] .settings-cards {
   columns: 1;
 }
+/* At lg with the status column beside them, the cards keep their three columns (at least 360 px each):
+   at 420 they fell to two, and Services scrolled further than one section per row did. */
+[data-viewport='lg'] .settings-frame[data-status] .settings-cards {
+  columns: 360px 3;
+}
 .settings-cards > .settings-section {
   break-inside: avoid;
   margin-bottom: 6px;
 }
-.settings-cards > .settings-section[id='settings-highlighting'],
-.settings-cards > .settings-section[id='settings-working-frequencies'] {
+/* At md and lg a column is too narrow for the two tables, so they span them all; from xl a column holds
+   them. */
+[data-viewport='md'] .settings-cards > .settings-section[id='settings-highlighting'],
+[data-viewport='md'] .settings-cards > .settings-section[id='settings-working-frequencies'],
+[data-viewport='lg'] .settings-cards > .settings-section[id='settings-highlighting'],
+[data-viewport='lg'] .settings-cards > .settings-section[id='settings-working-frequencies'] {
   column-span: all;
+}
+/* Even in a card that continues into the next column (data-tall), a field, a note, a help line or a
+   switch row is never split: a label stays with its control, a sentence with itself. */
+.settings-cards .settings-field,
+.settings-cards .settings-toggle,
+.settings-cards .settings-note,
+.settings-cards .settings-hint {
+  break-inside: avoid;
+}
+/* Station's Band & frequency, a card of its own now: no separator line and band above it (they parted
+   it from the fields above when it was one long section). */
+.settings-cards > .settings-section[data-cards] > .settings-fieldgroup > .settings-freq {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+/* A card that continues into the next column (data-tall) closes its border at the break on both
+   sides, so neither half looks cut off. */
+.settings-cards [data-tall] {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+/* The colour rule: a section's heading and Save are neutral bold; the accent marks selection and
+   focus only. */
+.settings-panel .settings-section legend {
+  color: var(--text);
+}
+.settings-panel .settings-actions .settings-save {
+  background: var(--bg-elev-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+/* Help text, always in full under its setting: 12 px, with room between lines. */
+.settings-panel .settings-hint {
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1.45;
 }
 /* A section with named groups (registry `groups`, `data-cards`) is drawn as its groups' cards: its own
    box has no frame and flows across the columns, its legend a heading over the first card, and each
