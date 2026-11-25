@@ -11063,4 +11063,7 @@ export const JA: PartialCatalog = {
   "dxped.say.none": "今後 24 時間、モデル上のオープンはありません。",
   "dxped.say.starts": "{{days}} 日後の {{date}} に開始します。",
   "dxped.say.best": "モデル上の最良バンド: {{best}}。",
+  // Satellites takes its own area once a satellite is starred
+  "frame.moved.sats.from": "「ハント」エリア",
+  "frame.moved.sats.to": "衛星に星を付けると、上部バーの「ハント」の次に専用エリアとして表示されます。それまでは「ハント」の中にあります。",
 }

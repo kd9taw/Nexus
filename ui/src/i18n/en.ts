@@ -16562,6 +16562,9 @@ export const EN = {
   'frame.moved.memKeys.what': 'Recalling a favourite memory by key',
   'frame.moved.memKeys.from': 'Ctrl+1 to Ctrl+9',
   'frame.moved.memKeys.to': 'Ctrl+Shift+1 to Ctrl+Shift+9 (Ctrl+1 to Ctrl+6 now send FT\'s Tx rows)',
+  // Satellites takes its own area once a satellite is starred
+  'frame.moved.sats.from': 'The Hunt area',
+  'frame.moved.sats.to': 'Its own area in the top bar, after Hunt, once you have starred a satellite. Until then it stays under Hunt.',
   'signals.list.classic.label': 'Classic highlighting',
   'signals.list.classic.hint': 'Fill the whole row in its meaning\'s colour, as WSJT-X does, instead of a bar at its edge and a faint wash. One switch for every feed that uses this list; Needed on this band keeps its bars.',
   'radioWidgets.head.title': 'Radio',

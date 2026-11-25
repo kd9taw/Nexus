@@ -11070,4 +11070,7 @@ export const DE: PartialCatalog = {
   "dxped.say.none": "In den nächsten 24 Stunden keine modellierte Öffnung.",
   "dxped.say.starts": "Beginnt in {{days}} T, am {{date}}.",
   "dxped.say.best": "Modelliertes bestes Band: {{best}}.",
+  // Satellites takes its own area once a satellite is starred
+  "frame.moved.sats.from": "Der Bereich Jagd",
+  "frame.moved.sats.to": "Ein eigener Bereich in der oberen Leiste, nach Jagd, sobald du einen Satelliten mit Stern markiert hast. Bis dahin bleibt es unter Jagd.",
 }

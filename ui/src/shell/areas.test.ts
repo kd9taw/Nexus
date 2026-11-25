@@ -1,30 +1,47 @@
-import { describe, it, expect } from 'vitest'
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach } from 'vitest'
 import { sectionFeatures } from '../features/registry'
+import { satChasingSet, toggleSatChasing } from '../features/satChase'
 import {
-  AREAS,
   NO_ORDER,
   areaById,
   areaOf,
+  areas,
+  areasFor,
   decodeOrder,
   encodeOrder,
   isCustomOrder,
   orderedAreas,
   orderedSections,
+  resetSatellitesArea,
+  satellitesOwnArea,
   sectionToOpen,
+  syncSatellitesArea,
 } from './areas'
+
+/** The areas of a station with no satellite set up: the shipped eight. */
+const AREAS = areasFor(false)
+
+// Each test starts as a fresh window with no satellite starred.
+beforeEach(() => {
+  for (const name of satChasingSet()) toggleSatChasing(name)
+  resetSatellitesArea()
+})
 
 // THE "ORPHANED VIEW" GUARD, for the shell's navigation: a section can be declared in the feature
 // registry and switched on in Settings, yet have no button — leaving the screen unreachable (`spots`
 // once hit exactly this in the rail). Every section is in exactly one area, and every area is in the
 // bar, so the whole class of bug cannot recur.
 describe('the areas cover every section, once', () => {
-  it('every section of the registry belongs to exactly one area', () => {
-    const placed = AREAS.flatMap((a) => a.sections)
-    const sections = sectionFeatures().filter((f) => f.view !== undefined).map((f) => f.id)
-    // Non-empty = a section the operator can switch on but never open. Give it an area in areas.ts.
-    expect(sections.filter((id) => !(placed as string[]).includes(id)), 'sections with no area').toEqual([])
-    expect(placed.filter((v, i) => placed.indexOf(v) !== i), 'sections in two areas').toEqual([])
-    expect((placed as string[]).filter((v) => !(sections as string[]).includes(v)), 'areas naming a section the registry lacks').toEqual([])
+  it('every section of the registry belongs to exactly one area, with Satellites under Hunt and as an area of its own', () => {
+    for (const own of [false, true]) {
+      const placed = areasFor(own).flatMap((a) => a.sections)
+      const sections = sectionFeatures().filter((f) => f.view !== undefined).map((f) => f.id)
+      // Non-empty = a section the operator can switch on but never open. Give it an area in areas.ts.
+      expect(sections.filter((id) => !(placed as string[]).includes(id)), `sections with no area (own: ${own})`).toEqual([])
+      expect(placed.filter((v, i) => placed.indexOf(v) !== i), `sections in two areas (own: ${own})`).toEqual([])
+      expect((placed as string[]).filter((v) => !(sections as string[]).includes(v)), `areas naming a section the registry lacks (own: ${own})`).toEqual([])
+    }
   })
 
   it('the eight areas, in the shipped order, with their sections in the operator’s long-standing order', () => {
@@ -40,6 +57,68 @@ describe('the areas cover every section, once', () => {
 
   it('only Conditions has no second row', () => {
     expect(AREAS.filter((a) => a.noRow).map((a) => a.id)).toEqual(['conditions'])
+    expect(areasFor(true).filter((a) => a.noRow).map((a) => a.id)).toEqual(['conditions'])
+  })
+})
+
+// THE OPERATOR'S PICK: Satellites is a top section of its own, once a satellite is set up. A station with
+// none keeps it where it was, under Hunt, so the screen (and the stars that set it up) is always reachable.
+describe('Satellites: under Hunt until a satellite is starred, then an area of its own', () => {
+  it('as its own area it stands after Hunt, and Hunt lists the other three', () => {
+    const own = areasFor(true)
+    expect(own.map((a) => a.id)).toEqual(['operate', 'conditions', 'hunt', 'satellites', 'log', 'events', 'station', 'networks', 'settings'])
+    expect(own.find((a) => a.id === 'satellites')!.sections).toEqual(['sats'])
+    expect(own.find((a) => a.id === 'hunt')!.sections).toEqual(['needed', 'spots', 'dxped'])
+    // Every other area is the same list either way.
+    for (const a of areasFor(false)) if (a.id !== 'hunt') expect(own.find((o) => o.id === a.id)).toEqual(a)
+  })
+
+  it('a window with nothing starred has the shipped eight; the first star makes Satellites its own area', () => {
+    expect(satellitesOwnArea()).toBe(false)
+    expect(areas().map((a) => a.id)).toEqual(['operate', 'conditions', 'hunt', 'log', 'events', 'station', 'networks', 'settings'])
+    expect(areaOf('sats')).toBe('hunt')
+    toggleSatChasing('RS-44')
+    // Nothing moves until the shell is told (it listens for the star's own event).
+    expect(areaOf('sats')).toBe('hunt')
+    expect(syncSatellitesArea()).toBe(true)
+    expect(satellitesOwnArea()).toBe(true)
+    expect(areaOf('sats')).toBe('satellites')
+    expect(areaById('satellites').sections).toEqual(['sats'])
+    expect(orderedAreas(NO_ORDER).map((a) => a.id)).toContain('satellites')
+    expect(sectionToOpen(areaById('satellites'), NO_ORDER, {}, () => true)).toBe('sats')
+    expect(sectionToOpen(areaById('hunt'), NO_ORDER, { hunt: 'sats' }, () => true)).toBe('needed')
+  })
+
+  it('a window that opens with a satellite starred has it from the first read', () => {
+    toggleSatChasing('ISS')
+    resetSatellitesArea()
+    expect(satellitesOwnArea()).toBe(true)
+    expect(areaOf('sats')).toBe('satellites')
+  })
+
+  it('NEVER GOES BACK WHILE THE WINDOW IS OPEN: clearing the last star does not pull the area out from under the operator', () => {
+    toggleSatChasing('ISS')
+    expect(syncSatellitesArea()).toBe(true)
+    toggleSatChasing('ISS')
+    expect(syncSatellitesArea()).toBe(false)
+    expect(satellitesOwnArea()).toBe(true)
+    // The next window, with nothing starred, has it under Hunt again.
+    resetSatellitesArea()
+    expect(satellitesOwnArea()).toBe(false)
+  })
+
+  it('an order saved while it was under Hunt still reads: the other sections keep their order, and nothing is lost', () => {
+    const stored = encodeOrder({ areas: ['log', 'operate'], sections: { hunt: ['sats', 'spots', 'needed'] } })
+    toggleSatChasing('ISS')
+    syncSatellitesArea()
+    const order = decodeOrder(stored)
+    expect(orderedSections(areaById('hunt'), order)).toEqual(['spots', 'needed', 'dxped'])
+    expect(orderedSections(areaById('satellites'), order)).toEqual(['sats'])
+    // The area it never named keeps its shipped place after the named ones.
+    expect(orderedAreas(order).map((a) => a.id)).toEqual(['log', 'operate', 'conditions', 'hunt', 'satellites', 'events', 'station', 'networks', 'settings'])
+    // And an order that names the new area round-trips.
+    const mine = { areas: ['satellites', 'operate'], sections: { hunt: ['spots'] } }
+    expect(decodeOrder(encodeOrder(mine))).toEqual(mine)
   })
 })
 

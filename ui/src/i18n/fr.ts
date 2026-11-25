@@ -11080,4 +11080,7 @@ export const FR: PartialCatalog = {
   "dxped.say.none": "Aucune ouverture modélisée dans les 24 prochaines heures.",
   "dxped.say.starts": "Commence dans {{days}} j, le {{date}}.",
   "dxped.say.best": "Meilleure bande selon le modèle : {{best}}.",
+  // Satellites takes its own area once a satellite is starred
+  "frame.moved.sats.from": "La zone Chasse",
+  "frame.moved.sats.to": "Une zone à part dans la barre du haut, après Chasse, dès que vous avez marqué un satellite d’une étoile. D’ici là, il reste sous Chasse.",
 }

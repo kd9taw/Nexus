@@ -11043,4 +11043,7 @@ export const RU: PartialCatalog = {
   "dxped.say.none": "В ближайшие 24 часа модель не даёт прохождения.",
   "dxped.say.starts": "Начнётся через {{days}} дн., {{date}}.",
   "dxped.say.best": "Лучший диапазон по модели: {{best}}.",
+  // Satellites takes its own area once a satellite is starred
+  "frame.moved.sats.from": "Область «Охота»",
+  "frame.moved.sats.to": "Собственная область в верхней панели, после «Охоты», как только вы отметите спутник звёздочкой. До этого раздел остаётся в «Охоте».",
 }

@@ -11036,4 +11036,7 @@ export const ZH_HANT: PartialCatalog = {
   "dxped.say.none": "未來 24 小時內模型無開通。",
   "dxped.say.starts": "{{days}} 天後（{{date}}）開始。",
   "dxped.say.best": "模型給出的最佳波段：{{best}}。",
+  // Satellites takes its own area once a satellite is starred
+  "frame.moved.sats.from": "「狩獵」區域",
+  "frame.moved.sats.to": "為某顆衛星加上星號後，它在頂列「狩獵」之後擁有自己的區域。在此之前仍位於「狩獵」之下。",
 }
