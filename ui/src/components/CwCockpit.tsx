@@ -63,7 +63,7 @@ import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../featur
 import { CW_BOARD, CW_BOARD_RIG_SCOPE, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
 import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
-import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
+import { VfoBandActivity } from './VfoBandActivity'
 import { formatDialMhz } from './FrequencyReadout'
 import { isOnAir } from '../types'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -3271,7 +3271,24 @@ export function CwCockpit({
       }
     >
       <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
-      <BandPlanWidget instance="cw.vfoA.plan" />
+      <VfoBandActivity
+        radio={snap.radio}
+        spotMode="CW"
+        markers={hasBandPane}
+        spots={spots ?? []}
+        tciSpots={tciSpots}
+        onTciSpot={onTciSpot}
+        fieldDay={fieldDay}
+        needByCall={needByCall}
+        typeByCall={typeByCall}
+        onWorkSpot={onWorkSpot}
+        onPopOut={() => void openPanelWindow('bandmapCw')}
+        // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
+        tuneEnabled={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        stepHz={tuneStep}
+        wheelSensitivity={wheelSensitivity}
+        onSnap={onSnap}
+      />
     </RadioVfo>
   )
   const vfoBPane = framed && (
@@ -3289,7 +3306,7 @@ export function CwCockpit({
         {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
         <span className="radio-vfo-unit">{MHZ}</span>
       </div>
-      <BandPlanWidget instance="cw.vfoB.plan" />
+      <VfoBandActivity radio={snap.radio} spotMode="CW" sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </RadioVfo>
   )
   const tuningPane = framed && (
@@ -3362,7 +3379,9 @@ export function CwCockpit({
     radioScope: shown('scope') ? scopeSectionEl(true) : null,
     decode: decodePane,
     sent: sentPane,
-    bandSpots: bandPane,
+    // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
+    // under the same ⊞ Panels tick.
+    bandSpots: null,
     copilot: copilotPane,
     spots: spotsPane,
     needed: neededPane,

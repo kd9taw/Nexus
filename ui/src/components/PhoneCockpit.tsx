@@ -126,7 +126,7 @@ import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../featur
 import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
 import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
-import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
+import { VfoBandActivity } from './VfoBandActivity'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import type { Memory } from '../features/memories'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
@@ -3450,7 +3450,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     </CockpitPaneFrame>
   )
   // VFO A: the dial the header draws, the band menu first (band, then mode, at the head's top left on a window
-  // with no band grid), and the band-plan bar under the digits. The state words keep their zero-wide cell.
+  // with no band grid), and the band-plan bar under the digits, the band's spotted stations marked on it. The state words keep their zero-wide cell.
   const vfoAPane = framed && (
     <RadioVfo
       name={VFO_A}
@@ -3464,7 +3464,23 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       }
     >
       <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
-      <BandPlanWidget instance="phone.vfoA.plan" />
+      <VfoBandActivity
+        radio={snap.radio}
+        markers={hasBandPane}
+        spots={spots ?? []}
+        tciSpots={tciSpots}
+        onTciSpot={onTciSpot}
+        fieldDay={fieldDay}
+        needByCall={needByCall}
+        typeByCall={typeByCall}
+        onWorkSpot={onWorkSpot}
+        onPopOut={() => void openPanelWindow('bandmapPhone')}
+        // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
+        tuneEnabled={snap.radio.catOk === true && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        stepHz={tuneStep}
+        wheelSensitivity={wheelSensitivity}
+        onSnap={onSnap}
+      />
     </RadioVfo>
   )
   // VFO B: where the rig transmits in split, the one thing Nexus knows of the other dial. A readout: Split itself
@@ -3484,7 +3500,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
         <span className="radio-vfo-unit">{MHZ}</span>
       </div>
-      <BandPlanWidget instance="phone.vfoB.plan" />
+      <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </RadioVfo>
   )
   // THE TUNING ROW: the header's tuning strip (the nudges, the step, A/B, RIT, XIT), then its occasional controls
@@ -3878,7 +3894,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     levels: levelsPane,
     contact: contactPane,
     radioScope: shown('scope') ? scopeSectionEl(true) : null,
-    bandSpots: bandPane,
+    // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
+    // under the same ⊞ Panels tick.
+    bandSpots: null,
     spots: spotsPane,
     needed: neededPane,
     rigscope: hasRigScopePane ? rigscopePane : null,

@@ -1,0 +1,275 @@
+// BAND ACTIVITY ON A VFO'S BAND DISPLAY (the Phone and CW screens) — the band-plan bar under a dial's digits, with
+// the band's spotted stations drawn over it as markers at their frequencies, each in the colour the Band
+// activity strip gives that station (components/BandStrip `spotFlag`: the need tiers, the dim POTA colour,
+// the type and beacon badges, the contest marks, a program's spot dotted).
+//
+// WHAT IT GUARANTEES
+//   · THE SAME CLICK. A marker calls the handler the strip's flag called, unchanged: `onWorkSpot` for a
+//     cluster spot, `onTciSpot` (it only tunes) for a program's spot, never the other.
+//   · THE BAR STAYS READABLE. The markers stand in a lane of their own on top of the bar, so the three
+//     segments keep their tints and their printed names; the dial's caret runs through both.
+//   · NEVER UNREADABLE. Stations closer together than a marker's width stand as one marker with their
+//     count, in the colour of the most wanted among them; it opens a list of them, each working its own
+//     station. So the lane holds a bounded number of buttons however busy the band is.
+//   · THE KEYBOARD. The lane is one Tab stop; Left and Right (Home, End) move along the markers and Enter
+//     is the click. The station under the pointer or the keyboard is spelled out in the line under the bar.
+//   · VFO B's DISPLAY IS VFO B's BAND: where the rig transmits in split, when that is another band.
+//   · ON CW THE DISPLAY IS THE CW SEGMENT while that dial is in it (as the CW Band activity strip was), so the
+//     CW stations have the display's whole width; tuned above it, the display is the whole band again.
+//   · NOTHING HERE TRANSMITS. A marker tunes and fills the log, as the strip's flag did.
+//
+// The band and mode names, the frequencies and a spot's own words are not catalogue strings (BandStrip's
+// header says which and why); every other word comes from the catalogue, through keys the strip already has.
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { AppSnapshot, FieldDayStatus, NeedTag, RadioStatus, SpotRow } from '../types'
+import { bandLabelForMhz } from '../band'
+import { useWheelTune } from '../useWheelTune'
+import { useContestSpotMarker } from '../features/contestSpotMarks'
+import { usePrivilegeSpans } from '../spectrum/usePrivilegeSpans'
+import { BandPlanBar } from '../features/widgets/radio/BandPlanBar'
+import { bandPlanFor } from '../features/widgets/radio/bandPlan'
+import { useStationPlanLines } from '../features/widgets/radio/RadioWidgets'
+import { t } from '../i18n'
+import { spotFlag } from './BandStrip'
+import { LEGEND_NEEDS, SpotLegend } from './SpotLegend'
+import { Menu } from './ui/Menu'
+
+/** Stations nearer than this (px along the bar) stand as one marker with a count. */
+export const MARKER_GAP_PX = 18
+/** The lane's width where it cannot be measured (before the first layout; a test host). */
+const UNMEASURED_PX = 320
+
+/** The stations of one marker: one, or several too close together to tell apart. `at` is where it stands,
+ *  as a fraction of the band. */
+export interface MarkerGroup<T> {
+  at: number
+  members: T[]
+}
+
+/** The markers for `spots` (each with its place along the band, 0 to 1) on a lane `widthPx` wide: in
+ *  frequency order, a station joining the marker before it while it stands within `gapPx` of that
+ *  marker's first station. */
+export function groupMarkers<T>(spots: readonly T[], frac: (s: T) => number, widthPx: number, gapPx = MARKER_GAP_PX): MarkerGroup<T>[] {
+  const out: MarkerGroup<T>[] = []
+  let first = -Infinity
+  for (const s of [...spots].sort((a, b) => frac(a) - frac(b))) {
+    const x = frac(s) * widthPx
+    const last = out[out.length - 1]
+    if (last && x - first < gapPx) last.members.push(s)
+    else {
+      out.push({ at: 0, members: [s] })
+      first = x
+    }
+  }
+  // One station stands at its own frequency. Several stand at the middle of the `gapPx` they were gathered
+  // from, so two markers side by side never overlap, whatever their stations' spread.
+  for (const g of out) g.at = g.members.length === 1 || widthPx <= 0 ? frac(g.members[0]) : Math.min(1, frac(g.members[0]) + gapPx / 2 / widthPx)
+  return out
+}
+
+/** How wanted a need is, for a marker of several stations: the legend's own order, most wanted first. */
+const rank = (need: NeedTag | undefined) => {
+  const i = need ? LEGEND_NEEDS.indexOf(need) : -1
+  return i < 0 ? LEGEND_NEEDS.length : i
+}
+
+const SSB = 'SSB'
+const CW = 'CW'
+
+interface Props {
+  radio: RadioStatus
+  /** Which spots are drawn: the Phone screen's voice spots (the default), or the CW screen's. */
+  spotMode?: 'Phone' | 'CW'
+  /** VFO B's display: the band is where the rig transmits in split, and it has no controls of its own. */
+  sub?: boolean
+  /** Draw the markers (the ⊞ Panels tick for Band activity, and a host that can work a spot). */
+  markers: boolean
+  spots: SpotRow[]
+  tciSpots?: SpotRow[]
+  /** ⛔ A click on a program's spot: it only tunes. Never `onWorkSpot`. */
+  onTciSpot?: (s: SpotRow) => void
+  needByCall?: Map<string, NeedTag>
+  typeByCall?: Map<string, 'Pota' | 'Sota' | 'Dxped'>
+  /** Work a spotted station: the Band activity strip's own handler. */
+  onWorkSpot?: (s: SpotRow) => void
+  fieldDay?: FieldDayStatus | null
+  /** The band map in its own window (VFO A's display carries the button). */
+  onPopOut?: () => void
+  /** Wheel tuning over the display (VFO A's), as the strip had it. */
+  tuneEnabled?: boolean
+  stepHz?: number
+  wheelSensitivity?: number
+  onSnap?: (s: AppSnapshot) => void
+}
+
+export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, markers, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, fieldDay, onPopOut, tuneEnabled, stepHz, wheelSensitivity, onSnap }: Props) {
+  const lines = useStationPlanLines()
+  const privileges = usePrivilegeSpans(radio.operatingMode, true)
+  const marker = useContestSpotMarker(fieldDay)
+  const splitTx = radio.splitTxMhz ?? null
+  const modeLabel = spotMode === 'CW' ? CW : SSB
+  // VFO B's band: where the rig transmits in split. With no split, or a transmit frequency off the band
+  // plan, there is no second band to show and it is the dial's.
+  const band = (sub && splitTx != null && bandLabelForMhz(splitTx)) || radio.band
+  const whole = lines ? bandPlanFor(band, lines) : null
+  // CW: the band's CW segment alone while this dial is in it; the whole band otherwise.
+  const here = sub && splitTx != null ? splitTx : radio.dialMhz
+  const cwSeg = spotMode === 'CW' ? whole?.segments.find((s) => s.kind === 'cw' && here >= s.lo && here <= s.hi) : undefined
+  const plan = whole ? { lo: cwSeg?.lo ?? whole.lo, hi: cwSeg?.hi ?? whole.hi } : null
+
+  const box = useRef<HTMLDivElement | null>(null)
+  const lane = useRef<HTMLDivElement | null>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = lane.current
+    if (!el) return
+    const read = () => setWidth(el.clientWidth)
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [plan != null && markers])
+  useWheelTune(box, { dialMhz: radio.dialMhz, sideband: radio.sideband || 'USB', enabled: !sub && tuneEnabled === true, stepHz: stepHz ?? 1000, sensitivity: wheelSensitivity, onSnap })
+
+  // The station under the pointer or the keyboard, spelled out in the line under the bar.
+  const [hot, setHot] = useState<string | null>(null)
+  // The lane's one Tab stop: the marker the keyboard was last on (by its key), else the first.
+  const [stop, setStop] = useState<string | null>(null)
+  const [legend, setLegend] = useState(false)
+
+  if (!lines) return null
+
+  const onBand = markers && plan ? [...spots, ...(tciSpots ?? [])].filter((s) => s.mode === spotMode && s.band === band && s.freqMhz >= plan.lo && s.freqMhz <= plan.hi) : []
+  const flags = onBand.map((s) => ({ s, ...spotFlag(s, { needByCall, typeByCall, marker }) }))
+  const groups = plan ? groupMarkers(flags, (f) => (f.s.freqMhz - plan.lo) / (plan.hi - plan.lo), width || UNMEASURED_PX) : []
+  const act = (s: SpotRow) => {
+    // ⛔ A program's spot only tunes: never the Work, whatever it names.
+    if (s.tci != null) onTciSpot?.(s)
+    else onWorkSpot?.(s)
+  }
+  const keys = groups.map((g) => g.members[0].key)
+  const tabStop = stop != null && keys.includes(stop) ? stop : keys[0]
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'Home' ? -Infinity : e.key === 'End' ? Infinity : 0
+    if (!step) return
+    const all = [...(lane.current?.querySelectorAll<HTMLButtonElement>('.vfo-act-mark') ?? [])]
+    const from = all.indexOf(document.activeElement as HTMLButtonElement)
+    if (from < 0) return
+    e.preventDefault()
+    const to = all[Math.max(0, Math.min(all.length - 1, from + step))]
+    to.focus({ preventScroll: true })
+    to.scrollIntoView?.({ block: 'nearest' })
+  }
+
+  const count =
+    !plan ? t('bandStrip.offPlan', { band: band || '—' })
+    : !markers ? ''
+    : onBand.length > 0 ? t('bandStrip.count', { count: onBand.length, mode: modeLabel, band })
+    : t('bandStrip.empty.none', { mode: modeLabel, band })
+
+  return (
+    <div ref={box} className="vfo-act" data-lane={plan && markers ? '' : undefined}>
+      {plan && markers && (
+        <div ref={lane} className="vfo-act-lane" role="group" aria-label={`${t('phone.pane.bandActivity.title')}: ${count}`} onKeyDown={onKey}>
+          {groups.map((g) => {
+            const lead = g.members[0]
+            const left = `${(g.at * 100).toFixed(4)}%`
+            const lean = g.at > 0.75 ? ' lean-left' : g.at < 0.25 ? ' lean-right' : ''
+            const focus = { tabIndex: lead.key === tabStop ? 0 : -1, onFocus: () => setStop(lead.key) }
+            if (g.members.length === 1) {
+              const f = lead
+              const name = [f.s.call, ...f.markWords].join(' · ')
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  className={`vfo-act-mark${f.needCls}${f.dimCls}${f.program != null ? ' from-tci' : ''}${f.mark?.dupe ? ' contest-dupe' : ''}${f.multTag ? ' is-mult' : ''}${lean}`}
+                  style={{ left, opacity: f.opacity }}
+                  title={f.tip}
+                  aria-label={name}
+                  {...focus}
+                  onFocus={() => {
+                    focus.onFocus()
+                    setHot(f.detail)
+                  }}
+                  onBlur={() => setHot(null)}
+                  onMouseEnter={() => setHot(f.detail)}
+                  onMouseLeave={() => setHot(null)}
+                  onClick={() => act(f.s)}
+                >
+                  <span className="vfo-act-pin" />
+                  {f.beacon && <span className={`vfo-act-type spot-type-badge ${f.beacon.cls}`}>{f.beacon.ch}</span>}
+                  {f.badge && <span className={`vfo-act-type spot-type-badge ${f.badge.cls}`}>{f.badge.ch}</span>}
+                  <span className="vfo-act-call mono">{f.s.call}</span>
+                </button>
+              )
+            }
+            // Several stations in one marker's width: their count, in the colour of the most wanted.
+            const top = [...g.members].sort((a, b) => rank(a.need) - rank(b.need))[0]
+            const calls = g.members.map((m) => m.s.call).join(' · ')
+            const words = `${g.members.length} · ${calls}`
+            return (
+              <Menu
+                key={`${lead.key}+`}
+                className="vfo-act-menu"
+                trigger={
+                  <button
+                    type="button"
+                    className={`vfo-act-mark is-cluster${top.needCls}${top.dimCls}${lean}`}
+                    style={{ left, opacity: Math.max(...g.members.map((m) => m.opacity)) }}
+                    title={words}
+                    aria-label={words}
+                    {...focus}
+                    onFocus={() => {
+                      focus.onFocus()
+                      setHot(words)
+                    }}
+                    onBlur={() => setHot(null)}
+                    onMouseEnter={() => setHot(words)}
+                    onMouseLeave={() => setHot(null)}
+                  >
+                    <span className="vfo-act-pin">{g.members.length}</span>
+                  </button>
+                }
+                items={g.members.map((m) => ({ label: m.s.call, hint: m.detail.slice(m.s.call.length).replace(/^ · /, ''), title: m.tip, onSelect: () => act(m.s) }))}
+              />
+            )
+          })}
+        </div>
+      )}
+      <BandPlanBar
+        band={band}
+        lines={lines}
+        dialMhz={radio.dialMhz}
+        txMhz={splitTx}
+        privileges={privileges}
+        view={cwSeg ? plan : null}
+        dialBlocked={!sub && !radio.txAllowed}
+        dialTitle={sub ? undefined : radio.txAllowed ? t('bandStrip.dial.title', { freq: radio.dialMhz.toFixed(3) }) : t('bandStrip.dial.title.blocked', { freq: radio.dialMhz.toFixed(3) })}
+      />
+      {(markers || !plan) && (
+        <div className="vfo-act-foot">
+          <span className="vfo-act-read" data-hot={hot != null ? '' : undefined}>
+            {hot ?? count}
+          </span>
+          {!sub && markers && plan && (
+            <button type="button" className={`bandstrip-legend-toggle${legend ? ' on' : ''}`} onClick={() => setLegend((v) => !v)} onBlur={() => setLegend(false)} onKeyDown={(e) => e.key === 'Escape' && setLegend(false)} title={t('bandStrip.legend.title')} aria-pressed={legend}>
+              {t('bandStrip.legend.label')}
+            </button>
+          )}
+          {!sub && onPopOut && (
+            <button type="button" className="bandstrip-popout" onClick={onPopOut} title={t('bandStrip.popout.title')}>
+              {t('bandStrip.popout.label')}
+            </button>
+          )}
+          {legend && (
+            <div className="vfo-act-legend">
+              <SpotLegend />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

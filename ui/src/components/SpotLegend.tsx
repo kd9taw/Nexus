@@ -56,7 +56,7 @@ export const BEACON_BADGE: Record<BeaconKind, { ch: string; cls: string; word: s
 // colour beside it (operator, 2026-10-03, "Dim POTA color for all"): "New park" is the full POTA
 // colour a park still to be worked keeps, "POTA activator" the dim one any other activator's tick
 // wears on the strip and the map.
-const LEGEND_NEEDS: NeedTag[] = [
+export const LEGEND_NEEDS: NeedTag[] = [
   'Wanted',
   'NewEntity',
   'NewIota',
