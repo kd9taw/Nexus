@@ -131,6 +131,42 @@ export function removeWidget(board: Board, key: string, ctx: EditContext): EditR
   return gated(next, ctx, board)
 }
 
+/**
+ * Put another widget where one stands: the item of that key keeps its place, its key and its share at every size,
+ * and shows `widget` instead (a box's picker). Refused, before anything changes, for what `addWidget` would refuse;
+ * a feed cannot take a strip's place above the transmit strip unless it may stand there, nor a strip a feed's.
+ */
+export function replaceWidget(board: Board, key: string, widget: string, ctx: EditContext): EditResult {
+  const on = allItems(board)
+  const was = on.find((i) => i.key === key)
+  if (!was) return { ok: false, reason: 'missing' }
+  if (was.widget === widget) return { ok: false, reason: 'unchanged' }
+  const spec = ctx.catalog.get(widget)
+  if (!spec) return { ok: false, reason: 'unknown' }
+  if (!widgetAllowed(spec, board.frame)) return { ok: false, reason: !isOperatingFrame(board.frame) && spec.transmits !== 'never' ? 'transmits' : 'frame' }
+  if (spec.homes && ctx.home !== undefined && !spec.homes.includes(ctx.home)) return { ok: false, reason: 'home' }
+  if (!spec.multiple && on.some((i) => i.widget === widget)) return { ok: false, reason: 'copy' }
+  const inHead = BOARD_TIERS.some((t) => board.head?.[t]?.cells.some((c) => c.items.some((i) => i.key === key)))
+  if (inHead && !mayStandInHead(spec)) return { ok: false, reason: 'head' }
+  const swap = (r: Partial<Record<BoardTier, BoardLayout>>) => {
+    const out: Partial<Record<BoardTier, BoardLayout>> = {}
+    for (const t of BOARD_TIERS) {
+      const l = r[t]
+      if (l) out[t] = { ...l, cells: l.cells.map((c) => ({ ...c, items: c.items.map((i) => (i.key === key ? { ...i, widget } : i)) })) }
+    }
+    return out
+  }
+  const next: Board = { ...board, layouts: swap(board.layouts) }
+  if (board.head) next.head = swap(board.head)
+  // The options were the other widget's.
+  if (board.settings && key in board.settings) {
+    const { [key]: _gone, ...rest } = board.settings
+    if (Object.keys(rest).length > 0) next.settings = rest
+    else delete next.settings
+  }
+  return gated(next, ctx, board)
+}
+
 /** Whether a widget is on a board, at any size, in either region. */
 export function boardHas(board: Board, widget: string): boolean {
   return allItems(board).some((i) => i.widget === widget)

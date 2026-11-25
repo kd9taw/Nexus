@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { MAX_ITEMS, type BoardLayout } from './boardGrid'
 import { boardCatalog, coerceBoard, widgetsOf, type Board } from './boardSchema'
-import { addWidget, boardHas, removeWidget, type EditContext, type EditResult } from './boardEdit'
+import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from './boardEdit'
 import { FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng } from './boards.testkit'
 
 // PUT A WIDGET ON A BOARD, TAKE ONE OFF (features/boards/boardEdit): what a tick in ⊞ Panels does. Every answer
@@ -138,6 +138,27 @@ describe('removeWidget: a tick taken off', () => {
     expect(boardHas(off, 'line')).toBe(true)
     const on = ok(addWidget(off, F1, ctx))
     expect(on.layouts.lg!.cells.flatMap((c) => c.items).filter((i) => i.widget === F1).length).toBe(1)
+  })
+})
+
+describe('replaceWidget: a box’s picker', () => {
+  it('the item keeps its place and its key at every size and shows the other widget; its options go', () => {
+    const b = ok(replaceWidget(board(), F1, F2, ctx))
+    expect(b.layouts.lg!.cells[2].items).toEqual([{ key: F1, widget: F2 }])
+    expect(b.layouts.xs!.cells[0].items.map((i) => [i.key, i.widget])).toEqual([['callRoster', 'callRoster'], [F1, F2], [S1, S1]])
+    expect(b.settings).toEqual({ callRoster: { textScale: 1.1 } })
+    expect(boardHas(b, F1)).toBe(false)
+  })
+
+  it('refuses what an add would refuse, and a strip above the transmit strip that may not stand there', () => {
+    expect(replaceWidget(board(), 'nope', F2, ctx)).toEqual({ ok: false, reason: 'missing' })
+    expect(replaceWidget(board(), F1, F1, ctx)).toEqual({ ok: false, reason: 'unchanged' })
+    expect(replaceWidget(board(), F1, 'noSuch', ctx)).toEqual({ ok: false, reason: 'unknown' })
+    expect(replaceWidget(board(), F1, 'stopTx', ctx)).toEqual({ ok: false, reason: 'unknown' })
+    expect(replaceWidget(board(), F1, 'tempoStations', ctx)).toEqual({ ok: false, reason: 'frame' })
+    expect(replaceWidget(board(), F1, S1, ctx), 'on the board already').toEqual({ ok: false, reason: 'copy' })
+    expect(replaceWidget(board(), 'line', S2, ctx), 'a strip that may not stand in the head').toEqual({ ok: false, reason: 'head' })
+    expect(ok(replaceWidget(board(), 'line', F2, ctx)).head!.xs!.cells[0].items).toEqual([{ key: 'line', widget: F2 }])
   })
 })
 

@@ -9,7 +9,7 @@
 //     live on the air (the two boards' heads are one).
 //   · SHOW AND HIDE STAY: ⊞ Panels in the row ticks what the board shows, each pane's ✕ hides it, and Reset is there.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 
 vi.mock('../api', async (importOriginal) =>
   (await import('./stop-line.api.testkit')).stopLineApi(await importOriginal<Record<string, unknown>>()),
@@ -20,9 +20,13 @@ vi.mock('../toast', () => ({
 }))
 vi.mock('./Waterfall', () => ({ Waterfall: () => <div className="waterfall-wrap" /> }))
 vi.mock('./SpotDialog', () => ({ SpotDialog: () => null }))
+// A box's body is a Conditions box and holds no transmit control (DashRail.test.tsx places every one of them); stubbed,
+// so a box on a board is its frame, its picker and its ✕, which are real.
+vi.mock('./panes/BoxBody', () => ({ BoxBody: () => <div data-testid="box-body-stub" /> }))
 
 import { OperateCockpit } from './OperateCockpit'
-import { panelsWith } from './stop-line.testkit'
+import { boxSource, panelsWith } from './stop-line.testkit'
+import type { BoxSource } from './panes/CockpitBox'
 import { ShellSlotHost } from '../shell/shellSlots'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../features/widgets/widgets.testkit'
 import { t } from '../i18n'
@@ -34,7 +38,7 @@ import { pushToast } from '../toast'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { FT_ROSTER_BOARD } from '../features/widgets/ft/ftBoards'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
-import { removeWidget } from '../features/boards/boardEdit'
+import { addWidget, removeWidget } from '../features/boards/boardEdit'
 import { copyOf, removeBoard, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf, type Board } from '../features/boards/boardSchema'
 import { __resetDurableForTest } from '../features/durableStore'
@@ -142,7 +146,7 @@ const exact = (label: string) => new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\
 const last = <T,>(xs: readonly T[]): T => xs[xs.length - 1]
 
 /** The framed FT screen on Roster with a snapshot of the test's own (for a rerender with another one). */
-function FramedFt({ snap, onLayoutMode }: { snap: AppSnapshot; onLayoutMode: (m: 'classic' | 'roster') => void }) {
+function FramedFt({ snap, onLayoutMode, panels, boxes }: { snap: AppSnapshot; onLayoutMode: (m: 'classic' | 'roster') => void; panels?: PanelLayoutApi<OperatePanelId>; boxes?: BoxSource }) {
   const noop = () => {}
   return (
     <OperateCockpit
@@ -173,7 +177,8 @@ function FramedFt({ snap, onLayoutMode }: { snap: AppSnapshot; onLayoutMode: (m:
       onSelect={noop}
       layoutMode="roster"
       onLayoutMode={onLayoutMode}
-      panels={panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])}
+      panels={panels ?? panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])])}
+      boxes={boxes}
       active
       framed
     />
@@ -546,6 +551,34 @@ describe('the operator’s own board, once one is picked for FT, is what the fra
       for (const b of screen.getAllByRole('button', { name: /^stop tx$|^tune$|^tx [1-6]\b/i })) expect(b.closest('.board-canvas, .board-head, .board-widget'), b.textContent ?? '').toBeNull()
       cleanup()
     }
+  })
+
+  it('a box on an own board is the BOARD’S: the same frame, its picker puts another panel in its place on the board, its ✕ takes it off', async () => {
+    // "Mine" with a Clock under the first box's key, as a kept box becomes when a board is made from the screen.
+    pickOwn((b) => {
+      const res = addWidget(b, 'clock', ctx, 'canvas', 'box1')
+      if (!res.ok) throw new Error(res.reason)
+      return res.board
+    })
+    const setBox = vi.fn()
+    const set = vi.fn()
+    const panels = { ...panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])]), setPanelState: set, setBox }
+    render(<FramedFt snap={snapOf()} onLayoutMode={() => {}} panels={panels} boxes={boxSource} />)
+    await act(async () => {})
+    const item = () => stored().layouts.lg!.cells.flatMap((c) => c.items).find((i) => i.key === 'box1')
+    expect(item()).toEqual({ key: 'box1', widget: 'clock' })
+    const pane = document.querySelector<HTMLElement>('main.board-frame .board-widget[data-widget="clock"]')!
+    expect(pane, 'the box is not on screen').not.toBeNull()
+    const picker = pane.querySelector<HTMLSelectElement>('select.pane-pick')!
+    expect(picker.value).toBe('clock')
+    await act(async () => void fireEvent.change(picker, { target: { value: 'spacewx' } }))
+    expect(item()).toEqual({ key: 'box1', widget: 'spacewx' })
+    expect(document.querySelector('main.board-frame .board-widget[data-widget="spacewx"] select.pane-pick')).not.toBeNull()
+    await act(async () => void fireEvent.click(within(document.querySelector<HTMLElement>('main.board-frame .board-widget[data-widget="spacewx"]')!).getByRole('button', { name: /^Hide / })))
+    expect(item()).toBeUndefined()
+    expect(document.querySelector('main.board-frame .board-widget[data-widget="spacewx"]')).toBeNull()
+    expect(setBox, 'this window’s record of boxes was written').not.toHaveBeenCalled()
+    expect(set.mock.calls.filter(([id]) => id === 'box1')).toEqual([])
   })
 
   it('a board another window deleted falls back to the factory board of the layout pick, as drawn from the record', async () => {

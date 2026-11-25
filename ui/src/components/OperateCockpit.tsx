@@ -107,9 +107,9 @@ import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { changeBoardLibrary, useBoardInUse } from '../features/widgets/boardHost'
 import { factoryIdsOf } from '../features/widgets/factoryBoards'
-import { addWidget, boardHas, removeWidget } from '../features/boards/boardEdit'
+import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
 import { replaceBoard } from '../features/boards/boardLibrary'
-import { isFactoryBoardId } from '../features/boards/boardSchema'
+import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
 import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
@@ -778,18 +778,19 @@ export function OperateCockpit({
   const ownBoardLive = useRef(ownBoard)
   ownBoardLive.current = ownBoard
   const boardHolds = (id: OperatePanelId) => ownBoard != null && FT_TOGGLED.includes(id)
-  const tickOwnBoard = (id: OperatePanelId, on: boolean) => {
+  /** An edit of the own board on screen, applied to the board as the library holds it now and saved. */
+  const editOwnBoard = (edit: (board: Board, ctx: EditContext) => EditResult) => {
     const id0 = ownBoardLive.current?.id
     changeBoardLibrary((library) => {
       const now = library.homes.ft?.boards.find((b) => b.id === id0)
       if (!now) return null
-      const ctx = { catalog: WIDGET_CATALOG, home: 'ft', factoryIds: factoryIdsOf }
-      const edited = on ? addWidget(now, id, ctx) : removeWidget(now, id, ctx)
+      const edited = edit(now, { catalog: WIDGET_CATALOG, home: 'ft', factoryIds: factoryIdsOf })
       if (!edited.ok) return null
       const saved = replaceBoard(library, 'ft', edited.board)
       return saved.ok ? saved.library : null
     })
   }
+  const tickOwnBoard = (id: OperatePanelId, on: boolean) => editOwnBoard((b, ctx) => (on ? addWidget(b, id, ctx) : removeWidget(b, id, ctx)))
   const layoutStateOf = (id: OperatePanelId): PanelState =>
     boardHolds(id)
       ? boardHas(ownBoard!, id)
@@ -1657,8 +1658,25 @@ export function OperateCockpit({
         stacked={false}
       />
     ) : null
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox }
+  // …AND ON AN OWN BOARD a box is the board's: the same frame (its title, picker and ✕), over what the board holds
+  // under that box's key. Its picker puts another shared panel in its place on the board and its ✕ takes it off the
+  // board; this window's record of boxes is not read or written. Keys nothing, as every box.
+  const renderOwnBox = (box: string, entry: string): ReactNode =>
+    active && boxes && isBoxId(box) && ownBoard ? (
+      <CockpitBox
+        box={box}
+        cockpit="operate"
+        entry={entry}
+        source={boxes}
+        selection={boxSel}
+        onScreen={(e) => boardHas(ownBoard, e)}
+        onPick={(e) => editOwnBoard((b, ctx) => replaceWidget(b, box, e, ctx))}
+        onRemove={() => editOwnBoard((b, ctx) => removeWidget(b, box, ctx))}
+        stacked={false}
+      />
+    ) : null
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
@@ -1675,9 +1693,8 @@ export function OperateCockpit({
       onSpot: (call) => frameLive.current.openSpot(call),
       onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
       onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
-      // The frame's own box (its title, picker and ✕) is the panel record's; a shared panel on an own board is the
-      // board's, drawn in its own frame.
-      renderBox: ownsBoard ? undefined : (box, entry) => frameLive.current.renderKeptBox(box, entry),
+      // The frame's own box (its title, picker and ✕): the panel record's on a factory board, the board's on an own one.
+      renderBox: (box, entry) => (ownsBoard ? frameLive.current.renderOwnBox(box, entry) : frameLive.current.renderKeptBox(box, entry)),
       active,
       onTierChange: (next) => frameLive.current.onTierChange(next),
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
