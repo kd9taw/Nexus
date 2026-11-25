@@ -241,6 +241,8 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
     expect(winner(page, 'display')).toBe('grid')
     expect(winner(page, 'grid-template-columns')).toBe('minmax(0, 1fr)')
     expect(winner(page, 'overflow-y')).toBe('auto')
+    // Each pane at its whole height there: the page scrolls, three panes are not squeezed into one window.
+    expect(winner(page, 'grid-auto-rows')).toBe('max-content')
     expect(winner(slot, 'grid-column')).toBeNull()
     // From a laptop-sized window: On the air now at its own height (45 % at most), Coming up taking the rest, the
     // detail in the second column down both rows. The page no longer scrolls; each pane's body does.
@@ -278,6 +280,7 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
             <tr>
               <td className="dxo-ends" />
               <td className="dxo-window" />
+              <td className="dxo-today" />
               <td className="dxo-acts" />
             </tr>
           </tbody>
@@ -289,7 +292,28 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
         </button>
       </div>,
     )
+    // A ROW'S CONTROLS NEVER LEAVE THE PANE: where the table is wider than its pane (a narrow window, a long
+    // language) the strip scrolls under them and Work, the star and the alarm stay at the pane's right edge.
+    for (const vc of ['xs', 'sm', 'md', 'lg', 'xxl']) {
+      document.documentElement.setAttribute('data-viewport', vc)
+      expect(winner(q('.dxo-acts'), 'position'), vc).toBe('sticky')
+      expect(winner(q('.dxo-acts'), 'right'), vc).toBe('0')
+      // Opaque, so what scrolls under them does not show through.
+      expect(winner(q('.dxo-acts'), 'background'), vc).toBe('var(--bg)')
+    }
+    // THE STRIP GIVES WAY FIRST: its cell takes the slack and asks for none (a cell of no minimum width that
+    // clips), so the table only outgrows its pane once the strip is gone, never while it is still drawn.
     document.documentElement.setAttribute('data-viewport', 'md')
+    expect(winner(q('.dxo-today'), 'width')).toBe('100%')
+    expect(winner(q('.dxo-today'), 'max-width')).toBe('0')
+    expect(winner(q('.dxo-today'), 'overflow')).toBe('hidden')
+    // The day strip is a picture of the window the row already names: a narrow window drops it.
+    for (const vc of ['xs', 'sm']) {
+      document.documentElement.setAttribute('data-viewport', vc)
+      expect(winner(q('.dxo-today'), 'display'), vc).toBe('none')
+    }
+    document.documentElement.setAttribute('data-viewport', 'md')
+    expect(winner(q('.dxo-today'), 'display')).not.toBe('none')
     expect(winner(q('.dxo-ends'), 'display')).toBe('none')
     expect(winner(q('.dxt-entity'), 'display')).toBe('none')
     for (const sel of ['.dxo-window', '.dxo-acts', '.dxt-name', '.dxt-call', '.dxt-when']) expect(winner(q(sel), 'display'), sel).not.toBe('none')

@@ -317,13 +317,13 @@
    The headline is the toolbar (title, how many are on the air, the LIVE source, Pop out). Under it, from a
    laptop-sized window up, two columns: On the air now (its own height, at most 45 % of the page, then it scrolls)
    over Coming up (the time line, which takes the rest and scrolls in its body), and the selected operation's
-   detail beside both, full height, scrolling in its body. Narrower than that (a pop-out), the three stack and the
-   page scrolls. The detail column is 320 px on a laptop, 420 px from 1600 and a third of the page (at most 640 px)
+   detail beside both, full height, scrolling in its body. Narrower than that (a pop-out), the three stack, each at
+   its whole height, and the page scrolls. The detail column is 320 px on a laptop, 420 px from 1600 and a third of the page (at most 640 px)
    from 2400: the lists keep the width, the detail never grows past a line length that reads. */
 .dxped-page.section-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: auto;
+  grid-auto-rows: max-content;
   gap: 6px;
   padding: 6px 16px;
 }
@@ -476,13 +476,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The strip's cell takes the table's slack and asks for none of its own (no minimum width, clipped): as the pane
+   narrows the strip gives way first, before the window's words or a control are pushed out. */
 .dxo-table .dxo-today {
   width: 100%;
-  min-width: 7em;
+  max-width: 0;
+  overflow: hidden;
 }
+/* A ROW'S CONTROLS NEVER LEAVE THE PANE. Where the table is wider than its pane (a narrow window, a long language)
+   the pane's body scrolls sideways and the controls stay at its right edge, opaque, with the row's own tint when it
+   is the hovered or the selected one. */
 .dxo-table .dxo-acts {
+  position: sticky;
+  right: 0;
+  padding-left: 6px;
   padding-right: 0;
   text-align: right;
+  background: var(--bg);
+}
+.dxo-row:hover > .dxo-acts {
+  background: color-mix(in srgb, var(--text) 5%, var(--bg));
+}
+.dxo-row[data-selected] > .dxo-acts {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
 }
 .dxo-acts > button + button {
   margin-left: var(--space-1);
@@ -493,7 +509,9 @@
 [data-viewport='md'] .dxo-table .dxo-ends {
   display: none;
 }
-[data-viewport='xs'] .dxo-table .dxo-today {
+/* The day strip is a picture of the window the row already names: a narrow window drops it. */
+[data-viewport='xs'] .dxo-table .dxo-today,
+[data-viewport='sm'] .dxo-table .dxo-today {
   display: none;
 }
 /* The day as 24 cells: an open hour in the open-band colour, deeper the likelier; the hour it is now outlined. */
