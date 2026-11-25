@@ -9,8 +9,11 @@
 //     point farther than MAX_REACH_KM from every sounder has no value, so a ring never runs into an ocean no
 //     sounder covers.
 //   · ONE RING PER BAND: the field cut at the band's lowest frequency (marching squares on a lat/lon lattice),
-//     as polylines of [lat, lon]. A ring is where that band's MUF edge is: inside it the band is open over a
-//     3000 km hop.
+//     as polylines of [lat, lon]. A ring is where that band's MUF edge is: on one side the band is open over a
+//     3000 km hop, on the other it is closed. WHICH side is not given by the ring's shape: around a sounder far
+//     above its neighbours the band is open inside, around one far below them (the auroral zone's) it is
+//     closed inside. So every ring carries ticks (`closedTicks`) on its closed side, like a contour map's
+//     depression hachures.
 //   · THE FIGURE AT YOUR QTH (`mufAt`) is the same field read at one point, with the bands open at it.
 
 import type { MufStation } from '../../types'
@@ -79,7 +82,14 @@ export interface MufRing {
   mhz: number
   /** Polylines of [lat, lon]. */
   lines: Array<Array<[number, number]>>
+  /** Short ticks along the lines, each from a point on the ring (`at`) toward the side where the band is
+   *  closed (`toward`, TICK_LEN_DEG away), every TICK_EVERY_DEG of ring. */
+  closedTicks: Array<{ at: [number, number]; toward: [number, number] }>
 }
+
+/** Ring length between ticks, and how far off the ring a tick reaches to read its closed side (degrees). */
+export const TICK_EVERY_DEG = 4
+export const TICK_LEN_DEG = 1
 
 /** One ring per band over a lattice of `step` degrees (see the header). */
 export function mufRings(stations: readonly MufStation[], step = 3): MufRing[] {
@@ -90,7 +100,42 @@ export function mufRings(stations: readonly MufStation[], step = 3): MufRing[] {
   for (let la = -84; la <= 84; la += step) lats.push(la)
   for (let lo = -180; lo <= 180; lo += step) lons.push(lo)
   const grid = lats.map((la) => lons.map((lo) => fieldAt(pts, la, lo)))
-  return MUF_BANDS.map(({ band, mhz }) => ({ band, mhz, lines: contour(grid, lats, lons, mhz) }))
+  return MUF_BANDS.map(({ band, mhz }) => {
+    const lines = contour(grid, lats, lons, mhz)
+    return { band, mhz, lines, closedTicks: ticksOf(pts, lines) }
+  })
+}
+
+/** Along each line, every TICK_EVERY_DEG, a tick square to the line toward its lower side: the field read a
+ *  tick's length off either side, the lower one is where the band is closed. A side with no field (beyond
+ *  every sounder's reach) never wins against a side with one; with neither, no tick. */
+function ticksOf(pts: ReadonlyArray<{ lat: number; lon: number; muf: number }>, lines: Array<Array<[number, number]>>): MufRing['closedTicks'] {
+  const out: MufRing['closedTicks'] = []
+  for (const line of lines) {
+    let run = TICK_EVERY_DEG / 2
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [la0, lo0] = line[i]
+      const [la1, lo1] = line[i + 1]
+      const k = Math.cos(rad((la0 + la1) / 2))
+      const dx = (lo1 - lo0) * k
+      const dy = la1 - la0
+      const len = Math.hypot(dx, dy)
+      if (len === 0) continue
+      for (let s = TICK_EVERY_DEG - run; s <= len; s += TICK_EVERY_DEG) {
+        const at: [number, number] = [la0 + (dy * s) / len, lo0 + (lo1 - lo0) * (s / len)]
+        // The unit normal (dy, −dx) in local degrees, back into lat/lon.
+        const side = (sign: number): [number, number] => [at[0] + (sign * -dx * TICK_LEN_DEG) / len, at[1] + (sign * dy * TICK_LEN_DEG) / len / k]
+        const a = side(1)
+        const b = side(-1)
+        const va = fieldAt(pts, a[0], a[1])
+        const vb = fieldAt(pts, b[0], b[1])
+        if (va == null && vb == null) continue
+        out.push({ at, toward: vb == null || (va != null && va < vb) ? a : b })
+      }
+      run = (run + len) % TICK_EVERY_DEG
+    }
+  }
+  return out
 }
 
 /** Marching squares: the segments where the field crosses `level`, chained into polylines. A cell with a corner

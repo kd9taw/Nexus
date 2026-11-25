@@ -2757,6 +2757,19 @@ export function MapView({
         ctx.beginPath()
         path({ type: 'MultiLineString', coordinates: ring.lines.map((l) => l.map(([la, lo]) => [lo, la])) })
         ctx.stroke()
+        // The ticks on the side where the band is CLOSED (mufContours): a ring alone does not say which
+        // side is open, and around a low auroral sounder it is the inside that is closed.
+        ctx.beginPath()
+        for (const t of ring.closedTicks) {
+          const a = placePoint(kind, proj, { lat: t.at[0], lon: t.at[1] })
+          const b = placePoint(kind, proj, { lat: t.toward[0], lon: t.toward[1] })
+          if (!a || !b) continue
+          const d = Math.hypot(b[0] - a[0], b[1] - a[1])
+          if (!(d > 0)) continue
+          ctx.moveTo(a[0], a[1])
+          ctx.lineTo(a[0] + ((b[0] - a[0]) / d) * 5 * ms, a[1] + ((b[1] - a[1]) / d) * 5 * ms)
+        }
+        ctx.stroke()
         const first = ring.lines[0][Math.floor(ring.lines[0].length / 2)]
         const at = first ? placePoint(kind, proj, { lat: first[0], lon: first[1] }) : null
         if (at) {
