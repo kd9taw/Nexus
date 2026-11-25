@@ -9978,6 +9978,12 @@ export const EN = {
   'settings.digital.units.imperial': 'Imperial (mi, °F)',
   'settings.digital.units.hint':
     "Distances, temperature and wind speed. Automatic follows your operating system's region. Applies everywhere in the app immediately.",
+  // #554: the date format. The option VALUES and the three patterns are tokens in the component.
+  'settings.dateFormat.label': 'Date format',
+  'settings.dateFormat.auto': 'Automatic',
+  'settings.dateFormat.iso': 'ISO ({{pattern}})',
+  'settings.dateFormat.hint':
+    'How dates read everywhere in the app: the log, lists, status lines. Automatic keeps every screen as it is. Display only: your log, ADIF files and exports keep their own format.',
 
   // ── Settings ▸ JT65 ─────────────────────────────────────────────────────────────────
   // ⚠️ `60\u00a0s` is a NON-BREAKING SPACE, written as an escape so it cannot be lost to a

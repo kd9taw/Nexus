@@ -58,6 +58,7 @@ import { t } from '../i18n'
 import { lookupCall } from '../callsign'
 import { TX_AVOID } from '../features/txSurfaces'
 import { openBestTimesFrom, registerFloatingCard } from '../features/floatingCard'
+import { displayUtcDay } from '../features/dateFormat'
 
 // ---- where the card may never stand ----------------------------------------------------------
 
@@ -318,10 +319,7 @@ export function historyGrid(hist: CallHistory): { bands: string[]; modes: string
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
-const utcDate = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`
-}
+const utcDate = (unix: number) => displayUtcDay(new Date(unix * 1000))
 /** The wall clock at a UTC offset in hours ("14:05"), and the offset as written ("UTC−5", "UTC+5:30"). */
 export function localTime(nowMs: number, offsetHours: number): { time: string; offset: string } {
   const d = new Date(nowMs + offsetHours * 3_600_000)

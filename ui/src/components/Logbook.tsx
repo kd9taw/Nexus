@@ -134,6 +134,7 @@ import { callCardTrigger, qrzPageOf } from './CallCard'
 import { IotaCell, IotaIslandPick, IotaPrefillSource, IotaReferenceNote, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { IOTA_ISLAND_TAG, normalizeIota, withIotaIsland } from '../features/iotaGroups'
 import type { FieldEdit, QrzCorrectResult, QsoEdit, RowAnswer, RowRef } from '../api'
+import { displayUtcDay } from '../features/dateFormat'
 
 interface Props {
   /** Default band / freq / mode for new manual entries (from the radio). */
@@ -3612,8 +3613,8 @@ export function Logbook({
                     case 'date':
                       return (
                         <>
-                          <span className="log-cell mono log-date" title={utcDate(q.whenUnix)}>
-                            {utcDate(q.whenUnix)}
+                          <span className="log-cell mono log-date" title={displayUtcDay(new Date(q.whenUnix * 1000))}>
+                            {displayUtcDay(new Date(q.whenUnix * 1000))}
                           </span>
                         </>
                       )

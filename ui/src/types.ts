@@ -6383,6 +6383,10 @@ export interface Settings {
   /** A short falling two-tone when the log prompt comes up, or Auto-log writes a contact with no
    *  prompt to show it (`useLogPromptSound`). Off by default. */
   soundLogPrompt?: boolean
+  /** How a calendar date is DISPLAYED (`features/dateFormat.ts`): '' or 'auto' = every screen as
+   *  it always showed it, 'iso' = YYYY-MM-DD, 'dmy' = DD-MM-YYYY, 'mdy' = MM-DD-YYYY. Display
+   *  only; the log, ADIF and file names keep their own formats. */
+  dateFormat?: string
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */

@@ -22,6 +22,7 @@ import {
   type Js8InboxSort,
   type Js8InboxSortKey,
 } from '../features/js8Lists'
+import { displayUtcDay } from '../features/dateFormat'
 
 /** Literal keys per state, so the orphan guard sees each of them referenced. */
 export function inboxStateLabel(s: Js8InboxState): string {
@@ -194,7 +195,7 @@ export function Js8InboxPanel({
                   {m.state === 'unread' ? JS8_MARK_GLYPH.message : ''}
                 </td>
                 <td className="js8-cell">{m.id}</td>
-                <td className="js8-cell js8-time" title={new Date(m.atMs).toISOString().slice(0, 10)}>
+                <td className="js8-cell js8-time" title={displayUtcDay(new Date(m.atMs))}>
                   {utcClock(m.atMs)}
                 </td>
                 <td className="js8-cell js8-call">{inboxFromLabel(m)}</td>

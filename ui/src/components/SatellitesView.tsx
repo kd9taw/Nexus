@@ -105,6 +105,7 @@ import { useTheme } from '../useTheme'
 import { fmtDistanceKm, fmtSpeedKmS, useUnits } from '../units'
 import { SectionToolbar } from './SectionToolbar'
 import { satSlotsNow, subscribeSatSlots, useSatSlots, type SatSlot } from '../features/sections/satSlots'
+import { displayDate } from '../features/dateFormat'
 
 interface Props {
   /** Bird to select (map click hand-off). The section follows changes. */
@@ -275,7 +276,7 @@ const SKED_FOOTPRINT_LIMIT_KM = 3300
 const ymd = (unix: number) => {
   const d = new Date(unix * 1000)
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return displayDate(d, 'local', () => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`)
 }
 
 /** SKED WITH A STATION — the section's two-observer band.

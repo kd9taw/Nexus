@@ -140,6 +140,8 @@ const MIGRATED = [
   // The keyboard-mode TX line RTTY and PSK share — born migrated: display only, it stops
   // nothing, and its plate tokens are named constants.
   'components/KeyboardTxLine.tsx',
+  // The date format field (#554) — born migrated: its patterns are named format tokens.
+  'components/SettingsDateFormat.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',

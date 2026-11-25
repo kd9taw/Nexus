@@ -279,6 +279,9 @@ const SHARED = [
   'nexus.contestLogger.layout',
   // Display units: one preference the whole station shares, like the country exclude.
   'nexus.units',
+  // The date format (features/dateFormat): mirrored from settings exactly as units are, one
+  // preference every window shares.
+  'nexus.dateFormat',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',

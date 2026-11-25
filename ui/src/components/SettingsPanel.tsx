@@ -352,6 +352,8 @@ import { IotaListSettings } from './Iota'
 import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
 import { rr73Refused } from './tx4Final'
+import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
+import { SettingsDateFormat } from './SettingsDateFormat'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -4786,6 +4788,7 @@ export function SettingsPanel({
                   <LocaleBetaNote className="settings-hint" />
                 </div>
               )}
+              <SettingsDateFormat value={form.dateFormat} onChange={(v) => update('dateFormat', v)} />
               <div className="settings-field">
                 <span className="settings-label">{t('settings.workspace.scale.label')}</span>
                 <div
@@ -12918,7 +12921,7 @@ export function SettingsPanel({
                   {lotwUsers && lotwUsers.count > 0
                     ? t('settings.lotwUsers.status', {
                         count: lotwUsers.count.toLocaleString(),
-                        date: new Date(lotwUsers.fetchedAt * 1000).toISOString().slice(0, 10),
+                        date: displayUtcDay(new Date(lotwUsers.fetchedAt * 1000)),
                       })
                     : t('settings.lotwUsers.empty')}
                 </span>
@@ -12984,7 +12987,7 @@ export function SettingsPanel({
                   {fccStates && fccStates.count > 0
                     ? t('settings.callsignState.status', {
                         count: fccStates.count.toLocaleString(),
-                        date: new Date(fccStates.fetchedAt * 1000).toISOString().slice(0, 10),
+                        date: displayUtcDay(new Date(fccStates.fetchedAt * 1000)),
                       })
                     : t('settings.callsignState.empty')}
                 </span>
@@ -13042,7 +13045,7 @@ export function SettingsPanel({
                       ? t('settings.countryFile.status', {
                           count: ctyStatus.count.toLocaleString(),
                           ver: ctyVerDate(ctyStatus.activeVer),
-                          date: new Date(ctyStatus.fetchedAt * 1000).toISOString().slice(0, 10),
+                          date: displayUtcDay(new Date(ctyStatus.fetchedAt * 1000)),
                         })
                       : t('settings.countryFile.statusBuiltIn', {
                           count: ctyStatus.count.toLocaleString(),
@@ -14163,7 +14166,7 @@ export function SettingsPanel({
                         {/* The stamp is a LOCAL wall-clock time the panel formats itself, exactly
                             as the LoTW-users count does — `t()` has no locale formatter. */}
                         {t('settings.confirmations.lotw.autoUpload.lastRun', {
-                          when: new Date(form.lotwLastAutoUploadUnix * 1000).toLocaleString(),
+                          when: displayLocalDateTime(new Date(form.lotwLastAutoUploadUnix * 1000)),
                         })}
                       </>
                     )}
@@ -14368,7 +14371,7 @@ export function SettingsPanel({
                         {' '}
                         {/* Local wall-clock time, formatted by the panel — see the LoTW stamp. */}
                         {t('settings.confirmations.qrz.autoSync.lastPull', {
-                          when: new Date(form.qrzLastSyncUnix * 1000).toLocaleString(),
+                          when: displayLocalDateTime(new Date(form.qrzLastSyncUnix * 1000)),
                         })}
                       </>
                     )}
