@@ -29,6 +29,8 @@ import { renderRadioWidget } from './radio/radioBoards'
 import { RadioFrameProvider } from './radio/radioFrame'
 import { renderDigitalWidget } from './digital/digitalBoards'
 import { WidgetView } from './WidgetView'
+import { renderBoardWidget } from './renderBoardWidget'
+import { FRAME_IDS } from '../boards/frames'
 import type { BoardItemContext } from '../boards/BoardCanvas'
 
 vi.setConfig({ testTimeout: 120_000 })
@@ -132,6 +134,22 @@ describe('every shared panel draws on every board as its box does', () => {
       expect(none.container.querySelector('canvas, svg, .maplibregl-map, [class*="map"]'), `${host}: a map with nothing lent`).toBeNull()
       none.unmount()
     }
+  })
+
+  it('the one renderer by frame draws a shared panel as each frame’s own renderer does, on all eleven frames', async () => {
+    resetWidgetStores(FULL_LENT, FULL_FEEDS)
+    for (const frame of FRAME_IDS) {
+      const c = ctx('clock', 'placed-clock')
+      const one = await drawn(renderBoardWidget(frame, c))
+      const frameEl = one.container.querySelector('.pane-frame[data-widget="clock"]')
+      expect(frameEl, `${frame}: the shared panel drew no frame`).not.toBeNull()
+      expect(frameEl!.getAttribute('data-slot'), frame).toBe(`${frame}.placed-clock`)
+      one.unmount()
+    }
+    // A place's own name is the instance's scope where the host gives one (a free board in the side stage).
+    const staged = await drawn(renderBoardWidget('free', ctx('clock', 'k'), 'stage'))
+    expect(staged.container.querySelector('.pane-frame')!.getAttribute('data-slot')).toBe('stage.k')
+    staged.unmount()
   })
 
   it('with nothing lent, no host draws one (never a made-up station)', async () => {
