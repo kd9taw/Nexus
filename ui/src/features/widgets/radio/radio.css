@@ -279,10 +279,18 @@
   background: transparent;
   border-style: dashed;
 }
-/* The band you are on: the calm selection look (full ink, thin accent underline). */
+/* The band you are on: THE WHOLE BUTTON is the selection's, so it is found at a glance among twelve tinted cells (a
+   line along the foot was lost against the tints). An accent-tinted fill inside a full accent ring (the edge and an
+   inset ring: a shape, so it never rests on hue alone and costs no size), bold full ink. The accent is selection
+   and nothing else; the forecast for this band stays in its title and its spoken words. Over every tint: the same
+   weight as the tints' rules and later in the sheet. */
 .rw-band[aria-current='true'] {
   color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  font-weight: 800;
+  background: color-mix(in srgb, var(--accent) 35%, var(--bg-elev));
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* ── The compass dial ──────────────────────────────────────────────────────────────────────── */
