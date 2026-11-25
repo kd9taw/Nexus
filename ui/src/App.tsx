@@ -477,7 +477,7 @@ function App() {
   // the guide it writes nothing; asked for together with the guide, it opens once the guide closes.
   const [showWalk, setShowWalk] = useState(false)
   // `scale` so the rail clamps re-run on zoom change (ceilings are zoom-relative).
-  const { resetWidths } = usePaneWidths(scale)
+  const { resetWidths } = usePaneWidths()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.

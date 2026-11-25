@@ -11,22 +11,16 @@ import { useNight } from './useNight'
 import { useSkin } from './useSkin'
 import { PALETTE_ROLES, attrValueOf } from './features/paletteRoles'
 import { SKINS } from './features/skins'
-import { usePaneWidths } from './usePaneWidths'
 import { offPlatform, onPlatform, PLATFORM_NAMES } from './webviewPlatforms.testkit'
 
-// THE BUDGET (2026-10-09). The slowest case here, "seeds exactly the widths the hook publishes, for every…", takes
-// 0.28 s and 0.25 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
+// THE BUDGET (2026-10-09). The slowest case here (then the rails' parity loop) took 0.28 s on one core; a loaded full suite on this box has run cases up to 20 times slower than
 // one core, past vitest's 5 s default. 15 s is the house budget; a test that hangs still fails, after 15 s.
 vi.setConfig({ testTimeout: 15_000 })
 
 // index.html's pre-paint seed script, executed for real: it is the only thing standing
 // between launch and a first-paint flash, and it must mirror the React hooks EXACTLY
-// (useScale fit model, useViewport --vh/vw-eff, usePaneWidths rail clamps). The rail
-// case that motivated this file: with NOTHING stored the seed used to skip the rails
-// entirely, so every launch of a never-dragged install first-painted the :root 300px
-// fallback and then jumped to usePaneWidths' proportional default (~319px wider at
-// 3440) — the first-paint-flash class (census F15) on EVERY launch, not just the first
-// (review 2026-07-31).
+// (useScale fit model, useViewport --vh/vw-eff). It seeded Tempo's rail widths too, until the rails went with
+// Tempo's three-pane screen (step six of the redesign).
 
 // (import.meta.url is an http: URL under the jsdom environment — resolve from the
 // vitest cwd, which is the ui/ project root.)
@@ -43,8 +37,6 @@ function runPreseed() {
   new Function(src!)()
 }
 
-const railVar = (name: string) => document.documentElement.style.getPropertyValue(name)
-
 beforeEach(() => {
   localStorage.clear()
   window.history.replaceState(null, '', '/')
@@ -54,109 +46,6 @@ beforeEach(() => {
 describe('index.html preseed', () => {
   it('has an inline preseed script at all', () => {
     expect(src, 'no plain <script> block found in index.html').toBeTruthy()
-  })
-
-  it('never-dragged install: rails seed usePaneWidths’ proportional default pre-paint', () => {
-    setWin(3440, 1440) // auto mode, default cap 100 → zoom 1 → effective width 3440
-    runPreseed()
-    expect(railVar('--vh-eff')).not.toBe('') // sanity: the script ran
-    // clampLeft(round(0.18·ew)) / clampRight(round(0.22·ew)) — usePaneWidths' exact
-    // default formula. The :root fallbacks are 300/360px; anything else here flashes.
-    expect(railVar('--left-rail-w')).toBe('619px')
-    expect(railVar('--right-rail-w')).toBe('757px')
-  })
-
-  it('never-dragged install: the default seed respects the 220/260 px floors', () => {
-    setWin(700, 500) // fit floor 65 → ew ≈ 1077 → raw defaults 194/237, under the floors
-    runPreseed()
-    expect(railVar('--left-rail-w')).toBe('220px')
-    expect(railVar('--right-rail-w')).toBe('260px')
-  })
-
-  it('stored rail widths still replay clamped against THIS window', () => {
-    setWin(1366, 768) // fit 85 → ew ≈ 1607; 60% ceiling ≈ 964
-    localStorage.setItem('tempo-right-rail-w', '2064') // legal on 3440, not here
-    runPreseed()
-    // Its own ceiling is 964, but the pair shares ⌊1607 − 432⌋ = 1175 (the conversation keeps its
-    // 360): the stored rail keeps what it can, the stations rail its 220 floor.
-    expect(railVar('--right-rail-w')).toBe('955px')
-    expect(railVar('--left-rail-w')).toBe('220px')
-    // Storage is never rewritten by the seed — the big-monitor preference survives.
-    expect(localStorage.getItem('tempo-right-rail-w')).toBe('2064')
-  })
-
-  it('a stored PAIR from a wider window is seeded as a pair: the conversation is never squeezed (L1-1)', () => {
-    setWin(1366, 768)
-    localStorage.setItem('tempo-left-rail-w', '900')
-    localStorage.setItem('tempo-right-rail-w', '1400')
-    runPreseed()
-    // Alone, 643 + 964 = the whole window. As a pair, in proportion into 1175.
-    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).toEqual(['470px', '704px'])
-    localStorage.setItem('tempo-rail-last', 'right')
-    localStorage.setItem('tempo-left-rail-w', '700')
-    localStorage.setItem('tempo-right-rail-w', '699')
-    runPreseed()
-    // The rail set last keeps its width; the other gives way.
-    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).toEqual(['476px', '699px'])
-  })
-})
-
-// The rails are seeded by a COPY of usePaneWidths' fit (the seed runs before any module loads),
-// so the copy is held to the hook itself: for every window shape and every stored state —
-// nothing, one rail, a pair that fits, a pair that does not with and without a last-set rail,
-// junk — the widths the seed paints are the widths the hook then publishes. Any drift is a
-// first-paint jump, and a pair squeezed on frame one that the hook then fixes is still a flash.
-describe('index.html preseed: the Tempo rails, in lockstep with usePaneWidths', () => {
-  const WINDOWS: [number, number][] = [[1024, 768], [1280, 800], [1366, 768], [1600, 900], [1920, 1080], [2560, 1440], [3440, 1440]]
-  const STORED: Array<Record<string, string>> = [
-    {},
-    { 'tempo-left-rail-w': '300' },
-    { 'tempo-right-rail-w': '500' },
-    { 'tempo-left-rail-w': '250', 'tempo-right-rail-w': '280' },
-    { 'tempo-left-rail-w': '900', 'tempo-right-rail-w': '1400' },
-    { 'tempo-left-rail-w': '900', 'tempo-right-rail-w': '1400', 'tempo-rail-last': 'left' },
-    { 'tempo-left-rail-w': '900', 'tempo-right-rail-w': '1400', 'tempo-rail-last': 'right' },
-    { 'tempo-left-rail-w': '5000', 'tempo-right-rail-w': '5000', 'tempo-rail-last': 'left' },
-    { 'tempo-left-rail-w': '314.003', 'tempo-right-rail-w': '700.5', 'tempo-rail-last': 'right' },
-    { 'tempo-rail-last': 'right' },
-    { 'tempo-left-rail-w': 'junk', 'tempo-right-rail-w': '-5', 'tempo-rail-last': 'sideways' },
-  ]
-
-  it('seeds exactly the widths the hook publishes, for every window and every stored state', () => {
-    const bad: string[] = []
-    for (const [w, h] of WINDOWS) {
-      for (const stored of STORED) {
-        const seed = () => {
-          localStorage.clear()
-          for (const [k, v] of Object.entries(stored)) localStorage.setItem(k, v)
-          document.documentElement.removeAttribute('style')
-          window.history.replaceState(null, '', '/')
-          setWin(w, h)
-        }
-        seed()
-        runPreseed()
-        const seeded = [railVar('--left-rail-w'), railVar('--right-rail-w')]
-        const zoom = document.documentElement.style.getPropertyValue('--ui-zoom')
-        seed()
-        document.documentElement.style.setProperty('--ui-zoom', zoom) // what the seed left for React
-        const hook = renderHook(() => usePaneWidths())
-        const published = [railVar('--left-rail-w'), railVar('--right-rail-w')]
-        hook.unmount()
-        if (JSON.stringify(seeded) !== JSON.stringify(published))
-          bad.push(`${w}×${h} ${JSON.stringify(stored)}: seed ${seeded} ≠ hook ${published}`)
-      }
-    }
-    expect(bad).toEqual([])
-  })
-
-  it('the parity above can fail: a seed that ignored the pair would not match (the positive control)', () => {
-    // The squeezed pair is the case that separates a pair-aware seed from the old per-rail one:
-    // per rail it would be 643 / 964 here, and the hook publishes 434 / 652.
-    localStorage.setItem('tempo-left-rail-w', '900')
-    localStorage.setItem('tempo-right-rail-w', '1400')
-    setWin(1366, 768)
-    runPreseed()
-    expect([railVar('--left-rail-w'), railVar('--right-rail-w')]).not.toEqual(['643px', '964px'])
   })
 })
 

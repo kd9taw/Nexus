@@ -16,7 +16,7 @@
 //   · A widget that may start a transmission stands in Tempo's frame only (registry `frames: ['tempo']`, `transmits:
 //     'starts'`): the stations and band activity (a double-click works a station, App's own lists handed in) and the
 //     conversation (a tap on an unacknowledged message of ours sends it again).
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { AppSnapshot, BandChannel, ChatMessage, Conversation as Conv, OpMode, Settings, Tier } from '../types'
 import { bandLabelForMhz } from '../band'
@@ -51,30 +51,31 @@ const HEAD_FILL_KEY = 'nexus.tempo.headFill'
 /** The three-pane screen's waterfall height: a percentage of its workspace (PaneSeam, `--tempo-wf-h`). */
 const OLD_WATERFALL_KEY = 'nexus.split.tempo.waterfall'
 
+/** Set once this window has been offered its old three-pane height: never offered again, so a head height reset to the
+ *  factory value stays reset. */
+const MIGRATED_KEY = 'nexus.tempo.headFillFromThreePane'
+
 /** THE OPERATOR'S OLD WATERFALL HEIGHT, KEPT: the three-pane screen stored its waterfall's height as a percentage of
- *  its workspace; the frame stores its head's fill height per width class, in em. While this window has no head height
- *  of its own and an old height is stored, the old one is carried over, once, for every width class: the percentage of
- *  this window's effective height, in the root's em, clamped to the head's own range and to the share of the window the
- *  head may take (BoardCanvas `headFillCap`, the wider class's 30 %), so a height stored on a tall monitor cannot fill
- *  a small one. The old record is left as it was. Pure but for the storage it reads and writes; returns whether it
- *  wrote. */
-export function migrateTempoWaterfall(winH: number, fontPx: number): boolean {
+ *  its workspace; the frame stores its head's fill height per width class, in em. Once per window (its own marker,
+ *  `MIGRATED_KEY`), and only where it has no head height of its own, the old height is carried over for every width
+ *  class: the percentage of this window's effective height, in the head's own em (the font size the head's divider
+ *  converts with), clamped to the head's range and to the share of the window the head may take (BoardCanvas
+ *  `headFillCap`, the wider class's 30 %), so a height stored on a tall monitor cannot fill a small one. The old record
+ *  is left as it was. Returns the em to store, or null; pure but for the storage it reads and the marker it writes. */
+export function tempoWaterfallMigration(winH: number, fontPx: number): number | null {
+  if (surfaceGet(MIGRATED_KEY) != null) return null
+  surfaceSet(MIGRATED_KEY, '1')
   const own = surfaceGet(HEAD_FILL_KEY)
-  if (own != null && own !== '{}') return false
+  if (own != null && own !== '{}') return null
   const pct = Number(surfaceGet(OLD_WATERFALL_KEY))
-  if (!Number.isFinite(pct) || pct <= 0 || !(winH > 0) || !(fontPx > 0)) return false
-  const px = Math.min((pct / 100) * winH, 0.3 * winH)
-  const em = headFillValue(px / fontPx)
-  if (em == null) return false
-  surfaceSet(HEAD_FILL_KEY, JSON.stringify(Object.fromEntries(BOARD_TIERS.map((t) => [t, em]))))
-  return true
+  if (!Number.isFinite(pct) || pct <= 0 || !(winH > 0) || !(fontPx > 0)) return null
+  return headFillValue(Math.min((pct / 100) * winH, 0.3 * winH) / fontPx)
 }
 
-/** The window's effective height in CSS px and the root's font size, as the head reads them. */
-function windowMeasure(): [number, number] {
-  const cs = getComputedStyle(document.documentElement)
-  const vh = parseFloat(cs.getPropertyValue('--vh-eff'))
-  const font = parseFloat(cs.fontSize)
+/** The window's effective height in CSS px, and the head's own font size (as its divider reads it, BoardCanvas). */
+function headMeasure(head: Element | null): [number, number] {
+  const vh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vh-eff'))
+  const font = head ? parseFloat(getComputedStyle(head).fontSize) : NaN
   return [Number.isFinite(vh) && vh > 0 ? vh : window.innerHeight, Number.isFinite(font) && font > 0 ? font : 16]
 }
 
@@ -138,9 +139,13 @@ export function TempoFrame(p: TempoFrameProps) {
   const { snap } = p
   const [tuneStep, setTuneStep] = useState(100)
   const [text, setText] = useState('')
-  // Before the head reads its heights: the operator's old waterfall height, carried over once (see above).
-  useState(() => migrateTempoWaterfall(...windowMeasure()))
   const [headFill, setHeadFill] = useHeadFill(HEAD_FILL_KEY)
+  // Once the head is drawn: the operator's old waterfall height, carried over once, in the head's own em (see above).
+  useLayoutEffect(() => {
+    const em = tempoWaterfallMigration(...headMeasure(document.querySelector('main.board-frame[data-frame="tempo"] .board-head')))
+    if (em != null) for (const tier of BOARD_TIERS) setHeadFill(tier, em)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const hideKey = (p.hide ?? []).join(',')
   const board = useMemo(() => {
     const hidden = new Set(hideKey.split(','))

@@ -28,6 +28,7 @@ export const PLAN: Record<FixtureId, readonly string[]> = {
   activation: ['pota'],
   satpass: ['sats'],
   transmitting: ['operate', 'phone', 'cw'],
+  issPath: ['aprs'],
 }
 
 export interface Job {

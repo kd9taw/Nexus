@@ -204,27 +204,6 @@ describe('responsive vocabulary', () => {
     ).toEqual([])
   })
 
-  it('a [data-viewport] rule never declares a var that JS publishes INLINE on <html>', () => {
-    // usePaneWidths publishes --left-rail-w/--right-rail-w as inline styles on
-    // <html> on every mount, and index.html's preseed writes them inline before
-    // first paint in EVERY window (stored value, or the proportional default when
-    // nothing is stored). An inline declaration beats a stylesheet rule on the
-    // same element, and the [data-viewport] attribute such a rule keys on is set
-    // by those very same code paths — so the rule can never apply. A
-    // `:root[data-viewport='xl']` rail-default block shipped exactly like this and
-    // was dead on arrival; the ultrawide default actually comes from the hook.
-    // (Rules that declare these on a DESCENDANT — `.layout[data-three-pane]` —
-    // are live: a declaration on the element itself beats an inherited one.)
-    const INLINE_PUBLISHED = /--(left|right)-rail-w\s*:/
-    const offenders = RULES.filter(
-      (r) => /^(:root|html)\S*\[data-viewport/.test(r.selector) && INLINE_PUBLISHED.test(r.body),
-    ).map((r) => r.selector)
-    expect(
-      offenders,
-      `these declare rail widths on <html>, where usePaneWidths' inline vars always win:\n${offenders.join('\n')}`,
-    ).toEqual([])
-  })
-
   it('the short-window tier (1080p pass) is a step on --vh-eff, never a size class or a size @media', () => {
     // The tier tightens the chrome's spacing where the EFFECTIVE height is 1100 px or less. jsdom cannot
     // lay it out, so the shape is held here: every rule that steps on the 1100 px threshold reads the
