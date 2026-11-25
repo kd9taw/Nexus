@@ -325,9 +325,10 @@ const MIGRATED = [
   'components/prop/SunRegionsDisc.tsx',
   // The space-weather chip stack: two chips and "+N more" on a narrow map, and the list it opens.
   'components/prop/WxChipStack.tsx',
-  'components/prop/DxpedCalendar.tsx',
-  'components/prop/DxpedDigest.tsx',
-  'components/prop/DxpedMonth.tsx',
+  'components/dxped/DxpedOnAir.tsx',
+  'components/dxped/DxpedTimeline.tsx',
+  'components/dxped/DxpedDetail.tsx',
+  'components/dxped/dxpedWords.ts',
   'components/prop/dxpedLink.ts',
   'components/prop/GetoutCompass.tsx',
   'components/prop/GreylineWindow.tsx',
@@ -359,7 +360,6 @@ const MIGRATED = [
   'components/prop/ScalesAnnunciator.tsx',
   'components/prop/SolarTrends.tsx',
   'components/prop/SpaceWxGauges.tsx',
-  'components/prop/WorkNowCard.tsx',
   // Batch 5 (2026-08-18) — spots, the watch list, the display filters and the Settings
   // sections that configure them. The firehose is nearly ALL tokens: every callsign,
   // spotter, DXCC entity, US state, band, mode, submode, frequency and cluster comment on

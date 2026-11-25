@@ -701,11 +701,21 @@ export interface CalendarEntry {
   /** The operation's own website when the calendar source published one (about a
    * third do). Absent → the UI falls back to the callsign's QRZ page. */
   website?: string | null
+  /** What the operation is for this operator: the strongest need over every band it announced
+   * (`Satisfied` = worked on all of them). Null = not judged (no announced band, or not a DXCC
+   * entity); absent from an older station. */
+  need?: NeedKind | null
+  /** Club Log's most-wanted rank of the entity (1 = rarest), when the source carried one. */
+  mostWantedRank?: number | null
 }
 export interface DxpedDashboard {
   workableNow: WorkableCard[]
   active: string[]
   upcoming: CalendarEntry[]
+  /** Every operation on the air now with what its announcement said (dates, bands, modes, page):
+   * the calls of `active`, in that order. Absent from an older station, where an operation on
+   * the air is known only by its call and its work-now cards. */
+  onAir?: CalendarEntry[]
 }
 
 /** One DXpedition's modelled contact windows from YOUR grid ("Your Window") —

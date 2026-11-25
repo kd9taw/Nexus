@@ -217,20 +217,85 @@ describe('the section tables', () => {
 })
 
 describe('the restyled DXpeditions, Memories and Repeaters', () => {
-  it('DXpeditions: toolbar, Work now and the calendar filling under it; side by side from xl', () => {
+  it('DXpeditions: the two lists in one column and the detail beside them from a laptop-sized window; stacked and scrolling below it', () => {
     render(
       <div className="prop dxped-view section-page dxped-page">
         <section className="panel section-bar" />
-        <section className="pane-frame dx-section" />
-        <section className="dxped-calendar panel" />
+        <section className="pane-frame dxped-onair">
+          <div className="pane-body" data-testid="onair-body" />
+        </section>
+        <section className="pane-frame dxped-coming">
+          <div className="pane-body" data-testid="coming-body" />
+        </section>
+        <div className="dxped-detail-slot">
+          <section className="pane-frame dxped-detail">
+            <div className="pane-body" data-testid="detail-body" />
+          </section>
+        </div>
       </div>,
     )
     const page = q('.dxped-page')
+    const slot = q('.dxped-detail-slot')
+    // A narrow window (a pop-out): one column, nothing placed, and the page is the scroller.
+    document.documentElement.setAttribute('data-viewport', 'sm')
     expect(winner(page, 'display')).toBe('grid')
-    expect(winner(page, 'grid-template-rows')).toBe('auto auto minmax(16em, 1fr)')
-    document.documentElement.setAttribute('data-viewport', 'xxl')
-    expect(winner(page, 'grid-template-columns')).toBe('560px minmax(0, 1fr)')
+    expect(winner(page, 'grid-template-columns')).toBe('minmax(0, 1fr)')
+    expect(winner(page, 'overflow-y')).toBe('auto')
+    expect(winner(slot, 'grid-column')).toBeNull()
+    // From a laptop-sized window: On the air now at its own height (45 % at most), Coming up taking the rest, the
+    // detail in the second column down both rows. The page no longer scrolls; each pane's body does.
+    for (const [vc, cols] of [
+      ['md', 'minmax(0, 1fr) 320px'],
+      ['lg', 'minmax(0, 1fr) 420px'],
+      ['xl', 'minmax(0, 1fr) clamp(480px, 34%, 640px)'],
+      ['xxl', 'minmax(0, 1fr) clamp(480px, 34%, 640px)'],
+      ['xxxl', 'minmax(0, 1fr) clamp(480px, 34%, 640px)'],
+    ] as const) {
+      document.documentElement.setAttribute('data-viewport', vc)
+      expect(winner(page, 'grid-template-columns'), vc).toBe(cols)
+      expect(winner(page, 'grid-template-rows'), vc).toBe('auto fit-content(45%) minmax(0, 1fr)')
+      expect(winner(page, 'overflow'), vc).toBe('hidden')
+      expect(winner(slot, 'grid-column'), vc).toBe('2')
+      expect(winner(slot, 'grid-row'), vc).toBe('2 / 4')
+      expect(winner(q('.dxped-onair'), 'grid-column'), vc).toBe('1')
+      expect(winner(q('.dxped-coming'), 'min-height'), vc).toBe('0')
+    }
     expect(winner(q('.section-bar'), 'grid-column')).toBe('1 / -1')
+    // The page clips there, so every pane's body is a scroller of its own: a long table, a long time line or a
+    // long detail scrolls in its box and is never cut.
+    for (const id of ['onair-body', 'coming-body', 'detail-body']) {
+      const body = document.querySelector(`[data-testid=${id}]`)!
+      expect(winner(body, 'overflow'), id).toBe('auto')
+      expect(winner(body, 'min-height'), id).toBe('0')
+    }
+  })
+
+  it('DXpeditions: a laptop-sized window drops the end date from the table and the entity from the time line’s names, never a control', () => {
+    render(
+      <div className="prop dxped-view section-page dxped-page">
+        <table className="dxo-table">
+          <tbody>
+            <tr>
+              <td className="dxo-ends" />
+              <td className="dxo-window" />
+              <td className="dxo-acts" />
+            </tr>
+          </tbody>
+        </table>
+        <button className="dxt-name">
+          <b className="dxt-call" />
+          <span className="dxt-entity" />
+          <span className="dxt-when" />
+        </button>
+      </div>,
+    )
+    document.documentElement.setAttribute('data-viewport', 'md')
+    expect(winner(q('.dxo-ends'), 'display')).toBe('none')
+    expect(winner(q('.dxt-entity'), 'display')).toBe('none')
+    for (const sel of ['.dxo-window', '.dxo-acts', '.dxt-name', '.dxt-call', '.dxt-when']) expect(winner(q(sel), 'display'), sel).not.toBe('none')
+    document.documentElement.setAttribute('data-viewport', 'lg')
+    expect(winner(q('.dxo-ends'), 'display')).not.toBe('none')
+    expect(winner(q('.dxt-entity'), 'display')).not.toBe('none')
   })
 
   it('Memories: the two band groups stand side by side from xl, each row in its group’s column', () => {

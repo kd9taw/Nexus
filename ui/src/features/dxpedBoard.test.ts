@@ -1,0 +1,164 @@
+import { describe, it, expect } from 'vitest'
+import type { BandOutlook, CalendarEntry, DxpedWindow, NeedKind, WorkableCard } from '../types'
+import { dayStrip, nextWindow, onAirRows, passesFilter, strongestNeed, timeline } from './dxpedBoard'
+
+// 2026-11-25 15:11 UTC.
+const NOW = Date.UTC(2026, 10, 25, 15, 11) / 1000
+const HOUR_START = Date.UTC(2026, 10, 25, 15) / 1000
+const TODAY = Date.UTC(2026, 10, 25) / 1000
+const DAY = 86_400
+
+/** An outlook open (0.6) in the UTC hours listed, closed (0.05) in the rest. */
+function outlook(band: string, open: number[], level = 0.6): BandOutlook {
+  return { band, workability: 'Good', score: level, window: '', grayline: false, reliability: 0, hourly: Array.from({ length: 24 }, (_, h) => (open.includes(h) ? level : 0.05)) }
+}
+const win = (call: string, o: BandOutlook[]): DxpedWindow => ({ call, engine: 'p533', best: '', outlook: o })
+
+function entry(call: string, startUnix: number, endUnix: number, need: NeedKind | null = 'Atno', o: BandOutlook[] = []): CalendarEntry {
+  return { call, entity: `${call} land`, region: 'Africa', startUnix, endUnix, bands: ['20m'], modes: ['CW'], octant: 'E', bearingDeg: 90, distanceKm: 9000, outlook: o, best: '', need }
+}
+function card(call: string, band: string, status: WorkableCard['status'], need: NeedKind = 'NewBand'): WorkableCard {
+  return { call, entity: `${call} land`, need, band, bearingDeg: 90, octant: 'E', distanceKm: 9000, status, likelihood: 'Good', likelihoodScore: 0.6, liveConfirmed: false, howToCall: '', windowHint: 'best 1800–2000Z', priority: 1 }
+}
+
+describe('the next window, read from a band-by-hour outlook', () => {
+  it('open now: the band strongest THIS hour, until its run of open hours ends', () => {
+    // 15 m is open 14–17 at 0.6; 20 m has the better day (0.9) but only from 18.
+    const n = nextWindow([outlook('20m', [18, 19, 20], 0.9), outlook('15m', [14, 15, 16, 17])], NOW)
+    expect(n).toEqual({ kind: 'open', band: '15m', untilUnix: HOUR_START + 3 * 3600 })
+  })
+
+  it('closed now: the earliest hour any band opens, and that band', () => {
+    const n = nextWindow([outlook('20m', [18, 19]), outlook('40m', [22, 23, 0])], NOW)
+    expect(n).toEqual({ kind: 'opens', band: '20m', atUnix: HOUR_START + 3 * 3600 })
+  })
+
+  it('an opening after midnight UTC is tomorrow’s hour, not one already past', () => {
+    const n = nextWindow([outlook('40m', [3, 4])], NOW)
+    expect(n).toEqual({ kind: 'opens', band: '40m', atUnix: TODAY + DAY + 3 * 3600 })
+  })
+
+  it('open round the clock has no end to name; no open hour is "none"; no outlook is "unknown"', () => {
+    expect(nextWindow([outlook('20m', Array.from({ length: 24 }, (_, h) => h))], NOW)).toEqual({ kind: 'open', band: '20m', untilUnix: null })
+    expect(nextWindow([outlook('20m', [])], NOW)).toEqual({ kind: 'none' })
+    expect(nextWindow([], NOW)).toEqual({ kind: 'unknown' })
+    // A row of the wrong length is not a day: it is not read.
+    expect(nextWindow([{ ...outlook('20m', [15]), hourly: [1, 1, 1] }], NOW)).toEqual({ kind: 'unknown' })
+  })
+
+  it('the day strip is each hour’s best over the bands', () => {
+    const s = dayStrip([outlook('20m', [18], 0.9), outlook('15m', [15])])!
+    expect(s).toHaveLength(24)
+    expect([s[15], s[18], s[3]]).toEqual([0.6, 0.9, 0.05])
+    expect(dayStrip([])).toBeNull()
+  })
+})
+
+describe('the rows of On the air now', () => {
+  it('one row per operation on the air, worked or not, in the order of the next chance', () => {
+    const dash = {
+      active: ['J8W', '3Y0K', 'VP8G', 'T32AZ'],
+      workableNow: [card('VP8G', '15m', 'WorkNow', 'NewBand'), card('3Y0K', '20m', 'OpeningPredicted', 'Atno'), card('T32AZ', '20m', 'NotOpen', 'NewMode')],
+      onAir: [entry('J8W', NOW - DAY, NOW + 4 * DAY, 'Satisfied'), entry('3Y0K', NOW - 2 * DAY, NOW + 14 * DAY, 'Atno'), entry('VP8G', NOW - DAY, NOW + 7 * DAY, 'NewBand'), entry('T32AZ', NOW - DAY, NOW + 5 * DAY, 'NewMode')],
+    }
+    const windows = new Map([
+      ['J8W', win('J8W', [outlook('17m', [13, 14, 15, 16, 17, 18, 19, 20])])],
+      ['3Y0K', win('3Y0K', [outlook('20m', [18, 19, 20])])],
+      ['VP8G', win('VP8G', [outlook('15m', [14, 15, 16])])],
+      ['T32AZ', win('T32AZ', [outlook('20m', [3, 4])])],
+    ])
+    const rows = onAirRows(dash, windows, NOW)
+    // Open now first, the stronger need first; then by how soon the window opens.
+    expect(rows.map((r) => r.call)).toEqual(['VP8G', 'J8W', '3Y0K', 'T32AZ'])
+    expect(rows.map((r) => r.next.kind)).toEqual(['open', 'open', 'opens', 'opens'])
+    // The worked one has no card and is still a whole row: its entity, its end date, its day.
+    const j8 = rows[1]
+    expect(j8.cards).toEqual([])
+    expect(j8.workCard).toBeNull()
+    expect([j8.entity, j8.need, j8.entry?.endUnix]).toEqual(['J8W land', 'Satisfied', NOW + 4 * DAY])
+    expect(j8.strip).toHaveLength(24)
+    // Work works the best card the model does not call closed.
+    expect(rows[0].workCard?.band).toBe('15m')
+    expect(rows[2].workCard?.band).toBe('20m')
+    expect(rows[3].workCard).toBeNull()
+  })
+
+  it('a station too old to send `onAir` is read from its cards and its active calls', () => {
+    const dash = { active: ['VP8G', 'J8W'], workableNow: [card('VP8G', '15m', 'WorkNow', 'NewBand'), card('VP8G', '20m', 'OpeningPredicted', 'Atno')] }
+    const rows = onAirRows(dash, new Map(), NOW)
+    expect(rows.map((r) => r.call)).toEqual(['VP8G', 'J8W'])
+    expect(rows[0].entry).toBeNull()
+    expect(rows[0].entity).toBe('VP8G land')
+    // The strongest need over its cards, and what its card says of the window.
+    expect(rows[0].need).toBe('Atno')
+    expect(rows[0].next).toEqual({ kind: 'card', open: true, band: '15m', hint: 'best 1800–2000Z' })
+    // Active with no card: nothing left to work.
+    expect(rows[1].need).toBe('Satisfied')
+    expect(rows[1].next).toEqual({ kind: 'unknown' })
+  })
+
+  it('with no modelled window the announcement’s own outlook is read', () => {
+    const dash = { active: ['3Y0K'], workableNow: [], onAir: [entry('3Y0K', NOW - DAY, NOW + DAY, 'Atno', [outlook('20m', [18])])] }
+    expect(onAirRows(dash, new Map(), NOW)[0].next).toEqual({ kind: 'opens', band: '20m', atUnix: HOUR_START + 3 * 3600 })
+  })
+
+  it('the strongest need', () => {
+    expect(strongestNeed(['Confirm', 'NewBand', 'Satisfied'])).toBe('NewBand')
+    expect(strongestNeed([null, undefined])).toBeNull()
+  })
+})
+
+describe('the time line of Coming up', () => {
+  const list = [
+    entry('FT4GL', TODAY + 3 * DAY, TODAY + 24 * DAY, 'Atno'),
+    entry('VP8G', TODAY - 3 * DAY, TODAY + 7 * DAY, 'NewBand'),
+    entry('OLD', TODAY - 20 * DAY, TODAY - 2 * DAY, 'Atno'),
+    entry('LONG', TODAY - 30 * DAY, TODAY + 300 * DAY, 'Satisfied'),
+    entry('H40WA', TODAY + 80 * DAY, TODAY + 90 * DAY, 'NewMode'),
+  ]
+
+  it('every operation still to end, by start; one that has ended is not listed', () => {
+    const t = timeline(list, NOW, 8)
+    expect(t.rows.map((r) => r.entry.call)).toEqual(['LONG', 'VP8G', 'FT4GL', 'H40WA'])
+  })
+
+  it('a bar stays on its track: clipped at both ends, and absent when the operation is past the last week', () => {
+    const t = timeline(list, NOW, 8)
+    for (const r of t.rows) {
+      if (!r.bar) continue
+      expect(r.bar.left).toBeGreaterThanOrEqual(0)
+      expect(r.bar.left + r.bar.width).toBeLessThanOrEqual(1 + 1e-9)
+      expect(r.bar.width).toBeGreaterThan(0)
+    }
+    const by = Object.fromEntries(t.rows.map((r) => [r.entry.call, r]))
+    expect(by.LONG.bar).toMatchObject({ left: 0, cutLeft: true, cutRight: true })
+    expect(by.LONG.bar!.width).toBeCloseTo(1)
+    expect(by.VP8G.bar).toMatchObject({ cutLeft: false, cutRight: false })
+    expect(by.H40WA.bar).toBeNull()
+  })
+
+  it('"now" stands a week into the track, ticks are weekly from today, and a later start says in how many days', () => {
+    const t = timeline(list, NOW, 8)
+    expect(t.startUnix).toBe(TODAY - 7 * DAY)
+    expect(t.endUnix).toBe(TODAY + 56 * DAY)
+    expect(t.now).toBeCloseTo((7 * DAY + (NOW - TODAY)) / (63 * DAY))
+    expect(t.ticks.map((k) => k.unix)).toEqual(Array.from({ length: 8 }, (_, i) => TODAY + i * 7 * DAY))
+    const by = Object.fromEntries(t.rows.map((r) => [r.entry.call, r]))
+    expect([by.VP8G.onAir, by.VP8G.startsInDays]).toEqual([true, null])
+    // Starts at midnight three days on: under three days away, said as "in 3 d".
+    expect([by.FT4GL.onAir, by.FT4GL.startsInDays]).toEqual([false, 3])
+  })
+
+  it('an operation listed twice (on the air and coming) is one row', () => {
+    const e = entry('VP8G', TODAY - 3 * DAY, TODAY + 7 * DAY)
+    expect(timeline([e, { ...e }], NOW, 6).rows).toHaveLength(1)
+  })
+
+  it('the filters: what I still need keeps the unjudged, soon is a start within seven days', () => {
+    const [ft4, vp8, , long, h40] = list
+    expect([ft4, vp8, long, h40].map((e) => passesFilter(e, 'needed', NOW))).toEqual([true, true, false, true])
+    expect(passesFilter(entry('X', NOW, NOW + DAY, null), 'needed', NOW)).toBe(true)
+    expect([ft4, vp8, long, h40].map((e) => passesFilter(e, 'soon', NOW))).toEqual([true, true, true, false])
+    expect(passesFilter(h40, 'all', NOW)).toBe(true)
+  })
+})

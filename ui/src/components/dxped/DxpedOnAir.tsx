@@ -1,0 +1,160 @@
+// ON THE AIR NOW — one row per DXpedition on the air, in the order of the operator's next chance.
+//
+// What it guarantees:
+//   · THE ANSWER IS IN THE ROW: what the operation is for the operator, when it ends, and the next
+//     window ("OPEN NOW · 15m until 17:20", or how long until it opens), with the day's 24 hours as
+//     a strip beside it. Nothing here needs a click to be read.
+//   · A ROW'S CALL IS THE BUTTON THAT SELECTS IT for the detail panel; the row's other controls
+//     (Work, the chase star, the alarm) act on that operation and do not change the selection.
+//   · ▶ WORK moves the rig and opens a cockpit, exactly as the work-now card's did. It keys nothing.
+//   · THE CALL MENU IS THE ROW'S, as it was the card's: a right-click or the menu key on a row.
+//   · A row with no card to work (worked on every band, or no band open per the model) has no Work
+//     button, never a dead one.
+import type { OnAirRow } from '../../features/dxpedBoard'
+import type { WorkableCard } from '../../types'
+import type { CallMenu } from '../useCallMenu'
+import { OPEN_THRESHOLD } from '../../propViz'
+import { t } from '../../i18n'
+import { lastDay, needChip, windowWords } from './dxpedWords'
+
+/** The day's 24 UTC hours as one strip: an open hour deepens toward the open-band colour. */
+export function DayStrip({ strip, nowUnix, label }: { strip: number[]; nowUnix: number; label: string }) {
+  const nowHour = Math.floor((((nowUnix % 86_400) + 86_400) % 86_400) / 3600)
+  return (
+    <span className="dxo-strip" role="img" aria-label={label}>
+      {strip.map((s, h) => (
+        <span
+          key={h}
+          className={`dxo-hour${s >= OPEN_THRESHOLD ? ' open' : ''}${h === nowHour ? ' now' : ''}`}
+          style={s >= OPEN_THRESHOLD ? { opacity: Math.min(1, 0.35 + s * 0.65) } : undefined}
+        />
+      ))}
+    </span>
+  )
+}
+
+export function DxpedOnAir({
+  rows,
+  nowUnix,
+  selected,
+  onSelect,
+  chasing,
+  onToggleChase,
+  alarms,
+  onToggleAlarm,
+  onWork,
+  menu,
+}: {
+  rows: OnAirRow[]
+  nowUnix: number
+  /** The selected operation's call (upper case), or null. */
+  selected: string | null
+  onSelect: (call: string) => void
+  chasing?: Set<string>
+  onToggleChase?: (call: string) => void
+  alarms?: Record<string, { leadMin: number }>
+  onToggleAlarm?: (call: string) => void
+  onWork?: (card: WorkableCard) => void
+  /** The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row. */
+  menu?: CallMenu
+}) {
+  return (
+    <section className="pane-frame dxped-onair" aria-label={t('dxped.onAir.head')}>
+      <div className="pane-head">
+        <h2 className="pane-title">
+          {t('dxped.onAir.head')}
+          <span className="dxped-sub">{t('dxped.onAir.sorted')}</span>
+        </h2>
+        {rows.length > 0 && <span className="dxped-count">{t('dxped.onAir.count', { count: rows.length })}</span>}
+      </div>
+      <div className="pane-body">
+        {rows.length === 0 ? (
+          <p className="dx-none">{t('dxped.onAir.none')}</p>
+        ) : (
+          <table className="dxo-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('dxped.onAir.col.call')}</th>
+                <th scope="col">{t('dxped.onAir.col.where')}</th>
+                <th scope="col">{t('dxped.onAir.col.forYou')}</th>
+                <th scope="col" className="dxo-ends">
+                  {t('dxped.onAir.col.ends')}
+                </th>
+                <th scope="col">{t('dxped.onAir.col.window')}</th>
+                <th scope="col" className="dxo-today">
+                  {t('dxped.onAir.col.today')}
+                </th>
+                <th scope="col" className="dxo-acts">
+                  <span className="sr-only">{t('dxped.onAir.col.actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const key = r.call.toUpperCase()
+                const isSel = selected === key
+                const chip = needChip(r.need)
+                const win = windowWords(r.next, nowUnix)
+                const isChased = chasing?.has(key) ?? false
+                const alarm = alarms?.[key]
+                return (
+                  <tr key={key} className={`dxo-row${isSel ? ' selected' : ''}`} data-selected={isSel || undefined} onClick={() => onSelect(r.call)} {...menu?.on(key, r.call, { band: r.workCard?.band })}>
+                    <th scope="row" className="dxo-call">
+                      {menu?.at(key)}
+                      <button type="button" className="dxo-pick" aria-pressed={isSel} title={t('dxped.onAir.pick.title', { call: r.call })} onClick={() => onSelect(r.call)}>
+                        {r.call}
+                      </button>
+                    </th>
+                    <td className="dxo-where">{r.entity}</td>
+                    <td className="dxo-for">
+                      {chip && (
+                        <span className="dxped-need" style={{ color: `var(${chip.cssVar})` }}>
+                          <span aria-hidden="true">{chip.glyph}</span> {chip.label}
+                        </span>
+                      )}
+                    </td>
+                    <td className="dxo-ends">{r.entry ? t('dxped.onAir.until', { date: lastDay(r.entry.endUnix) }) : ''}</td>
+                    <td className="dxo-window">
+                      <span className={`dxped-window ${win.state}`}>{win.text}</span>
+                    </td>
+                    <td className="dxo-today">{r.strip && <DayStrip strip={r.strip} nowUnix={nowUnix} label={t('dxped.onAir.strip.aria', { call: r.call })} />}</td>
+                    {/* The row's own controls: a press on one is not a press on the row. */}
+                    <td className="dxo-acts" onClick={(e) => e.stopPropagation()}>
+                      {onWork && r.workCard && (
+                        <button type="button" className="wn-work dxo-work" onClick={() => onWork(r.workCard!)} title={t('dxped.card.work.title', { band: r.workCard.band })}>
+                          {t('dxped.card.work.label', { band: r.workCard.band })}
+                        </button>
+                      )}
+                      {onToggleChase && (
+                        <button
+                          type="button"
+                          className={`wn-chase${isChased ? ' active' : ''}`}
+                          onClick={() => onToggleChase(r.call)}
+                          title={isChased ? t('dxped.chase.toggle.on.title') : t('dxped.chase.toggle.off.title')}
+                          aria-pressed={isChased}
+                        >
+                          {isChased ? '★' : '☆'}
+                        </button>
+                      )}
+                      {onToggleAlarm && (
+                        <button
+                          type="button"
+                          className={`wn-chase cal-alarm${alarm ? ' active' : ''}`}
+                          onClick={() => onToggleAlarm(r.call)}
+                          title={alarm ? t('dxped.alarm.toggle.on.title', { lead: alarm.leadMin }) : t('dxped.alarm.toggle.off.title')}
+                          aria-pressed={!!alarm}
+                        >
+                          ⏰
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  )
+}

@@ -496,8 +496,9 @@ pub struct WorkableCard {
     pub modes: Vec<String>,
 }
 
-/// A forward-calendar entry — an announced DXpedition that hasn't started yet,
-/// so the operator can plan for it.
+/// A calendar entry — an announced DXpedition with its dates, so the operator can plan for it:
+/// one that has not started yet ([`DxpedDashboard::upcoming`]) or one on the air now
+/// ([`DxpedDashboard::on_air`]).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarEntry {
@@ -518,6 +519,13 @@ pub struct CalendarEntry {
     /// The operation's own website when the source published one, so the UI can
     /// open it. `None` → the UI falls back to the callsign's QRZ page.
     pub website: Option<String>,
+    /// What the operation is for this operator: the strongest need over every band it announced,
+    /// each judged as a work-now card's is ([`announced_need`]). `Satisfied` = already worked on
+    /// all of them. `None` = not judged: it announced no band, or its call resolves to an area
+    /// that is not a DXCC entity (which the log can never satisfy).
+    pub need: Option<NeedKind>,
+    /// Club Log's most-wanted rank of the entity (1 = rarest), when the source carried one.
+    pub most_wanted_rank: Option<u32>,
 }
 
 /// The DXpedition dashboard: what's workable on air **now**, plus the forward
@@ -528,6 +536,11 @@ pub struct DxpedDashboard {
     pub workable_now: Vec<WorkableCard>,
     pub active: Vec<String>,
     pub upcoming: Vec<CalendarEntry>,
+    /// Every operation on the air now with what its announcement said (dates, bands, modes,
+    /// page) and what it is for the operator: the calls of `active`, in that order. A work-now
+    /// card exists only for a band still needed, so an operation worked on every band has no
+    /// card and would otherwise be a bare callsign.
+    pub on_air: Vec<CalendarEntry>,
 }
 
 /// Builds the dashboard from plans + needs + the live advisory.
@@ -554,6 +567,7 @@ impl DxpeditionTracker {
         let mut workable = Vec::new();
         let mut active = Vec::new();
         let mut upcoming = Vec::new();
+        let mut on_air = Vec::new();
 
         for p in plans {
             let dx = p.latlon();
@@ -565,51 +579,66 @@ impl DxpeditionTracker {
                 .map(|(lat, lon)| Region::from_latlon(lat, lon).label())
                 .unwrap_or("—");
 
+            // Match needs on the *resolver* entity (cty.dat canonical) so it lines up with the
+            // log-derived needs, not NG3K's free-text name, and judge the modes the operation
+            // announced. An operation has no record, so its entity comes from its call alone;
+            // a logged contact's comes from its record first (`LogNeeds::add_qso`).
+            let resolved = dxcc::resolve(&p.call);
+            let is_dxcc = !matches!(&resolved, Some(i) if !i.is_dxcc);
+            let match_entity = resolved
+                .map(|i| i.entity.to_string())
+                .unwrap_or_else(|| p.entity.clone());
+            // The entry a calendar row draws, with the day's outlook modelled from `from`.
+            let entry = |from: i64| {
+                let (outlook, best) = self.calendar_outlook(&pm, dx, &p.bands, from, wx);
+                let need = if is_dxcc {
+                    p.bands
+                        .iter()
+                        .map(|&b| announced_need(needs, &match_entity, b, &p.modes))
+                        .max_by_key(|n| n.weight())
+                } else {
+                    None
+                };
+                CalendarEntry {
+                    call: p.call.clone(),
+                    entity: p.entity.clone(),
+                    region: region.to_string(),
+                    start_unix: p.start_unix,
+                    end_unix: p.end_unix,
+                    bands: p.bands.iter().map(|b| b.label().to_string()).collect(),
+                    modes: p.modes.clone(),
+                    octant: compass_octant(bearing as f64).to_string(),
+                    bearing_deg: bearing,
+                    distance_km: dist,
+                    outlook,
+                    best,
+                    website: p.website.clone(),
+                    need,
+                    most_wanted_rank: p.most_wanted_rank,
+                }
+            };
+
             // Forward calendar: announced operations that haven't started yet.
             if !p.active(now) {
                 if p.start_unix > now {
                     // Model each announced band's best daily window over the op's
                     // first UTC day so the operator can plan the chase.
-                    let (outlook, best) =
-                        self.calendar_outlook(&pm, dx, &p.bands, p.start_unix, wx);
-                    upcoming.push(CalendarEntry {
-                        call: p.call.clone(),
-                        entity: p.entity.clone(),
-                        region: region.to_string(),
-                        start_unix: p.start_unix,
-                        end_unix: p.end_unix,
-                        bands: p.bands.iter().map(|b| b.label().to_string()).collect(),
-                        modes: p.modes.clone(),
-                        octant: compass_octant(bearing as f64).to_string(),
-                        bearing_deg: bearing,
-                        distance_km: dist,
-                        outlook,
-                        best,
-                        website: p.website.clone(),
-                    });
+                    upcoming.push(entry(p.start_unix));
                 }
                 continue; // upcoming or ended → no live card
             }
 
-            // Active now → workable cards per needed band. Match needs on the
-            // *resolver* entity (cty.dat canonical) so it lines up with the
-            // log-derived needs, not NG3K's free-text name, and judge the modes
-            // the operation announced. An operation on the air has no record, so its
-            // entity comes from its call alone; a logged contact's comes from its record
-            // first (`LogNeeds::add_qso`).
-            let resolved = dxcc::resolve(&p.call);
+            // Active now → workable cards per needed band.
             // A call resolving to a WAE/CQ-only entity (e.g. an IG9/IT9 IOTA op)
             // is not a DXCC "new one" under the area's own name, and `LogNeeds`
             // never holds that name (it counts such a contact as the entity it
             // belongs to, Italy) — so it could never be satisfied and would stick as
             // a permanent ATNO. Skip it, as the Needed board's scorer does.
-            if matches!(&resolved, Some(i) if !i.is_dxcc) {
+            if !is_dxcc {
                 continue;
             }
             active.push(p.call.clone());
-            let match_entity = resolved
-                .map(|i| i.entity.to_string())
-                .unwrap_or_else(|| p.entity.clone());
+            on_air.push(entry(now));
             for &band in &p.bands {
                 let need = announced_need(needs, &match_entity, band, &p.modes);
                 if need == NeedKind::Satisfied {
@@ -684,6 +713,7 @@ impl DxpeditionTracker {
             workable_now: workable,
             active,
             upcoming,
+            on_air,
         }
     }
 
@@ -764,6 +794,65 @@ mod tests {
     use crate::model::{PathSpot, SpaceWx};
 
     const NOW: i64 = 1_700_000_000;
+
+    /// An operation on the air keeps what its announcement said. A work-now card exists only for
+    /// a band still needed, so before `on_air` an operation the operator had worked on every band
+    /// reached the screen as a bare callsign: no entity, no end date, nothing to draw a row from.
+    #[test]
+    fn an_operation_on_the_air_keeps_its_dates_and_says_what_it_is_for_the_operator() {
+        let plan = |call: &str, entity: &str, start: i64, end: i64| DxpeditionPlan {
+            call: call.to_string(),
+            entity: entity.to_string(),
+            grid: Some("KG43".to_string()),
+            start_unix: start,
+            end_unix: end,
+            bands: vec![Band::B20, Band::B15],
+            modes: vec!["FT8".into()],
+            ft8_mode: None,
+            most_wanted_rank: Some(40),
+            website: Some("https://example.org/c91".to_string()),
+        };
+        let plans = [
+            plan("C91RU", "Mozambique", NOW - 3600, NOW + 86_400),
+            plan("ZS6AA", "South Africa", NOW - 3600, NOW + 7200),
+            plan("3B8XX", "Mauritius", NOW + 86_400, NOW + 2 * 86_400),
+        ];
+        // Mozambique was never worked; South Africa is worked on everything; Mauritius is
+        // worked, but not on these bands.
+        let mut needs = NeedsSet::default();
+        needs.atno.insert("Mozambique".to_string());
+        needs
+            .needed_band
+            .insert(("Mauritius".to_string(), Band::B20));
+        let advisory = PropAdvisor::new("KD9TAW", "EN52").advise(NOW, &[], &SpaceWx::default());
+        let dash = DxpeditionTracker::new("EN52").dashboard(
+            NOW,
+            &plans,
+            &needs,
+            &advisory,
+            &SpaceWx::default(),
+        );
+
+        let calls: Vec<&str> = dash.on_air.iter().map(|e| e.call.as_str()).collect();
+        assert_eq!(calls, ["C91RU", "ZS6AA"], "the calls of `active`, in order");
+        assert_eq!(dash.active, calls);
+        let moz = &dash.on_air[0];
+        assert_eq!(moz.need, Some(NeedKind::Atno));
+        assert_eq!((moz.start_unix, moz.end_unix), (NOW - 3600, NOW + 86_400));
+        assert_eq!(moz.entity, "Mozambique");
+        assert_eq!(moz.bands, ["20m", "15m"]);
+        assert_eq!(moz.most_wanted_rank, Some(40));
+        assert_eq!(moz.website.as_deref(), Some("https://example.org/c91"));
+        // Worked on every announced band: no card at all, and still a whole row.
+        let zs = &dash.on_air[1];
+        assert_eq!(zs.need, Some(NeedKind::Satisfied));
+        assert!(!dash.workable_now.iter().any(|c| c.call == "ZS6AA"));
+        assert_eq!(zs.end_unix, NOW + 7200);
+        // An operation that has not started is judged the same way, and is not on the air.
+        let up = dash.upcoming.iter().find(|e| e.call == "3B8XX").unwrap();
+        assert_eq!(up.need, Some(NeedKind::NewBand));
+        assert!(!dash.on_air.iter().any(|e| e.call == "3B8XX"));
+    }
 
     #[test]
     fn needed_active_open_yields_worknow_card() {

@@ -11750,7 +11750,14 @@ async fn get_dxped_windows(
                 Some(e.end_unix),
             )
         });
-        for (call, brg, km, start, end) in cards.chain(cal) {
+        // An operation on the air that is worked on every band has no card, and still has a
+        // window: its row on the DXpeditions screen draws today's strip like every other row.
+        let on_air = s
+            .dxpeditions
+            .on_air
+            .iter()
+            .map(|e| (&e.call, e.bearing_deg, e.distance_km, None, None));
+        for (call, brg, km, start, end) in cards.chain(on_air).chain(cal) {
             if seen.insert(call.clone()) {
                 targets.push((
                     call.clone(),

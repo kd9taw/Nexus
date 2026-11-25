@@ -48,7 +48,7 @@ export const STALE_AFTER_DAYS = 3
 const DAY_S = 86_400
 
 /** "Sep 28" — one day of the file. The rows are UTC days, so the label is too. Date formatting
- * at the display edge, as DxpedMonth does: never persisted, never parsed back. */
+ * at the display edge, as the DXpeditions time line does: never persisted, never parsed back. */
 export function dayLabel(dayUnix: number): string {
   return new Date(dayUnix * 1000).toLocaleDateString(undefined, {
     day: 'numeric',
