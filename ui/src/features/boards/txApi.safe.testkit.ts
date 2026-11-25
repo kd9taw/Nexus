@@ -13,6 +13,10 @@
 // the VFO, the receive offset, the filters and the receive levels, the rotator, the scope, a spot worked
 // (which retunes and opens a cockpit). Posting a spot to a cluster and pushing a contact to a logbook go to
 // the network, not the air. The tracking calls steer the rig for a satellite or the moon and key nothing.
+//
+// WHAT IS HERE THOUGH IT ENDS THE SESSION. `restartApp`, `chooseRadio` and `useSingleRadio` are the app's own
+// lifecycle: each restarts or relaunches this window, and the quit's cleanup unkeys the rig on the way out. None
+// starts, arms or directs a transmission.
 export const API_NOT_TRANSMIT: readonly string[] = [
   'addFreqMarker', 'addRadio', 'allTxtLocation', 'answerRemoteAutostartOffer', 'appVersion',
   'applyConfirmationCheck', 'applyLogFixes', 'applyParkStates', 'archiveConversation', 'askLog', 'benchRoadSwitch',
@@ -63,7 +67,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'js8SetAvoidAllcall', 'js8SetFilter', 'js8SetGroups', 'js8SetQsyCenter', 'js8SetRxBlocklist', 'js8SetRxSpeeds',
   'js8TypeaheadState', 'js8WordCheck', 'js8WordSuggestions', 'jttyClear',
   'jttyDecodeAgain', 'jttyLogPromptAnswer', 'jttyLogPromptRelease', 'jttySetBand', 'jttySetRx', 'jttySetSerial',
-  'keysToConfirm', 'leaveClientMode', 'leaveDecoderScreen', 'listCustomContests', 'listUnusableCustomContests',
+  'keysToConfirm', 'leaveDecoderScreen', 'listCustomContests', 'listUnusableCustomContests',
   'logActivations', 'logCurrentQso', 'logOperators', 'logPathGrades', 'logQso', 'logbookSaveChoice', 'lookupPark',
   'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'markLotwUploaded',
   'markQslCardById', 'markQslSentById', 'markSetupWizardSeen', 'mergeLogDuplicates', 'n3fjpTestConnection',

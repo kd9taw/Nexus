@@ -73,6 +73,7 @@ export const TX_CALLS_REVIEWED: ReadonlyArray<[name: string, why: string]> = [
   ['confirmSatUplink', 'confirms the satellite uplink the rig will transmit on'],
   ['ampCommand', 'puts the amplifier in operate or standby, or moves its band'],
   ['clientTakeControl', 'takes the station from another device, ending its over'],
+  ['leaveClientMode', 'hands the station back, ending this device\'s over as its Stop would'],
   ['setLicenseClass', 'sets the licence class the transmit gate reads'],
   ['remoteStationAction', 'a press on the Remote settings: which devices may take the station, and which may transmit'],
   ['updateRadioProfile', "writes a radio's own configuration, its PTT method among it"],
