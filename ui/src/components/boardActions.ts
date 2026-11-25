@@ -50,16 +50,17 @@ export function editOwnBoard(home: HomeId, boardId: string, edit: (board: Board,
 
 /**
  * The first change to a factory board (see the header). `changed`: the board on screen with the change in it,
- * still under the factory board's id. `from`: the factory board's name on screen. Returns the board made, or null
+ * still under the factory board's id. `from`: the factory board's name on screen. `name`: the copy's name, where
+ * "My <from>" would not read (a screen with one factory board). Returns the board made, or null
  * where none was (the home is full, a newer build's library), having said why.
  */
-export function makeOwnBoard(opts: { place: string; home: HomeId; changed: Board; from: string; onShow?: (id: string) => void }): Board | null {
+export function makeOwnBoard(opts: { place: string; home: HomeId; changed: Board; from: string; name?: string; onShow?: (id: string) => void }): Board | null {
   const { place, home, changed, from } = opts
   const factoryId = changed.id
   let made: Board | null = null
   let why: string | null = null
   const saved = changeBoardLibrary((library) => {
-    const res = copyOf(library, home, changed, t('boards.name.my', { name: from }), factoryBoards(home))
+    const res = copyOf(library, home, changed, opts.name ?? t('boards.name.my', { name: from }), factoryBoards(home))
     if (!res.ok) {
       why = res.reason
       return null

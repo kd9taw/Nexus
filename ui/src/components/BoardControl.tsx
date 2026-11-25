@@ -50,6 +50,8 @@ export function BoardControl({
   place,
   home,
   factory,
+  factorySegments = true,
+  copyName,
   current,
   locked,
   onUnlock,
@@ -60,6 +62,11 @@ export function BoardControl({
   home: HomeId
   /** The home's factory boards, in the order their segments stand. */
   factory: readonly FactoryChoice[]
+  /** False where the host draws the factory board's own picker (Phone's and CW's arrangement): the factory boards
+   *  are then in the list only, and the operator's own board stands alone beside that picker. */
+  factorySegments?: boolean
+  /** The name Duplicate gives a copy of a factory board, where "My <its name>" would not read (a screen with one). */
+  copyName?: string
   /** The board as the screen draws it now: what Duplicate copies, and the board marked as on screen. */
   current: Board
   locked: BoardLock
@@ -111,7 +118,7 @@ export function BoardControl({
     if (b) show(b.id)
   }
   const duplicate = () => {
-    const name = isFactoryBoardId(current.id) ? t('boards.name.my', { name: labelOf(current.id) }) : current.name
+    const name = isFactoryBoardId(current.id) ? (copyName ?? t('boards.name.my', { name: labelOf(current.id) })) : current.name
     const b = apply((l) => copyOf(l, home, current, name, factoryBoards(home)))
     if (b) show(b.id)
   }
@@ -191,8 +198,9 @@ export function BoardControl({
 
   return (
     <>
+      {(factorySegments || lastOwn) && (
       <div className="cockpit-layout-toggle" role="group" aria-label={t('boards.control.aria')}>
-        {factory.map((f) => (
+        {(factorySegments ? factory : []).map((f) => (
           <button
             key={f.id}
             type="button"
@@ -218,6 +226,7 @@ export function BoardControl({
           </button>
         )}
       </div>
+      )}
       <Menu
         trigger={
           <button type="button" className="cockpit-map-btn" title={t('boards.menu.button.title')}>

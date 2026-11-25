@@ -11044,6 +11044,7 @@ export const JA: PartialCatalog = {
   "boards.own.title": "自分のボード「{{name}}」",
   "boards.toast.deleted": "「{{name}}」を削除しました",
   "boards.toast.copied": "{{from}} から「{{name}}」を作成しました。標準ボードは変わりません。",
+  "boards.factory.name": "標準ボード",
   "boards.toast.undo": "元に戻す",
   "boards.toast.full": "この画面にはすでに 24 個のボードがあります。新しく作るには 1 つ削除してください。",
   "boards.toast.newer": "これらのボードは新しい Nexus で保存されたため、ここでは変更できません。",

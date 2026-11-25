@@ -11051,6 +11051,7 @@ export const DE: PartialCatalog = {
   "boards.own.title": "Ihr Board „{{name}}“",
   "boards.toast.deleted": "„{{name}}“ gelöscht",
   "boards.toast.copied": "„{{name}}“ aus {{from}} erstellt. Das Werks-Board bleibt unverändert.",
+  "boards.factory.name": "Werks-Board",
   "boards.toast.undo": "Rückgängig",
   "boards.toast.full": "Dieser Bildschirm hat bereits 24 Boards. Löschen Sie eines, um ein neues anzulegen.",
   "boards.toast.newer": "Diese Boards wurden von einem neueren Nexus gespeichert und können hier nicht geändert werden.",

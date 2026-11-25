@@ -26,14 +26,20 @@
 //     where the strip folds the dock (`data-fold`), the whole form in the flow. It is never remounted between them,
 //     so a half-typed contact survives every one. The open form is no taller than the room between the transmit strip and the dock,
 //     measured live, and with no measurement it has no height: it cannot reach Stop TX. Logging keys nothing.
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import { useShellSlot } from '../shell/shellSlots'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
 import { useFrameInfo } from '../features/boards/BoardFrame'
-import { RADIO_ARRANGEMENTS, type RadioArrangement } from '../features/widgets/radio/radioBoards'
+import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged, type RadioArrangement } from '../features/widgets/radio/radioBoards'
+import { addWidget, boardHas, removeWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
+import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards/boardSchema'
+import type { PanelState } from '../features/panelState'
+import { useBoardInUse } from '../features/widgets/boardHost'
+import { editOwnBoard, makeOwnBoard, refuseLocked } from './boardActions'
+import type { BoardLock } from './BoardControl'
 import { useLicensedBandPick } from './BandPicker'
 import { BandButtons } from '../features/widgets/radio/BandButtons'
 import { useBandConditions } from '../bandConditions'
@@ -100,22 +106,136 @@ export function useRadioReadouts(screen: 'phone' | 'cw') {
   }
 }
 
+/** The prefix of a readout's ⊞ entry: its widget id, or null for another entry's id. */
+export const readoutOf = (id: string): RadioReadout | null => {
+  const w = id.startsWith(READOUT_PREFIX) ? (id.slice(READOUT_PREFIX.length) as RadioReadout) : null
+  return w && RADIO_READOUTS.includes(w) ? w : null
+}
+
+/** What changes on a Phone or CW board with one ⊞ entry: a pane's tick, or a readout. */
+export type RadioFlip<P extends string> = { tick: P } | { readout: RadioReadout }
+
+/**
+ * THE BOARD A PHONE OR CW SCREEN SHOWS, AND WHAT ITS ⊞ PANELS LIST DOES TO IT (features/widgets/boardHost,
+ * components/boardActions). The screen's place shows one of the operator's own boards once one is picked; until
+ * then the factory board, drawn from this window's record and arrangement as before.
+ *   · ON AN OWN BOARD what is on screen is the board's alone: an entry that is one pane of the board (`paneOfTick`)
+ *     and each readout read and write the board (on at its default place, a head widget in the head; off at every size).
+ *   · ON THE FACTORY BOARD the first such change makes the copy (`factoryWith`: the board on screen with that one
+ *     change in it), shown at once and said in one line with Undo. Where the change would change nothing on the
+ *     board (a pane this radio cannot build), the tick is the window's record's, as before.
+ *   · NOT ON THE AIR, NOT UNDER A CONTEST'S LOCK: a change is refused with the reason.
+ * Every other entry (the meters in the dock, a group inside a pane, the boxes) is the window's record, as ever.
+ * PTT, Lock, the voice keyer, the CW keys and send line, VOX, Split, Tune and Stop TX are the frame's own strip and
+ * dock: on no board, in no list.
+ */
+export function useRadioBoardInUse<P extends string>(opts: {
+  screen: 'phone' | 'cw'
+  framed: boolean
+  onAir: boolean
+  contestRunning: boolean
+  /** The ⊞ entries that are one pane of the board each, and that pane's widget id. */
+  paneOfTick: Readonly<Partial<Record<P, string>>>
+  /** The factory board's name in the copy's line. */
+  from: string
+}) {
+  const { screen, framed, paneOfTick } = opts
+  const inUse = useBoardInUse(screen)
+  const own = framed && inUse && !isFactoryBoardId(inUse.id) ? inUse : null
+  const ownLive = useRef(own)
+  ownLive.current = own
+  const [unlocked, setUnlocked] = useState(false)
+  useEffect(() => {
+    if (!opts.contestRunning) setUnlocked(false)
+  }, [opts.contestRunning])
+  const lock: BoardLock = opts.onAir ? 'air' : opts.contestRunning && !unlocked ? 'contest' : null
+  /** The cockpit's, set on every render once it can work the factory board out: the factory board on screen with one
+   *  entry flipped, or null where the flip changes nothing on it. */
+  const factoryWith = useRef<(flip: RadioFlip<P>, on: boolean) => Board | null>(() => null)
+  const editOwn = (edit: (board: Board, ctx: EditContext) => EditResult) => {
+    const id = ownLive.current?.id
+    if (id) editOwnBoard(screen, id, edit)
+  }
+  /** One entry of the board changed. True where the board took it (or refused it, locked); false where it is the
+   *  window's record's to take. */
+  const change = (flip: RadioFlip<P>, on: boolean): boolean => {
+    const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
+    if (!framed || widget == null) return false
+    if (lock) {
+      refuseLocked(lock)
+      return true
+    }
+    if (ownLive.current) {
+      editOwn((b, ctx) => {
+        if (!on) return removeWidget(b, widget, ctx)
+        // Back where the factory board has it: a head widget in the head, any other in the canvas.
+        const spec = ctx.catalog.get(widget)
+        return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
+      })
+      return true
+    }
+    const changed = factoryWith.current(flip, on)
+    if (!changed) return false
+    makeOwnBoard({ place: screen, home: screen, changed, from: opts.from, name: t('boards.name.blank') })
+    return true
+  }
+  return {
+    own,
+    lock,
+    unlock: () => setUnlocked(true),
+    factoryWith,
+    change,
+    /** A panel record's api with the board's own entries read from the board in use and written to it. */
+    api: <A extends { stateOf: (id: P) => PanelState; setPanelState: (id: P, s: PanelState) => void }>(api: A): A =>
+      framed
+        ? {
+            ...api,
+            stateOf: (id: P) => {
+              const widget = paneOfTick[id]
+              return own && widget != null ? (boardHas(own, widget) ? 'docked' : 'removed') : api.stateOf(id)
+            },
+            setPanelState: (id: P, s: PanelState) => {
+              if (!change({ tick: id }, s !== 'removed')) api.setPanelState(id, s)
+            },
+          }
+        : api,
+    /** The readouts' ⊞ entries: on an own board each says whether the board holds it. */
+    readoutItems: <I extends { id: string; state: PanelState }>(items: readonly I[]): I[] =>
+      items.map((it) => {
+        const w = readoutOf(it.id)
+        return own && w ? { ...it, state: boardHas(own, w) ? ('docked' as const) : ('removed' as const) } : it
+      }),
+  }
+}
+
+/** Whether a widget stands in the head of a screen's factory board, at any size and in any arrangement. */
+function inFactoryHead(screen: 'phone' | 'cw', widget: string): boolean {
+  const base = screen === 'phone' ? PHONE_BOARD : CW_BOARD
+  return RADIO_ARRANGEMENTS.some((a) => Object.values(radioBoardArranged(base, a).head ?? {}).some((l) => l.cells.some((c) => c.items.some((i) => i.widget === widget))))
+}
+
 /** The board tools in the shell's second row (see the header). */
 export function RadioBoardTools({
   active,
   panels,
   arrangement,
   onArrangement,
+  arranged = true,
+  control,
 }: {
   active: boolean
   panels?: ReactNode
   arrangement?: RadioArrangement
   onArrangement?: (a: RadioArrangement) => void
+  /** False while a board of the operator's own is on screen: no arrangement of the factory board is the one shown. */
+  arranged?: boolean
+  /** The board control (components/BoardControl), after the factory board's arrangements. */
+  control?: ReactNode
 }) {
   const slot = useShellSlot('boardTools', active)
   if (!slot.el) return null
   const pick = (a: RadioArrangement, label: string, title: string) => (
-    <button type="button" className={`clt-opt${arrangement === a ? ' active' : ''}`} aria-pressed={arrangement === a} onClick={() => onArrangement?.(a)} title={title}>
+    <button type="button" className={`clt-opt${arranged && arrangement === a ? ' active' : ''}`} aria-pressed={arranged && arrangement === a} onClick={() => onArrangement?.(a)} title={title}>
       {label}
     </button>
   )
@@ -128,6 +248,7 @@ export function RadioBoardTools({
           {pick('strip', t('radio.arrangement.strip.label'), t('radio.arrangement.strip.title'))}
         </div>
       )}
+      {control}
       {panels}
     </>,
     slot.el,

@@ -123,8 +123,11 @@ import { MemoryStrip } from './MemoryStrip'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
-import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
-import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
+import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget, type RadioArrangement } from '../features/widgets/radio/radioBoards'
+import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, readoutOf, useKeyerFold, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
+import { BoardControl } from './BoardControl'
+import { refuseLocked } from './boardActions'
+import { showBoard } from '../features/widgets/boardHost'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -327,6 +330,10 @@ const PHONE_HEAD_FILL_KEY = 'nexus.phone.headFill'
  *  unticked (the panel record keeps the cockpit's own ids; Levels holds the Receiver's and the Transmitter's levels,
  *  each group under its own tick). A frame pane not listed has no tick. Read where the board is made, and only there:
  *  the cockpit hands the board every pane it can build, ticked or not. */
+/** The ⊞ Panels entries that are ONE pane of the board each, and that pane's widget: on a board of the operator's own
+ *  such an entry reads and writes the board (components/radioScreen `useRadioBoardInUse`). An entry that is a group
+ *  inside a pane, the meters in the dock and the boxes are not here: they stay this window's record. */
+const PHONE_PANE_OF_TICK: Readonly<Partial<Record<PhonePanelId, RadioFramePaneId>>> = { scope: 'radioScope', bandActivity: 'bandSpots', spots: 'spots', needed: 'needed', rigscope: 'rigscope', freedv: 'freedv', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
 const PHONE_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly PhonePanelId[]>>> = {
   radioScope: ['scope'],
   filterDsp: ['receiver'],
@@ -1707,8 +1714,19 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       ? { ...api, stateOf: (id: PhonePanelId) => (api.layout.state[id] == null && FRAME_STOCK_ON.includes(id) ? 'docked' : api.stateOf(id)) }
       : api
   const statsRoom = useStatsRoom()
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The entries of ⊞ Panels that are
+  // a pane of the board read and write the board in use (see `useRadioBoardInUse`).
+  const radioBoard = useRadioBoardInUse<PhonePanelId>({
+    screen: 'phone',
+    framed,
+    onAir: isOnAir(snap.radio),
+    contestRunning: fieldDay?.running === true,
+    paneOfTick: PHONE_PANE_OF_TICK,
+    from: t('boards.factory.name'),
+  })
   const host = panels
-    ? panelHost(withFrameStock(withStatsRoom(panels, statsRoom)), {
+    ? panelHost(radioBoard.api(withFrameStock(withStatsRoom(panels, statsRoom))), {
         menu: PHONE_MENU,
         side: [],
         main: 'bandActivity',
@@ -3910,12 +3928,71 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const [headFill, setHeadFill] = useHeadFill(PHONE_HEAD_FILL_KEY)
   // WHAT IS ON THE BOARD: the factory board, less the panes the cockpit cannot build now and the ones the operator
   // ticked off in ⊞ Panels (`PHONE_FRAME_TICKS`). The ticks are read HERE and nowhere in what the cockpit hands over.
-  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
   const hiddenReadouts = readouts.hidden
-  const board = useMemo(() => {
-    const on = new Set(shownKey.split(','))
-    return withHeadFill(radioBoardShown(radioBoardArranged(PHONE_BOARD, arrangement), (w) => !hiddenReadouts.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
-  }, [shownKey, headFill, arrangement, hiddenReadouts])
+  // The factory board as this window shows it: its arrangement, less the panes the cockpit cannot build now, the ones
+  // `tick` says are off and the readouts hidden. (The head's factory height is taller once a radio scope is seen; a
+  // height the operator dragged is the window's record and wins either way.)
+  const factoryBoardOf = (tick: (id: PhonePanelId) => boolean, hidden: readonly string[]) => {
+    const on = new Set<string>((Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(tick) ?? true)))
+    return withHeadFill(radioBoardShown(radioBoardArranged(PHONE_BOARD, arrangement), (w) => !hidden.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
+  }
+  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
+  const ownBoard = radioBoard.own
+  const board = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown, hiddenReadouts)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownKey, headFill, arrangement, hiddenReadouts, ownBoard],
+  )
+  // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
+  // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
+  radioBoard.factoryWith.current = (flip, on) => {
+    const changed = factoryBoardOf(
+      (id) => ('tick' in flip && id === flip.tick ? on : shown(id)),
+      'readout' in flip ? (on ? hiddenReadouts.filter((h) => h !== flip.readout) : [...hiddenReadouts.filter((h) => h !== flip.readout), flip.readout]) : hiddenReadouts,
+    )
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed
+  }
+  // ⊞ PANELS ON THE FRAME: an entry that is a pane of the board, or a readout, goes to the board in use (the copy of
+  // the factory board on its first change); any other entry is this window's record, as ever.
+  const tickEntry = (id: string, show: boolean) => {
+    const readout = readoutOf(id)
+    if (readout) {
+      if (!radioBoard.change({ readout }, show)) readouts.toggle(id, show)
+    } else if (!radioBoard.change({ tick: id as PhonePanelId }, show)) panels?.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+  }
+  // Reset is the stock layout: the window's record and readouts back to stock and, from a board of the operator's own,
+  // the factory board on screen again (the board itself is kept). Not on the air, as any switch of boards.
+  const resetBoard = (): boolean => {
+    if (ownBoard && radioBoard.lock) {
+      refuseLocked(radioBoard.lock)
+      return false
+    }
+    panels?.reset()
+    readouts.reset()
+    if (ownBoard) showBoard('phone', 'factory:phone')
+    return true
+  }
+  // An arrangement is the factory board's: picking one from a board of the operator's own shows the factory board.
+  const pickArrangement = (a: RadioArrangement) => {
+    if (ownBoard) {
+      if (radioBoard.lock) return refuseLocked(radioBoard.lock)
+      showBoard('phone', 'factory:phone')
+    }
+    setArrangement(a)
+  }
+  const boardControl = (
+    <BoardControl
+      place="phone"
+      home="phone"
+      factory={[{ id: 'factory:phone', label: t('boards.factory.name') }]}
+      factorySegments={false}
+      copyName={t('boards.name.blank')}
+      current={board}
+      locked={radioBoard.lock}
+      onUnlock={radioBoard.unlock}
+    />
+  )
   if (framed) {
     return (
       <RadioFrameProvider panes={framePanes}>
@@ -3924,7 +4001,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           // The arrangement is the window's: the Dashboard opening beside the frame narrows it and moves nothing.
           windowTier
           board={board}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderRadioWidget(ctx, 'phone')}
           tabLabel={radioTabLabel}
@@ -3978,7 +4055,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         <RadioBoardTools
           active={active}
           arrangement={pickedArrangement}
-          onArrangement={setArrangement}
+          arranged={ownBoard == null}
+          onArrangement={pickArrangement}
+          control={boardControl}
           panels={
             host && panels ? (
               <PanelsMenu
@@ -3986,18 +4065,17 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 // button does (one state, the dock's own key, never the panel record), and carries the same note.
                 // After the panes, the board's readouts (the needle, the bars, VFO B, the Contact pane): display only,
                 // kept per window beside the arrangement; Reset brings them back with the panes.
-                items={[...withKeyerItem(host.menuItems), ...readouts.items]}
+                items={[...withKeyerItem(host.menuItems), ...radioBoard.readoutItems(readouts.items)]}
                 onToggle={(id, show) => {
                   if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
-                  else if (!readouts.toggle(id, show)) panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+                  else tickEntry(id, show)
                 }}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
                 // Undo acts on the panel record, which does not hold the keyer's fold: it cannot fold it. Reset
                 // opens it (it can only ever MOUNT the keyer), with the panes and the readouts back.
                 onReset={() => {
-                  panels.reset()
-                  readouts.reset()
+                  if (!resetBoard()) return
                   setKeyerOpen(true)
                 }}
                 stopRoot='main.board-frame[data-frame="phone"]'

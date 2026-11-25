@@ -11015,6 +11015,7 @@ export const ZH: PartialCatalog = {
   "boards.own.title": "您的布局“{{name}}”",
   "boards.toast.deleted": "已删除“{{name}}”",
   "boards.toast.copied": "已从 {{from}} 创建“{{name}}”。出厂布局保持不变。",
+  "boards.factory.name": "出厂布局",
   "boards.toast.undo": "撤销",
   "boards.toast.full": "此屏幕已保存 24 个布局。请先删除一个再新建。",
   "boards.toast.newer": "这些布局由更新版本的 Nexus 保存，无法在此更改。",

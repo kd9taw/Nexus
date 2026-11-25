@@ -200,8 +200,9 @@ describe('no id of the pane vocabulary can fold the keyer or take a transmit con
     fireEvent.click(fold())
     await act(async () => {})
     expect((within(openMenu()).getByRole('button', { name: /undo last change/i }) as HTMLButtonElement).disabled, 'the fold went into the panel record’s history').toBe(true)
-    // Give Undo something to restore, with a message playing.
-    fireEvent.click(within(openMenu()).getByRole('checkbox', { name: /^Spots$/ }))
+    // Give Undo something to restore, with a message playing: an entry of the panel record (the Transmitter's levels,
+    // a group inside a pane). A pane of the board is no longer the record's: its tick makes a board.
+    fireEvent.click(within(openMenu()).getByRole('checkbox', { name: t('phone.pane.transmitter.title') }))
     await act(async () => {})
     fireEvent.click(screen.getByRole('button', { name: /Panels/ }))
     await playF1()

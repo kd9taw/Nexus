@@ -11061,6 +11061,7 @@ export const FR: PartialCatalog = {
   "boards.own.title": "Votre tableau « {{name}} »",
   "boards.toast.deleted": "« {{name}} » supprimé",
   "boards.toast.copied": "« {{name}} » créé à partir de {{from}}. Le tableau d’usine reste inchangé.",
+  "boards.factory.name": "Tableau d’usine",
   "boards.toast.undo": "Annuler",
   "boards.toast.full": "Cet écran conserve déjà 24 tableaux. Supprimez-en un pour en créer un autre.",
   "boards.toast.newer": "Ces tableaux ont été enregistrés par un Nexus plus récent et ne peuvent pas être modifiés ici.",

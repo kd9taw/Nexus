@@ -8,8 +8,18 @@
 // the cockpit's own element (radioFrame), and the voice keyer's fold is the dock's own key (features/keyerFold).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
-import { cwFramed, panelsWith, phoneFramed, settle, snap, type Case } from './stop-line.testkit'
+import { cwFramed, panelsWith, phoneFramed, settle, snap, stopsOnScreen, type Case } from './stop-line.testkit'
+import { pushToast } from '../toast'
+import { t } from '../i18n'
+import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { removeWidget } from '../features/boards/boardEdit'
+import { copyOf, replaceBoard } from '../features/boards/boardLibrary'
+import { widgetsOf } from '../features/boards/boardSchema'
+import { __resetDurableForTest } from '../features/durableStore'
 import { PhoneCockpit } from './PhoneCockpit'
+import { CwCockpit } from './CwCockpit'
 import { useRadioReadouts } from './radioScreen'
 import { PHONE_PANEL_IDS, type PanelLayoutApi } from '../features/panelState'
 import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
@@ -297,4 +307,100 @@ describe('a side column opening beside the frame re-arranges nothing: the arrang
       }
     })
   }
+})
+
+describe('Phone and CW draw the operator’s own board once one is picked, and no board holds a transmit control', () => {
+  const widgets = (view: string) => [...frame(view)!.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget)
+  const own = (view: 'phone' | 'cw') => boardLibraryState().library.homes[view]?.boards ?? []
+  /** What stops and what keys on the screen, by label: how many, where each stands, and whether each is disabled. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const stops = (c: Case<any>) =>
+    Object.fromEntries([...stopsOnScreen(c.stopControls)].map(([label, els]) => [label, els.map((e) => `${partOf(e)}${e.disabled ? ' (off)' : ''}`).join(',')]))
+
+  beforeEach(() => {
+    localStorage.clear()
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+  })
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const [view, c, pane, widget] of [['phone', phoneFramed, 'bandActivity', 'bandSpots'], ['cw', cwFramed, 'decode', 'decode']] as Array<['phone' | 'cw', Case<any>, string, string]>) {
+    it(`${view}: with EVERY widget taken off its own board, every stop control is where it was and as operable, in the strip and the dock`, async () => {
+      c.render(panelsWith<string>([]))
+      await settle()
+      const before = stops(c)
+      for (const [label, where] of Object.entries(before)) expect(where, `${view}: ${label} is not on the factory screen: the case is vacuous`).not.toBe('')
+      cleanup()
+      // "Mine": a copy of the factory board with every widget removed, the head's too, picked for this screen.
+      changeBoardLibrary((l) => {
+        const made = copyOf(l, view, factoryBoards(view)[0], 'Mine', factoryBoards(view))
+        if (!made.ok) throw new Error(made.reason)
+        const empty = widgetsOf(made.board).reduce((b, k) => {
+          const res = removeWidget(b, k, { catalog: WIDGET_CATALOG, home: view })
+          if (!res.ok) throw new Error(`${k}: ${res.reason}`)
+          return res.board
+        }, made.board)
+        const saved = replaceBoard(made.library, view, empty)
+        if (!saved.ok) throw new Error(saved.reason)
+        return saved.library
+      })
+      showBoard(view, 'mine')
+      c.render(panelsWith<string>([]))
+      await settle()
+      expect(widgets(view), 'the board on screen is not the empty one').toEqual([])
+      expect(stops(c)).toEqual(before)
+      for (const els of stopsOnScreen(c.stopControls).values()) for (const el of els) expect(el.closest('[data-widget]')).toBeNull()
+    })
+
+    it(`${view}: the first untick of a pane on the factory board makes "My board" without it; the record is not written; the next one writes that board`, async () => {
+      const set = vi.fn()
+      // No contest runs here (the cases' fixture has one running, which locks the board: the test after this one).
+      const panels = { ...panelsWith<string>([]), setPanelState: set } as never
+      render(view === 'phone' ? <PhoneCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} framed /> : <CwCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} framed />)
+      await settle()
+      expect(widgets(view)).toContain(widget)
+      const before = stops(c)
+      await act(async () => void fireEvent.click(document.querySelector<HTMLElement>(`[data-pane="${pane}"] .pane-close, [data-pane="${pane}"] button[aria-label^="Hide"]`)!))
+      expect(own(view).map((b) => [b.name, b.base, b.frame])).toEqual([[t('boards.name.blank'), `factory:${view}`, view]])
+      expect(widgetsOf(own(view)[0])).not.toContain(widget)
+      expect(widgets(view)).not.toContain(widget)
+      expect(set.mock.calls.filter(([id]) => id === pane), 'the window’s record was written for a board pane').toEqual([])
+      expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.toast.copied', { name: t('boards.name.blank'), from: t('boards.factory.name') })])
+      expect(stops(c)).toEqual(before)
+      // The next change writes that board: no second copy, and still nothing in the record.
+      const next = view === 'phone' ? 'needed' : 'copilot'
+      const close = document.querySelector<HTMLElement>(`[data-pane="${next}"] button[aria-label^="Hide"]`)
+      if (close) {
+        await act(async () => void fireEvent.click(close))
+        expect(own(view).length).toBe(1)
+        expect(set.mock.calls.filter(([id]) => id === next)).toEqual([])
+      }
+    })
+
+    it(`${view}: a running contest locks the board: a pane’s close button changes nothing and says why`, async () => {
+      const set = vi.fn()
+      c.render({ ...panelsWith<string>([]), setPanelState: set })
+      await settle()
+      const before = widgets(view)
+      await act(async () => void fireEvent.click(document.querySelector<HTMLElement>(`[data-pane="${pane}"] button[aria-label^="Hide"]`)!))
+      expect(widgets(view)).toEqual(before)
+      expect(own(view)).toEqual([])
+      expect(set.mock.calls.filter(([id]) => id === pane)).toEqual([])
+      expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.lock.contest')])
+    })
+  }
+
+  it('on the air a pane’s close button changes nothing and says why', async () => {
+    const set = vi.fn()
+    const onAir = { ...snap, radio: { ...snap.radio, transmitting: true } } as typeof snap
+    render(<PhoneCockpit snap={onAir} theme="dark" onWorkSpot={() => {}} spots={[]} panels={{ ...panelsWith<string>([]), setPanelState: set } as never} framed />)
+    await settle()
+    const before = widgets('phone')
+    await act(async () => void fireEvent.click(document.querySelector<HTMLElement>('[data-pane="bandActivity"] .pane-close, [data-pane="bandActivity"] button[aria-label^="Hide"]')!))
+    expect(widgets('phone')).toEqual(before)
+    expect(own('phone')).toEqual([])
+    expect(set).not.toHaveBeenCalled()
+    expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.lock.air')])
+  })
 })
