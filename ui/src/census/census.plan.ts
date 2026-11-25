@@ -41,24 +41,30 @@ export function allJobs(): Job[] {
   for (const fixture of FIXTURE_IDS) for (const section of PLAN[fixture]) jobs.push({ section, fixture })
   return jobs
 }
-/** The census runs in shards (one test file each) so vitest spreads it across workers. */
-export const SHARDS = 10
+/** The census runs in shards (one test file each) so vitest spreads it across workers. Sixteen, because
+ *  the census's ~4100 s of work then splits into shards no longer than its dearest single job
+ *  (settings|capable, ~270 s). Measured with all sixteen at once (machine load ~10), the shards ran
+ *  255-371 s against the 900 s timeout each shard file sets, so a gate on a loaded machine still has
+ *  room. With ten shards the same work ran 268-521 s on a quiet machine and up to 884 s under load,
+ *  and timed out. More shards buy nothing past this: the dearest job is the floor. */
+export const SHARDS = 16
 
-/** Each job's cost in seconds, as one census run measured it (ten shards at once on a loaded machine).
- *  It decides only which shard runs a job, never what a job reads, so a stale figure costs balance,
- *  not correctness; a job it does not list (a new section) counts as JOB_COST_UNKNOWN. Re-measure
- *  when the slowest shard drifts well past the others. */
+/** Each job's cost in seconds, as one census run measured it on the real clock (ten shards at once on a
+ *  quiet machine). It decides only which shard runs a job, never what a job reads, so a stale figure
+ *  costs balance, not correctness; a job it does not list (a new section) counts as JOB_COST_UNKNOWN.
+ *  Re-measure (wall-clock time around each censusJob in runShard; the census fakes the clock, so read
+ *  it through vi.getRealSystemTime) when the slowest shard drifts well past the dearest job. */
 const JOB_COST: Readonly<Record<string, number>> = {
-  'settings|capable': 230, 'logbook|capable': 202, 'operate|capable': 155, 'operate|contest': 103,
-  'fieldDay|contest': 98, 'cw|transmitting': 92, 'cw|capable': 84, 'operate|transmitting': 80,
-  'cw|contest': 76, 'connect|capable': 74, 'cw|bare': 67, 'operate|bare': 65, 'phone|transmitting': 60,
-  'rtty|capable': 59, 'fieldDay|capable': 56, 'phone|capable': 54, 'rtty|contest': 51,
-  'phone|contest': 51, 'psk|capable': 49, 'rtty|bare': 47, 'psk|bare': 40, 'phone|bare': 40,
-  'js8|capable': 37, 'js8|bare': 35, 'spots|capable': 29, 'memories|capable': 29, 'chat|capable': 28,
-  'program|capable': 27, 'needed|capable': 26, 'sats|satpass': 24, 'pota|activation': 24,
-  'pota|capable': 21, 'chat|bare': 21, 'sstv|capable': 20, 'jtty|bare': 17, 'jtty|capable': 16,
-  'awards|capable': 15, 'aprs|bare': 15, 'sstv|bare': 13, 'stats|capable': 11, 'dxped|capable': 11,
-  'aprs|capable': 11, 'sats|capable': 8,
+  'settings|capable': 268, 'logbook|capable': 262, 'operate|contest': 218, 'operate|transmitting': 218,
+  'operate|capable': 180, 'cw|contest': 167, 'fieldDay|contest': 164, 'connect|capable': 163,
+  'cw|capable': 153, 'cw|transmitting': 149, 'phone|transmitting': 135, 'operate|bare': 134,
+  'phone|contest': 131, 'cw|bare': 116, 'rtty|capable': 115, 'phone|capable': 108, 'rtty|contest': 95,
+  'psk|capable': 92, 'rtty|bare': 83, 'js8|capable': 80, 'phone|bare': 79, 'sats|satpass': 70,
+  'memories|capable': 68, 'fieldDay|capable': 64, 'psk|bare': 62, 'js8|bare': 61, 'spots|capable': 60,
+  'jtty|capable': 57, 'program|capable': 52, 'pota|activation': 46, 'sats|capable': 42,
+  'needed|capable': 40, 'jtty|bare': 38, 'pota|capable': 36, 'chat|bare': 35, 'awards|capable': 34,
+  'sstv|capable': 34, 'chat|capable': 34, 'sstv|bare': 30, 'aprs|issPath': 27, 'aprs|capable': 24,
+  'dxped|capable': 22, 'stats|capable': 21, 'aprs|bare': 17,
 }
 const JOB_COST_UNKNOWN = 30
 
