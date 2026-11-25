@@ -15,6 +15,7 @@
 // is the router's because it is about a panel that ISN'T mounted: it names the Settings route
 // that would fill the board, and the board component never renders in that state.
 import { BestTimesCardHost } from './components/BestTimesCard'
+import { ContestSetupHost } from './components/ContestSetupWizard'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
@@ -240,6 +241,8 @@ function DetachedShell({ className, children }: { className?: string; children?:
       {/* A call menu's Best times card shows in a torn-off window too, never over its transmit
           controls (BestTimesCard.tsx). */}
       <BestTimesCardHost />
+      {/* The contest setup a panel's quiet line asked for (components/ContestSoon), opened by the window. */}
+      <ContestSetupHost />
       <Toasts />
     </div>
   )

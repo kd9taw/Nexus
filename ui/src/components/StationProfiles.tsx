@@ -11,12 +11,11 @@ import type { Settings, StationProfile } from '../types'
 import { HOME_STATION_PROFILE } from '../types'
 import { removeStationProfile, saveStationProfile } from '../api'
 import { withErrorToast } from '../toast'
+import { stationProfileName } from './stationProfileName'
 
-/** The name a profile shows: Home's in the reader's language, the others as the operator named
- *  them. */
-export function stationProfileName(p: { id: string; name: string }): string {
-  return p.id === HOME_STATION_PROFILE && !p.name ? t('settings.stationProfiles.home') : p.name
-}
+// The name a profile shows lives apart (./stationProfileName), so a panel that only names a profile does not
+// import this editor and its writers.
+export { stationProfileName }
 
 /** A new profile: the station as it is now, so only what differs needs typing. */
 function fromStation(form: Settings): StationProfile {

@@ -22,7 +22,7 @@ import { drivesAnotherStation } from '../features/durableStore'
 import { patchSettings } from '../settings/patch'
 import { FdAdvisories } from './FdAdvisories'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
-import { ContestSetupWizard, ContestSoonLine } from './ContestSetupWizard'
+import { ContestSetupWizard, ContestSoonSetup } from './ContestSetupWizard'
 import { blockerTarget, blockerText, cabrilloLineWords, READ_AS_THE_SESSION_STARTS, startBlocker, type StartBlocker } from '../features/contestStart'
 import { WfdObjectivesSection } from './WfdObjectivesSection'
 import { WFD_OBJECTIVES, wfdEarnedIds, type WfdObjective } from '../features/wfdObjectives'
@@ -4098,7 +4098,7 @@ export function ContestView({
 
       {/* ⭐ "<contest> this weekend — Set up…": a quiet line when a contest starts within a week and
           none runs. No pop-up. */}
-      {!fieldDay && !observed && !logger && <ContestSoonLine onWorkIn={onWorkIn} />}
+      {!fieldDay && !observed && !logger && <ContestSoonSetup onWorkIn={onWorkIn} />}
       <div className="panel-header fd-header">
         <div className="fd-ident">
           <h2 className="conv-peer">

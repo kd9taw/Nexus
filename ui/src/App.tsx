@@ -282,6 +282,7 @@ import { RadioPicker } from './components/RadioPicker'
 import { PROFILES, type ProfileId } from './features/profiles'
 import { CallCardHost } from './components/CallCard'
 import { BestTimesCardHost } from './components/BestTimesCard'
+import { ContestSetupHost } from './components/ContestSetupWizard'
 import { noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useRadioSwitchNotice } from './useRadioSwitchNotice'
@@ -4484,6 +4485,8 @@ function App() {
           <CallCardHost snap={snap} spots={allSpots} needAlertsByCall={needAlertsByCall} />
           {/* And its Best times card, from a call menu's Best times item (BestTimesCard.tsx). */}
           <BestTimesCardHost spots={allSpots} />
+          {/* The contest setup a panel's quiet line asked for (components/ContestSoon): the window opens it, never the panel. */}
+          <ContestSetupHost />
         </>
       }
       notices={

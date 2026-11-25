@@ -89,6 +89,8 @@ const MIGRATED = [
   'lan/ConnectEntry.tsx',
   'components/SettingsStation.tsx',
   'components/StationProfiles.tsx',
+  // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
+  'components/stationProfileName.ts',
   // Settings ▸ Appearance ▸ Colours (2026-09-26) — born migrated: the section's rows, and the role
   // table whose `labelKey`/`hintKey` entries name every role and preset word.
   'components/SettingsColours.tsx',
@@ -447,6 +449,8 @@ const MIGRATED = [
   // The contest setup (2026-10-26): born migrated — every string is a catalog key; contest names,
   // Cabrillo tokens and UTC times are invariant tokens.
   'components/ContestSetupWizard.tsx',
+  // The contest setup's quiet line, split from it so a panel draws the line without the setup.
+  'components/ContestSoon.tsx',
   // Build your own contest (2026-11-14): born migrated — every string is a catalog key; the operator's
   // contest names and captions are data, mode names and WSJT-X's message names invariant tokens.
   'components/CustomContestBuilder.tsx',

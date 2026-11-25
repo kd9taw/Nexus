@@ -50,7 +50,6 @@ import {
   getSatSked,
   getSatDetail,
   getSettings,
-  setSettings,
   setPegLock,
   confirmSatUplink,
   setSatTransponder,
@@ -60,6 +59,7 @@ import {
   getSatTrackStatus,
   fetchTlesNow,
 } from '../api'
+import { patchPanelSettings } from '../settings/panelSettings'
 import { NEED_CHIP } from '../features/needVisuals'
 import { SAT_VFO_MAPS, satVfoLabel, satVfoPair } from '../features/satVfo'
 import { isSatChased, satChaseKeys, satChasingSet, toggleSatChasing } from '../features/satChase'
@@ -1713,8 +1713,8 @@ const withBaud = (mode: string | null, baud: number | null | undefined) =>
  * stale line with a refresh fix.
  *
  * The two Settings switches (satDopplerOff, satVfoMap) are MIRRORED here live —
- * Settings ▸ Radio stays canonical, writes go read-modify-write through
- * getSettings → setSettings (the OperateCockpit precedent) so nothing else in
+ * Settings ▸ Radio stays canonical, writes go through the panel-side settings
+ * writer (settings/panelSettings: a fresh read, the one listed key) so nothing else in
  * the settings object is clobbered. The rail never flips a default itself:
  * every change is the operator's click on this pass, right now.
  *
@@ -3146,14 +3146,13 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   }
 
   // Live mirrors of the two Settings ▸ Radio switches the readiness rail can
-  // fix in place. Read-modify-write (getSettings → spread → setSettings, the
-  // OperateCockpit precedent): the one field changes, nothing else rides along
-  // wrong. Local state updates only after the write succeeds — the rail must
+  // fix in place. Through the panel-side settings writer (settings/panelSettings):
+  // the one listed field changes over a fresh read, nothing else rides along, and
+  // this view cannot write any other setting. Local state updates only after the write succeeds — the rail must
   // never show a switch position the store refused.
   const writeDopplerOn = () => {
     settingsWriteBusy.current = true
-    getSettings()
-      .then((s: Settings) => setSettings({ ...s, satDopplerOff: false }))
+    patchPanelSettings(() => ({ satDopplerOff: false }))
       .then(() => setDopplerOn(true))
       .catch((e) =>
         pushToast(t('sat.toast.doppler.failed', { error: `${e instanceof Error ? e.message : e}` }), 'error'),

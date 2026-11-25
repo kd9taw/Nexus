@@ -64,6 +64,7 @@ import { COCKPIT_WIDGETS } from '../widgets/cockpitWidgets'
 import { t } from '../../i18n'
 import { BOARD_TIERS, MAX_ITEMS } from './boardGrid'
 import { TX_CALLS_REVIEWED, isTransmitCall } from './txApi.testkit'
+import { PANEL_TX_REVIEWED, isReviewedPanelCall, reviewedFor } from './txReviewed.testkit'
 
 // Every board renders up to 34 widgets and settles their mocked fetches; under a loaded full suite that
 // outruns vitest's 5 s default, which is a budget, not a claim about the boards.
@@ -173,9 +174,16 @@ async function settle() {
 const TX_API: readonly string[] = Object.keys(api).filter((k) => typeof (api as Record<string, unknown>)[k] === 'function' && isTransmitCall(k))
 const txMock = (k: string) => (api as unknown as Record<string, ReturnType<typeof vi.fn>>)[k]
 
-/** The transmit-capable api functions called since the last `clearTxApi`, with their counts. */
+/** The transmit-capable api functions called since the last `clearTxApi`, with their counts. The few a panel's own
+ *  control makes, read and kept (txReviewed.testkit: the radio line's Split and XIT, the Amplifier panel's buttons,
+ *  the Satellites view's uplink confirm), are not counted here; `reviewedCalls` reads those, and the sweep by
+ *  widget below holds each to the panel it is listed for. */
 function txApiCalls(): string[] {
-  return TX_API.filter((k) => txMock(k).mock.calls.length > 0).map((k) => `${k} ×${txMock(k).mock.calls.length}`)
+  return TX_API.filter((k) => !isReviewedPanelCall(k) && txMock(k).mock.calls.length > 0).map((k) => `${k} ×${txMock(k).mock.calls.length}`)
+}
+/** The reviewed calls made since the last `clearTxApi`, by name. */
+function reviewedCalls(): string[] {
+  return TX_API.filter((k) => isReviewedPanelCall(k) && txMock(k).mock.calls.length > 0)
 }
 function clearTxApi() {
   for (const k of TX_API) txMock(k).mockClear()
@@ -496,6 +504,8 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
 
   it('no widget, opened every way it opens, draws a transmit or stop control anywhere in the document', async () => {
     const found = new Set<string>()
+    /** The reviewed calls a press made from the panel each is listed for (txReviewed.testkit). */
+    const reviewedSeen = new Set<string>()
     const opened: string[] = []
     const portals = new Set<string>()
     for (const w of WIDGETS) {
@@ -531,6 +541,8 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
         if (document.body.querySelectorAll('*').length > before) opened.push(`${w.id}: ${nameOf(el).slice(0, 30)}`)
         for (const x of txControls(w.id, document.body)) found.add(x)
         for (const x of txApiCalls()) found.add(`${w.id} called ${x}`)
+        // A reviewed call comes only from the panel it is listed for: from any other it is a finding like any call.
+        for (const k of reviewedCalls()) (reviewedFor(w.id, k) ? reviewedSeen : found).add(`${w.id} called ${k}`)
         clearTxApi()
         // Anything added to <body> beside what was there before the press is a portal.
         for (const root of document.body.children) if (!roots.has(root) && root !== container) portals.add(`${w.id}: ${root.tagName.toLowerCase()}${root.getAttribute('role') ? `[role=${root.getAttribute('role')}]` : ''}.${root.className || '-'} under "${openedBy.get(root) ?? nameOf(el).slice(0, 20)}"`)
@@ -540,6 +552,12 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     expect(opened.length, 'no press opened anything: the sweep read only what the registry sweep reads').toBeGreaterThan(3)
     expect(opened.some((o) => o.startsWith('spotsBoard')) && opened.some((o) => o.startsWith('neededBoard')) && opened.some((o) => o.startsWith('pota'))).toBe(true)
     expect([...found]).toEqual([])
+    // The allowance is READ, not assumed: each reviewed call this sweep can reach was made, from its own panel
+    // and no other. Two are out of this fixture's reach: the Satellites view's uplink confirm needs a pass in hand,
+    // and the radio line's MSK144 period picker is drawn in MSK144 alone.
+    const OUT_OF_REACH = ['confirmSatUplink', 'setMsk144Period']
+    const reachable = PANEL_TX_REVIEWED.filter((r) => !r.calls.some((c) => OUT_OF_REACH.includes(c))).flatMap((r) => r.widgets.flatMap((w) => r.calls.map((c) => `${w} called ${c}`)))
+    expect([...reviewedSeen].sort()).toEqual(reachable.sort())
     // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:
     // FT Band Activity's Hide calls filter menu and the radio line's two menus (each a Radix menu with its focus
     // guard), opened through the app's one non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and

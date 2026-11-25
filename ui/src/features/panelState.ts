@@ -219,6 +219,11 @@
 // that are frame are therefore not "hideable, correctly" any more: they are not representable. The
 // decode windows and the rosters remain panes that start a transmission and may be hidden.
 //
+// AND WHAT A VOCABULARY MAY HOLD IS AN ALLOW-LIST (features/paneVocabulary.manifest): every id of every
+// vocabulary below is written out there, and a test holds the two equal. A word guard reads whole
+// words and walks past `pttButton` or `txMacros`; a list does not. A new pane id is therefore always
+// a visible one-line change in a file that is read for transmit safety.
+//
 // ENFORCEMENT — two guards, and neither is the rule on its own:
 //   · the NAME backstop (panelState.test.ts, driven by ALL_PANEL_VOCABULARIES at the foot
 //     of this file) — no vocabulary may contain an id NAMED for a stop control. It reads
@@ -1124,8 +1129,8 @@ export const OPERATE_PANEL_IDS = [
   // Needed on this band (features/widgets/ft/NeededBand): the stations decoded now that fill a need on the
   // dial's band. A SENDER like the decode windows (a double-click works a card, the roster's own call), and
   // its hide ends nothing, so it carries no note. Only FT's board frame draws it (features/widgets/ft/ftBoards):
-  // with no entry in the record it follows the factory board width by width, and the cockpit's pop-out, which
-  // keeps the old cockpit, lists it nowhere.
+  // with no entry in the record it follows the factory board width by width (the pop-out draws the same
+  // frame); the cockpit as it stood before the frame lists it nowhere.
   'neededBand',
   'stations',
   'txmeters',

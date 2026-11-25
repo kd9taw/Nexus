@@ -18,7 +18,18 @@
 //     frame they stand in (SENDER_CONTEXTS below, each named with the handler it carries), built by the
 //     cockpit, which is frame chrome and is NOT reachable from here. So the contexts are on the graph, the
 //     cockpits and the api's transmit calls are not, and outside its frame a sender has no handler at all.
-//   · It is shown to FIRE: pointed at frame chrome, the same reading finds the transmit calls it imports.
+//   · THE SETTINGS RECORD IS A TRANSMIT SURFACE TOO. It holds the transmit gate's own keys (the licence class,
+//     the watchdog, the PTT method, the power limits, the beacon, the JS8 auto-reply, the macros), and
+//     `setSettings` writes the whole record. So `setSettings` is transmit-capable here, the settings seam
+//     (settings/patch) is a boundary like the api module, and the ONE module a panel may reach it through is
+//     the panel-side writer (settings/panelSettings), which writes an allow-list of keys and no other.
+//   · WHAT IS TRANSMIT-CAPABLE IS EXHAUSTIVE: every api function is classified one way or the other
+//     (features/boards/txApi.classified.test.ts), so a new one cannot be on the safe side unread.
+//   · THE ON-GRAPH CASES ARE NAMED, EACH WITH WHY (`REVIEWED_ON_GRAPH`): a module a panel reaches that imports
+//     a transmit-capable call, read and kept, with the widgets it stands in and where those may stand. A new
+//     one is red; one that is no longer there is red too.
+//   · It is shown to FIRE: pointed at frame chrome, the same reading finds the transmit calls it imports, and
+//     a planted import of each call a name alone would miss is caught.
 //
 // WHAT IT DOES NOT COMPUTE. What an element a cockpit builds and hands its board holds: those panes are
 // the cockpit's own JSX, and what they DRAW is read by the render sweeps (registry.test.tsx,
@@ -29,11 +40,18 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { TX_CALLS_REVIEWED, isTransmitCall } from '../boards/txApi.testkit'
 import { reachableFrom, readModule, type ModuleInfo } from './importGraph.testkit'
+import { PLACEABLE } from './placeable.manifest'
+import { PANEL_TX_REVIEWED } from '../boards/txReviewed.testkit'
+import { PANEL_SETTINGS_KEYS } from '../../settings/panelSettings'
 
 const SRC = resolve(process.cwd(), 'src')
 const at = (rel: string) => resolve(SRC, rel)
 const rel = (file: string) => file.slice(SRC.length + 1)
 const API = at('api.ts')
+/** The settings seam: it writes the whole settings record. A boundary like the api module. */
+const SETTINGS_SEAM = at('settings/patch.ts')
+/** The one module a panel may reach the settings seam through: an allow-list of keys (see its header). */
+const PANEL_SETTINGS = at('settings/panelSettings.ts')
 
 /** Where every placeable panel's code starts: the registry (both source lists, each entry's component, the
  *  box bodies' registry) and the view every host draws a widget through. */
@@ -72,6 +90,9 @@ const BACKEND_READS_REVIEWED: ReadonlyArray<[file: string, why: string]> = [
   ['remote-native/stream-input.ts', 'listens for the watched-stream event'],
 ]
 
+/** The on-graph cases, read and kept (features/boards/txReviewed.testkit: the list the safety tests share). */
+const REVIEWED_ON_GRAPH = PANEL_TX_REVIEWED.map((r) => ({ ...r, imports: r.calls }))
+
 interface Breach {
   file: string
   what: string
@@ -83,6 +104,8 @@ function breachesOf(info: ModuleInfo): string[] {
   const out: string[] = []
   for (const imp of info.imports) {
     if (imp.spec === '') out.push('a dynamic import whose target cannot be read')
+    // The settings seam, from anywhere but the panel-side writer: the whole settings record.
+    if (imp.file === SETTINGS_SEAM && info.file !== PANEL_SETTINGS) out.push('imports the settings seam (settings/patch), which writes the whole settings record')
     if (imp.file !== API) continue
     if (imp.whole) out.push(`takes the api module whole${imp.namespace ? ` (as ${imp.namespace})` : ''}`)
     for (const name of imp.names.filter(isTransmitCall)) out.push(`imports ${name} from the api module`)
@@ -92,7 +115,10 @@ function breachesOf(info: ModuleInfo): string[] {
   return out
 }
 
-const graph = reachableFrom(ROOTS, new Set([API]))
+const graph = reachableFrom(ROOTS, new Set([API, SETTINGS_SEAM]))
+/** The boundaries themselves are not panel code: they are what the walk stops at. */
+const BOUNDARY = new Set([API, SETTINGS_SEAM])
+const reviewed = (file: string, what: string) => REVIEWED_ON_GRAPH.some((r) => r.file === file && r.imports.some((n) => what === `imports ${n} from the api module`))
 
 describe('the transmit seam: no placeable panel\'s code can reach a transmit command', () => {
   it('reads a graph worth reading: the registry\'s panels, their panes and the api module at its edge', () => {
@@ -105,8 +131,35 @@ describe('the transmit seam: no placeable panel\'s code can reach a transmit com
 
   it('no module a panel can reach imports a transmit-capable call, takes the api whole, or calls the backend by itself', () => {
     const breaches: Breach[] = []
-    for (const [file, { info, via }] of graph) for (const what of breachesOf(info)) breaches.push({ file: rel(file), what, via: via.map(rel) })
+    for (const [file, { info, via }] of graph) {
+      if (BOUNDARY.has(file)) continue
+      for (const what of breachesOf(info)) if (!reviewed(rel(file), what)) breaches.push({ file: rel(file), what, via: via.map(rel) })
+    }
     expect(breaches).toEqual([])
+  })
+
+  it('the reviewed on-graph cases are exactly the ones on the graph: each still imports what it names, and nothing more', () => {
+    for (const r of REVIEWED_ON_GRAPH) {
+      expect(graph.has(at(r.file)), `${r.file} is no longer reachable from a panel: take it off the list`).toBe(true)
+      const found = breachesOf(readModule(at(r.file)))
+      expect(found.sort(), r.file).toEqual(r.imports.map((n) => `imports ${n} from the api module`).sort())
+      expect(r.why.length, r.file).toBeGreaterThan(40)
+      for (const w of r.widgets) {
+        const line = PLACEABLE.find((e) => e.id === w)
+        expect(line, `${r.file}: "${w}" is not a placeable panel`).toBeDefined()
+        expect(line!.transmits, `${w} is a sender`).toBe('never')
+        if (r.neverFree) expect(line!.frames !== 'any' && !line!.frames.includes('free'), `${w} may stand on a free board`).toBe(true)
+      }
+    }
+  })
+
+  it('a panel reaches the settings only through the panel-side writer and its allow-list', () => {
+    const importers = [...graph.values()].filter(({ info }) => info.imports.some((i) => i.file === SETTINGS_SEAM)).map(({ info }) => rel(info.file))
+    expect(importers).toEqual(['settings/panelSettings.ts'])
+    // …and no reachable module takes `setSettings` or `getSettings`' writing twin from the api module itself.
+    const writers = [...graph.values()].filter(({ info }) => !BOUNDARY.has(info.file) && info.imports.some((i) => i.file === API && i.names.some((n) => ['setSettings', 'resetSettings', 'importSettingsBundle'].includes(n)))).map(({ info }) => rel(info.file))
+    expect(writers).toEqual([])
+    expect(PANEL_SETTINGS_KEYS.length).toBeGreaterThan(0)
   })
 
   it('no frame chrome is on a panel\'s graph: a panel cannot import a cockpit, a strip or a dock', () => {
@@ -144,6 +197,20 @@ describe('the reading fires on frame chrome (control)', () => {
     const names = new Set<string>()
     for (const { info } of chrome.values()) for (const imp of info.imports) if (imp.file === API) for (const n of imp.names.filter(isTransmitCall)) names.add(n)
     for (const n of ['haltTx', 'setTxEnabled', 'setTune', 'callStation', 'overrideNextTx']) expect(names.has(n), n).toBe(true)
+  })
+
+  it('FIRES: a planted import of each call a name alone would miss is caught, and so is the settings seam', () => {
+    const planted = (spec: string, file: string, names: string[]): ModuleInfo => ({ file: at('features/widgets/ft/Planted.tsx'), text: '', imports: [{ file, spec, names, whole: false }] })
+    for (const n of ['setRfPower', 'setRigFunc', 'js8AnswerReply', 'setBothOffsets', 'rttySetAuto', 'confirmSatUplink', 'ampCommand', 'rttySetLatched', 'pskSetLatched', 'setSettings', 'setLicenseClass', 'haltTx']) {
+      expect(breachesOf(planted('../../../api', API, [n])), n).toEqual([`imports ${n} from the api module`])
+    }
+    expect(breachesOf(planted('../../../settings/patch', SETTINGS_SEAM, ['patchSettings']))).toEqual(['imports the settings seam (settings/patch), which writes the whole settings record'])
+    // A read, and moving the rig, are not caught.
+    expect(breachesOf(planted('../../../api', API, ['getSettings', 'setFrequency', 'workSpot']))).toEqual([])
+    // A reviewed case covers its own file and its own call, and no other.
+    expect(reviewed('components/SplitControl.tsx', 'imports setSplit from the api module')).toBe(true)
+    expect(reviewed('components/SplitControl.tsx', 'imports haltTx from the api module')).toBe(false)
+    expect(reviewed('features/widgets/ft/RadioLine.tsx', 'imports setSplit from the api module')).toBe(false)
   })
 
   it('the rule names every call the reviewed list holds, and the plain ones', () => {
