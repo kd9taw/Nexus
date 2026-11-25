@@ -94,7 +94,7 @@ import { ShackFilesSave } from './ShackFilesSave'
 import { pollSingleFlight } from '../singleFlight'
 import { t } from '../i18n'
 // The 15 transmittable modes, their rasters and their exact key-down seconds. A pure
-// module because Settings ▸ Digital ▸ SSTV picks the DEFAULT mode from the same rows —
+// module because Settings ▸ SSTV picks the DEFAULT mode from the same rows —
 // see its header for why that is not a second hand-written table.
 import { fskIdSeconds, MODE_BY_SLUG, SSTV_RX_MODES, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvModes'
 
@@ -208,15 +208,15 @@ interface Props {
   theme?: string
   /** Wheel sensitivity (Settings) — how much scroll one tuning step costs on the readout. */
   wheelSensitivity?: number
-  /** Settings ▸ Digital ▸ SSTV — default transmit mode: a `sstvModes.ts` slug, or
+  /** Settings ▸ SSTV — default transmit mode: a `sstvModes.ts` slug, or
    *  'auto'/undefined to keep the band-aware pick. */
   txModeDefault?: string
-  /** Settings ▸ Digital ▸ SSTV: append the operator's callsign as an FSK ID burst
+  /** Settings ▸ SSTV: append the operator's callsign as an FSK ID burst
    *  after each transmitted picture (default off). Read here for ONE reason — the
    *  key-down time this screen quotes before Send must include it. The burst itself
    *  is appended in Rust, inside `sstv_send`, where no webview path can bypass it. */
   txFskId?: boolean
-  /** Settings ▸ Digital ▸ SSTV — transmit power, percent. null/undefined = leave the
+  /** Settings ▸ SSTV — transmit power, percent. null/undefined = leave the
    *  rig's power alone (the shipped behaviour). */
   txPowerPct?: number | null
   /** Apply a snapshot returned by a command without waiting for the poll. */
@@ -231,7 +231,7 @@ interface Props {
   /** The app's own tune on opening (`sstvTuneOnOpen`: machinery provenance, so the channel is
    *  never remembered as the operator's Phone dial). Absent ⇒ no tune on opening. */
   onTuneOnOpen?: (dialMhz: number, band: string, mode: string) => void
-  /** Settings ▸ Digital ▸ SSTV ▸ tune to the band's SSTV frequency when SSTV opens (#451, default
+  /** Settings ▸ SSTV ▸ tune to the band's SSTV frequency when SSTV opens (#451, default
    *  off): each entry tunes to [`sstvChannelOnOpen`]'s channel through `onTuneOnOpen`. Undefined
    *  = not known yet (the settings still loading): an entry waits for the answer. */
   tuneOnOpen?: boolean
@@ -451,7 +451,7 @@ export function sstvChannelForDial(plan: BandChannel[], dialMhz?: number): BandC
   return Math.abs(nearest.dialMhz - dialMhz) <= within ? nearest : null
 }
 
-/** #451: where Settings ▸ Digital ▸ SSTV ▸ "Tune to the band's SSTV frequency when SSTV opens"
+/** #451: where Settings ▸ SSTV ▸ "Tune to the band's SSTV frequency when SSTV opens"
  * moves the dial on entering the screen, or null to leave it.
  *
  * The band's own SSTV channel: the plan row named for the band alone ("20m", not "20m-alt"),
@@ -779,7 +779,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // as the Phone cockpit's slider. Deliberately not read back from CAT: no rig reports
   // drive reliably, and a wrong read-back here would move the operator's power for them.
   const [txPower, setTxPower] = useState(100)
-  // Settings ▸ Digital ▸ SSTV seeds that slider. Tracks whether the operator has since
+  // Settings ▸ SSTV seeds that slider. Tracks whether the operator has since
   // dragged it, because a drag already reached the rig and must not be re-sent at Send.
   //
   // ⚠️ THIS EFFECT MUST NOT CALL setRfPower. Opening a screen may not move the operator's

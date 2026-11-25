@@ -5,8 +5,9 @@
 // straight back into the box. So the comma a parse drops could never be typed ("W1ABC," came back
 // as "W1ABC" and the next call glued on: "W1ABCK2DEF"), and neither could a space in the
 // quick-reply chips, which trim each entry ("TNX QSO" came back as "TNXQSO"). A pasted list always
-// worked, because it arrives in one change. The six, all on Settings ▸ Digital: APRS-IS Watched
-// calls, the digipeater path, JS8 Groups, and the Chat, QSO and Band / CQ quick-reply chips.
+// worked, because it arrives in one change. The six: APRS-IS Watched calls and the digipeater path
+// (Settings ▸ APRS), JS8 Groups (Settings ▸ JS8), and the Chat, QSO and Band / CQ quick-reply chips
+// (Settings ▸ FT8 / FT4).
 //
 // Each box now keeps the operator's own text while they type and parses it on EVERY change, so a
 // Save that never leaves the box still saves what is in it. (The Blocked-callsigns box, whose
@@ -82,7 +83,8 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-async function openDigital() {
+/** The panel, open on the tab that holds `f`'s fieldset. */
+async function openFor(f: Field) {
   render(
     <SettingsPanel
       activeRadioId={0}
@@ -97,8 +99,8 @@ async function openDigital() {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
-  await screen.findByText('Transmit speed') // the tab has rendered once a JS8 control is up
+  fireEvent.click(await screen.findByRole('tab', { name: TAB_OF[f.fieldset] }))
+  await waitFor(() => expect(document.getElementById(f.fieldset)).not.toBeNull())
 }
 
 interface Field {
@@ -120,6 +122,8 @@ const FIELDS: Field[] = [
   { name: 'the Band / CQ chips', fieldset: 'settings-quick-reply-macros', label: 'Band / CQ', typed: 'CQ POTA,73 to all', expected: ['CQ POTA', '73 to all'], saved: (s) => s.macros.band },
 ]
 const byName = (name: string) => FIELDS.find((f) => f.name === name)!
+/** The Settings tab each fieldset is on. */
+const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 / FT4' }
 
 /** The text box a field's label names, inside that field's own fieldset. */
 function box(f: Field): HTMLInputElement {
@@ -161,7 +165,7 @@ async function pressEnter(input: HTMLInputElement): Promise<Settings> {
 
 describe('#370 the six list fields take a typed separator', () => {
   it.each(FIELDS)('$name: typed one key at a time, the separator stays in the box', async (f) => {
-    await openDigital()
+    await openFor(f)
     const input = box(f)
     input.focus()
     clear(input)
@@ -170,7 +174,7 @@ describe('#370 the six list fields take a typed separator', () => {
   })
 
   it.each(FIELDS)('$name: Enter, without leaving the box, saves the list that was typed', async (f) => {
-    await openDigital()
+    await openFor(f)
     const input = box(f)
     input.focus()
     clear(input)
@@ -181,7 +185,7 @@ describe('#370 the six list fields take a typed separator', () => {
 
 describe('#370 each field parses as it did', () => {
   it('Watched calls and the path are upper-cased and trimmed; typing in lower case saves the same', async () => {
-    await openDigital()
+    await openFor(byName('APRS-IS Watched calls'))
     const calls = box(byName('APRS-IS Watched calls'))
     calls.focus()
     typeInto(calls, 'w1abc, k2def-9 ,')
@@ -196,7 +200,7 @@ describe('#370 each field parses as it did', () => {
   })
 
   it('JS8 Groups are upper-cased and take one leading @, typed with or without it', async () => {
-    await openDigital()
+    await openFor(byName('JS8 Groups'))
     const groups = box(byName('JS8 Groups'))
     groups.focus()
     typeInto(groups, 'ares, @@skcc ,,')
@@ -204,7 +208,7 @@ describe('#370 each field parses as it did', () => {
   })
 
   it('the chips are trimmed and nothing else: never upper-cased', async () => {
-    await openDigital()
+    await openFor(byName('the Chat chips'))
     const chat = box(byName('the Chat chips'))
     chat.focus()
     clear(chat)
@@ -213,7 +217,7 @@ describe('#370 each field parses as it did', () => {
   })
 
   it('an emptied digipeater path is saved empty, which means direct, no digipeaters', async () => {
-    await openDigital()
+    await openFor(byName('the digipeater path'))
     const path = box(byName('the digipeater path'))
     expect(path.value, 'the stored path shows first').toBe('WIDE1-1, WIDE2-1')
     path.focus()
@@ -222,7 +226,7 @@ describe('#370 each field parses as it did', () => {
   })
 
   it('a pasted list, one change, still saves as it always did', async () => {
-    await openDigital()
+    await openFor(byName('APRS-IS Watched calls'))
     const calls = box(byName('APRS-IS Watched calls'))
     calls.focus()
     fireEvent.change(calls, { target: { value: 'W1ABC, K2DEF' } })
@@ -232,12 +236,14 @@ describe('#370 each field parses as it did', () => {
 
 describe('#370 leaving the box shows the list as it was read', () => {
   it('the typed text gives way to the parsed list, joined the one way', async () => {
-    await openDigital()
+    await openFor(byName('JS8 Groups'))
     const groups = box(byName('JS8 Groups'))
     groups.focus()
     typeInto(groups, 'ares,skcc')
     fireEvent.blur(groups)
     expect(groups.value).toBe('@ARES, @SKCC')
+    fireEvent.click(screen.getByRole('tab', { name: 'FT8 / FT4' }))
+    await waitFor(() => expect(document.getElementById('settings-quick-reply-macros')).not.toBeNull())
     const chat = box(byName('the Chat chips'))
     chat.focus()
     clear(chat)

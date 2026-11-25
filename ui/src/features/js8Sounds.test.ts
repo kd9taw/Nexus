@@ -170,7 +170,7 @@ describe('the sound a sound plays: the operator’s WAV file, else the built-in 
     await playJs8Sound('cq')
     await playJs8Sound('hb', '/home/op/sounds/hb.wav')
     expect(said()).toEqual([
-      'A JS8 sound did not play: its output is a device your radio transmits from, and a sound there could key the radio on VOX. Choose another output in Settings ▸ Digital ▸ JS8 ▸ Sounds.',
+      'A JS8 sound did not play: its output is a device your radio transmits from, and a sound there could key the radio on VOX. Choose another output in Settings ▸ JS8 ▸ Sounds.',
     ])
     expect(play, 'asked once per sound, never again elsewhere').toHaveBeenCalledTimes(2)
     await playJs8Sound('cq', null, true)
@@ -184,12 +184,12 @@ describe('the sound a sound plays: the operator’s WAV file, else the built-in 
     play.mockRejectedValue('txDefault')
     await playJs8Sound('cq', null, true)
     expect(said()[0]).toBe(
-      'A JS8 sound did not play: a TX audio device (the station’s, or a radio profile’s that has none) is set to the system default output, so a sound there could key a radio on VOX. Choose a specific output in Settings ▸ Digital ▸ JS8 ▸ Sounds.',
+      'A JS8 sound did not play: a TX audio device (the station’s, or a radio profile’s that has none) is set to the system default output, so a sound there could key a radio on VOX. Choose a specific output in Settings ▸ JS8 ▸ Sounds.',
     )
     play.mockRejectedValue('txUnsure')
     await playJs8Sound('cq', null, true)
     expect(said()[1]).toBe(
-      'A JS8 sound did not play: Nexus cannot tell its output apart from a device your radio transmits from. The sound server’s default output may be the radio’s sound card, and Nexus cannot see where a device set up in ~/.asoundrc, or another custom ALSA device, sends its sound. Choose the sound card to play on by its card name in Settings ▸ Digital ▸ JS8 ▸ Sounds, and set the radio’s TX audio to its own, different card by its card name too.',
+      'A JS8 sound did not play: Nexus cannot tell its output apart from a device your radio transmits from. The sound server’s default output may be the radio’s sound card, and Nexus cannot see where a device set up in ~/.asoundrc, or another custom ALSA device, sends its sound. Choose the sound card to play on by its card name in Settings ▸ JS8 ▸ Sounds, and set the radio’s TX audio to its own, different card by its card name too.',
     )
     expect(said().some((m) => m.includes('its output is a device your radio transmits from')), 'not called a TX device').toBe(false)
   })

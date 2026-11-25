@@ -103,7 +103,7 @@ const sectionOf = (el: HTMLElement) =>
 describe('the SSTV section', () => {
   it('renders every control under the SSTV legend on the Digital tab', async () => {
     renderPanel()
-    await openTab('Digital')
+    await openTab('SSTV')
     for (const label of [
       'Start receiving when SSTV opens',
       'ISS SSTV auto-arm',
@@ -123,17 +123,16 @@ describe('the SSTV section', () => {
     expect(screen.queryByText('ISS SSTV auto-arm')).toBeNull()
   })
 
-  it('SSTV sits beside the other per-mode sections, between RTTY and APRS', async () => {
+  it('SSTV sits among the other mode tabs, between JS8 and APRS, under its own legend', async () => {
+    // The Digital tab split into one tab per mode screen: SSTV's neighbours are the mode tabs now,
+    // not other sections on one page.
     renderPanel()
-    await openTab('Digital')
+    await openTab('SSTV')
     const legends = [...document.querySelectorAll('fieldset legend')].map((l) => l.textContent)
-    expect(legends).toContain('SSTV')
-    expect(legends).toContain('RTTY')
-    expect(legends).toContain('APRS')
-    // Order is load-bearing: registry.test.ts compares the registry array against the panel's
-    // source order per tab, so a JSX move without a registry move publishes a wrong manual.
-    expect(legends.indexOf('RTTY')).toBeLessThan(legends.indexOf('SSTV'))
-    expect(legends.indexOf('SSTV')).toBeLessThan(legends.indexOf('APRS'))
+    expect(legends).toEqual(['SSTV'])
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    expect(tabs.indexOf('JS8')).toBe(tabs.indexOf('SSTV') - 1)
+    expect(tabs.indexOf('APRS')).toBe(tabs.indexOf('SSTV') + 1)
   })
 
   it('the receive switch defaults ON, and the ISS one OFF', async () => {
@@ -142,7 +141,7 @@ describe('the SSTV section', () => {
     // key must read as ON (`!== false`, never `!!`). The ISS arm touches the rig, so it stays
     // opt-in.
     renderPanel()
-    await openTab('Digital')
+    await openTab('SSTV')
     const rx = (await screen.findByText('Start receiving when SSTV opens'))
       .closest('label')
       ?.querySelector('button')
@@ -155,7 +154,7 @@ describe('the SSTV section', () => {
     // A power default of 100 would take an operator whose rig sits at 20 W for a reason to full
     // power on their first Send after upgrading. Blank means Nexus never issues the command.
     renderPanel()
-    await openTab('Digital')
+    await openTab('SSTV')
     const mode = (await screen.findByText('Transmit mode'))
       .closest('label')
       ?.querySelector('select') as HTMLSelectElement
@@ -181,7 +180,7 @@ describe('the SSTV section', () => {
   // mode near their TX watchdog must not have their over grow because they updated.
   it('the callsign burst is offered in the transmitting group and is OFF by default', async () => {
     renderPanel()
-    await openTab('Digital')
+    await openTab('SSTV')
     const toggle = (await screen.findByText(EN['settings.sstv.fskId.label']))
       .closest('label')
       ?.querySelector('button[role="switch"]') as HTMLButtonElement

@@ -196,14 +196,14 @@ What's on the board:
 - **Collections and personal bests.**
 
 Some feats read your station power (from
-[Settings ▸ Digital](settings-reference.md#digital-ft8ft4)) — set it to
+[Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)) — set it to
 unlock the miles-per-watt and QRP feats.
 
 ### Optional weekly streak
 
 Off by default: a gentle **"weeks on the air"** counter (never a daily streak,
 never a penalty for a break). Enable it under Journey in
-[Settings ▸ Digital](settings-reference.md#digital-ft8ft4).
+[Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
 
 ![The Journey hero card: level badge, XP bar, QSO count and a weeks-on-the-air count, with a Share button at the right.](../img/manual/journey-streak.webp)
 

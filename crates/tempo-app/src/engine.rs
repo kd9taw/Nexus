@@ -8401,7 +8401,8 @@ impl Engine {
             return Err(format!(
                 "{} is a beacon — it transmits your callsign, grid and power on a \
                  schedule, and has no QSO sequence. Set the transmit percentage in \
-                 Settings ▸ Modes, or switch to FT8, FT4, Q65 or FST4 to work stations.",
+                 Settings ▸ Weak-signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
+                 or FST4 to work stations.",
                 tier.label()
             ));
         }
@@ -11114,8 +11115,8 @@ impl Engine {
             Tier::Ft4 => "FT4",
             _ => "",
         };
-        // JS8 reads the operator's own frequency list when there is one (Settings ▸ Digital ▸
-        // JS8), JS8Call's table otherwise.
+        // JS8 reads the operator's own frequency list when there is one (Settings ▸ JS8),
+        // JS8Call's table otherwise.
         let mut plan = if tier == Tier::Js8 {
             crate::bandplan::js8_plan_from(self.settings.js8_frequencies.as_deref())
         } else {
@@ -11134,8 +11135,8 @@ impl Engine {
         // can actually check. Operator-confirmed 2026-09-14. See `bandplan::is_us_callsign`.
         //
         // Applied BEFORE the operator's overrides, so
-        // Settings ▸ Frequencies still wins, and a band pick lands on exactly this row (the
-        // Digital arm of `band_pick_default` reads `band_plan`).
+        // Settings ▸ FT8 / FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
+        // this row (the Digital arm of `band_pick_default` reads `band_plan`).
         if tier == Tier::Ft8 && !crate::bandplan::is_us_callsign(&self.settings.mycall) {
             if let Some(c) = plan.iter_mut().find(|c| c.band == "60m") {
                 c.dial_mhz = crate::bandplan::SIXTY_M_FT8_WORLDWIDE_MHZ;
@@ -12241,7 +12242,7 @@ impl Engine {
         self.sstv_tune_with_arming(dial_mhz, band, mode, true);
     }
 
-    /// The SSTV screen's own tune on opening (#451, Settings ▸ Digital ▸ SSTV ▸ tune to the band's
+    /// The SSTV screen's own tune on opening (#451, Settings ▸ SSTV ▸ tune to the band's
     /// SSTV frequency when SSTV opens): [`Self::sstv_tune`] — Phone claimed, the FM hold — but the
     /// APP's tune, not the operator's, and one that never arms Phone's Enable-TX latch. It declares machinery
     /// provenance ([`Self::machinery_tune`]'s), so the channel never enters the per-(band, mode)
@@ -22954,10 +22955,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // WSJT-X-style: switching the mode moves the rig to the NEW mode's dial for the
         // CURRENT band (FT8 14.074 → FT4 14.080; FT1 → the native plan), honoring any
-        // Settings ▸ Frequencies overrides — so you land where the new mode actually calls
-        // instead of being left on the old tier's frequency. In-band QSY (band unchanged),
-        // so the decode context is preserved. Companion mode tracks the upstream rig, so
-        // skip it there. (`band_plan()` is tier-aware off the just-set tier.)
+        // Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides — so you land where the new mode
+        // actually calls instead of being left on the old tier's frequency. In-band QSY (band
+        // unchanged), so the decode context is preserved. Companion mode tracks the upstream rig,
+        // so skip it there. (`band_plan()` is tier-aware off the just-set tier.)
         //
         // A HELD PASS OWNS THE DIAL (sat-FT plan, 2026-08-10): a tier flip mid-pass is a
         // TIMING/codec change — the bird's downlink is the only correct dial, and the
@@ -28333,7 +28334,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// Only ever an upgrade from disarmed; refuses once the operator has
     /// explicitly stopped the decoder this session, and refuses for good when
-    /// Settings ▸ Digital ▸ PSK ▸ "Start receiving when PSK opens" is off. The
+    /// Settings ▸ Keyboard modes ▸ PSK ▸ "Start receiving when PSK opens" is off. The
     /// policy lives here rather than in the view so it survives a remount and is
     /// testable without a webview. RX ONLY — arming the decoder cannot key
     /// anything (TX starts only from an explicit send behind `psk_tx_gate`).
@@ -30221,7 +30222,7 @@ contact yourself."
     /// explicitly stopped the receiver this session. The policy lives here rather than
     /// in the view so it survives a remount and is testable without a webview.
     ///
-    /// Settings ▸ Digital ▸ SSTV ▸ "Start receiving when SSTV opens" turns it off for
+    /// Settings ▸ SSTV ▸ "Start receiving when SSTV opens" turns it off for
     /// good, for the operator monitoring on a shared rig. That switch reaches ONLY this
     /// entry path: the Arm button and the ISS pass arm both call
     /// [`Engine::set_sstv_armed`], an explicit operator act, and are unaffected.

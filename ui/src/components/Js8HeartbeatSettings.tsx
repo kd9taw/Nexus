@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ JS8: the heartbeat-and-presence switches JS8Call 3.0.3 has, each at its
+// Settings ▸ JS8: the heartbeat-and-presence switches JS8Call 3.0.3 has, each at its
 // default — heartbeat networking (its Mode menu, off), heartbeats outside 500-1000 Hz (off), the
 // QSO pause (ON), the 55-minute acknowledgement rule (off) and not taking part in @ALLCALL (off).
 // Rendered inside the section's "Automatic transmissions" group, with the panel's own form and

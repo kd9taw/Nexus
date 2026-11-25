@@ -91,7 +91,7 @@ mod iota_list;
 /// JS8Call's API for other programs on this computer: TCP and UDP on 127.0.0.1, read-only, off
 /// until the operator turns a side on. What each line says is `tempo_app::engine::js8_api`.
 mod js8_api;
-/// Settings ▸ Digital ▸ JS8 ▸ Sounds: the OS picker for a sound's WAV file, and the sound played here
+/// Settings ▸ JS8 ▸ Sounds: the OS picker for a sound's WAV file, and the sound played here
 /// in Rust on the operator's output, never on a TX audio device. Desktop only.
 mod js8_sounds;
 /// Remote over this network on the PC an operator works from: its key for each station, pairing,
@@ -2462,10 +2462,10 @@ fn get_feed_health(health: State<'_, SharedHealth>) -> FeedHealth {
     read_feed_health(&health)
 }
 
-/// Each human DX-cluster node's standing, for Settings ▸ Spot Sources: the nodes built into this
-/// release and the operator's own, whether each is running and logged in, and why one is failing
-/// or skipped. Desktop only — the Remote page renders no Spot Sources section, and no Remote
-/// collection reads this.
+/// Each human DX-cluster node's standing, for Settings ▸ Services ▸ Integrations & Feeds (Spot
+/// Sources): the nodes built into this release and the operator's own, whether each is running
+/// and logged in, and why one is failing or skipped. Desktop only — the Remote page renders no
+/// Spot Sources section, and no Remote collection reads this.
 #[tauri::command]
 fn get_cluster_nodes() -> cluster_nodes::NodesView {
     cluster_nodes::view()
@@ -31546,8 +31546,8 @@ fn get_band_plan(
     state: State<'_, SharedEngine>,
 ) -> Result<Vec<tempo_app::bandplan::BandChannel>, String> {
     // Tier-aware (FT8/FT4 → the standard WSJT-X watering holes; FT1/DX1 →
-    // native plan) WITH the operator's Settings ▸ Frequencies overrides applied
-    // — the band picker must show the dials the engine will actually QSY to.
+    // native plan) WITH the operator's Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides
+    // applied — the band picker must show the dials the engine will actually QSY to.
     let eng = engine_lock(&state);
     let plan = eng.band_plan();
     Ok(plan)
@@ -31618,7 +31618,7 @@ fn get_licensed_band_plan(
                 OperatingMode::Keyboard,
             )
         } else if lower == "js8" {
-            // The operator's own JS8 list when there is one (Settings ▸ Digital ▸ JS8).
+            // The operator's own JS8 list when there is one (Settings ▸ JS8).
             (
                 tempo_app::bandplan::js8_plan_from(eng.settings().js8_frequencies.as_deref()),
                 OperatingMode::Digital,
@@ -31727,7 +31727,7 @@ fn work_spot_recall(
     Ok(eng.snapshot())
 }
 
-/// The SSTV screen's tune on opening (#451, Settings ▸ Digital ▸ SSTV, off by default): the strip
+/// The SSTV screen's tune on opening (#451, Settings ▸ SSTV, off by default): the strip
 /// pick's claim of Phone and QSY, as the APP's tune — `Engine::sstv_tune_on_open` declares
 /// machinery provenance, so the channel never becomes the operator's remembered Phone dial, and
 /// it refuses the ISS downlink and a dial a satellite pass owns. It never arms Phone's Enable-TX

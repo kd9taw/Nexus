@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -384,6 +384,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         focus does not move; the keyboard opens and closes it; a list forced over
                         the transmit buttons with no stop layer must be caught (control)
                         (ui/probe/areamenu-probe.mjs)
+  --desktop settings    Settings in the real app: every registry section, picked from the panel's
+                        search, lands in view on its tab; every screen's gear names where it goes
+                        and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
+                        eighteen tabs fit in nine languages; records each tab's scroll length
+                        (SETTINGS_PROBE_OUT) (ui/probe/settings-probe.mjs)
   --desktop journeys    the first-run journeys in the real app, at the CORE screens in the
                         dark and light themes: About you with both questions, "Two or more"
                         opening the radio setup once the second radio is saved, "Experienced"
@@ -469,13 +474,13 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop` and
-# `satblur` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
+# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
+# `satblur` and `settings` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings)
 
 SCENARIO='stream'
 SHARD=''
@@ -608,6 +613,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
+  [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
   [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi

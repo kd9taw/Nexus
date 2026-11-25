@@ -301,7 +301,7 @@ describe('a folded section shows only its heading (computed cascade)', () => {
   })
 
   it('folds the weak-signal group to its heading, and Show all opens all five modes', async () => {
-    renderPanel('digital', 'newToHobby')
+    renderPanel('weaksignal', 'newToHobby')
     const sheet = document.createElement('style')
     sheet.textContent = STYLES
     document.head.appendChild(sheet)

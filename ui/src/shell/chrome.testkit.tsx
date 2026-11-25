@@ -56,6 +56,7 @@ interface BarsProps extends Partial<ShellTx> {
   onTierChange?: (t: Tier) => void
   onOpenGuide?: () => void
   onOpenWalk?: () => void
+  onOpenSettings?: (where: string) => void
   field?: boolean
   onFieldChange?: (on: boolean) => void
   operator?: string
@@ -119,6 +120,7 @@ function chromeOf(p: BarsProps): ShellChrome {
     listenLevel: p.listenLevel,
     onOpenGuide: p.onOpenGuide ?? noop,
     onOpenWalk: p.onOpenWalk,
+    onOpenSettings: p.onOpenSettings,
     now: {
       snap: { radio, link, mycall: p.mycall ?? 'KD9TAW', mygrid: p.mygrid ?? 'EN52' } as unknown as ShellChrome['now']['snap'],
       prop: null,

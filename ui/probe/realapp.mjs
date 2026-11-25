@@ -3,7 +3,7 @@
 //
 // It serves the REAL app (index.html, main.tsx, App and every cockpit) with the app's own Vite config and src/api.ts
 // swapped for probe/waterfalls-api.ts (with probe/aprsmap-api.ts appended), as alarmcell-probe and topbarnow-probe do: every export the stub does not
-// answer answers `{}` (or `[]` on Phone and CW, whose boards read lists). The stub's snapshot takes a probe's own
+// answer answers `{}` (or `[]` on Phone and CW, whose boards read lists, and the zero of its declared type on Settings). The stub's snapshot takes a probe's own
 // radio fields from `probe.radio` in storage (waterfalls-api.ts), which is how a probe puts a radio on the air.
 // `server.ssrLoadModule` lets a probe read one of the app's own modules (src/analogFaces.ts) so a probe and its jsdom
 // twin judge with one definition.
@@ -47,6 +47,13 @@ export async function startApp(tag, { stub = '' } = {}) {
   const journey = { level: 1, xp: 0, xpIntoLevel: 0, xpForLevel: 100, totalQsos: 0, nextMilestone: null, firsts: [], ladders: [], collections: [], feats: [], bests: [],
     streak: { enabled: false, weeks: 0, activeThisWeek: false } }
   stubSrc += `\nexport async function getSatellites(): Promise<any> { return ${JSON.stringify(satellites)} }\nexport async function getJourney(): Promise<any> { return ${JSON.stringify(journey)} }\n`
+  // Settings' data-file rows (Logbook and Contesting tabs) format these four answers' counts and dates: `{}` crashes them.
+  stubSrc += `
+export async function getLotwUsersStatus(): Promise<any> { return { count: 214880, fetchedAt: 1795000000 } }
+export async function getFccStatesStatus(): Promise<any> { return { count: 761204, fetchedAt: 1795000000, generated: '2026-11-18' } }
+export async function getCtyStatus(): Promise<any> { return { count: 346, fetchedAt: 1795000000, generated: '2026-11-12', activeVer: 'VER20261112', installedVer: 'VER20261112' } }
+export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000 } }
+`
   if (stub) {
     // A command the stub already answers in one line (`getSatTrackStatus` → null) gives way to the probe's answer.
     for (const n of [...stub.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])) {
@@ -64,10 +71,21 @@ export async function startApp(tag, { stub = '' } = {}) {
   // A command that answers the snapshot answers the stub's, as txmeterspane-probe's stub does, so a click the probe
   // makes cannot blank the screen.
   const snapshotNames = new Set([...realSrc.matchAll(/^export (?:async )?function (\w+)\((?:(?!\nexport )[\s\S])*?\)\s*:\s*Promise<AppSnapshot>\s*\{/gm)].map((m) => m[1]))
+  // On Settings, every other answer is the zero of its declared type (a list `[]`, a nullable `null`, a string `''`):
+  // its Radio tab iterates the rig models and crashes on `{}`. Only there, so no other screen's probe changes. "There" is
+  // the Settings route, or Settings opened from another screen (a gear, a deep link: the hash stays the screen's), which
+  // the panel's own element on the page says: its first reads run once it is drawn.
+  const declared = new Map([...realSrc.matchAll(/^export (?:async )?function (\w+)\((?:(?!\nexport )[\s\S])*?\)\s*:\s*Promise<((?:(?!\nexport )[^{])*?)>\s*\{/gm)].map((m) => [m[1], m[2].trim()]))
+  const zeroOf = (n) => {
+    const t = declared.get(n) ?? ''
+    if (/\[\]$|^Array<|^ReadonlyArray</.test(t)) return '[]'
+    if (/\|\s*null$|^null\s*\|/.test(t)) return 'null'
+    return { string: "''", number: '0', boolean: 'false', void: 'undefined' }[t] ?? '{}'
+  }
   const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` +
     names.filter((n) => !own.has(n)).map((n) => snapshotNames.has(n)
       ? `export async function ${n}(..._a: unknown[]): Promise<any> { return snapshot }`
-      : `export async function ${n}(..._a: unknown[]): Promise<any> { return (globalThis as any).__DEFAULT_ARR ? [] : {} }`).join('\n')
+      : `export async function ${n}(..._a: unknown[]): Promise<any> { return (globalThis as any).__DEFAULT_ARR ? [] : location.hash.startsWith('#settings') || document.querySelector('.settings-panel') ? ${zeroOf(n)} : {} }`).join('\n')
   const swap = {
     name: `${tag}-probe-api`, enforce: 'pre',
     async resolveId(source, importer, opts) {

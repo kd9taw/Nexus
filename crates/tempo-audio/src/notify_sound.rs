@@ -1,4 +1,4 @@
-//! Notification sounds (JS8's: Settings ▸ Digital ▸ JS8 ▸ Sounds) played through an output the
+//! Notification sounds (JS8's: Settings ▸ JS8 ▸ Sounds) played through an output the
 //! operator picks, as JS8Call lets them pick one (its notification audio device), and NEVER through
 //! a device the station transmits from.
 //!

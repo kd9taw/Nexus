@@ -87,7 +87,7 @@ afterEach(cleanup)
 
 async function rrrSwitch(): Promise<HTMLButtonElement> {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
   const span = (await screen.findAllByText('Roger with RRR (not RR73)')).find((n) => n.classList.contains('settings-label'))!
   return span.closest('.settings-field')!.querySelector<HTMLButtonElement>('button[role="switch"]')!
 }

@@ -1,0 +1,222 @@
+// Settings in real Chrome: `scripts/browser-probe --desktop settings`.
+//
+// THE PROMISE (the redesign's Settings step: eighteen tabs, every deep link lands, a gear on every screen):
+//   1. EVERY SECTION IS REACHABLE. Each section of the registry (src/settings/registry.ts), picked from the panel's
+//      own search, ends with the panel on the tab the registry names and the section's anchor in view in the
+//      panel's scroller, a disclosure on the way opened. The few sections drawn only in a state the probe's stub
+//      cannot be in (CONDITIONAL below) are listed, not passed.
+//   2. EVERY GEAR LANDS. On every screen with a second row, the gear (shell/ShellBars `Gear`, src/settings/gear.ts)
+//      names where it goes and a click opens Settings there: the section in view on its tab, or the first tab for
+//      a screen with no section of its own. Not drawn on Settings or on Conditions (no second row).
+//   3. NOTHING SCROLLS SIDEWAYS. On every tab at 1366×768, 1920×1080 and 3440×1440, the panel's scroller and the
+//      tab rail are no wider than their boxes.
+//   5. THE GEAR IS THE ROW'S LAST FOLD. With room, it is a button in the row; where the row's line is full it is the
+//      Help menu's first item and putting it back would overflow the row (it never folds for nothing); either way
+//      the row's height and Stop TX's place are what they are with the gear taken out (it never pushes the
+//      transmit buttons down): on the Logbook at 1920×1080 in English (room), and on Field Day and POTA at
+//      1366×768 175 % in Russian, where the transmit row is at its tightest.
+//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab rail holds all eighteen tabs
+//      without scrolling or clipping (it wraps onto a second line until the tab list replaces it).
+// It also RECORDS each tab's scroll length in screens at the three sizes (`SETTINGS_PROBE_OUT`, JSON): the baseline
+// the redesigned frame is held to ("no tab scrolls further than today").
+//
+// THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
+// search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
+// so instead of passing.
+//
+// exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
+import { writeFile } from 'node:fs/promises'
+import { startApp, sleep } from './realapp.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, UWQHD } from './sizes.mjs'
+
+const SIZES = [FLOOR, FHD, UWQHD]
+const PIN = { 'nexus-ui-scale-mode': '100' }
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+/** Sections drawn only in a state the stub is not in, with why. Listed by the probe, never passed silently. */
+const CONDITIONAL = {
+  'this-computer': 'drawn only while this computer drives a station over the network',
+  'field-day': 'drawn only while one of the two Field Days is the picked contest',
+  'field-day-identity': 'drawn only while one of the two Field Days is the picked contest',
+}
+
+let code = 0
+const red = (msg) => { console.error(`settings-probe: RED ${msg}`); code = code || 1 }
+const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
+
+const app = await startApp('settings')
+const reg = await app.server.ssrLoadModule('/src/settings/registry.ts')
+const gear = await app.server.ssrLoadModule('/src/settings/gear.ts')
+const features = await app.server.ssrLoadModule('/src/features/registry.ts')
+const tabLabel = (id) => reg.SETTINGS_TABS.find((t) => t.id === id)?.label
+
+const DRAWN = `document.querySelector('.settings-tabs') && document.querySelectorAll('.settings-tabs [role=tab]').length`
+async function openSettings(size, storage = {}) {
+  const p = await app.openPage('settings', size, { ...PIN, ...storage })
+  if (!(await app.settle(p, DRAWN, 80, 300))) { never(`Settings never drew at ${size.w}×${size.h}`); return null }
+  await sleep(800)
+  return p
+}
+
+/** Where the panel is: its active tab, and whether section `id`'s anchor is in view in the scroller (and open). */
+const WHERE = (id) => `(() => {
+  const tab = document.querySelector('.settings-tabs [role=tab][aria-selected="true"]')?.textContent.trim() ?? null
+  const el = document.getElementById('settings-' + ${JSON.stringify(id)})
+  const sc = document.querySelector('.settings-scroll')
+  if (!el || !sc) return { tab, found: !!el, inView: false, open: null }
+  const a = el.getBoundingClientRect(), b = sc.getBoundingClientRect()
+  const toggle = el.querySelector(':scope > .settings-group-toggle')
+  return { tab, found: true, inView: a.top >= b.top - 2 && a.top < b.bottom - 8, open: toggle ? toggle.getAttribute('aria-expanded') === 'true' : null }
+})()`
+
+const record = { sizes: {}, conditional: {}, gear: {} }
+try {
+  try { await fetch(app.origin + '/src/main.tsx') } catch {}
+
+  // ── 1. every section, through the panel's search ──────────────────────────────────────────────
+  {
+    const p = await openSettings(FHD)
+    if (p) {
+      const pick = (label) => p.evaluate(`(async () => {
+        const box = document.querySelector('.settings-search-input')
+        if (!box) return 'no search box'
+        box.focus()
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        set.call(box, ${JSON.stringify(label)}); box.dispatchEvent(new Event('input', { bubbles: true }))
+        await new Promise((r) => setTimeout(r, 250))
+        const hit = [...document.querySelectorAll('.settings-search-hit')].find((h) => h.querySelector('.settings-search-hit-label')?.textContent.trim() === ${JSON.stringify(label)})
+        if (!hit) return 'no hit'
+        // The hit chooses on pointerdown (before the outside-click handler closes the list), as a real press does.
+        hit.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))
+        return 'ok'
+      })()`)
+      // The control: a label nobody has finds no hit, so "no hit" below can be told from a broken search.
+      if ((await pick('Zzqx no such setting')) !== 'no hit') red('control: a search for a label nobody has did not come back empty, so a missing section could not be seen')
+      for (const s of reg.SETTINGS_SECTIONS) {
+        const got = await pick(s.label)
+        // The panel scrolls to the section once its tab has drawn, smoothly: read until it is in view, up to 3 s.
+        let w = null
+        for (let i = 0; i < 12; i++) {
+          await sleep(250)
+          w = await p.evaluate(WHERE(s.id))
+          if (w.found && w.inView && (!s.advanced || w.open === true)) break
+        }
+        const want = tabLabel(s.tab)
+        if (CONDITIONAL[s.id] && !w.found) { record.conditional[s.id] = CONDITIONAL[s.id]; continue }
+        if (got !== 'ok') { red(`${s.id}: the search for "${s.label}" found ${got}`); continue }
+        if (w.tab !== want) red(`${s.id}: landed on the ${w.tab} tab, the registry names ${want}`)
+        else if (!w.found || !w.inView) red(`${s.id}: on ${want}, its anchor is ${w.found ? 'out of view' : 'not drawn'}`)
+        else if (s.advanced && w.open !== true) red(`${s.id}: its disclosure was not opened on the way`)
+      }
+      await p.close()
+    }
+  }
+
+  // ── 2. the gear on every screen ───────────────────────────────────────────────────────────────
+  for (const f of features.sectionFeatures()) {
+    const view = f.id
+    const p = await app.openPage(view, FHD, PIN)
+    if (!(await app.settle(p, `document.querySelector('header.shell-bar') ? 1 : null`, 80, 300))) { never(`${view} never drew`); await p.close(); continue }
+    await sleep(1000)
+    const g = await p.evaluate(`(() => { const b = document.querySelector('.shell-gear'); if (!b) return null
+      const tools = b.closest('.shell-tools'); return { label: b.getAttribute('aria-label'), first: tools?.firstElementChild === b, inTx: !!b.closest('.op-controls, [data-stop-control]') } })()`)
+    const noRow = view === 'settings' || view === 'connect'
+    if (noRow) { if (g) red(`${view}: a gear is drawn where none belongs`); await p.close(); continue }
+    if (!g) { red(`${view}: no gear in the second row`); await p.close(); continue }
+    // The stub's FT tier is FT8 (probe/waterfalls-api.ts): the operate screen's gear lands on FT8 and FT4.
+    const home = gear.settingsHomeFor(view, 'FT8')
+    if (g.label !== gear.gearLabel(home)) red(`${view}: the gear reads "${g.label}", it goes to ${home ?? 'Settings'} ("${gear.gearLabel(home)}")`)
+    if (!g.first || g.inTx) red(`${view}: the gear is not first in the screen tools, or sits in the transmit cluster`)
+    await p.evaluate(`document.querySelector('.shell-gear').click(); 1`)
+    await app.settle(p, DRAWN, 40, 300)
+    await sleep(900)
+    const w = await p.evaluate(WHERE(home ?? 'operator-radio'))
+    const want = home ? tabLabel(reg.resolveTarget(home).tab) : tabLabel('station')
+    record.gear[view] = { label: g.label, landed: w.tab, section: home }
+    const crash = await p.evaluate(`document.querySelector('.view-crash')?.textContent.slice(0, 200) ?? null`)
+    if (crash) red(`${view}: the gear opened Settings and it crashed: ${crash}`)
+    else if (w.tab !== want) red(`${view}: the gear opened the ${w.tab} tab, it names ${want}`)
+    else if (home && (!w.found || !w.inView)) red(`${view}: the gear opened ${want}, but ${home} is ${w.found ? 'out of view' : 'not drawn'}`)
+    await p.close()
+  }
+
+  // ── 5. the gear is the row's last fold ────────────────────────────────────────────────────────
+  for (const [view, size, locale, folds] of [['logbook', FHD, 'en', false], ['fieldDay', BELOW_FLOOR, 'ru', true], ['pota', BELOW_FLOOR, 'ru', true]]) {
+    const p = await app.openPage(view, size, { ...PIN, 'nexus.locale': locale })
+    if (!(await app.settle(p, `document.querySelector('.shell-row') ? 1 : null`, 80, 300))) { never(`${view} never drew`); await p.close(); continue }
+    await sleep(1500)
+    const m = await p.evaluate(`(() => { const row = document.querySelector('.shell-row'), gear = row.querySelector('.shell-gear')
+      const lines = new Set([...row.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => Math.round(c.getBoundingClientRect().top))).size
+      const stop = [...document.querySelectorAll('[data-stop-control]')].find((e) => !e.closest('.stop-layer'))?.getBoundingClientRect()
+      return { inRow: !!gear, fit: row.getAttribute('data-fit'), spare: row.clientWidth - row.scrollWidth, height: Math.round(row.getBoundingClientRect().height), lines, stopTop: stop ? Math.round(stop.top) : null } })()`)
+    const where = `${view} at ${size.name} in ${locale}`
+    if (!folds && !m.inRow) red(`${where}: the gear left the row although it has room (fit ${m.fit})`)
+    if (folds && m.inRow) red(`${where}: the gear is in a row that is at its tightest (fit ${m.fit}, ${m.height} px)`)
+    // The gear never moves the transmit buttons: with the gear taken out of the page, the row keeps its
+    // height and Stop TX its place. (Below the floor the row may wrap with or without the gear; that is
+    // the size's own, best effort, and not the gear's.)
+    const without = await p.evaluate(`(async () => { const s = document.createElement('style'); s.id = '__nogear'; s.textContent = '.shell-gear{display:none!important}'; document.head.appendChild(s)
+      await new Promise((r) => setTimeout(r, 600)); const row = document.querySelector('.shell-row')
+      const stop = [...document.querySelectorAll('[data-stop-control]')].find((e) => !e.closest('.stop-layer'))?.getBoundingClientRect()
+      const out = { height: Math.round(row.getBoundingClientRect().height), stopTop: stop ? Math.round(stop.top) : null }; s.remove(); return out })()`)
+    if (without.height !== m.height || without.stopTop !== m.stopTop)
+      red(`${where}: the gear moves the row: ${m.height} px tall with Stop TX at ${m.stopTop}, ${without.height} px and ${without.stopTop} without it`)
+    if (!m.inRow) {
+      // Folded: Help's first item names the screen's settings, and the row has no room for the 30 px button back.
+      const first = await p.evaluate(`(async () => { const help = document.querySelector('.shell-tools [aria-haspopup="menu"]')
+        help.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await new Promise((r) => setTimeout(r, 400))
+        const item = document.querySelector('[role=menuitem]')?.textContent.trim() ?? null
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return item })()`)
+      if (!first || first === 'null') red(`${where}: the gear folded but Help's first item is missing`)
+      if (m.spare >= 38) red(`${where}: the gear folded with ${m.spare} px to spare, room enough for it`)
+    }
+    record.gear[`fold ${where}`] = m
+    await p.close()
+  }
+
+  // ── 3. no sideways scroll on any tab, and each tab's length in screens ───────────────────────
+  for (const size of SIZES) {
+    const key = `${size.w}x${size.h}`
+    const p = await openSettings(size)
+    if (!p) continue
+    record.sizes[key] = {}
+    const tabs = await p.evaluate(`[...document.querySelectorAll('.settings-tabs [role=tab]')].map((b) => b.textContent.trim())`)
+    if (size === SIZES[0]) {
+      // The control: a planted 4000 px block must read as a sideways scroll.
+      const planted = await p.evaluate(`(() => { const sc = document.querySelector('.settings-scroll'); const d = document.createElement('div')
+        d.style.cssText = 'width:4000px;height:4px'; sc.appendChild(d); const wide = sc.scrollWidth > sc.clientWidth + 1; d.remove(); return wide })()`)
+      if (!planted) red('control: a planted 4000 px block did not read as a sideways scroll, so none could be seen')
+    }
+    for (let i = 0; i < tabs.length; i++) {
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
+      await sleep(700)
+      const m = await p.evaluate(`(() => { const sc = document.querySelector('.settings-scroll'), rail = document.querySelector('.settings-tabs')
+        return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
+      record.sizes[key][tabs[i]] = m.screens
+      if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
+      if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
+    }
+    await p.close()
+  }
+
+  // ── 4. the eighteen tabs in every language ────────────────────────────────────────────────────
+  for (const locale of LOCALES) {
+    const p = await openSettings(SIZES[0], { 'nexus.locale': locale })
+    if (!p) continue
+    const m = await p.evaluate(`(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
+      const tabs = [...rail.querySelectorAll('[role=tab]')]
+      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || t.scrollWidth > t.clientWidth + 1 }).map((t) => t.textContent.trim())
+      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, clipped, lines: new Set(tabs.map((t) => Math.round(t.getBoundingClientRect().top))).size } })()`)
+    record[`rail-${locale}`] = m
+    if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
+    if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
+    await p.close()
+  }
+} finally {
+  await app.stop()
+}
+
+if (Object.keys(record.conditional).length) console.log(`settings-probe: not drawn under the stub, by design: ${Object.entries(record.conditional).map(([k, v]) => `${k} (${v})`).join('; ')}`)
+for (const [size, tabs] of Object.entries(record.sizes)) console.log(`settings-probe: screens to scroll at ${size}: ${Object.entries(tabs).map(([t, n]) => `${t} ${n}`).join(' · ')}`)
+if (process.env.SETTINGS_PROBE_OUT) await writeFile(process.env.SETTINGS_PROBE_OUT, JSON.stringify(record, null, 2))
+console.log(code ? `settings-probe: exit ${code}` : 'settings-probe: every section and gear lands, nothing scrolls sideways, the tabs fit in nine languages')
+process.exit(code)

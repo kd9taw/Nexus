@@ -154,7 +154,7 @@ async function savedPayload(): Promise<Record<string, unknown>> {
 describe('Tune power — the fixed low level a tune-up keys at', () => {
   it('is reachable on the Digital tab and saves as a percent', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
     const input = await screen.findByLabelText(/Tune power/i)
     fireEvent.change(input, { target: { value: '10' } })
     clickSave()
@@ -166,7 +166,7 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     // because leaving a rig at 10 W for the rest of a session is worse than the bug it fixes.
     // A generic numeric coercion would have saved 0 here, which reads as "tune at zero power".
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
     const input = await screen.findByLabelText(/Tune power/i)
     fireEvent.change(input, { target: { value: '10' } })
     fireEvent.change(input, { target: { value: '' } })
@@ -179,7 +179,7 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     // 50%" while running 25% would key at 25% and think the setting was broken — or worse,
     // set it high believing it raises power for a tune.
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
     const field = (await screen.findByLabelText(/Tune power/i)).closest('.settings-field')!
     expect(field.textContent).toMatch(/lower|never raise|only.*down/i)
   })
@@ -190,7 +190,7 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     // the radio's value. The control: a station without it reads as it always did.
     const flex = "With the Flex native client, Tune is the radio's own carrier at the tune power set in SmartSDR"
     const row = async () => {
-      fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+      fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
       return (await screen.findByLabelText(/Tune power/i)).closest('.settings-field')!.textContent
     }
     renderPanel({ flexTune: { powerPct: 10, txTimeoutMs: 0 } } as RadioStatus)

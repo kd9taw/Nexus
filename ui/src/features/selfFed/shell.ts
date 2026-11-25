@@ -78,6 +78,8 @@ export interface ShellChrome {
   listenLevel?: { level: number; onCommit: (level: number) => Promise<unknown> }
   onOpenGuide: () => void
   onOpenWalk?: () => void
+  /** Open Settings at a section id (`''`: Settings plainly): the gear in the second row. */
+  onOpenSettings?: (where: string) => void
 
   // ── the NOW chips ────────────────────────────────────────────────────────────────────────────
   now: {

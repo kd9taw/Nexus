@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings ▸ Digital ▸ PSK ▸ JTTY — the JTTY receiver's opt-out, PSK's twin. JTTY is the Keyboard
+// Settings ▸ Keyboard modes ▸ PSK ▸ JTTY — the JTTY receiver's opt-out, PSK's twin. JTTY is the Keyboard
 // section's other modem, so its one form setting sits in the PSK section (the Digital tab is at
 // its section ceiling), findable by searching for JTTY. On by default, so an absent key reads as
 // on; a click turns it off and the save writes `jttyRxAutoArm: false` (the Rust side round-trips
@@ -83,7 +83,7 @@ async function openPsk(): Promise<HTMLFieldSetElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Keyboard modes' }))
   await screen.findByText('Start receiving when JTTY opens')
   const fs = document.getElementById('settings-psk')
   expect(fs, 'no <fieldset id="settings-psk">').not.toBeNull()
@@ -108,7 +108,7 @@ async function clickSave() {
   fireEvent.click(save)
 }
 
-describe('Settings ▸ Digital ▸ PSK ▸ JTTY', () => {
+describe('Settings ▸ Keyboard modes ▸ PSK ▸ JTTY', () => {
   it('is a JTTY group inside the PSK section, on by default, and a click saves it off', async () => {
     const fs = await openPsk()
     expect(within(fs).getByText('JTTY', { selector: '.settings-featgroup-title' })).toBeTruthy()

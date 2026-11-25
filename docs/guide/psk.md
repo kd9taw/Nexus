@@ -51,7 +51,7 @@ fading text is a real signal that the copy is getting hard. Its head carries:
 - **Arm RX / RX armed** — the decoder. Arming it starts the receiver and nothing else; it
   never keys the rig, and transmit is armed separately by the header's TX latch. It arms
   itself when you open the screen — switch **Start receiving when PSK opens** off in
-  [Settings ▸ Digital ▸ PSK](settings-reference.md#psk) to arm it by hand instead. If you
+  [Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk) to arm it by hand instead. If you
   turn it off yourself, that choice is remembered for the session rather than fought with
   every time you come back.
 - A **carrier** indicator that shows the AFC offset from where you netted. The AFC is
@@ -197,7 +197,7 @@ sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
 - **No auto-sequencer.** The FT and RTTY cockpits can run a QSO for you. PSK does not — you
   drive it.
 - **No dedicated PSK settings beyond the receive default.** There is one option
-  ([Settings ▸ Digital ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
+  ([Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
   the screen opens. Everything else is on this screen.
 - **One label in the app still calls PSK receive-only.** The PSK entry in
   [Settings ▸ App ▸ Features](settings-reference.md#features) ends "click a trace, read

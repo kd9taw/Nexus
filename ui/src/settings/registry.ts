@@ -25,8 +25,7 @@
 // tab a section currently sits on, so moving a section between tabs is a one-word data edit
 // that breaks no link. Rename an id only with a matching entry in `SECTION_ALIASES`.
 
-/** A tab on the Settings rail. The rail is horizontal and must fit one row at the
- * supported 1024×768 floor, so labels stay short. */
+/** A tab of Settings. Labels stay short: they are a list down the panel's side. */
 export type SettingsTabId =
   | 'station'
   | 'remote'
@@ -34,7 +33,12 @@ export type SettingsTabId =
   | 'satellites'
   | 'phone'
   | 'cw'
-  | 'digital'
+  | 'ft'
+  | 'weaksignal'
+  | 'keyboard'
+  | 'js8'
+  | 'sstv'
+  | 'aprs'
   | 'spots'
   | 'logbook'
   | 'services'
@@ -42,45 +46,54 @@ export type SettingsTabId =
   | 'appearance'
   | 'app'
 
+/** The four groups the tab list is drawn in. They are not tabs: not link targets, not headings
+ * of the manual. */
+export type SettingsTabGroup = 'station' | 'modes' | 'logging' | 'program'
+
 export interface SettingsTabDef {
   id: SettingsTabId
   label: string
+  group: SettingsTabGroup
 }
 
 /** The tab rail, in render order. `SettingsPanel.tsx` re-exports its own `SETTINGS_TABS`
  * from this list — `docs-match-code.test.ts` parses that declaration and asserts the manual's
  * `##` headings equal these labels IN ORDER, so this array and the manual move together. */
 export const SETTINGS_TABS: SettingsTabDef[] = [
-  { id: 'station', label: 'Station' },
+  { id: 'station', label: 'Station', group: 'station' },
   // The core Remote card — sign-in, pairing, browser/computer approvals — lives on its own tab
   // (operator, 2026-10-23), next to Station. The Radio-tab rig-share/Icom-network settings and the
   // Appearance-tab Conditions-on-a-TV setting are a different concern and stay where they are.
-  { id: 'remote', label: 'Remote' },
-  { id: 'radio', label: 'Radio' },
+  { id: 'remote', label: 'Remote', group: 'station' },
+  { id: 'radio', label: 'Radio', group: 'station' },
   // Satellite Doppler and the orbital elements (2026-10, the Settings regroup): where someone
   // working a satellite looks, rather than among the rig's own sections.
-  { id: 'satellites', label: 'Satellites' },
-  // The three mode tabs mirror the nav rail's own top-level shape (Phone · CW · Digital), which
-  // is the taxonomy the operator already navigates. It is also the only axis that can house SSTV
-  // and APRS: neither has an `OperatingMode` variant in the backend (SSTV rides Phone, APRS rides
-  // FM, settings.rs:1848-1851), so a split built on the rig-mode policy structurally cannot hold
-  // them. Digital parents the six rail sub-items.
-  { id: 'phone', label: 'Phone' },
-  { id: 'cw', label: 'CW' },
-  { id: 'digital', label: 'Digital' },
-  { id: 'spots', label: 'Spots & Alerts' },
+  { id: 'satellites', label: 'Satellites', group: 'station' },
+  // The mode tabs, one per screen an operator works from. Digital was one tab holding fourteen
+  // sections, 25 screens long at 1366×768; it split along its section boundaries into the six
+  // tabs from FT8 / FT4 to APRS (the redesign's Settings step), so no setting changed section.
+  // The old name lands on FT8 / FT4 (`TAB_ALIASES`).
+  { id: 'phone', label: 'Phone', group: 'modes' },
+  { id: 'cw', label: 'CW', group: 'modes' },
+  { id: 'ft', label: 'FT8 / FT4', group: 'modes' },
+  { id: 'weaksignal', label: 'Weak-signal', group: 'modes' },
+  { id: 'keyboard', label: 'Keyboard modes', group: 'modes' },
+  { id: 'js8', label: 'JS8', group: 'modes' },
+  { id: 'sstv', label: 'SSTV', group: 'modes' },
+  { id: 'aprs', label: 'APRS', group: 'modes' },
+  { id: 'spots', label: 'Spots & Alerts', group: 'logging' },
   // The logbook's own settings — its display, how long it keeps a deleted contact, the callbook
   // lookups and the reference data a contact is checked against — on one tab (operator,
   // 2026-10-25). Services keeps the service sign-ins, the uploads and the programs that log
   // through Nexus (it was "Logging & Connectors" until the 2026-10 regroup; `logging` is an alias).
-  { id: 'logbook', label: 'Logbook' },
-  { id: 'services', label: 'Services' },
-  { id: 'contesting', label: 'Contesting' },
-  { id: 'appearance', label: 'Appearance' },
+  { id: 'logbook', label: 'Logbook', group: 'logging' },
+  { id: 'services', label: 'Services', group: 'logging' },
+  { id: 'contesting', label: 'Contesting', group: 'logging' },
+  { id: 'appearance', label: 'Appearance', group: 'program' },
   // The computer and the app rather than the look: Features, updates, starting at sign-in, this
   // computer's audio, motion, the data folder and backup. Config merged into it (`configurations`
   // and `config` are aliases).
-  { id: 'app', label: 'App' },
+  { id: 'app', label: 'App', group: 'program' },
 ]
 
 export interface SettingsSectionDef {
@@ -324,8 +337,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   // ---- Modes -------------------------------------------------------------------
   {
     id: 'digital-ft8-ft4',
-    label: 'Digital (FT8/FT4)',
-    tab: 'digital',
+    // "Digital (FT8/FT4)" until the Digital tab split: the label named a tab that no longer
+    // exists. The id is a public name and stays; the old heading's slug is in SECTION_ALIASES.
+    label: 'FT8 and FT4',
+    tab: 'ft',
     neededInHourOne: true,
     // `tune` is here for Tune power, in this section's "Transmit & Sequencing" group. The Tune
     // timeout's own words (`tune timeout`, `tuner`…) moved to `transmit-limits` with it (#487).
@@ -341,7 +356,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'weak-signal',
     label: 'Weak-signal and beacons',
-    tab: 'digital',
+    tab: 'weaksignal',
     // Never a mode's own name or a word its label carries: an exact keyword here would outrank
     // that mode's own section in search.
     keywords: ['weak signal', 'eme', 'moonbounce', 'propagation beacon', 'rare modes', 'lf', 'vhf'],
@@ -349,21 +364,21 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'jt65',
     label: 'JT65 — classic EME',
-    tab: 'digital',
+    tab: 'weaksignal',
     parent: 'weak-signal',
     keywords: ['jt65', 'eme', 'moonbounce', 'submode'],
   },
   {
     id: 'msk144',
     label: 'MSK144 — meteor scatter',
-    tab: 'digital',
+    tab: 'weaksignal',
     parent: 'weak-signal',
     keywords: ['msk144', 'meteor', 'scatter', 'ping', 'six metres', '6m'],
   },
   {
     id: 'beacons-wspr-fst4w',
     label: 'Beacons — WSPR & FST4W',
-    tab: 'digital',
+    tab: 'weaksignal',
     parent: 'weak-signal',
     keywords: ['wspr', 'whisper', 'fst4w', 'beacon', 'propagation report', 'tx percent',
       'dbm', 'round robin'],
@@ -371,21 +386,21 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'fst4',
     label: 'FST4 (QSO) / FST4W (beacon)',
-    tab: 'digital',
+    tab: 'weaksignal',
     parent: 'weak-signal',
     keywords: ['fst4', 'fst4w', 'lf', 'mf', '2200m', '630m', 'period'],
   },
   {
     id: 'q65',
     label: 'Q65 — EME / VHF+ scatter',
-    tab: 'digital',
+    tab: 'weaksignal',
     parent: 'weak-signal',
     keywords: ['q65', 'eme', 'moonbounce', 'aircraft scatter', 'submode', 'vhf', 'uhf'],
   },
   {
     id: 'quick-reply-macros',
     label: 'Quick-reply macros',
-    tab: 'digital',
+    tab: 'ft',
     keywords: ['macro', 'quick reply', 'canned', 'message', 'chat', 'shortcut'],
   },
   {
@@ -412,7 +427,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'rtty',
     label: 'RTTY',
-    tab: 'digital',
+    tab: 'keyboard',
     keywords: ['rtty', 'baudot', 'fsk', 'afsk', 'shift', 'baud', '45.45', '50 baud', '170', 'reverse',
       'mark', 'space', 'low tone', 'tone pair', '1275', '2125', 'sideband', 'usb', 'lsb', 'upside down', 'auto arm', 'start receiving', 'not decoding', 'macro',
       // #304 asked for a "timer" and neither the control nor this section is called one.
@@ -421,21 +436,23 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'timer', 'auto call', 'auto cq', 'cq repeat', 'repeat cq', 'listen', 'unattended',
       'calling interval', 'give up', 'sequencer',
       // Every over on its own line (`rttyOverNewlines`): what loggers and fldigi call it.
-      'new line', 'newline', 'line feed', 'crlf', 'cr lf', 'carriage return'],
+      'new line', 'newline', 'line feed', 'crlf', 'cr lf', 'carriage return',
+      // The tab RTTY and PSK share, by its name.
+      'keyboard modes'],
   },
   {
     id: 'psk',
     label: 'PSK',
-    tab: 'digital',
+    tab: 'keyboard',
     keywords: ['psk31', 'psk63', 'bpsk', 'varicode', 'keyboard', 'ragchew', 'warble', '14.070',
       'afc', 'auto arm', 'start receiving', 'narrow band', 'digipan',
       // JTTY, the Keyboard section's other modem, keeps its one setting here.
-      'jtty', 'wsjt-x keyboard', '14.090'],
+      'jtty', 'wsjt-x keyboard', '14.090', 'keyboard modes'],
   },
   {
     id: 'js8',
     label: 'JS8',
-    tab: 'digital',
+    tab: 'js8',
     keywords: ['js8', 'js8call', 'heartbeat', 'hb', 'autoreply', 'relay', 'inbox',
       'store and forward', 'slow', 'normal', 'fast', 'turbo', 'js8 40', 'js8 60', 'ultra', '7.078', '14.078',
       'cq message', 'reply message', 'saved messages', 'macros', 'send at once', 'immediately transmit',
@@ -457,7 +474,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'sstv',
     label: 'SSTV',
-    tab: 'digital',
+    tab: 'sstv',
     // 'fsk id' and its neighbours are the words an operator types looking for the
     // callsign burst (#FSK-ID) — it is a toggle inside this section, not a section of
     // its own, so search has to reach it through these. 'wraase' and 'pasokon' likewise
@@ -470,7 +487,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'aprs',
     label: 'APRS',
-    tab: 'digital',
+    tab: 'aprs',
     keywords: ['aprs', 'aprs-is', 'igate', 'beacon', 'symbol', 'digipeater', 'path', 'wide1-1',
       'ssid', 'position', 'weather', 'packet', 'tnc', '144.390', '144.800', 'channel',
       'frequency', 'comment', 'symbol table', 'over the air'],
@@ -480,7 +497,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
   {
     id: 'working-frequencies',
     label: 'Working Frequencies',
-    tab: 'digital',
+    tab: 'ft',
     keywords: ['frequency', 'dial', 'band plan', 'override', 'calling frequency', 'mhz',
       'ft8 frequency', 'ft4 frequency'],
   },
@@ -924,17 +941,18 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
  * the tree today (`Features` ×11, `Logbook & QSL` ×6, `Integrations` ×4, `Connections` ×3).
  * Lower-cased on lookup. */
 export const TAB_ALIASES: Record<string, SettingsTabId> = {
-  // The tab this reorganisation split. `Modes` was one page holding eleven fieldsets; it is now
-  // Phone, CW and Digital. A bare "Settings ▸ Modes" can no longer name one page, so it lands on
-  // Digital — the tab that kept the majority of what Modes held (FT8/FT4, the weak-signal tiers,
-  // RTTY, SSTV, APRS, Tempo). A pointer that also names its section (the overwhelming majority,
-  // e.g. "Settings ▸ Modes ▸ CW") never reaches this line: `resolveTarget` matches the section
-  // first and lands exactly.
-  modes: 'digital',
-  // Folded INTO Digital, renamed "Working frequencies (FT8/FT4)" — the table only ever held
-  // FT8/FT4 rows (`FREQ_MODES`), while its top-level name promised park, net and repeater
-  // frequencies it does not have.
-  frequencies: 'digital',
+  // `Modes` was one page holding eleven fieldsets; it became Phone, CW and Digital, and Digital
+  // then split into the six tabs from FT8 / FT4 to APRS. A bare "Settings ▸ Modes" or "Settings ▸
+  // Digital" can no longer name one page, so both land on FT8 / FT4: it holds the sections the old
+  // names most often meant (the FT8 and FT4 decoder and sequencing, the working frequencies). A
+  // pointer that also names its section ("Settings ▸ Digital ▸ JS8", "Settings ▸ Modes ▸ CW") never
+  // reaches this line: `resolveTarget` matches the section first and lands exactly.
+  modes: 'ft',
+  digital: 'ft',
+  // Folded into Digital as "Working frequencies (FT8/FT4)", which now sits on FT8 / FT4 — the
+  // table only ever held FT8/FT4 rows (`FREQ_MODES`), while its top-level name promised park, net
+  // and repeater frequencies it does not have.
+  frequencies: 'ft',
   // 0.17 consolidation (fourteen → eight). "Logbook & QSL" goes to Services even though a
   // Logbook tab exists again (2026-10-25): what that old tab held was the service accounts and
   // uploads, which are there. A pointer that names a moved section ("Logbook & QSL ▸ HamQTH")
@@ -989,6 +1007,9 @@ export const SECTION_ALIASES: Record<string, string> = {
   // manual's generator read both names as dead.
   'field-day-setup': 'field-day',
   'contest-mode': 'contest-pick',
+  // "Digital (FT8/FT4)", the FT8 and FT4 section's label (and the manual's heading anchor) until
+  // the Digital tab split; the id never changed.
+  'digital-ft8ft4': 'digital-ft8-ft4',
 }
 
 /** Where a deep link should land: a tab, and optionally a section to scroll to. */

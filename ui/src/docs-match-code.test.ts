@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { EN, type MessageKey } from './i18n'
+import { SETTINGS_SECTIONS, SETTINGS_TABS as SETTINGS_TABS_REGISTRY, resolveTarget } from './settings/registry'
 
 // DOCS-MATCH-CODE — published tables are checked against the code they describe.
 //
@@ -513,7 +514,8 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
   describe('no surface publishes a stale Settings tab count', () => {
     const WORDS = [
       'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
-      'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
+      'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
+      'nineteen', 'twenty',
     ]
     // Two phrasings, because the surfaces use two: "<n> Settings tabs" (the guide overview,
     // the wiki hub, the PDF cover) and "organized into <n> tabs" (the generated page's lead,
@@ -542,6 +544,10 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
       // Wrapped, because that is how the guide actually writes it.
       expect(scan('a walk through all three Settings\n  tabs, field by field.', 'planted')).toHaveLength(1)
       expect(scan(`A walk through all ${WORDS[labels.length]} Settings tabs.`, 'planted')).toEqual([])
+      // Every count the panel can have is a word the scan reads: past the end of WORDS a stale
+      // "eighteen" would read as no number at all and pass.
+      expect(WORDS[labels.length], `WORDS stops before ${labels.length}`).toBeDefined()
+      expect(scan(`Settings is organized into ${WORDS[labels.length - 1]} tabs.`, 'planted')).toHaveLength(1)
     })
 
     it('every published Settings tab count matches the panel', () => {
@@ -569,6 +575,66 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
     expect(broken).toEqual([])
   })
 
+  it('every "Settings ▸ …" link into the page lands on the place its words name', () => {
+    // A link carries two claims of one place, its words and its anchor, and a regroup can break
+    // either: the anchor test above holds the anchor to SOME heading, this holds it to the RIGHT
+    // one. The words go through the registry's own resolver (what the app does with a pointer),
+    // the anchor to the heading it opens; both must be on the same tab, and when both name a
+    // section, the same section (or one nested in the other).
+    const pages = [...docCorpus(), repo('README.md')]
+    // Each anchor of the page, GitHub's way (a repeated heading gets -1, -2…), and the place its
+    // heading is: a tab, a section of it, or a heading inside a section.
+    const place = new Map<string, { tab: string; section?: string }>()
+    const seen = new Map<string, number>()
+    let tab = ''
+    let section: string | undefined
+    for (const h of headings(md)) {
+      const base = slug(h.text)
+      const n = seen.get(base) ?? 0
+      seen.set(base, n + 1)
+      const anchor = n ? `${base}-${n}` : base
+      if (h.level === 2) {
+        tab = SETTINGS_TABS_REGISTRY.find((t) => t.label === h.text)?.id ?? ''
+        section = undefined
+      } else if (h.level >= 3) {
+        const own = SETTINGS_SECTIONS.find((s) => s.label === h.text && s.tab === tab)
+        if (own && (h.level === 3 || own.parent)) section = own.id
+        else if (h.level === 3) section = undefined
+      }
+      place.set(anchor, { tab, section })
+    }
+    const parentOf = (id?: string) => SETTINGS_SECTIONS.find((s) => s.id === id)?.parent
+    const same = (a?: string, b?: string) => !a || !b || a === b || parentOf(a) === b || parentOf(b) === a
+    /** What is wrong with one link, or null. A missing anchor is the test above's to report. */
+    const check = (raw: string, anchor: string): string | null => {
+      const words = raw.replace(/[*_`]/g, '').replace(/\s+/g, ' ')
+      const target = resolveTarget(words)
+      const at = place.get(anchor)
+      if (!target) return `"${words}" names no place in Settings`
+      if (!at || (at.tab === target.tab && same(at.section, target.section))) return null
+      return `"${words}" lands on ${target.tab}${target.section ? ` ▸ ${target.section}` : ''}, its link #${anchor} opens ${at.tab}${at.section ? ` ▸ ${at.section}` : ''}`
+    }
+    // Controls: the check can fail, on the tab and on the section.
+    expect(check('Settings ▸ JS8', 'rtty')).not.toBeNull()
+    expect(check('Settings ▸ Keyboard modes ▸ PSK', 'rtty')).not.toBeNull()
+    expect(check('Settings ▸ Keyboard modes ▸ PSK', 'psk')).toBeNull()
+    expect(check('Settings ▸ Weak-signal ▸ Q65', 'q65--eme--vhf-scatter')).toBeNull()
+    const wrong: string[] = []
+    let walked = 0
+    for (const abs of pages) {
+      const src = read(abs)
+      const isRef = abs === repo(REF)
+      for (const m of src.matchAll(/\[(Settings\s*▸[^\]]*)\]\(([^)\s]*settings-reference\.md)?#([^)\s]+)\)/g)) {
+        if (!m[2] && !isRef) continue
+        walked++
+        const problem = check(m[1], m[3])
+        if (problem) wrong.push(`${rel(abs)}:${src.slice(0, m.index).split('\n').length} ${problem}`)
+      }
+    }
+    expect(walked, 'no "Settings ▸" link into the page was read — the scan matched nothing').toBeGreaterThan(40)
+    expect(wrong, wrong.join('\n')).toEqual([])
+  })
+
   it('every anchor the page had before the 2026-10 regroup still lands, or is knowingly gone', () => {
     // Outside links (a forum post, a bookmark) point at these, and no grep of this repository can
     // see them. A section anchor never encodes its tab, so moving a section keeps its anchor; only
@@ -591,8 +657,14 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
       'app-updates', 'start-at-sign-in', 'this-computer', 'accessibility--eyes-free', 'config',
       'data--log-folder', 'backup--reset', 'related-guides',
     ]
-    // The two renamed tabs, and the tab their sections went to.
-    const GONE: Record<string, string> = { 'logging--connectors': 'services', config: 'app' }
+    // The renamed tabs and section, and where their content went: Digital split into six tabs
+    // (its old name lands on FT8 / FT4), and its FT8 and FT4 section lost the tab's name.
+    const GONE: Record<string, string> = {
+      'logging--connectors': 'services',
+      config: 'app',
+      digital: 'ft8--ft4',
+      'digital-ft8ft4': 'ft8-and-ft4',
+    }
     const anchors = new Set(headings(md).map((h) => slug(h.text)))
     const lost = BEFORE.filter((a) => !anchors.has(a) && !(a in GONE))
     expect(lost, `old anchors that no longer land: ${lost.join(', ')}`).toEqual([])
