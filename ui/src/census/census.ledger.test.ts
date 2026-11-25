@@ -53,6 +53,14 @@ describe('the census contract (compareCensus)', () => {
     expect(v.problems).toEqual([])
   })
 
+  it('refuses a rename of an unnamed key that stands for more than one control', () => {
+    const want = [entry('Stop TX'), entry('', 2, 'capable', 'combobox')]
+    expect(() => validateLedger({ rows: [row(key('', 'capable', 'combobox'), 'renamed', [key('Mode', 'capable', 'combobox')])] }, want)).toThrow(/2 unnamed controls under one key/)
+    // One unnamed control renamed is fine.
+    const one = [entry('Stop TX'), entry('', 1, 'capable', 'combobox')]
+    expect(() => validateLedger({ rows: [row(key('', 'capable', 'combobox'), 'renamed', [key('Mode', 'capable', 'combobox')])] }, one)).not.toThrow()
+  })
+
   it('fails a moved control whose row points at a target the UI does not have', () => {
     const v = verdict(BASE, [entry('Stop TX'), entry('Band chip', 3)], [row(key('Tune'), 'moved', [key('Tune', 'capable › menu: More')])])
     expect(v.fails).toMatch(/LEDGER TARGET MISSING[\s\S]*moved operate · capable · button "Tune" → operate · capable › menu: More · button "Tune"/)

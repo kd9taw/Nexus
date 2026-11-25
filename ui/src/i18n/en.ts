@@ -10742,7 +10742,7 @@ export const EN = {
   // the program names (WSJT-X, JTDX, JTAlert, GridTracker, HRD) inside these
   // sentences. Two labels are invariant as WHOLE strings and are still in the panel because
   // they are nothing but names — `WSJT-X UDP API` and `PSK Reporter`, the same rule that
-  // leaves the Phone/CW/Digital tab labels literal. So are the cluster presets, which name
+  // leaves the mode tab labels (Phone, CW, FT8 / FT4…) literal. So are the cluster presets, which name
   // real nodes.
   'settings.integrations.legend': 'Integrations & Feeds',
   'settings.integrations.local.title': 'Local APIs & Loggers',
@@ -13748,7 +13748,6 @@ export const EN = {
   'settings.js8.style.pane.rx': 'RX pane',
   'settings.js8.style.pane.lists': 'Band activity and the call list',
   'settings.js8.style.pane.compose': 'Compose box',
-  'settings.js8.style.sample.compose': 'Compose box sample',
   'settings.js8.style.color.rxBg': 'Background',
   'settings.js8.style.color.rxFg': 'Received text',
   'settings.js8.style.color.txFg': 'Transmitted text',
@@ -16390,6 +16389,9 @@ export const EN = {
   'frame.dial.title': 'Dial frequency and mode',
   'frame.timing.title': 'Slot timing — the countdown, the clock check and DT',
   'frame.tools.aria': 'Screen tools',
+  // The gear in the second row: it opens Settings at this screen's own settings, and says where.
+  'shell.gear.plain': 'Settings',
+  'shell.gear.tab': '{{tab}} settings',
   'frame.stage.aria': 'Side stage',
   'stage.boards.aria': 'Board on the side stage',
   'stage.board.dashboard.title': 'The dashboard: the four boxes beside this cockpit',

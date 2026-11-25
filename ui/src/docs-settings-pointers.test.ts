@@ -195,9 +195,15 @@ function pathPointers(md: string, file: string): string[] {
         const hit = nameAt(line.slice(at))
         if (!hit) break
         if (hit.kind === 'legacy') {
+          // Where it lives now is read from the pointer as far as it names a place: "Digital ▸ RTTY"
+          // is on Keyboard modes, though "Digital" alone lands on FT8 / FT4.
+          const after = line.slice(at + line.slice(at).indexOf(hit.name) + hit.name.length)
+          const next = /^[\s]*(▸|›|»|→|->|>)[\s]*/.exec(after)
+          const deeper = next ? nameAt(after.slice(next[0].length)) : null
+          const named = deeper && deeper.kind !== 'legacy' ? `${hit.name} ▸ ${deeper.name.replace(/[.,;:!?]+$/, '')}` : hit.name
           out.push(
             `${file}:${i + 1} points at "Settings ▸ ${hit.name}", which the registry declares ` +
-              `DEAD (registry.ts TAB_ALIASES/SECTION_ALIASES). It now lives at ${landsAt(hit.name)}. ` +
+              `DEAD (registry.ts TAB_ALIASES/SECTION_ALIASES). It now lives at ${landsAt(named)}. ` +
               `Line: ${line.trim()}`,
           )
           break
@@ -284,6 +290,8 @@ describe('doc prose names only Settings tabs and sections that exist', () => {
     expect(pathPointers('Open Settings ▸ Keyboard modes ▸ RTTY.\n', dead)).toEqual([])
     // The Digital tab split into six: a pointer through it fires, even when it names a live section.
     expect(pathPointers('Open Settings ▸ Digital ▸ RTTY.\n', dead)).toHaveLength(1)
+    // …and its hint names where the pointer's own section lives now, not where the dead tab lands.
+    expect(pathPointers('Open Settings ▸ Digital ▸ RTTY.\n', dead)[0]).toContain('It now lives at Settings ▸ Keyboard modes ▸ RTTY.')
     expect(pathPointers('In Windows, open Settings ▸ Time & Language.\n', dead)).toEqual([])
     expect(tabPhrases('WSJT-X puts this on the Reporting tab.\n', dead)).toEqual([])
     // ...including on a CONTROL whose name starts with a dead tab name. This exact sentence is

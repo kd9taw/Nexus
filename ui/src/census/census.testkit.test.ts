@@ -188,6 +188,28 @@ describe('controls', () => {
     document.body.append(label)
     expect(controls()).toEqual([select])
   })
+
+  it('skips a disabled field inside an aria-hidden subtree: a drawn sample is not a control anyone can reach', () => {
+    const sample = document.createElement('span')
+    sample.setAttribute('aria-hidden', 'true')
+    const box = document.createElement('input')
+    box.disabled = true
+    sample.append(box)
+    const real = document.createElement('button')
+    real.textContent = 'Save'
+    document.body.append(sample, real)
+    expect(controls()).toEqual([real])
+  })
+
+  it('still counts an operable control inside aria-hidden: a mouse can use it, so the operator can lose it', () => {
+    const hidden = document.createElement('div')
+    hidden.setAttribute('aria-hidden', 'true')
+    const button = document.createElement('button')
+    button.textContent = 'Stop TX'
+    hidden.append(button)
+    document.body.append(hidden)
+    expect(controls()).toEqual([button])
+  })
 })
 
 describe('readsWhatItShows', () => {

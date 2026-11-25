@@ -42,6 +42,9 @@ export const FIT_MAX = FIT.noBrand
 /** The second row's levels (see the header). */
 export const ROW_FIT = { noLabel: 1, fold: 2, tight: 3 } as const
 export const ROW_FIT_MAX = ROW_FIT.tight
+/** The FT screens' row (Operate, Tempo), which keeps its slot timing whole and has no transmit buttons:
+ *  its one level is the gear leaving the row for the Help menu's first item. */
+export const ROW_FIT_FT = { gearInHelp: 1 } as const
 
 /** The width the bar's children need on one line, in the bar's own layout px: each child at its
  *  drawn width (a `data-fit-floor` child at its minimum, which is all it insists on), their margins,

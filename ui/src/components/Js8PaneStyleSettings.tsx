@@ -153,14 +153,7 @@ function Sample({ pane, vars }: { pane: Js8Pane; vars: CSSProperties }) {
   }
   return (
     <span className="js8-compose-wrap js8-style-sample" style={vars} aria-hidden="true">
-      <input
-        className="settings-input cw-type js8-compose"
-        value={SAMPLE_COMPOSE}
-        readOnly
-        disabled
-        tabIndex={-1}
-        aria-label={t('settings.js8.style.sample.compose')}
-      />
+      <input className="settings-input cw-type js8-compose" value={SAMPLE_COMPOSE} readOnly disabled tabIndex={-1} />
     </span>
   )
 }

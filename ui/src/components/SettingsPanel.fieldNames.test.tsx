@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// EVERY CONTROL ON THE FT8 / FT4 AND JS8 TABS HAS A NAME. A select on FT8 / FT4 and a text box on
-// JS8 had no accessible name: a screen reader read "combo box" and "edit text" with nothing to say
-// what either set, and the control census could only key them by an empty name. Each now has a
-// label, and this holds every field on the two tabs to one.
+// EVERY CONTROL ON THE FT8 / FT4 AND JS8 TABS HAS A NAME. The Best caller select on FT8 / FT4 had no
+// accessible name: a screen reader read "combo box" with nothing to say what it set. It is now named
+// by its visible label, and this holds every field on the two tabs to a name. (JS8's compose-box
+// sample is a drawn preview inside aria-hidden, no control at all, and is not counted.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { computeAccessibleName } from 'dom-accessibility-api'
@@ -91,7 +91,7 @@ function unnamed(fieldset: string): string[] {
   // What the control census reads as a control: an input hidden by an inline style (a file
   // picker's input) is not one.
   return [...root.querySelectorAll('select, input:not([type=hidden]), textarea')]
-    .filter((el) => !el.closest('[hidden], [style*="display: none"]'))
+    .filter((el) => !el.closest('[hidden], [style*="display: none"], [aria-hidden="true"]'))
     .filter((el) => !computeAccessibleName(el).trim())
     .map((el) => `${el.tagName.toLowerCase()} in "${(el.closest('.settings-field, .settings-featgroup, label') as HTMLElement | null)?.textContent?.trim().slice(0, 60) ?? ''}"`)
 }

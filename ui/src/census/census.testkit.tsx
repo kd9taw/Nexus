@@ -121,10 +121,17 @@ const shown = (el: Element): boolean => !el.closest(HIDDEN)
 const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
 
 /** Every reachable control under `root`, in document order. A native <select> is one control; its
- *  options are its value, not controls. Exported for its own test. */
+ *  options are its value, not controls. A DISABLED field inside an aria-hidden subtree is not one: a
+ *  drawn sample (JS8's compose-box preview) is a picture no one can reach, by mouse, keyboard or
+ *  screen reader. Anything else inside aria-hidden is still counted: a control a mouse can use is
+ *  one the operator can lose, whatever a screen reader is told. Exported for its own test. */
 export function controls(root: ParentNode = document.body): Element[] {
-  return [...root.querySelectorAll(INTERACTIVE)].filter((el) => !el.parentElement?.closest('select') && shown(el))
+  return [...root.querySelectorAll(INTERACTIVE)].filter(
+    (el) => !el.parentElement?.closest('select') && !inertSample(el) && shown(el),
+  )
 }
+const inertSample = (el: Element) =>
+  el.closest('[aria-hidden="true"]') != null && (el as HTMLInputElement).disabled === true
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {

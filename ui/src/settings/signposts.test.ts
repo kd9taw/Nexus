@@ -27,6 +27,7 @@ import { EN } from '../i18n/en'
 import {
   SETTINGS_TABS,
   SETTINGS_SECTIONS,
+  SECTION_ALIASES,
   TAB_ALIASES,
   resolveTarget,
   sectionSlug,
@@ -177,23 +178,36 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
     (readdirSync(resolve(repoRoot, dir), { recursive: true }) as string[])
       .filter((rel) => rel.endsWith('.rs'))
       .map((rel) => ({ rel: `${dir}/${rel.split(sep).join('/')}`, text: readFileSync(resolve(repoRoot, dir, rel), 'utf8') }))
-  const live = (name: string) => walkSettingsPath([name]) != null
   /** The dead first steps of the "Settings ▸" paths in `text` (a comment's `//` between lines is
    *  skipped). "WSJT-X Settings ▸ Frequencies" and "JS8Call 3.0.3's Settings ▸ Frequencies" are
    *  another program's menu: a program name or a possessive right before "Settings" leaves it out. */
   const deadSteps = (text: string) =>
     settingsPaths(
       text
+        // A Rust string's line continuation (backslash, newline, the next line's indent) is nothing.
+        .replace(/\\\n\s*/g, '')
         .replace(/\n\s*\/\/[/!]?/g, ' ')
         .replace(/(?:WSJT-X|JS8Call|JTDX|N1MM\+?|\S+'s)\s+Settings\b/g, 'its settings'),
     )
       .filter((path) => path.length > 0)
-      .map((path) => path[0].split(/\s+/))
-      .flatMap((words) => {
-        for (let n = words.length; n >= 1; n--) {
-          const name = words.slice(0, n).join(' ')
-          if (live(name)) return []
-          if (name.toLowerCase() in TAB_ALIASES) return [name]
+      .flatMap((path) => {
+        // Every step, as the docs guard walks a pointer: through a live tab, to a live section (past
+        // which is a control's own name), and a dead name at ANY step before that fires. A name the
+        // registry has never heard of ends the walk quietly (another program's menu).
+        let at: Place | undefined
+        for (const stepText of path) {
+          // "Rig & CAT's Find TCI server": a possessive ends the name.
+          const words = stepText.replace(/['’]s\b/g, '').split(/\s+/)
+          let moved = false
+          for (let n = words.length; n >= 1 && !moved; n--) {
+            const name = words.slice(0, n).join(' ')
+            const got = step(name, at)
+            if (got) {
+              at = got
+              moved = true
+            } else if (name.toLowerCase() in TAB_ALIASES || sectionSlug(name) in SECTION_ALIASES) return [name]
+          }
+          if (!moved || at?.section) return []
         }
         return []
       })
@@ -202,6 +216,10 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
     expect(deadSteps('"Your own JS8 frequency (Settings ▸ Digital ▸ JS8)"')).toEqual(['Digital'])
     expect(deadSteps('// (Settings ▸\n    // Digital ▸ JS8)')).toEqual(['Digital'])
     expect(deadSteps('"Your own JS8 frequency (Settings ▸ JS8)"')).toEqual([])
+    // A dead name under a live tab fires too: the whole path is walked.
+    expect(deadSteps('/// Settings ▸ Services ▸ Spot Sources')).toEqual(['Spot Sources'])
+    expect(deadSteps('/// Settings ▸ Radio ▸ Rig & CAT ▸ CAT Broker')).toEqual([])
+    expect(deadSteps('"in Settings ▸ Radio ▸ Rig & \\\n          CAT matches"')).toEqual([])
     expect(deadSteps('/// Settings ▸ Frequencies overrides')).toEqual(['Frequencies'])
     expect(deadSteps('/// WSJT-X Settings ▸ Frequencies tab')).toEqual([])
     expect(deadSteps("// (JS8Call\n    // 3.0.3's Settings ▸ Frequencies)")).toEqual([])
@@ -212,7 +230,8 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
     expect(files.length).toBeGreaterThan(50)
     const dead = files.flatMap(({ rel, text }) => deadSteps(text).map((n) => `${rel}: Settings ▸ ${n}`))
     expect(dead).toEqual([])
-  })
+    // Reading every Rust source: well under a second on one core, far slower in a loaded suite.
+  }, 30_000)
 })
 
 describe('every Settings deep link in the app is a section id', () => {
