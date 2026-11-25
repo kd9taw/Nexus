@@ -168,10 +168,10 @@ describe('drops that need several arrows, by hand', () => {
     while (placedColumns(PHONE, arrows.place).a[0] !== 'transmitter') arrows = moveArranged(PHONE, arrows, 'transmitter', 'up', all, false)!
     expect(got).toEqual(arrows)
   })
-  it('FT Classic: Stations from the side rail to between Rx Frequency and the Tx messages is ◀ then ▲', () => {
+  it('FT Classic: Stations from the side rail to above Rx Frequency is ◀ then ▲', () => {
     const CLASSIC = OPERATE_ARRANGE.classic
-    const got = dropArranged(CLASSIC, {}, 'stations', { area: 'b', before: 'txmsgs' }, all, false)!
-    expect(placedColumns(CLASSIC, got.place).b).toEqual(['rxfreq', 'stations', 'txmsgs'])
+    const got = dropArranged(CLASSIC, {}, 'stations', { area: 'b', before: 'rxfreq' }, all, false)!
+    expect(placedColumns(CLASSIC, got.place).b).toEqual(['stations', 'rxfreq'])
     expect(placedColumns(CLASSIC, got.place).log.slice(0, 1)).toEqual(['recall'])
   })
   it('FT Classic: Band Activity across two columns, into the rail, is ▶ ▶', () => {
@@ -210,18 +210,25 @@ describe('drops that need several arrows, by hand', () => {
 describe('drops no run of arrows can make, and drops that change nothing, are null', () => {
   const PHONE = PHONE_PANELS.arrange!
   const all = () => true
-  it('the pinned voice keyer never leaves its column; up and down in it, it drops like any pane', () => {
-    expect(dropArranged(PHONE, {}, 'voiceKeyer', { area: 'b', before: null }, all, false)).toBeNull()
-    expect(dropArranged(PHONE, {}, 'voiceKeyer', { area: 'side', before: null }, all, true)).toBeNull()
-    const up = dropArranged(PHONE, {}, 'voiceKeyer', { area: 'a', before: 'bandActivity' }, all, false)!
-    expect(placedColumns(PHONE, up.place).a.slice(0, 2)).toEqual(['voiceKeyer', 'bandActivity'])
+  it('a pinned pane never leaves its column; up and down in it, it drops like any pane', () => {
+    // Phone pins nothing since the voice keyer stopped being a pane; the rule is read on a spec that pins Spots.
+    const PINNED = { ...PHONE, pinned: ['spots'] as PhonePanelId[] }
+    expect(dropArranged(PINNED, {}, 'spots', { area: 'b', before: null }, all, false)).toBeNull()
+    // (Onto the left side is the side's own list, not the pin: Spots is listed there, so it is not asked here.)
+    const up = dropArranged(PINNED, {}, 'spots', { area: 'a', before: 'bandActivity' }, all, false)!
+    expect(placedColumns(PINNED, up.place).a.slice(0, 2)).toEqual(['spots', 'bandActivity'])
+  })
+  it('the voice keyer is dropped nowhere: it is the dock’s, not a pane, and has no id to drop', () => {
+    expect(dropArranged(PHONE, {}, 'voiceKeyer' as PhonePanelId, { area: 'a', before: 'bandActivity' }, all, false)).toBeNull()
+    expect(dropArranged(PHONE, {}, 'voiceKeyer' as PhonePanelId, { area: 'b', before: null }, all, false)).toBeNull()
+    expect(dropArranged(PHONE, {}, 'transmitter', { area: 'a', before: 'voiceKeyer' as PhonePanelId }, all, false), 'nor is it a place to drop above').toBeNull()
   })
   it('the left side takes only the panes it lists, and only while it shows', () => {
     expect(dropArranged(PHONE, {}, 'receiver', { area: 'side', before: null }, all, true)).toBeNull()
     expect(dropArranged(PHONE, {}, 'spots', { area: 'side', before: null }, all, false)).toBeNull()
   })
   it('a drop where the pane already stands is no change', () => {
-    expect(dropArranged(PHONE, {}, 'voiceKeyer', { area: 'a', before: 'spots' }, all, false)).toBeNull()
+    expect(dropArranged(PHONE, {}, 'bandActivity', { area: 'a', before: 'spots' }, all, false)).toBeNull()
     expect(dropArranged(PHONE, {}, 'needed', { area: 'b', before: null }, all, false)).toBeNull()
     expect(dropArranged(PHONE, {}, 'receiver', { area: 'b', before: 'receiver' }, all, false)).toBeNull()
   })
@@ -246,7 +253,7 @@ describe('the hook stores a drop in one undoable step, as the arrows store their
   const all = () => true
   it('Phone: the drop and the arrows that make it leave the same stored record', () => {
     const { result } = renderHook(() => usePanelLayout(PHONE_PANELS))
-    act(() => result.current.dropPane!('transmitter', { area: 'a', before: 'voiceKeyer' }, all))
+    act(() => result.current.dropPane!('transmitter', { area: 'a', before: 'spots' }, all))
     const dropped = localStorage.getItem(panelStorageKey('phone'))
     expect(result.current.canUndo).toBe(true)
     act(() => result.current.undo())
@@ -257,7 +264,7 @@ describe('the hook stores a drop in one undoable step, as the arrows store their
     for (let i = 0; i < 20 && placedColumns(PHONE_PANELS.arrange!, arrows.result.current.layout.place).a.indexOf('transmitter') > 1; i++) {
       act(() => arrows.result.current.movePane!('transmitter', 'up', all))
     }
-    expect(placedColumns(PHONE_PANELS.arrange!, arrows.result.current.layout.place).a.slice(0, 3)).toEqual(['bandActivity', 'transmitter', 'voiceKeyer'])
+    expect(placedColumns(PHONE_PANELS.arrange!, arrows.result.current.layout.place).a.slice(0, 3)).toEqual(['bandActivity', 'transmitter', 'spots'])
     expect(JSON.parse(dropped!)).toEqual(JSON.parse(localStorage.getItem(panelStorageKey('phone'))!))
   })
   it('a drop that changes nothing is no step: nothing stored, the one Undo not spent', () => {
@@ -268,8 +275,8 @@ describe('the hook stores a drop in one undoable step, as the arrows store their
   })
   it('FT: the drop goes into the layout it was made in (`places`), the other layout untouched', () => {
     const { result } = renderHook(() => usePanelLayout(OPERATE_PANELS))
-    act(() => result.current.dropPane!('stations', { area: 'b', before: 'txmsgs' }, all, false, { layout: 'classic' }))
-    expect(placedColumns(OPERATE_ARRANGE.classic, result.current.layout.places?.classic).b).toEqual(['rxfreq', 'stations', 'txmsgs'])
+    act(() => result.current.dropPane!('stations', { area: 'b', before: 'rxfreq' }, all, false, { layout: 'classic' }))
+    expect(placedColumns(OPERATE_ARRANGE.classic, result.current.layout.places?.classic).b).toEqual(['stations', 'rxfreq'])
     expect(result.current.layout.places?.roster).toBeUndefined()
     expect(result.current.layout.place).toBeUndefined()
   })

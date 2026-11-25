@@ -192,13 +192,19 @@ describe('OperateCockpit — waterfall removal', () => {
 })
 
 describe('OperateCockpit — the reclaimed space', () => {
-  it('classic: emptying the qsocol AND the roster column collapses the grid to one column', () => {
-    const { container } = renderCockpit({ txmsgs: 'removed', rxfreq: 'removed', stations: 'removed' })
+  it('classic: the qsocol never empties (the Tx1–Tx6 machine is a fixed part of it), so hiding Rx Frequency and the roster column leaves two columns', () => {
+    const { container } = renderCockpit({ rxfreq: 'removed', stations: 'removed' })
     expect(container.querySelector('aside.cockpit-side')).toBeNull()
-    expect(container.querySelector('.cockpit-qsocol')).toBeNull()
-    expect(container.querySelector('.cockpit-lower')?.getAttribute('data-cols')).toBe('one')
-    // Band Activity keeps its cell and now owns the full width.
+    expect(container.querySelector('.cockpit-qsocol .tx-panel'), 'the machine left its column').not.toBeNull()
+    expect(container.querySelector('.cockpit-lower')?.getAttribute('data-cols')).toBe('two')
+    // Band Activity keeps its cell beside it.
     expect(container.querySelector('.cockpit-decodes')).not.toBeNull()
+  })
+
+  it('classic: with every pane of the region hidden the machine stands alone, in one column', () => {
+    const { container } = renderCockpit({ bandActivity: 'removed', rxfreq: 'removed', stations: 'removed' })
+    expect(container.querySelector('.cockpit-qsocol .tx-panel')).not.toBeNull()
+    expect(container.querySelector('.cockpit-lower')?.getAttribute('data-cols')).toBe('one')
   })
 
   it('classic: removing Band Activity leaves the pair column + roster as two columns', () => {
@@ -212,7 +218,7 @@ describe('OperateCockpit — the reclaimed space', () => {
   it('keeps all three columns while each holds a panel (Tx machine holds the qsocol alone)', () => {
     const { container } = renderCockpit({ rxfreq: 'removed' })
     expect(container.querySelector('.cockpit-rxfreq')).toBeNull()
-    // txmsgs still populates the middle column, stations the third.
+    // The Tx1–Tx6 machine still stands in the middle column, stations in the third.
     expect(container.querySelector('.cockpit-qsocol')).not.toBeNull()
     expect(container.querySelector('aside.cockpit-side')).not.toBeNull()
     expect(container.querySelector('.cockpit-lower')?.getAttribute('data-cols')).toBe('three')
@@ -274,7 +280,6 @@ describe('OperateCockpit — TX controls are not panels', () => {
       bandActivity: 'removed',
       callRoster: 'removed',
       rxfreq: 'removed',
-      txmsgs: 'removed',
       stations: 'removed',
     })
     expect(screen.getByRole('button', { name: /stop tx/i })).toBeTruthy()
@@ -469,11 +474,13 @@ describe('Operate dividers answer the keyboard (PaneSeam)', () => {
     expect(storedFractions(stored)[2], 'Stations moved').toBeCloseTo(CLASSIC_FR[2] / (CLASSIC_FR[0] + CLASSIC_FR[1] + CLASSIC_FR[2]), 12)
   })
 
-  it('Classic: a layout stored by an earlier build opens exactly as it painted, and the first step keeps its Band Activity', () => {
-    // Band Activity 1.15fr (the sheet) beside an L1-era pair of 1.4 / 0.6: 1.15 / 3.15 of the grid.
+  it('Classic: a Stations width stored by an earlier build opens as it painted, and the first step keeps its Band Activity', () => {
+    // Band Activity 1.15fr and the Rx Frequency column 0.95fr (the sheet) beside an earlier build's Stations
+    // of 0.6: 1.15 / 2.7 of the grid. (That build's width for the Rx Frequency column was stored under the
+    // Tx1–Tx6 machine's old pane id, which no record carries any more.)
     layOut(classicBoxes)
     const panels = panelsApi({})
-    panels.layout.share = { txmsgs: 1.4, stations: 0.6 }
+    panels.layout.share = { stations: 0.6 }
     render(
       <OperateCockpit
         snap={snap}
@@ -504,13 +511,13 @@ describe('Operate dividers answer the keyboard (PaneSeam)', () => {
       />,
     )
     const grid = document.querySelector<HTMLElement>('.cockpit-lower.classic')!
-    // The same proportions that build painted (1.15 : 1.4 : 0.6), in the sheet's whole fr.
-    expect(parseFloat(grid.style.getPropertyValue('--op-col-a'))).toBeCloseTo(140, 9)
+    // Stations as that build painted it, in the sheet's whole fr; the other two are the sheet's.
+    expect(grid.style.getPropertyValue('--op-col-a'), 'the Rx Frequency column is left to the sheet').toBe('')
     expect(parseFloat(grid.style.getPropertyValue('--op-col-b'))).toBeCloseTo(60, 9)
     expect(grid.style.getPropertyValue('--op-col-ba'), 'Band Activity is left to the sheet, as that build left it').toBe('')
     fireEvent.keyDown(screen.getByRole('separator', { name: 'Rx Frequency column / Stations roster' }), { key: 'ArrowRight' })
     const stored = vi.mocked(panels.setCols!).mock.lastCall![0] as { a: number; b: number }
-    expect(storedFractions(stored)[0]).toBeCloseTo(1.15 / (1.15 + 1.4 + 0.6), 12)
+    expect(storedFractions(stored)[0]).toBeCloseTo(1.15 / (1.15 + 0.95 + 0.6), 12)
   })
 
   it('Roster: the Call Roster / side rail divider stores the Call Roster’s share, and resets to stock', () => {
@@ -597,11 +604,8 @@ describe('Operate Classic: the Rx Frequency / Tx1–Tx6 divider (layout L5)', ()
     expect(localStorage.getItem(KEY)).toBe('10')
   })
 
-  it('goes with either of the two panes it sits between', () => {
+  it('goes with Rx Frequency, the one pane it sits under (the machine below it is always there)', () => {
     renderCockpit({ rxfreq: 'removed' }, 'classic')
-    expect(divider()).toBeNull()
-    cleanup()
-    renderCockpit({ txmsgs: 'removed' }, 'classic')
     expect(divider()).toBeNull()
     cleanup()
     renderCockpit({}, 'roster')

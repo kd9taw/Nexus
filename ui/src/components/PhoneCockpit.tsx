@@ -124,7 +124,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
 import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
-import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
+import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, useKeyerFold, useRadioArrangement, useRadioReadouts } from './radioScreen'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
 import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -353,7 +353,6 @@ const phonePanelLabels = (): Record<Exclude<PhonePanelId, BoxId>, string> => ({
   receiver: t('phone.panel.receiver'),
   transmitter: t('phone.panel.transmitter'),
   bandActivity: t('phone.panel.bandActivity'),
-  voiceKeyer: t('phone.panel.voiceKeyer'),
   spots: t('phone.panel.spots'),
   needed: t('phone.panel.needed'),
   recent: t('recentQsos.pane.title'),
@@ -415,27 +414,13 @@ export const VOICE_KEYER_STOPS_ON_HIDE =
   'hiding this stops a voice message that is playing and throws away a recording in ' +
   'progress — the F-keys go with it'
 
-/** The same consequence for the OTHER button in the ⊞ menu that reaches the same teardown.
- *  ⊞ Undo restores the layout as it was before the last change, so when that layout had the
- *  keyer unticked, pressing Undo unmounts the keyer exactly as a tick does — reproduced:
- *  untick, tick back, start a recording, press Undo, and the take is binned. The tick warns
- *  first; so does this.
- *
- *  ⊞ RESET LAYOUT DOES NOT REACH IT, and three places used to say it did. `reset` applies
- *  `emptyPanelLayout()`, which puts every pane at its vocabulary's default, and the keyer's
- *  default is 'docked', so Reset can only ever MOUNT the keyer — it is Undo that is the second
- *  hide path, and it is the one that needed covering. (Reset DOES hide Spots and Needed, the
- *  two panes Phone ships hidden; their hides end nothing, which is what lets them ship that
- *  way — `defaultRemoved` in features/panelState.ts.)
- *
- *  Hand-paired with `voiceKeyer` here rather than generalised through panelHost: there is
- *  exactly one pane in the app whose hide ends anything. The PAIRING is what is computed —
- *  PhoneCockpit.keyerHide.test.tsx drives every id through the undo path and asks the wire —
- *  so a second such pane fails the day it is added, and that is the day this moves into the
- *  spec beside `notes`. */
-export const VOICE_KEYER_UNDO_ENDS =
-  'undo hides Voice Keyer again — that stops a voice message that is playing and throws ' +
-  'away a recording in progress'
+/** ⊞ UNDO AND ⊞ RESET DO NOT REACH THE KEYER'S TEARDOWN. Both act on the panel record, and the keyer's fold
+ *  is not in it (features/keyerFold: the dock's own key). Undo once was a second hide path, because the
+ *  record held the keyer: untick, tick back, start a recording, press Undo, and the take was binned. With
+ *  the fold out of the record that path is gone, so Undo carries no warning about it. Reset opens the
+ *  keyer (PhoneCockpit's `onReset`): the one direction it ever moved it. The two doors that DO fold it, the
+ *  dock's fold button and the ⊞ entry, both say what folding ends before the press
+ *  (PhoneCockpit.keyerHide.test.tsx drives both and asks the wire). */
 
 /** Expert DSP-function toggles. `key` matches the RadioStatus field + the set_rig_func name; the
  * cockpit only renders those the rig reports as supported (field non-null), so no dead buttons.
@@ -1571,9 +1556,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // Every operator-content block under the scope renders through a CockpitPaneFrame in
   // ONE .cockpit-panes grid; the ⊞ Panels 'removed' gating is unchanged (shown()).
   //
-  // "TX CHROME NEVER ENTERS THE REGION" USED TO BE WRITTEN HERE AND IS FALSE: the voiceKeyer
-  // pane transmits (F1–F6 key the rig) and hosts a ■ Stop of its own, and it renders inside
-  // .cockpit-panes with a ⊞ id. What is true is THE STOP LINE (features/panelState.ts): the
+  // "TX CHROME NEVER ENTERS THE REGION" USED TO BE WRITTEN HERE AND WAS FALSE while the voice keyer
+  // was a pane: it transmits (F1–F6 key the rig) and hosts a ■ Stop of its own, and it rendered inside
+  // .cockpit-panes with a ⊞ id. It has no id now: in the frame it is the dock's, and in the cockpit as it
+  // stood before the frame it is a fixed frame of the leading column. What is true is THE STOP LINE (features/panelState.ts): the
   // controls this cockpit's census rests on stay out of the region — the PTT row lives in the
   // pinned .cockpit-txdock, Stop TX and Tune in the TX strip — and none of them has an id in the
   // pane vocabulary, so moving or hiding one is unrepresentable. Whether a pane transmits has
@@ -1684,9 +1670,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // stop the operator did not ask for reads as a dropout, so it is said before the tick.
   // That note is required, not decorative:
   // PhoneCockpit.keyerHide.test.tsx hides every id here, asks the wire which hides stopped
-  // something, and requires exactly those entries to carry one. The menu's Undo button
-  // reaches the same hide and carries the same consequence (VOICE_KEYER_UNDO_ENDS); Reset
-  // cannot reach it at all.
+  // something, and requires exactly those entries to carry one. The keyer's entry is the dock's
+  // (its fold, features/keyerFold), not a pane's: the menu's Undo and Reset act on the panel
+  // record and cannot fold it.
   //
   // The notes explain; every box stays the operator's.
   //
@@ -1714,10 +1700,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           rigscope: civScope || flexScope ? undefined : NO_NATIVE_SCOPE_REASON,
           txmeters: TX_METERS_WHEN,
         },
-        // The ONE hide in the app that ends something in flight. In `endsOnHide` rather
-        // than `notes` so the pane's own ✕ carries the same sentence the ⊞ entry prints —
-        // one wording, two doors (panelHost).
-        endsOnHide: { voiceKeyer: VOICE_KEYER_STOPS_ON_HIDE },
         // Spots and Needed ship unticked: the stock ⊞ button must not read "2 hidden" (#345).
         shipsHidden: framed ? (PHONE_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)) : PHONE_PANELS.defaultRemoved,
       })
@@ -1733,7 +1715,18 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // ⚠️ THE TWO CHAIN PANES HAVE NO CAPABILITY GATE, and that is the ruling rather than an
   // omission: `shown(id)` is the operator's tick and nothing else may take a pane away.
   const hasBandPane = onWorkSpot != null && shown('bandActivity')
-  const hasKeyerPane = shown('voiceKeyer')
+  // THE VOICE KEYER'S FOLD: the dock's own key (features/keyerFold), never the panel record. The keyer has
+  // no id in the pane vocabulary, so no tick of a pane, no ⊞ Undo, no ⊞ Reset and no arrangement reaches it.
+  // With no panel record at all (the hosted Remote observer) it is simply open, as it always was there.
+  const [keyerOpen, setKeyerOpen] = useKeyerFold()
+  const hasKeyerPane = panels ? keyerOpen : true
+  // The ⊞ Panels entry for it: a second door to the dock's fold button, with the same note. It stands where
+  // the keyer's entry always stood in the list, after Band Activity.
+  const keyerItem = { id: KEYER_FOLD_ITEM, label: t('phone.panel.voiceKeyer'), state: hasKeyerPane ? ('docked' as const) : ('removed' as const), note: VOICE_KEYER_STOPS_ON_HIDE }
+  const withKeyerItem = <T extends { id: string }>(items: T[]): Array<T | typeof keyerItem> => {
+    const at = items.findIndex((i) => i.id === 'bandActivity')
+    return [...items.slice(0, at + 1), keyerItem, ...items.slice(at + 1)]
+  }
   // ⭐ ENTER SENDS MESSAGE in this cockpit's contest strip (`features/esmHost.ts`). The voice keyer
   // is the only player of the recordings: it lends the strip its slots and a player that runs
   // its own checks, and while it is hidden ESM steps aside (rule 4). When running, "his call and
@@ -1802,7 +1795,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       ? entries[id] != null
       : (({
           bandActivity: hasBandPane,
-          voiceKeyer: hasKeyerPane,
           spots: hasSpotsPane,
           needed: hasNeededPane,
           freedv: hasFreedvPane,
@@ -1840,11 +1832,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const leadPresent = inRegion('txMetersPane') || inRegion('bandActivity') || hasKeyerPane || auxPresent || inRegion('spots') || inRegion('needed') || inRegion('freedv') || boxInA || boxInB
   // An arranged region offers a track per column that holds something; the stock one keeps its own
   // rule above (a keyer alone does not earn the leading track its own column).
+  // The voice keyer stands in the leading column whatever is arranged (it is no pane of the arrangement), so
+  // it counts there as one thing the column holds.
+  const leadFixed = folded.length + (hasKeyerPane ? 1 : 0)
   const { ref: panesRef, cols, flow } = useRegionCols<HTMLDivElement>(
     arranged
-      ? placed3[0].ids.length + folded.length > 0 && placed3[1].ids.length > 0
+      ? placed3[0].ids.length + leadFixed > 0 && placed3[1].ids.length > 0
         ? 3
-        : placed3[0].ids.length + folded.length + placed3[1].ids.length > 0
+        : placed3[0].ids.length + leadFixed + placed3[1].ids.length > 0
           ? 2
           : 1
       : (auxPresent || inRegion('txMetersPane') || inRegion('needed') || boxInB) && (inRegion('bandActivity') || inRegion('spots') || inRegion('freedv') || boxInA)
@@ -2194,8 +2189,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // Separately, and as courtesy rather than safety: unmounting the keyer calls stopVoice, so
   // the tick really does end an over. That is why the ⊞ entry carries
   // VOICE_KEYER_STOPS_ON_HIDE — the stopped message AND the discarded recording — before the
-  // tick rather than after, and ⊞ Undo, which reaches the same unmount, carries
-  // VOICE_KEYER_UNDO_ENDS.
+  // tick rather than after, as the dock's fold button does in its own words.
   //
   // Because it transmits, this pane must NEVER remount for any reason but its OWN entry:
   // the same cleanup that makes hiding it safe is data loss when the region merely
@@ -2204,8 +2198,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // column assignment changes with the tier changes DOM parents, and React cannot carry a
   // fiber across that. Guarded by PhoneCockpit.structure.test.tsx (tier flips, ⊞ toggles
   // of other panels, and the restore back to stock).
+  // In the cockpit as it stood before the frame it is a FIXED part of the leading column: a frame with a title
+  // and no ✕ and no grip (it is handed no close handler), like the log form. Its `data-pane` is a mark on the
+  // box for the sheet, not an id of the pane vocabulary.
   const keyerPane = hasKeyerPane ? (
-    <CockpitPaneFrame title={t('phone.pane.voiceKeyer.title')} paneId="voiceKeyer" fit="content" {...closeProps('voiceKeyer')}>
+    <CockpitPaneFrame title={t('phone.pane.voiceKeyer.title')} paneId="voiceKeyer" fit="content">
       <VoiceKeyer
         txEnabled={snap.radio.txEnabled}
         keyed={keyed}
@@ -2904,7 +2901,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       />
     ) : null,
     bandActivity: bandPane,
-    voiceKeyer: keyerPane,
     spots: spotsPane,
     needed: neededPane,
     freedv: freedvPaneEl,
@@ -3335,17 +3331,19 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         actions={
           host && panels ? (
             <PanelsMenu
-              items={host.menuItems}
-              onToggle={(id, show) =>
-                panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
-              }
+              items={withKeyerItem(host.menuItems)}
+              onToggle={(id, show) => {
+                if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
+                else panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+              }}
               onUndo={panels.undo}
               canUndo={panels.canUndo}
-              // Undo is the ⊞ menu's second hide path — see VOICE_KEYER_UNDO_ENDS.
-              undoNote={
-                panels.undoRemoves.includes('voiceKeyer') ? VOICE_KEYER_UNDO_ENDS : undefined
-              }
-              onReset={panels.reset}
+              // Undo acts on the panel record, which does not hold the keyer: it cannot fold it. Reset opens it
+              // (it can only ever MOUNT the keyer, as it always could), with the panes back at their stock.
+              onReset={() => {
+                panels.reset()
+                setKeyerOpen(true)
+              }}
               // ⊞ Arrange (layout L3): where each region pane stands. Undo and Reset above cover it.
               lead={
                 panels.movePane ? (
@@ -3934,12 +3932,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {/* The keyer and the log: the dock's cells in its row; on a narrow frame one box of one height that
                   scrolls (cockpit-panes.css `.radio-dock-body`). */}
               <div className="radio-dock-body">
-                <VoiceKeyerFold
-                  open={hasKeyerPane}
-                  onToggle={
-                    panels ? () => (hasKeyerPane ? closeProps('voiceKeyer').onRemove?.() : panels.setPanelState('voiceKeyer', 'docked')) : undefined
-                  }
-                >
+                <VoiceKeyerFold open={hasKeyerPane} onToggle={panels ? () => setKeyerOpen(!hasKeyerPane) : undefined}>
                   <VoiceKeyer
                     txEnabled={snap.radio.txEnabled}
                     keyed={keyed}
@@ -3966,20 +3959,23 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           panels={
             host && panels ? (
               <PanelsMenu
-                // The Voice Keyer tick stays: in the frame it folds and unfolds the keyer in the dock, as the dock's
-                // own fold button does (one state, the panel record's), and carries the same note.
+                // The Voice Keyer tick stays: it folds and unfolds the keyer in the dock, as the dock's own fold
+                // button does (one state, the dock's own key, never the panel record), and carries the same note.
                 // After the panes, the board's readouts (the needle, the bars, VFO B, the Contact pane): display only,
                 // kept per window beside the arrangement; Reset brings them back with the panes.
-                items={[...host.menuItems, ...readouts.items]}
+                items={[...withKeyerItem(host.menuItems), ...readouts.items]}
                 onToggle={(id, show) => {
-                  if (!readouts.toggle(id, show)) panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+                  if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
+                  else if (!readouts.toggle(id, show)) panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
                 }}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
-                undoNote={panels.undoRemoves.includes('voiceKeyer') ? VOICE_KEYER_UNDO_ENDS : undefined}
+                // Undo acts on the panel record, which does not hold the keyer's fold: it cannot fold it. Reset
+                // opens it (it can only ever MOUNT the keyer), with the panes and the readouts back.
                 onReset={() => {
                   panels.reset()
                   readouts.reset()
+                  setKeyerOpen(true)
                 }}
                 stopRoot='main.board-frame[data-frame="phone"]'
               />
@@ -4113,13 +4109,22 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {g.ids.map(placedPane)}
             </div>
           ) : // Below three tracks the leading column is not rendered when it holds nothing.
-          cols < 3 && g.ids.length === 0 && !(g.col === 'a' && folded.length > 0) ? null : (
+          cols < 3 && g.ids.length === 0 && !(g.col === 'a' && leadFixed > 0) ? null : (
             <div
               className="cockpit-col"
               key={g.col === 'a' ? 'main' : 'aux'}
               ref={g.col === 'a' ? mainColRef : auxColRef}
             >
-              {g.ids.map(placedPane)}
+              {/* THE VOICE KEYER, A FIXED PART OF THE LEADING COLUMN: under Band Activity where that stands here,
+                  else at the column's head. Always this column and always this key, so no tier flip, no tick and
+                  no arrangement moves it to another parent (which would remount it and stop its over). */}
+              {g.col === 'a'
+                ? [
+                    ...g.ids.slice(0, g.ids.indexOf('bandActivity') + 1).map(placedPane),
+                    <Fragment key="voice-keyer">{keyerPane}</Fragment>,
+                    ...g.ids.slice(g.ids.indexOf('bandActivity') + 1).map(placedPane),
+                  ]
+                : g.ids.map(placedPane)}
               {g.col === 'a' && foldedRailBoxes(boxes, boxSel, (e) => onScreen.has(e), flow === 'stack')}
             </div>
           ),

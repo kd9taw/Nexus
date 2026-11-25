@@ -11,11 +11,12 @@ import {
   exportBoard,
   importBoard,
   namesTxControl,
+  specRefusal,
   widgetAllowed,
   type Board,
   type CoercedBoard,
 } from './boardSchema'
-import { FRAME_IDS, FRAME_TX_WORDS, OPERATING_FRAME_IDS } from './frames'
+import { FRAME_IDS, FRAME_SENDERS, FRAME_TX_WORDS, OPERATING_FRAME_IDS, isFrameSender } from './frames'
 import { CATALOG, FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng, stacked } from './boards.testkit'
 
 // THE BOARD FORMAT, read from hostile input. Every case here is something a stored record, an
@@ -342,9 +343,21 @@ describe('THE STOP LINE: a board that names a transmit control is refused whole'
     expect('board' in res).toBe(false)
   })
 
-  it('a pane that merely contains such a word is not one: the guard is whole-word, as the pane vocabularies’ is', () => {
-    for (const id of ['voiceKeyer', 'txmsgs', 'tuneHistory', 'stopwatch']) expect(namesTxControl(id), id).toBe(false)
-    expect(coerceBoard(raw({ frame: 'phone', layouts: { lg: { cols: 1, cells: [{ widget: 'voiceKeyer' }] } } }), CATALOG).ok).toBe(true)
+  it('a name that merely contains such a word is not one: the guard is whole-word, as the pane vocabularies’ is', () => {
+    for (const id of ['tuneHistory', 'stopwatch', 'beacons', 'cqZones', 'latchKey']) expect(namesTxControl(id), id).toBe(false)
+  })
+
+  it('the names the transmit chrome’s own parts have carried are refused too: the Tx1 to Tx6 machine, the voice keyer, Call CQ, VOX, the latch, the F keys, a send line', () => {
+    const carried = ['txmsgs', 'voiceKeyer', 'cq', 'callCq', 'beacon', 'vox', 'latch', 'txLatch', 'fkeys', 'sendLine', 'quickReply']
+    for (const id of carried) {
+      expect(namesTxControl(id), id).toBe(true)
+      expect(coerceBoard(naming(id), CATALOG), id).toEqual({ ok: false, reason: 'names-tx-control' })
+      expect(() => boardCatalog([{ id, role: 'content', frames: 'any', transmits: 'never' }]), id).toThrow(/transmit control/)
+      // Not even as a sender of its own section's frame: these were the ids the fixtures once listed as placeable.
+      expect(() => boardCatalog([{ id, role: 'content', frames: ['ft'], transmits: 'starts' }]), id).toThrow(/transmit control/)
+    }
+    // Case and separators do not hide one.
+    for (const id of ['TXMSGS', 'voice_keyer', 'Call-CQ', 'f-keys']) expect(namesTxControl(id), id).toBe(true)
   })
 
   it('the catalogue itself cannot be given one: a transmit control with a widget id is a build error', () => {
@@ -367,19 +380,47 @@ describe('THE STOP LINE: a board that names a transmit control is refused whole'
 
 describe('a widget stands only in a frame that may host it', () => {
   it('a sender is dropped from a free board: nothing on a free board transmits', () => {
-    const res = coerceBoard(raw({ frame: 'free', layouts: { lg: { cols: 2, cells: [{ widget: 'txmsgs', x: 0 }, { widget: F1, x: 1 }] } } }), CATALOG)
+    const res = coerceBoard(raw({ frame: 'free', layouts: { lg: { cols: 2, cells: [{ widget: 'callRoster', x: 0 }, { widget: F1, x: 1 }] } } }), CATALOG)
     expect(cellsOf(ok(res)).map((c) => c.widget)).toEqual([F1])
-    expect(res.ok && res.dropped).toEqual(['txmsgs'])
+    expect(res.ok && res.dropped).toEqual(['callRoster'])
   })
 
   it('a sender is dropped from another section’s frame, and kept in its own', () => {
-    const cells = [{ widget: 'txmsgs', x: 0 }, { widget: 'voiceKeyer', x: 1 }, { widget: F1, x: 2 }]
+    const cells = [{ widget: 'callRoster', x: 0 }, { widget: 'tempoStations', x: 1 }, { widget: F1, x: 2 }]
     const inFt = ok(coerceBoard(raw({ frame: 'ft', layouts: { lg: { cols: 3, cells } } }), CATALOG))
-    expect(cellsOf(inFt).map((c) => c.widget)).toEqual(['txmsgs', F1])
+    expect(cellsOf(inFt).map((c) => c.widget)).toEqual(['callRoster', F1])
+    const inTempo = ok(coerceBoard(raw({ frame: 'tempo', layouts: { lg: { cols: 3, cells } } }), CATALOG))
+    expect(cellsOf(inTempo).map((c) => c.widget)).toEqual(['tempoStations', F1])
+    // Phone has no sender at all: everything that keys there is its strip and its dock.
     const inPhone = ok(coerceBoard(raw({ frame: 'phone', layouts: { lg: { cols: 3, cells } } }), CATALOG))
-    expect(cellsOf(inPhone).map((c) => c.widget)).toEqual(['voiceKeyer', F1])
+    expect(cellsOf(inPhone).map((c) => c.widget)).toEqual([F1])
     expectBoard(inFt)
+    expectBoard(inTempo)
     expectBoard(inPhone)
+  })
+
+  it('THE SENDERS ARE A CLOSED LIST PER FRAME: a sender its frame does not list is a build error, and a listed id cannot claim it never transmits', () => {
+    // Every listed sender is taken in its own frame, and only there.
+    for (const f of OPERATING_FRAME_IDS) {
+      for (const id of FRAME_SENDERS[f]) expect(specRefusal({ id, role: 'fill', frames: [f], transmits: 'starts' }), `${f}/${id}`).toBeNull()
+    }
+    // A made-up sender, however harmless its name: refused, in the catalogue's own words.
+    expect(specRefusal({ id: 'feedA', role: 'fill', frames: ['ft'], transmits: 'starts' })).toMatch(/not one of the ft frame's senders/)
+    expect(() => boardCatalog([{ id: 'feedA', role: 'fill', frames: ['ft'], transmits: 'starts' }])).toThrow(/senders/)
+    // A real sender claimed for a frame that does not list it (FT's roster on Tempo, or on Phone, which has none).
+    expect(specRefusal({ id: 'callRoster', role: 'fill', frames: ['ft', 'tempo'], transmits: 'starts' })).toMatch(/not one of the tempo frame's senders/)
+    expect(specRefusal({ id: 'callRoster', role: 'fill', frames: ['phone'], transmits: 'starts' })).toMatch(/not one of the phone frame's senders/)
+    // A listed sender registered as a widget that never transmits would be free to stand on a free board: refused.
+    for (const f of OPERATING_FRAME_IDS) {
+      for (const id of FRAME_SENDERS[f]) {
+        expect(isFrameSender(id), id).toBe(true)
+        expect(specRefusal({ id, role: 'fill', frames: 'any', transmits: 'never' }), id).toMatch(/cannot be listed as a widget that never transmits/)
+      }
+    }
+    expect(isFrameSender('clock')).toBe(false)
+    // Phone, CW and the keyboard and image screens have none; the lists cannot be added to at run time.
+    expect(OPERATING_FRAME_IDS.filter((f) => FRAME_SENDERS[f].length > 0)).toEqual(['ft', 'tempo', 'js8'])
+    expect(Object.isFrozen(FRAME_SENDERS) && OPERATING_FRAME_IDS.every((f) => Object.isFrozen(FRAME_SENDERS[f]))).toBe(true)
   })
 
   it('no free board holds a sender, whatever frames its entry lists (computed over every frame and spec)', () => {

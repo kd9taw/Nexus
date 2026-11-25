@@ -10,7 +10,7 @@ import { useEscStop } from '../useEscStop'
 // Nothing that stops or keys a transmission is in this file: Operate's stop line is Stop TX
 // and Tune in `OperateQsoStrip.tsx` (both deferred, see that file's header) plus the Esc
 // binding below, which is a keyboard handler with no string of its own.
-import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type Ref, type RefObject } from 'react'
 import { t } from '../i18n'
 import { contestName, contestShortName } from '../fdEvent'
 import { engagedInQso } from '../alerts'
@@ -244,10 +244,11 @@ interface Props {
    *  Remote page and the pop-out lend none. */
   boxes?: BoxSource
   /** Draw the FT screen in its board frame: the radio line and the waterfall in the head, the strip, the
-   *  board's feeds, and the dock with Tx1–Tx6 and the log box (the main window's FT screen). Absent: the
-   *  cockpit as it stood before the frame (the pop-out window), whose Classic layout draws the Tx messages
-   *  pane. The two forms never draw together: the frame draws the dock and no Tx messages pane, the
-   *  cockpit the pane and no dock. */
+   *  board's feeds, and the dock with Tx1–Tx6 and the log box. EVERY WINDOW DRAWS THIS FORM: the main
+   *  window's FT screen and the pop-out (DetachedPanel). Absent: the cockpit as it stood before the frame,
+   *  which no window draws any more and which the tests of its own parts still mount; its Classic layout
+   *  holds the Tx1–Tx6 machine as a fixed part of its middle column. In neither form is the machine a pane:
+   *  it has no id, so nothing can tick it, close it, arrange it or name it. */
   framed?: boolean
 }
 
@@ -331,7 +332,6 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   callRoster: t('operate.panel.callRoster'),
   rxfreq: t('operate.panel.rxfreq'),
   neededBand: t('neededBand.title'),
-  txmsgs: t('operate.panel.txmsgs'),
   stations: t('operate.panel.stations'),
   txmeters: t('operate.panel.txmeters'),
   txMetersPane: t('meters.tx.pane.title'),
@@ -343,10 +343,12 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
 /** What each layout can render — the menu lists only these, so a panel the current layout has no
  *  place for can't be ticked into nowhere. Since every FT pane can stand in both layouts (the operator's
  *  pick, 2026-10-07), each also lists the panes only the other draws in stock (OPERATE_ARRANGE `extra`):
- *  the Call Roster in Classic, the Tx messages and Stations in Roster, unticked until added. */
+ *  the Call Roster in Classic, Stations in Roster, unticked until added.
+ *  THE Tx1–Tx6 MACHINE IS IN NEITHER LIST AND HAS NO ID: it is the frame's dock (FtDock), and a fixed part of
+ *  Classic in the cockpit as it stood before the frame. No tick, no ✕ and no grip can reach it. */
 const LAYOUT_PANELS: Record<'classic' | 'roster', readonly OperatePanelId[]> = {
-  classic: ['waterfall', 'rfScope', 'bandActivity', 'txmsgs', 'rxfreq', 'stations', 'callRoster', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
-  roster: ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'txmsgs', 'stations', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
+  classic: ['waterfall', 'rfScope', 'bandActivity', 'rxfreq', 'stations', 'callRoster', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
+  roster: ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
 }
 
 /** Where the rail side is stored (per surface): 'left', or anything else for the stock right. */
@@ -376,12 +378,16 @@ const SIDE_PANELS: Record<'classic' | 'roster', readonly OperatePanelId[]> = {
 
 /** Classic three-column geometry: Band Activity | the promoted Rx-Frequency column
  *  (decode pane + Tx1–Tx6 machine) | the Stations roster. Drives the populated-column
- *  count (`data-cols`) so removing panels collapses the grid track-for-track. */
+ *  count (`data-cols`) so removing panels collapses the grid track-for-track. The middle
+ *  column ALWAYS stands (`CLASSIC_TX_COLUMN`): the Tx1–Tx6 machine is a fixed part of it. */
 const CLASSIC_COLUMNS: readonly (readonly OperatePanelId[])[] = [
   ['bandActivity'],
-  ['rxfreq', 'txmsgs'],
+  ['rxfreq'],
   ['stations'],
 ]
+/** The index of Classic's column that holds the Tx1–Tx6 machine, and its place among the arranged columns. */
+const CLASSIC_TX_COLUMN = 1
+const CLASSIC_TX_PLACE = 'b'
 
 /** ⊞ ARRANGE'S FILL PANES (2026-10-07): the four feeds, which share their column's height by weight in the
  *  arranged columns. The Tx1–Tx6 machine and the callsign card are content-sized there, as everywhere. */
@@ -776,7 +782,13 @@ export function OperateCockpit({
     shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra, ...(framed && !neededOff ? ['neededBand' as const] : [])],
     ...(layoutMode === 'classic' ? { columns: classicColumns } : {}),
   }
-  const { shown, sideShown, dataCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
+  const { shown, sideShown, dataCols: paneCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
+  // Classic's middle column counts whether or not Rx Frequency is shown: the Tx1–Tx6 machine stands in it
+  // always, and has no id for the count (or anything else) to read.
+  const dataCols =
+    layoutMode === 'classic'
+      ? (['one', 'one', 'two', 'three'] as const)[classicColumns.filter((col, i) => i === CLASSIC_TX_COLUMN || col.some(shown)).length]
+      : paneCols
   const wfState = stateOf('waterfall')
 
   // ⊞ PANELS ▸ ARRANGE (2026-10-07: the operator's "Arrange on FT's grid" and "Two saved arrangements"):
@@ -823,7 +835,9 @@ export function OperateCockpit({
   const arrangeListed = (id: OperatePanelId): boolean =>
     isBoxId(id) ? entries[id] != null : shown(id)
   const arrangedCols = placedColumns(arrangeSpec, place)
-  const arrangedShown = columnsOf(arrangeSpec).filter((c) => arrangedCols[c].some(arrangedOn) || (c === foldCol && folded.length > 0))
+  // Classic's `b` always stands, arranged or not: the Tx1–Tx6 machine is at its foot.
+  const txInColumn = (c: string) => layoutMode === 'classic' && c === CLASSIC_TX_PLACE
+  const arrangedShown = columnsOf(arrangeSpec).filter((c) => arrangedCols[c].some(arrangedOn) || (c === foldCol && folded.length > 0) || txInColumn(c))
   // The populated-column count and whether the rail stands, from whichever branch draws the region: the
   // column collapse, the rail side and the dividers between the columns read them, positional as ever.
   const lowerCols = arranged ? (['one', 'one', 'two', 'three'] as const)[Math.max(1, arrangedShown.length)] : dataCols
@@ -1266,6 +1280,30 @@ export function OperateCockpit({
   // (`.cockpit-recall`). Two fill panes adjacent in a column share a divider, which writes their shares as
   // the Roster rail's always has.
   const boxOnScreen = new Set<string>([...Object.values(entries), ...(boxes?.rail?.shows ?? [])])
+  // THE Tx1–Tx6 MACHINE of the cockpit as it stood before the frame (Classic only; the frame draws the dock instead):
+  // a fixed part, handed no ✕, no title and no grip, because it has no id for any of them to act on.
+  const txPanel = (stripRef?: Ref<HTMLElement>): ReactNode => (
+    <TxPanel
+      stripRef={stripRef}
+      compact
+      dxCall={dxCall}
+      dxGrid={dxGrid}
+      onDxCall={editDxCall}
+      onDxGrid={setDxGrid}
+      messages={msgs}
+      tx5={tx5}
+      onTx5={handleTx5}
+      tx6={tx6}
+      onTx6={handleTx6}
+      tx6Contest={contestCq}
+      nextIndex={nextIndex}
+      onTx={doTx}
+      worksNobody={txWorksNobody}
+      onGenerate={handleGenerate}
+      onClear={clearDxAndContact}
+      qsoMacros={qsoMacros}
+    />
+  )
   const arrangedPane = (id: OperatePanelId, split: number | undefined): ReactNode => {
     const share = panels.layout.share[id]
     const fill = (cls: string, body: ReactNode) => (
@@ -1367,33 +1405,6 @@ export function OperateCockpit({
         )
       case 'stations':
         return fill('cockpit-roster', roster)
-      case 'txmsgs':
-        return (
-          <div data-pane="txmsgs" style={paneRoleStyle({ fit: 'content' })}>
-            <TxPanel
-              {...closeProps('txmsgs')}
-              paneTitle={labels.txmsgs}
-              grip="txmsgs"
-              compact
-              dxCall={dxCall}
-              dxGrid={dxGrid}
-              onDxCall={editDxCall}
-              onDxGrid={setDxGrid}
-              messages={msgs}
-              tx5={tx5}
-              onTx5={handleTx5}
-              tx6={tx6}
-              onTx6={handleTx6}
-              tx6Contest={contestCq}
-              nextIndex={nextIndex}
-              onTx={doTx}
-              worksNobody={txWorksNobody}
-              onGenerate={handleGenerate}
-              onClear={clearDxAndContact}
-              qsoMacros={qsoMacros}
-            />
-          </div>
-        )
       case 'txMetersPane':
         return (
           <TxMetersPane
@@ -1464,6 +1475,15 @@ export function OperateCockpit({
       )),
       // The rail's boxes, below lg, at the foot of the column the boxes stand in.
       ...(c === foldCol ? foldedRailBoxes(boxes, boxSel, (e) => boxOnScreen.has(e), false) : []),
+      // THE Tx1–Tx6 MACHINE, at the foot of Classic's `b` whatever is arranged above it: its own height, no id,
+      // no ✕, no grip. Not a pane of the arrangement, so no placement can move it or leave it out.
+      ...(txInColumn(c)
+        ? [
+            <div key="tx-machine" style={paneRoleStyle({ fit: 'content' })}>
+              {txPanel()}
+            </div>,
+          ]
+        : []),
     ]
     if (c === 'log')
       return (
@@ -1798,8 +1818,8 @@ export function OperateCockpit({
           onPopOut={onPopOut}
           panels={
             <PanelsMenu
-              // Tx1–Tx6 are always in the dock: no tick for them.
-              items={menuItems.filter((i) => i.id !== 'txmsgs')}
+              // Tx1–Tx6 are always in the dock, and have no id for a tick to carry.
+              items={menuItems}
               onToggle={(id, show) => layoutSetPanelState(id as OperatePanelId, show ? 'docked' : 'removed')}
               onUndo={panels.undo}
               canUndo={panels.canUndo}
@@ -2447,7 +2467,8 @@ export function OperateCockpit({
                   />
                 </div>
               )}
-              {(shown('rxfreq') || shown('txmsgs')) && (
+              {/* The column always stands: the Tx1–Tx6 machine is a fixed part of it. */}
+              {
                 <div className="cockpit-qsocol" ref={qsocolRef}>
                   {shown('rxfreq') && (
                     <div className="cockpit-rxfreq panel">
@@ -2493,7 +2514,7 @@ export function OperateCockpit({
                       Rx Frequency takes the rest (`.tx-panel[data-sized]`, styles.css). Moved, it
                       gives Rx Frequency more room (the machine scrolls) or takes it back, never
                       making the machine taller than its rows. It sends and stops nothing. */}
-                  {shown('rxfreq') && shown('txmsgs') && (
+                  {shown('rxfreq') && (
                     <PaneSeam
                       axis="y"
                       varName="--op-tx-h"
@@ -2506,33 +2527,9 @@ export function OperateCockpit({
                       label={t('operate.txmsgs.splitter.label')}
                     />
                   )}
-                  {shown('txmsgs') && (
-                    <TxPanel
-                      stripRef={txRef}
-                      {...closeProps('txmsgs')}
-                      paneTitle={labels.txmsgs}
-                      grip="txmsgs"
-                      compact
-                      dxCall={dxCall}
-                      dxGrid={dxGrid}
-                      onDxCall={editDxCall}
-                      onDxGrid={setDxGrid}
-                      messages={msgs}
-                      tx5={tx5}
-                      onTx5={handleTx5}
-                      tx6={tx6}
-                      onTx6={handleTx6}
-                      tx6Contest={contestCq}
-                      nextIndex={nextIndex}
-                      onTx={doTx}
-                      worksNobody={txWorksNobody}
-                      onGenerate={handleGenerate}
-                      onClear={clearDxAndContact}
-                      qsoMacros={qsoMacros}
-                    />
-                  )}
+                  {txPanel(txRef)}
                 </div>
-              )}
+              }
               {sideShown && (
                 <aside className={railFloor ? 'cockpit-side op-rail-floor' : 'cockpit-side'} ref={classicSideRef}>
                   {recallCard}

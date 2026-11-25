@@ -47,7 +47,7 @@
 //     the record byte for byte (features/boards/boardStore).
 import { STOP_CONTROL_WORDS } from '../panelState'
 import { BOARD_TIERS, MAX_ITEMS, normalizeLayout, trackWeight, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type SizingOf, type WidgetRole } from './boardGrid'
-import { FRAMES, FRAME_TX_WORDS, isFrameId, type FrameId } from './frames'
+import { FRAMES, FRAME_SENDERS, FRAME_TX_WORDS, isFrameId, isFrameSender, isOperatingFrame, type FrameId } from './frames'
 
 /** The version this build writes. A change of shape bumps it and adds a step to `MIGRATIONS`. */
 export const BOARD_SCHEMA_VERSION = 1
@@ -88,7 +88,8 @@ const TX_WORDS: ReadonlySet<string> = new Set<string>([...STOP_CONTROL_WORDS, ..
  * Whether a name means a transmit control or a part of the frame's transmit chrome: the pane
  * vocabularies' own word list (features/panelState `STOP_CONTROL_WORDS`) plus the frame's part
  * names, compared whole after normalising to lower-case letters, so `stopTx`, `stop_tx` and
- * `STOP-TX` are one word. Whole-word for that list's reason: `voiceKeyer` is a pane.
+ * `STOP-TX` are one word. Whole-word for that list's reason: a substring match would refuse
+ * `tuneHistory` and `stopwatch`, which name no control.
  */
 export function namesTxControl(name: string): boolean {
   return TX_WORDS.has(name.toLowerCase().replace(/[^a-z]/g, ''))
@@ -96,15 +97,23 @@ export function namesTxControl(name: string): boolean {
 
 /**
  * Why a catalogue would refuse this one entry on its own, or null where it would take it: not a
- * widget id, named for a transmit control, a sender listed for no operating frame, or a size that
- * is not a number above 0. A duplicate is a fault of the list, not the entry, so it is not judged
- * here. The widget registry screens its entries with this before it builds its catalogue.
+ * widget id, named for a transmit control, a sender listed for no operating frame, a sender that
+ * is not on the closed list of a frame it names (frames `FRAME_SENDERS`), an id on that list that
+ * claims it never transmits, or a size that is not a number above 0. A duplicate is a fault of the
+ * list, not the entry, so it is not judged here. The widget registry screens its entries with this
+ * before it builds its catalogue.
  */
 export function specRefusal(s: BoardWidgetSpec): string | null {
   if (!WIDGET_ID.test(s.id)) return `"${s.id}" is not a widget id`
   if (namesTxControl(s.id)) return `"${s.id}" names a transmit control; transmit controls are frame, never widget`
   if (s.transmits === 'starts' && (s.frames === 'any' || s.frames.length === 0 || s.frames.some((f) => FRAMES[f].kind !== 'operating'))) {
     return `"${s.id}" starts a transmission, so it must list the operating frames it belongs to`
+  }
+  if (s.transmits === 'starts') {
+    const stray = (s.frames as readonly FrameId[]).find((f) => !isOperatingFrame(f) || !FRAME_SENDERS[f].includes(s.id))
+    if (stray) return `"${s.id}" starts a transmission, but it is not one of the ${stray} frame's senders; a sender is added to that frame's list first`
+  } else if (isFrameSender(s.id)) {
+    return `"${s.id}" is a frame's sender, so it cannot be listed as a widget that never transmits`
   }
   for (const dim of ['minWidthEm', 'minHeightEm', 'usefulWidthEm'] as const) {
     const v = s[dim]

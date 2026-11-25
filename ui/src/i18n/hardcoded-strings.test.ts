@@ -1036,8 +1036,8 @@ const MIGRATED = [
  * PTT handler raises included (the batch-19 ruling: a toast is not a control and no sweep can
  * see one), and the whole voice keyer besides its two buttons — a pane that STARTS a
  * transmission is not a transmit control (batch 18). Both files graduate the moment the
- * transmit-path batch lands. Deliberately NOT migrated and flagged in PhoneCockpit: the two ⊞
- * menu notes for the voice keyer (VOICE_KEYER_STOPS_ON_HIDE / VOICE_KEYER_UNDO_ENDS), because
+ * transmit-path batch lands. Deliberately NOT migrated and flagged in PhoneCockpit: the ⊞
+ * menu note for the voice keyer (VOICE_KEYER_STOPS_ON_HIDE; its Undo twin went with the pane id), because
  * the other four notes on that same menu live in `features/panelHost.ts`, `waterfall.ts` and
  * `TxMeters.tsx`, which this batch does not own — moving two of five would leave one menu
  * speaking two languages. They are named constants, so the guard cannot see them either way.

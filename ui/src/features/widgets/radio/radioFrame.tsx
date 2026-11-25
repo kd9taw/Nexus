@@ -1,5 +1,5 @@
 // THE PHONE AND CW FRAMES' OWN PANES, FOR THEIR BOARDS — how the Phone and CW cockpits hand a board the
-// panes they build. Phone's receiver and transmitter chains, CW's decode and rig controls, the scope, the
+// panes they build. The dials, Filter and DSP, Levels, CW's decode, the scope, the
 // band activity strip and the rest are built inside the cockpit, from the cockpit's own state (its filter
 // drags, its stickily-learned capabilities, its scope's span, the call in its log form) and with the
 // cockpit's own handlers. A board names them by widget id; the cockpit that hosts the board provides the
@@ -46,15 +46,12 @@ export const RADIO_FRAME_PANES = [
   'spots',
   'needed',
   // Phone's.
-  'receiver',
-  'transmitter',
   'rigscope',
   'freedv',
   // CW's.
   'decode',
   'sent',
   'copilot',
-  'rigControls',
   // The boxes the operator placed in the cockpit (each a Conditions box with its own picker), and the dashboard
   // rail's boxes on a window too small for the rail: one stack, the boxes in their order.
   'cockpitBoxes',

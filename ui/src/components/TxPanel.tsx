@@ -4,7 +4,6 @@ import type { Ref } from 'react'
 // grid, and the 73/RR73 macro suggestions are tokens and stay in the code. What moved is the
 // prose around them.
 import { t } from '../i18n'
-import { PaneCloseButton } from './panes/PaneCloseButton'
 import type { StdMessages } from '../txMessages'
 import { upperTyped } from '../typedInput'
 
@@ -47,18 +46,9 @@ interface Props {
   /** Narrow single-column layout for the side rail (Classic two-pane): DX
    * fields wrap on one row, the six Tx rows stack below — no wide dead space. */
   compact?: boolean
-  /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels
-   * `txmsgs` tick makes. It rides the DX Call / DX Grid row because that row is this
-   * panel's head; there is no other. Hiding this pane mid-CQ ends NOTHING — the over in
-   * flight completes and Stop TX stays in the QSO strip, where no ⊞ id reaches it (THE
-   * STOP LINE) — so it carries no consequence note, and must not. */
-  onRemove?: () => void
-  hideNote?: string
-  /** This pane's ⊞ label, for the ✕'s accessible name. */
-  paneTitle?: string
-  /** The pane's id, where its cockpit arranges by drag: the Tx1–Tx6 machine has no title bar, so a ⠿ grip
-   *  at the head of its DX row is what it is dragged by (panes/PaneDrag). Absent: no grip. */
-  grip?: string
+  // NO ✕, NO TITLE, NO GRIP: this machine is transmit chrome (Tx6 is Call CQ), not a pane. It has no id in
+  // any pane vocabulary, so it takes no close handler and nothing to be dragged by; a prop for either would
+  // be a way to make it removable or movable again.
   /** The panel's own box, for the Classic divider above it that sizes it (layout L5). */
   stripRef?: Ref<HTMLElement>
 }
@@ -88,10 +78,6 @@ export function TxPanel({
   onClear,
   qsoMacros,
   compact = false,
-  onRemove,
-  hideNote,
-  paneTitle,
-  grip,
   stripRef,
 }: Props) {
   const canTx = dxCall.trim().length > 0 && !worksNobody
@@ -113,11 +99,6 @@ export function TxPanel({
       aria-label={t('operate.tx.aria')}
     >
       <div className="txp-dx">
-        {grip && (
-          <span className="txp-grip" data-pane-grip={grip} aria-hidden="true" title={t('panels.drag.grip.title', { pane: paneTitle ?? t('operate.tx.aria') })}>
-            ⠿
-          </span>
-        )}
         <label className="txp-field">
           <span>{t('operate.tx.dxCall.label')}</span>
           <input
@@ -144,10 +125,6 @@ export function TxPanel({
             onChange={(e) => onDxGrid(upperTyped(e.target))}
           />
         </label>
-        {/* THE PANE'S OWN ✕, last on the DX row — `.cockpit-popout` carries
-            `margin-left: auto`, so in the compact (row) layout Operate uses it parks at the
-            right edge of the row the operator's eye already ends on. */}
-        <PaneCloseButton title={paneTitle ?? t('operate.tx.aria')} onRemove={onRemove} hideNote={hideNote} />
         <div className="txp-dx-actions">
           <button
             type="button"

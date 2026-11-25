@@ -32,7 +32,6 @@ const PHONE_LABELS: Record<PhonePanelId, string> = {
   receiver: 'Receiver',
   transmitter: 'Transmitter',
   bandActivity: 'Band Activity',
-  voiceKeyer: 'Voice Keyer',
   spots: 'Spots',
   needed: 'Needed',
   recent: 'Recent contacts',
@@ -40,8 +39,8 @@ const PHONE_LABELS: Record<PhonePanelId, string> = {
   freedv: 'FreeDV',
   ...boxLabels({}),
 }
-const FT_LABELS = { bandActivity: 'Band Activity', rxfreq: 'Rx Frequency', txmsgs: 'Tx messages', stations: 'Stations', callRoster: 'Call Roster', recall: 'Callsign card' } as Record<OperatePanelId, string>
-const PHONE_SHOWN = new Set<string>(['bandActivity', 'voiceKeyer', 'spots', 'receiver', 'transmitter', 'needed'])
+const FT_LABELS = { bandActivity: 'Band Activity', rxfreq: 'Rx Frequency', stations: 'Stations', callRoster: 'Call Roster', recall: 'Callsign card' } as Record<OperatePanelId, string>
+const PHONE_SHOWN = new Set<string>(['bandActivity', 'spots', 'receiver', 'transmitter', 'needed'])
 
 /** jsdom lays nothing out: the list's groups one above the other, each row 24 px tall, 300 px wide. */
 let realRect: typeof Element.prototype.getBoundingClientRect
@@ -178,10 +177,10 @@ const placed = () => JSON.parse(screen.getByTestId('place').textContent!) as Rec
 describe('over the real panel record', () => {
   it('a drop is stored in one step and told to a screen reader', () => {
     render(<Live />)
-    dragRow('transmitter', pointFor({ area: 'a', before: 'voiceKeyer' }, 'transmitter'))
-    expect(placed().a.slice(0, 3)).toEqual(['bandActivity', 'transmitter', 'voiceKeyer'])
+    dragRow('transmitter', pointFor({ area: 'a', before: 'spots' }, 'transmitter'))
+    expect(placed().a.slice(0, 3)).toEqual(['bandActivity', 'transmitter', 'spots'])
     expect(screen.getByTestId('undo').textContent).toBe('true')
-    expect(announced).toEqual([t('panels.drag.dropped.above', { pane: 'Transmitter', place: t('panels.arrange.column.a'), next: 'Voice Keyer' })])
+    expect(announced).toEqual([t('panels.drag.dropped.above', { pane: 'Transmitter', place: t('panels.arrange.column.a'), next: 'Spots' })])
   })
   it('focus stays with the pane, as after an arrow pressed from the keyboard — and a mouse that had no focus there takes none', () => {
     render(<Live />)

@@ -175,13 +175,13 @@ describe('a free frame is a canvas and nothing else', () => {
   })
 
   it('a board made for another frame is not drawn in it: a sender’s board shows nothing on a free frame', () => {
-    const ft = board('ft', [{ widget: 'txmsgs', x: 0, y: 0 }, { widget: F1, x: 1, y: 0 }])
+    const ft = board('ft', [{ widget: 'callRoster', x: 0, y: 0 }, { widget: F1, x: 1, y: 0 }])
     const { container } = render(<BoardFrame frame="free" board={ft} catalog={CATALOG} renderWidget={renderWidget} />)
     expect(canvasEl(container).children.length).toBe(0)
   })
 
   it('…and neither is one operating section’s board in another’s frame', () => {
-    const { container } = renderOperating('phone', board('ft', [{ widget: 'txmsgs', x: 0, y: 0 }]))
+    const { container } = renderOperating('phone', board('ft', [{ widget: 'callRoster', x: 0, y: 0 }]))
     expect(canvasEl(container).children.length).toBe(0)
   })
 })

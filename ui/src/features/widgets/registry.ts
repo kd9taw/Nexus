@@ -40,8 +40,15 @@
 //     and sets them through its pane context).
 //   · `defaults` — the per-instance settings a fresh placement starts with (features/widgets/settings).
 //
+// PLACEABLE MEANS LISTED. An entry of the two source lists becomes a widget only where the placeable
+// manifest (features/widgets/placeable.manifest) names it with the same transmit class and the same
+// frames; one that the manifest lacks, or that disagrees with its line, is LEFT OUT and reported, like
+// every other refusal below. The registry therefore equals the manifest (registry.test.tsx holds the two
+// equal, both ways), and nothing becomes placeable, or becomes a sender, without a line changing there.
+//
 // THE STOP LINE, BY CONSTRUCTION. A transmit or safety control (PTT, Stop TX, send, abort, the macros)
-// can never have a registry id, so no board, import or stored blob can name one. Held three ways:
+// can never have a registry id, so no board, import or stored blob can name one. Held three ways, under
+// the allow-list above:
 //   · by TYPE: an id written as a literal (`defineWidgetId`) that
 //     normalises to a word of the stop line's name guard (panelState STOP_CONTROL_WORDS) is a type error;
 //     Both source lists are typed `as const`, so their ids are literals, and `SharedIdsNameNoStopControl`
@@ -75,6 +82,7 @@ import { boardCatalog, specRefusal, type BoardCatalog, type BoardWidgetSpec } fr
 import type { FrameId } from '../boards/frames'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
 import { COCKPIT_WIDGETS, type CockpitWidgetDef, type CockpitWidgetProps, type WidgetLinks } from './cockpitWidgets'
+import { PLACEABLE, manifestIndex, matchesManifest, type PlaceableEntry } from './placeable.manifest'
 
 type StopWord = (typeof STOP_CONTROL_WORDS)[number]
 
@@ -247,14 +255,17 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
   }
 }
 
-/** The registry built from the two lists: its widgets, and the entries left out (see THE STOP LINE). */
+/** The registry built from the two lists and the placeable manifest: its widgets, and the entries left out
+ *  (see PLACEABLE MEANS LISTED and THE STOP LINE). */
 export function buildWidgets(
   list: readonly SharedPane[],
   cockpit: readonly CockpitWidgetDef[] = COCKPIT_WIDGETS,
+  manifest: readonly PlaceableEntry[] = PLACEABLE,
 ): { widgets: WidgetEntry[]; excluded: string[] } {
   const widgets: WidgetEntry[] = []
   const excluded: string[] = []
   const taken = new Set<string>()
+  const placeable = manifestIndex(manifest)
   const leaveOut = (id: string, why: string) => {
     excluded.push(id)
     console.error(`widget "${id}" left out of the widget registry: ${why}`)
@@ -264,8 +275,12 @@ export function buildWidgets(
     if (isStopControlId(w.id)) leaveOut(w.id, 'it names a stop control (a transmit or safety control can never be a widget)')
     else {
       const refused = specRefusal(boardSpecOf(w))
+      const line = placeable.get(w.id)
       if (refused) leaveOut(w.id, refused)
       else if (taken.has(w.id)) leaveOut(w.id, 'its id is already a widget’s')
+      // The allow-list: a panel is placeable only as its manifest line says it is.
+      else if (!line) leaveOut(w.id, 'it is not in the placeable manifest (a panel is placeable only once it is listed there)')
+      else if (!matchesManifest(line, w)) leaveOut(w.id, 'its transmit class or its frames differ from its line in the placeable manifest')
       else {
         taken.add(w.id)
         widgets.push(w)

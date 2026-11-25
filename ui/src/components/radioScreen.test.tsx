@@ -5,13 +5,14 @@
 // stops it, or decides what or where it transmits stands in the strip or the dock, never in a board region and
 // never inside a widget: PTT, Lock, Stop TX, Tune, VOX, Split, the voice keyer, the CW keys, the send row, the
 // keyer back-end and the log form. The board regions hold the head's radio controls and the panes, each drawn by
-// the cockpit's own element (radioFrame), and the voice keyer's fold is the Panels record's one state.
+// the cockpit's own element (radioFrame), and the voice keyer's fold is the dock's own key (features/keyerFold).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { cwFramed, panelsWith, phoneFramed, settle, snap, type Case } from './stop-line.testkit'
 import { PhoneCockpit } from './PhoneCockpit'
 import { useRadioReadouts } from './radioScreen'
-import type { PanelLayoutApi } from '../features/panelState'
+import { PHONE_PANEL_IDS, type PanelLayoutApi } from '../features/panelState'
+import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -125,30 +126,42 @@ describe('VOX, where the radio reports it, is the strip’s and never a pane’s
   })
 })
 
-describe('the voice keyer folds in the dock, on the Panels record’s one state', () => {
-  it('folded with its tick off, open with it on; its button flips the record, and PTT stays in the dock', async () => {
+describe('the voice keyer folds in the dock, on the dock’s own key and never the Panels record', () => {
+  it('folded where the key says so, open otherwise; its button flips the key, writes nothing to the Panels record, and PTT stays in the dock', async () => {
     const calls: Array<[string, string]> = []
-    const mount = (removed: string[]) => {
-      const panels = panelsWith<string>(removed) as PanelLayoutApi<string>
+    const mount = () => {
+      const panels = panelsWith<string>([]) as PanelLayoutApi<string>
       const spy = { ...panels, setPanelState: (id: string, st: 'docked' | 'removed') => calls.push([id, st]) }
       phoneFramed.render(spy as never)
     }
-    mount(['voiceKeyer'])
+    localStorage.clear()
+    saveKeyerFold('folded')
+    mount()
     await settle()
     const fold = () => document.querySelector<HTMLButtonElement>('.ph-keyer-fold')!
     expect(fold().getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelector('.ph-keyer-dock')!.querySelectorAll('button').length, 'folded: the one button').toBe(1)
     await act(async () => fireEvent.click(fold()))
-    expect(calls).toContainEqual(['voiceKeyer', 'docked'])
-    cleanup()
-    calls.length = 0
-    mount([])
-    await settle()
     expect(fold().getAttribute('aria-expanded')).toBe('true')
+    expect(loadKeyerFold()).toBe('open')
+    cleanup()
+    mount()
+    await settle()
+    expect(fold().getAttribute('aria-expanded'), 'the key was not read back').toBe('true')
     expect(document.querySelector('.ph-keyer-dock')!.querySelectorAll('button').length, 'open: the keyer’s own keys too').toBeGreaterThan(1)
     await act(async () => fireEvent.click(fold()))
-    expect(calls).toContainEqual(['voiceKeyer', 'removed'])
+    expect(loadKeyerFold()).toBe('folded')
+    expect(calls, 'the fold wrote to the Panels record').toEqual([])
     expect(partOf(screen.getAllByRole('button', { name: /push to talk|tx locked|tx off — click to enable/i })[0])).toBe('dock')
+    localStorage.clear()
+  })
+
+  it('a Panels record that hides every pane id leaves the keyer open: no pane id is the keyer’s', async () => {
+    localStorage.clear()
+    phoneFramed.render(panelsWith<string>([...PHONE_PANEL_IDS]) as never)
+    await settle()
+    expect(document.querySelector('.ph-keyer-fold')!.getAttribute('aria-expanded')).toBe('true')
+    expect((PHONE_PANEL_IDS as readonly string[]).includes('voiceKeyer')).toBe(false)
   })
 })
 

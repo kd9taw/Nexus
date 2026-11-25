@@ -15,6 +15,12 @@
 //   · THE STOP LINE, BY CONSTRUCTION. No frame part has an id in any widget catalogue, so no board
 //     can name, move or hide one. The part names below are also on the list of words a widget id
 //     may never be (boardSchema `namesTxControl`), next to the pane vocabularies' own list.
+//   · THE SENDERS ARE A CLOSED LIST PER FRAME (`FRAME_SENDERS`). A widget that may START a
+//     transmission (a double-click works a station, a row's quick ask sends) is one of the ids its
+//     frame lists here, and nothing else can be one: the board catalogue refuses a sender its frame
+//     does not list, and refuses a listed id that claims it never transmits (boardSchema
+//     `specRefusal`). So a new sender is always a one-line change to this file, which is read for
+//     transmit safety, and never a side effect of a widget's own entry.
 
 /** The operating sections, one frame each. */
 export const OPERATING_FRAME_IDS = ['phone', 'cw', 'ft', 'tempo', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8'] as const
@@ -72,6 +78,32 @@ export function isOperatingFrame(id: FrameId): id is OperatingFrameId {
   return FRAMES[id].kind === 'operating'
 }
 
+/**
+ * THE SENDERS OF EACH OPERATING FRAME: the only widget ids that may start a transmission there (see
+ * the header). FT's are its decode windows and rosters, whose double-click calls a station; Tempo's
+ * are its station list, its conversation (a tap resends a message) and its band activity; JS8's is
+ * its station list, whose rows carry the quick asks. Phone, CW and the keyboard and image screens
+ * have none: everything that keys there is the frame's strip or dock. A free frame is not listed
+ * because it can have none.
+ */
+export const FRAME_SENDERS: Readonly<Record<OperatingFrameId, readonly string[]>> = Object.freeze({
+  phone: Object.freeze([]),
+  cw: Object.freeze([]),
+  ft: Object.freeze(['callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations']),
+  tempo: Object.freeze(['tempoStations', 'tempoConversation', 'tempoBandActivity']),
+  rtty: Object.freeze([]),
+  psk: Object.freeze([]),
+  jtty: Object.freeze([]),
+  sstv: Object.freeze([]),
+  aprs: Object.freeze([]),
+  js8: Object.freeze(['js8Stations']),
+})
+
+/** Whether an id is a sender of any frame (so it may never be registered as one that never transmits). */
+export function isFrameSender(id: string): boolean {
+  return OPERATING_FRAME_IDS.some((f) => FRAME_SENDERS[f].includes(id))
+}
+
 /** Every word that names a part of a frame's transmit chrome. A widget id that normalises to one
  *  (lower-case letters only) is refused: see boardSchema `namesTxControl`. */
 export const FRAME_TX_WORDS = [
@@ -91,4 +123,19 @@ export const FRAME_TX_WORDS = [
   'macro',
   'macros',
   'atu',
+  // The names the transmit chrome's own parts have carried as pane ids or in code: FT's Tx1 to Tx6
+  // machine and its Call CQ, Phone's voice keyer and VOX, the TX latch, the F-key macros, a send
+  // line, a row's quick reply, a beacon. A word list can always miss the next word, which is why
+  // what is placeable is an allow-list (features/widgets/placeable.manifest); this is the second net.
+  'txmsgs',
+  'voicekeyer',
+  'cq',
+  'callcq',
+  'beacon',
+  'vox',
+  'latch',
+  'txlatch',
+  'fkeys',
+  'sendline',
+  'quickreply',
 ] as const

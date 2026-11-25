@@ -114,6 +114,10 @@ import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
 import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, usePanelLayout } from './features/panelState'
+import { useCommitSlices } from './features/selfFed/sliceStore'
+import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
+import { stageRadio } from './features/selfFed/radio'
+import { ShellSlotHost } from './shell/shellSlots'
 import { surfaceGet, surfaceSet } from './features/windowScope'
 import { readEnabledModes, readFeatureOn } from './useFeatures'
 import { useTheme } from './useTheme'
@@ -265,6 +269,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   useTextSize()
   useMotion()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
+  // The self-fed panes' slices of this window: the FT screen stages its own below, where it has the
+  // values, as App does in the main window (features/selfFed/sliceStore, the pattern's rule for a
+  // host other than App). Committed after each render; a window that stages nothing commits nothing.
+  useCommitSlices()
   // A call menu's Best times card starts on the mode the radio is in (features/bestTimesAsk).
   const radioModeForBestTimes = radioModeOf(snap)
   useEffect(() => noteRadioMode(radioModeForBestTimes), [radioModeForBestTimes])
@@ -1171,9 +1179,32 @@ function DetachedPanelBody({ panel }: { panel: string }) {
         onSelectBand={() => onSelect('*')}
       />
     )
+    // THE FT SCREEN IN ITS BOARD FRAME, as the main window draws it: the head, the transmit strip, the
+    // board's feeds, and the dock with Tx1–Tx6, Generate, Clear and the log box. No window draws the
+    // cockpit as it stood before the frame, in which the Tx1–Tx6 machine was a pane that could be
+    // ticked away and closed. The frame's widgets are self-fed, so this window stages what App stages
+    // for them: the radio and the FT slices, from this window's own snapshot, needs and band plan.
+    stageRadio(snap.radio)
+    stageFtSlices(
+      ftSlicesFrom(
+        snap,
+        snap.link.tier,
+        { needByCall, needAlertsByCall, needScopes },
+        { markerWidthHz: markerWidthHz(snap.link.tier, { periodS: snap.link.periodSecs, q65Submode: settings?.q65Submode, jt65Submode: settings?.jt65Submode }), theme },
+        settings?.fdActive ?? false,
+        { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 },
+      ),
+    )
     return (
       <DetachedShell className="operate-detached">
+        {/* The board tools' row (the layout picker, ⊞ Panels, the map): the frame draws them into the
+            shell's slot (shell/shellSlots), and this window has no shell, so it hosts the slot itself,
+            above the frame. Nothing in it keys or stops; the row is not part of the frame. */}
+        <div className="shell-row" role="group" aria-label={t('frame.tools.aria')}>
+          <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+        </div>
         <OperateCockpit
+          framed
           snap={snap}
           theme={theme}
           tier={snap.link.tier}

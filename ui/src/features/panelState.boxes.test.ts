@@ -314,7 +314,6 @@ describe('the boxes in a cockpit’s columns', () => {
       'box1',
       'bandActivity',
       'box2',
-      'voiceKeyer',
       'box4',
       'rigscope',
       'receiver',

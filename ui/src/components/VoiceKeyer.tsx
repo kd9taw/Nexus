@@ -213,8 +213,8 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   //     so it may not happen silently. It still has to happen — leaving the recorder running
   //     puts its only Stop & save button off-screen, and saving instead would overwrite the
   //     slot's existing message with a truncated one, destroying something else.
-  // The ⊞ entry names both before the tick (VOICE_KEYER_STOPS_ON_HIDE, and
-  // VOICE_KEYER_UNDO_ENDS on the menu's other hide path), and this names them after, for the
+  // The ⊞ entry and the dock's fold button name both before the press (VOICE_KEYER_STOPS_ON_HIDE,
+  // the fold button's own title), and this names them after, for the
   // operator who walked off the Phone screen and never opened a menu at all.
   //
   // BOTH announcements are CONDITIONAL ON WHAT ACTUALLY HAPPENED, in opposite directions

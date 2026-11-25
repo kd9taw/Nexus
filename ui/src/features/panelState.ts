@@ -210,6 +210,15 @@
 // from ALL_PANEL_VOCABULARIES at the foot of this file; do not trust the numbers, they are
 // here to be checked.
 //
+// SINCE THE BOARD FRAMES, THE TRANSMIT PARTS THAT ONCE HAD AN ID HAVE NONE. Two did, and both are
+// named in the history above as it stood when it was written: Operate's `txmsgs` (the Tx1–Tx6
+// machine, Tx6 being Call CQ) and Phone's `voiceKeyer`. Tx1–Tx6 are the FT frame's dock in every
+// window, and the voice keyer is the Phone frame's dock, folded or unfolded by a key of the dock's
+// own (components/radioScreen `useKeyerFold`), never by a panel record. Neither is in a vocabulary
+// below, so neither can be ticked, hidden, arranged or named by a board. The macros and the senders
+// that are frame are therefore not "hideable, correctly" any more: they are not representable. The
+// decode windows and the rosters remain panes that start a transmission and may be hidden.
+//
 // ENFORCEMENT — two guards, and neither is the rule on its own:
 //   · the NAME backstop (panelState.test.ts, driven by ALL_PANEL_VOCABULARIES at the foot
 //     of this file) — no vocabulary may contain an id NAMED for a stop control. It reads
@@ -1093,13 +1102,17 @@ const RECENT_PANEL_ID = 'recent'
 
 /** The Operate cockpit's removable panels — the first consumer's vocabulary.
  *
- *  FIVE OF THESE ARE SENDERS, and they are the shipped counter-example that falsified
- *  the third wording of THE STOP LINE (see the header). `txmsgs` hosts Tx1–Tx6, Tx6 being
- *  "Call CQ (Alt+6)" → `startCq`; `bandActivity`, `rxfreq`, `callRoster` and `stations` all
- *  work a station on double-click, which arms TX and keys the current period. Every one is
- *  hideable, none of their hides stops anything, and none of them warns — correctly. Hide
- *  Tx messages mid-CQ and the over continues, with TX On / Tune / Stop TX / Hold Tx still
- *  in the merged QSO strip, where no ⊞ id can reach them. That is the rule holding. */
+ *  FOUR OF THESE ARE SENDERS, and they are the shipped counter-example that falsified
+ *  the third wording of THE STOP LINE (see the header): `bandActivity`, `rxfreq`, `callRoster`
+ *  and `stations` all work a station on double-click, which arms TX and keys the current period
+ *  (`neededBand`, the frame's own, is a fifth). Every one is hideable, none of their hides stops
+ *  anything, and none of them warns — correctly: TX On / Tune / Stop TX / Hold Tx stay in the
+ *  merged QSO strip, where no ⊞ id can reach them. That is the rule holding.
+ *
+ *  THE Tx1–Tx6 MACHINE IS NOT HERE. It had the id `txmsgs` until the board frames; it is the FT
+ *  frame's dock now (components/FtDock), in the main window and in the pop-out, and a fixed part
+ *  of the cockpit as it stood before the frame. With no id it cannot be ticked, hidden, arranged
+ *  or named by a board. */
 export const OPERATE_PANEL_IDS = [
   'waterfall',
   // The RF scope pane (RF_SCOPE_PANEL_ID, below): beside the waterfall in its strip, and hidden
@@ -1114,7 +1127,6 @@ export const OPERATE_PANEL_IDS = [
   // with no entry in the record it follows the factory board width by width, and the cockpit's pop-out, which
   // keeps the old cockpit, lists it nowhere.
   'neededBand',
-  'txmsgs',
   'stations',
   'txmeters',
   TX_METERS_PANE_ID,
@@ -1138,20 +1150,20 @@ export type OperateLayout = 'classic' | 'roster'
  * saved arrangements"). Each layout is arranged on its own, over its own panes, and the record keeps one
  * placement per layout (`places`), so switching Classic ↔ Roster keeps both. The stock arrangements are
  * the columns FT has always drawn:
- *   · Classic: Band Activity | Rx Frequency over the Tx1–Tx6 machine | the callsign card over Stations;
+ *   · Classic: Band Activity | Rx Frequency (over the Tx1–Tx6 machine, which is no pane and has no place
+ *     here: it stands under that column whatever is arranged) | the callsign card over Stations;
  *   · Roster: the Call Roster | the card over Band Activity over Rx Frequency.
  * The columns are FT's own grid's, not the pane grid's: `a` is the first column, `b` Classic's second,
  * and `log` is the side rail in both layouts (Roster has no `b`). The rail keeps the side the operator
  * put it on (⊞ Panels ▸ Side rail on the left), and the dividers between the columns stay where they are.
  * Nothing is pinned: no FT pane holds a transmission or a half-typed contact in its own state — the
- * decode windows' history and the Tx1–Tx6 texts are the cockpit's — so a pane that changes column loses
+ * decode windows' history is the cockpit's — so a pane that changes column loses
  * only its sort (the Stations list, its filter too).
  * EVERY FT PANE IN BOTH LAYOUTS (the operator's pick, 2026-10-07): each layout also lists the panes only the
- * other draws (`extra`): Classic the Call Roster, under Band Activity; Roster the Tx messages and Stations,
+ * other draws (`extra`): Classic the Call Roster, under Band Activity; Roster Stations,
  * in the side rail under Rx Frequency. Each layout's ⊞ Panels offers them unticked, so each layout opens
- * exactly as it always drew; ticked, one stands there and moves like any pane (the record's `extras`). The
- * Tx messages start a transmission (Tx6 is Call CQ) wherever they stand, as they always could, and hold no
- * stop control; Stop TX stays in the QSO strip, which no layout lists.
+ * exactly as it always drew; ticked, one stands there and moves like any pane (the record's `extras`).
+ * Stop TX stays in the QSO strip, which no layout lists.
  * THE BOXES stand at the foot of the side rail until ⊞ Arrange puts them elsewhere.
  *
  * THE STOP LINE is not near any of this: Stop TX, Tune and the rest of the QSO strip have no id, so no
@@ -1159,17 +1171,17 @@ export type OperateLayout = 'classic' | 'roster'
  */
 export const OPERATE_ARRANGE: Readonly<Record<OperateLayout, ArrangeSpec<OperatePanelId>>> = {
   classic: {
-    columns: { a: ['bandActivity', 'callRoster'], b: ['rxfreq', 'txmsgs'], log: ['recall', STATS_PANEL_ID, TX_METERS_PANE_ID, 'stations', RECENT_PANEL_ID, ...BOX_IDS] },
+    columns: { a: ['bandActivity', 'callRoster'], b: ['rxfreq'], log: ['recall', STATS_PANEL_ID, TX_METERS_PANE_ID, 'stations', RECENT_PANEL_ID, ...BOX_IDS] },
     pinned: [],
     boxes: BOX_IDS,
     extra: ['callRoster', TX_METERS_PANE_ID],
   },
   roster: {
-    columns: { a: ['callRoster'], b: [], log: ['recall', STATS_PANEL_ID, TX_METERS_PANE_ID, 'bandActivity', 'rxfreq', 'txmsgs', 'stations', RECENT_PANEL_ID, ...BOX_IDS] },
+    columns: { a: ['callRoster'], b: [], log: ['recall', STATS_PANEL_ID, TX_METERS_PANE_ID, 'bandActivity', 'rxfreq', 'stations', RECENT_PANEL_ID, ...BOX_IDS] },
     pinned: [],
     boxes: BOX_IDS,
     cols: ['a', 'log'],
-    extra: ['txmsgs', 'stations', TX_METERS_PANE_ID],
+    extra: ['stations', TX_METERS_PANE_ID],
   },
 }
 
@@ -1280,7 +1292,10 @@ export const SSTV_PANELS: PanelVocabulary<SstvPanelId> = {
  *  `rigscope` remains a SEPARATE and differently-scoped entry: it is the pane of controls
  *  that command the RADIO's own panadapter, and it lives in the region under the strip.
  *
- *  `voiceKeyer` IS one, since 2026-08-03. Nothing about it needed admitting: it transmits,
+ *  THE VOICE KEYER IS NOT ONE ANY MORE (the board frames): it is the Phone frame's dock, folded and
+ *  opened by the dock's own key (features/keyerFold), and it has no id below. What follows is the
+ *  note as it stood while it was a pane, kept because the rule it argues is still the rule.
+ *  `voiceKeyer` WAS one, from 2026-08-03. Nothing about it needed admitting: it transmits,
  *  and under the rule that has no bearing on whether it may be hidden — Stop TX and PTT are
  *  not panels, so the operator's last resort is out of the menu's reach whatever he ticks.
  *  Its own ■ Stop → stopVoice IS a control that stops a transmission, and it goes away with
@@ -1332,7 +1347,6 @@ export const PHONE_PANEL_IDS = [
   'receiver',
   'transmitter',
   'bandActivity',
-  'voiceKeyer',
   'spots',
   'needed',
   RECENT_PANEL_ID,
@@ -1347,12 +1361,13 @@ export const PHONE_PANELS: PanelVocabulary<PhonePanelId> = {
   panelIds: PHONE_PANEL_IDS,
   defaultRemoved: ['spots', 'needed', RECENT_PANEL_ID, STATS_PANEL_ID, 'freedv', TX_METERS_PANE_ID, ...BOX_IDS],
   // ⊞ Arrange (layout L3): the pane region's stock grouping, as PhoneCockpit renders it — Band
-  // Activity, the voice keyer and Spots lead; the rig strips and Needed in the middle; the log form
+  // Activity and Spots lead; the rig strips and Needed in the middle; the log form
   // (no id) heading the last column, the Stats pane under it. The scope above the region and the
   // meters in the dock are not the region's, so they are not here and can never be given a place.
-  // THE VOICE KEYER IS PINNED (D9): it transmits, and a pane that changes column is remounted,
-  // which would stop its over and discard its recording. Below three tracks the feeds follow the rig
-  // strips (`stockMerged`).
+  // THE VOICE KEYER IS NOT HERE: it transmits, so it is the frame's dock (and, in the cockpit as it
+  // stood before the frame, a fixed part of the leading column), with no id for a placement to name.
+  // Nothing is pinned, because nothing that is left holds an over or a recording. Below three tracks
+  // the feeds follow the rig strips (`stockMerged`).
   // THE LEFT SIDE (operator's pick, 2026-10-03): Band Activity, Spots and Needed may stand in a
   // column beside the region, under the scope (2026-10-26). Never the voice keyer or the log form: the side comes and
   // goes with the window's width (about 1280 px), and a pane that changes parent is remounted, which
@@ -1361,13 +1376,13 @@ export const PHONE_PANELS: PanelVocabulary<PhonePanelId> = {
   // the left side included; where they stand is no part of the stock grouping (features/panelPlace).
   arrange: {
     columns: {
-      a: ['bandActivity', 'voiceKeyer', 'spots', 'freedv', ...BOX_IDS],
+      a: ['bandActivity', 'spots', 'freedv', ...BOX_IDS],
       b: ['rigscope', 'receiver', 'transmitter', TX_METERS_PANE_ID, 'needed'],
       // The Stats pane: under the log form, which heads this column (PhoneCockpit).
       log: [STATS_PANEL_ID],
     },
-    pinned: ['voiceKeyer'],
-    stockMerged: ['bandActivity', 'voiceKeyer', 'rigscope', 'receiver', 'transmitter', TX_METERS_PANE_ID, 'spots', 'needed', 'freedv'],
+    pinned: [],
+    stockMerged: ['bandActivity', 'rigscope', 'receiver', 'transmitter', TX_METERS_PANE_ID, 'spots', 'needed', 'freedv'],
     leftSide: ['bandActivity', 'spots', 'needed', ...BOX_IDS],
     boxes: BOX_IDS,
   },

@@ -57,7 +57,7 @@ describe('coerceBoardStore', () => {
   })
 
   it('a board filed under a frame other than its own is dropped: a sender’s board cannot be moved to a free frame by editing the record', () => {
-    const store = storeOf({ v: 1, frames: { free: { boards: [board('moved', 'ft', [{ widget: 'txmsgs' }])] }, nosuch: { boards: [board('x')] } } }, CATALOG)
+    const store = storeOf({ v: 1, frames: { free: { boards: [board('moved', 'ft', [{ widget: 'callRoster' }])] }, nosuch: { boards: [board('x')] } } }, CATALOG)
     expect(store).toEqual(emptyBoardStore())
   })
 

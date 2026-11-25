@@ -128,7 +128,8 @@ describe('no widget can be a transmit or safety control', () => {
     for (const word of STOP_CONTROL_WORDS) expect(isStopControlId(word), word).toBe(true)
     // Compared exactly as the name guard compares: case and separators do not hide a word.
     for (const id of ['stopTx', 'stop_tx', 'STOPTX', 'Ptt', 'enable-tx']) expect(isStopControlId(id), id).toBe(true)
-    // Whole words, as the guard: a pane named for a keyer is not a stop control by name.
+    // Whole words, as the guard: an id that merely holds the word `keyer` is not on the stop line's own list
+    // (the board gate's wider list refuses that one by name, and the placeable manifest by not listing it).
     expect(isStopControlId('voiceKeyer')).toBe(false)
   })
 

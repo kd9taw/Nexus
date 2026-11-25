@@ -31,6 +31,7 @@ import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import { useShellSlot } from '../shell/shellSlots'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { RADIO_ARRANGEMENTS, type RadioArrangement } from '../features/widgets/radio/radioBoards'
 import { useLicensedBandPick } from './BandPicker'
@@ -272,6 +273,23 @@ export function RadioDock({
       {children}
     </div>
   )
+}
+
+/** THE ⊞ PANELS ENTRY FOR THE VOICE KEYER'S FOLD: the second door to the dock's fold button, kept so the
+ *  list still says where the keyer went. Its id is the dock's, not a pane's: no pane vocabulary and no panel
+ *  record has it, so ⊞ Undo, ⊞ Reset and ⊞ Arrange do not reach the keyer. */
+export const KEYER_FOLD_ITEM = 'dock:keyerFold'
+
+/** The voice keyer's fold in this window (features/keyerFold): whether it is open, and the one writer. Folding
+ *  unmounts the keyer, which stops a voice message that is playing and discards a recording in progress (the
+ *  keyer's own cleanup); the fold button and the ⊞ entry both say so before the act. */
+export function useKeyerFold(): [open: boolean, setOpen: (open: boolean) => void] {
+  const [open, setState] = useState(() => loadKeyerFold() === 'open')
+  const setOpen = (next: boolean) => {
+    saveKeyerFold(next ? 'open' : 'folded')
+    setState(next)
+  }
+  return [open, setOpen]
 }
 
 /** The voice keyer's place in Phone's dock: the fold button, and the keyer itself while it is unfolded. */

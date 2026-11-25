@@ -1,17 +1,21 @@
 // Shared fixtures for the board tests: a catalogue built from the ids the app already has (the
-// shared panes, features/sharedPanes), plus two senders that exist only here, and a seeded random
-// source so a failing generated case can be run again.
+// shared panes, features/sharedPanes), plus four of the app's own senders (features/boards/frames
+// `FRAME_SENDERS`), and a seeded random source so a failing generated case can be run again.
+// THE SENDERS HERE ARE REAL ONES. A fixture that lists a transmit control (FT's Tx1 to Tx6 machine,
+// Phone's voice keyer) as a placeable sender teaches the gate the wrong lesson, and the catalogue
+// now refuses a sender its frame does not list, so a made-up one would not build.
 import { SHARED_PANES } from '../sharedPanes'
 import type { BoardCell } from './boardGrid'
 import { boardCatalog, type BoardWidgetSpec } from './boardSchema'
 
 export const SHARED_SPECS: BoardWidgetSpec[] = SHARED_PANES.map((p) => ({ id: p.id, role: p.role, frames: 'any', transmits: 'never' }))
 
-/** Stand-ins for a section's own senders: allowed in their section's frame and nowhere else. */
+/** Two sections' own senders: allowed in their section's frame and nowhere else. The sizes are the
+ *  fixtures' own (the grid's tests read them), not the registry's. */
 export const SENDER_SPECS: BoardWidgetSpec[] = [
-  { id: 'txmsgs', role: 'content', frames: ['ft'], transmits: 'starts' },
-  { id: 'voiceKeyer', role: 'content', frames: ['phone'], transmits: 'starts' },
-  { id: 'decodes', role: 'fill', frames: ['ft', 'tempo'], transmits: 'starts', minWidthEm: 24 },
+  { id: 'callRoster', role: 'fill', frames: ['ft'], transmits: 'starts' },
+  { id: 'tempoStations', role: 'fill', frames: ['tempo'], transmits: 'starts' },
+  { id: 'bandActivity', role: 'fill', frames: ['ft'], transmits: 'starts', minWidthEm: 24 },
   { id: 'rxfreq', role: 'fill', frames: ['ft'], transmits: 'starts', minHeightEm: 8, usefulWidthEm: 40 },
 ]
 

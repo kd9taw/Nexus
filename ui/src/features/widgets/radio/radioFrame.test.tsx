@@ -18,10 +18,10 @@ afterEach(cleanup)
 
 /** The frame panes this module registers (the three self-fed widgets it may replace are registered elsewhere). */
 const OWN = RADIO_FRAME_PANES.filter((id) => !['recent', 'stats', 'txMetersPane'].includes(id))
-const PHONE_ONLY = ['receiver', 'transmitter', 'rigscope', 'freedv']
+const PHONE_ONLY = ['rigscope', 'freedv']
 /** The band control's widget and the mode's: the head's first two, in this order. */
 const BAND_FIRST = ['bandGrid', 'vfoA']
-const CW_ONLY = ['decode', 'sent', 'copilot', 'rigControls']
+const CW_ONLY = ['decode', 'sent', 'copilot']
 
 const ctx = (widget: string): BoardItemContext =>
   ({ item: { key: widget, widget, role: 'content', weight: 1, stretch: false, floor: null }, cell: {} as never, settings: undefined }) as BoardItemContext
@@ -64,9 +64,9 @@ describe('a frame pane draws what its frame hands over, and nothing else', () =>
   })
 
   it('inside a frame it draws the frame’s own element, once', () => {
-    const Pane = framePane('receiver')
+    const Pane = framePane('filterDsp')
     const { getAllByTestId } = render(
-      <RadioFrameProvider panes={{ receiver: <div data-testid="rx">the cockpit's receiver</div> }}>
+      <RadioFrameProvider panes={{ filterDsp: <div data-testid="rx">the cockpit's Filter and DSP</div> }}>
         <Pane instance="t" />
       </RadioFrameProvider>,
     )
@@ -74,7 +74,7 @@ describe('a frame pane draws what its frame hands over, and nothing else', () =>
   })
 
   it('a pane the frame provides as not shown draws nothing', () => {
-    const { container } = render(<RadioFrameProvider panes={{ receiver: null }}>{renderRadioWidget(ctx('receiver'), 'phone')}</RadioFrameProvider>)
+    const { container } = render(<RadioFrameProvider panes={{ filterDsp: null }}>{renderRadioWidget(ctx('filterDsp'), 'phone')}</RadioFrameProvider>)
     expect(container.innerHTML).toBe('')
   })
 

@@ -4696,7 +4696,7 @@ function App() {
             onPopOut={popOutOperate}
             active={effectiveView === 'operate'}
             boxes={boxesFor('operate')}
-            // The main window's FT screen stands in its board frame; the pop-out keeps the cockpit (DetachedPanel).
+            // The FT screen stands in its board frame, here and in the pop-out (DetachedPanel).
             framed
           />
         </div>
