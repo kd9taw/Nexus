@@ -4310,7 +4310,7 @@ export const ES: PartialCatalog = {
   "map.style.theme": "El del tema",
   "map.empty.detail": "El Mapa de rumbos se centra en tu locator Maidenhead — indícalo en Ajustes y cada rumbo y cada anillo de distancia se miden desde tu QTH.",
   "map.empty.title": "Pon tu locator para ver el mapa",
-  "map.emptyHint": "Aún no hay estaciones localizadas — las estaciones decodificadas con locator salen aquí, centradas en {{grid}}, coloreadas según lo que te falta.",
+  "map.emptyHint": "Aún no se ha decodificado ninguna estación con locator — según se decodifiquen, las que envían locator salen aquí, centradas en tu locator {{grid}}, coloreadas según lo que te falta.",
   "map.arrival.watch.ahead": "🧲 Vigilancia G{{g}} · NOAA prevé {{days}} ({{in}})",
   "map.arrival.watch.now": "🧲 Vigilancia G{{g}} en vigor · NOAA la prevé hasta el {{last}}",
   "map.arrival.in.mins": "en {{n}} min",

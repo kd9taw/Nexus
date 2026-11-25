@@ -4096,7 +4096,7 @@ export const ZH: PartialCatalog = {
   "map.path.short.title": "短路径",
   "map.path.long.title": "长路径",
   "map.path.figure": "{{brg}}° · {{dist}}",
-  "map.emptyHint": "暂无已定位电台 — 有网格定位的解码电台会显示在这里，以 {{grid}} 为中心，按你仍需通联的目标着色。",
+  "map.emptyHint": "尚未解码到带网格定位的电台 — 解码后，发送了网格的电台会显示在这里，以你的网格 {{grid}} 为中心，按你仍需通联的目标着色。",
   "map.sats.allHidden": "当前轨道根数中没有你标记 ★ 的卫星 — ★ 筛选正隐藏全部 {{count}} 颗卫星（图层 ▸ 卫星 ▸ 全部）。",
   "map.sats.filter.aria": "仅显示 ★ 卫星",
   "map.sats.filter.on.title": "正在显示你的 ★ 卫星（过境面板 + 地球仪跟随）— 点击显示全部卫星",

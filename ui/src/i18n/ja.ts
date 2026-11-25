@@ -2687,7 +2687,7 @@ export const JA: PartialCatalog = {
   "map.path.short.title": "ショートパス",
   "map.path.long.title": "ロングパス",
   "map.path.figure": "{{brg}}°・{{dist}}",
-  "map.emptyHint": "位置のわかる局はまだありません — グリッド付きでデコードされた局が、{{grid}}を中心に、ニーズに応じた色でここに表示されます。",
+  "map.emptyHint": "グリッド付きでデコードされた局はまだありません — デコードされると、グリッドを送信した局が、あなたのグリッド{{grid}}を中心に、ニーズに応じた色でここに表示されます。",
   "map.sats.allHidden": "★衛星は現在の軌道要素に含まれていません — ★フィルターが{{count}}個の衛星をすべて非表示にしています（レイヤー ▸ 衛星 ▸ すべて）。",
   "map.sats.filter.aria": "★衛星のみ表示に絞り込み",
   "map.sats.filter.on.title": "★衛星のみ表示中（パスパネルと地球儀が追従）— クリックで全衛星を表示",

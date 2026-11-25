@@ -4593,7 +4593,7 @@ export const DE: PartialCatalog = {
   "map.path.short.title": "Kurzer Weg",
   "map.path.long.title": "Langer Weg",
   "map.path.figure": "{{brg}}° · {{dist}}",
-  "map.emptyHint": "Noch keine verorteten Stationen — dekodierte Stationen mit Locator erscheinen hier, zentriert auf {{grid}}, eingefärbt nach dem, was noch fehlt.",
+  "map.emptyHint": "Noch nichts mit Locator dekodiert — sobald Stationen dekodiert werden, erscheinen die mit Locator hier, zentriert auf Ihren Locator {{grid}}, eingefärbt nach dem, was noch fehlt.",
   "map.sats.allHidden": "Keiner Ihrer ★-Satelliten steckt in den aktuellen Bahnelementen — der ★-Filter blendet alle {{count}} Satelliten aus (Ebenen ▸ Satelliten ▸ Alle).",
   "map.sats.filter.aria": "Satelliten auf ★-Favoriten filtern",
   "map.sats.filter.on.title": "Zeigt Ihre ★-Satelliten (Überflüge-Bereich + Globus-Verfolgung) — klicken, um alle Satelliten zu zeigen",

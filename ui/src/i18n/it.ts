@@ -4184,7 +4184,7 @@ export const IT: PartialCatalog = {
   "map.path.short.title": "Short path",
   "map.path.long.title": "Long path",
   "map.path.figure": "{{brg}}° · {{dist}}",
-  "map.emptyHint": "Ancora nessuna stazione localizzata: le stazioni decodificate con un locatore compaiono qui, centrate su {{grid}}, colorate in base a ciò che ti manca ancora.",
+  "map.emptyHint": "Ancora nessuna stazione decodificata con un locatore: man mano che vengono decodificate, quelle che inviano un locatore compaiono qui, centrate sul tuo locatore {{grid}}, colorate in base a ciò che ti manca ancora.",
   "map.sats.allHidden": "Nessuno dei tuoi satelliti ★ è negli elementi attuali — il filtro ★ nasconde tutti i {{count}} satelliti (Livelli ▸ Satelliti ▸ Tutti).",
   "map.sats.filter.aria": "Mostra solo i satelliti ★",
   "map.sats.filter.on.title": "Mostra i tuoi satelliti ★ (il riquadro Passaggi + il globo seguono) — clic per mostrare tutti i satelliti",

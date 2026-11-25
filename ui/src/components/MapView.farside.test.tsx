@@ -451,9 +451,9 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
 
   it('a roster whose only station is behind the globe is not called empty', async () => {
     layers(['stations'])
-    const hint = (c: HTMLElement) => [...c.querySelectorAll('.map-empty-hint')].find((e) => /No located stations/.test(e.textContent ?? ''))
+    const hint = (c: HTMLElement) => [...c.querySelectorAll('.map-empty-hint')].find((e) => /Nothing decoded with a grid yet/.test(e.textContent ?? ''))
     const r = await mount({ stations: [station('VK2FAR', 'QF56')] })
-    expect(hint(r.container), '"No located stations yet", with one located behind the planet').toBeUndefined()
+    expect(hint(r.container), 'the empty line, with one located behind the planet').toBeUndefined()
     cleanup()
     const empty = await mount({ stations: [] })
     expect(hint(empty.container), 'CONTROL: with none located, the hint is there').toBeDefined()

@@ -4098,7 +4098,7 @@ export const ZH_HANT: PartialCatalog = {
   "map.path.short.title": "短路徑",
   "map.path.long.title": "長路徑",
   "map.path.figure": "{{brg}}° · {{dist}}",
-  "map.emptyHint": "暫無已定位電台 — 有網格定位的解碼電台會顯示在這裡，以 {{grid}} 為中心，按你仍需通聯的目標著色。",
+  "map.emptyHint": "尚未解碼到帶網格定位的電台 — 解碼後，發送了網格的電台會顯示在這裡，以你的網格 {{grid}} 為中心，按你仍需通聯的目標著色。",
   "map.sats.allHidden": "目前軌道根數中沒有你標記 ★ 的衛星 — ★ 篩選正隱藏全部 {{count}} 顆衛星（圖層 ▸ 衛星 ▸ 全部）。",
   "map.sats.filter.aria": "僅顯示 ★ 衛星",
   "map.sats.filter.on.title": "正在顯示你的 ★ 衛星（過境面板 + 地球儀跟隨）— 點選顯示全部衛星",

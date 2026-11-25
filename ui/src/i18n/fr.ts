@@ -4310,7 +4310,7 @@ export const FR: PartialCatalog = {
   "map.style.theme": "Celle du thème",
   "map.empty.detail": "La carte azimutale se centre sur votre locator Maidenhead — indiquez-le dans les Réglages, et tous les caps et cercles de distance seront mesurés depuis votre QTH.",
   "map.empty.title": "Indiquez votre locator pour voir la carte",
-  "map.emptyHint": "Aucune station localisée pour l'instant — les stations décodées avec un locator apparaissent ici, centrées sur {{grid}}, colorées selon ce qui vous manque encore.",
+  "map.emptyHint": "Aucune station décodée avec un locator pour l'instant — au fil des décodages, celles qui envoient un locator apparaissent ici, centrées sur votre locator {{grid}}, colorées selon ce qui vous manque encore.",
   "map.arrival.watch.ahead": "🧲 Veille G{{g}} · la NOAA prévoit {{days}} ({{in}})",
   "map.arrival.watch.now": "🧲 Veille G{{g}} en cours · la NOAA la prévoit jusqu'au {{last}} inclus",
   "map.arrival.in.mins": "dans {{n}} min",
