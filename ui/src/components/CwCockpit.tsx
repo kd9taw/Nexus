@@ -3424,11 +3424,18 @@ export function CwCockpit({
   }
   const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (CW_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
   const ownBoard = radioBoard.own
+  // The panes the cockpit can build now: one it cannot (a scope this radio has none of) is on the board and draws no
+  // empty box, on a board of the operator's own as on the factory board.
+  const builtKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
   const board = useMemo(
     // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
-    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown, hiddenReadouts)),
+    () => {
+      if (!ownBoard) return factoryBoardOf(shown, hiddenReadouts)
+      const built = new Set(builtKey.split(','))
+      return withHeadFill(radioBoardShown(ownBoard, (w) => !isFramePane(w) || built.has(w)), headFill)
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownKey, headFill, arrangement, tallStrip, hiddenReadouts, ownBoard],
+    [shownKey, headFill, arrangement, tallStrip, hiddenReadouts, ownBoard, builtKey],
   )
   // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
   // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
@@ -3474,7 +3481,8 @@ export function CwCockpit({
       factory={[{ id: 'factory:cw', label: t('boards.factory.name') }]}
       factorySegments={false}
       copyName={t('boards.name.blank')}
-      current={board}
+      // What Duplicate copies: the board as it is stored (a pane this radio cannot build is still on it).
+      current={ownBoard ?? board}
       locked={radioBoard.lock}
       onUnlock={radioBoard.unlock}
     />
