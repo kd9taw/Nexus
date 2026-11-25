@@ -431,6 +431,9 @@ function fillPairs(ids: readonly OperatePanelId[]): Array<[FillPane, FillPane]> 
  * RX (or shift-click for TX); single-click a decode to select it into the Tx
  * panel; double-click to work the station (stock WSJT-X click model).
  */
+/** FT's ⊞ Panels entries that are widgets of the head, above the transmit strip. */
+const FT_HEAD_PANES: readonly string[] = ['waterfall', 'rfScope']
+
 export function OperateCockpit({
   snap,
   theme,
@@ -797,12 +800,15 @@ export function OperateCockpit({
         : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
   // A TICK ON A FACTORY BOARD MAKES THE COPY (the frame's panes only): a factory board is never changed, so the first
   // change makes a board of the operator's own from the board on screen with that change in it, shows it, and says
-  // so in one line with Undo (`tickFactoryBoard`, below where the board is made). And a board is not changed on the
-  // air or under a contest's lock: the tick is refused with the reason, as a switch of boards is.
+  // so in one line with Undo (`tickFactoryBoard`, below where the board is made).
+  // NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: the waterfall's and the RF scope's ticks are refused with the
+  // reason while a transmission is on the air, because the strip stands right under the head. A pane of the canvas
+  // comes and goes as before (the canvas is the one part between the strip and the dock that grows, and moves
+  // neither), and the copy its first change makes has the same head as the factory board it is made from.
   const tickFactoryBoard = useRef<(id: OperatePanelId, on: boolean) => void>(() => {})
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) => {
     if (framed && FT_TOGGLED.includes(id)) {
-      if (boardLock) return refuseLocked(boardLock)
+      if (boardLock === 'air' && FT_HEAD_PANES.includes(id)) return refuseLocked('air')
       return ownBoard ? tickOwnBoard(id, s !== 'removed') : tickFactoryBoard.current(id, s !== 'removed')
     }
     return extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)

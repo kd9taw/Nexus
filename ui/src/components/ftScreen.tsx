@@ -11,8 +11,10 @@
 //     last shown, and Boards ▾: components/BoardControl), ⊞ Panels (which panes the board shows, and Reset back
 //     to the factory board), the map and the pop-out. They stand in the shell's second row (shell/shellSlots
 //     `boardTools`) only while the FT screen is the one on screen, so a hidden FT never draws into another
-//     screen's row. A board is not switched on the air: a board of the operator's own may have a head of
-//     another height, and the transmit strip stands right under the head.
+//     screen's row. The pick between Classic and Roster stays live on the air: both factory boards stand under
+//     the same head, so it moves no part of the frame above the strip and Stop TX stays where it is
+//     (features/widgets/ft/ftBoards; its test holds the two heads equal). A switch to or from a board of the
+//     operator's own is not made on the air: its head may be another height.
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, and read back through the board gate's
 //     own clamp (boardSchema `headFillValue`); the sheet clamps it again against the window on every resize.
 import { useState, type ReactElement, type ReactNode } from 'react'
@@ -140,6 +142,9 @@ export function FtBoardTools({
           { id: 'factory:ft-classic', label: t('operate.header.layout.classic.label'), title: t('operate.header.layout.classic.title') },
           { id: 'factory:ft-roster', label: t('operate.header.layout.roster.label'), title: t('operate.header.layout.roster.title') },
         ]}
+        // Classic and Roster stand under one head (features/widgets/ft/ftBoards; its test holds the two heads equal), so
+        // a pick between them moves nothing above the strip and stays live, on the air too, as it always was.
+        factorySwitchLive
         current={board}
         locked={locked}
         onUnlock={onUnlock}

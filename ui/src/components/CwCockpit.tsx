@@ -2621,7 +2621,8 @@ export function CwCockpit({
       // THE COMPACT DOCK (md and up): the read-only meters stand in the strip's empty right side, as
       // in Operate's QSO strip, and the dock loses their row. They keep their ⊞ id — a readout.
       meters={chrome.wide && shown('txmeters') ? <TxMeters radio={snap.radio} strip /> : undefined}
-      metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+      // The same entry as its tick in ⊞ Panels: on the frame it goes to the board in use (`useRadioBoardInUse`).
+      metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => radioBoard.api(panels).setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
     />
   )
   const txStrip = renderTxStrip()

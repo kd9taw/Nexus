@@ -6,10 +6,13 @@
 //   · IT SWITCHES A BOARD, AND A BOARD IS PANELS ONLY. Nothing here keys, arms, tunes, sends or stops, and a
 //     board cannot name the transmit strip or the dock (features/boards/boardSchema): whichever board is picked,
 //     the frame draws its own strip and dock from code. The control stands in the tools row, never in a frame.
-//   · NOT ON THE AIR, NOT UNDER A CONTEST'S LOCK. While a transmission is on the air every switch and every
-//     change here is off, each saying why; a running contest locks the board until it is unlocked on purpose
-//     (`locked`, the host's reading). Another board's head may be another height, and the transmit strip
-//     stands right under the head, so the board under a transmission never changes.
+//   · NOT ON THE AIR, NOT UNDER A CONTEST'S LOCK. While a transmission is on the air, a switch to or from a board
+//     of the operator's own and every change here is off, each saying why; a running contest locks the same
+//     until it is unlocked on purpose (`locked`, the host's reading). An own board's head may be another height,
+//     and the transmit strip stands right under the head, so the board under a transmission never changes.
+//     The one switch that stays live is between two FACTORY boards of a screen whose factory boards share one
+//     head (`factorySwitchLive`, FT's Classic and Roster): it moves nothing above the strip, and it was live
+//     before there were boards.
 //   · A FACTORY BOARD IS NEVER CHANGED OR DELETED. Duplicate makes a board of the operator's own from the
 //     board on screen; Rename and Delete are offered for an own board only; "Restore factory board" switches
 //     back to the factory board and deletes nothing.
@@ -51,6 +54,7 @@ export function BoardControl({
   home,
   factory,
   factorySegments = true,
+  factorySwitchLive = false,
   copyName,
   current,
   locked,
@@ -65,6 +69,9 @@ export function BoardControl({
   /** False where the host draws the factory board's own picker (Phone's and CW's arrangement): the factory boards
    *  are then in the list only, and the operator's own board stands alone beside that picker. */
   factorySegments?: boolean
+  /** The screen's factory boards stand under one and the same head, so a switch between two of them moves nothing
+   *  above the transmit strip and stays live on the air and under a contest's lock (see the header). */
+  factorySwitchLive?: boolean
   /** The name Duplicate gives a copy of a factory board, where "My <its name>" would not read (a screen with one). */
   copyName?: string
   /** The board as the screen draws it now: what Duplicate copies, and the board marked as on screen. */
@@ -87,8 +94,10 @@ export function BoardControl({
   const lockHint = locked === 'air' ? t('boards.lock.air') : locked === 'contest' ? t('boards.lock.contest') : undefined
   const labelOf = (id: string) => factory.find((f) => f.id === id)?.label ?? id
 
+  /** Whether a switch to this board is off now: locked, unless it is from one factory board to another under one head. */
+  const lockedTo = (id: string): boolean => locked != null && !(factorySwitchLive && isFactoryBoardId(id) && isFactoryBoardId(current.id))
   const show = (id: string) => {
-    if (locked) return
+    if (lockedTo(id)) return
     showBoard(place, id)
     onShow?.(id)
   }
@@ -164,9 +173,9 @@ export function BoardControl({
       (f, i): MenuEntry => ({
         label: f.label,
         icon: onScreen === f.id ? '✓' : undefined,
-        hint: lockHint && onScreen !== f.id ? lockHint : t('boards.menu.factory.hint'),
+        hint: lockedTo(f.id) && onScreen !== f.id ? lockHint : t('boards.menu.factory.hint'),
         onSelect: () => show(f.id),
-        disabled: locked != null,
+        disabled: lockedTo(f.id),
         focusableWhenDisabled: true,
         separatorBefore: i === 0 && locked === 'contest' && onUnlock != null,
       }),
@@ -206,9 +215,9 @@ export function BoardControl({
             type="button"
             className={`clt-opt${onScreen === f.id ? ' active' : ''}`}
             aria-pressed={onScreen === f.id}
-            disabled={locked != null && onScreen !== f.id}
+            disabled={lockedTo(f.id) && onScreen !== f.id}
             onClick={() => show(f.id)}
-            title={locked && onScreen !== f.id ? lockHint : f.title}
+            title={lockedTo(f.id) && onScreen !== f.id ? lockHint : f.title}
           >
             {f.label}
           </button>

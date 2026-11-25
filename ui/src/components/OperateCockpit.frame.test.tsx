@@ -272,30 +272,63 @@ describe('the board tools in the shell’s row', () => {
     expect(loadBoardPlaces().places.ft).toBe('factory:ft-classic')
   })
 
-  it('NOT ON THE AIR: while a transmission is on the air no board is switched, and each control says why', async () => {
+  it('the pick between the two factory boards is live on the air, as it always was (both stand under one head)', async () => {
     const onLayoutMode = vi.fn()
     screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode, transmitting: true })
     await act(async () => {})
     const pick = screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
-    expect(pick.disabled).toBe(true)
-    expect(pick.title).toBe(t('boards.lock.air'))
+    expect(pick.disabled).toBe(false)
     fireEvent.click(pick)
-    expect(onLayoutMode).not.toHaveBeenCalled()
+    expect(onLayoutMode.mock.calls).toEqual([['classic']])
+  })
+
+  it('NOT ON THE AIR: nothing is made, renamed, deleted or restored, and a board of the operator’s own is neither shown nor left; each says why', async () => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    // A board of the operator's own exists, and the factory board is on screen.
+    changeBoardLibrary((l) => {
+      const made = copyOf(l, 'ft', FT_ROSTER_BOARD, 'Mine', factoryBoards('ft'))
+      if (!made.ok) throw new Error(made.reason)
+      return made.library
+    })
+    const onLayoutMode = vi.fn()
+    const r = screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode, transmitting: true })
+    await act(async () => {})
+    const mine = () => screen.getByRole('button', { name: 'Mine' }) as HTMLButtonElement
+    expect(mine().disabled).toBe(true)
+    expect(mine().title).toBe(t('boards.lock.air'))
+    fireEvent.click(mine())
     expect(loadBoardPlaces().places.ft).toBeUndefined()
-    // The board on screen keeps its mark, and Stop TX is where it was: the row holds no transmit control.
-    expect(screen.getByRole('button', { name: t('operate.header.layout.roster.label') }).getAttribute('aria-pressed')).toBe('true')
     await openBoards()
-    for (const label of [t('boards.menu.duplicate'), t('boards.menu.newBlank'), t('boards.menu.rename'), t('boards.menu.delete'), t('boards.menu.restore')]) {
+    for (const label of [t('boards.menu.duplicate'), t('boards.menu.newBlank'), t('boards.menu.rename'), t('boards.menu.delete'), t('boards.menu.restore'), 'Mine']) {
       const item = screen.getByRole('menuitem', { name: exact(label) })
       expect(item.getAttribute('aria-disabled'), label).toBe('true')
       expect(item.textContent, label).toContain(t('boards.lock.air'))
       fireEvent.click(item)
     }
-    expect(boardLibraryState().library.homes.ft, 'a board was made on the air').toBeUndefined()
+    expect(boardLibraryState().library.homes.ft!.boards.map((b) => b.id), 'a board was made or deleted on the air').toEqual(['mine'])
+    expect(loadBoardPlaces().places.ft).toBeUndefined()
     expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+    r.unmount()
+    // On the own board, on the air: the factory boards are not one click away either (its head may be another height).
+    showBoard('ft', 'mine')
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode, transmitting: true })
+    await act(async () => {})
+    const classic = screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
+    expect(classic.disabled).toBe(true)
+    fireEvent.click(classic)
+    expect(loadBoardPlaces().places.ft).toBe('mine')
+    expect(onLayoutMode).not.toHaveBeenCalled()
   })
 
-  it('A RUNNING CONTEST LOCKS THE BOARD until it is unlocked on purpose, for that contest', async () => {
+  it('A RUNNING CONTEST LOCKS THE OPERATOR’S OWN BOARDS until they are unlocked on purpose, for that contest', async () => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    changeBoardLibrary((l) => {
+      const made = copyOf(l, 'ft', FT_ROSTER_BOARD, 'Mine', factoryBoards('ft'))
+      if (!made.ok) throw new Error(made.reason)
+      return made.library
+    })
     const onLayoutMode = vi.fn()
     const view = (running: boolean) => (
       <>
@@ -305,20 +338,22 @@ describe('the board tools in the shell’s row', () => {
     )
     const r = render(view(true))
     await act(async () => {})
-    const classic = () => screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement
-    expect(classic().disabled).toBe(true)
-    expect(classic().title).toBe(t('boards.lock.contest'))
+    const mine = () => screen.getByRole('button', { name: 'Mine' }) as HTMLButtonElement
+    expect(mine().disabled).toBe(true)
+    expect(mine().title).toBe(t('boards.lock.contest'))
+    // The pick between the two factory boards stays live, as it was.
+    expect((screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement).disabled).toBe(false)
     await openBoards()
     await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: t('boards.lock.contest.unlock') })))
-    expect(classic().disabled).toBe(false)
-    fireEvent.click(classic())
-    expect(onLayoutMode.mock.calls).toEqual([['classic']])
-    // The contest ends and another starts: locked again.
+    expect(mine().disabled).toBe(false)
+    await act(async () => void fireEvent.click(mine()))
+    expect(loadBoardPlaces().places.ft).toBe('mine')
+    // The contest ends and another starts: locked again (the board on screen keeps its mark).
     r.rerender(view(false))
     await act(async () => {})
     r.rerender(view(true))
     await act(async () => {})
-    expect(classic().disabled).toBe(true)
+    expect((screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
 
@@ -476,7 +511,7 @@ describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕
     expect(loadBoardPlaces().places.ft).toBe('factory:ft-roster')
   })
 
-  it('a tick is refused on the air and under a contest’s lock, with the reason, and makes no board', async () => {
+  it('NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: the waterfall’s tick is refused with the reason; a pane of the canvas still comes and goes, under the same head', async () => {
     __resetDurableForTest()
     __resetBoardHostForTests()
     vi.mocked(pushToast).mockClear()
@@ -484,14 +519,22 @@ describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕
     const panels = { ...panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? [])]), setPanelState: set }
     screenOf({ framed: true, layout: 'roster', shell: true, panels, transmitting: true })
     await act(async () => {})
+    const head = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-head .board-widget')].map((w) => w.dataset.widget)
     const before = widgets()
+    const headBefore = head()
+    expect(headBefore).toContain('waterfall')
     fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
-    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: 'Band Activity' })))
-    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ })))
-    expect(boardLibraryState().library.homes.ft).toBeUndefined()
+    for (const name of [t('operate.panel.waterfall'), t('rfScope.title')]) {
+      await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name })))
+    }
+    expect(boardLibraryState().library.homes.ft, 'a board was made for a head pane on the air').toBeUndefined()
     expect(set).not.toHaveBeenCalled()
     expect(widgets()).toEqual(before)
     expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air'), t('boards.lock.air')])
+    // A pane of the canvas: its close button applies on the air, as it always did. The head is the same.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ })))
+    expect(widgets()).toEqual(before.filter((w) => w !== 'callRoster'))
+    expect(head()).toEqual(headBefore)
     expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
   })
 

@@ -124,7 +124,10 @@ export type RadioFlip<P extends string> = { tick: P } | { readout: RadioReadout 
  *   · ON THE FACTORY BOARD the first such change makes the copy (`factoryWith`: the board on screen with that one
  *     change in it), shown at once and said in one line with Undo. Where the change would change nothing on the
  *     board (a pane this radio cannot build), the tick is the window's record's, as before.
- *   · NOT ON THE AIR, NOT UNDER A CONTEST'S LOCK: a change is refused with the reason.
+ *   · NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a change to a widget of the head (the scope, the meters,
+ *     VFO B) is refused with the reason while a transmission is on the air, because the strip stands right under
+ *     the head. A pane of the canvas comes and goes as before: the canvas is the one part between the strip and
+ *     the dock that grows, and moves neither. A SWITCH of boards is the board control's, with its own lock.
  * Every other entry (the meters in the dock, a group inside a pane, the boxes) is the window's record, as ever.
  * PTT, Lock, the voice keyer, the CW keys and send line, VOX, Split, Tune and Stop TX are the frame's own strip and
  * dock: on no board, in no list.
@@ -161,8 +164,8 @@ export function useRadioBoardInUse<P extends string>(opts: {
   const change = (flip: RadioFlip<P>, on: boolean): boolean => {
     const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
     if (!framed || widget == null) return false
-    if (lock) {
-      refuseLocked(lock)
+    if (opts.onAir && inFactoryHead(screen, widget)) {
+      refuseLocked('air')
       return true
     }
     if (ownLive.current) {

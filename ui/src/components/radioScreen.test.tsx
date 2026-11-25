@@ -19,6 +19,7 @@ import { copyOf, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf } from '../features/boards/boardSchema'
 import { __resetDurableForTest } from '../features/durableStore'
 import { PhoneCockpit } from './PhoneCockpit'
+import { ShellSlotHost } from '../shell/shellSlots'
 import { CwCockpit } from './CwCockpit'
 import { useRadioReadouts } from './radioScreen'
 import { PHONE_PANEL_IDS, type PanelLayoutApi } from '../features/panelState'
@@ -378,29 +379,42 @@ describe('Phone and CW draw the operator’s own board once one is picked, and n
       }
     })
 
-    it(`${view}: a running contest locks the board: a pane’s close button changes nothing and says why`, async () => {
-      const set = vi.fn()
-      c.render({ ...panelsWith<string>([]), setPanelState: set })
+    it(`${view}: a running contest does not lock the panes (it locks the SWITCH of boards): a pane’s close button applies`, async () => {
+      c.render(panelsWith<string>([]))
       await settle()
-      const before = widgets(view)
+      expect(widgets(view)).toContain(widget)
       await act(async () => void fireEvent.click(document.querySelector<HTMLElement>(`[data-pane="${pane}"] button[aria-label^="Hide"]`)!))
-      expect(widgets(view)).toEqual(before)
-      expect(own(view)).toEqual([])
-      expect(set.mock.calls.filter(([id]) => id === pane)).toEqual([])
-      expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.lock.contest')])
+      expect(widgets(view)).not.toContain(widget)
+      expect(own(view).length).toBe(1)
     })
   }
 
-  it('on the air a pane’s close button changes nothing and says why', async () => {
+  it('NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: the scope’s tick and a readout’s are refused with the reason; a pane of the canvas still comes and goes', async () => {
     const set = vi.fn()
     const onAir = { ...snap, radio: { ...snap.radio, transmitting: true } } as typeof snap
-    render(<PhoneCockpit snap={onAir} theme="dark" onWorkSpot={() => {}} spots={[]} panels={{ ...panelsWith<string>([]), setPanelState: set } as never} framed />)
+    render(
+      <>
+        <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+        <PhoneCockpit snap={onAir} theme="dark" onWorkSpot={() => {}} spots={[]} panels={{ ...panelsWith<string>([]), setPanelState: set } as never} framed />
+      </>,
+    )
     await settle()
+    const head = () => [...frame('phone')!.querySelectorAll<HTMLElement>('.board-head .board-widget')].map((w) => w.dataset.widget)
+    const headBefore = head()
     const before = widgets('phone')
-    await act(async () => void fireEvent.click(document.querySelector<HTMLElement>('[data-pane="bandActivity"] .pane-close, [data-pane="bandActivity"] button[aria-label^="Hide"]')!))
+    const where = stops(phoneFramed)
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    for (const name of [t('phone.panel.scope'), t('radioWidgets.meters.title')]) {
+      await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name })))
+    }
     expect(widgets('phone')).toEqual(before)
     expect(own('phone')).toEqual([])
     expect(set).not.toHaveBeenCalled()
-    expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.lock.air')])
+    expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.lock.air'), t('boards.lock.air')])
+    // A pane of the canvas: its close button applies on the air, as it always did; the head and every stop control stay.
+    await act(async () => void fireEvent.click(document.querySelector<HTMLElement>('[data-pane="bandActivity"] button[aria-label^="Hide"]')!))
+    expect(widgets('phone')).toEqual(before.filter((w) => w !== 'bandSpots'))
+    expect(head()).toEqual(headBefore)
+    expect(stops(phoneFramed)).toEqual(where)
   })
 })
