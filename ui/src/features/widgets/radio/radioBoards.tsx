@@ -18,10 +18,8 @@
 //   · BAND ACTIVITY IS ON THE DIALS, NOT IN THE CANVAS. On both screens the band's spotted stations are markers
 //     on the two VFOs' band displays (components/VfoBandActivity), so no board here places a Band activity pane.
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the
-//     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Tune and
-//     Stop TX are the frame's own strip and dock, never a board's. Split (where the rig transmits; it keys nothing)
-//     is no widget either: the cockpit draws it inside the tuning row, which every head here holds at every width
-//     class and in every arrangement (components/radioScreen.test.tsx holds that), so no board can drop it.
+//     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
+//     Stop TX are the frame's own strip and dock, never a board's.
 //   · ONE FRAME PER WIDGET (`renderRadioWidget`): a frame pane and a widget that draws its own frame are drawn bare;
 //     every other one is given the one box it stands in, `.board-pane`.
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take.

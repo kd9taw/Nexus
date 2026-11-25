@@ -2094,8 +2094,8 @@
    scrolls what it cannot show; the log's whole form stands OUT of the row, on the dock's top edge over the canvas,
    capped to the room under the strip (components/radioScreen). Each part names its place (`grid-area`), which the
    row ignores and the two grids below read.
-   THE STRIP'S TRANSMIT-PATH SETTINGS (`.cockpit-txstrip-extras`, CockpitTxStrip `extras`): Phone's VOX (Split
-   stands in the Phone and CW tuning row, after XIT), one group after the TX state, its own width, never shrunk below it. THE STRIP'S READOUT
+   THE STRIP'S TRANSMIT-PATH SETTINGS (`.cockpit-txstrip-extras`, CockpitTxStrip `extras`): Phone's VOX and Split,
+   CW's Split, one group after the TX state, its own width, never shrunk below it. THE STRIP'S READOUT
    (`.cockpit-txstrip-readout`): what goes out when the rig is keyed, text only: a zero basis growing into the
    line's free room and cut at its end, so no state of the radio wraps the strip (the `.cockpit-txstrip-catnote`
    reasoning). */
