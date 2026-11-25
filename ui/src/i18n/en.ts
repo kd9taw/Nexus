@@ -8219,7 +8219,7 @@ export const EN = {
   'freq.readout.dial.label': 'Dial frequency (MHz)',
   'freq.readout.title.editable': 'Click to type a frequency (MHz), then press Enter. Esc cancels.',
   'freq.readout.title.digitTune':
-    'Scroll a digit to tune it (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click to type a frequency (MHz) and press Enter',
+    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
   'freq.readout.announce.dial': '{{dial}} megahertz',
   'freq.readout.announce.digit': '{{step}} digit',
 
@@ -15966,7 +15966,7 @@ export const EN = {
   // What is here is the rest: the wheel-tune tooltips, the runaway-guard toast, the power
   // slider (a CONFIGURATION control on the transmit path) and the CAT pill.
   'cockpit.header.readout.wheelTune.title': 'Scroll to tune',
-  'cockpit.header.readout.digitTune.title': 'Scroll a digit to tune it',
+  'cockpit.header.readout.digitTune.title': 'Scroll a digit, or click its top or bottom half, to tune it',
   // The red readout's words when the data MODE is the whole licence lock (`dataModeRefusal`). `{{mode}}` is the mode as
   // picked, period and submode included ("Q65-30E", "MSK144-15").
   'cockpit.header.readout.txLock.tooWide':
