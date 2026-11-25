@@ -1,7 +1,7 @@
 // Stop TX on screen and topmost on every cockpit, in every state, at the default scroll position, in real Chrome:
 // `scripts/browser-probe --desktop stopvisible`.
 //
-// THE GUARANTEE. On every cockpit (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS, JS8), at every size class
+// THE GUARANTEE. On every cockpit (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS, JS8, and FT in its own window), at every size class
 // xs-xxxl, at 100-175 % and the app's own fit, in every language, at least one Stop TX (`.op-btn.stop`, halt_tx) is
 // FULLY inside the window and the topmost thing over its whole face, with nothing scrolled: the screen as it opens,
 // whatever the radio is doing. Not "reachable by scrolling": an operator who needs Stop TX has no time to look for it.
@@ -62,7 +62,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** [label, route]. Tempo is the `chat` view. */
 const VIEWS = [['FT', 'operate'], ['Tempo', 'chat'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'],
-  ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8']]
+  ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8'],
+  // FT in its own window (the pop-out): the same frame under a tools row of its own, opened as that window is
+  // (`?panel=operate`), not through the main window's route.
+  ['FT pop-out', 'pop:operate']]
+/** A view's address: the main window's route, or a pop-out's own window. */
+const urlOf = (route) => (route.startsWith('pop:') ? `/?panel=${route.slice(4)}` : `/#${route}`)
 const ALL_LOCS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 /** A window as [CSS width, CSS height, the OS's scaling as a device pixel ratio] — a screen of probe/sizes.mjs, or a
  *  bare [w, h] window off the matrix (dragged below any supported screen: 700×800, 900×600, 1200×750 hold xs). */
@@ -244,7 +249,7 @@ async function openPage(route, [W, H, D = 1], scale, loc) {
   // Tempo is the MSG workspace's screen; on 'dx' its route opens FT.
   const ls = { 'nexus.workspace': route === 'chat' ? 'msg' : 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', 'nexus.locale': loc, ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}) }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
-  await call('Page.navigate', { url: `${origin}/#${route}` })
+  await call('Page.navigate', { url: `${origin}${urlOf(route)}` })
   return { told: false, call, evaluate, size, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 
