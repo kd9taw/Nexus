@@ -929,7 +929,7 @@ button.rw-band {
 }
 .vfo-act-lane {
   position: relative;
-  height: 20px;
+  height: 16px;
   font-size: var(--fs-micro, 11px);
 }
 .vfo-act-mark {
@@ -948,7 +948,7 @@ button.rw-band {
 .vfo-act-pin {
   position: absolute;
   left: 50%;
-  top: 3px;
+  top: 2px;
   bottom: 0;
   width: 3px;
   transform: translateX(-50%);
@@ -974,18 +974,18 @@ button.rw-band {
 }
 /* Several stations in one marker's width: their count on the most wanted one's colour. */
 .vfo-act-mark.is-cluster {
-  width: 20px;
-  margin-left: -10px;
+  width: 18px;
+  margin-left: -9px;
 }
 .vfo-act-mark.is-cluster .vfo-act-pin {
-  top: 2px;
+  top: 1px;
   bottom: 1px;
-  width: 18px;
-  border-radius: 9px;
+  width: 16px;
+  border-radius: 8px;
   font-family: var(--font-mono);
-  font-size: 1em;
+  font-size: 10px;
   font-weight: 800;
-  line-height: 17px;
+  line-height: 14px;
   text-align: center;
   color: var(--accent-ink);
 }
@@ -1046,8 +1046,8 @@ button.rw-band {
 }
 /* The dial's caret runs up through the lane, so the dial reads against the markers too. */
 .vfo-act[data-lane] .rw-plan-caret {
-  top: -20px;
-  height: calc(1.9em + 20px);
+  top: -16px;
+  height: calc(1.9em + 16px);
   pointer-events: none;
 }
 .vfo-act .rw-plan-caret[data-blocked] {
@@ -1059,7 +1059,7 @@ button.rw-band {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 20px;
+  min-height: 18px;
 }
 .vfo-act-read {
   flex: 1 1 0;
