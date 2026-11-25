@@ -12604,7 +12604,6 @@ export const EN = {
   'operate.panel.bandActivity': 'Band Activity',
   'operate.panel.callRoster': 'Call Roster',
   'operate.panel.rxfreq': 'Rx Frequency',
-  'operate.panel.txmsgs': 'Tx Messages',
   'operate.panel.stations': 'Stations',
   'operate.panel.txmeters': 'TX Meters',
   'operate.panel.recall': 'Callsign card',

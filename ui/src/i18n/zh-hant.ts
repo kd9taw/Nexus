@@ -2702,7 +2702,6 @@ export const ZH_HANT: PartialCatalog = {
   "operate.panel.bandActivity": "頻段活動",
   "operate.panel.callRoster": "呼號名冊",
   "operate.panel.rxfreq": "接收頻率",
-  "operate.panel.txmsgs": "發射訊息",
   "operate.panel.stations": "電台",
   "operate.panel.txmeters": "TX 儀表",
   "operate.panel.recall": "呼號卡片",

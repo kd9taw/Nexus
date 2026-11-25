@@ -5137,7 +5137,6 @@ export const FR: PartialCatalog = {
   "operate.panel.stations": "Stations",
   "operate.panel.txmeters": "Mesures TX",
   "operate.panel.recall": "Fiche de l'indicatif",
-  "operate.panel.txmsgs": "Messages Tx",
   "operate.panel.waterfall": "Cascade",
   "operate.roster.age.minutes": "{{minutes}}m",
   "operate.roster.age.now": "à l'instant",

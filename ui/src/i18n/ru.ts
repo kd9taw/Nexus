@@ -2836,7 +2836,6 @@ export const RU: PartialCatalog = {
   "operate.panel.bandActivity": "Активность диапазона",
   "operate.panel.callRoster": "Список станций",
   "operate.panel.rxfreq": "Частота приёма",
-  "operate.panel.txmsgs": "Сообщения Tx",
   "operate.panel.stations": "Станции",
   "operate.panel.txmeters": "Индикаторы TX",
   "operate.panel.recall": "Карточка позывного",

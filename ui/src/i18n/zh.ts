@@ -2700,7 +2700,6 @@ export const ZH: PartialCatalog = {
   "operate.panel.bandActivity": "频段活动",
   "operate.panel.callRoster": "呼号名册",
   "operate.panel.rxfreq": "接收频率",
-  "operate.panel.txmsgs": "发射消息",
   "operate.panel.stations": "电台",
   "operate.panel.txmeters": "TX 仪表",
   "operate.panel.recall": "呼号卡片",

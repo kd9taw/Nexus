@@ -7373,7 +7373,6 @@ export const DE: PartialCatalog = {
   "operate.panel.bandActivity": "Bandaktivität",
   "operate.panel.callRoster": "Call Roster",
   "operate.panel.rxfreq": "RX-Frequenz",
-  "operate.panel.txmsgs": "TX-Nachrichten",
   "operate.panel.stations": "Stationen",
   "operate.panel.txmeters": "TX-Anzeigen",
   "operate.panel.recall": "Rufzeichen-Karte",

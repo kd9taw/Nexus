@@ -7983,7 +7983,6 @@ export const JA: PartialCatalog = {
   "operate.panel.bandActivity": "バンドアクティビティ",
   "operate.panel.callRoster": "コールロスター",
   "operate.panel.rxfreq": "受信周波数",
-  "operate.panel.txmsgs": "Tx メッセージ",
   "operate.panel.stations": "局一覧",
   "operate.panel.txmeters": "TX メーター",
   "operate.panel.recall": "コールサインカード",

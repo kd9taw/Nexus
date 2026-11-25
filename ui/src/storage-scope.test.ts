@@ -75,6 +75,9 @@ export const PER_SURFACE = [
   // …and the readouts THIS window's ⊞ Panels has hidden on them (`useRadioReadouts`).
   'nexus.phone.readouts',
   'nexus.cw.readouts',
+  // Whether Phone's voice keyer is folded in THIS window's dock (features/keyerFold): the dock's own key, where the
+  // keyer's open state was once its pane's entry in this window's panel record.
+  'nexus.phone.dock.keyerFold',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
