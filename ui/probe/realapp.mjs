@@ -59,7 +59,9 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
   // makes cannot blank the screen.
   const snapshotNames = new Set([...realSrc.matchAll(/^export (?:async )?function (\w+)\((?:(?!\nexport )[\s\S])*?\)\s*:\s*Promise<AppSnapshot>\s*\{/gm)].map((m) => m[1]))
   // On Settings, every other answer is the zero of its declared type (a list `[]`, a nullable `null`, a string `''`):
-  // its Radio tab iterates the rig models and crashes on `{}`. Only there, so no other screen's probe changes.
+  // its Radio tab iterates the rig models and crashes on `{}`. Only there, so no other screen's probe changes. "There" is
+  // the Settings route, or Settings opened from another screen (a gear, a deep link: the hash stays the screen's), which
+  // the panel's own element on the page says: its first reads run once it is drawn.
   const declared = new Map([...realSrc.matchAll(/^export (?:async )?function (\w+)\((?:(?!\nexport )[\s\S])*?\)\s*:\s*Promise<((?:(?!\nexport )[^{])*?)>\s*\{/gm)].map((m) => [m[1], m[2].trim()]))
   const zeroOf = (n) => {
     const t = declared.get(n) ?? ''
@@ -70,7 +72,7 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
   const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` +
     names.filter((n) => !own.has(n)).map((n) => snapshotNames.has(n)
       ? `export async function ${n}(..._a: unknown[]): Promise<any> { return snapshot }`
-      : `export async function ${n}(..._a: unknown[]): Promise<any> { return (globalThis as any).__DEFAULT_ARR ? [] : location.hash.startsWith('#settings') ? ${zeroOf(n)} : {} }`).join('\n')
+      : `export async function ${n}(..._a: unknown[]): Promise<any> { return (globalThis as any).__DEFAULT_ARR ? [] : location.hash.startsWith('#settings') || document.querySelector('.settings-panel') ? ${zeroOf(n)} : {} }`).join('\n')
   const swap = {
     name: `${tag}-probe-api`, enforce: 'pre',
     async resolveId(source, importer, opts) {
