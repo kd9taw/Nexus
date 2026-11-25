@@ -103,7 +103,6 @@ export const SELECTED_RULES = [
   { sel: '.wf-seg > button.on', fill: true },
   { sel: '.wf-dss.on', fill: true },
   { sel: '.wf-flow.on', fill: true },
-  { sel: '.cal-viewtabs button.on', fill: true },
   { sel: ".nb-rail[aria-pressed='true']", fill: true },
   { sel: '.bandstrip-legend-toggle.on', fill: true },
   { sel: '.np-filter-toggle.active', fill: true },
