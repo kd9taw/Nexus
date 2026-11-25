@@ -108,6 +108,13 @@ const TX_VERBS = new Set([
   'arm_stream_mic',
   'release_stream_mic',
   // The digital frames' senders (the frames' sweep below).
+  'set_chat_cq',
+  'resume_chat_cq',
+  'send_message',
+  'broadcast',
+  'set_beacon',
+  'qsy_set_enabled',
+  'set_hold_tx_freq',
   'aprs_send_beacon',
   'aprs_send_message',
   'js8_send',
@@ -145,6 +152,8 @@ let tuning = false
 /** The radio's tuner as the snapshot reports it: absent (no tuner, the default every screen above boots on), or there
  *  and bypassed (`false`), for the frames' ATU and APRS's Tune, which App hands the strip only with a tuner. */
 let atuAnswer: boolean | undefined = undefined
+/** Fields laid over every snapshot the fake backend answers (Tempo's CQ run state, its picked station). */
+let snapOver: Record<string, unknown> = {}
 /** What `get_settings` answers. Null (no settings file) everywhere but the one screen that needs a
  *  switch in it: Field Day is drawn only with its master switch (`fdActive`) on. */
 let settingsAnswer: unknown = null
@@ -255,8 +264,9 @@ const js8State = {
  *  snapshot or their mode state exactly as the real ones do, so a stop's `.then(setX)` lands. */
 function respond(cmd: string, args?: Record<string, unknown>): unknown {
   if (cmd === 'set_tune') tuning = args?.on === true
-  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq)$/.test(cmd)) {
-    return { ...snapshot, radio: { ...snapshot.radio, tuning, ...(atuAnswer === undefined ? {} : { atu: atuAnswer }) } }
+  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq|set_chat_cq|resume_chat_cq|send_message|broadcast|set_beacon|qsy_set_enabled|aprs_tune|select_peer)$/.test(cmd)) {
+    const radioOver = (snapOver.radio ?? {}) as Record<string, unknown>
+    return { ...snapshot, ...snapOver, radio: { ...snapshot.radio, ...radioOver, tuning, ...(atuAnswer === undefined ? {} : { atu: atuAnswer }) } }
   }
   if (/^(get_rtty_state|rtty_)/.test(cmd)) return rttyState
   if (/^(get_psk_state|psk_)/.test(cmd)) return pskState
@@ -309,6 +319,7 @@ beforeEach(() => {
   bridgeCalls.length = 0
   tuning = false
   atuAnswer = undefined
+  snapOver = {}
   settingsAnswer = null
   // THE WHOLE POINT OF THIS FILE: the real `./api` module, a fake bridge under it.
   window.__TAURI_INTERNALS__ = {
@@ -1426,6 +1437,101 @@ describe('the board frames: each strip control sends exactly its own command', (
     const fired = await fire(() => fireEvent.click(send))
     expect(fired).toHaveLength(1)
     expect(fired[0]).toMatch(/^js8_send /)
+  })
+})
+
+// ── Tempo's and APRS's senders, wired by App ─────────────────────────────────────────────────────
+//
+// TempoFrame's own test holds which prop each control calls; this holds which App handler each prop IS, through the
+// real api to the recorded bridge: 📣 Call CQ is the CQ start (set_chat_cq on, whatever the run is doing), not the
+// run's toggle; the box with a station picked is a message to that station, not a broadcast; each other sender sends
+// its own command. And APRS's ARISS chip only fills the path: it sends no beacon.
+describe("the frames' senders, as App wires them", () => {
+  /** Tempo's own control by selector, once the frame is up. */
+  async function tempoControl(sel: string): Promise<HTMLElement> {
+    let el: HTMLElement | null = null
+    await waitFor(() => {
+      el = document.querySelector<HTMLElement>(`main.board-frame[data-frame="tempo"] ${sel}`)
+      expect(el, sel).not.toBeNull()
+    })
+    return el!
+  }
+
+  it('Tempo, no station picked, the CQ run on: 📣 starts the run (on), the run toggle stops it (off), each once', async () => {
+    everySectionOn()
+    snapOver = { chatCq: 'on', activePeer: null }
+    await mountOn('chat', 'msg')
+    const call = await tempoControl('.tempo-arm .tempo-call-cq')
+    expect(await fire(() => fireEvent.click(call))).toEqual(['set_chat_cq {"on":true}'])
+    const run = await tempoControl('.tempo-arm .cq-run-btn:not(.resume)')
+    expect(await fire(() => fireEvent.click(run))).toEqual(['set_chat_cq {"on":false}'])
+  })
+
+  it('Tempo, the run paused: Resume resumes; the heartbeat, Roam and Hold Tx each send their own switch', async () => {
+    everySectionOn()
+    snapOver = { chatCq: 'paused', activePeer: null }
+    await mountOn('chat', 'msg')
+    expect(await fire(async () => fireEvent.click(await tempoControl('.tempo-arm .cq-run-btn.resume')))).toEqual(['resume_chat_cq'])
+    const hb = await tempoControl('.tempo-arm .heartbeat-chip:not(.roam-toggle):not(.roam-gear)')
+    expect(await fire(() => fireEvent.click(hb))).toEqual(['set_beacon {"on":true}'])
+    const roam = await tempoControl('.tempo-arm .roam-toggle')
+    expect(await fire(() => fireEvent.click(roam))).toEqual(['qsy_set_enabled {"on":true}'])
+    const hold = await tempoControl('.cockpit-txstrip .op-btn.hold')
+    expect(await fire(() => fireEvent.click(hold))).toEqual(['set_hold_tx_freq {"on":true}'])
+  })
+
+  it('Tempo, no station picked: a band key is the open broadcast', async () => {
+    everySectionOn()
+    snapOver = { activePeer: null }
+    await mountOn('chat', 'msg')
+    const key = await tempoControl('.tempo-keys .tempo-band-key')
+    const fired = await fire(() => fireEvent.click(key))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^broadcast \{"text":/)
+  })
+
+  it('Tempo, a station picked: the box and a quick reply are messages to that station, never a broadcast', async () => {
+    everySectionOn()
+    snapOver = { activePeer: 'W1AW' }
+    await mountOn('chat', 'msg')
+    const box = (await tempoControl('form.tempo-send input')) as HTMLInputElement
+    await waitFor(() => expect(box.disabled).toBe(false))
+    fireEvent.change(box, { target: { value: 'hello' } })
+    expect(await fire(async () => fireEvent.submit(await tempoControl('form.tempo-send')))).toEqual(['send_message {"peer":"W1AW","text":"hello"}'])
+    const reply = await tempoControl('.tempo-keys .quick-chip:not(.tempo-band-key)')
+    const fired = await fire(() => fireEvent.click(reply))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^send_message \{"peer":"W1AW",/)
+  })
+
+  it("APRS on the ISS channel with a WIDE path: the strip's ARISS chip fills the path and sends no beacon", async () => {
+    everySectionOn()
+    settingsAnswer = { ...defaultSettings, aprsChannelMhz: 145.825, aprsPath: ['WIDE1-1'] }
+    // On the channel already, so the strip's note is free for the ISS hint (a wrong frequency would outrank it).
+    snapOver = { radio: { dialMhz: 145.825, band: '2m', sideband: 'FM' } }
+    await mountOn('aprs')
+    const chip = await waitFor(() => {
+      const c = document.querySelector<HTMLButtonElement>('main.board-frame[data-frame="aprs"] > .cockpit-txstrip .aprs-iss-note button')
+      expect(c, 'the ARISS chip in the strip').not.toBeNull()
+      return c!
+    })
+    // A position the beacon could go out with, so a chip that also sent the beacon would be seen sending it.
+    const dock = document.querySelector<HTMLElement>('main.board-frame[data-frame="aprs"] > .cockpit-txdock')!
+    if (dock.querySelector('.aprs-dock-beacon .aprs-dock-fields') == null) fireEvent.click(within(dock.querySelector<HTMLElement>('.aprs-dock-beacon')!).getByRole('button', { name: /edit/i }))
+    const fields = await waitFor(() => {
+      const el = dock.querySelector<HTMLElement>('.aprs-dock-fields')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const [lat, lon] = within(fields).getAllByRole('textbox') as HTMLInputElement[]
+    fireEvent.change(lat, { target: { value: '42.1' } })
+    fireEvent.change(lon, { target: { value: '-87.9' } })
+    const m = mark()
+    fireEvent.click(chip)
+    await pause(300)
+    expect(firedSince(m), 'the chip keys nothing').toEqual([])
+    // It filled the path: the hint has gone from the strip.
+    await waitFor(() => expect(document.querySelector('main.board-frame[data-frame="aprs"] > .cockpit-txstrip .aprs-iss-note')).toBeNull())
   })
 })
 
