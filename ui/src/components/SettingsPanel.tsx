@@ -300,6 +300,8 @@ import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
 import { SettingsSearch } from './SettingsSearch'
 import { SettingsSectionList } from './SettingsSectionList'
+import { SettingsStatusPane, StatusSlot } from './SettingsStatus'
+import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { SettingsLicenses } from './SettingsLicenses'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
 import { ContestSetupWizard, SETUP_KEYS } from './ContestSetupWizard'
@@ -2092,6 +2094,16 @@ export function SettingsPanel({
   }, [resolvedTarget])
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
   const scrollRef = useRef<HTMLDivElement>(null)
+  // The status column: from lg, on the tabs with live read-outs (StatusSlot, SettingsStatus.tsx).
+  const vc = useViewportClass()
+  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'services' || tab === 'station')
+  // Setup health's links go to a Radio section (Rig & CAT, Audio); from Station they open that tab.
+  const openSettingsAtSection = (section: string) => {
+    const target = resolveTarget(section)
+    if (target) setTab(target.tab)
+    setOpenTarget(section)
+  }
+  const [statusEl, setStatusEl] = useState<HTMLElement | null>(null)
   // A card taller than the scroller shows may continue in the next column (styles.css `data-tall`): it
   // cannot be seen whole anyway, and kept to one column it would make the tab scroll further than one
   // section per row did. Measured after every render and when the scroller changes size; a card's own
@@ -4766,7 +4778,8 @@ export function SettingsPanel({
         />
       )}
       <form className="settings-form" onSubmit={handleSubmit}>
-        <div className="settings-frame">
+        <SettingsStatusPane.Provider value={statusOn ? statusEl : null}>
+        <div className="settings-frame" data-status={statusOn ? '' : undefined}>
         {/* THE TAB LIST: the eighteen tabs down the side, in the registry's four quiet groups. The
             groups are not tabs (no role, no link target); a group's word is a line from lg and a
             hairline below it. One tablist: Up and Down walk it, Home and End jump, and the move
@@ -5892,6 +5905,13 @@ export function SettingsPanel({
             </fieldset>
           )}
 
+          {/* Setup health on Station too, in the status column only (from lg): a station's first stop
+              shows whether the radio answers. Below lg Station has no column and draws none, as before. */}
+          {tab === 'station' && statusOn && (
+            <StatusSlot>
+              <SetupHealth radio={radio} catResult={catResult} onProveTx={onProveTx} onGoTo={(section) => openSettingsAtSection(section)} />
+            </StatusSlot>
+          )}
           {/* ---- Operator & radio ---- */}
           {tab === 'station' && (
           <SettingsStation
@@ -6011,6 +6031,9 @@ export function SettingsPanel({
           {/* ---- Rig control ---- */}
           {tab === 'radio' && (
           <>
+          {/* Setup health (Test CAT, Prove TX) and the wizard's re-entry: in the status column from
+              lg, here below it (StatusSlot draws them once, either way, with the same handlers). */}
+          <StatusSlot>
           <SetupHealth
             radio={radio}
             catResult={catResult}
@@ -6034,6 +6057,7 @@ export function SettingsPanel({
               </span>
             </div>
           )}
+          </StatusSlot>
           {/* Dual-radio roster (P2). Always shown — the "+ Add radio" button is the discovery
               affordance a single-radio operator sees; the per-radio list + band coverage only
               matter once there's a 2nd radio. */}
@@ -8076,6 +8100,8 @@ export function SettingsPanel({
                 </div>
               )}
 
+              {/* The receive level: in the status column from lg, here below it. */}
+              <StatusSlot>
               <div className="settings-field">
                 <span className="settings-label">
                   {t('settings.audio.rxLevel.label')}{' '}
@@ -8089,6 +8115,7 @@ export function SettingsPanel({
                   <span className="cat-result fail" role="alert">✗ {radio.audioError}</span>
                 )}
               </div>
+              </StatusSlot>
 
               <label className="settings-field">
                 <span className="settings-label">
@@ -13179,7 +13206,9 @@ export function SettingsPanel({
           )}
 
           {/* ---- Connections (connector status + log) — moved from Logbook & QSL ---- */}
+          {/* Connections: in the status column from lg, first on the tab below it. Its anchor goes with it. */}
           {tab === 'services' && (
+          <StatusSlot>
           <fieldset className="settings-section" id="settings-connections" {...fold('connections')}>
             <legend>{t('settings.connections.legend')}</legend>
             <div className="conn-status-grid">
@@ -13288,6 +13317,7 @@ export function SettingsPanel({
               )}
             </div>
           </fieldset>
+          </StatusSlot>
           )}
 
           {/* ---- Network integrations ---- */}
@@ -16554,7 +16584,11 @@ export function SettingsPanel({
           )}
           </div>
         </div>
+        {/* THE STATUS COLUMN, from lg on a tab with live read-outs (Radio, Services): what StatusSlot
+            draws there. Scrolls on its own; nothing in it is covered. */}
+        {statusOn && <aside className="settings-status" aria-label={t('settings.status.aria')} ref={setStatusEl} />}
         </div>
+        </SettingsStatusPane.Provider>
 
         <div className="settings-actions">
           {/* Warnings from the last save. They did NOT block it -- the save went through -- so

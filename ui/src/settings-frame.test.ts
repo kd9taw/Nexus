@@ -49,6 +49,18 @@ describe('the frame: the tab list beside one scroller of cards', () => {
     expect(list('md')).not.toBe('none')
   })
 
+  it('adds the status column from lg on a tab with live read-outs, as a fourth track of fixed width', () => {
+    const framed = (tier: Tier) => [...chain(tier).slice(0, -1), el('div', ['settings-frame'], { 'data-status': '' })]
+    for (const tier of ['lg', 'xl', 'xxl', 'xxxl'] as const) {
+      const cols = value(framed(tier), 'grid-template-columns')!
+      expect(cols, tier).toMatch(/minmax\(0, ?1fr\) \d+px$/)
+    }
+    // Below lg there is no such track: the read-outs stay in place.
+    expect(value(framed('md'), 'grid-template-columns')).toMatch(/minmax\(0, ?1fr\)$/)
+    // The column scrolls on its own.
+    expect(value([...framed('lg'), el('aside', ['settings-status'])], 'overflow-y')).toBe('auto')
+  })
+
   it('keeps Save\'s bar pinned: the frame takes the form\'s free height and only the cards scroll', () => {
     for (const tier of TIERS) {
       const form = chain(tier).slice(0, -1)

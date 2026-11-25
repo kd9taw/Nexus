@@ -63,7 +63,8 @@ async function openSettings(size, storage = {}) {
 const WHERE = (id) => `(() => {
   const tab = document.querySelector('.settings-tabs [role=tab][aria-selected="true"]')?.textContent.trim() ?? null
   const el = document.getElementById('settings-' + ${JSON.stringify(id)})
-  const sc = document.querySelector('.settings-scroll')
+  // In view where it is drawn: the cards' scroller, or the status column (Connections, from lg).
+  const sc = el?.closest('.settings-status') ?? document.querySelector('.settings-scroll')
   if (!el || !sc) return { tab, found: !!el, inView: false, open: null }
   const a = el.getBoundingClientRect(), b = sc.getBoundingClientRect()
   const toggle = el.querySelector(':scope > .settings-group-toggle')

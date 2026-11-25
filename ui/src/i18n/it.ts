@@ -416,6 +416,7 @@ export const IT: PartialCatalog = {
   "settings.tabs.weaksignal": "Segnali deboli",
   "settings.tabs.keyboard": "Modi a tastiera",
   "settings.sections.aria": "Sezioni di questa scheda",
+  "settings.status.aria": "Stato",
   "settings.tabs.group.station": "Stazione",
   "settings.tabs.group.modes": "Modi",
   "settings.tabs.group.logging": "Registro",

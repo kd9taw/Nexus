@@ -9061,6 +9061,7 @@ export const FR: PartialCatalog = {
   "settings.tabs.weaksignal": "Signaux faibles",
   "settings.tabs.keyboard": "Modes clavier",
   "settings.sections.aria": "Sections de cet onglet",
+  "settings.status.aria": "État",
   "settings.tabs.group.station": "Station",
   "settings.tabs.group.modes": "Modes",
   "settings.tabs.group.logging": "Journal",

@@ -8353,6 +8353,7 @@ export const EN = {
   'settings.tabs.weaksignal': 'Weak-signal',
   'settings.tabs.keyboard': 'Keyboard modes',
   'settings.sections.aria': 'Sections of this tab',
+  'settings.status.aria': 'Status',
   // The tab list's four groups: lines over the tabs, not tabs (no link lands on one).
   'settings.tabs.group.station': 'Station',
   'settings.tabs.group.modes': 'Modes',

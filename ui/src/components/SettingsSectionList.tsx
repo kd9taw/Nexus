@@ -16,11 +16,13 @@ interface Entry {
   depth: 0 | 1
 }
 
-/** What the cards hold, in order: each top-level section, then what is named inside it. */
-function readEntries(cards: HTMLElement): Entry[] {
+/** What the cards hold, in order, then the status column (a section drawn there from lg, such as
+ *  Services' Connections): each top-level section, then what is named inside it. */
+function readEntries(roots: HTMLElement[]): Entry[] {
   const out: Entry[] = []
   const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-  for (const sec of cards.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"]')) {
+  const sections = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"]')])
+  for (const sec of sections) {
     out.push({ id: sec.id.slice('settings-'.length), label: text(sec.querySelector(':scope > legend')), depth: 0 })
     // Named groups (a card each), nested sections (the weak-signal modes) and disclosures (Advanced),
     // in document order.
@@ -57,8 +59,10 @@ export function SettingsSectionList({
   useLayoutEffect(() => {
     const cards = scroller.current?.querySelector<HTMLElement>('.settings-cards')
     if (!cards) return
+    const frame0 = cards.closest('.settings-frame')
+    const roots = () => [cards, ...(frame0 ? [...frame0.querySelectorAll<HTMLElement>(':scope > .settings-status')] : [])]
     const read = () => {
-      const next = readEntries(cards)
+      const next = readEntries(roots())
       setEntries((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
     }
     read()
@@ -67,7 +71,7 @@ export function SettingsSectionList({
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(read)
     })
-    mo.observe(cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['id'], characterData: true })
+    mo.observe(frame0 ?? cards, { childList: true, subtree: true, attributes: true, attributeFilter: ['id'], characterData: true })
     return () => {
       mo.disconnect()
       cancelAnimationFrame(frame)

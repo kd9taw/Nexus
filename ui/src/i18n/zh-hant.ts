@@ -10427,6 +10427,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.tabs.weaksignal": "弱訊號",
   "settings.tabs.keyboard": "鍵盤模式",
   "settings.sections.aria": "此索引標籤的分區",
+  "settings.status.aria": "狀態",
   "settings.tabs.group.station": "電台",
   "settings.tabs.group.modes": "模式",
   "settings.tabs.group.logging": "日誌",

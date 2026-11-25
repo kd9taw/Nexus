@@ -413,6 +413,7 @@ export const RU: PartialCatalog = {
   "settings.tabs.weaksignal": "Слабые сигналы",
   "settings.tabs.keyboard": "Клавиатурные режимы",
   "settings.sections.aria": "Разделы этой вкладки",
+  "settings.status.aria": "Состояние",
   "settings.tabs.group.station": "Станция",
   "settings.tabs.group.modes": "Режимы",
   "settings.tabs.group.logging": "Журнал",

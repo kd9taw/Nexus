@@ -16390,6 +16390,29 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='xxxl'] .settings-frame {
   grid-template-columns: 200px 240px minmax(0, 1fr);
 }
+/* The status column (from lg, on a tab with live read-outs: data-status): Setup health and the
+   receive level on Radio, Connections on Services, drawn there by StatusSlot. Its own scroller. */
+[data-viewport='lg'] .settings-frame[data-status] {
+  grid-template-columns: 168px 208px minmax(0, 1fr) 340px;
+}
+[data-viewport='xl'] .settings-frame[data-status],
+[data-viewport='xxl'] .settings-frame[data-status],
+[data-viewport='xxxl'] .settings-frame[data-status] {
+  grid-template-columns: 184px 224px minmax(0, 1fr) 380px;
+}
+[data-viewport='xxl'] .settings-frame[data-status],
+[data-viewport='xxxl'] .settings-frame[data-status] {
+  grid-template-columns: 200px 240px minmax(0, 1fr) 420px;
+}
+.settings-status {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px var(--space-2);
+  border-left: 1px solid var(--border-soft);
+}
 /* The section list: the open tab's sections and what is named inside them, one constant width on every
    tab (so nothing shifts when the tab changes); a click lands where a deep link would. Below md the
    window keeps its width for the cards and the list is not drawn. */

@@ -2070,6 +2070,7 @@ export const DE: PartialCatalog = {
   "settings.tabs.weaksignal": "Schwachsignal",
   "settings.tabs.keyboard": "Tastaturmodi",
   "settings.sections.aria": "Abschnitte dieses Reiters",
+  "settings.status.aria": "Status",
   "settings.tabs.group.station": "Station",
   "settings.tabs.group.modes": "Betriebsarten",
   "settings.tabs.group.logging": "Logbuch",

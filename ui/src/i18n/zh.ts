@@ -10425,6 +10425,7 @@ export const ZH: PartialCatalog = {
   "settings.tabs.weaksignal": "弱信号",
   "settings.tabs.keyboard": "键盘模式",
   "settings.sections.aria": "此选项卡的分区",
+  "settings.status.aria": "状态",
   "settings.tabs.group.station": "电台",
   "settings.tabs.group.modes": "模式",
   "settings.tabs.group.logging": "日志",

@@ -5335,6 +5335,7 @@ export const JA: PartialCatalog = {
   "settings.tabs.weaksignal": "微弱信号",
   "settings.tabs.keyboard": "キーボードモード",
   "settings.sections.aria": "このタブの項目",
+  "settings.status.aria": "状態",
   "settings.tabs.group.station": "局",
   "settings.tabs.group.modes": "モード",
   "settings.tabs.group.logging": "ログ",
