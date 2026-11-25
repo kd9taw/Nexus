@@ -7711,7 +7711,7 @@
       "field": "unalloc",
       "from": 47.1,
       "to": 48.7,
-      "reason": "Measured after the merge of the sections step (redesign/ui 7bf4c1fd0) and the frames' one 8 px side inset: Conditions at 1366×768 is measured by the whole-view fallback (unclassified), whose unallocated share moves with any change to the free board's gutters; it is not enforced."
+      "reason": "The lowering 47.1 to 52.7 % above, part of it since won back: Conditions still does not put the 88 px of width the left rail returned inside a board, and the global bar is taller than the NOW line it replaced, until its own redesign step. The ratchet recorded 48.7 %, better than 52.7, after the merged sections step; it is listed because it is still worse than 47.1."
     }
   ]
 }
