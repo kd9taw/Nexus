@@ -21,7 +21,9 @@
 //     callsign, date and time are never cut where the window is at least 1024 px of the app's own
 //     width; nothing a click or a tap can reach in a row is invisible (a sweep across every row on
 //     screen, every 4 px), and a real click on the empty end of the action cell and a real touch tap
-//     on the middle of a row send the station nothing; the ⋯ menu, opened by a real click on the LAST row on screen, lies
+//     on the middle of a row send the station nothing but the docked card's own READS of the contact it then
+//     shows (CARD_READS, on a window wide enough for the full card in the dock: its history, the call's other
+//     contacts and its path; never a write, an upload or a delete); the ⋯ menu, opened by a real click on the LAST row on screen, lies
 //     wholly inside the window with 32 px items (scrolling inside itself where the window is too short for
 //     them, its satellite item then reached with the wheel), its satellite submenu too, opening it sends nothing,
 //     and Escape closes it with the keyboard back on the ⋯ — at 1366×768 at 175 %, 2560×1440 and 4K at 200 % at the
@@ -59,6 +61,11 @@ import { BELOW_FLOOR, FHD, FLOOR, FLOOR_125, LAPTOP, QHD, SAFETY_CORE, UHD_200, 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SIZES = SAFETY_CORE
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** What the full card asks the station when the dock shows a contact (a wide window): each a read of that
+ *  contact, none a change. A click or a tap on a row may send these and nothing else. */
+const CARD_READS = new Set(['qso_history', 'ask_log', 'log_path_grades', 'contact_path_day'])
+/** How many commands the page has sent that are not one of the docked card's reads. */
+const NOT_READS = `window.__calls().filter((c) => !${JSON.stringify([...CARD_READS])}.includes(c)).length`
 
 /** The view's boxes, in window px, and every sideways scroll that could be the page's or the table's. */
 const MEASURE = `(() => {
@@ -490,8 +497,8 @@ try {
         await page.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.tx, y: spot.y }] })
         await page.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         await sleep(300)
-        const after = await page.evaluate('window.__calls()')
-        if (after.length !== sent) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(after.slice(sent))}`)
+        const after = (await page.evaluate('window.__calls()')).slice(sent).filter((c) => !CARD_READS.has(c))
+        if (after.length) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(after)}`)
       }
 
       // The ⋯ of the LAST row wholly on screen, opened by a real click: the menu must turn to stay
@@ -508,7 +515,7 @@ try {
       if (!more && sc?.effWidth < 1024) console.log(`logbook-probe: ${tag}: no ⋯ on screen to open (the toolbar fills the window)`)
       else if (!more) red(`${tag}: no ⋯ on screen to open`)
       else {
-        const before = await page.evaluate('window.__calls().length')
+        const before = await page.evaluate(NOT_READS)
         await page.mouse('mouseMoved', more.x, more.y)
         await page.mouse('mousePressed', more.x, more.y)
         await page.mouse('mouseReleased', more.x, more.y)
@@ -554,7 +561,7 @@ try {
           if (open2.menus.length !== 2) red(`${tag}: the satellite submenu did not open (${open2.menus.length} menus)`)
           for (const mm of open2.menus) if (!mm.inWindow) red(`${tag}: a menu runs out of the window with the submenu open (${mm.box})`)
         }
-        if ((await page.evaluate('window.__calls().length')) !== before) red(`${tag}: opening the ⋯ menu sent the station something`)
+        if ((await page.evaluate(NOT_READS)) !== before) red(`${tag}: opening the ⋯ menu sent the station something`)
         for (let k = 0; k < 2; k++) {
           await page.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
           await page.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
