@@ -5,6 +5,11 @@
 // picture, link to QRZ bio for the call, etc.. The card should show recent QSOs that are logged,
 // band, freq, mode, RST, etc." (operator, 2026-10-26.)
 //
+// DOCKED (`docked`, the Logbook on a wide window): the same card, every box and the same one writer, drawn in
+// the Logbook's dock beside the table and not in a dialog, so one click on a contact reads and corrects it with
+// nothing over the window. It has nothing to close: its Cancel puts back what was typed (it asks first), and it
+// tells the Logbook while it holds unsaved typing (`onDirty`), so the Logbook asks before it shows another contact.
+//
 // ⭐ ONE WRITER. The card is a second place to edit a contact, not a second way to write one: its
 // Save is the Logbook edit form's (`editQsoById`, handed in as `save`), so it is refused the same
 // way when the contact changed elsewhere, recorded as one change in the contact's history, and
@@ -21,7 +26,7 @@
 // formats and shown as they are.
 import './ContactCard.css'
 import { viaOf } from '../features/logIntake'
-import { useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import type { FieldEdit, QsoEdit, RowAnswer, RowRef } from '../api'
 import { qrzLookup } from '../api'
 import type { LoggedQso } from '../types'
@@ -116,6 +121,10 @@ export interface ContactCardProps {
    *  Redo in its History, which change the contact behind the card's back. */
   onReload: (id: string) => void
   logTick?: number
+  /** Draw the card in the Logbook's dock, beside the table, and not in a dialog. */
+  docked?: boolean
+  /** Docked: told whenever the card starts or stops holding unsaved typing. */
+  onDirty?: (dirty: boolean) => void
 }
 
 /** The box an empty value cannot clear, by the name the card shows it under. */
@@ -162,8 +171,9 @@ function errorText(e: CardError): string {
   }
 }
 
-export function ContactCard({ open, onClose, onSwitch, save, onChanged, onReload, logTick }: ContactCardProps) {
-  const returnFocus = useFocusReturn(!!open)
+export function ContactCard({ open, onClose, onSwitch, save, onChanged, onReload, logTick, docked, onDirty }: ContactCardProps) {
+  // A dialog gives the keyboard back to where it came from; the docked card took it from nowhere.
+  const returnFocus = useFocusReturn(!!open && !docked)
   if (!open) return null
   return (
     <CardBody
@@ -180,6 +190,8 @@ export function ContactCard({ open, onClose, onSwitch, save, onChanged, onReload
       onReload={onReload}
       logTick={logTick}
       returnFocus={returnFocus}
+      docked={docked}
+      onDirty={onDirty}
     />
   )
 }
@@ -193,6 +205,8 @@ function CardBody({
   onReload,
   logTick,
   returnFocus,
+  docked,
+  onDirty,
 }: Omit<ContactCardProps, 'open'> & { contact: CardContact; returnFocus: (e: Event) => void }) {
   const q = contact.row
   const start = useMemo(() => draftOf(q), [q])
@@ -205,6 +219,11 @@ function CardBody({
   const notResent = ownStationNotResent(q, start, draft, fields)
   const canSave = contact.ref !== null
   const id = useId()
+  // Docked: the Logbook is told while this card holds unsaved typing, and that it holds none once it is gone.
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
   const book = useSyncExternalStore(subscribeCallbookAnswers, () => callbookAnswer(q.call))
 
   // The call's contacts the log holds, newest first — the recall card's own question.
@@ -402,17 +421,14 @@ function CardBody({
   const marks = (r: LoggedQso) =>
     [r.qslRcvd?.lotw && 'L', r.qslRcvd?.eqsl && 'E', r.qslRcvd?.qrz && 'Q', r.qslRcvd?.card && 'C'].filter(Boolean).join('')
 
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => {
-        if (!o) void leave(onClose)
-      }}
-      title={t('contactCard.title', { call: q.call })}
-      hideTitle
-      className="contact-card-dialog"
-      onCloseAutoFocus={returnFocus}
-    >
+  /** Docked, Cancel puts back what was typed: there is nothing to close. */
+  const revert = () => {
+    setDraft(start)
+    setFields(fieldsOf(q))
+    setErr(null)
+  }
+
+  const card = (
       <form className="contact-card" onSubmit={onSave}>
         <div className="callcard-head contact-card-head">
           <CallbookPhoto call={q.call} book={book} />
@@ -695,7 +711,7 @@ function CardBody({
               {t('contactCard.lotwNotResent', { fields: notResent.join(', ') })}
             </span>
           )}
-          <button type="button" className="logconfirm-discard" onClick={() => void leave(onClose)}>
+          <button type="button" className="logconfirm-discard" disabled={docked && !dirty} onClick={() => void leave(docked ? revert : onClose)}>
             {t('contactCard.cancel')}
           </button>
           <button type="submit" className="settings-save" disabled={!canSave || !dirty || busy}>
@@ -703,6 +719,26 @@ function CardBody({
           </button>
         </div>
       </form>
+  )
+  if (docked)
+    return (
+      <aside className="log-dock log-dock-card" aria-label={t('logbook.dock.heading')}>
+        <h3 className="log-dock-title">{t('logbook.dock.heading')}</h3>
+        {card}
+      </aside>
+    )
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => {
+        if (!o) void leave(onClose)
+      }}
+      title={t('contactCard.title', { call: q.call })}
+      hideTitle
+      className="contact-card-dialog"
+      onCloseAutoFocus={returnFocus}
+    >
+      {card}
     </Dialog>
   )
 }
