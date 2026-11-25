@@ -171,30 +171,6 @@
   padding-left: 10px;
   border-left: 1px solid var(--border-soft);
 }
-/* THE ROW KEEPS ONE LINE WHILE THE FRAME NARROWS (the Dashboard opening beside it): the head's height may not move,
-   because Stop TX stands right under it. The occasional group takes what the line has left over a small basis, and
-   inside it the memories give way first: they stand last, on a small basis that grows to their chips, and scroll
-   sideways in what they are given (their own rule), so the group wraps only on a frame too narrow for its fixed
-   parts. With an amplifier the group's fixed parts are wider, and so is its basis. */
-.radio-tune-end {
-  flex: 1 1 14em;
-}
-.radio-tune-end:has(> .amp-strip) {
-  flex-basis: 30em;
-}
-.radio-tune-end > .mem-strip {
-  order: 1;
-  flex: 0 1 auto;
-  flex-basis: 6em;
-  flex-grow: 1;
-  min-width: 6em;
-  padding-left: 10px;
-  border-left: 1px solid var(--border-soft);
-}
-.radio-tune-end > .mem-strip:first-child + * {
-  padding-left: 0;
-  border-left: 0;
-}
 /* SPLIT IN THE ROW (right after the tuning strip): one width whatever the radio says. The row is in the head, whose
    height may not move with the radio (Stop TX stands right under it), and the "no rig control" word beside a dead
    Split would widen it and could break the row onto another line. So that word is here for a screen reader only
