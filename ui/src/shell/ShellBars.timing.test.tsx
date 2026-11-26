@@ -278,6 +278,15 @@ describe('the edit bar stands over the section tabs’ own box', () => {
     }
   })
 
+  it('a screen with no tools row cannot begin edit mode: there would be nowhere for Done to stand', () => {
+    const { container } = bars('connect')
+    expect(container.querySelector('.shell-row'), 'the case is vacuous: Conditions drew a row').toBeNull()
+    setBoardEditHost({ place: 'ft', home: 'ft', current: factoryBoards('ft')[0], from: 'Roster' })
+    let began = true
+    act(() => void (began = enterBoardEdit('ft')))
+    expect(began).toBe(false)
+  })
+
   it('edit mode ends when its screen’s board control goes', async () => {
     const { row } = bars('logbook')
     edit()

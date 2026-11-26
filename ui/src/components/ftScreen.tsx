@@ -15,8 +15,10 @@
 //     the same head, so it moves no part of the frame above the strip and Stop TX stays where it is
 //     (features/widgets/ft/ftBoards; its test holds the two heads equal). A switch to or from a board of the
 //     operator's own is not made on the air: its head may be another height.
-//   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, and read back through the board gate's
-//     own clamp (boardSchema `headFillValue`); the sheet clamps it again against the window on every resize.
+//   · A FACTORY BOARD'S HEAD KEEPS THE HEIGHT THIS WINDOW STORED FOR IT, PER WIDTH CLASS, IN EM (the record a divider
+//     wrote before boards could be edited), read back through the board gate's own clamp (boardSchema
+//     `headFillValue`); the sheet clamps it again against the window on every resize. The height is CHANGED in edit
+//     mode only (features/boards/BoardCanvas), and then on a board of the operator's own, which holds its own.
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
@@ -78,8 +80,9 @@ function readHeadFill(key: string): Partial<Record<BoardTier, number>> {
   }
 }
 
-/** A screen's stored head heights under `key` (its own record, per window), and the divider's setter (null: the
- *  factory height back). */
+/** A screen's stored head heights under `key` (its own record, per window), and a setter for a height carried over
+ *  from an older record (null: the factory height back). Nothing on screen calls the setter: the head's height is
+ *  changed in edit mode, on the board. */
 export function useHeadFill(key: string): [Partial<Record<BoardTier, number>>, (tier: BoardTier, em: number | null) => void] {
   const [fill, setFill] = useState(() => readHeadFill(key))
   const set = (tier: BoardTier, em: number | null) => {

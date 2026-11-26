@@ -920,7 +920,9 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const fitMax = boardsLevel ?? rowFolds
   const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, fitMax)
   // The edit bar's row is here: a board can be edited in this window, and the bar stands over the sections' box.
-  useEffect(() => mountBoardEditBar(), [])
+  // Only where the row is drawn: a screen with no row has nowhere for Done to stand.
+  const hasRow = !!c && !!screen?.row
+  useEffect(() => (hasRow ? mountBoardEditBar() : undefined), [hasRow])
   const editing = useBoardEditSession() != null
   if (!c || !screen) return null
   if (!screen.row) return null

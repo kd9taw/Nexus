@@ -11,7 +11,8 @@
 //   · THE ARRANGEMENT IS STORED PER WINDOW, one word per screen, read back through its own list (an unknown word
 //     is `auto`). So are the readouts ⊞ Panels has hidden (the needle, the bars, VFO B, the Contact pane): display
 //     only, so hiding one ends nothing and takes no control away.
-//   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, one record per screen (ftScreen `useHeadFill`).
+//   · A FACTORY BOARD'S HEAD KEEPS THE HEIGHT THIS WINDOW STORED FOR IT, PER WIDTH CLASS, IN EM, one record per screen
+//     (ftScreen `useHeadFill`). It is changed in edit mode only, on a board of the operator's own.
 //   · THE DOCK IS ONE HEIGHT (`RadioDock`, cockpit-panes.css `.radio-dock`): Phone's one row (PTT and Lock, the voice
 //     keyer, the log line), CW's two half rows (the macro keys over the send line, the log line beside both). Its
 //     children are the dock's own direct children, so the keep row is where the strip looks for it.
