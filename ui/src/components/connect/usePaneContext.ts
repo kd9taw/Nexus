@@ -39,6 +39,7 @@ import {
 } from '../../features/connectFeeds'
 import { useGetoutSince } from '../../features/getoutSince'
 import { provLabel } from './paneFormat'
+import { vhfGettingOut } from '../../features/conditions/vhfOnly'
 import { xrayFastFresh } from '../../propViz'
 import type { NeededBoard, OtaBoard, PaneContext, SpotsFeed } from './paneContext'
 
@@ -197,7 +198,8 @@ export function usePaneContext(i: PaneContextInput): {
     bandOutlook: f.bandOutlook,
     pathOpen: pathPred?.bands.filter((b) => b.workability !== 'Closed') ?? [],
     outlookOpen: f.bandOutlook?.bands.filter((b) => b.workability !== 'Closed') ?? [],
-    getout: f.getout,
+    // The 6m/VHF board counts only who hears the operator on 6 m and up (features/conditions/vhfOnly).
+    getout: i.intent === 'vhf' ? vhfGettingOut(f.getout) : f.getout,
     getoutSince: f.getoutSince,
     focusBand: i.focusBand,
     scales: f.scales,

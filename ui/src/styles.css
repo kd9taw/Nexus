@@ -5145,6 +5145,12 @@ body.resizing-row {
   border-top-style: dotted;
   border-top-color: var(--raw-8fb8d8);
 }
+/* Reach from here: each ring is in its band's own colour, so the swatch is a neutral solid line (the outer
+   edge); the words say the dashed one is the skip zone. */
+.map-legend-line.reach {
+  border-top-style: solid;
+  border-top-color: var(--text-dim);
+}
 .map-empty-hint {
   position: absolute;
   left: 50%;
@@ -25730,6 +25736,24 @@ button.cq-skiptx1.on {
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border: 1px solid var(--accent);
+}
+/* CAN I HEAR THEM (modelled, features/conditions/reach): in reach is the open-band state; the skip zone is the
+   marginal state, the one worth acting on (try a lower band); past the first hop and no path recede. The words
+   carry it, the colour only seconds them, and the text is the theme's ink so it reads in every theme. */
+.pota-badge-hear {
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.pota-badge-hear[data-hear='reach'] {
+  border-color: var(--band-open);
+}
+.pota-badge-hear[data-hear='skip'] {
+  border-color: var(--band-marginal);
+  background: color-mix(in srgb, var(--band-marginal) 16%, transparent);
+}
+.pota-badge-hear[data-hear='far'],
+.pota-badge-hear[data-hear='none'] {
+  color: var(--text-dim);
 }
 .pota-badge-open {
   color: var(--raw-22c55e);

@@ -118,6 +118,7 @@ import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../fea
 import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
 import { useSkinActive } from '../useSkin'
 import { mufRings } from '../features/conditions/mufContours'
+import { closedByModel, parkBands, reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
 import {
   DEFAULT_LAYERS,
   INTENT_PRESETS,
@@ -465,6 +466,7 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   relief: { labelKey: 'map.layer.relief.label' },
   muf: { labelKey: 'map.layer.muf.label' },
   mufBands: { labelKey: 'map.layer.mufBands.label' },
+  reach: { labelKey: 'map.layer.reach.label' },
   aurora: { labelKey: 'map.layer.aurora.label' },
   flare: { labelKey: 'map.layer.flare.label' },
   pca: { labelKey: 'map.layer.pca.label' },
@@ -869,14 +871,16 @@ export function MapView({
   // SWITCHING INTENT restores that intent's setup — or applies its preset if it has never been used
   // here. Done DURING RENDER (React's "adjust state when a prop changes" pattern), not in an effect:
   // the persist effect below then never sees the new intent paired with the old intent's state, so
-  // it can never write one intent's picks into another's record.
+  // it can never write one intent's picks into another's record. An intent never used here starts from the same
+  // table a first mount does, never from the intent shown before it: a preset applied over the last board's table
+  // carried that board's Reach rings, parks and paths onto every board opened after it.
   const [setupIntent, setSetupIntent] = useState(intent)
   if (!embedded && intent && intent !== setupIntent) {
     setSetupIntent(intent)
     const saved = loadIntentSetup(intent, dedicatedIntent)
     setKind(flatPick(saved?.map) ?? INTENT_PRESETS[intent].kind)
     setColorBy(saved?.colorBy ?? INTENT_PRESETS[intent].colorBy)
-    setLayers((L) => layersFromValue(saved?.layers) ?? withIntentPreset(L, intent))
+    setLayers(layersFromValue(saved?.layers) ?? withIntentPreset(withOwnGlobePicks(DEFAULT_LAYERS), intent))
   }
   // A HOST THAT REWROTE THE STORED LAYERS (a Connect layout turning one on: `setIntentMapLayer`) bumps
   // `layersRev`, and the map reads them again — during render, like the intent switch above, so the
@@ -1511,6 +1515,16 @@ export function MapView({
   // otherwise the layer feeds itself.
   const otaSpots = ota ?? otaFetched
 
+  // REACH FROM HERE (features/conditions/reach): the rings round the operator's own grid, never a borrowed
+  // centre, from the same sounders as the MUF layers; the focused band's alone while one is focused. A park
+  // board (POTA/SOTA, Rove) rings the bands its activators are on, then 40 m and 20 m; the others the highest.
+  const reachLines = useMemo(() => {
+    if (!myQth) return []
+    // A band the band advice calls closed has no ring, as it has no bar in the Reach by band box.
+    const wanted = intent === 'pota' ? parkBands(otaSpots) : undefined
+    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand, 3, closedByModel(prop), wanted).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
+  }, [muf, myQth, focusBand, prop, intent, otaSpots])
+
   // Your own parks on the same layer: the running activation's, and the ones you have activated,
   // from the log and the park directory — never the network. Read with the spots.
   const [myParks, setMyParks] = useState<MyPark[]>([])
@@ -1753,7 +1767,7 @@ export function MapView({
     // each token exactly once (the point of the memo), and the first frame
     // after a theme switch can never paint from the old theme's cache.
     // A Dark map is read from the well (see `inkWellRef`); Street is MapLibre's map, in the UI theme.
-    invalidateCssVarCache((paintStyle === 'dark' || paintStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
+    invalidateCssVarCache((paintStyle === 'dusk' || paintStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
     /** A basemap ink: the picked style's, or the theme's token where nothing is picked. */
     const baseInk = (token: MapToken) => stylePalette?.[token] ?? mapInk(token)
     const canvas = canvasRef.current
@@ -2782,6 +2796,45 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
+    // REACH FROM HERE: where each band's first hop from the grid lands (features/conditions/reach), in the band's
+    // own colour. The outer edge is a solid line carrying the band's name; the skip zone's edge is dashed and
+    // says so, so the hole never reads as the reach.
+    if (layers.reach.visible && reachLines.length > 0) {
+      ctx.globalAlpha = layers.reach.opacity
+      ctx.font = `${Math.round(10 * ms)}px ${cssVar('--font-mono') || 'monospace'}`
+      const stroke = (lines: [number, number][][]) => {
+        ctx.beginPath()
+        path({ type: 'MultiLineString', coordinates: lines.map((l) => l.map(([la, lo]) => [lo, la])) })
+        ctx.stroke()
+      }
+      // Each ring's words stand at a bearing of their own (the rings are a third of a turn apart, the skip
+      // zone's a sixth on from its ring's), so three bands' names never land on one another.
+      const label = (line: [number, number][] | undefined, words: string, turn: number) => {
+        const p = line ? line[Math.floor((((turn % 1) + 1) % 1) * (line.length - 1))] : undefined
+        const at = p ? placePoint(kind, proj, { lat: p[0], lon: p[1] }) : null
+        if (at) ctx.fillText(words, at[0] + 3, at[1] - 3)
+      }
+      for (const [n, ring] of reachLines.entries()) {
+        const turn = 1 / 8 + n / 3
+        const ink = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        ctx.strokeStyle = ink
+        ctx.fillStyle = ink
+        ctx.lineWidth = 1.8 * ms
+        ctx.setLineDash([])
+        stroke(ring.outer)
+        // The outer edge is where one hop ends, not where the band stops: it says so.
+        label(ring.outer[0], t('map.reach.edge', { band: ring.band }), turn)
+        if (ring.skip.length) {
+          ctx.lineWidth = 1.2 * ms
+          ctx.setLineDash([4 * ms, 4 * ms])
+          stroke(ring.skip)
+          ctx.setLineDash([])
+          label(ring.skip[0], t('map.reach.skip', { band: ring.band }), turn + 1 / 6)
+        }
+      }
+      ctx.globalAlpha = 1
+    }
+
     // Aurora oval (OVATION forecast, labelled with its time on the layer row) — green (low) →
     // red (high) by probability.
     // High aurora = degraded high-lat/polar HF paths, so it's both pretty and
@@ -3353,7 +3406,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -4234,7 +4287,9 @@ export function MapView({
               </div>
             </div>
           )}
-          {!embedded && !anyLocated && (
+          {/* Only over a map with nothing on it: not over live spots or parks, and never on the Satellites
+              board, whose map is the birds. */}
+          {!embedded && intent !== 'sats' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
             <div className="map-empty-hint">{t('map.emptyHint', { grid: myGrid })}</div>
           )}
           {satAllHidden > 0 && (
@@ -4242,13 +4297,13 @@ export function MapView({
               {t('map.sats.allHidden', { count: satAllHidden })}
             </div>
           )}
-          {!embedded && <MapLegend />}
+          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
           {layers.muf.visible && <MufLegend />}
           {/* The APRS map's Layers panel: the same overlay as Connect's, with the layers that mean
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (
             <MapLayersPanel className="map-layers" title={t('map.layers.head')} narrow={size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}>
-              <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
+              <MapStylePick pick={mapStyle} onPick={setMapStyle} />
               {APRS_LAYER_CHOICES.map((k) => (
                 <div
                   className={`map-layer${streetScale && WORLD_SCALE_LAYERS.includes(k) ? ' street-dim' : ''}`}
@@ -4281,7 +4336,7 @@ export function MapView({
               title={t('map.layers.head')}
               narrow={boardHost || (prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX)}
             >
-              <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
+              <MapStylePick pick={mapStyle} onPick={setMapStyle} />
               {(Object.keys(layers) as LayerKey[]).map((k) => (
                 // At street scale the world-scale fields show no detail: dimmed, saying why. Their
                 // state is the operator's and is never touched here.

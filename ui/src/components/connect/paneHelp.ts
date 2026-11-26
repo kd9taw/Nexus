@@ -60,6 +60,7 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   pathDay: GRID,
   pathRegions: GRID,
   bestTimes: GRID,
+  reach: GRID,
 }
 
 /** The manual page for a pane, or null when the manual does not describe it. */

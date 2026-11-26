@@ -57,7 +57,7 @@ function bar(fit: number) {
           <div className="map-proj map-picker">
             <button type="button">Flat</button>
           </div>
-          <MapStylePick pick={null} onPick={() => {}} theme="dark" segments />
+          <MapStylePick pick={null} onPick={() => {}} segments />
           <MapLayersMenu intent="prop" on3d={false} pins={['daynight', 'mufBands']} onChanged={() => {}} />
         </div>
       </div>

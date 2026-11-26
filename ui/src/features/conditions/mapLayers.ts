@@ -41,6 +41,7 @@ export const MAP_LAYERS: readonly MapLayerEntry[] = [
   e('pca', 'sky', () => t('map.layer.pca.label'), 'pca', 'pca'),
   e('muf', 'prop', () => t('map.layer.muf.label'), 'muf', 'muf'),
   e('mufBands', 'prop', () => t('map.layer.mufBands.label'), 'mufBands', null),
+  e('reach', 'prop', () => t('map.layer.reach.label'), 'reach', null),
   e('heat', 'prop', () => t('map.layer.heat.label'), 'heat', 'heat'),
   e('openings', 'prop', () => t('map.layer.openings.label'), 'openings', 'openings'),
   e('liveSpots', 'stations', () => t('map.layer.liveSpots.label'), 'liveSpots', 'spots'),

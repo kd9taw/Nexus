@@ -34,6 +34,7 @@ import { PathRoute } from '../prop/PathRoute'
 import { PathDayPane, PathRegionsPane } from '../prop/PathDayStrip'
 import { BestTimesPane } from '../prop/BestTimesPane'
 import { radioModeOf } from '../../features/bestTimes'
+import { ReachPane, reachAnswer } from '../prop/ReachPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -576,7 +577,8 @@ export const PANES: PaneDef[] = [
     // Self-fetching pane (get_openings_log) — the Basic line stays a static
     // honest hint because the history lives inside the component, which draws it.
     basic: () => t('connect.pane.openingsLog.basic'),
-    expert: () => <OpeningsLogPane />,
+    // The 6m/VHF board's log holds only its own bands' openings.
+    expert: (c) => <OpeningsLogPane vhfOnly={c.intent === 'vhf'} />,
   },
   {
     id: 'kpOutlook',
@@ -938,6 +940,20 @@ export const PANES: PaneDef[] = [
     expert: (c) => (
       <BestTimesPane units={c.units} spots={c.spotsFeed?.rows} radioMode={radioModeOf(c.otaBoard?.snap)} />
     ),
+  },
+  {
+    // REACH BY BAND — where the first hop from the grid lands on each band and the skip zone it passes
+    // over (features/conditions/reach), the panel behind the map's Reach from here rings. With no grid
+    // or no sounder it says so itself. A band's name focuses that band, as a band tile does.
+    id: 'reach',
+    get title() {
+      return t('connect.pane.reach.title')
+    },
+    category: 'bands',
+    basic: () => t('connect.pane.reach.basic'),
+    answer: reachAnswer,
+    basis: 'modelled',
+    expert: (c) => <ReachPane ctx={c} />,
   },
 ]
 
