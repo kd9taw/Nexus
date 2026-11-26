@@ -11123,4 +11123,13 @@ export const DE: PartialCatalog = {
   "connect.reach.row.closed": "laut Bandmodell geschlossen",
   "connect.reach.note": "Nur der erste Sprung, aus den nächsten Ionosonden: kein zweiter Sprung, keine E-Schicht, keine Dämpfung.",
   "connect.pane.reach.basic": "Wo dein Signal auf jedem Band gerade ankommt und welche tote Zone es überspringt.",
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  "ota.badge.reach": "IN REICHWEITE",
+  "ota.badge.reach.title": "Modelliert: Dieser Aktivierer liegt dort, wo dein erster Sprung auf diesem Band gerade ankommt.",
+  "ota.badge.skip": "TOTE ZONE",
+  "ota.badge.skip.title": "Modelliert: Dieser Aktivierer ist für dieses Band gerade zu nah. Dein Signal geht über ihn hinweg. Suche ihn auf einem tieferen Band.",
+  "ota.badge.far": "JENSEITS 1. SPRUNG",
+  "ota.badge.far.title": "Modelliert: Dieser Aktivierer liegt jenseits der Stelle, an der dein erster Sprung auf diesem Band ankommt. Ein zweiter Sprung kann ihn noch erreichen, aber schwächer.",
+  "ota.badge.noPath": "KEIN WEG",
+  "ota.badge.noPath.title": "Modelliert: Dieses Band kommt in ihrer Richtung gerade nicht zurück.",
 }

@@ -11089,4 +11089,13 @@ export const ZH_HANT: PartialCatalog = {
   "connect.reach.row.closed": "波段模型顯示關閉",
   "connect.reach.note": "僅第一跳，依據最近的電離層探測儀：不含第二跳、E 層和吸收。",
   "connect.pane.reach.basic": "您的訊號此刻在各波段落在何處，以及它越過的跳越區。",
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  "ota.badge.reach": "可達",
+  "ota.badge.reach.title": "模型：此啟動者正位於您在該波段第一跳的落點範圍內。",
+  "ota.badge.skip": "跳越區",
+  "ota.badge.skip.title": "模型：此啟動者此刻對該波段而言太近，您的訊號會從其上方越過。請到更低的波段尋找。",
+  "ota.badge.far": "超出第一跳",
+  "ota.badge.far.title": "模型：此啟動者位於您在該波段第一跳落點之外。第二跳仍可能到達，但較弱。",
+  "ota.badge.noPath": "無路徑",
+  "ota.badge.noPath.title": "模型：該波段此刻在其方向上不會返回地面。",
 }

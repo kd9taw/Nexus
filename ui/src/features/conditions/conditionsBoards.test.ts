@@ -5,7 +5,7 @@ import { coerceBoard, sizingOf } from '../boards/boardSchema'
 import { BOARD_TIERS, columnsWithNoFeed, resolveLayout, type BoardTier } from '../boards/boardGrid'
 import { WIDGET_CATALOG } from '../widgets/registry'
 import { PANE_IDS, SLOT_IDS, type PaneId, type SlotId } from '../connectConfig'
-import { CONDITIONS_BOARD_IDS, GALLERY_BOARD_IDS, MAP_KEY, MAP_WIDGET, conditionsFactoryBoard, stockIdOf } from './conditionsBoards'
+import { CONDITIONS_BOARD_IDS, GALLERY_BOARD_IDS, MAP_KEY, MAP_WIDGET, boardDefaultMap, conditionsFactoryBoard, stockIdOf } from './conditionsBoards'
 import {
   addablePanes,
   addPaneTab,
@@ -45,6 +45,72 @@ describe('the factory boards', () => {
     expect(WIDGET_CATALOG.get('chaseFeed')).toBeDefined()
     expect(PANE_IDS).toContain('needed')
     expect(PANE_IDS).toContain('chaseFeed')
+  })
+
+  // THE BOARDS ANSWER ONE QUESTION EACH. What stands on a board at rest (its boxes, each showing its first
+  // tab) is what answers that board's question; what a board had before and its question does not need is
+  // one tab away behind a box that stayed, never gone.
+  const atRest = (id: (typeof ALL)[number]) => {
+    const board = conditionsFactoryBoard(id)
+    const of = (key: string) => (board.settings?.[key] ?? {}) as { shown?: string; tabs?: string[] }
+    const shown = (key: string) => of(key).shown ?? of(key).tabs?.[0] ?? key
+    return new Set(Object.values(board.layouts).flatMap((l) => l!.cells.flatMap((c) => c.items.map((i) => (i.key === MAP_KEY ? MAP_WIDGET : shown(i.key))))))
+  }
+  const REST: Record<string, { has: string[]; not: string[] }> = {
+    // Which band, which way, right now?
+    dx: { has: ['activityMatrix', 'pathRegions', 'bestTimes', 'getout', 'spacewx', 'reach'], not: ['bandTiles', 'bandAdvisor', 'openings', 'neededBoard', 'rotor'] },
+    // Which activators can I actually hear?
+    pota: { has: ['pota', 'reach', 'getout', 'clock', 'activation'], not: ['spacewx', 'bandTiles', 'bandAdvisor', 'neededBoard'] },
+    // Where are my rate and my multipliers this hour?
+    contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'reach'], not: ['bandTiles', 'neededBoard', 'rotor'] },
+    // What is the next pass I can work?
+    sats: { has: ['satPasses', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
+    // Is the magic band open, and how?
+    vhf: { has: ['esNowcast', 'openingsLog', 'getout', 'kpOutlook'], not: ['bandTiles', 'activityMatrix', 'bandAdvisor', 'bestband'] },
+  }
+  for (const [id, want] of Object.entries(REST)) {
+    it(`${id}: at rest it shows the boxes that answer its question, and none of the general ones`, () => {
+      const rest = atRest(id as (typeof ALL)[number])
+      for (const w of want.has) expect([...rest], `${id} shows ${w}`).toContain(w)
+      for (const w of want.not) expect([...rest], `${id} does not show ${w}`).not.toContain(w)
+    })
+  }
+
+  it('nothing a board had is gone from it: every box it shipped with is still on it, as a box or one tab away', () => {
+    // What each board shipped with before its boxes were chosen for its question (the Needed board and the
+    // Satellites board's chase feed had already left, by the operator's ruling).
+    const HAD: Record<string, string[]> = {
+      dx: ['spacewx', 'kpOutlook', 'bandTiles', 'bandAdvisor', 'bestband', 'chase', 'chaseFeed', 'selection', 'bestTimes', 'openings', 'openingsLog', 'getout', 'greyline', 'rotor'],
+      pota: ['clock', 'spacewx', 'kpOutlook', 'pota', 'spotsBoard', 'activation', 'bandTiles', 'bandAdvisor', 'getout'],
+      contest: ['spacewx', 'kpOutlook', 'bandTiles', 'openings', 'contests', 'activityMatrix', 'bestband', 'rotor', 'spotsBoard', 'bandHours', 'operators'],
+      sats: ['clock', 'rotor', 'satPasses', 'spacewx', 'kpOutlook', 'getout', 'insights', 'selection'],
+      vhf: ['esNowcast', 'openings', 'bandTiles', 'openingsLog', 'activityMatrix', 'getout', 'insights'],
+    }
+    for (const [id, had] of Object.entries(HAD)) {
+      const now = shipped(id as (typeof ALL)[number])
+      expect(had.filter((w) => !now.has(w)), `${id} lost`).toEqual([])
+    }
+  })
+
+  it('the two ring layers: Reach from here on the chase, park and contest maps; the MUF rings on Propagation alone', () => {
+    const pins = (id: (typeof ALL)[number]) => ((conditionsFactoryBoard(id).settings?.[MAP_KEY] as { pins?: string[] } | undefined)?.pins ?? [])
+    for (const id of ['dx', 'pota', 'contest', 'rove'] as const) {
+      expect(pins(id), id).toContain('reach')
+      expect(pins(id), id).not.toContain('mufBands')
+    }
+    expect(pins('prop')).toContain('mufBands')
+    expect(pins('prop')).not.toContain('reach')
+    for (const id of ['sats', 'vhf'] as const) expect(pins(id), id).not.toContain('reach')
+  })
+
+  it('each board opens on the map that answers its question: bearings on the beam map, the ionosphere on the flat map, passes on the globe', () => {
+    expect(boardDefaultMap('dx')).toBe('aeqd')
+    expect(boardDefaultMap('contest')).toBe('aeqd')
+    expect(boardDefaultMap('pota')).toBe('aeqd')
+    expect(boardDefaultMap('vhf')).toBe('aeqd')
+    expect(boardDefaultMap('prop')).toBe('world')
+    expect(boardDefaultMap('casual')).toBe('world')
+    expect(boardDefaultMap('sats')).toBe('3d')
   })
 
   for (const id of ALL) {
@@ -92,21 +158,21 @@ describe('a box keeps the slots’ rules', () => {
   const board = conditionsFactoryBoard('dx')
   const boxes = boxesOf(board, undefined)
   it('a pane picked from another box swaps places with the one shown here', () => {
-    const next = assignPane(boxes, 'rotor', 'chase')
-    expect(next.rotor.shown).toBe('chase')
-    expect(boxPanes(next.chase)).toContain('rotor')
+    const next = assignPane(boxes, 'reach', 'chase')
+    expect(next.reach.shown).toBe('chase')
+    expect(boxPanes(next.chase)).toContain('reach')
   })
   it('Add a tab moves a tab from another box, never another box’s only pane', () => {
-    expect(addablePanes(boxes, 'rotor')).not.toContain('bestTimes')
-    const next = addPaneTab(boxes, 'rotor', 'chaseFeed')!
-    expect(boxPanes(next.rotor)).toEqual(['rotor', 'chaseFeed'])
+    expect(addablePanes(boxes, 'reach')).not.toContain('bestTimes')
+    const next = addPaneTab(boxes, 'reach', 'chaseFeed')!
+    expect(boxPanes(next.reach)).toEqual(['reach', 'chaseFeed'])
     expect(boxPanes(next.chase)).not.toContain('chaseFeed')
-    expect(addPaneTab(boxes, 'rotor', 'bestTimes')).toBeNull()
+    expect(addPaneTab(boxes, 'reach', 'bestTimes')).toBeNull()
   })
   it('Remove takes the shown tab out, and refuses a box’s only pane', () => {
     const next = removePaneTab(boxes, 'chase')!
     expect(boxPanes(next.chase)).toEqual(['chaseFeed', 'selection'])
-    expect(removePaneTab(boxes, 'rotor')).toBeNull()
+    expect(removePaneTab(boxes, 'reach')).toBeNull()
   })
 })
 

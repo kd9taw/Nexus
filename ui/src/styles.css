@@ -25731,6 +25731,24 @@ button.cq-skiptx1.on {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border: 1px solid var(--accent);
 }
+/* CAN I HEAR THEM (modelled, features/conditions/reach): in reach is the open-band state; the skip zone is the
+   marginal state, the one worth acting on (try a lower band); past the first hop and no path recede. The words
+   carry it, the colour only seconds them, and the text is the theme's ink so it reads in every theme. */
+.pota-badge-hear {
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.pota-badge-hear[data-hear='reach'] {
+  border-color: var(--band-open);
+}
+.pota-badge-hear[data-hear='skip'] {
+  border-color: var(--band-marginal);
+  background: color-mix(in srgb, var(--band-marginal) 16%, transparent);
+}
+.pota-badge-hear[data-hear='far'],
+.pota-badge-hear[data-hear='none'] {
+  color: var(--text-dim);
+}
 .pota-badge-open {
   color: var(--raw-22c55e);
   background: color-mix(in srgb, var(--raw-22c55e) 18%, transparent);

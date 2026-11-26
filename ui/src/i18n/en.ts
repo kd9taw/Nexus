@@ -5551,6 +5551,15 @@ export const EN = {
   'ota.badge.newPark': 'NEW PARK',
   'ota.badge.newPark.title': 'You have never logged this park/summit — a new one',
   'ota.badge.bandOpen': 'BAND OPEN',
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  'ota.badge.reach': 'IN REACH',
+  'ota.badge.reach.title': 'Modelled: this activator is where your first hop lands on this band right now.',
+  'ota.badge.skip': 'SKIP ZONE',
+  'ota.badge.skip.title': 'Modelled: this activator is too close for this band right now. Your signal passes over them. Look for them on a lower band.',
+  'ota.badge.far': 'PAST FIRST HOP',
+  'ota.badge.far.title': 'Modelled: this activator is beyond where your first hop lands on this band. A second hop may still reach them, weaker.',
+  'ota.badge.noPath': 'NO PATH',
+  'ota.badge.noPath.title': 'Modelled: this band is not coming back down in their direction right now.',
   'ota.badge.bandOpen.title':
     'Your signal is being received on this band right now — workable',
   // Hide worked today (operator decisions, 2026-09-17) — the board's half. The tooltip says what

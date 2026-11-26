@@ -11116,4 +11116,13 @@ export const JA: PartialCatalog = {
   "connect.reach.row.closed": "バンドモデルではクローズ",
   "connect.reach.note": "最寄りのイオノゾンデに基づく 1 ホップ目のみです。2 ホップ目、E 層、吸収は含みません。",
   "connect.pane.reach.basic": "各バンドで今あなたの信号がどこに届くか、そして飛び越えるスキップゾーン。",
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  "ota.badge.reach": "到達圏内",
+  "ota.badge.reach.title": "モデル: このアクティベーターは、今このバンドの 1 ホップ目が届く範囲にいます。",
+  "ota.badge.skip": "スキップゾーン",
+  "ota.badge.skip.title": "モデル: このアクティベーターは、今このバンドには近すぎます。信号が頭上を飛び越えます。より低いバンドで探してください。",
+  "ota.badge.far": "1 ホップ圏外",
+  "ota.badge.far.title": "モデル: このアクティベーターは、このバンドの 1 ホップ目が届く範囲より先にいます。2 ホップ目で弱く届く可能性はあります。",
+  "ota.badge.noPath": "パスなし",
+  "ota.badge.noPath.title": "モデル: 今このバンドは相手の方向には戻ってきません。",
 }

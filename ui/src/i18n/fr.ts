@@ -11133,4 +11133,13 @@ export const FR: PartialCatalog = {
   "connect.reach.row.closed": "fermée selon le modèle de bande",
   "connect.reach.note": "Premier bond seulement, d’après les ionosondes les plus proches : pas de second bond, pas de couche E, pas d’absorption.",
   "connect.pane.reach.basic": "Où tombe votre signal sur chaque bande en ce moment, et la zone de silence qu’il survole.",
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  "ota.badge.reach": "À PORTÉE",
+  "ota.badge.reach.title": "Modélisé : cet activateur se trouve là où tombe votre premier bond sur cette bande en ce moment.",
+  "ota.badge.skip": "ZONE DE SILENCE",
+  "ota.badge.skip.title": "Modélisé : cet activateur est trop proche pour cette bande en ce moment. Votre signal passe au-dessus de lui. Cherchez-le sur une bande plus basse.",
+  "ota.badge.far": "AU-DELÀ DU 1er BOND",
+  "ota.badge.far.title": "Modélisé : cet activateur est au-delà de l’endroit où tombe votre premier bond sur cette bande. Un second bond peut encore l’atteindre, plus faiblement.",
+  "ota.badge.noPath": "PAS DE TRAJET",
+  "ota.badge.noPath.title": "Modélisé : cette bande ne redescend pas dans leur direction en ce moment.",
 }

@@ -11095,4 +11095,13 @@ export const IT: PartialCatalog = {
   "connect.reach.row.closed": "chiusa secondo il modello di banda",
   "connect.reach.note": "Solo il primo salto, dalle ionosonde più vicine: nessun secondo salto, nessuno strato E, nessun assorbimento.",
   "connect.pane.reach.basic": "Dove arriva il tuo segnale su ogni banda in questo momento e la zona di silenzio che scavalca.",
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  "ota.badge.reach": "A PORTATA",
+  "ota.badge.reach.title": "Modellato: questo attivatore si trova dove arriva ora il tuo primo salto su questa banda.",
+  "ota.badge.skip": "ZONA DI SILENZIO",
+  "ota.badge.skip.title": "Modellato: questo attivatore è troppo vicino per questa banda in questo momento. Il tuo segnale gli passa sopra. Cercalo su una banda più bassa.",
+  "ota.badge.far": "OLTRE IL 1º SALTO",
+  "ota.badge.far.title": "Modellato: questo attivatore è oltre il punto in cui arriva il tuo primo salto su questa banda. Un secondo salto può ancora raggiungerlo, più debole.",
+  "ota.badge.noPath": "NESSUN PERCORSO",
+  "ota.badge.noPath.title": "Modellato: questa banda non sta tornando a terra nella loro direzione in questo momento.",
 }
