@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { MufStation } from '../../types'
-import { REACH_BANDS, REACH_BEARINGS, destination, hopKm, longestHopKm, obliquity, reachFrom, reachSounders, reachVerdict, ringLines, ringsToDraw, virtualHeightKm } from './reach'
+import { REACH_BANDS, REACH_BEARINGS, destination, hopKm, longestHopKm, obliquity, reachFrom, reachSounders, reachVerdict, closedByModel, ringLines, ringsToDraw, virtualHeightKm } from './reach'
 import { gcKm } from './mufContours'
 
 const EN52 = { lat: 42.5, lon: -89 }
@@ -118,6 +118,18 @@ describe('what a map draws', () => {
     expect(ringsToDraw(rings, '80m').map((r) => r.band)).toEqual(['80m'])
     // A focused band with no first hop draws nothing of its own: the default three stand.
     expect(ringsToDraw(rings, '10m').map((r) => r.band)).toEqual(['15m', '17m', '20m'])
+  })
+
+  it('a band the band model calls closed has no ring on the map, as it has no bar in the box: the next bands down stand in', () => {
+    expect(ringsToDraw(rings, null, 3, new Set(['15m', '17m'])).map((r) => r.band)).toEqual(['20m', '30m', '40m'])
+    // Focused on a closed band: nothing of its own, the open three stand.
+    expect(ringsToDraw(rings, '15m', 3, new Set(['15m'])).map((r) => r.band)).toEqual(['17m', '20m', '30m'])
+    const prop = { source: 'live', advisory: { bands: [{ band: '20m', tier: 'Quiet', modeled: 'Closed' }, { band: '40m', tier: 'Quiet', modeled: 'Open' }, { band: '15m', tier: 'Active', modeled: 'Closed' }] } }
+    // Heard on 15 m: activity proves it open, whatever the model says.
+    expect([...closedByModel(prop as never)]).toEqual(['20m'])
+    expect([...closedByModel(null)]).toEqual([])
+    expect([...closedByModel({ source: 'live' } as never)]).toEqual([])
+    expect([...closedByModel({ ...prop, source: 'offline' } as never)]).toEqual([])
   })
 
   it('a ring is a closed outer line, and a closed skip line only where there is a skip zone', () => {

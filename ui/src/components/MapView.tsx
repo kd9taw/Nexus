@@ -118,7 +118,7 @@ import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../fea
 import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
 import { useSkinActive } from '../useSkin'
 import { mufRings } from '../features/conditions/mufContours'
-import { reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
+import { closedByModel, reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
 import {
   DEFAULT_LAYERS,
   INTENT_PRESETS,
@@ -1270,8 +1270,9 @@ export function MapView({
   // centre, from the same sounders as the MUF layers; the focused band's alone while one is focused.
   const reachLines = useMemo(() => {
     if (!myQth) return []
-    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
-  }, [muf, myQth, focusBand])
+    // A band the band advice calls closed has no ring, as it has no bar in the Reach by band box.
+    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand, 3, closedByModel(prop)).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
+  }, [muf, myQth, focusBand, prop])
   // THE APRS MAP'S FOCUS: the followed station's position while one is followed, else the centre
   // above. Every other map's focus is its centre. Keyed by value, so a poll that hands over the
   // same position does not re-centre a picture the operator has just dragged.

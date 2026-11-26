@@ -13,20 +13,16 @@
 import type { PaneContext } from '../connect/paneContext'
 import { gridToLatLon } from '../../grid'
 import { fmtDistanceKm } from '../../units'
-import { bandWordState, dualStateLabel } from '../../propViz'
-import { reachFrom, type ReachBand } from '../../features/conditions/reach'
+import { closedByModel, reachFrom, type ReachBand } from '../../features/conditions/reach'
 import { bandColor } from '../../bandColors'
 import { t } from '../../i18n'
 
 /** The bars' common scale, km: a little past the longest first hop. */
 const SCALE_KM = 4000
 
-/** The bands the band model calls closed with nobody heard on them. */
+/** The bands the band advice calls closed (features/conditions/reach `closedByModel`): the map's rule too. */
 export function closedBands(c: PaneContext): Set<string> {
-  const out = new Set<string>()
-  if (!c.prop || c.prop.source === 'offline') return out
-  for (const b of c.prop.advisory.bands) if (bandWordState(dualStateLabel(b.modeled, b.tier).word) === 'closed') out.add(b.band)
-  return out
+  return closedByModel(c.prop)
 }
 
 /** The rings round the operator's grid, or null with no grid. */

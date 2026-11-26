@@ -17,7 +17,8 @@
 //     guessed one. With no sounder in reach of a bearing there is no reading and no edge either.
 //   · THE VERDICT FOR ONE STATION is read off the same ring, by its distance and bearing: in reach,
 //     in the skip zone, past the first hop, or no path; unknown where the ring has no reading.
-import type { MufStation } from '../../types'
+import type { MufStation, PropagationSnapshot } from '../../types'
+import { bandWordState, dualStateLabel } from '../../propViz'
 import { MAX_AGE_SECS, MAX_REACH_KM, gcKm } from './mufContours'
 import { destinationPoint } from '../../mapGeo'
 
@@ -209,13 +210,25 @@ export function reachVerdict(ring: ReachBand | undefined, km: number, bearing: n
   return km <= edge.hop.outerKm ? 'reach' : 'far'
 }
 
-/** The rings a map draws: the focused band's when one is focused, else the three highest bands that have
+/** The rings a map draws, never a band in `closed`: the focused band's when one is focused, else the three highest bands that have
  *  a first hop on at least half the bearings (the highest bands have the widest skip zones, which is the
  *  thing to see), highest first. */
-export function ringsToDraw(rings: readonly ReachBand[], focusBand?: string | null, max = 3): ReachBand[] {
-  const focused = focusBand ? rings.find((r) => r.band === focusBand && r.open > 0) : undefined
+export function ringsToDraw(rings: readonly ReachBand[], focusBand?: string | null, max = 3, closed: ReadonlySet<string> = new Set()): ReachBand[] {
+  const live = rings.filter((r) => !closed.has(r.band))
+  const focused = focusBand ? live.find((r) => r.band === focusBand && r.open > 0) : undefined
   if (focused) return [focused]
-  return [...rings].reverse().filter((r) => r.open * 2 >= r.edges.length).slice(0, max)
+  return [...live].reverse().filter((r) => r.open * 2 >= r.edges.length).slice(0, max)
+}
+
+/** The bands the band advice calls closed with nobody heard on them. The rings know nothing of absorption
+ *  (the low bands by day) and the band advice does, so a band it calls closed has no ring and no bar; a band
+ *  somebody is heard on is open whatever the model says. Empty with no live band advice. */
+export function closedByModel(prop: Pick<PropagationSnapshot, 'source' | 'advisory'> | null | undefined): Set<string> {
+  const out = new Set<string>()
+  if (!prop || prop.source === 'offline') return out
+  // A snapshot with no band advice in it (an older station, a partial one) calls nothing closed.
+  for (const b of prop.advisory?.bands ?? []) if (bandWordState(dualStateLabel(b.modeled, b.tier).word) === 'closed') out.add(b.band)
+  return out
 }
 
 /** A ring as lines a map strokes: the outer edge and the edge of the skip zone, each a run of [lat, lon]
