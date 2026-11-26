@@ -106,6 +106,7 @@ import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { placeLock, usePlaceLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
@@ -1723,7 +1724,7 @@ export function OperateCockpit({
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
-  const [headFill, setHeadFill] = useFtHeadFill()
+  const [headFill] = useFtHeadFill()
   const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
   // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
   // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
@@ -1762,12 +1763,12 @@ export function OperateCockpit({
     )
     return changed
   }
-  const boardLockLive = useRef(boardLock)
-  boardLockLive.current = boardLock
+  // The place's lock, for whatever is pressed later than it was offered (features/widgets/boardLocks).
+  usePlaceLock('ft', boardLock)
   // THE FIRST CHANGE OF A CANVAS PANE ON THE AIR, OR UNDER A CONTEST, STILL MAKES THE COPY AND SHOWS IT (the operator's
   // ruling): the head is the same across that switch, which is all the lock protects. Its Undo reads the lock when
   // it is pressed.
-  tickFactoryBoard.current = (id, tickOn) => void makeOwnBoard({ place: 'ft', home: 'ft', changed: factoryWithTick(id, tickOn), from: boardName, lock: () => boardLockLive.current })
+  tickFactoryBoard.current = (id, tickOn) => void makeOwnBoard({ place: 'ft', home: 'ft', changed: factoryWithTick(id, tickOn), from: boardName, lock: () => placeLock('ft') })
   // The head on screen is read from the board in use, own or factory: the waterfall and the RF scope today, and
   // whatever a board of the operator's own holds above the strip.
   headWouldChange.current = (id, tickOn) => {
@@ -1903,7 +1904,7 @@ export function OperateCockpit({
           renderWidget={renderFtWidget}
           tabLabel={ftTabLabel}
           onCanvasTier={setCanvasTier}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={
             <FtFrameStrip
               render={(metersInDock) =>

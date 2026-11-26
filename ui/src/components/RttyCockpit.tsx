@@ -1094,7 +1094,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // The Spots and Needed boards, self-fed (App stages them for every screen): RTTY's own copies in its frame.
   const spotsFeed = useSpotsFeed()
   const neededBoard = useNeededBoard()
-  const [headFill, setHeadFill] = useHeadFill(RTTY_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(RTTY_HEAD_FILL_KEY)
   const shownKey = RTTY_PANEL_IDS.filter((id) => shown(id)).join(',')
   // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
   const factoryBoardOf = (ticked: (id: RttyPanelId) => boolean) => {
@@ -1722,7 +1722,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'rtty')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={
             <KeyboardDock

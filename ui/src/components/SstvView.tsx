@@ -1891,7 +1891,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   const { ref: panesRef } = useRegionCols<HTMLDivElement>(1, true)
   // THE BOARD FRAME's own state (`framed`): the head's stored heights, and the factory board as this window's ⊞ Panels
   // list has it (the view's own panel record, by SSTV's pane ids).
-  const [headFill, setHeadFill] = useHeadFill(SSTV_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(SSTV_HEAD_FILL_KEY)
   const shownKey = SSTV_PANEL_IDS.filter((id) => shown(id)).join(',')
   // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
   const factoryBoardOf = (ticked: (id: SstvPanelId) => boolean) => {
@@ -2677,7 +2677,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'sstv')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={txBar}
         />

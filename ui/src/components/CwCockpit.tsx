@@ -3411,7 +3411,7 @@ export function CwCockpit({
       return els.length > 0 ? <div className="radio-frame-boxes">{els}</div> : null
     })(),
   }
-  const [headFill, setHeadFill] = useHeadFill(CW_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(CW_HEAD_FILL_KEY)
   // WHAT IS ON THE BOARD: the factory board, less the panes the cockpit cannot build now and the ones the operator
   // ticked off in ⊞ Panels (`CW_FRAME_TICKS`). The ticks are read HERE and nowhere in what the cockpit hands over.
   const hiddenReadouts = readouts.hidden
@@ -3503,7 +3503,7 @@ export function CwCockpit({
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderRadioWidget(ctx, 'cw')}
           tabLabel={radioTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={renderTxStrip(splitEl, { tail: <FrameWide>{rotorEl}</FrameWide> })}
           dock={
             // THE DOCK, TWO HALF ROWS OF ONE HEIGHT (cockpit-panes.css `.radio-dock-cw`): the macro keys over the send

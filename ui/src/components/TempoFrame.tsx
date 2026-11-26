@@ -339,7 +339,7 @@ export function TempoFrame(p: TempoFrameProps) {
         catalog={WIDGET_CATALOG}
         renderWidget={(ctx) => renderDigitalWidget(ctx, 'tempo')}
         tabLabel={digitalTabLabel}
-        onHeadFill={setHeadFill}
+        headDivider
         strip={
           <DigitalStrip
             screen="tempo"

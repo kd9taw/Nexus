@@ -1,0 +1,161 @@
+// THE EDIT LAYER — what edit mode draws over a board: a cap over each widget's own box (its grip, its name and
+// role, its ✕, the selection) and the 24-unit guide over the canvas. Drawn by the canvas and the head and by
+// nothing else.
+//
+// WHAT IT GUARANTEES
+//   · IT IS INSIDE THE WIDGET'S BOX AND THE REGION'S. A cap is a child of its widget frame, which is the containing
+//     block and the stacking context of what stands in it (cockpit-panes.css `.board-widget`); the guide is a child
+//     of the canvas. Both regions are stacking contexts under the transmit strip and the dock, so nothing here can
+//     be painted over either, and the layer adds no box to the frame: entering edit mode moves nothing.
+//   · THE STRIP AND THE DOCK ARE NOT ITS SUBJECT. A cap exists only for a widget of the board; the frame's strip and
+//     dock are not widgets, have no key, and get no cap, no outline and no veil.
+//   · A WIDGET UNDER ITS CAP IS INERT: its content takes no pointer and no key (a row cannot be clicked, a
+//     double-click cannot call a station), and is one stop in the tab order, the cap.
+//   · IT BINDS NO KEY THAT OPERATES THE RADIO. On a cap: the arrows move the selection, Shift with an arrow resizes,
+//     Delete or Backspace removes, Ctrl+Z and Ctrl+Shift+Z undo and redo. Never Space, Enter, Esc, an F-key, PgUp,
+//     PgDn or a letter alone; a key it does not use is not touched, and no event is stopped: every other handler
+//     of the window still has it (Esc still halts).
+//   · WHAT IS PART OF THE SCREEN HAS NO ✕ (the radio line: `permanent`), and Delete does nothing on it.
+//   · IT ASKS, THE OWNER DECIDES (features/boards/boardEditMode). On the air the caps are quiet and every request is
+//     refused where it is made.
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { t } from '../../i18n'
+import { columnUnits, GUIDE_UNITS } from './boardEdit'
+import type { BoardEditApi, BoardEditAt } from './boardEditMode'
+import type { ResolvedCell, ResolvedItem, ResolvedLayout } from './boardGrid'
+import './boardEdit.css'
+
+/** What a region hands its caps: edit mode, where the region is, and the arrangement it draws. */
+export interface RegionEdit {
+  api: BoardEditApi
+  at: BoardEditAt
+  resolved: ResolvedLayout
+  /** Whether a widget is part of the screen (never removed). */
+  permanent: (widget: string) => boolean
+}
+
+type Dir = 'left' | 'right' | 'up' | 'down'
+
+/** The widget next to one in a direction, by where the cells stand: its stack-mate above or below, else the
+ *  nearest cell that way that shares a row (sideways) or a column (up and down) with its cell. */
+export function neighbourOf(cells: readonly ResolvedCell[], key: string, dir: Dir): string | null {
+  const cell = cells.find((c) => c.items.some((i) => i.key === key))
+  if (!cell) return null
+  const at = cell.items.findIndex((i) => i.key === key)
+  if (!cell.tabs) {
+    if (dir === 'up' && at > 0) return cell.items[at - 1].key
+    if (dir === 'down' && at < cell.items.length - 1) return cell.items[at + 1].key
+  }
+  const overlap = (a0: number, a1: number, b0: number, b1: number) => a0 < b1 && b0 < a1
+  const side = dir === 'left' || dir === 'right'
+  const next = cells
+    .filter((c) => c !== cell && (side ? overlap(c.y, c.y + c.h, cell.y, cell.y + cell.h) : overlap(c.x, c.x + c.w, cell.x, cell.x + cell.w)))
+    .filter((c) => (dir === 'left' ? c.x + c.w <= cell.x : dir === 'right' ? c.x >= cell.x + cell.w : dir === 'up' ? c.y + c.h <= cell.y : c.y >= cell.y + cell.h))
+    .sort((a, b) => (dir === 'left' ? b.x - a.x : dir === 'right' ? a.x - b.x : dir === 'up' ? b.y - a.y : a.y - b.y) || (side ? a.y - b.y : a.x - b.x))[0]
+  if (!next) return null
+  // Coming up into a stack lands on its last widget; any other way, on its first.
+  return (dir === 'up' && !next.tabs ? next.items[next.items.length - 1] : next.items[0]).key
+}
+
+/** Bring the keyboard to a widget's cap in the same region: no scroll jump, then just enough to show it. */
+function focusCap(root: Element | null, key: string): void {
+  const caps = root ? [...root.querySelectorAll<HTMLElement>('.board-edit-cap')] : []
+  // A tab not shown is in the tree and out of the layout: its cell answers with the tab that is shown.
+  const cap = caps.find((c) => c.dataset.editItem === key && !c.closest('[hidden]')) ?? caps.find((c) => c.closest('.board-cell') === caps.find((k) => k.dataset.editItem === key)?.closest('.board-cell') && !c.closest('[hidden]'))
+  cap?.focus({ preventScroll: true })
+  cap?.scrollIntoView?.({ block: 'nearest' })
+}
+
+/** One widget's cap (see the header). The last child of its widget frame. */
+export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: ResolvedCell; edit: RegionEdit }) {
+  const { api, at, resolved } = edit
+  const ref = useRef<HTMLDivElement>(null)
+  // The widget's own content, under the cap, takes no pointer and no key while the board is edited.
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement
+    if (!box) return
+    const mark = () => {
+      for (const el of box.children) if (el !== ref.current && !el.hasAttribute('inert')) el.setAttribute('inert', '')
+    }
+    mark()
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(mark)
+    mo?.observe(box, { childList: true })
+    return () => {
+      mo?.disconnect()
+      for (const el of box.children) el.removeAttribute('inert')
+    }
+  }, [])
+  const name = api.nameOf(item.widget)
+  const role = item.role === 'content' ? t('boardEdit.role.strip') : t('boardEdit.role.feed')
+  const units = columnUnits(resolved.layout)
+    .slice(cell.x, cell.x + cell.w)
+    .reduce((a, b) => a + b, 0)
+  const permanent = edit.permanent(item.widget)
+  const selected = api.selected === item.key
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // The cap's own keys only: a key pressed on its ✕ is the button's.
+    if (e.target !== e.currentTarget || e.altKey) return
+    const arrow: Dir | null = e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowRight' ? 'right' : e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null
+    const mod = e.ctrlKey || e.metaKey
+    if (arrow && !mod) {
+      e.preventDefault()
+      if (!e.shiftKey) {
+        const to = neighbourOf(resolved.cells, item.key, arrow)
+        if (to) focusCap(e.currentTarget.closest('.board-canvas, .board-head'), to)
+      } else if (arrow === 'left' || arrow === 'right') api.widen(item.key, arrow === 'right' ? 1 : -1, at)
+      else api.heighten(item.key, arrow === 'down' ? 1 : -1, at)
+      return
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && !e.shiftKey) {
+      e.preventDefault()
+      if (permanent) return
+      const cap = e.currentTarget
+      const root = cap.closest('.board-canvas, .board-head')
+      const to = (['down', 'up', 'right', 'left'] as const).map((d) => neighbourOf(resolved.cells, item.key, d)).find((k) => k != null)
+      api.remove(item.key)
+      // The keyboard stays in the board: on the widget next to where this one stood, once it is gone.
+      if (to) setTimeout(() => !cap.isConnected && focusCap(root, to), 0)
+      return
+    }
+    if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      if (e.shiftKey) api.redo()
+      else api.undo()
+    }
+  }
+  return (
+    <div
+      ref={ref}
+      className="board-edit-cap be-cap"
+      role="group"
+      aria-roledescription={t('boardEdit.panel.role')}
+      aria-label={t('boardEdit.panel.name', { name, role, col: cell.x + 1, cols: resolved.cols, units, of: GUIDE_UNITS })}
+      tabIndex={0}
+      data-edit-item={item.key}
+      data-selected={selected ? '' : undefined}
+      data-paused={api.paused ? '' : undefined}
+      onFocus={(e) => e.target === e.currentTarget && api.select(item.key)}
+      onPointerDown={() => api.select(item.key)}
+      onKeyDown={onKeyDown}
+    >
+      <div className="board-edit-tag be-tag">
+        <span className="be-grip" aria-hidden="true">
+          ⠿
+        </span>
+        <span className="be-name">{name}</span>
+        <span className="be-role">{role}</span>
+        {selected && <span className="be-size">{t('boardEdit.panel.units', { units, of: GUIDE_UNITS })}</span>}
+        {!permanent && !api.paused && (
+          <button type="button" className="be-x" aria-label={t('boardEdit.remove', { name })} title={t('boardEdit.remove', { name })} onClick={() => api.remove(item.key)}>
+            ✕
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** The 24-unit guide over the canvas: lines only, taking no pointer. */
+export function BoardEditGuide() {
+  return <div className="board-edit-guide be-guide" aria-hidden="true" />
+}

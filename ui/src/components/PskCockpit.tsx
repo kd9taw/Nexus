@@ -693,7 +693,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
   const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
   const spotsFeed = useSpotsFeed()
   const neededBoard = useNeededBoard()
-  const [headFill, setHeadFill] = useHeadFill(PSK_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(PSK_HEAD_FILL_KEY)
   const shownKey = PSK_PANEL_IDS.filter((id) => shown(id)).join(',')
   // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
   const factoryBoardOf = (ticked: (id: PskPanelId) => boolean) => {
@@ -1160,7 +1160,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'psk')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={
             <KeyboardDock

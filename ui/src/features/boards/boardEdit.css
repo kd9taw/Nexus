@@ -1,0 +1,62 @@
+/* THE EDIT LAYER'S LOOK (features/boards/BoardEditLayer). Its boxes' structure is the structural sheet's
+   (cockpit-panes.css, THE EDIT LAYER); this file paints them. Neutral tokens that exist in both themes; the accent
+   marks the selection and the keyboard's place only. No red: red is transmit and stop. */
+.be-cap {
+  /* An outline, not a border: a widget that draws nothing just now (the recall line) is no height, and its cap must be
+     none too. */
+  outline: 1px dashed var(--border);
+  outline-offset: -1px;
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  cursor: default;
+}
+.be-cap[data-selected],
+.be-cap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.be-cap[data-paused] {
+  outline-style: dotted;
+}
+.be-tag {
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale, 1));
+}
+.be-grip {
+  color: var(--text-faint);
+}
+.be-name {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.be-role,
+.be-size {
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.be-x {
+  margin-left: auto;
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.be-x:hover,
+.be-x:focus-visible {
+  background: var(--bg-elev-2);
+}
+.be-guide {
+  background-image: repeating-linear-gradient(to right, var(--border-soft) 0, var(--border-soft) 1px, transparent 1px, transparent calc(100% / 24));
+  opacity: 0.6;
+}

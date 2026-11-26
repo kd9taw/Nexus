@@ -37,7 +37,8 @@ import { loadBoardPlaces } from '../features/boards/boardStore'
 import { pushToast } from '../toast'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { FT_ROSTER_BOARD } from '../features/widgets/ft/ftBoards'
-import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { __resetBoardEditForTests, boardEditPlace, enterBoardEdit, mountBoardEditBar, undoBoardEdit } from './boardEditSession'
+import { EVERYTHING_GOES } from './ownBoard.testkit'
 import { addWidget, removeWidget } from '../features/boards/boardEdit'
 import { copyOf, removeBoard, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf, type Board } from '../features/boards/boardSchema'
@@ -550,7 +551,8 @@ describe('show and hide stay: ⊞ Panels in the shell’s row, each pane’s ✕
 describe('the operator’s own board, once one is picked for FT, is what the frame draws', () => {
   const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
   const stored = () => (boardLibraryState().library.homes.ft?.boards ?? []).find((b) => b.id === 'mine')!
-  const ctx = { catalog: WIDGET_CATALOG, home: 'ft' }
+  // (Nothing is held to the board here: these fixtures take the radio line off too, as a stored board may lack it.)
+  const ctx = { catalog: EVERYTHING_GOES, home: 'ft' }
   /** "Mine": a copy of Roster, shaped by `edit`, picked for FT in this window. */
   function pickOwn(edit: (b: Board) => Board = (b) => b) {
     changeBoardLibrary((l) => {
@@ -836,5 +838,98 @@ describe('on the air, no route changes the board under a transmission', () => {
       expect(census()).toEqual(stops)
       cleanup()
     }
+  })
+})
+
+describe('edit mode on the FT screen: the strip and the dock are as while operating, and nothing is applied on the air', () => {
+  const view = (tx: boolean) => (
+    <>
+      <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+      <FramedFt snap={snapOf({ transmitting: tx })} onLayoutMode={() => {}} />
+    </>
+  )
+  const frame = () => document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')!
+  /** The frame's transmit strip and dock: its children that are neither the head, its divider's box, nor the canvas. */
+  const chrome = () => [...frame().children].filter((k) => !k.matches('.board-head, .board-head-seam, .board-canvas')) as HTMLElement[]
+  const caps = () => [...document.querySelectorAll<HTMLElement>('.board-edit-cap')]
+  const library = () => JSON.stringify(boardLibraryState().library)
+  let unmountBar = () => {}
+  beforeEach(() => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    __resetBoardEditForTests()
+    vi.mocked(pushToast).mockClear()
+    // The window's size class, as useViewport publishes it: a region arranges (and is edited) at a size.
+    document.documentElement.dataset.viewport = 'lg'
+    unmountBar = mountBoardEditBar()
+  })
+  afterEach(() => {
+    unmountBar()
+    __resetBoardEditForTests()
+    delete document.documentElement.dataset.viewport
+  })
+
+  it('entering edit mode changes nothing of the strip or the dock: the same elements, the same markup, every transmit control once and operable; caps stand on the board’s widgets only', async () => {
+    render(view(false))
+    await act(async () => {})
+    const before = { census: census(), chrome: chrome(), html: chrome().map((el) => el.outerHTML), kids: [...frame().children].map((k) => k.className) }
+    expect(before.chrome.length, 'the case is vacuous: no strip and dock found').toBe(2)
+    expect(caps()).toEqual([])
+    await act(async () => void enterBoardEdit('ft'))
+    expect(boardEditPlace()).toBe('ft')
+    expect(frame().hasAttribute('data-board-editing')).toBe(true)
+    expect(caps().length, 'no cap was drawn').toBeGreaterThan(3)
+    expect(chrome()).toEqual(before.chrome)
+    expect(chrome().map((el) => el.outerHTML)).toEqual(before.html)
+    expect([...frame().children].map((k) => k.className)).toEqual(before.kids)
+    expect(census()).toEqual(before.census)
+    for (const c of caps()) expect(c.closest('.board-head, .board-canvas') != null && c.closest('.cockpit-txstrip, .cockpit-txdock, .cockpit-ftstrip') == null, c.dataset.editItem).toBe(true)
+    for (const b of screen.getAllByRole('button', { name: /^stop tx$|^tune$|^tx [1-6]\b/i })) {
+      expect(b.closest('[inert]'), `${b.textContent} is inert in edit mode`).toBeNull()
+      expect((b as HTMLButtonElement).closest('.board-edit-cap'), b.textContent ?? '').toBeNull()
+    }
+    // The radio line has no ✕.
+    expect(document.querySelector('.board-edit-cap[data-edit-item="radioLine"] button')).toBeNull()
+    expect(document.querySelector('.board-edit-cap[data-edit-item="bandActivity"] button')).not.toBeNull()
+  })
+
+  it('a transmission that begins during edit mode pauses it: no ✕ is offered, a key on a cap changes no board, the head’s divider is its box again, and the strip and dock are untouched', async () => {
+    const r = render(view(false))
+    await act(async () => {})
+    await act(async () => void enterBoardEdit('ft'))
+    // A step off the air, so there is a board of the operator's own and something to undo.
+    await act(async () => void fireEvent.click(document.querySelector<HTMLButtonElement>('.board-edit-cap[data-edit-item="callRoster"] button')!))
+    expect(widgetsOf(boardLibraryState().library.homes.ft!.boards[0])).not.toContain('callRoster')
+    expect(screen.queryByRole('separator', { name: t('board.head.seam.label') }), 'the head’s divider is not live in edit mode').not.toBeNull()
+    const kids = [...frame().children].map((k) => k.className.split(' ')[0])
+    const before = library()
+    r.rerender(view(true))
+    await act(async () => {})
+    expect(boardEditPlace(), 'a transmission ended edit mode').toBe('ft')
+    expect(caps().length).toBeGreaterThan(3)
+    expect(document.querySelector('.board-edit-cap button'), 'a ✕ is offered on the air').toBeNull()
+    expect(screen.queryByRole('separator', { name: t('board.head.seam.label') }), 'the head’s height can be dragged on the air').toBeNull()
+    expect([...frame().children].map((k) => k.className.split(' ')[0]), 'a box came or went above the transmit strip').toEqual(kids)
+    const cap = document.querySelector<HTMLElement>('.board-edit-cap[data-edit-item="bandActivity"]')!
+    for (const key of [{ key: 'Delete' }, { key: 'Backspace' }, { key: 'ArrowRight', shiftKey: true }, { key: 'ArrowDown', shiftKey: true }, { key: 'z', ctrlKey: true }]) {
+      await act(async () => void fireEvent.keyDown(cap, key))
+      expect(library(), `${JSON.stringify(key)} changed a board on the air`).toBe(before)
+    }
+    await act(async () => undoBoardEdit())
+    expect(library()).toBe(before)
+    expect(last(vi.mocked(pushToast).mock.calls)[0]).toBe(t('boards.lock.air'))
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+    // The transmission ends: editing resumes, and the same key now goes through.
+    r.rerender(view(false))
+    await act(async () => {})
+    await act(async () => undoBoardEdit())
+    expect(widgetsOf(boardLibraryState().library.homes.ft!.boards[0])).toContain('callRoster')
+  })
+
+  it('outside edit mode the head’s height cannot be dragged at all: its divider’s box is there, and is no divider', async () => {
+    render(view(false))
+    await act(async () => {})
+    expect(frame().querySelector('.board-head-seam')).not.toBeNull()
+    expect(screen.queryByRole('separator', { name: t('board.head.seam.label') })).toBeNull()
   })
 })

@@ -1665,7 +1665,7 @@ export function Js8Cockpit({
   // board, and the factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by JS8's ids).
   const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
   const neededBoard = useNeededBoard()
-  const [headFill, setHeadFill] = useHeadFill(JS8_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(JS8_HEAD_FILL_KEY)
   const frameShownKey = JS8_PANEL_IDS.filter((id) => !isBoxId(id) && shown(id)).join(',')
   // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
   const factoryBoardOf = (ticked: (id: Js8PanelId) => boolean) => {
@@ -2202,7 +2202,7 @@ export function Js8Cockpit({
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'js8')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={
             <KeyboardDock

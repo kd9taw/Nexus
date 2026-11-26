@@ -11,12 +11,14 @@
 // follows the window, and that the transmit buttons never move for it, is real Chrome's to hold
 // (scripts/browser-probe --desktop shell).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, cleanup, fireEvent, within } from '@testing-library/react'
+import { act, render, cleanup, fireEvent, within } from '@testing-library/react'
 import { ChromeBars } from './chrome.testkit'
 import type { RadioStatus } from '../types'
 import type { View } from '../features/registry'
 import { EN } from '../i18n'
 import { repairClock } from '../api'
+import { __resetBoardEditForTests, clearBoardEditHost, enterBoardEdit, setBoardEditHost } from '../components/boardEditSession'
+import { factoryBoards } from '../features/widgets/factoryBoards'
 
 vi.mock('../api', () => ({
   appVersion: vi.fn(() => Promise.resolve('0.0.0')),
@@ -46,6 +48,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  __resetBoardEditForTests()
   delete document.documentElement.dataset.viewport
 })
 
@@ -221,5 +224,66 @@ describe('the slot timing when the row’s line is full', () => {
     expect(stop.disabled).toBe(false)
     fireEvent.click(stop)
     expect(halt).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the edit bar stands over the section tabs’ own box', () => {
+  /** The row's direct children and, for the sections, every tab with its words: what decides the row's lines. */
+  const shape = (row: HTMLElement) => ({
+    kids: [...row.children].map((el) => el.className),
+    tabs: [...row.querySelectorAll('.shell-sections > .shell-section')].map((b) => `${b.className}|${b.textContent}`),
+    tools: row.querySelector('.shell-tools')!.outerHTML,
+    tx: row.querySelector('.op-controls')!.outerHTML,
+  })
+  const edit = () => {
+    setBoardEditHost({ place: 'ft', home: 'ft', current: factoryBoards('ft')[0], from: 'Roster' })
+    act(() => void enterBoardEdit('ft'))
+  }
+
+  it('edit mode adds no child to the row and takes none away: every tab keeps its box and its words, unseen and unreachable; the tools and the four transmit buttons are untouched', () => {
+    const { row, halt } = bars('logbook')
+    const before = shape(row)
+    expect(before.tabs.length, 'the case is vacuous: the area has no sections').toBeGreaterThan(1)
+    expect(row.querySelector('.shell-edit')).toBeNull()
+    edit()
+    const bar = row.querySelector<HTMLElement>('.shell-sections > .shell-edit')!
+    expect(bar, 'the bar is not inside the sections’ box').not.toBeNull()
+    expect(shape(row)).toEqual(before)
+    for (const tab of row.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section')) {
+      expect([tab.style.visibility, tab.tabIndex, tab.getAttribute('aria-hidden'), tab.disabled], tab.textContent ?? '').toEqual(['hidden', -1, 'true', true])
+    }
+    // Stop TX is the same button and still stops.
+    fireEvent.click(within(row.querySelector('.op-controls') as HTMLElement).getByRole('button', { name: 'Stop TX' }))
+    expect(halt).toHaveBeenCalledTimes(1)
+    // Done: the tabs are back, the row is what it was.
+    fireEvent.click(within(bar).getByRole('button', { name: 'Done' }))
+    expect(row.querySelector('.shell-edit')).toBeNull()
+    expect(shape(row)).toEqual(before)
+    expect(row.querySelector<HTMLButtonElement>('.shell-sections > .shell-section')!.style.visibility).toBe('')
+  })
+
+  it('the bar has no transmit control and takes no key: Esc pressed in it is not prevented and still reaches the window', () => {
+    const { row } = bars('logbook')
+    edit()
+    const bar = row.querySelector<HTMLElement>('.shell-edit')!
+    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Use at every size', 'Undo', 'Redo', 'Revert', 'Done'])
+    const seen: string[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', onKey)
+    try {
+      for (const key of ['Escape', ' ', 'F1']) expect(fireEvent.keyDown(within(bar).getByRole('button', { name: 'Done' }), { key }), key).toBe(true)
+      expect(seen).toEqual(['Escape', ' ', 'F1'])
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
+  it('edit mode ends when its screen’s board control goes', async () => {
+    const { row } = bars('logbook')
+    edit()
+    expect(row.querySelector('.shell-edit')).not.toBeNull()
+    clearBoardEditHost('ft')
+    await act(async () => {})
+    expect(row.querySelector('.shell-edit')).toBeNull()
   })
 })

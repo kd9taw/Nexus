@@ -551,6 +551,73 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* THE EDIT BAR (components/BoardEditBar) stands over the sections' own box while a board is edited: out of flow, so
+   the row is the same row in both states. Its words give way first (they shrink and are cut); its buttons do not. */
+.shell-sections[data-editing] {
+  position: relative;
+}
+.shell-edit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  /* Cut sideways only: its buttons are the row's 28 px, taller than a short tab's box, and stand centred on it. */
+  overflow-x: clip;
+  overflow-y: visible;
+  background: var(--bg);
+}
+.shell-edit-words {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: clip;
+  overflow-y: visible;
+  white-space: nowrap;
+  font-size: calc(12px * var(--text-scale));
+}
+.shell-edit-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.shell-edit-name {
+  flex: 0 1 auto;
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.shell-edit-size,
+.shell-edit-paused {
+  /* The first to give way. */
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+.shell-edit-paused {
+  color: var(--state-warn);
+}
+.shell-edit .theme-chip {
+  flex: none;
+}
+.shell-edit-btn {
+  min-width: 28px;
+  justify-content: center;
+}
+.shell-edit .theme-chip[aria-disabled='true'] {
+  opacity: 0.5;
+}
 .shell-section {
   min-height: 28px;
   padding: 0 8px;

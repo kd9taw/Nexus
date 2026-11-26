@@ -1,0 +1,329 @@
+// @vitest-environment jsdom
+//
+// EDIT MODE'S SESSION (components/boardEditSession), over the real board control, the real library and the real
+// catalogue:
+//   · it cannot begin on the air or under a contest's lock;
+//   · NOTHING IT DOES IS APPLIED ON THE AIR OR UNDER A CONTEST'S LOCK, the lock read when the button is pressed: the
+//     layer's requests, the bar's Undo, Redo, Revert and one-arrangement, and a removal's Undo line pressed after
+//     edit mode has ended;
+//   · a factory board is never changed: the first change makes the copy and edit mode carries on with it;
+//   · Undo, Redo and Revert put back exactly what the board held;
+//   · the radio line is never removed;
+//   · it ends when its screen goes, and Done gives the keyboard back.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { useState } from 'react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { BoardControl } from './BoardControl'
+import { BoardEditBar } from './BoardEditBar'
+import {
+  __resetBoardEditForTests,
+  enterBoardEdit,
+  leaveBoardEdit,
+  mountBoardEditBar,
+  redoBoardEdit,
+  removeInBoardEdit,
+  revertBoardEdits,
+  undoBoardEdit,
+  useArrangementEverywhere,
+  useBoardEditSession,
+  type BoardEditSession,
+} from './boardEditSession'
+import { resetBoards } from './ownBoard.testkit'
+import { useBoardEdit, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
+import { isFactoryBoardId, widgetsOf, type Board } from '../features/boards/boardSchema'
+import { boardLibraryState, showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { __resetPlaceLocksForTests, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { dismissToast, subscribeToasts, type Toast } from '../toast'
+
+const ROSTER = factoryBoards('ft').find((b) => b.id === 'factory:ft-roster')!
+const AT: BoardEditAt = { region: 'canvas', tier: 'lg' }
+
+let api: BoardEditApi | null = null
+let session: BoardEditSession | null = null
+let current: Board = ROSTER
+let setLock: (l: BoardLock) => void = () => {}
+let toasts: Toast[] = []
+let stopToasts = () => {}
+
+/** A screen as FT is one: the place's lock, the board control (which hosts edit mode), the edit bar. */
+function Screen({ withControl = true }: { withControl?: boolean }) {
+  const [lock, set] = useState<BoardLock>(null)
+  setLock = set
+  usePlaceLock('ft', lock)
+  current = useBoardInUse('ft') ?? ROSTER
+  api = useBoardEdit('ft')
+  session = useBoardEditSession()
+  return (
+    <>
+      <BoardEditBar />
+      {withControl && <BoardControl place="ft" home="ft" factory={factoryBoards('ft').map((b) => ({ id: b.id, label: b.id === ROSTER.id ? 'Roster' : 'Classic' }))} current={current} locked={lock} />}
+    </>
+  )
+}
+
+const library = () => JSON.stringify(boardLibraryState().library)
+const own = (): Board[] => boardLibraryState().library.homes.ft?.boards ?? []
+const lastToast = () => toasts[toasts.length - 1]
+let unmountBar = () => {}
+
+beforeEach(() => {
+  resetBoards()
+  __resetBoardEditForTests()
+  __resetPlaceLocksForTests()
+  stopToasts = subscribeToasts((all) => void (toasts = all))
+  for (const t of [...toasts]) dismissToast(t.id)
+  unmountBar = mountBoardEditBar()
+})
+afterEach(() => {
+  stopToasts()
+  unmountBar()
+  cleanup()
+  __resetBoardEditForTests()
+})
+
+const enter = () => act(() => void enterBoardEdit('ft'))
+
+describe('beginning edit mode', () => {
+  it('begins off the air; not on the air, not under a contest’s lock, each with the lock’s own line', () => {
+    render(<Screen />)
+    act(() => setLock('air'))
+    let began = true
+    act(() => void (began = enterBoardEdit('ft')))
+    expect([began, session]).toEqual([false, null])
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setLock('contest'))
+    act(() => void (began = enterBoardEdit('ft')))
+    expect([began, session]).toEqual([false, null])
+    expect(lastToast().message).toBe('A contest is running: boards are locked')
+    act(() => setLock(null))
+    enter()
+    expect(session && [session.place, session.frame, session.boardId, session.lock]).toEqual(['ft', 'ft', ROSTER.id, null])
+    expect(api?.frame).toBe('ft')
+    // Entering changed no board.
+    expect(own()).toEqual([])
+  })
+
+  it('the menu’s "Edit this board…" begins it, and is off with its reason on the air', () => {
+    render(<Screen />)
+    act(() => setLock('air'))
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    const item = screen.getByRole('menuitem', { name: /Edit this board/ })
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(item.textContent).toContain('On the air')
+    fireEvent.click(item)
+    expect(session).toBeNull()
+  })
+
+  it('a window without the tools row cannot edit: the entry is not offered and edit mode does not begin', () => {
+    unmountBar()
+    unmountBar = () => {}
+    render(<Screen />)
+    expect(enterBoardEdit('ft')).toBe(false)
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    expect(screen.queryByRole('menuitem', { name: /Edit this board/ })).toBeNull()
+  })
+})
+
+describe('a factory board is never changed', () => {
+  it('the first change makes the operator’s own board from the board on screen, shows it, and edit mode carries on with it', () => {
+    render(<Screen />)
+    enter()
+    const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+    act(() => removeInBoardEdit(victim))
+    expect(own().length).toBe(1)
+    const copy = own()[0]
+    expect([isFactoryBoardId(copy.id), copy.base, widgetsOf(copy).includes(victim)]).toEqual([false, ROSTER.id, false])
+    expect(current.id).toBe(copy.id)
+    expect(session!.boardId).toBe(copy.id)
+    expect(session!.history.past.length).toBe(1)
+    // The factory board itself is as it shipped.
+    expect(widgetsOf(factoryBoards('ft').find((b) => b.id === ROSTER.id)!)).toContain(victim)
+    // Undo puts the widget back on the COPY (which stays the operator's board).
+    act(() => undoBoardEdit())
+    expect(own().length).toBe(1)
+    expect([own()[0].id, widgetsOf(own()[0]).includes(victim)]).toEqual([copy.id, true])
+  })
+})
+
+/** The operator's own board on screen, in edit mode, its size known, with a step to undo and a step to redo. */
+function editingOwn(): { victim: string; before: string } {
+  render(<Screen />)
+  enter()
+  const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+  act(() => removeInBoardEdit(victim))
+  act(() => api!.widen(widgetsOf({ layouts: own()[0].layouts })[0], 1, AT))
+  act(() => api!.widen(widgetsOf({ layouts: own()[0].layouts })[0], 1, AT))
+  act(() => undoBoardEdit())
+  act(() => api!.arranging('lg'))
+  expect([session!.history.past.length, session!.history.future.length, session!.tier], 'the case is vacuous: nothing to undo, to redo or to arrange').toEqual([2, 1, 'lg'])
+  return { victim, before: library() }
+}
+
+describe('nothing is applied on the air or under a contest’s lock, read when the button is pressed', () => {
+  it.each(['air', 'contest'] as const)('%s: every request of the layer and every button of the bar is refused, and the library is untouched', (lock) => {
+    const { before } = editingOwn()
+    const head = widgetsOf({ layouts: {}, head: own()[0].head } as Board)
+    const canvas = widgetsOf({ layouts: own()[0].layouts })
+    act(() => setLock(lock))
+    expect(api!.paused).toBe(true)
+    const line = lock === 'air' ? 'On the air: boards switch when the transmission ends' : 'A contest is running: boards are locked'
+    const asks: Array<[string, () => void]> = [
+      ['remove', () => api!.remove(canvas[0])],
+      ['remove (session)', () => removeInBoardEdit(canvas[1])],
+      ['wider', () => api!.widen(canvas[0], 1, AT)],
+      ['narrower', () => api!.widen(canvas[0], -1, AT)],
+      ['taller', () => api!.heighten(canvas[0], 1, AT)],
+      ['head height', () => api!.headFill('lg', 14)],
+      ['head height reset', () => api!.headFill('lg', null)],
+      ['head wider', () => api!.widen(head[0], 1, { region: 'head', tier: 'lg' })],
+      ['undo', () => undoBoardEdit()],
+      ['undo (layer)', () => api!.undo()],
+      ['redo', () => redoBoardEdit()],
+      ['revert', () => revertBoardEdits()],
+      ['every size', () => useArrangementEverywhere()],
+    ]
+    for (const [name, ask] of asks) {
+      const n = toasts.length
+      const steps = session!.history
+      act(ask)
+      expect(library(), `${name} changed a board under the lock`).toBe(before)
+      expect(session!.history, `${name} moved the steps under the lock`).toBe(steps)
+      expect([toasts.length > n, lastToast().message], name).toEqual([true, line])
+    }
+    // The bar's own buttons, pressed.
+    for (const name of ['Undo', 'Revert']) {
+      act(() => void fireEvent.click(screen.getByRole('button', { name })))
+      expect(library(), `the bar’s ${name}`).toBe(before)
+    }
+    // The lock lifts: the same requests go through.
+    act(() => setLock(null))
+    expect(api!.paused).toBe(false)
+    act(() => undoBoardEdit())
+    expect(library()).not.toBe(before)
+  })
+
+  it('a lock that begins AFTER a button was drawn is still read when it is pressed (no state of the render is trusted)', () => {
+    const { before } = editingOwn()
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    expect(undo.getAttribute('aria-disabled')).toBeNull()
+    act(() => setLock('air'))
+    act(() => void fireEvent.click(undo))
+    expect(library()).toBe(before)
+  })
+
+  it('a removal’s Undo line pressed after edit mode ended reads the lock then: refused on the air, done off it', () => {
+    const { before } = editingOwn()
+    const victim = widgetsOf({ layouts: own()[0].layouts })[1]
+    act(() => removeInBoardEdit(victim))
+    const line = lastToast()
+    expect(line.message).toContain('Removed')
+    expect(line.actionLabel).toBe('Undo')
+    const removed = library()
+    expect(removed).not.toBe(before)
+    act(() => leaveBoardEdit())
+    expect(session).toBeNull()
+    act(() => setLock('air'))
+    act(() => line.action!())
+    expect(library(), 'the line’s Undo changed a board on the air').toBe(removed)
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setLock(null))
+    act(() => line.action!())
+    expect(widgetsOf(own()[0])).toContain(victim)
+  })
+})
+
+describe('Undo, Redo and Revert', () => {
+  it('put back exactly what the board held; Revert is the board as edit mode found it, and can be undone', () => {
+    render(<Screen />)
+    enter()
+    const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+    act(() => removeInBoardEdit(victim))
+    const one = JSON.stringify(own()[0])
+    const mover = widgetsOf({ layouts: own()[0].layouts })[0]
+    act(() => api!.widen(mover, 1, AT))
+    const two = JSON.stringify(own()[0])
+    expect(two).not.toBe(one)
+    act(() => undoBoardEdit())
+    expect(JSON.stringify(own()[0])).toBe(one)
+    act(() => redoBoardEdit())
+    expect(JSON.stringify(own()[0])).toBe(two)
+    act(() => revertBoardEdits())
+    // As edit mode found it: the factory board's arrangement, on the operator's own board.
+    const reverted = own()[0]
+    expect(widgetsOf(reverted).sort()).toEqual(widgetsOf(ROSTER).sort())
+    expect([reverted.id, reverted.base]).toEqual([JSON.parse(one).id, ROSTER.id])
+    act(() => undoBoardEdit())
+    expect(JSON.stringify(own()[0])).toBe(two)
+  })
+
+  it('"Use at every size" keeps the one arrangement on screen, and Undo brings the others back', () => {
+    render(<Screen />)
+    enter()
+    act(() => api!.arranging('lg'))
+    const sizes = Object.keys(ROSTER.layouts)
+    expect(sizes.length, 'the case is vacuous: the factory board has one arrangement').toBeGreaterThan(1)
+    act(() => useArrangementEverywhere())
+    expect(Object.keys(own()[0].layouts).length).toBe(1)
+    act(() => undoBoardEdit())
+    expect(Object.keys(own()[0].layouts)).toEqual(sizes)
+  })
+})
+
+describe('what is part of the screen stays', () => {
+  it('the radio line is not removed by edit mode, and the refusal is said', () => {
+    render(<Screen />)
+    enter()
+    expect(widgetsOf(ROSTER)).toContain('radioLine')
+    act(() => removeInBoardEdit('radioLine'))
+    expect(own()).toEqual([])
+    expect(session!.said.text).toBe('This is part of the screen and stays on the board')
+    // …nor from the operator's own board.
+    const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+    act(() => removeInBoardEdit(victim))
+    const before = library()
+    act(() => api!.remove('radioLine'))
+    expect(library()).toBe(before)
+  })
+})
+
+describe('where edit mode ends', () => {
+  it('the screen going ends it; a board switched from under it starts the steps again', () => {
+    const { rerender } = render(<Screen />)
+    enter()
+    const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+    act(() => removeInBoardEdit(victim))
+    expect(session!.history.past.length).toBe(1)
+    // Another hand shows the factory board again (a line's Undo, a pick in the menu).
+    act(() => showBoard('ft', ROSTER.id))
+    expect([session!.boardId, session!.history.past.length]).toEqual([ROSTER.id, 0])
+    // The control leaves the screen.
+    rerender(<Screen withControl={false} />)
+    return Promise.resolve().then(() => act(() => {})).then(() => expect(session).toBeNull())
+  })
+
+  it('Done leaves and gives the keyboard back to the control that asked; nothing is asked and nothing changes', () => {
+    render(<Screen />)
+    const button = screen.getByRole('button', { name: /Boards/ })
+    act(() => void enterBoardEdit('ft', button))
+    const before = library()
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Done' })))
+    expect(session).toBeNull()
+    expect(document.activeElement).toBe(button)
+    expect(library()).toBe(before)
+  })
+
+  it('the bar says what is being edited, and its one live region is polite', () => {
+    render(<Screen />)
+    enter()
+    const bar = screen.getByRole('toolbar', { name: 'Board editing' })
+    expect(bar.textContent).toContain('Editing board')
+    const live = bar.querySelector('[aria-live]')!
+    expect([live.getAttribute('aria-live'), live.getAttribute('role')]).toEqual(['polite', 'status'])
+    expect(bar.querySelector('[aria-live="assertive"], [role="alert"]')).toBeNull()
+    act(() => setLock('air'))
+    expect(bar.textContent).toContain('Transmitting: editing resumes after')
+    // Done is never off.
+    expect(screen.getByRole('button', { name: 'Done' }).getAttribute('aria-disabled')).toBeNull()
+  })
+})

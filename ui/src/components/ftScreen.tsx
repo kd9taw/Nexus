@@ -23,7 +23,7 @@ import { t } from '../i18n'
 import { openPanelWindow } from '../api'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
-import { headFillValue, type Board } from '../features/boards/boardSchema'
+import { headFillValue, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
@@ -98,8 +98,11 @@ export function useFtHeadFill(): [Partial<Record<BoardTier, number>>, (tier: Boa
   return useHeadFill(HEAD_FILL_KEY)
 }
 
-/** A board with the window's stored head heights over its own. */
+/** A FACTORY board with the window's stored head heights over its own: the heights an operator dragged before
+ *  boards could be edited. A board of the operator's own has its own heights, set in edit mode, and is drawn as it is
+ *  (its first copy is made from the board on screen, so it starts with these). */
 export function withHeadFill(board: Board, fill: Partial<Record<BoardTier, number>>): Board {
+  if (!isFactoryBoardId(board.id)) return board
   return Object.keys(fill).length === 0 ? board : { ...board, headFill: { ...board.headFill, ...fill } }
 }
 

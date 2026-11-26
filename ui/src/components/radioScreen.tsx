@@ -38,6 +38,7 @@ import { addWidget, boardHas, removeWidget, type EditContext, type EditResult } 
 import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards/boardSchema'
 import type { PanelState } from '../features/panelState'
 import { useBoardInUse } from '../features/widgets/boardHost'
+import { placeLock, usePlaceLock } from '../features/widgets/boardLocks'
 import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import type { BoardLock } from './BoardControl'
 import { useLicensedBandPick } from './BandPicker'
@@ -159,8 +160,8 @@ export function useRadioBoardInUse<P extends string>(opts: {
     const id = ownLive.current?.id
     if (id) editOwnBoard(screen, id, edit)
   }
-  const lockLive = useRef(lock)
-  lockLive.current = lock
+  // The place's lock, for whatever is pressed later than it was offered (features/widgets/boardLocks).
+  usePlaceLock(screen, framed ? lock : null)
   /** The cockpit's, set on every render: the board the frame draws now (what the head on screen is read from). */
   const drawn = useRef<Board | null>(null)
   /** The edit one entry makes to a board of the operator's own: on where the factory board has it (a head widget in
@@ -200,7 +201,7 @@ export function useRadioBoardInUse<P extends string>(opts: {
     }
     const changed = factoryWith.current(flip, on)
     if (!changed) return false
-    makeOwnBoard({ place: screen, home: screen, changed, from: opts.from, name: t('boards.name.blank'), lock: () => lockLive.current })
+    makeOwnBoard({ place: screen, home: screen, changed, from: opts.from, name: t('boards.name.blank'), lock: () => placeLock(screen) })
     return true
   }
   return {

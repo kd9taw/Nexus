@@ -1,0 +1,324 @@
+// Edit mode on the operating screens, in real Chrome: `scripts/browser-probe --desktop boardedit`.
+//
+// A board is edited in place (components/boardEditSession): the edit bar stands over the section tabs' own box in the
+// shell's second row, and each widget of the board gets a cap over its own box. jsdom lays nothing out, so this probe
+// opens the REAL app (index.html, App) with src/api.ts swapped for the waterfalls probe's stub, on every operating
+// screen, at the laptop floor, full HD and the ultra-wide, and asserts:
+//   (a) ENTERING EDIT MODE MOVES NOTHING OF THE FRAME'S TRANSMIT CHROME: Stop TX, the transmit strip, the dock and the
+//       shell's second row are the same boxes (to 0.5 px) before, in, and after edit mode;
+//   (b) STOP TX IS WHOLE IN THE WINDOW AND THE TOPMOST THING AT ITS CENTRE in edit mode (its mirror in the stop layer
+//       counts as itself), off the air and on it;
+//   (c) EVERY CAP IS INSIDE ITS REGION (the head or the canvas) and meets neither the strip nor the dock; the strip and
+//       the dock hold no cap and nothing in them is inert;
+//   (d) DONE IS WHOLE IN THE WINDOW AND TOPMOST: edit mode can always be left;
+//   (e) ESC DOES WHAT IT DID with the keyboard on a cap: the same stops are asked for, each as many times, as with
+//       the keyboard on the page before edit mode (FT, Tempo, Phone and CW: at least the one halt), and edit mode is
+//       still on after it;
+//   (g) SPACE ON PHONE KEYS AND UNKEYS AS BEFORE: held and released with the keyboard on a cap it asks the radio for
+//       exactly what it asks for with the keyboard on the page before edit mode (the key down, the key up);
+//   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; Delete on a cap changes no board.
+//
+// THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
+//   · the caps put in the flow of their widgets must move Stop TX (a);
+//   · a cap let out of its widget's box, over the window, must cover Stop TX (b).
+//
+// exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
+import { createServer } from 'vite'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { FHD, FLOOR, UWQHD, metrics } from './sizes.mjs'
+
+const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
+const REAL_API = join(UI, 'src', 'api.ts')
+const STUB_API = join(UI, 'probe', '__boardedit-api.ts')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+/** Every mode's screen on: a fresh profile hides some. */
+const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
+const SIZES = [FLOOR, FHD, UWQHD]
+/** [name, the main window's route, the frame's id]. */
+const ALL_VIEWS = [['FT', 'operate', 'ft'], ['Tempo', 'chat', 'tempo'], ['Phone', 'phone', 'phone'], ['CW', 'cw', 'cw'], ['RTTY', 'rtty', 'rtty'], ['PSK', 'psk', 'psk'], ['JTTY', 'jtty', 'jtty'], ['SSTV', 'sstv', 'sstv'], ['JS8', 'js8', 'js8'], ['APRS', 'aprs', 'aprs']]
+/** BOARDEDIT_VIEWS=FT,CW and BOARDEDIT_SIZES=0,2 (indices into SIZES) narrow a run; the controls always run. */
+const VIEWS = process.env.BOARDEDIT_VIEWS ? ALL_VIEWS.filter(([n]) => process.env.BOARDEDIT_VIEWS.split(',').includes(n)) : ALL_VIEWS
+const RUN_SIZES = process.env.BOARDEDIT_SIZES ? process.env.BOARDEDIT_SIZES.split(',').map((i) => SIZES[Number(i)]) : SIZES
+
+const realSrc = await readFile(REAL_API, 'utf8')
+let stubSrc = (await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')).replace(
+  'export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }',
+  `const __subs: any[] = []
+;(globalThis as any).__push = (radio: any, top: any) => { snapshot.radio = { ...snapshot.radio, ...(radio || {}) }; Object.assign(snapshot, top || {}); const s = { ...snapshot, radio: { ...snapshot.radio } }; __subs.forEach((f) => f(s)); return 1 }
+export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`,
+)
+// The APRS map probe's answers, for the APRS screen (lists its screen reads; the generic `{}` is no list).
+stubSrc += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
+if (!stubSrc.includes('__push')) throw new Error('boardedit: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
+// Every stop the app asks for, counted by name (the Esc check); lists a screen reads on mount.
+stubSrc += "\nconst __stops: Record<string, number> = {}\nconst __calls: Record<string, number> = {}\n;(globalThis as any).__stops = () => ({ ...__stops })\n;(globalThis as any).__calls = () => ({ ...__calls })\nexport async function haltTx(): Promise<any> { __stops.haltTx = (__stops.haltTx ?? 0) + 1; return snapshot }\nexport async function getVoiceMessages(): Promise<any> { return [] }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
+const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
+const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
+// A mode's own stop or abort is counted and never answers: its screen would read a state out of the generic `{}`.
+const stopLike = (n) => /stop|abort|halt|cancel/i.test(n)
+const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` + names.filter((n) => !own.has(n)).map((n) => (stopLike(n)
+  ? `export function ${n}(..._a: unknown[]): Promise<any> { __stops[${JSON.stringify(n)}] = (__stops[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
+  // Everything else is counted too (what a key asks the radio for), and answers with the snapshot where the app reads
+  // one back (a key or a transmit switch), else with the generic `{}`.
+  : `export async function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return ${/ptt|^set|^key|tune/i.test(n) ? 'snapshot' : '{}'} }`)).join('\n')
+const swap = {
+  name: 'boardedit-probe-api',
+  enforce: 'pre',
+  async resolveId(source, importer, opts) {
+    if (opts?.scan) return null
+    if (source === STUB_API) return STUB_API
+    if (!importer || importer === STUB_API || !/api(\.ts)?$/.test(source)) return null
+    const r = await this.resolve(source, importer, { ...opts, skipSelf: true })
+    return r && r.id.split('?')[0] === REAL_API ? STUB_API : null
+  },
+  load(id) {
+    return id === STUB_API ? stubCode : null
+  },
+}
+await writeFile(STUB_API, '// generated by probe/boardedit-probe.mjs; deleted on exit\n')
+const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-boardedit-'))
+const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap], server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
+await server.listen()
+const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+const browser = await chrome()
+
+/** In the page: helpers on `window.__be` for the frame `frame`. */
+const HELPERS = (frame) => `(() => {
+  const fr = () => document.querySelector('main.board-frame[data-frame="${frame}"]')
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
+  const seen = (el) => {
+    if (!el) return { whole: false, top: false }
+    const r = el.getBoundingClientRect()
+    const whole = r.width > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
+    if (!whole) return { whole, top: false }
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    const m = t?.closest?.('[data-stop-mirror]')
+    const top = !!t && (t === el || el.contains(t) || (!!m && Math.abs(m.getBoundingClientRect().left - r.left) < 1 && Math.abs(m.getBoundingClientRect().top - r.top) < 1))
+    return { whole, top }
+  }
+  const strip = () => fr()?.querySelector(':scope > .cockpit-txstrip, :scope > .cockpit-ftstrip') ?? [...(fr()?.children ?? [])].find((k) => k.querySelector('.op-btn.stop'))
+  const dock = () => fr()?.querySelector(':scope > .cockpit-txdock') ?? fr()?.lastElementChild
+  const stop = () => strip()?.querySelector('.op-btn.stop') ?? fr()?.querySelector('.op-btn.stop')
+  const meets = (a, b) => a && b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5
+  const inside = (a, b) => a && b && a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5
+  window.__be = {
+    ready: () => !!(fr() && stop() && document.querySelector('.board-menu-btn')),
+    // The transmit chrome's boxes, and the row's.
+    boxes: () => ({ stop: box(stop()), strip: box(strip()), dock: box(dock()), row: box(document.querySelector('.shell-row')), frame: box(fr()) }),
+    stop: () => seen(stop()),
+    menu: () => box(document.querySelector('.board-menu-btn')),
+    item: () => box([...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))),
+    itemOff: () => [...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))?.getAttribute('aria-disabled') === 'true',
+    editing: () => !!document.querySelector('.shell-edit') && !!fr()?.hasAttribute('data-board-editing'),
+    done: () => { const b = [...document.querySelectorAll('.shell-edit button')].find((x) => x.classList.contains('shell-edit-done')); return { box: box(b), ...seen(b), chip: box(document.querySelector('.shell-tools .theme-chip'))?.h ?? null } },
+    caps: () => {
+      const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((c) => !c.closest('[hidden]'))
+      const s = box(strip()), d = box(dock())
+      return {
+        n: caps.length,
+        // A cap outside its region's box, or meeting the strip or the dock (what can be seen of it: its region clips it).
+        out: caps.filter((c) => { const reg = c.closest('.board-head, .board-canvas'); if (!reg) return true; const r = box(reg), b = box(c)
+          const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }
+          if (vis.w <= 0 || vis.h <= 0) return false
+          return !inside(b, box(c.parentElement)) || meets(vis, s) || meets(vis, d) }).map((c) => c.dataset.editItem + (window.__BE_DEBUG ? ' ' + JSON.stringify({ cap: box(c), widget: box(c.parentElement), region: box(c.closest('.board-head, .board-canvas')), strip: s, dock: d, cs: getComputedStyle(c.parentElement).position + '/' + getComputedStyle(c.parentElement).display }) : '')),
+        inChrome: [strip(), dock()].filter((el) => el?.querySelector('.board-edit-cap, [inert]') || el?.closest('[inert]')).length,
+        withX: caps.filter((c) => c.querySelector('button')).length,
+        radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button, .board-edit-cap[data-edit-item="radioHead"] button'),
+      }
+    },
+    focusCap: () => { const c = [...fr().querySelectorAll('.board-edit-cap')].find((x) => x.querySelector('button') && !x.closest('[hidden]')); c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
+    seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
+    board: () => fr().querySelector('.board-canvas')?.getAttribute('data-board') + '|' + [...fr().querySelectorAll('.board-widget')].map((w) => w.dataset.item).join(','),
+  }
+  return 1
+})()`
+const same = (p, q) => (p == null && q == null) || (p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5)
+const fmt = (b) => (b ? `${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.w)}×${Math.round(b.h)}` : 'none')
+
+async function openPage(route, frame, size, css = null) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (m, p) => browser.call(m, p, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
+  await call('Page.navigate', { url: `${origin}/probe-blank` })
+  await sleep(300)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', ${JSON.stringify(route === 'chat' ? 'msg' : 'dx')}); localStorage.setItem('nexus.features.v1', ${JSON.stringify(FEATURES)}); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); 1`)
+  await call('Page.navigate', { url: `${origin}/#${route}` })
+  let ok = false
+  for (let i = 0; i < 160 && !ok; i++) {
+    await sleep(250)
+    ok = await evaluate(`${HELPERS(frame)} && window.__be.ready()`).catch(() => false)
+  }
+  if (ok && css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+  if (ok) await sleep(1200)
+  const click = async (b) => {
+    const [x, y] = [b.x + b.w / 2, b.y + b.h / 2]
+    for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(250)
+  }
+  const key = async (k, code, vk) => {
+    for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk })
+    await sleep(150)
+  }
+  return { ok, evaluate, call, click, key, close: () => browser.call('Target.closeTarget', { targetId }) }
+}
+
+/** Open the Boards menu and press "Edit this board…", as an operator does. False where edit mode did not begin. */
+async function enterEdit(p) {
+  const menu = await p.evaluate('window.__be.menu()')
+  if (!menu) return false
+  await p.click(menu)
+  let item = null
+  for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await p.evaluate('window.__be.item()') }
+  if (!item) return false
+  await p.click(item)
+  for (let i = 0; i < 20; i++) { if (await p.evaluate('window.__be.editing()')) break; await sleep(100) }
+  await sleep(400)
+  return p.evaluate('window.__be.editing()')
+}
+
+const reds = []
+let never = 0
+const red = (line) => { reds.push(line); console.log('RED ' + line) }
+const t0 = Date.now()
+let rows = 0
+
+for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
+  const at = `${name} ${size.name ?? `${size.w}×${size.h}`}`
+  const p = await openPage(route, frame, size)
+  try {
+    if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+    rows++
+    const before = await p.evaluate('window.__be.boxes()')
+    // What Esc asks for on this screen with the keyboard on the page, before edit mode.
+    const stops = async () => JSON.stringify(Object.entries(await p.evaluate('globalThis.__stops()')).sort())
+    const delta = (a, b) => { const [x, y] = [Object.fromEntries(JSON.parse(a)), Object.fromEntries(JSON.parse(b))]; return Object.keys(y).filter((k) => y[k] !== (x[k] ?? 0)).map((k) => `${k}×${y[k] - (x[k] ?? 0)}`).sort().join(' ') }
+    await p.evaluate('document.activeElement?.blur?.(); 1')
+    const s0 = await stops()
+    await p.key('Escape', 'Escape', 27)
+    const s1 = await stops()
+    const plainEsc = delta(s0, s1)
+    // (g) Phone's talk key, held and released with the keyboard on the page, in the state that Esc left.
+    const asks = async () => JSON.stringify(Object.entries(await p.evaluate('globalThis.__calls()')).sort())
+    const space = async () => { const c0 = await asks(); await p.key(' ', 'Space', 32); await sleep(300); return delta(c0, await asks()) }
+    const spacePlain = frame === 'phone' ? await space() : null
+    if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…`); continue }
+    const inEdit = await p.evaluate('window.__be.boxes()')
+    for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], inEdit[part])) red(`${at}: entering edit mode moved the ${part}: ${fmt(before[part])} → ${fmt(inEdit[part])}`)
+    const stop = await p.evaluate('window.__be.stop()')
+    if (!stop.whole || !stop.top) red(`${at}: in edit mode Stop TX is ${!stop.whole ? 'not whole in the window' : 'covered'}`)
+    const caps = await p.evaluate('window.__be.caps()')
+    if (caps.n === 0) red(`${at}: no cap was drawn`)
+    if (caps.out.length) red(`${at}: caps outside their widget's box, or meeting the strip or the dock: ${caps.out.join(', ')}`)
+    if (caps.inChrome) red(`${at}: the strip or the dock holds a cap or is inert`)
+    if (caps.radioX) red(`${at}: the radio line offers a ✕`)
+    const done = await p.evaluate('window.__be.done()')
+    if (!done.whole || !done.top) red(`${at}: Done is ${!done.box ? 'not drawn' : !done.whole ? `not whole in the window (${fmt(done.box)})` : 'covered'}`)
+    // As tall as the row's own buttons (the Help chip): the same target the row gives everything else.
+    if (done.box && done.chip != null && done.box.h < done.chip - 0.5) red(`${at}: Done is ${done.box.h} px tall, the row's buttons ${done.chip} px`)
+    // BOARDEDIT_SHOTS=<dir>: a picture of each screen in edit mode, for a person to look at.
+    if (process.env.BOARDEDIT_SHOTS) {
+      await p.evaluate('window.__be.focusCap()')
+      const shot = await p.call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(process.env.BOARDEDIT_SHOTS, `edit-${name}-${size.w}x${size.h}.png`.toLowerCase()), Buffer.from(shot.data, 'base64'))
+    }
+    // (g) …and with the keyboard on a cap, in the same state: the same asks.
+    if (frame === 'phone') {
+      await p.evaluate('window.__be.focusCap()')
+      const spaceEdit = await space()
+      if (!spacePlain) red(`${at}: the case is vacuous: Space asked the radio for nothing outside edit mode`)
+      if (spaceEdit !== spacePlain) red(`${at}: Space on a cap asked for [${spaceEdit}], and on the page before edit mode for [${spacePlain}]`)
+      if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Space left edit mode`)
+      console.log(`${at}: Space asks [${spaceEdit}] on a cap, [${spacePlain}] before edit mode`)
+    }
+    // (e) Esc with the keyboard on a cap: one halt, and still editing.
+    if (process.env.BOARDEDIT_DEBUG === '1') { await p.evaluate('window.__BE_DEBUG = true'); console.log('DEBUG', JSON.stringify((await p.evaluate('window.__be.caps()')).out)) }
+    const focused = await p.evaluate('window.__be.focusCap()')
+    if (!focused) red(`${at}: no cap took the keyboard`)
+    await p.key('Escape', 'Escape', 27)
+    const editEsc = delta(s1, await stops())
+    if (editEsc !== plainEsc) red(`${at}: Esc on a cap asked for [${editEsc}], and on the page before edit mode for [${plainEsc}]`)
+    if (['ft', 'tempo', 'phone', 'cw'].includes(frame) && !/haltTx×1/.test(editEsc)) red(`${at}: Esc on a cap did not halt once: [${editEsc}]`)
+    if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc left edit mode`)
+    // (f) On the air.
+    const board = await p.evaluate('window.__be.board()')
+    await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
+    await sleep(500)
+    const air = await p.evaluate('({ caps: window.__be.caps(), stop: window.__be.stop(), seam: window.__be.seam(), editing: window.__be.editing() })')
+    if (!air.editing) red(`${at}: a transmission ended edit mode`)
+    if (air.caps.withX) red(`${at}: ${air.caps.withX} caps offer a ✕ on the air`)
+    if (air.seam) red(`${at}: the head's divider is live on the air`)
+    if (!air.stop.whole || !air.stop.top) red(`${at}: on the air in edit mode Stop TX is ${!air.stop.whole ? 'not whole in the window' : 'covered'}`)
+    await p.evaluate('window.__be.focusCap()')
+    await p.key('Delete', 'Delete', 46)
+    if ((await p.evaluate('window.__be.board()')) !== board) red(`${at}: Delete on a cap changed the board on the air`)
+    await p.evaluate('globalThis.__push({ transmitting: false })')
+    await sleep(400)
+    // Done: everything where it was.
+    const d = await p.evaluate('window.__be.done()')
+    if (d.box) await p.click(d.box)
+    await sleep(400)
+    if (await p.evaluate('window.__be.editing()')) red(`${at}: Done did not leave edit mode`)
+    const after = await p.evaluate('window.__be.boxes()')
+    for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], after[part])) red(`${at}: after edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(after[part])}`)
+    console.log(`${at}: ${caps.n} caps; Stop TX ${fmt(inEdit.stop)}; Done ${fmt(done.box)}; Esc asks [${editEsc}]`)
+  } finally {
+    await p.close()
+  }
+}
+
+// THE CONTROLS.
+let moveControl = null
+let coverControl = null
+{
+  const p = await openPage('operate', 'ft', FLOOR)
+  try {
+    if (p.ok) {
+      const before = await p.evaluate('window.__be.boxes()')
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-edit-cap { position: static !important }'; document.head.appendChild(s); return 1 })()`)
+      if (await enterEdit(p)) {
+        const inEdit = await p.evaluate('window.__be.boxes()')
+        moveControl = !same(before.stop, inEdit.stop)
+        console.log(`CONTROL — FT at the floor with the caps in the flow of their widgets: Stop TX ${fmt(before.stop)} → ${fmt(inEdit.stop)}${moveControl ? ' (caught)' : ''}`)
+      }
+    }
+  } finally {
+    await p.close()
+  }
+}
+{
+  const p = await openPage('operate', 'ft', FLOOR)
+  try {
+    if (p.ok && (await enterEdit(p))) {
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-edit-cap { position: fixed !important; z-index: 99999 !important } .board-widget, .board-canvas, .board-head, .board-cell { isolation: auto !important; z-index: auto !important; position: static !important; overflow: visible !important }'; document.head.appendChild(s); return 1 })()`)
+      await sleep(300)
+      const stop = await p.evaluate('window.__be.stop()')
+      coverControl = !stop.top
+      console.log(`CONTROL — FT at the floor with a cap let out of its widget's box, over the window: Stop TX ${stop.top ? 'still topmost' : 'covered (caught)'}`)
+    }
+  } finally {
+    await p.close()
+  }
+}
+
+await browser.stop?.()
+await server.close()
+await rm(cacheDir, { recursive: true, force: true })
+await rm(STUB_API, { force: true })
+
+console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} sizes), ${Math.round((Date.now() - t0) / 1000)} s`)
+if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
+if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
+if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
+if (reds.length || moveControl !== true || coverControl !== true) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
+console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap halts once; nothing offered or applied on the air')
+process.exit(0)

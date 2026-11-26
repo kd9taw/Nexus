@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|boardedit
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -323,6 +323,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         leaves the dock one height, there and at every other screen-matrix entry. The keyer below the PTT row, the strip
                         not parked and a box over the dock must each be caught (controls)
                         (ui/probe/radioframe-probe.mjs; it builds nothing)
+  --desktop boardedit   edit mode on every operating screen in the real app, at 1366×768, 1920×1080 and 3440×1440:
+                        entering and leaving it moves no box of Stop TX, the transmit strip, the dock or the
+                        shell's second row; in it Stop TX is whole and topmost, off the air and on it; every cap
+                        is inside its widget's box and meets neither the strip nor the dock; Done is always
+                        reachable; Esc with the keyboard on a cap halts exactly once and does not leave; on the
+                        air no cap offers a ✕, the head's divider is not one, and Delete changes no board. Caps
+                        put in the flow, and a cap let out over the window, must each be caught (controls)
+                        (ui/probe/boardedit-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -475,12 +483,13 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur` and `settings` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
+# `satblur`, `settings` and `boardedit` are APPENDED, so no probe before them changed shard; fold them into the next
+# re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings boardedit)
 
 SCENARIO='stream'
 SHARD=''
@@ -595,6 +604,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"
   [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
   [ "$DESKTOP" = radioframe ] && exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = boardedit ] && exec node "$ROOT/ui/probe/boardedit-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

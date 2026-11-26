@@ -22,10 +22,14 @@
 //     has them and the menu's button as its arrow alone (its word stays its accessible name); the operator's own
 //     board is one pick away in the menu, with its tick. From lg the word and the own board's segment are drawn
 //     (shell/shell.css, by the window's width class).
+//   · "EDIT THIS BOARD" BEGINS EDIT MODE (components/boardEditSession) for the board on screen, on an operating
+//     screen in a window that has the tools row. Off, with its reason, on the air and under a contest's lock; the
+//     session reads the lock again itself. While a board is edited the control tells the session what its place
+//     shows, and its leaving the screen ends edit mode.
 //   · EVERY CHANGE GOES THROUGH THE LIBRARY'S OWN OPERATIONS (features/boards/boardLibrary) over the library
 //     as it is on disk (features/widgets/boardHost): a board never changes home or frame, an id is never a
 //     factory board's, and a refusal (the home is full, a newer build's library) is said in one line.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { pushToast } from '../toast'
 import { copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
@@ -34,12 +38,14 @@ import type { BoardLibrary } from '../features/boards/boardStore'
 import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useBoardLibrary, useLastOwnBoard } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
+import type { BoardLock } from '../features/widgets/boardLocks'
+import { isOperatingFrame } from '../features/boards/frames'
+import { clearBoardEditHost, enterBoardEdit, setBoardEditHost, useBoardEditSession, useCanEditBoards, type BoardEditHost } from './boardEditSession'
 import { useFocusReturn } from '../focusReturn'
 import { Dialog } from './ui/Dialog'
 import { Menu, type MenuEntry } from './ui/Menu'
 
-/** Why boards cannot be switched or changed now, or null. */
-export type BoardLock = 'air' | 'contest' | null
+export type { BoardLock } from '../features/widgets/boardLocks'
 
 /** A factory board as its segment names it. */
 export interface FactoryChoice {
@@ -101,6 +107,22 @@ export function BoardControl({
   const ownOnScreen = own.find((b) => b.id === onScreen) ?? null
   const lockHint = locked === 'air' ? t('boards.lock.air') : locked === 'contest' ? t('boards.lock.contest') : undefined
   const labelOf = (id: string) => factory.find((f) => f.id === id)?.label ?? id
+  // What this place shows, for edit mode (see the header): told on every render, taken away when the control goes.
+  const canEdit = useCanEditBoards() && isOperatingFrame(current.frame)
+  const editing = useBoardEditSession()?.place === place
+  const menuBtn = useRef<HTMLButtonElement>(null)
+  const host = useRef<BoardEditHost | null>(null)
+  useEffect(() => {
+    const next: BoardEditHost = { place, home, current, from: isFactoryBoardId(current.id) ? labelOf(current.id) : current.name, copyName, onShow }
+    host.current = next
+    setBoardEditHost(next)
+  })
+  useEffect(
+    () => () => {
+      if (host.current) clearBoardEditHost(place, host.current)
+    },
+    [place],
+  )
 
   /** Whether a switch to this board is off now: locked, unless it is from one factory board to another under one head. */
   const lockedTo = (id: string): boolean => locked != null && !(factorySwitchLive && isFactoryBoardId(id) && isFactoryBoardId(current.id))
@@ -206,6 +228,18 @@ export function BoardControl({
     { label: t('boards.menu.newBlank'), onSelect: newBlank, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true },
     { label: t('boards.menu.rename'), onSelect: () => ownOnScreen && setRenaming(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: whyNot, focusableWhenDisabled: true },
     { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
+    ...(canEdit
+      ? [
+          {
+            label: t('boards.menu.edit'),
+            onSelect: () => void enterBoardEdit(place, menuBtn.current),
+            disabled: locked != null || editing,
+            hint: lockHint ?? (editing ? t('boards.menu.edit.on') : t('boards.menu.edit.hint')),
+            focusableWhenDisabled: true,
+            separatorBefore: true,
+          } satisfies MenuEntry,
+        ]
+      : []),
     {
       label: t('boards.menu.restore'),
       onSelect: restore,
@@ -249,7 +283,7 @@ export function BoardControl({
       )}
       <Menu
         trigger={
-          <button type="button" className="cockpit-map-btn board-menu-btn" title={ownOnScreen ? t('boards.own.title', { name: ownOnScreen.name }) : t('boards.menu.button.title')}>
+          <button type="button" ref={menuBtn} className="cockpit-map-btn board-menu-btn" title={ownOnScreen ? t('boards.own.title', { name: ownOnScreen.name }) : t('boards.menu.button.title')}>
             <span className="board-menu-word">{t('boards.menu.button')}</span> ▾
           </button>
         }

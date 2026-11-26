@@ -288,7 +288,11 @@ describe('the fence: styles.css never names a structural class', () => {
     'sstv-tx-bar', 'cockpit-ftstrip',
     // The board grid (features/boards): the frame, the head, the canvas, a cell, the widget frame and the pane box, one
     // class each. A styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
-    'board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane']) {
+    'board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane',
+    // The edit layer over a board (features/boards/BoardEditLayer): a cap over a widget's own box, its one line, the
+    // guide over the canvas. A styles.css rule naming one could put a cap in flow (edit mode would then move the
+    // transmit strip) or let it out of its widget's box.
+    'board-edit-cap', 'board-edit-tag', 'board-edit-guide']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)

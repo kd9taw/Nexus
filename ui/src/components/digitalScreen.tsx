@@ -19,6 +19,7 @@ import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards
 import type { OperatingFrameId } from '../features/boards/frames'
 import type { PanelState } from '../features/panelState'
 import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { placeLock, usePlaceLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import { BoardControl, type BoardLock } from './BoardControl'
@@ -81,8 +82,8 @@ export function useDigitalBoardInUse<P extends string>(opts: {
   /** The cockpit's, set on every render: the factory board on screen with one entry flipped, or null where the flip
    *  changes nothing on it. */
   const factoryWith = useRef<(tick: P, on: boolean) => Board | null>(() => null)
-  const lockLive = useRef(lock)
-  lockLive.current = lock
+  // The place's lock, for whatever is pressed later than it was offered (features/widgets/boardLocks).
+  usePlaceLock(screen, framed ? lock : null)
   /** The cockpit's, set on every render: the board the frame draws now (what the head on screen is read from). */
   const drawn = useRef<Board | null>(null)
   const editOf = (widget: string, on: boolean) => (b: Board, ctx: EditContext): EditResult => {
@@ -120,7 +121,7 @@ export function useDigitalBoardInUse<P extends string>(opts: {
     }
     const changed = factoryWith.current(tick, on)
     if (!changed) return false
-    makeOwnBoard({ place: screen, home: screen, changed, from: t('boards.factory.name'), name: t('boards.name.blank'), lock: () => lockLive.current })
+    makeOwnBoard({ place: screen, home: screen, changed, from: t('boards.factory.name'), name: t('boards.name.blank'), lock: () => placeLock(screen) })
     return true
   }
   return {

@@ -63,6 +63,8 @@ import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
+import { BoardEditBar } from '../components/BoardEditBar'
+import { mountBoardEditBar, useBoardEditSession } from '../components/boardEditSession'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -917,6 +919,9 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // this fold has an attribute of its own.)
   const fitMax = boardsLevel ?? rowFolds
   const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, fitMax)
+  // The edit bar's row is here: a board can be edited in this window, and the bar stands over the sections' box.
+  useEffect(() => mountBoardEditBar(), [])
+  const editing = useBoardEditSession() != null
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c
@@ -937,7 +942,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>
-      <SectionNav />
+      <SectionNav over={editing ? <BoardEditBar /> : undefined} />
 
       <div className="shell-tools" data-fit-content="" role="group" aria-label={t('frame.tools.aria')}>
         {/* THE GEAR: Settings at this screen's own settings (settings/gear.ts), first in the tools and

@@ -25,7 +25,7 @@ import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
-import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { EVERYTHING_GOES } from './ownBoard.testkit'
 import { removeWidget } from '../features/boards/boardEdit'
 import { copyOf, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf } from '../features/boards/boardSchema'
@@ -98,7 +98,8 @@ describe('a digital screen on a board of the operator’s own', () => {
         const made = copyOf(l, home, factoryBoards(home)[0], 'Mine', factoryBoards(home))
         if (!made.ok) throw new Error(made.reason)
         const empty = widgetsOf(made.board).reduce((b, k) => {
-          const res = removeWidget(b, k, { catalog: WIDGET_CATALOG, home })
+          // (Nothing is held to the board: the radio line goes too, as a stored board may lack it.)
+          const res = removeWidget(b, k, { catalog: EVERYTHING_GOES, home })
           if (!res.ok) throw new Error(`${k}: ${res.reason}`)
           return res.board
         }, made.board)

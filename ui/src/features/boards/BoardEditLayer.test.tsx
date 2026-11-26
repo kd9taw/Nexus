@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+//
+// THE EDIT LAYER OVER A BOARD (features/boards/BoardEditLayer, BoardCanvas, BoardFrame, boardEditMode):
+//   · entering and leaving edit mode changes nothing of the transmit strip or the dock, adds no child to the frame
+//     and remounts no widget;
+//   · every widget of the head and the canvas gets a cap; the strip and the dock get none;
+//   · a widget under its cap is inert;
+//   · the cap's keys ask for the edits of the keyboard model and bind nothing that operates the radio: no key is
+//     stopped, and Space, Enter, Esc, the F-keys, PgUp and PgDn are not even prevented;
+//   · what is part of the screen has no ✕ and Delete does nothing on it; paused, no cap offers a ✕.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useEffect } from 'react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { BoardFrame } from './BoardFrame'
+import { neighbourOf } from './BoardEditLayer'
+import { setBoardEditApi, type BoardEditApi } from './boardEditMode'
+import { resolveLayout } from './boardGrid'
+import { boardCatalog, coerceBoard, sizingOf, type Board } from './boardSchema'
+import { FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS } from './boards.testkit'
+
+const [F1, F2, F3, F4] = FILL_IDS
+const [S1] = STRIP_IDS
+const CATALOG = boardCatalog([...SHARED_SPECS, ...SENDER_SPECS, { id: 'line', role: 'content', frames: ['ft'], transmits: 'never', head: true, permanent: true }])
+const one = (...widgets: string[]) => widgets.map((widget) => ({ widget }))
+function board(): Board {
+  const res = coerceBoard(
+    {
+      v: 1,
+      id: 'mine',
+      name: 'Mine',
+      frame: 'ft',
+      head: { lg: { cols: 1, cells: [{ x: 0, y: 0, items: one('line') }, { x: 0, y: 1, items: one(F4) }] } },
+      layouts: { lg: { cols: 3, colWeights: [3, 3, 2], cells: [{ x: 0, y: 0, h: 2, items: one('callRoster') }, { x: 1, y: 0, h: 2, items: one(S1, F1) }, { x: 2, y: 0, items: one(F2) }, { x: 2, y: 1, items: one(F3) }] } },
+    },
+    CATALOG,
+    { home: 'ft' },
+  )
+  if (!res.ok) throw new Error(res.reason)
+  return res.board
+}
+
+const calls = () => ({ select: vi.fn(), remove: vi.fn(), widen: vi.fn(), heighten: vi.fn(), headFill: vi.fn(), undo: vi.fn(), redo: vi.fn(), arranging: vi.fn() })
+const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, nameOf: (w) => `<${w}>`, ...fns, ...over })
+
+let mounts = 0
+const Counted = ({ id }: { id: string }) => {
+  useEffect(() => void mounts++, [])
+  return (
+    <div data-content={id}>
+      <button type="button">row of {id}</button>
+    </div>
+  )
+}
+const strip = (
+  <div className="cockpit-txstrip" data-testid="strip">
+    <button type="button">TX On</button>
+    <button type="button">Stop TX</button>
+  </div>
+)
+const dock = (
+  <div className="cockpit-txdock" data-testid="dock">
+    <button type="button">Tx1</button>
+  </div>
+)
+const frame = () => <BoardFrame frame="ft" strip={strip} dock={dock} board={board()} catalog={CATALOG} renderWidget={({ item }) => <Counted id={item.key} />} headDivider />
+const cap = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`.board-edit-cap[data-edit-item="${key}"]`)!
+
+afterEach(() => {
+  setBoardEditApi(null)
+  delete document.documentElement.dataset.viewport
+  cleanup()
+  mounts = 0
+})
+
+describe('entering and leaving edit mode', () => {
+  it('changes nothing of the strip or the dock, adds no child to the frame, and remounts no widget', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container, getByTestId } = render(frame())
+    const main = container.querySelector<HTMLElement>('.board-frame')!
+    const kids = () => [...main.children].map((el) => el.getAttribute('data-testid') ?? el.className.split(' ')[0])
+    const [stripEl, dockEl] = [getByTestId('strip'), getByTestId('dock')]
+    const before = { kids: kids(), strip: stripEl.outerHTML, dock: dockEl.outerHTML, mounts }
+    expect(before.mounts, 'the case is vacuous: nothing was drawn').toBe(7)
+    expect(main.querySelector('.board-edit-cap, .board-edit-guide')).toBeNull()
+
+    act(() => setBoardEditApi(editApi(calls())))
+    expect(main.hasAttribute('data-board-editing')).toBe(true)
+    expect(kids()).toEqual(before.kids)
+    // The same elements, not equal ones: nothing of the strip or the dock was drawn again.
+    expect([getByTestId('strip'), getByTestId('dock')]).toEqual([stripEl, dockEl])
+    expect([stripEl.outerHTML, dockEl.outerHTML]).toEqual([before.strip, before.dock])
+    expect(mounts, 'a widget was remounted on the way into edit mode').toBe(before.mounts)
+    // A cap for every widget of the head and of the canvas; none anywhere else in the frame.
+    const caps = [...main.querySelectorAll<HTMLElement>('.board-edit-cap')]
+    expect(caps.map((c) => c.dataset.editItem).sort()).toEqual(['line', F4, 'callRoster', S1, F1, F2, F3].sort())
+    for (const c of caps) expect(c.parentElement!.classList.contains('board-widget') && c.closest('.board-head, .board-canvas') != null, c.dataset.editItem).toBe(true)
+    expect(stripEl.querySelector('[class*="board-edit"]') ?? dockEl.querySelector('[class*="board-edit"]')).toBeNull()
+    expect(main.querySelector('.board-canvas > .board-edit-guide')).not.toBeNull()
+    expect(main.querySelector('.board-head .board-edit-guide')).toBeNull()
+
+    act(() => setBoardEditApi(null))
+    expect(main.querySelector('.board-edit-cap, .board-edit-guide')).toBeNull()
+    expect(main.hasAttribute('data-board-editing')).toBe(false)
+    expect([kids(), stripEl.outerHTML, dockEl.outerHTML, mounts]).toEqual([before.kids, before.strip, before.dock, before.mounts])
+  })
+
+  it('a widget under its cap is inert, and is itself again when edit mode ends; the strip’s and the dock’s controls never are', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container, getByTestId } = render(frame())
+    const content = () => [...container.querySelectorAll<HTMLElement>('[data-content]')]
+    expect(content().some((el) => el.hasAttribute('inert'))).toBe(false)
+    act(() => setBoardEditApi(editApi(calls())))
+    expect(content().map((el) => el.hasAttribute('inert'))).toEqual(content().map(() => true))
+    expect(container.querySelector('.cockpit-txstrip [inert], .cockpit-txdock [inert]')).toBeNull()
+    expect(getByTestId('strip').closest('[inert]') ?? getByTestId('dock').closest('[inert]')).toBeNull()
+    act(() => setBoardEditApi(null))
+    expect(content().some((el) => el.hasAttribute('inert'))).toBe(false)
+  })
+
+  it('a cap says what it is and where: its name, its role, its column and its width on the guide', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    act(() => setBoardEditApi(editApi(calls(), { selected: F2 })))
+    const roster = cap(container, 'callRoster')
+    expect([roster.getAttribute('role'), roster.getAttribute('aria-roledescription'), roster.tabIndex]).toEqual(['group', 'panel', 0])
+    expect(roster.getAttribute('aria-label')).toBe('<callRoster>, feed, column 1 of 3, 9 of 24 wide')
+    expect(cap(container, S1).getAttribute('aria-label')).toBe(`<${S1}>, strip, column 2 of 3, 9 of 24 wide`)
+    expect(cap(container, F2).getAttribute('aria-label')).toBe(`<${F2}>, feed, column 3 of 3, 6 of 24 wide`)
+    // The selection is said by an attribute and a size badge, not by colour alone.
+    expect(cap(container, F2).hasAttribute('data-selected')).toBe(true)
+    expect(cap(container, F2).querySelector('.be-size')?.textContent).toBe('6 of 24')
+    expect(roster.hasAttribute('data-selected') || roster.querySelector('.be-size') != null).toBe(false)
+  })
+})
+
+describe('the cap’s keys', () => {
+  const setup = (over: Partial<BoardEditApi> = {}) => {
+    document.documentElement.dataset.viewport = 'lg'
+    const fns = calls()
+    const r = render(frame())
+    act(() => setBoardEditApi(editApi(fns, over)))
+    return { ...r, fns }
+  }
+  const at = { region: 'canvas', tier: 'lg', canvas: undefined }
+
+  it('Shift with an arrow asks for a width or a height step; Delete and Backspace ask to remove; Ctrl+Z and Ctrl+Shift+Z undo and redo', () => {
+    const { container, fns } = setup()
+    const c = cap(container, F1)
+    fireEvent.keyDown(c, { key: 'ArrowRight', shiftKey: true })
+    fireEvent.keyDown(c, { key: 'ArrowLeft', shiftKey: true })
+    expect(fns.widen.mock.calls).toEqual([[F1, 1, at], [F1, -1, at]])
+    fireEvent.keyDown(c, { key: 'ArrowDown', shiftKey: true })
+    fireEvent.keyDown(c, { key: 'ArrowUp', shiftKey: true })
+    expect(fns.heighten.mock.calls).toEqual([[F1, 1, at], [F1, -1, at]])
+    fireEvent.keyDown(c, { key: 'Delete' })
+    fireEvent.keyDown(c, { key: 'Backspace' })
+    expect(fns.remove.mock.calls).toEqual([[F1], [F1]])
+    fireEvent.keyDown(c, { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(c, { key: 'Z', ctrlKey: true, shiftKey: true })
+    fireEvent.keyDown(c, { key: 'z', metaKey: true })
+    expect([fns.undo.mock.calls.length, fns.redo.mock.calls.length]).toEqual([2, 1])
+    // A head widget's steps are asked for in the head.
+    fireEvent.keyDown(cap(container, F4), { key: 'ArrowRight', shiftKey: true })
+    expect(fns.widen).toHaveBeenLastCalledWith(F4, 1, { region: 'head', tier: 'lg', canvas: undefined })
+  })
+
+  it('a plain arrow moves the keyboard to the widget that way, by position, and asks for no edit', () => {
+    const { container, fns } = setup()
+    cap(container, 'callRoster').focus()
+    expect(fns.select).toHaveBeenLastCalledWith('callRoster')
+    fireEvent.keyDown(cap(container, 'callRoster'), { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(cap(container, S1))
+    fireEvent.keyDown(cap(container, S1), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(cap(container, F1))
+    fireEvent.keyDown(cap(container, F1), { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(cap(container, F2))
+    fireEvent.keyDown(cap(container, F2), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(cap(container, F3))
+    fireEvent.keyDown(cap(container, F3), { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(cap(container, S1))
+    // No neighbour that way: the keyboard stays.
+    fireEvent.keyDown(cap(container, 'callRoster'), { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(cap(container, S1))
+    expect([fns.widen, fns.heighten, fns.remove, fns.undo, fns.redo].some((f) => f.mock.calls.length > 0)).toBe(false)
+  })
+
+  it('binds nothing that operates the radio: Space, Enter, Esc, the F-keys, PgUp, PgDn, Ctrl+Y and the letters are not prevented and ask for nothing', () => {
+    const { container, fns } = setup()
+    const c = cap(container, F1)
+    const keys: Array<Partial<KeyboardEventInit>> = [
+      { key: ' ' }, { key: 'Enter' }, { key: 'Escape' }, { key: 'PageUp' }, { key: 'PageDown' }, { key: 'Tab' },
+      ...Array.from({ length: 12 }, (_, i) => ({ key: `F${i + 1}` })),
+      { key: 'y', ctrlKey: true }, { key: 'd', ctrlKey: true }, { key: 'o', ctrlKey: true }, { key: 'w', altKey: true }, { key: '1', ctrlKey: true }, { key: 'z' }, { key: 'a' },
+      { key: 'ArrowLeft', altKey: true }, { key: 'ArrowUp', ctrlKey: true }, { key: 'Delete', ctrlKey: true },
+    ]
+    for (const k of keys) expect(fireEvent.keyDown(c, k), `the cap prevented ${JSON.stringify(k)}`).toBe(true)
+    for (const [name, f] of Object.entries(fns)) if (name !== 'arranging') expect(f.mock.calls, `${name} was asked for`).toEqual([])
+  })
+
+  it('stops no key: every key pressed on a cap still reaches the window’s own handlers, Esc first of all', () => {
+    const { container } = setup()
+    const seen: string[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', onKey)
+    try {
+      const pressed = ['Escape', ' ', 'ArrowLeft', 'Delete', 'Backspace', 'F1', 'Enter']
+      for (const key of pressed) fireEvent.keyDown(cap(container, F1), { key })
+      fireEvent.keyDown(cap(container, F1), { key: 'z', ctrlKey: true })
+      fireEvent.keyDown(cap(container, F1), { key: 'ArrowRight', shiftKey: true })
+      expect(seen).toEqual([...pressed, 'z', 'ArrowRight'])
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
+  it('what is part of the screen has no ✕, and Delete does nothing on it; every other widget has a ✕ that asks to remove it', () => {
+    const { container, fns } = setup()
+    expect(cap(container, 'line').querySelector('button')).toBeNull()
+    fireEvent.keyDown(cap(container, 'line'), { key: 'Delete' })
+    fireEvent.keyDown(cap(container, 'line'), { key: 'Backspace' })
+    expect(fns.remove).not.toHaveBeenCalled()
+    const x = cap(container, F2).querySelector<HTMLButtonElement>('button')!
+    expect(x.getAttribute('aria-label')).toBe(`Remove <${F2}>`)
+    fireEvent.click(x)
+    expect(fns.remove.mock.calls).toEqual([[F2]])
+    // A key pressed on the ✕ is the button's, not the cap's.
+    fireEvent.keyDown(x, { key: 'Delete' })
+    expect(fns.remove).toHaveBeenCalledTimes(1)
+  })
+
+  it('paused (a transmission began): no cap offers a ✕, and says so', () => {
+    const { container } = setup({ paused: true })
+    expect(container.querySelector('.board-edit-cap button')).toBeNull()
+    expect(cap(container, F1).hasAttribute('data-paused')).toBe(true)
+  })
+})
+
+describe('neighbourOf', () => {
+  it('walks a stack before it leaves the cell, and lands on the last widget of a stack entered from below', () => {
+    const cells = resolveLayout(board().layouts, { tier: 'lg', width: null, fontPx: 13 }, sizingOf(CATALOG)).cells
+    expect(neighbourOf(cells, F1, 'up')).toBe(S1)
+    expect(neighbourOf(cells, S1, 'down')).toBe(F1)
+    expect(neighbourOf(cells, F3, 'up')).toBe(F2)
+    expect(neighbourOf(cells, F2, 'left')).toBe(S1)
+    expect(neighbourOf(cells, 'callRoster', 'right')).toBe(S1)
+    expect(neighbourOf(cells, 'callRoster', 'up')).toBeNull()
+    expect(neighbourOf(cells, 'nope', 'up')).toBeNull()
+  })
+})

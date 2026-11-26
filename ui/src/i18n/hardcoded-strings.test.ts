@@ -457,6 +457,11 @@ const MIGRATED = [
   // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.
   'components/BoardControl.tsx',
   'components/boardActions.ts',
+  // Edit mode (the session, the bar over the section tabs, the layer over a board): born migrated. The grip, the
+  // arrows and the ✕ are glyphs, each with its name in the catalogue.
+  'components/boardEditSession.ts',
+  'components/BoardEditBar.tsx',
+  'features/boards/BoardEditLayer.tsx',
   // Build your own contest (2026-11-14): born migrated — every string is a catalog key; the operator's
   // contest names and captions are data, mode names and WSJT-X's message names invariant tokens.
   'components/CustomContestBuilder.tsx',

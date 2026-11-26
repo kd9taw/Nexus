@@ -37,6 +37,10 @@
 //     above (features/boards/useDockPark). With room for both, the line's foot is the dock's top
 //     and the two cannot overlap. Only on a frame too short for both does the strip outrank the
 //     dock, and it is that hook, not the sheet, that writes the higher level there.
+//   · EDIT MODE ADDS NO BOX TO THE FRAME AND CHANGES NOTHING OF THE STRIP OR THE DOCK. The frame reads whether its
+//     board is being edited (features/boards/boardEditMode) and hands that to its head and its canvas, the only two
+//     parts that draw anything of it; the strip and the dock are the same elements with the same props in both
+//     states. `data-board-editing` says so for a test; no rule of the structural sheet reads it.
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.
@@ -47,6 +51,7 @@ import type { BoardTier, ResolvedItem } from './boardGrid'
 import { FRAMES, type OperatingFrameId } from './frames'
 import { useDockPark } from './useDockPark'
 import { useBoardWindow } from './useBoardWindow'
+import { useBoardEdit } from './boardEditMode'
 import { classifyViewport } from '../../useViewport'
 
 interface CanvasProps {
@@ -71,8 +76,9 @@ export type BoardFrameProps =
       strip: ReactElement
       /** The section's dock. Required. */
       dock: ReactElement
-      /** Store the head's fill height for a tier, in em (null: the factory value). Absent: no divider. */
-      onHeadFill?: (tier: BoardTier, em: number | null) => void
+      /** The head has its divider's box under it (BoardCanvas `BoardHead`): a divider while the board is edited, a
+       *  box that does nothing at every other time. Absent: no box, and the head's height is not the operator's. */
+      headDivider?: boolean
       /** HOLD THE ARRANGEMENT TO THE WINDOW'S WIDTH CLASS (Phone and CW): the frame's class, its head's and its
        *  canvas's layouts and the head's height are the window's, not the frame's own width's, so a side column
        *  opening beside the frame only narrows it: nothing re-arranges, the head keeps its height and Stop TX its
@@ -83,7 +89,7 @@ export type BoardFrameProps =
       frame: 'free'
       strip?: never
       dock?: never
-      onHeadFill?: never
+      headDivider?: never
       windowTier?: never
       /** Drawn inside another landmark (the side stage beside a cockpit): a plain box, since the page's
        *  `<main>` is the screen's. */
@@ -157,12 +163,15 @@ export function BoardFrame(props: BoardFrameProps) {
     return () => ro.disconnect()
   }, [ref, operating, tier])
   const board = props.board
+  // Edit mode, where it is this frame's board that is edited. A free frame is not edited here.
+  const editing = useBoardEdit(props.frame)
+  const edit = operating ? editing : null
   const info = useMemo<FrameInfo>(() => {
     const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
     return { tier, width: win.width, widgets: new Set(ids), fold }
   }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel, windowTier: props.windowTier === true }
-  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} />
+  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} />
   if (props.frame === 'free') {
     const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined, 'data-highlight': props.highlight }
     const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
@@ -177,10 +186,12 @@ export function BoardFrame(props: BoardFrameProps) {
     )
   }
   return (
-    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined} data-highlight={props.highlight}>
-      {/* Keyed by the board: a board with a head after one without measures its own head from the start. */}
+    <main className="board-frame" ref={ref} data-frame={spec.id} data-frame-kind={spec.kind} data-frame-tier={tier ?? undefined} data-highlight={props.highlight} data-board-editing={edit ? '' : undefined}>
+      {/* Keyed by the board, so a board with a head after one without measures its own head from the start; a copy
+          has its factory board's key (`base`), so the first change to a factory board remounts nothing above the
+          transmit strip (the waterfall keeps its picture, a menu's ids stay). */}
       <FrameCtx.Provider value={info}>
-        <BoardHead key={props.board.id} {...region} onHeadFill={props.onHeadFill} />
+        <BoardHead key={props.board.base ?? props.board.id} {...region} edit={edit} divider={props.headDivider === true} />
         {props.strip}
         {canvas}
         {props.dock}

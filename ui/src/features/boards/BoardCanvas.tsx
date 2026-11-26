@@ -24,7 +24,13 @@
 //     tabindex), arrows move and wrap, Home and End jump, and the shown tab follows the focus. A cell
 //     tabbed at one width class and stacked at another is the same tree with the tab list's place held
 //     empty, so the switch between the two remounts none of its widgets.
-import { useEffect, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+//   · EDIT MODE ADDS A CAP TO EACH WIDGET FRAME AND REMOUNTS NOTHING (`edit`, features/boards/BoardEditLayer): the
+//     cap is one more child after the widget, so the widget is the same element in the same place in both states.
+//   · THE HEAD'S HEIGHT CHANGES ONLY IN EDIT MODE, ON THE DROP, AND NEVER ON THE AIR. The divider under the head is
+//     a divider only while the board is being edited and nothing is paused; at every other time the same box
+//     stands there and does nothing, so the transmit strip is at the same place in both states. A drag paints
+//     nothing: the height is asked for once, on release, and the owner of edit mode decides (boardEditMode).
+import { useEffect, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
@@ -33,6 +39,8 @@ import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
 import { useShownTab } from './boardTabs'
+import { BoardEditCap, BoardEditGuide, type RegionEdit } from './BoardEditLayer'
+import type { BoardEditApi } from './boardEditMode'
 
 /** What a widget is handed: itself in its stack, the cell it stands in, and its own settings. Never
  *  a size. */
@@ -132,7 +140,7 @@ function CellStack({
 }
 
 /** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */
-function Cells({ resolved, safe, renderWidget, tabLabel }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode }) {
+function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode; edit?: RegionEdit | null }) {
   return (
     <>
       {resolved.cells.map((cell) => {
@@ -150,6 +158,7 @@ function Cells({ resolved, safe, renderWidget, tabLabel }: { resolved: ReturnTyp
             {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
           >
             {renderWidget({ item, cell, settings: safe?.settings?.[item.key] })}
+            {edit ? <BoardEditCap item={item} cell={cell} edit={edit} /> : null}
           </div>
         )
         return (
@@ -174,6 +183,15 @@ function useSafeBoard(board: Board, catalog: BoardCatalog, frame: FrameId, facto
 
 const defaultTabLabel = (item: ResolvedItem) => item.key
 
+/** What a region hands its caps while its board is edited (BoardEditLayer `RegionEdit`), or null. */
+function useRegionEdit(edit: BoardEditApi | null | undefined, region: 'head' | 'canvas', resolved: ReturnType<typeof resolveLayout>, win: BoardWindow, catalog: BoardCatalog): RegionEdit | null {
+  return useMemo(() => {
+    if (!edit || !resolved.tier) return null
+    const canvas = region === 'canvas' && win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
+    return { api: edit, at: { region, tier: resolved.tier, canvas }, resolved, permanent: (w: string) => catalog.get(w)?.permanent === true }
+  }, [edit, region, resolved, win.width, win.fontPx, catalog])
+}
+
 /** A region's window with its tier held to the window's class, where the frame asks (`BoardWindow.hold`). */
 function useHeldWindow(win: BoardWindow, hold: boolean): BoardWindow {
   return useMemo(() => (hold && win.tier ? { ...win, hold: win.tier } : win), [win, hold])
@@ -188,7 +206,10 @@ export function BoardCanvas({
   tabLabel = defaultTabLabel,
   onTier,
   windowTier = false,
+  edit = null,
 }: {
+  /** The board is being edited (features/boards/boardEditMode): each widget gets its cap, the canvas its guide. */
+  edit?: BoardEditApi | null
   /** The frame this canvas stands in. A board made for another frame is not drawn: the canvas is
    *  empty, so a sender's board can never be shown where its senders may not stand. */
   frame: FrameId
@@ -216,9 +237,15 @@ export function BoardCanvas({
   useEffect(() => {
     onTier?.(resolved.tier)
   }, [onTier, resolved.tier])
+  const arranging = edit?.arranging
+  useEffect(() => {
+    arranging?.(resolved.tier)
+  }, [arranging, resolved.tier])
+  const region = useRegionEdit(edit, 'canvas', resolved, win, catalog)
   return (
     <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
-      <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} />
+      <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
+      {region ? <BoardEditGuide /> : null}
     </div>
   )
 }
@@ -238,9 +265,8 @@ export function headFillCap(tier: BoardTier | null): number {
  * or a contact, because Stop TX stands right under it; a widget in the head keeps its height fixed
  * for a given width.
  *
- * Its divider (`onHeadFill`) is the frame's seam under the head: it drags the fill height, writes it
- * live as `--board-head-fill`, and hands the host the em to store for this tier (null: the factory
- * value back). Without `onHeadFill`, or with no sharing row, there is no divider.
+ * Its divider is the frame's seam under the head (see the header: live in edit mode only, applied on the drop).
+ * With no sharing row there is none.
  */
 export function BoardHead({
   frame,
@@ -249,8 +275,9 @@ export function BoardHead({
   catalog,
   renderWidget,
   tabLabel = defaultTabLabel,
-  onHeadFill,
   windowTier = false,
+  edit = null,
+  divider = false,
 }: {
   frame: FrameId
   board: Board
@@ -258,8 +285,11 @@ export function BoardHead({
   catalog: BoardCatalog
   renderWidget: (ctx: BoardItemContext) => ReactNode
   tabLabel?: (item: ResolvedItem) => ReactNode
-  onHeadFill?: (tier: BoardTier, em: number | null) => void
   windowTier?: boolean
+  /** The board is being edited (see the header): the widgets get their caps and the divider is live. */
+  edit?: BoardEditApi | null
+  /** The head has its divider's box (see the header). */
+  divider?: boolean
 }) {
   const { ref, win: own } = useBoardWindow<HTMLDivElement>()
   const win = useHeldWindow(own, windowTier)
@@ -268,15 +298,23 @@ export function BoardHead({
   const tier = resolved.tier
   const em = safe ? headFillEm(safe, tier) : 0
   const cap = headFillCap(tier)
+  const region = useRegionEdit(edit, 'head', resolved, win, catalog)
   if (!safe?.head || resolved.cells.length === 0) return null
   const style = { ...gridStyle(resolved), '--board-head-fill': `${em}em`, '--board-head-fill-cap': String(cap) } as CSSProperties
   const fills = resolved.rowTemplate.includes(HEAD_FILL_ROW)
   return (
     <>
       <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} style={style}>
-        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} />
+        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       </div>
-      {onHeadFill && fills && tier ? <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} onCommit={(v) => onHeadFill(tier, v)} /> : null}
+      {divider && fills && tier ? (
+        edit && !edit.paused ? (
+          <HeadSeam em={em} cap={cap} fontPx={win.fontPx} onCommit={(v) => edit.headFill(tier, v)} />
+        ) : (
+          // The divider's own box, doing nothing (see the header): the strip under it stands where it does in edit mode.
+          <div className="pane-splitter horizontal board-head-seam" aria-hidden="true" data-rest="" style={{ cursor: 'default', pointerEvents: 'none' }} />
+        )
+      ) : null}
     </>
   )
 }
@@ -287,12 +325,12 @@ function vhEff(): number {
   return Number.isFinite(v) && v > 0 ? v : window.innerHeight
 }
 
-/** The divider under the head: the head's fill height, in px on screen, stored in em. */
-function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
+/** The divider under the head, in edit mode: the head's fill height, in px on screen, asked for in em on release.
+ *  It paints nothing while it is dragged: the head, and the transmit strip under it, move once, on the drop. */
+function HeadSeam({ em, cap, fontPx, onCommit }: { em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
   const min = HEAD_FILL_MIN_EM * fontPx
   const max = Math.max(min, cap * vhEff())
   const value = Math.min(max, Math.max(min, em * fontPx))
-  const paint = (px: number) => head.current?.style.setProperty('--board-head-fill', `${Math.round((px / fontPx) * 100) / 100}em`)
   return (
     <PaneSeam
       axis="y"
@@ -301,10 +339,10 @@ function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDiv
       min={min}
       max={max}
       grows={1}
-      onPaint={paint}
+      onPaint={() => {}}
       onCommit={(px: number) => onCommit(Math.round((px / fontPx) * 100) / 100)}
       onReset={() => onCommit(null)}
-      onCancel={() => paint(value)}
+      onCancel={() => {}}
       label={t('board.head.seam.label')}
     />
   )

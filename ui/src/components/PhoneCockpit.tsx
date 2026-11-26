@@ -3926,7 +3926,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       return els.length > 0 ? <div className="radio-frame-boxes">{els}</div> : null
     })(),
   }
-  const [headFill, setHeadFill] = useHeadFill(PHONE_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(PHONE_HEAD_FILL_KEY)
   // WHAT IS ON THE BOARD: the factory board, less the panes the cockpit cannot build now and the ones the operator
   // ticked off in ⊞ Panels (`PHONE_FRAME_TICKS`). The ticks are read HERE and nowhere in what the cockpit hands over.
   const hiddenReadouts = readouts.hidden
@@ -4018,7 +4018,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderRadioWidget(ctx, 'phone')}
           tabLabel={radioTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={renderTxStrip(
             <>
               {splitEl}

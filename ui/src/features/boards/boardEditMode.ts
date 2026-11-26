@@ -1,0 +1,69 @@
+// EDIT MODE, AS A FRAME SEES IT — whether the board a frame draws is being edited, and what the edit layer may ask
+// for. One per window (the codebase's store pattern: module state, listeners, useSyncExternalStore). The frame and
+// its layer read this and nothing else: what an edit does to a board, whether it may be done now, and where it is
+// saved are the owner's (components/boardEditSession), which publishes this object and replaces it on every change.
+//
+// WHAT IT GUARANTEES
+//   · NOTHING HERE NAMES THE TRANSMIT STRIP OR THE DOCK. Every request is about a widget of the board, by its key,
+//     in one of the board's two regions (the head, the canvas): there is no request a strip or a dock control
+//     could be the subject of.
+//   · A REQUEST IS A REQUEST. The layer never changes a board; the owner decides, at the moment it is asked, and
+//     refuses with its reason while a transmission is on the air or a contest holds the boards.
+import { useSyncExternalStore } from 'react'
+import type { BoardTier } from './boardGrid'
+import type { BoardRegion } from './boardEdit'
+import type { FrameId } from './frames'
+
+/** Where on screen a request was made: the region, the size class it draws, and the canvas's measured size. */
+export interface BoardEditAt {
+  region: BoardRegion
+  tier: BoardTier
+  canvas?: { widthPx: number; fontPx: number }
+}
+
+export interface BoardEditApi {
+  /** The frame whose board is being edited. */
+  frame: FrameId
+  /** Nothing is applied now (on the air, a contest's lock): the handles are quiet. */
+  paused: boolean
+  /** The selected widget's key. */
+  selected: string | null
+  /** A widget's name in the operator's words. */
+  nameOf: (widget: string) => string
+  select: (key: string | null) => void
+  /** Take a widget off the board, with its Undo line. */
+  remove: (key: string) => void
+  /** One guide unit wider (`units` > 0) or narrower for the widget's column. */
+  widen: (key: string, units: number, at: BoardEditAt) => void
+  /** One step taller (`steps` > 0) or shorter for a feed in its stack. */
+  heighten: (key: string, steps: number, at: BoardEditAt) => void
+  /** The head's height at a size, in em (null: the factory height). */
+  headFill: (tier: BoardTier, em: number | null) => void
+  undo: () => void
+  redo: () => void
+  /** The canvas says which size class it draws, so the bar can name it. */
+  arranging: (tier: BoardTier | null) => void
+}
+
+let api: BoardEditApi | null = null
+const listeners = new Set<() => void>()
+
+/** The owner's side: edit mode as it is now, or null where no board is being edited. */
+export function setBoardEditApi(next: BoardEditApi | null): void {
+  if (next === api) return
+  api = next
+  for (const l of [...listeners]) l()
+}
+
+function subscribe(l: () => void): () => void {
+  listeners.add(l)
+  return () => {
+    listeners.delete(l)
+  }
+}
+
+/** A frame's side: edit mode, where it is this frame's board that is being edited. */
+export function useBoardEdit(frame: FrameId): BoardEditApi | null {
+  const now = useSyncExternalStore(subscribe, () => api, () => null)
+  return now && now.frame === frame ? now : null
+}
