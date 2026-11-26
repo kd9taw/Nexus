@@ -246,6 +246,7 @@ async function run([size, zoom, tall], board, css = null, states = STATES) {
 }
 
 /** Tx 6's 22 characters and the standard rows, in one window: what is cut, or ''. */
+// A width probe of Tx 6's 22-character limit, not a message: it is no valid directed CQ (its last word is no grid).
 const TX6_FULL = 'CQ POTA KD9TAW/P EN52X'
 async function tx6Room(size, css = null) {
   const p = await openPage(size, 1, false, 'empty', css)

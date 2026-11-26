@@ -242,3 +242,38 @@ fn every_word_on_the_chip_goes_out_as_a_standard_cq() {
         );
     }
 }
+
+/// ⛔ A NEW CQ WORD NEVER CUTS INTO AN OVER. WSJT-X's `on_tx6_editingFinished` sets no restart: the
+/// word goes out at the next CQ, never by switching the over on the air. So on a run with TX on and
+/// an over keyed, neither a pick nor an activation's switch asks for a mid-over switch
+/// (`take_ft_restart`) or an immediate key (`take_immediate_tx`).
+#[test]
+fn a_new_cq_word_never_restarts_or_keys_an_over() {
+    let mut e = station();
+    e.start_cq_as_typed("CQ W8NET EN91").expect("a run");
+    e.set_tx_enabled_by_operator(true);
+    assert_eq!(
+        keyed(&mut e, 0).as_deref(),
+        Some("CQ W8NET EN91"),
+        "premise: an over keyed"
+    );
+    let _ = (e.take_ft_restart(), e.take_immediate_tx());
+    e.set_cq_type(Some("DX")).expect("picked mid-over");
+    assert!(!e.take_ft_restart(), "a pick asks for no mid-over switch");
+    assert!(!e.take_immediate_tx(), "a pick keys nothing now");
+    e.set_activation("POTA", "US-1234", vec![])
+        .expect("started");
+    assert!(
+        !e.take_ft_restart(),
+        "an activation's switch asks for no mid-over switch"
+    );
+    assert!(
+        !e.take_immediate_tx(),
+        "an activation's switch keys nothing now"
+    );
+    assert_eq!(
+        keyed(&mut e, 2).as_deref(),
+        Some("CQ POTA W8NET EN91"),
+        "the next CQ carries it"
+    );
+}
