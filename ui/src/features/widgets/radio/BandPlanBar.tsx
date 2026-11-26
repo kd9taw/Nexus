@@ -50,10 +50,14 @@ export interface BandPlanBarProps {
   /** Draw only this stretch of the band, to scale (the CW screen's display, while the dial is in the CW
    *  segment): the segments, the hatching and the carets are cut to it. Absent: the whole band. */
   view?: { lo: number; hi: number } | null
+  /** The band's own edges, for a band this plan table does not cover (6 m, 2 m): the bar is then drawn to
+   *  scale across them with the carets and the frequencies and no segment. Absent: such a band says it has no plan. */
+  range?: { lo: number; hi: number } | null
 }
 
-export function BandPlanBar({ band, lines, dialMhz, txMhz, privileges, dialBlocked, dialTitle, view }: BandPlanBarProps) {
-  const plan = bandPlanFor(band, lines)
+export function BandPlanBar({ band, lines, dialMhz, txMhz, privileges, dialBlocked, dialTitle, view, range }: BandPlanBarProps) {
+  const table = bandPlanFor(band, lines)
+  const plan = table ?? (range ? { lo: range.lo, hi: range.hi, segments: [] } : null)
   if (!plan) return <div className="rw-plan rw-plan-none">{t('radioWidgets.plan.none')}</div>
   const lo = view ? Math.max(plan.lo, view.lo) : plan.lo
   const hi = view ? Math.min(plan.hi, view.hi) : plan.hi
@@ -65,7 +69,7 @@ export function BandPlanBar({ band, lines, dialMhz, txMhz, privileges, dialBlock
   const cut = (a: number, b: number): [number, number] | null => (Math.min(b, hi) > Math.max(a, lo) ? [Math.max(a, lo), Math.min(b, hi)] : null)
   const width = ([a, b]: [number, number]) => `${(((b - a) / span) * 100).toFixed(4)}%`
   return (
-    <div className="rw-plan" title={lines === 'fcc' ? t('radioWidgets.plan.guide.fcc') : t('radioWidgets.plan.guide.iaru')}>
+    <div className="rw-plan" title={!table ? t('radioWidgets.plan.none') : lines === 'fcc' ? t('radioWidgets.plan.guide.fcc') : t('radioWidgets.plan.guide.iaru')}>
       <div className="rw-plan-segs">
         {plan.segments.map((s) => {
           const part = cut(s.lo, s.hi)
@@ -77,7 +81,7 @@ export function BandPlanBar({ band, lines, dialMhz, txMhz, privileges, dialBlock
             )
           )
         })}
-        {hatchedSpans(plan, privileges).map(([a, b]) => {
+        {(table ? hatchedSpans(table, privileges) : []).map(([a, b]) => {
           const part = cut(a, b)
           return part && <span key={a} className="rw-plan-hatch" title={t('radioWidgets.plan.hatched')} style={{ left: at(part[0]), width: width(part) }} />
         })}

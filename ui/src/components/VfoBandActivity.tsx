@@ -9,20 +9,26 @@
 //   · THE BAR STAYS READABLE. The markers stand in a lane of their own on top of the bar, so the three
 //     segments keep their tints and their printed names; the dial's caret runs through both.
 //   · NEVER UNREADABLE. Stations closer together than a marker's width stand as one marker with their
-//     count, in the colour of the most wanted among them; it opens a list of them, each working its own
-//     station. So the lane holds a bounded number of buttons however busy the band is.
+//     count, in the colour of the most wanted among them; it opens a list of them, the needed ones first,
+//     each working its own station. So the lane holds a bounded number of buttons however busy the band
+//     is, and the list is no taller than the window (it scrolls).
+//   · THE SAME PARTS ON EVERY BAND: the lane, the bar, the line under it. A band the plan table does not
+//     cover (6 m, 2 m) is drawn across its own edges with its stations; off the ham bands the lane is
+//     empty and the bar says so. So a band change never changes the display's height.
 //   · THE KEYBOARD. The lane is one Tab stop; Left and Right (Home, End) move along the markers and Enter
 //     is the click. The station under the pointer or the keyboard is spelled out in the line under the bar.
 //   · VFO B's DISPLAY IS VFO B's BAND: where the rig transmits in split, when that is another band.
 //   · ON CW THE DISPLAY IS THE CW SEGMENT while that dial is in it (as the CW Band activity strip was), so the
 //     CW stations have the display's whole width; tuned above it, the display is the whole band again.
+//     A CW station above the segment is kept and counted: it stands at the display's upper edge.
 //   · NOTHING HERE TRANSMITS. A marker tunes and fills the log, as the strip's flag did.
 //
 // The band and mode names, the frequencies and a spot's own words are not catalogue strings (BandStrip's
 // header says which and why); every other word comes from the catalogue, through keys the strip already has.
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import type { AppSnapshot, FieldDayStatus, NeedTag, RadioStatus, SpotRow } from '../types'
-import { bandLabelForMhz } from '../band'
+import { bandLabelForMhz, bandRangeForLabel } from '../band'
 import { useWheelTune } from '../useWheelTune'
 import { useContestSpotMarker } from '../features/contestSpotMarks'
 import { usePrivilegeSpans } from '../spectrum/usePrivilegeSpans'
@@ -62,7 +68,8 @@ export function groupMarkers<T>(spots: readonly T[], frac: (s: T) => number, wid
     }
   }
   // One station stands at its own frequency. Several stand at the middle of the `gapPx` they were gathered
-  // from, so two markers side by side never overlap, whatever their stations' spread.
+  // from, so two counted markers side by side never overlap, whatever their stations' spread (a single
+  // station's pin right beside a counted marker may touch it by a pixel or two).
   for (const g of out) g.at = g.members.length === 1 || widthPx <= 0 ? frac(g.members[0]) : Math.min(1, frac(g.members[0]) + gapPx / 2 / widthPx)
   return out
 }
@@ -71,6 +78,41 @@ export function groupMarkers<T>(spots: readonly T[], frac: (s: T) => number, wid
 const rank = (need: NeedTag | undefined) => {
   const i = need ? LEGEND_NEEDS.indexOf(need) : -1
   return i < 0 ? LEGEND_NEEDS.length : i
+}
+
+/** The colour key, under its button. Portaled to the document, so no panel or board cell can clip it; it
+ *  re-applies the app's zoom as every portaled surface does. A press outside it, a scroll or a resize closes it. */
+function LegendPopover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }) {
+  const el = useRef<HTMLDivElement | null>(null)
+  const [at, setAt] = useState<{ top: number; right: number; maxWidth: number } | null>(null)
+  useLayoutEffect(() => {
+    const r = anchor.getBoundingClientRect()
+    const h = el.current?.getBoundingClientRect().height ?? 0
+    // Under the button; above it where the window has no room below.
+    const top = r.bottom + 4 + h > window.innerHeight - 8 && r.top - 4 - h >= 8 ? r.top - 4 - h : r.bottom + 4
+    setAt({ top, right: Math.max(8, window.innerWidth - r.right), maxWidth: Math.max(160, window.innerWidth - 16) })
+    const outside = (e: Event) => {
+      if (e.target instanceof Node && (anchor.contains(e.target) || el.current?.contains(e.target))) return
+      onClose()
+    }
+    window.addEventListener('resize', onClose)
+    document.addEventListener('scroll', onClose, true)
+    document.addEventListener('pointerdown', outside, true)
+    return () => {
+      window.removeEventListener('resize', onClose)
+      document.removeEventListener('scroll', onClose, true)
+      document.removeEventListener('pointerdown', outside, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor])
+  return createPortal(
+    <div ref={el} className="ui-menu vfo-act-legend" style={{ position: 'fixed', top: at?.top ?? 0, right: at?.right ?? 0, maxWidth: at?.maxWidth, visibility: at ? undefined : 'hidden' }}>
+      <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
+        <SpotLegend />
+      </div>
+    </div>,
+    document.body,
+  )
 }
 
 const SSB = 'SSB'
@@ -112,10 +154,12 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
   // plan, there is no second band to show and it is the dial's.
   const band = (sub && splitTx != null && bandLabelForMhz(splitTx)) || radio.band
   const whole = lines ? bandPlanFor(band, lines) : null
+  // A band the plan table does not cover: its own edges, as the Band activity strip drew it.
+  const range = whole ?? bandRangeForLabel(band)
   // CW: the band's CW segment alone while this dial is in it; the whole band otherwise.
   const here = sub && splitTx != null ? splitTx : radio.dialMhz
   const cwSeg = spotMode === 'CW' ? whole?.segments.find((s) => s.kind === 'cw' && here >= s.lo && here <= s.hi) : undefined
-  const plan = whole ? { lo: cwSeg?.lo ?? whole.lo, hi: cwSeg?.hi ?? whole.hi } : null
+  const plan = range ? { lo: cwSeg?.lo ?? range.lo, hi: cwSeg?.hi ?? range.hi } : null
 
   const box = useRef<HTMLDivElement | null>(null)
   const lane = useRef<HTMLDivElement | null>(null)
@@ -129,7 +173,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
     const ro = new ResizeObserver(read)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [plan != null && markers])
+  }, [markers])
   useWheelTune(box, { dialMhz: radio.dialMhz, sideband: radio.sideband || 'USB', enabled: !sub && tuneEnabled === true, stepHz: stepHz ?? 1000, sensitivity: wheelSensitivity, onSnap })
 
   // The station under the pointer or the keyboard, spelled out in the line under the bar.
@@ -137,12 +181,15 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
   // The lane's one Tab stop: the marker the keyboard was last on (by its key), else the first.
   const [stop, setStop] = useState<string | null>(null)
   const [legend, setLegend] = useState(false)
+  const legendBtn = useRef<HTMLButtonElement | null>(null)
 
   if (!lines) return null
 
-  const onBand = markers && plan ? [...spots, ...(tciSpots ?? [])].filter((s) => s.mode === spotMode && s.band === band && s.freqMhz >= plan.lo && s.freqMhz <= plan.hi) : []
+  // Every station of this band and mode, as the strip counted them: one outside what is drawn (CW zoomed to
+  // its segment, a station above it) stands at the edge it is beyond.
+  const onBand = markers && plan ? [...spots, ...(tciSpots ?? [])].filter((s) => s.mode === spotMode && s.band === band) : []
   const flags = onBand.map((s) => ({ s, ...spotFlag(s, { needByCall, typeByCall, marker }) }))
-  const groups = plan ? groupMarkers(flags, (f) => (f.s.freqMhz - plan.lo) / (plan.hi - plan.lo), width || UNMEASURED_PX) : []
+  const groups = plan ? groupMarkers(flags, (f) => Math.min(1, Math.max(0, (f.s.freqMhz - plan.lo) / (plan.hi - plan.lo))), width || UNMEASURED_PX) : []
   const act = (s: SpotRow) => {
     // ⛔ A program's spot only tunes: never the Work, whatever it names.
     if (s.tci != null) onTciSpot?.(s)
@@ -169,9 +216,16 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
     : t('bandStrip.empty.none', { mode: modeLabel, band })
 
   return (
-    <div ref={box} className="vfo-act" data-lane={plan && markers ? '' : undefined}>
-      {plan && markers && (
-        <div ref={lane} className="vfo-act-lane" role="group" aria-label={`${t('phone.pane.bandActivity.title')}: ${count}`} onKeyDown={onKey}>
+    <div ref={box} className="vfo-act" data-lane={markers ? '' : undefined}>
+      {markers && (
+        <div
+          ref={lane}
+          className="vfo-act-lane"
+          role="group"
+          aria-label={`${t('phone.pane.bandActivity.title')}: ${count}`}
+          title={plan ? t(!sub && tuneEnabled === true ? 'bandStrip.track.title.tunable' : 'bandStrip.track.title', { band, lo: plan.lo.toFixed(3), hi: plan.hi.toFixed(3) }) : undefined}
+          onKeyDown={onKey}
+        >
           {groups.map((g) => {
             const lead = g.members[0]
             const left = `${(g.at * 100).toFixed(4)}%`
@@ -235,7 +289,11 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
                     <span className="vfo-act-pin">{g.members.length}</span>
                   </button>
                 }
-                items={g.members.map((m) => ({ label: m.s.call, hint: m.detail.slice(m.s.call.length).replace(/^ · /, ''), title: m.tip, onSelect: () => act(m.s) }))}
+                // The needed stations first, most wanted on top (the sort keeps the rest in frequency order), each
+                // row with its need colour beside the call.
+                items={[...g.members]
+                  .sort((a, b) => rank(a.need) - rank(b.need))
+                  .map((m) => ({ label: m.s.call, icon: <span className={`vfo-act-dot${m.needCls}${m.dimCls}`} />, hint: m.detail.slice(m.s.call.length).replace(/^ · /, ''), title: m.tip, onSelect: () => act(m.s) }))}
               />
             )
           })}
@@ -248,16 +306,17 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
         txMhz={splitTx}
         privileges={privileges}
         view={cwSeg ? plan : null}
+        range={range}
         dialBlocked={!sub && !radio.txAllowed}
         dialTitle={sub ? undefined : radio.txAllowed ? t('bandStrip.dial.title', { freq: radio.dialMhz.toFixed(3) }) : t('bandStrip.dial.title.blocked', { freq: radio.dialMhz.toFixed(3) })}
       />
-      {(markers || !plan) && (
+      {markers && (
         <div className="vfo-act-foot">
           <span className="vfo-act-read" data-hot={hot != null ? '' : undefined}>
             {hot ?? count}
           </span>
-          {!sub && markers && plan && (
-            <button type="button" className={`bandstrip-legend-toggle${legend ? ' on' : ''}`} onClick={() => setLegend((v) => !v)} onBlur={() => setLegend(false)} onKeyDown={(e) => e.key === 'Escape' && setLegend(false)} title={t('bandStrip.legend.title')} aria-pressed={legend}>
+          {!sub && (
+            <button ref={legendBtn} type="button" className={`bandstrip-legend-toggle${legend ? ' on' : ''}`} onClick={() => setLegend((v) => !v)} onKeyDown={(e) => e.key === 'Escape' && setLegend(false)} title={t('bandStrip.legend.title')} aria-pressed={legend}>
               {t('bandStrip.legend.label')}
             </button>
           )}
@@ -266,11 +325,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
               {t('bandStrip.popout.label')}
             </button>
           )}
-          {legend && (
-            <div className="vfo-act-legend">
-              <SpotLegend />
-            </div>
-          )}
+          {legend && legendBtn.current && <LegendPopover anchor={legendBtn.current} onClose={() => setLegend(false)} />}
         </div>
       )}
     </div>

@@ -906,14 +906,17 @@ button.rw-band {
 /* ── Band activity on a dial's band display (components/VfoBandActivity) ───────────────────────
    The band's spotted stations, as markers in a lane of their own on top of the band-plan bar, so the bar's three
    tints and printed names stay as they are. COLOUR HERE MEANS THE NEED: a marker is the colour the Band activity
-   strip gave that station (the `need-*` classes set --need-color; a station nothing colours is the strip's plain
-   spot colour). The lane, the line under the bar and its two buttons are neutral. */
+   strip gave that station (the `need-*` classes set --need-color). A station nothing colours is the dim text
+   colour: neutral, and never the readout colour of the dial's caret beside it. The lane, the line under the bar
+   and its two buttons are neutral. */
 .vfo-act {
   position: relative;
   min-width: 0;
 }
 .vfo-act-lane {
   position: relative;
+  /* Over the dial's carets, so a caret never hides a marker's count; the carets still show in the bar and below it. */
+  z-index: 1;
   height: 16px;
   font-size: var(--fs-micro, 11px);
 }
@@ -927,7 +930,7 @@ button.rw-band {
   border: 0;
   background: transparent;
   cursor: pointer;
-  --mark-color: var(--need-color, var(--accent));
+  --mark-color: var(--need-color, var(--text-dim));
 }
 /* The pin: a bar from the lane's top down to the band-plan bar; wider for a station that is needed. */
 .vfo-act-pin {
@@ -965,14 +968,18 @@ button.rw-band {
 .vfo-act-mark.is-cluster .vfo-act-pin {
   top: 1px;
   bottom: 1px;
-  width: 16px;
+  /* Two digits fit the round marker; three widen it. */
+  width: auto;
+  min-width: 16px;
+  padding: 0 2px;
+  box-sizing: border-box;
   border-radius: 8px;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 800;
   line-height: 14px;
   text-align: center;
-  color: var(--accent-ink);
+  color: var(--bg);
 }
 .vfo-act-mark.is-cluster[class*='need-'] .vfo-act-pin,
 .vfo-act-mark.is-cluster.pota-dim .vfo-act-pin {
@@ -999,14 +1006,14 @@ button.rw-band {
 .vfo-act-mark:focus-visible {
   outline: none;
 }
-/* The call, over the marker under the pointer or the keyboard. */
+/* The call of the marker under the pointer or the keyboard: under the bar, over its frequencies, so it never
+   covers the dial's digits above the lane. */
 .vfo-act-call {
   display: none;
   position: absolute;
-  bottom: 100%;
+  top: calc(100% + 19px);
   left: 50%;
   transform: translateX(-50%);
-  margin-bottom: 3px;
   padding: 1px 5px;
   border-radius: var(--radius-sm);
   background: var(--text);
@@ -1040,6 +1047,11 @@ button.rw-band {
   height: calc(1.9em + 16px);
   pointer-events: none;
 }
+/* A band with no plan and no edges (off the ham bands): the words stand where the bar and its frequencies do,
+   at their height, so the display is one height on every band. */
+.vfo-act .rw-plan-none {
+  min-height: 2.9em;
+}
 .vfo-act .rw-plan-caret[data-blocked] {
   background: var(--state-weak);
 }
@@ -1068,16 +1080,24 @@ button.rw-band {
   flex: none;
   margin-left: 0;
 }
-.vfo-act-legend {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 5;
-  max-width: 100%;
-  background: var(--bg-elev-2);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--elev-3);
+/* The colour key: portaled to the document (VfoBandActivity `LegendPopover`), on the menu's surface. */
+.ui-menu.vfo-act-legend {
+  min-width: 0;
 }
 .vfo-act-legend .spot-legend {
   margin: 0;
+  border: 0;
+}
+/* The list of a marker of several stations: no taller than the room the window has for it; it scrolls. */
+.ui-menu.vfo-act-menu {
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+}
+/* A row's need colour, beside its call; a station nothing colours has an empty place there. */
+.vfo-act-dot {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--need-color, transparent);
 }

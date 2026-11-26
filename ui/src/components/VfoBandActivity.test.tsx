@@ -8,7 +8,7 @@
 // VFO B's display is the band the rig transmits on in split; CW's display is the CW segment while the dial is
 // in it; and with the ⊞ Panels tick off the bar stands alone.
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
-import { render, fireEvent, cleanup, screen, within } from '@testing-library/react'
+import { render, fireEvent, cleanup, screen, waitFor, within } from '@testing-library/react'
 import type { NeedTag, RadioStatus, SpotRow } from '../types'
 
 vi.mock('../api', async (importOriginal) => ({
@@ -159,7 +159,7 @@ describe('stations too close to tell apart', () => {
     cluster.focus()
     fireEvent.keyDown(cluster, { key: 'Enter' })
     const menu = await screen.findByRole('menu')
-    expect(within(menu).getAllByRole('menuitem').map((i) => i.querySelector('.ui-menu-label')?.textContent)).toEqual(['ZL2AA', 'W7POT', 'EA8DX'])
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.querySelector('.ui-menu-label')?.textContent)).toEqual(['EA8DX', 'W7POT', 'ZL2AA'])
     fireEvent.click(within(menu).getByRole('menuitem', { name: /W7POT/ }))
     expect(onWorkSpot).toHaveBeenCalledTimes(1)
     expect(onWorkSpot.mock.calls[0][0]).toBe(b)
@@ -190,5 +190,107 @@ describe('VFO B and CW', () => {
     const above = render(<VfoBandActivity {...base} spotMode="CW" radio={radio({ dialMhz: 14.2, operatingMode: 'cw' })} spots={spots} />)
     expect(left(markFor(above.container, 'K3LR'))).toBeCloseTo(10, 3)
     expect([...above.container.querySelectorAll('.rw-plan-seg')].map((s) => s.getAttribute('data-kind'))).toEqual(['cw', 'data', 'phone'])
+  })
+})
+
+describe('every band, busy or empty, on the plan table or off it', () => {
+  /** What the display is built of, top to bottom: the same on every band, so a band change never changes its height. */
+  const parts = (root: HTMLElement) => [...root.querySelector('.vfo-act')!.children].map((c) => c.className.split(' ')[0])
+
+  it('a band the plan table does not cover (6 m) still shows its stations, to scale across the band’s own edges', () => {
+    const six = spot({ call: 'K6SIX', band: '6m', freqMhz: 51 })
+    const { container } = render(<VfoBandActivity {...base} radio={radio({ band: '6m', dialMhz: 50.125 })} spots={[six, spot({ call: 'ON20' })]} />)
+    expect(marks(container).map((m) => m.getAttribute('aria-label'))).toEqual(['K6SIX'])
+    expect(left(markFor(container, 'K6SIX'))).toBeCloseTo(25, 3)
+    expect(container.querySelector('.rw-plan-segs'), 'the bar is drawn, with no segment the table does not know').not.toBeNull()
+    expect(container.querySelectorAll('.rw-plan-seg')).toHaveLength(0)
+    expect(left(container.querySelector<HTMLElement>('.rw-plan-caret')!)).toBeCloseTo(((50.125 - 50) / 4) * 100, 3)
+    fireEvent.click(markFor(container, 'K6SIX'))
+    expect(onWorkSpot.mock.calls[0][0]).toBe(six)
+  })
+
+  it('the display is built of the same parts on a planned band, an unplanned one and off the ham bands (Stop TX never moves on a band change)', () => {
+    const on20 = parts(render(<VfoBandActivity {...base} radio={radio()} spots={[spot({})]} />).container)
+    cleanup()
+    const on6 = parts(render(<VfoBandActivity {...base} radio={radio({ band: '6m', dialMhz: 50.125 })} spots={[]} />).container)
+    cleanup()
+    const off = render(<VfoBandActivity {...base} radio={radio({ band: '', dialMhz: 9.5 })} spots={[]} />)
+    expect(on20).toEqual(['vfo-act-lane', 'rw-plan', 'vfo-act-foot'])
+    expect(on6).toEqual(on20)
+    expect(parts(off.container)).toEqual(on20)
+    expect(off.container.querySelector('.vfo-act-read')!.textContent).toMatch(/off the band plan/)
+    cleanup()
+    // With the ⊞ Panels tick off it is the bar alone, on every band too.
+    for (const r of [radio(), radio({ band: '6m', dialMhz: 50.125 }), radio({ band: '', dialMhz: 9.5 })]) {
+      expect(parts(render(<VfoBandActivity {...base} markers={false} radio={r} spots={[]} />).container)).toEqual(['rw-plan'])
+      cleanup()
+    }
+  })
+
+  it('a quiet band says so and keeps its lane; a station on the band’s very edge stands at the bar’s end', () => {
+    const quiet = render(<VfoBandActivity {...base} radio={radio()} spots={[]} />)
+    expect(marks(quiet.container)).toHaveLength(0)
+    expect(quiet.container.querySelector('.vfo-act-lane')).not.toBeNull()
+    expect(quiet.container.querySelector('.vfo-act-read')!.textContent).toBe('no SSB spots on 20m yet')
+    cleanup()
+    const edge = render(<VfoBandActivity {...base} radio={radio()} spots={[spot({ call: 'LOW', freqMhz: 14 }), spot({ call: 'HIGH', freqMhz: 14.35 })]} />)
+    expect(left(markFor(edge.container, 'LOW'))).toBe(0)
+    expect(left(markFor(edge.container, 'HIGH'))).toBe(100)
+  })
+
+  it('CW, zoomed to the CW segment: a CW station above the segment is kept, at the display’s upper edge, and counted', () => {
+    const spots = [spot({ call: 'K3LR', mode: 'CW', freqMhz: 14.035 }), spot({ call: 'UPHIGH', mode: 'CW', freqMhz: 14.09 })]
+    const { container } = render(<VfoBandActivity {...base} spotMode="CW" radio={radio({ dialMhz: 14.03, operatingMode: 'cw' })} spots={spots} />)
+    expect(marks(container).map((m) => m.getAttribute('aria-label'))).toEqual(['K3LR', 'UPHIGH'])
+    expect(left(markFor(container, 'UPHIGH'))).toBe(100)
+    expect(container.querySelector('.vfo-act-read')!.textContent).toMatch(/^2 CW spots/)
+    fireEvent.click(markFor(container, 'UPHIGH'))
+    expect(onWorkSpot.mock.calls[0][0]).toBe(spots[1])
+  })
+
+  it('the lane says the wheel tunes where it does', () => {
+    const tunable = render(<VfoBandActivity {...base} tuneEnabled radio={radio()} spots={[]} />)
+    expect(tunable.container.querySelector<HTMLElement>('.vfo-act-lane')!.title).toMatch(/scroll to tune/)
+    cleanup()
+    const fixed = render(<VfoBandActivity {...base} radio={radio()} spots={[]} />)
+    expect(fixed.container.querySelector<HTMLElement>('.vfo-act-lane')!.title).not.toMatch(/scroll to tune/)
+  })
+})
+
+describe('the list of a marker of several stations, and the colour key', () => {
+  it('lists the needed stations first, most wanted on top, then the rest by frequency, each row in its need colour; the list is the capped, scrolling one', async () => {
+    const calls = ['PLAIN1', 'BAND', 'PLAIN2', 'ENTITY', 'CONFIRM']
+    const spots = calls.map((call, i) => spot({ call, freqMhz: 14.2 + i * 0.0005 }))
+    const needByCall = new Map<string, NeedTag>([['BAND', 'NewBand'], ['ENTITY', 'NewEntity'], ['CONFIRM', 'Confirm']])
+    const { container } = render(<VfoBandActivity {...base} radio={radio()} spots={spots} needByCall={needByCall} />)
+    const cluster = container.querySelector<HTMLButtonElement>('.vfo-act-mark.is-cluster')!
+    cluster.focus()
+    fireEvent.keyDown(cluster, { key: 'Enter' })
+    const menu = await screen.findByRole('menu')
+    expect(menu.classList.contains('vfo-act-menu')).toBe(true)
+    const rows = within(menu).getAllByRole('menuitem')
+    expect(rows.map((i) => i.querySelector('.ui-menu-label')?.textContent)).toEqual(['ENTITY', 'BAND', 'CONFIRM', 'PLAIN1', 'PLAIN2'])
+    expect(rows.map((i) => i.querySelector('.vfo-act-dot')?.className.replace('vfo-act-dot', '').trim())).toEqual(['is-need need-entity', 'is-need need-band', 'is-need need-confirm', '', ''])
+    await waitFor(() => expect(document.activeElement?.querySelector('.ui-menu-label')?.textContent, 'the keyboard is on the first row').toBe('ENTITY'))
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    await waitFor(() => expect(document.activeElement?.querySelector('.ui-menu-label')?.textContent, 'the keyboard walks the list').toBe('PLAIN2'))
+  })
+
+  it('the colour key opens outside the dial’s panel (nothing there can clip it) and closes on Escape or a press elsewhere', () => {
+    const { container } = render(<VfoBandActivity {...base} radio={radio()} spots={[spot({})]} />)
+    const btn = container.querySelector<HTMLButtonElement>('.bandstrip-legend-toggle')!
+    expect(document.querySelector('.spot-legend')).toBeNull()
+    fireEvent.click(btn)
+    const key = document.querySelector('.spot-legend')!
+    expect(key).not.toBeNull()
+    expect(container.contains(key), 'portaled out of the panel').toBe(false)
+    expect(btn.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.keyDown(btn, { key: 'Escape' })
+    expect(document.querySelector('.spot-legend')).toBeNull()
+    fireEvent.click(btn)
+    expect(document.querySelector('.spot-legend')).not.toBeNull()
+    fireEvent.pointerDown(document.body)
+    expect(document.querySelector('.spot-legend')).toBeNull()
+    expect(btn.getAttribute('aria-pressed')).toBe('false')
   })
 })
