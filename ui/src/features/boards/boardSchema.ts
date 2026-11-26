@@ -100,6 +100,9 @@ export interface BoardWidgetSpec {
   /** Heavy or stateful (a map, a waterfall, a scope): it is FIRST in its stack at every size, so a change of window
    *  size never remounts it. The edit engine keeps it first (features/boards/boardEdit). */
   readonly leads?: boolean
+  /** Part of the screen it stands on (the radio line, Phone's and CW's radio head): it can be moved and resized,
+   *  never taken off a board. The edit engine's remove and replace refuse it (features/boards/boardEdit). */
+  readonly permanent?: boolean
 }
 
 export interface BoardCatalog {

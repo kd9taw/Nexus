@@ -11,9 +11,12 @@ import {
   pushEdit,
   redoEdit,
   removeWidget,
+  replaceWidget,
+  resizeColumnOf,
   resizeColumns,
   resizeRows,
   resizeStack,
+  restoreBoard,
   revertEdits,
   setHeadFill,
   startHistory,
@@ -34,7 +37,7 @@ const [S1, S2] = STRIP_IDS
 const CATALOG = boardCatalog([
   ...SHARED_SPECS,
   ...SENDER_SPECS,
-  { id: 'line', role: 'content', frames: ['ft', 'cw'], transmits: 'never', head: true },
+  { id: 'line', role: 'content', frames: ['ft', 'cw'], transmits: 'never', head: true, permanent: true },
   { id: 'heavy', role: 'fill', frames: 'any', transmits: 'never', leads: true, minWidthEm: 24 },
 ])
 const SIZING = sizingOf(CATALOG)
@@ -270,6 +273,72 @@ describe('the head’s height, and one arrangement for every size', () => {
     for (const t of BOARD_TIERS) expect(arrangementAt(b, 'canvas', t)).toEqual(board().layouts.lg)
     expect(b.head).toEqual(board().head)
     expect(useEverywhere(b, 'lg', ctx)).toEqual({ ok: false, reason: 'unchanged' })
+  })
+})
+
+describe('what is part of the screen stays on its board', () => {
+  it('the radio line is never removed or replaced, by any route; it still moves', () => {
+    expect(removeWidget(board(), 'line', ctx)).toEqual({ ok: false, reason: 'permanent' })
+    expect(replaceWidget(board(), 'line', S2, ctx)).toEqual({ ok: false, reason: 'permanent' })
+    expect(ok(moveWidget(board(), 'line', { to: 'stack', anchor: 'heavy', where: 'after' }, ctx, 'lg', 'head')).head!.lg!.cells.flatMap((c) => c.items.map((i) => i.key))).toEqual(['heavy', 'line'])
+    // Every other widget goes as before.
+    expect(removeWidget(board(), 'heavy', ctx).ok).toBe(true)
+  })
+})
+
+describe('the keyboard’s width step', () => {
+  it('a column trades one unit with the column on its right; the last column with the one on its left', () => {
+    expect(columnUnits(ok(resizeColumnOf(board(), 'callRoster', 1, ctx, 'lg')).layouts.lg!)).toEqual([10, 8, 6])
+    expect(columnUnits(ok(resizeColumnOf(board(), F1, -1, ctx, 'lg')).layouts.lg!)).toEqual([9, 8, 7])
+    expect(columnUnits(ok(resizeColumnOf(board(), F2, 1, ctx, 'lg')).layouts.lg!)).toEqual([9, 8, 7])
+    expect(columnUnits(ok(resizeColumnOf(board(), F3, -1, ctx, 'lg')).layouts.lg!)).toEqual([9, 10, 5])
+    expect(resizeColumnOf(board(), 'nope', 1, ctx, 'lg')).toEqual({ ok: false, reason: 'missing' })
+    // One column has no neighbour to trade with.
+    expect(resizeColumnOf(board(), F1, 1, ctx, 'xs')).toEqual({ ok: false, reason: 'limit' })
+  })
+})
+
+describe('every answer has been through the gate', () => {
+  it('a board the gate refuses is a refusal, whatever the operation: one that names a transmit control never comes back from an edit', () => {
+    // A board in memory that did not come through the gate: a stop control named as a widget in one of its stacks.
+    const hostile = (): Board => {
+      const b = board()
+      const lg = b.layouts.lg!
+      return { ...b, layouts: { ...b.layouts, lg: { ...lg, cells: lg.cells.map((c, n) => (n === 0 ? { ...c, items: [...c.items, { key: 'stopTx', widget: 'stopTx' }] } : c)) } } }
+    }
+    expect(coerceBoard(hostile(), CATALOG, { home: 'ft' }), 'the case is vacuous: the gate takes this board').toEqual({ ok: false, reason: 'names-tx-control' })
+    const refused = { ok: false, reason: 'unknown' }
+    expect(moveWidget(hostile(), F3, { to: 'edge', side: 'left' }, ctx, 'lg')).toEqual(refused)
+    expect(moveWidget(hostile(), 'stopTx', { to: 'edge', side: 'left' }, ctx, 'lg')).toEqual(refused)
+    expect(resizeColumns(hostile(), 0, 1, ctx, 'lg')).toEqual(refused)
+    expect(resizeColumnOf(hostile(), F1, 1, ctx, 'lg')).toEqual(refused)
+    expect(resizeRows(hostile(), 0, 1, ctx, 'lg')).toEqual(refused)
+    expect(setHeadFill(hostile(), 'lg', 12, ctx)).toEqual(refused)
+    expect(useEverywhere(hostile(), 'lg', ctx)).toEqual(refused)
+    expect(removeWidget(hostile(), F3, ctx)).toEqual(refused)
+    expect(addWidget(hostile(), F4, ctx)).toEqual(refused)
+    // …nor is it put back by an undo: a snapshot that names one is refused too.
+    expect(restoreBoard(board(), hostile(), ctx)).toEqual(refused)
+  })
+
+  it('what the gate takes out of a board is out of the answer: a widget the catalogue no longer has does not survive an edit', () => {
+    const fewer: EditContext = { catalog: boardCatalog([...SHARED_SPECS, ...SENDER_SPECS].filter((w) => w.id !== F2)), home: 'ft' }
+    const res = moveWidget(board(), F3, { to: 'edge', side: 'left' }, fewer, 'lg')
+    if (!res.ok) throw new Error(res.reason)
+    expect(widgetsOf(res.board)).not.toContain(F2)
+    expect(widgetsOf(res.board)).toContain(F3)
+  })
+})
+
+describe('restoreBoard: what a board held, put back', () => {
+  it('the arrangement, the head, its heights and the options come back; the id, the name and the base stay the board’s own', () => {
+    const mine: Board = { ...board(), id: 'mine-2', name: 'My board', base: 'factory:ft-roster' }
+    const edited = ok(setHeadFill(ok(move(mine, F3, { to: 'edge', side: 'left' })), 'lg', 20, ctx))
+    const back = ok(restoreBoard(edited, board(), ctx))
+    expect(back).toEqual(mine)
+    expect(restoreBoard(back, board(), ctx)).toEqual({ ok: false, reason: 'unchanged' })
+    const free = valid({ v: 1, id: 'f', name: 'f', frame: 'free', layouts: { lg: { cols: 1, cells: [] } } }, 'free')
+    expect(restoreBoard(mine, free, ctx)).toEqual({ ok: false, reason: 'frame' })
   })
 })
 

@@ -168,6 +168,8 @@ interface WidgetBase {
   readonly homes?: readonly string[]
   /** First in its stack at every size (boardSchema `BoardWidgetSpec.leads`). */
   readonly leads?: true
+  /** Never taken off a board (boardSchema `BoardWidgetSpec.permanent`). */
+  readonly permanent?: true
 }
 
 /** A Conditions box, drawn through the box body. */
@@ -245,6 +247,7 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     ...(d.head ? { head: true as const } : {}),
     ...(d.homes ? { homes: d.homes } : {}),
     ...(d.leads ? { leads: true as const } : {}),
+    ...(d.permanent ? { permanent: true as const } : {}),
     ...sizes,
     ...role,
   }
@@ -264,6 +267,7 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.head ? { head: true } : {}),
     ...(w.homes ? { homes: w.homes } : {}),
     ...(w.leads ? { leads: true } : {}),
+    ...(w.permanent ? { permanent: true } : {}),
   }
 }
 

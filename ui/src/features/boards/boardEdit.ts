@@ -33,6 +33,8 @@
 //   · NO EDIT SQUEEZES A PANEL UNDER ITS MINIMUM ON THE WINDOW IN HAND. Where the caller says how wide the canvas
 //     is (`canvas`), an edit that would leave a cell narrower than its widgets' useful minimum is refused
 //     (`no-room`), unless the board was already too tight there.
+//   · WHAT IS PART OF THE SCREEN STAYS ON ITS BOARD (`BoardWidgetSpec.permanent`: the radio line, Phone's and CW's
+//     radio head). It moves and resizes like any widget; remove and replace refuse it (`permanent`).
 //   · THE BOARD HANDED IN IS NEVER CHANGED, and an edit that changes nothing answers `unchanged`.
 import { BOARD_GAP_PX, BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, TRACK_WEIGHT_MIN, cellRole, layoutFits, layoutForTier, normalizeLayout, rowCount, rowKinds, trackWidthsPx, type BoardCell, type BoardItem, type BoardLayout, type BoardTier } from './boardGrid'
 import { coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions } from './boardSchema'
@@ -66,6 +68,8 @@ export type EditRefusal =
   | 'limit'
   /** Its height is its own (a strip, a row of strips): there is no share to drag. */
   | 'rigid'
+  /** It is part of the screen (the radio line): it moves and resizes, and is never taken off a board. */
+  | 'permanent'
 
 export type EditResult = { ok: true; board: Board; led?: string[] } | { ok: false; reason: EditRefusal }
 
@@ -224,7 +228,9 @@ export function addWidget(board: Board, widget: string, ctx: EditContext, region
 /** Take a widget off a board, at every size and in both regions, by its key (its id, for a widget that stands
  *  once). Its cell closes up where it stood alone, and its options go with it. */
 export function removeWidget(board: Board, key: string, ctx: EditContext): EditResult {
-  if (!allItems(board).some((i) => i.key === key)) return { ok: false, reason: 'missing' }
+  const item = allItems(board).find((i) => i.key === key)
+  if (!item) return { ok: false, reason: 'missing' }
+  if (ctx.catalog.get(item.widget)?.permanent) return { ok: false, reason: 'permanent' }
   const without = (r: Partial<Record<BoardTier, BoardLayout>>) => {
     const out: Partial<Record<BoardTier, BoardLayout>> = {}
     for (const t of BOARD_TIERS) {
@@ -258,6 +264,7 @@ export function replaceWidget(board: Board, key: string, widget: string, ctx: Ed
   const was = on.find((i) => i.key === key)
   if (!was) return { ok: false, reason: 'missing' }
   if (was.widget === widget) return { ok: false, reason: 'unchanged' }
+  if (ctx.catalog.get(was.widget)?.permanent) return { ok: false, reason: 'permanent' }
   const spec = ctx.catalog.get(widget)
   if (!spec) return { ok: false, reason: 'unknown' }
   if (!widgetAllowed(spec, board.frame)) return { ok: false, reason: !isOperatingFrame(board.frame) && spec.transmits !== 'never' ? 'transmits' : 'frame' }
@@ -446,6 +453,19 @@ export function resizeColumns(board: Board, divider: number, units: number, ctx:
   return res
 }
 
+/**
+ * One guide unit wider or narrower for the column a widget stands in, at one size (`units` > 0: wider): it trades
+ * with the column on its right, and the last column with the one on its left. What the keyboard's width keys do.
+ */
+export function resizeColumnOf(board: Board, key: string, units: number, ctx: EditContext, tier: BoardTier, region: BoardRegion = 'canvas'): EditResult {
+  const layout = arrangementAt(board, region, tier)
+  const at = layout ? locate(layout, key) : null
+  if (!layout || !at) return { ok: false, reason: 'missing' }
+  if (layout.cols < 2) return { ok: false, reason: 'limit' }
+  const right = at.cell.x + at.cell.w - 1
+  return right < layout.cols - 1 ? resizeColumns(board, right, units, ctx, tier, region) : resizeColumns(board, at.cell.x - 1, -units, ctx, tier, region)
+}
+
 /** Two neighbours' shares after a drag of whole twelfths of what they have together, or null at an end. */
 function twelfths(a: number, b: number, steps: number): [number, number] | null {
   const sum = a + b
@@ -522,6 +542,21 @@ export function useEverywhere(board: Board, tier: BoardTier, ctx: EditContext, r
   const layout = arrangementAt(board, region, tier)
   if (!layout) return { ok: false, reason: 'missing' }
   return gated(region === 'head' ? { ...board, head: { [tier]: layout } } : { ...board, layouts: { [tier]: layout } }, ctx, board)
+}
+
+/**
+ * A board with what it holds put back as a snapshot of it had it (an undo, a redo, Revert): the arrangement of both
+ * regions at every size, the head's heights and the widgets' options. Its id, name, frame, base and tags stay its
+ * own, so a copy undone to the factory board it was made from is still the operator's board. Through the gate.
+ */
+export function restoreBoard(board: Board, snapshot: Board, ctx: EditContext): EditResult {
+  if (snapshot.frame !== board.frame) return { ok: false, reason: 'frame' }
+  const { head: _head, headFill: _fill, settings: _settings, ...rest } = board
+  const next: Board = { ...rest, layouts: snapshot.layouts }
+  if (snapshot.head) next.head = snapshot.head
+  if (snapshot.headFill) next.headFill = snapshot.headFill
+  if (snapshot.settings) next.settings = snapshot.settings
+  return gated(next, ctx, board)
 }
 
 // ── UNDO ───────────────────────────────────────────────────────────────────────────────────────────────────────
