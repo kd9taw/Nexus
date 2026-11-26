@@ -31,6 +31,8 @@ export const PANE_IDS = [
   // Best times to work a call (a call box, the answer and its band × hour chart), appended for the
   // same reason.
   'bestTimes',
+  // Reach by band: where the first hop lands on each band, with its skip zone, appended for the same reason.
+  'reach',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

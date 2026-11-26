@@ -26,6 +26,63 @@
   white-space: nowrap;
 }
 
+/* REACH BY BAND (components/prop/ReachPane): one row per band, its bar on a common scale. The bar is the band's own
+   colour (the colour its ring has on the map); a band with no first hop has no bar and dim words. */
+.reach-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reach-row {
+  display: grid;
+  grid-template-columns: 3.2em minmax(4em, 1fr) minmax(0, max-content);
+  align-items: center;
+  column-gap: var(--space-2);
+  min-height: 22px;
+}
+.reach-band {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.reach-row.focused > .reach-band {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.reach-track {
+  position: relative;
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+.reach-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 2px;
+}
+.reach-words {
+  font-size: var(--fs-micro);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reach-row.off > .reach-words {
+  color: var(--text-dim);
+}
+.reach-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;

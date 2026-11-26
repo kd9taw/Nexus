@@ -118,6 +118,7 @@ import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../fea
 import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
 import { useSkinActive } from '../useSkin'
 import { mufRings } from '../features/conditions/mufContours'
+import { reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
 import {
   DEFAULT_LAYERS,
   INTENT_PRESETS,
@@ -465,6 +466,7 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   relief: { labelKey: 'map.layer.relief.label' },
   muf: { labelKey: 'map.layer.muf.label' },
   mufBands: { labelKey: 'map.layer.mufBands.label' },
+  reach: { labelKey: 'map.layer.reach.label' },
   aurora: { labelKey: 'map.layer.aurora.label' },
   flare: { labelKey: 'map.layer.flare.label' },
   pca: { labelKey: 'map.layer.pca.label' },
@@ -1264,6 +1266,12 @@ export function MapView({
   )
   // Never draw "you are here" at a borrowed centre — that would invent a QTH.
   const showQth = myQth != null
+  // REACH FROM HERE (features/conditions/reach): the rings round the operator's own grid, never a borrowed
+  // centre, from the same sounders as the MUF layers; the focused band's alone while one is focused.
+  const reachLines = useMemo(() => {
+    if (!myQth) return []
+    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
+  }, [muf, myQth, focusBand])
   // THE APRS MAP'S FOCUS: the followed station's position while one is followed, else the centre
   // above. Every other map's focus is its centre. Keyed by value, so a poll that hands over the
   // same position does not re-centre a picture the operator has just dragged.
@@ -2782,6 +2790,44 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
+    // REACH FROM HERE: where each band's first hop from the grid lands (features/conditions/reach), in the band's
+    // own colour. The outer edge is a solid line carrying the band's name; the skip zone's edge is dashed and
+    // says so, so the hole never reads as the reach.
+    if (layers.reach.visible && reachLines.length > 0) {
+      ctx.globalAlpha = layers.reach.opacity
+      ctx.font = `${Math.round(10 * ms)}px ${cssVar('--font-mono') || 'monospace'}`
+      const stroke = (lines: [number, number][][]) => {
+        ctx.beginPath()
+        path({ type: 'MultiLineString', coordinates: lines.map((l) => l.map(([la, lo]) => [lo, la])) })
+        ctx.stroke()
+      }
+      // Each ring's words stand at a bearing of their own (the rings are a third of a turn apart, the skip
+      // zone's a sixth on from its ring's), so three bands' names never land on one another.
+      const label = (line: [number, number][] | undefined, words: string, turn: number) => {
+        const p = line ? line[Math.floor((((turn % 1) + 1) % 1) * (line.length - 1))] : undefined
+        const at = p ? placePoint(kind, proj, { lat: p[0], lon: p[1] }) : null
+        if (at) ctx.fillText(words, at[0] + 3, at[1] - 3)
+      }
+      for (const [n, ring] of reachLines.entries()) {
+        const turn = 1 / 8 + n / 3
+        const ink = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        ctx.strokeStyle = ink
+        ctx.fillStyle = ink
+        ctx.lineWidth = 1.8 * ms
+        ctx.setLineDash([])
+        stroke(ring.outer)
+        label(ring.outer[0], ring.band, turn)
+        if (ring.skip.length) {
+          ctx.lineWidth = 1.2 * ms
+          ctx.setLineDash([4 * ms, 4 * ms])
+          stroke(ring.skip)
+          ctx.setLineDash([])
+          label(ring.skip[0], t('map.reach.skip', { band: ring.band }), turn + 1 / 6)
+        }
+      }
+      ctx.globalAlpha = 1
+    }
+
     // Aurora oval (OVATION forecast, labelled with its time on the layer row) — green (low) →
     // red (high) by probability.
     // High aurora = degraded high-lat/polar HF paths, so it's both pretty and
@@ -3353,7 +3399,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the

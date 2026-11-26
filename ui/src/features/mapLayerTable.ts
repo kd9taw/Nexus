@@ -13,6 +13,7 @@ export type LayerKey =
   | 'relief'
   | 'muf'
   | 'mufBands'
+  | 'reach'
   | 'aurora'
   | 'flare'
   | 'pca'
@@ -50,6 +51,9 @@ export const DEFAULT_LAYERS: Record<LayerKey, Layer> = {
   // The MUF rings (features/conditions/mufContours): the measured MUF interpolated between sounders and cut at
   // each band's edge. Off by default; the Propagation board turns it on.
   mufBands: { visible: false, opacity: 0.85 },
+  // Reach from here (features/conditions/reach): where each band's first hop from the grid lands, with the skip
+  // zone as the hole. Off by default; the chase, park and contest boards turn it on.
+  reach: { visible: false, opacity: 0.9 },
   aurora: { visible: false, opacity: 0.85 },
   // Visible by default and FREE until a real event: the layer only draws during
   // an M/X flare (R1+, the same onset as the flare insight + toast) — so the
@@ -104,9 +108,9 @@ export const INTENT_PRESETS: Record<
   // (features/intentMapSettings). All four presets agree, which is the 2026-07-26 ruling: one intent
   // silently switching projection reads as a rendering bug, not a preset.
   // Chase DX: need-colored, openings + DXpeditions + rings on.
-  dx: { kind: 'globe', colorBy: 'need', layers: { dxped: false, rings: true, heat: true } },
+  dx: { kind: 'globe', colorBy: 'need', layers: { dxped: false, rings: true, heat: true, reach: true } },
   // POTA/SOTA: need-colored activators; de-emphasize rings and heat.
-  pota: { kind: 'globe', colorBy: 'need', layers: { dxped: false, rings: false, heat: false, ota: true } },
+  pota: { kind: 'globe', colorBy: 'need', layers: { dxped: false, rings: false, heat: false, ota: true, reach: true } },
   // Ragchew: who-can-I-hear (signal), calm — dxped off.
   casual: { kind: 'globe', colorBy: 'snr', layers: { dxped: false, rings: true, heat: false } },
   // 6m/VHF: heat ON — visualizing the Es/F2 opening footprint IS this intent.
@@ -115,7 +119,7 @@ export const INTENT_PRESETS: Record<
   // its own record the way an intent does. Their opening view is the board's (that module's
   // `boardDefaultMap`), so `kind` here is only the 2-D map's first projection.
   // Contest: bearings matter — the beam map, need-coloured spots, greyline; no heat or DXpeditions.
-  contest: { kind: 'aeqd', colorBy: 'need', layers: { dxped: false, rings: true, heat: false } },
+  contest: { kind: 'aeqd', colorBy: 'need', layers: { dxped: false, rings: true, heat: false, reach: true } },
   // Satellites: the birds with their footprints, the sun and the moon; nothing that crowds a pass.
   sats: { kind: 'globe', colorBy: 'snr', layers: { sats: true, dxped: false, rings: false, heat: false, liveSpots: false } },
   // Propagation: the measured MUF, the aurora oval, the polar cap and the greyline on the flat map.

@@ -98,6 +98,8 @@ export const SHARED_PANES = [
   // Best times to work a call: its answer and chart grow with the call asked and scroll in their box.
   // Not on the hosted page until it is checked there.
   { id: 'bestTimes', pane: 'bestTimes', role: 'fill', weight: 1, remote: false },
+  // Reach by band: ten bars of fixed rows, from the ionosondes the hosted page's Conditions feeds carry.
+  { id: 'reach', pane: 'reach', role: 'content', remote: true },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))
