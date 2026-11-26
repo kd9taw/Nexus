@@ -3954,6 +3954,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
   // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
+  radioBoard.drawn.current = board
   radioBoard.factoryWith.current = (flip, on) => {
     const changed = factoryBoardOf(
       (id) => ('tick' in flip && id === flip.tick ? on : shown(id)),
@@ -3972,7 +3973,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // Reset is the stock layout: the window's record and readouts back to stock and, from a board of the operator's own,
   // the factory board on screen again (the board itself is kept). Not on the air, as any switch of boards.
   const resetBoard = (): boolean => {
-    if (ownBoard && radioBoard.lock) {
+    // Reset may bring a head widget back (the scope, a readout): never on the air. From an own board it is a switch too.
+    if (radioBoard.lock === 'air' || (ownBoard && radioBoard.lock)) {
       refuseLocked(radioBoard.lock)
       return false
     }
@@ -3983,6 +3985,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   }
   // An arrangement is the factory board's: picking one from a board of the operator's own shows the factory board.
   const pickArrangement = (a: RadioArrangement) => {
+    // An arrangement is another head (the Console's side columns, the Strip's one row): never on the air.
+    if (radioBoard.lock === 'air') return refuseLocked('air')
     if (ownBoard) {
       if (radioBoard.lock) return refuseLocked(radioBoard.lock)
       showBoard('phone', 'factory:phone')

@@ -107,7 +107,7 @@ import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
-import { editOwnBoard, makeOwnBoard, refuseLocked } from './boardActions'
+import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
 import { restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
@@ -431,9 +431,6 @@ function fillPairs(ids: readonly OperatePanelId[]): Array<[FillPane, FillPane]> 
  * RX (or shift-click for TX); single-click a decode to select it into the Tx
  * panel; double-click to work the station (stock WSJT-X click model).
  */
-/** FT's ⊞ Panels entries that are widgets of the head, above the transmit strip. */
-const FT_HEAD_PANES: readonly string[] = ['waterfall', 'rfScope']
-
 export function OperateCockpit({
   snap,
   theme,
@@ -801,14 +798,17 @@ export function OperateCockpit({
   // A TICK ON A FACTORY BOARD MAKES THE COPY (the frame's panes only): a factory board is never changed, so the first
   // change makes a board of the operator's own from the board on screen with that change in it, shows it, and says
   // so in one line with Undo (`tickFactoryBoard`, below where the board is made).
-  // NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: the waterfall's and the RF scope's ticks are refused with the
+  // NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a tick that would alter the head on screen (the waterfall's,
+  // the RF scope's) is refused with the
   // reason while a transmission is on the air, because the strip stands right under the head. A pane of the canvas
   // comes and goes as before (the canvas is the one part between the strip and the dock that grows, and moves
   // neither), and the copy its first change makes has the same head as the factory board it is made from.
   const tickFactoryBoard = useRef<(id: OperatePanelId, on: boolean) => void>(() => {})
+  /** Whether one pane ticked on or off would change THE HEAD ON SCREEN (set where the board is made, below). */
+  const headWouldChange = useRef<(id: OperatePanelId, on: boolean) => boolean>(() => false)
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) => {
     if (framed && FT_TOGGLED.includes(id)) {
-      if (boardLock === 'air' && FT_HEAD_PANES.includes(id)) return refuseLocked('air')
+      if (boardLock === 'air' && headWouldChange.current(id, s !== 'removed')) return refuseLocked('air')
       return ownBoard ? tickOwnBoard(id, s !== 'removed') : tickFactoryBoard.current(id, s !== 'removed')
     }
     return extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
@@ -1746,7 +1746,7 @@ export function OperateCockpit({
   // off, placed exactly where the factory board's own rules put it (features/widgets/ft/ftBoards), saved as a board
   // of the operator's own named after the factory board, and shown. The factory board and this window's record are
   // left as they are; Undo takes the copy away and shows the factory board again.
-  tickFactoryBoard.current = (id, tickOn) => {
+  const factoryWithTick = (id: OperatePanelId, tickOn: boolean): Board => {
     const on = new Set(shownKey.split(','))
     const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
     const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
@@ -1760,7 +1760,23 @@ export function OperateCockpit({
       ),
       headFill,
     )
-    makeOwnBoard({ place: 'ft', home: 'ft', changed, from: boardName })
+    return changed
+  }
+  const boardLockLive = useRef(boardLock)
+  boardLockLive.current = boardLock
+  // THE FIRST CHANGE OF A CANVAS PANE ON THE AIR, OR UNDER A CONTEST, STILL MAKES THE COPY AND SHOWS IT (the operator's
+  // ruling): the head is the same across that switch, which is all the lock protects. Its Undo reads the lock when
+  // it is pressed.
+  tickFactoryBoard.current = (id, tickOn) => void makeOwnBoard({ place: 'ft', home: 'ft', changed: factoryWithTick(id, tickOn), from: boardName, lock: () => boardLockLive.current })
+  // The head on screen is read from the board in use, own or factory: the waterfall and the RF scope today, and
+  // whatever a board of the operator's own holds above the strip.
+  headWouldChange.current = (id, tickOn) => {
+    if (ownBoard) {
+      const ctx = boardEditContext('ft')
+      const next = tickOn ? addWidget(ownBoard, id, ctx) : removeWidget(ownBoard, id, ctx)
+      return next.ok && !sameHead(next.board, ownBoard)
+    }
+    return !sameHead(factoryWithTick(id, tickOn), board)
   }
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
@@ -1927,7 +1943,8 @@ export function OperateCockpit({
               // Reset is the stock layout: this window's record back to stock, and from a board of the operator's own
               // back to the factory board it came from (the board itself is kept). Not on the air, as any switch.
               onReset={() => {
-                if (ownBoard && boardLock) return refuseLocked(boardLock)
+                // Reset may bring the waterfall back: never on the air. From an own board it is a switch too.
+                if (boardLock === 'air' || (ownBoard && boardLock)) return refuseLocked(boardLock)
                 panels.reset()
                 const target = ownBoard ? restoreTarget(ownBoard, factoryBoards('ft')) : null
                 if (!target) return

@@ -744,3 +744,97 @@ describe('Needed on this band: its tick says whether it stands at the width on s
     expect(screen.queryByRole('checkbox', { name: t('neededBand.title') })).toBeNull()
   })
 })
+
+describe('on the air, no route changes the board under a transmission', () => {
+  const head = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-head .board-widget')].map((w) => w.dataset.widget)
+  const view = (tx: boolean) => (
+    <>
+      <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+      <FramedFt snap={snapOf({ transmitting: tx })} onLayoutMode={() => {}} />
+    </>
+  )
+  beforeEach(() => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+  })
+
+  it('the Undo of a copy’s line, pressed ON THE AIR, is refused with the reason: the board and the head stay', async () => {
+    const r = render(view(false))
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: 'Band Activity' })))
+    const [, , , copied] = last(vi.mocked(pushToast).mock.calls)
+    expect(loadBoardPlaces().places.ft).toBe('my-roster')
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: t('operate.panel.waterfall') })))
+    const offAir = head()
+    r.rerender(view(true))
+    await act(async () => {})
+    expect(head()).toEqual(offAir)
+    await act(async () => copied!.action!())
+    expect(loadBoardPlaces().places.ft, 'own->factory switch on the air').toBe('my-roster')
+    expect(head(), 'head changed on the air').toEqual(offAir)
+    expect(last(vi.mocked(pushToast).mock.calls)[0]).toBe(t('boards.lock.air'))
+  })
+
+  it('the Undo of a delete’s line, pressed ON THE AIR, is refused with the reason: the board and the head stay', async () => {
+    const r = render(view(false))
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: t('operate.panel.waterfall') })))
+    expect(loadBoardPlaces().places.ft).toBe('my-roster')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await openBoards()
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: exact(t('boards.menu.delete')) })))
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-roster')
+    const [, , , deleted] = last(vi.mocked(pushToast).mock.calls)
+    r.rerender(view(true))
+    await act(async () => {})
+    const onAir = head()
+    await act(async () => deleted!.action!())
+    expect(loadBoardPlaces().places.ft, 'factory->own switch on the air').toBe('factory:ft-roster')
+    expect(head(), 'head changed on the air').toEqual(onAir)
+    expect(last(vi.mocked(pushToast).mock.calls)[0]).toBe(t('boards.lock.air'))
+  })
+
+  it('Reset on the factory board ON THE AIR is refused with the reason (the record could bring the waterfall back)', async () => {
+    const reset = vi.fn()
+    const panels = { ...panelsWith<OperatePanelId>([...(OPERATE_PANELS.defaultRemoved ?? []), 'waterfall']), reset }
+    render(
+      <>
+        <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+        <FramedFt snap={snapOf({ transmitting: true })} onLayoutMode={() => {}} panels={panels} />
+      </>,
+    )
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('panels.reset') })))
+    expect(reset, 'Reset of the record ran on the air').not.toHaveBeenCalled()
+    expect(last(vi.mocked(pushToast).mock.calls)[0]).toBe(t('boards.lock.air'))
+  })
+
+  it('THE FIRST CANVAS TICK ON THE AIR STILL MAKES THE COPY AND SHOWS IT (the operator’s ruling): the head is identical across that switch, and under a contest too', async () => {
+    for (const snapNow of [snapOf({ transmitting: true }), { ...snapOf(), fieldDay: { running: true, state: 'running', log: [], composing: [], operators: [] } } as unknown as AppSnapshot]) {
+      localStorage.clear()
+      __resetDurableForTest()
+      __resetBoardHostForTests()
+      render(
+        <>
+          <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+          <FramedFt snap={snapNow} onLayoutMode={() => {}} />
+        </>,
+      )
+      await act(async () => {})
+      // The head as the board lays it out: its cells, each cell's place and the widgets in it.
+      const headNow = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-head .board-cell')].map((c) => [c.dataset.cell, c.getAttribute('style'), [...c.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget)])
+      const before = headNow()
+      expect(before.length).toBeGreaterThan(1)
+      const stops = census()
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Hide Call Roster/ })))
+      expect(loadBoardPlaces().places.ft).toBe('my-roster')
+      expect(headNow(), 'the head changed across the switch to the copy').toEqual(before)
+      expect(census()).toEqual(stops)
+      cleanup()
+    }
+  })
+})

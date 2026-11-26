@@ -7,7 +7,7 @@
 // keyer back-end and the log form. The board regions hold the head's radio controls and the panes, each drawn by
 // the cockpit's own element (radioFrame), and the voice keyer's fold is the dock's own key (features/keyerFold).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { cwFramed, panelsWith, phoneFramed, settle, snap, stopsOnScreen, type Case } from './stop-line.testkit'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
@@ -310,6 +310,15 @@ describe('a side column opening beside the frame re-arranges nothing: the arrang
   }
 })
 
+/** The dock as the frame draws it: its own child, and every button in it by name and whether it is disabled (the
+ *  keys, the send line, the dock's own stops). A stop list that holds no dock control would not see the dock go. */
+const dockOf = (id: string) => {
+  // The dock is the frame's last part (features/boards/frames), whatever class the screen gives it.
+  const last = document.querySelector(`main.board-frame[data-frame="${id}"]`)?.lastElementChild
+  const dock = last && !last.classList.contains('board-canvas') && !last.classList.contains('board-head') ? last : null
+  return dock ? [...dock.querySelectorAll('button')].map((b) => `${(b.getAttribute('aria-label') ?? b.textContent ?? '').trim()}${(b as HTMLButtonElement).disabled ? ' (off)' : ''}`) : null
+}
+
 describe('Phone and CW draw the operator’s own board once one is picked, and no board holds a transmit control', () => {
   const widgets = (view: string) => [...frame(view)!.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget)
   const own = (view: 'phone' | 'cw') => boardLibraryState().library.homes[view]?.boards ?? []
@@ -331,6 +340,8 @@ describe('Phone and CW draw the operator’s own board once one is picked, and n
       c.render(panelsWith<string>([]))
       await settle()
       const before = stops(c)
+      const dockBefore = dockOf(view)
+      expect(dockBefore?.length, `${view}: no dock with keys on the factory screen`).toBeGreaterThan(0)
       for (const [label, where] of Object.entries(before)) expect(where, `${view}: ${label} is not on the factory screen: the case is vacuous`).not.toBe('')
       cleanup()
       // "Mine": a copy of the factory board with every widget removed, the head's too, picked for this screen.
@@ -351,6 +362,7 @@ describe('Phone and CW draw the operator’s own board once one is picked, and n
       await settle()
       expect(widgets(view), 'the board on screen is not the empty one').toEqual([])
       expect(stops(c)).toEqual(before)
+      expect(dockOf(view), `${view}: the dock or one of its keys went with the board`).toEqual(dockBefore)
       for (const els of stopsOnScreen(c.stopControls).values()) for (const el of els) expect(el.closest('[data-widget]')).toBeNull()
     })
 
@@ -416,5 +428,71 @@ describe('Phone and CW draw the operator’s own board once one is picked, and n
     expect(widgets('phone')).toEqual(before.filter((w) => w !== 'bandSpots'))
     expect(head()).toEqual(headBefore)
     expect(stops(phoneFramed)).toEqual(where)
+  })
+})
+
+describe('Phone on the air: no route changes the head', () => {
+  const head = () => [...frame('phone')!.querySelectorAll<HTMLElement>('.board-head .board-widget')].map((w) => w.dataset.widget)
+  beforeEach(() => {
+    localStorage.clear()
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+  })
+  const onAir = { ...snap, radio: { ...snap.radio, transmitting: true } } as typeof snap
+  const view = (s: typeof snap, panels: unknown) => (
+    <>
+      <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+      <PhoneCockpit snap={s} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels as never} framed />
+    </>
+  )
+
+  it('the arrangement pick on the air is refused with the reason: the head stays', async () => {
+    const panels = panelsWith<string>([])
+    const r = render(view(snap, panels))
+    await settle()
+    r.rerender(view(onAir, panels))
+    await settle()
+    const ARR: Record<string, string> = { auto: t('radio.arrangement.auto.label'), console: t('radio.arrangement.console.label'), strip: t('radio.arrangement.strip.label') }
+    for (const a of ['console', 'strip']) {
+      await act(async () => void fireEvent.click(within(screen.getByRole('group', { name: t('radio.arrangement.aria') })).getByRole('button', { name: ARR[a] })))
+      await settle()
+    }
+    const heads = new Set<string>()
+    for (const a of ['auto', 'console', 'strip']) {
+      await act(async () => void fireEvent.click(within(screen.getByRole('group', { name: t('radio.arrangement.aria') })).getByRole('button', { name: ARR[a] })))
+      await settle()
+      heads.add(JSON.stringify(head()))
+    }
+    expect(heads.size, 'head differs by arrangement on the air').toBe(1)
+    expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toContain(t('boards.lock.air'))
+  })
+
+  it('in Console, on the air: the Receiver’s tick (Filter and DSP stands in the head) is refused with the reason; the Transmitter’s, which changes no pane of the head while the Receiver’s levels stand, applies; the head is the same throughout', async () => {
+    const set = vi.fn()
+    let removed: string[] = []
+    const mk = () => ({ ...panelsWith<string>(removed), setPanelState: (id: string, s: string) => { set(id, s); removed = s === 'removed' ? [...removed, id] : removed.filter((x) => x !== id) } })
+    const r = render(view(snap, mk()))
+    await settle()
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('radio.arrangement.console.label') })))
+    await settle()
+    r.rerender(view(onAir, mk()))
+    await settle()
+    const before = head()
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    for (const name of [t('phone.panel.receiver'), t('phone.panel.transmitter')]) {
+      const box = screen.queryByRole('checkbox', { name })
+      if (box) await act(async () => void fireEvent.click(box))
+      r.rerender(view(onAir, mk()))
+      await settle()
+    }
+    expect(head()).toEqual(before)
+    expect(before).toEqual(expect.arrayContaining(['filterDsp', 'levels']))
+    expect(set.mock.calls).toEqual([['transmitter', 'removed']])
+    expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air')])
+    // …and with the Transmitter's levels gone, the Receiver's tick would now take Levels out of the head too: refused.
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: t('phone.panel.receiver') })))
+    expect(set.mock.calls).toEqual([['transmitter', 'removed']])
+    expect(head()).toEqual(before)
   })
 })

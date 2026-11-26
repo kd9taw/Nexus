@@ -105,6 +105,8 @@ const PLAN = (process.env.STOPVIS_FULL === '1' ? FULL : CI)
   .map(([s, sizes, locs]) => [s, wantSizes ?? sizes, wantLocs ?? locs])
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
 
+// A subscriber is handed the snapshot as it subscribes, as the real bridge does: a pop-out window draws nothing until
+// its first snapshot arrives through the subscription (it does not poll), so without this FT in its own window never drew.
 // THE API SWAP — the waterfalls probe's stub (with the APRS map probe's answers appended), with three seams for the states: the snapshot's subscription is real
 // (`__push`), and the SSTV / JTTY engines' polled state reads an override (`__modeOver`).
 const realSrc = await readFile(REAL_API, 'utf8')
@@ -112,7 +114,7 @@ let stubPatched = (await readFile(STUB_SRC, 'utf8'))
   .replace('export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }',
     `const __subs: any[] = []
 ;(globalThis as any).__push = (radio: any, top: any) => { snapshot.radio = { ...snapshot.radio, ...(radio || {}) }; Object.assign(snapshot, top || {}); const s = { ...snapshot, radio: { ...snapshot.radio } }; __subs.forEach((f) => f(s)); return __subs.length }
-export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`)
+export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); queueMicrotask(() => { if (__subs.includes(fn)) fn({ ...snapshot, radio: { ...snapshot.radio } }) }); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`)
   // Whole lines, whatever another probe's own override on them says.
   .replace(/^export async function getSstvState\(\).*$/m,
     'export async function getSstvState(): Promise<any> { return { ...sstv, ...(globalThis as any).__modeOver?.sstv } }')

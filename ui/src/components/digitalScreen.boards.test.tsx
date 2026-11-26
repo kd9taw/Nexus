@@ -61,6 +61,14 @@ function partOf(el: Element): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const stops = (c: Case<any>) =>
   Object.fromEntries([...stopsOnScreen(c.stopControls)].map(([label, els]) => [label, els.map((e) => `${partOf(e)}${e.disabled ? ' (off)' : ''}`).join(',')]))
+/** The dock as the frame draws it: its own child, and every button in it by name and whether it is disabled (the
+ *  keys, the send line, the dock's own stops). A stop list that holds no dock control would not see the dock go. */
+const dockOf = (id: string) => {
+  // The dock is the frame's last part (features/boards/frames), whatever class the screen gives it.
+  const last = document.querySelector(`main.board-frame[data-frame="${id}"]`)?.lastElementChild
+  const dock = last && !last.classList.contains('board-canvas') && !last.classList.contains('board-head') ? last : null
+  return dock ? [...dock.querySelectorAll('button')].map((b) => `${(b.getAttribute('aria-label') ?? b.textContent ?? '').trim()}${(b as HTMLButtonElement).disabled ? ' (off)' : ''}`) : null
+}
 const own = (home: OperatingFrameId) => boardLibraryState().library.homes[home]?.boards ?? []
 
 // Each screen, the pane whose close button the second case presses (a pane of the canvas), and that pane's widget.
@@ -79,6 +87,8 @@ describe('a digital screen on a board of the operator’s own', () => {
       c.render(panelsWith<string>([]))
       await settle()
       const before = stops(c)
+      const dockBefore = dockOf(home)
+      expect(dockBefore?.length, `${home}: no dock with keys on the factory screen`).toBeGreaterThan(0)
       for (const [label, where] of Object.entries(before)) {
         expect(where, `${home}: ${label} is not on the factory screen: the case is vacuous`).not.toBe('')
         expect(where, `${home}: ${label} stands on the board`).not.toMatch(/head|canvas/)
@@ -101,6 +111,7 @@ describe('a digital screen on a board of the operator’s own', () => {
       await settle()
       expect(widgets(home), 'the board on screen is not the empty one').toEqual([])
       expect(stops(c)).toEqual(before)
+      expect(dockOf(home), `${home}: the dock or one of its keys went with the board`).toEqual(dockBefore)
       for (const els of stopsOnScreen(c.stopControls).values()) for (const el of els) expect(el.closest('[data-widget]')).toBeNull()
     })
 

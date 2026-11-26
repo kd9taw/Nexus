@@ -4840,6 +4840,7 @@ function App() {
                 onAtuBypass: handleAtuBypass,
                 onStopTx: handleHaltTx,
                 alarm: <TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />,
+                contestRunning: snap.fieldDay?.running === true,
               }}
             />
           </div>

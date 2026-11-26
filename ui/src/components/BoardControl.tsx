@@ -17,10 +17,15 @@
 //     board on screen; Rename and Delete are offered for an own board only; "Restore factory board" switches
 //     back to the factory board and deletes nothing.
 //   · A DELETE IS PUT BACK FROM ONE LINE: the board goes at once, with Undo for ten seconds. No dialog asks.
+//   · IT NEVER WRAPS THE TOOLS ROW. The row stands over the transmit strip, so a second line would move Stop TX.
+//     Up to the laptop width class (xs, sm, md) the control is at its least: the factory segments where a screen
+//     has them and the menu's button as its arrow alone (its word stays its accessible name); the operator's own
+//     board is one pick away in the menu, with its tick. From lg the word and the own board's segment are drawn
+//     (shell/shell.css, by the window's width class).
 //   · EVERY CHANGE GOES THROUGH THE LIBRARY'S OWN OPERATIONS (features/boards/boardLibrary) over the library
 //     as it is on disk (features/widgets/boardHost): a board never changes home or frame, an id is never a
 //     factory board's, and a refusal (the home is full, a newer build's library) is said in one line.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { t } from '../i18n'
 import { pushToast } from '../toast'
 import { copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
@@ -88,6 +93,9 @@ export function BoardControl({
   const library = useBoardLibrary()
   const lastOwn = useLastOwnBoard(place)
   const [renaming, setRenaming] = useState<string | null>(null)
+  // The lock as it is NOW, for an action pressed later than it was offered (a delete's Undo).
+  const lockedLive = useRef(locked)
+  lockedLive.current = locked
   const own = (library.homes[home]?.boards ?? []).filter((b) => b.frame === current.frame)
   const onScreen = current.id
   const ownOnScreen = own.find((b) => b.id === onScreen) ?? null
@@ -154,6 +162,9 @@ export function BoardControl({
     pushToast(t('boards.toast.deleted', { name: back.board.name }), 'info', UNDO_MS, {
       actionLabel: t('boards.toast.undo'),
       action: () => {
+        // Read when Undo is pressed: putting the board back shows it, and no board is switched on the air or under
+        // a contest's lock.
+        if (lockedLive.current) return void pushToast(lockedLive.current === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
         const ok = changeBoardLibrary((l) => {
           const res = putBack(l, back)
           return res.ok ? res.library : null
@@ -208,7 +219,7 @@ export function BoardControl({
   return (
     <>
       {(factorySegments || lastOwn) && (
-      <div className="cockpit-layout-toggle" role="group" aria-label={t('boards.control.aria')}>
+      <div className={`cockpit-layout-toggle${factorySegments ? '' : ' board-own-only'}`} role="group" aria-label={t('boards.control.aria')}>
         {(factorySegments ? factory : []).map((f) => (
           <button
             key={f.id}
@@ -225,7 +236,7 @@ export function BoardControl({
         {lastOwn && (
           <button
             type="button"
-            className={`clt-opt${onScreen === lastOwn.id ? ' active' : ''}`}
+            className={`clt-opt board-own-seg${onScreen === lastOwn.id ? ' active' : ''}`}
             aria-pressed={onScreen === lastOwn.id}
             disabled={locked != null && onScreen !== lastOwn.id}
             onClick={() => show(lastOwn.id)}
@@ -238,8 +249,8 @@ export function BoardControl({
       )}
       <Menu
         trigger={
-          <button type="button" className="cockpit-map-btn" title={t('boards.menu.button.title')}>
-            {t('boards.menu.button')} ▾
+          <button type="button" className="cockpit-map-btn board-menu-btn" title={ownOnScreen ? t('boards.own.title', { name: ownOnScreen.name }) : t('boards.menu.button.title')}>
+            <span className="board-menu-word">{t('boards.menu.button')}</span> ▾
           </button>
         }
         items={items}

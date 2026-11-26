@@ -752,6 +752,8 @@ export function AprsCockpit({
     onStopTx: () => void
     alarm: ReactNode
     hide?: readonly string[]
+    /** A contest is running (the window's snapshot): the boards are locked until unlocked on purpose. */
+    contestRunning?: boolean
   }
 }) {
   // NO local `armed` state. Arming lives on the ENGINE and is session state that outlives this
@@ -815,7 +817,7 @@ export function AprsCockpit({
   // THE BOARD IN USE (features/widgets/boardHost), where APRS stands in its board frame: its place shows a board of the
   // operator's own once one is picked in the board control; until then the factory board, the map on its stored side.
   // APRS has no ⊞ Panels list, so nothing here ticks a pane.
-  const digitalBoard = useDigitalBoardInUse<string>({ screen: 'aprs', framed: frame != null, onAir: frame != null && isOnAir(frame.radio), contestRunning: false, widgetOf: {} })
+  const digitalBoard = useDigitalBoardInUse<string>({ screen: 'aprs', framed: frame != null, onAir: frame != null && isOnAir(frame.radio), contestRunning: frame?.contestRunning === true, widgetOf: {} })
   const toggleMapSide = () => {
     const next = !mapLeft
     surfaceSet(APRS_MAP_SIDE_KEY, next ? 'left' : 'right')

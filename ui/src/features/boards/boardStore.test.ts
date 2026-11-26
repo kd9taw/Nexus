@@ -319,6 +319,13 @@ describe('boardInUse: the board a place shows', () => {
     expect(boardInUse(library, at({ conditions: 'b1' }), 'conditions', factory)!.frame).toBe('free')
   })
 
+  it('a board of another frame filed in a home (a library object not made by the loader) is never that home’s board', () => {
+    const wrong: BoardLibrary = { v: BOARD_STORE_VERSION, homes: { ft: { boards: [valid(board('stray', 'free')), valid(board('b1'))] } } }
+    expect(boardInUse(wrong, at({ ft: 'stray' }), 'ft', factory)!.id).toBe('factory:ft-roster')
+    expect(boardInUse(wrong, at({ ft: 'stray' }), 'ft', [])!.id).toBe('b1')
+    expect(lastOwnBoard(wrong, coerceBoardPlaces({ v: 1, places: {}, last: { ft: 'stray' } }), 'ft')!.id).toBe('b1')
+  })
+
   it('each place keeps its own choice of the same library: Conditions, the stage and a board’s window', () => {
     const two = storeOf({ v: 2, homes: { free: { boards: [board('shack', 'free'), board('dx', 'free')] } } }, CATALOG)
     const places = at({ conditions: 'shack', stage: 'dx', [windowPlace('dx')]: 'dx' })

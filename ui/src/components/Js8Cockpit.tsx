@@ -1681,6 +1681,7 @@ export function Js8Cockpit({
   )
   // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
   // nothing on it.
+  digitalBoard.drawn.current = frameBoard
   digitalBoard.factoryWith.current = (tick, on) => {
     const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
     return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([frameBoard.layouts, frameBoard.head]) ? null : changed

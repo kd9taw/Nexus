@@ -14,13 +14,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
-import { addWidget, boardHas, removeWidget } from '../features/boards/boardEdit'
+import { addWidget, boardHas, removeWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
 import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards/boardSchema'
 import type { OperatingFrameId } from '../features/boards/frames'
 import type { PanelState } from '../features/panelState'
 import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
-import { editOwnBoard, makeOwnBoard, refuseLocked } from './boardActions'
+import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import { BoardControl, type BoardLock } from './BoardControl'
 import { useShellSlot } from '../shell/shellSlots'
 import { useFrameInfo } from '../features/boards/BoardFrame'
@@ -81,32 +81,53 @@ export function useDigitalBoardInUse<P extends string>(opts: {
   /** The cockpit's, set on every render: the factory board on screen with one entry flipped, or null where the flip
    *  changes nothing on it. */
   const factoryWith = useRef<(tick: P, on: boolean) => Board | null>(() => null)
-  /** One entry changed. True where the board took it (or refused it, on the air); false where it is the record's. */
+  const lockLive = useRef(lock)
+  lockLive.current = lock
+  /** The cockpit's, set on every render: the board the frame draws now (what the head on screen is read from). */
+  const drawn = useRef<Board | null>(null)
+  const editOf = (widget: string, on: boolean) => (b: Board, ctx: EditContext): EditResult => {
+    if (!on) return removeWidget(b, widget, ctx)
+    const spec = ctx.catalog.get(widget)
+    return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
+  }
+  /** Whether one entry flipped would change THE HEAD ON SCREEN, read from the board in use, own or factory. */
+  const headWouldChange = (tick: P, on: boolean): boolean => {
+    const mine = ownLive.current
+    if (mine) {
+      const widget = widgetOf[tick]
+      if (widget == null) return false
+      const next = editOf(widget, on)(mine, boardEditContext(screen))
+      return next.ok && !sameHead(next.board, mine)
+    }
+    const next = factoryWith.current(tick, on)
+    return next != null && drawn.current != null && !sameHead(next, drawn.current)
+  }
+  /** One entry changed. True where the board took it (or refused it, on the air); false where it is the record's.
+   *  The first change of a canvas pane on the air, or under a contest, still makes the copy and shows it (the
+   *  operator's ruling): the head is the same across that switch. */
   const change = (tick: P, on: boolean): boolean => {
-    const widget = widgetOf[tick]
-    if (!framed || widget == null) return false
-    if (opts.onAir && inFactoryHead(screen, widget)) {
+    if (!framed) return false
+    if (opts.onAir && headWouldChange(tick, on)) {
       refuseLocked('air')
       return true
     }
+    const widget = widgetOf[tick]
+    if (widget == null) return false
     const id = ownLive.current?.id
     if (id) {
-      editOwnBoard(screen, id, (b, ctx) => {
-        if (!on) return removeWidget(b, widget, ctx)
-        const spec = ctx.catalog.get(widget)
-        return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
-      })
+      editOwnBoard(screen, id, editOf(widget, on))
       return true
     }
     const changed = factoryWith.current(tick, on)
     if (!changed) return false
-    makeOwnBoard({ place: screen, home: screen, changed, from: t('boards.factory.name'), name: t('boards.name.blank') })
+    makeOwnBoard({ place: screen, home: screen, changed, from: t('boards.factory.name'), name: t('boards.name.blank'), lock: () => lockLive.current })
     return true
   }
   return {
     own,
     lock,
     factoryWith,
+    drawn,
     change,
     /** A panel record's api with the board's own entries read from the board in use and written to it. */
     api: <A extends { stateOf: (id: P) => PanelState; setPanelState: (id: P, s: PanelState) => void }>(api: A): A =>
@@ -125,7 +146,8 @@ export function useDigitalBoardInUse<P extends string>(opts: {
     /** ⊞ Reset: the window's record back to stock and, from a board of the operator's own, the factory board on screen
      *  again (the board is kept). Not while boards are locked, as any switch. */
     reset: (resetRecord: () => void) => {
-      if (own && lock) return refuseLocked(lock)
+      // Reset may bring a head widget back (the waterfall): never on the air. From an own board it is a switch too.
+      if (lock === 'air' || (own && lock)) return refuseLocked(lock)
       resetRecord()
       if (own) showBoard(screen, factoryBoards(screen)[0].id)
     },

@@ -9,6 +9,10 @@
 //   · AN OWN BOARD IS CHANGED AS THE LIBRARY HOLDS IT NOW (features/widgets/boardHost `changeBoardLibrary`), by
 //     an edit that has been through the gate (features/boards/boardEdit): nothing here can name the transmit
 //     strip or the dock, put a sender on a free board, or move a board to another home.
+//   · THE FIRST CHANGE MAY BE MADE ON THE AIR AND UNDER A CONTEST'S LOCK WHERE THE HEAD DOES NOT CHANGE (the operator's
+//     ruling): a pane of the canvas comes and goes as it always did, the copy has the head of the board on screen,
+//     and the callers refuse a change that would alter the head on the air before they come here. The copy's UNDO,
+//     which switches back and deletes, reads the lock when it is pressed.
 //   · THE CALLER SAYS WHEN A BOARD IS LOCKED (on the air, a running contest): `lockedReason` is the one line both
 //     the control and a refused tick show.
 import { t } from '../i18n'
@@ -35,13 +39,24 @@ export function refuseLocked(lock: Exclude<BoardLock, null>): void {
   pushToast(lockedReason(lock), 'info')
 }
 
+/** What an edit of a home's board is read with: the real catalogue, the home, the factory boards a `base` may name. */
+export function boardEditContext(home: HomeId): EditContext {
+  return { catalog: WIDGET_CATALOG, home, factoryIds: factoryIdsOf }
+}
+
+/** Whether two boards have the same head: the same widgets in the same cells at every size, and the same heights.
+ *  The transmit strip stands right under the head, so this is what must not change under a transmission. */
+export function sameHead(a: Pick<Board, 'head' | 'headFill'>, b: Pick<Board, 'head' | 'headFill'>): boolean {
+  return JSON.stringify([a.head ?? {}, a.headFill ?? {}]) === JSON.stringify([b.head ?? {}, b.headFill ?? {}])
+}
+
 /** An edit of one of a home's own boards, applied to the board as the library holds it now, and saved. False
  *  where nothing changed (the board is gone, the edit was refused, a newer build's library). */
 export function editOwnBoard(home: HomeId, boardId: string, edit: (board: Board, ctx: EditContext) => EditResult): boolean {
   return changeBoardLibrary((library) => {
     const now = library.homes[home]?.boards.find((b) => b.id === boardId)
     if (!now) return null
-    const edited = edit(now, { catalog: WIDGET_CATALOG, home, factoryIds: factoryIdsOf })
+    const edited = edit(now, boardEditContext(home))
     if (!edited.ok) return null
     const saved = replaceBoard(library, home, edited.board)
     return saved.ok ? saved.library : null
@@ -54,7 +69,7 @@ export function editOwnBoard(home: HomeId, boardId: string, edit: (board: Board,
  * "My <from>" would not read (a screen with one factory board). Returns the board made, or null
  * where none was (the home is full, a newer build's library), having said why.
  */
-export function makeOwnBoard(opts: { place: string; home: HomeId; changed: Board; from: string; name?: string; onShow?: (id: string) => void }): Board | null {
+export function makeOwnBoard(opts: { place: string; home: HomeId; changed: Board; from: string; name?: string; lock: () => BoardLock; onShow?: (id: string) => void }): Board | null {
   const { place, home, changed, from } = opts
   const factoryId = changed.id
   let made: Board | null = null
@@ -79,6 +94,10 @@ export function makeOwnBoard(opts: { place: string; home: HomeId; changed: Board
   pushToast(t('boards.toast.copied', { name: copy.name, from }), 'info', BOARD_UNDO_MS, {
     actionLabel: t('boards.toast.undo'),
     action: () => {
+      // THE LOCK IS READ WHEN UNDO IS PRESSED, not when the line was shown: the line outlives the moment it was made
+      // in, and its Undo is a switch of boards and a delete. On the air, or under a contest's lock, it is refused.
+      const lock = opts.lock()
+      if (lock) return refuseLocked(lock)
       changeBoardLibrary((library) => {
         const res = removeBoard(library, home, copy.id)
         return res.ok ? res.library : null

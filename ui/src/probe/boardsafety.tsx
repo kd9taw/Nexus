@@ -241,7 +241,9 @@ function PlantedMenu() {
 /** The HEAD every probe board stands under (the frame's region above the strip): a radio line, 36 px tall, or
  *  640 px with `&tall=1` so that the frame itself scrolls, then a 120 px scope. Probe-only widgets, so the head's
  *  height is the probe's to set. */
-const HEAD_WIDGETS = [specOf({ id: 'probeRadio', role: 'content', transmits: 'never' }), specOf({ id: 'probeScope', role: 'content', transmits: 'never' })]
+// Both say they may stand above the transmit strip (boardSchema `mayStandInHead`): without it the gate moves a strip
+// out of the head, the head is empty and the tall case's scroll check reads nothing.
+const HEAD_WIDGETS = [{ ...specOf({ id: 'probeRadio', role: 'content', transmits: 'never' }), head: true }, { ...specOf({ id: 'probeScope', role: 'content', transmits: 'never' }), head: true }]
 /** The planted widget behind a disclosure (`&plant=disclosed`): its opener shows only once its own "Filters"
  *  button is pressed, and then opens the same planted menu over Stop TX. */
 function PlantedDisclosure() {

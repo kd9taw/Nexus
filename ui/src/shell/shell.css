@@ -866,3 +866,27 @@
   padding: 0 8px;
   font-size: calc(12px * var(--text-scale));
 }
+/* THE BOARD CONTROL NEVER WRAPS THE ROW (components/BoardControl). The row stands over the transmit strip: a second
+   line moves Stop TX. Up to md the control is at its least: no segment for the operator's own board (it is in the
+   menu, ticked), and the menu's button is its arrow, the word kept for the accessible name only. FT's second row in
+   German, Spanish, French, Italian, Japanese and Russian at 1366 px, and Phone's and CW's at 1152 px once a board of
+   the operator's own exists, wrapped with the word and the segment drawn (shell and radioframe probes). */
+[data-viewport='xs'] .shell-row .board-tools :is(.board-own-seg, .board-own-only),
+[data-viewport='sm'] .shell-row .board-tools :is(.board-own-seg, .board-own-only),
+[data-viewport='md'] .shell-row .board-tools :is(.board-own-seg, .board-own-only) {
+  display: none;
+}
+[data-viewport='xs'] .shell-row .board-tools .board-menu-word,
+[data-viewport='sm'] .shell-row .board-tools .board-menu-word,
+[data-viewport='md'] .shell-row .board-tools .board-menu-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.shell-row .board-tools .board-menu-btn {
+  position: relative;
+}

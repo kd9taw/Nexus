@@ -1907,6 +1907,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   )
   // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
   // nothing on it.
+  digitalBoard.drawn.current = board
   digitalBoard.factoryWith.current = (tick, on) => {
     const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
     return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed

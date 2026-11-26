@@ -38,7 +38,7 @@ import { addWidget, boardHas, removeWidget, type EditContext, type EditResult } 
 import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards/boardSchema'
 import type { PanelState } from '../features/panelState'
 import { useBoardInUse } from '../features/widgets/boardHost'
-import { editOwnBoard, makeOwnBoard, refuseLocked } from './boardActions'
+import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import type { BoardLock } from './BoardControl'
 import { useLicensedBandPick } from './BandPicker'
 import { BandButtons } from '../features/widgets/radio/BandButtons'
@@ -124,8 +124,8 @@ export type RadioFlip<P extends string> = { tick: P } | { readout: RadioReadout 
  *   · ON THE FACTORY BOARD the first such change makes the copy (`factoryWith`: the board on screen with that one
  *     change in it), shown at once and said in one line with Undo. Where the change would change nothing on the
  *     board (a pane this radio cannot build), the tick is the window's record's, as before.
- *   · NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a change to a widget of the head (the scope, the meters,
- *     VFO B) is refused with the reason while a transmission is on the air, because the strip stands right under
+ *   · NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a change that would alter the head ON SCREEN (the scope,
+ *     the meters, VFO B; in the Console the Receiver's and Transmitter's entries too) is refused with the reason while a transmission is on the air, because the strip stands right under
  *     the head. A pane of the canvas comes and goes as before: the canvas is the one part between the strip and
  *     the dock that grows, and moves neither. A SWITCH of boards is the board control's, with its own lock.
  * Every other entry (the meters in the dock, a group inside a pane, the boxes) is the window's record, as ever.
@@ -159,27 +159,48 @@ export function useRadioBoardInUse<P extends string>(opts: {
     const id = ownLive.current?.id
     if (id) editOwnBoard(screen, id, edit)
   }
-  /** One entry of the board changed. True where the board took it (or refused it, locked); false where it is the
-   *  window's record's to take. */
+  const lockLive = useRef(lock)
+  lockLive.current = lock
+  /** The cockpit's, set on every render: the board the frame draws now (what the head on screen is read from). */
+  const drawn = useRef<Board | null>(null)
+  /** The edit one entry makes to a board of the operator's own: on where the factory board has it (a head widget in
+   *  the head), off at every size. */
+  const editOf = (widget: string, on: boolean) => (b: Board, ctx: EditContext): EditResult => {
+    if (!on) return removeWidget(b, widget, ctx)
+    const spec = ctx.catalog.get(widget)
+    return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
+  }
+  /** Whether one entry flipped would change THE HEAD ON SCREEN: read from the board in use, own or factory, and so
+   *  true for a record's entry too where its pane stands in the head (the Receiver's and Transmitter's in Console). */
+  const headWouldChange = (flip: RadioFlip<P>, on: boolean): boolean => {
+    const mine = ownLive.current
+    if (mine) {
+      const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
+      if (widget == null) return false
+      const next = editOf(widget, on)(mine, boardEditContext(screen))
+      return next.ok && !sameHead(next.board, mine)
+    }
+    const next = factoryWith.current(flip, on)
+    return next != null && drawn.current != null && !sameHead(next, drawn.current)
+  }
+  /** One entry of the board changed. True where the board took it (or refused it, on the air); false where it is the
+   *  window's record's to take. THE FIRST CHANGE OF A CANVAS PANE ON THE AIR, OR UNDER A CONTEST, STILL MAKES THE COPY
+   *  AND SHOWS IT (the operator's ruling): the head is the same across that switch, which is all the lock protects. */
   const change = (flip: RadioFlip<P>, on: boolean): boolean => {
-    const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
-    if (!framed || widget == null) return false
-    if (opts.onAir && inFactoryHead(screen, widget)) {
+    if (!framed) return false
+    if (opts.onAir && headWouldChange(flip, on)) {
       refuseLocked('air')
       return true
     }
+    const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
+    if (widget == null) return false
     if (ownLive.current) {
-      editOwn((b, ctx) => {
-        if (!on) return removeWidget(b, widget, ctx)
-        // Back where the factory board has it: a head widget in the head, any other in the canvas.
-        const spec = ctx.catalog.get(widget)
-        return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
-      })
+      editOwn(editOf(widget, on))
       return true
     }
     const changed = factoryWith.current(flip, on)
     if (!changed) return false
-    makeOwnBoard({ place: screen, home: screen, changed, from: opts.from, name: t('boards.name.blank') })
+    makeOwnBoard({ place: screen, home: screen, changed, from: opts.from, name: t('boards.name.blank'), lock: () => lockLive.current })
     return true
   }
   return {
@@ -187,6 +208,7 @@ export function useRadioBoardInUse<P extends string>(opts: {
     lock,
     unlock: () => setUnlocked(true),
     factoryWith,
+    drawn,
     change,
     /** A panel record's api with the board's own entries read from the board in use and written to it. */
     api: <A extends { stateOf: (id: P) => PanelState; setPanelState: (id: P, s: PanelState) => void }>(api: A): A =>
