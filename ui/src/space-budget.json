@@ -922,24 +922,24 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 72,
-          "unalloc": 5.1,
+          "content": 71,
+          "unalloc": 6.1,
           "top": 71,
-          "bottom": 0,
+          "bottom": 59,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 55,
             ".shell-bar": 37,
             ".shell-row": 29
           },
-          "tails": 0,
-          "tailPx": 0
+          "tails": 1,
+          "tailPx": 24
         },
         "1920×1080": {
-          "content": 77.3,
-          "unalloc": 4.3,
+          "content": 76.9,
+          "unalloc": 4.7,
           "top": 84,
-          "bottom": 19,
+          "bottom": 54,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 64,
@@ -951,7 +951,7 @@
         },
         "3840×2160 @150 % maximised": {
           "content": 81.9,
-          "unalloc": 3.7,
+          "unalloc": 3.2,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -964,8 +964,8 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 82.6,
-          "unalloc": 3,
+          "content": 83,
+          "unalloc": 2.6,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -978,8 +978,8 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 84.4,
-          "unalloc": 2.7,
+          "content": 84.7,
+          "unalloc": 2.3,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -992,8 +992,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 88.3,
-          "unalloc": 2.1,
+          "content": 88.6,
+          "unalloc": 1.8,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -1006,8 +1006,8 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 88.4,
-          "unalloc": 2,
+          "content": 88.7,
+          "unalloc": 1.7,
           "top": 84,
           "bottom": 76,
           "strips": {
@@ -1027,22 +1027,22 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 65.3,
-          "unalloc": 10.8,
+          "content": 64.8,
+          "unalloc": 11.4,
           "top": 71,
-          "bottom": 18,
+          "bottom": 31,
           "strips": {
             ".cockpit-txstrip": 35,
             ".cockpit-txdock": 59,
             ".shell-bar": 37,
             ".shell-row": 29
           },
-          "tails": 0,
-          "tailPx": 0
+          "tails": 1,
+          "tailPx": 24
         },
         "1920×1080": {
-          "content": 73.9,
-          "unalloc": 6.9,
+          "content": 73.4,
+          "unalloc": 7.5,
           "top": 84,
           "bottom": 56,
           "strips": {
@@ -1055,8 +1055,8 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 79.7,
-          "unalloc": 5.4,
+          "content": 79,
+          "unalloc": 6.1,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1069,8 +1069,8 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 80.5,
-          "unalloc": 5.1,
+          "content": 79.9,
+          "unalloc": 5.2,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1083,8 +1083,8 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 82.4,
-          "unalloc": 4.6,
+          "content": 81.9,
+          "unalloc": 4.7,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1097,8 +1097,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 86.9,
-          "unalloc": 3.5,
+          "content": 86.5,
+          "unalloc": 3.6,
           "top": 84,
           "bottom": 82,
           "strips": {
@@ -1111,7 +1111,7 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 87,
+          "content": 86.6,
           "unalloc": 3.4,
           "top": 84,
           "bottom": 82,
@@ -7728,6 +7728,198 @@
       "from": 6,
       "to": 56,
       "reason": "The earlier floor measured a pane's unclipped box, not chrome: CW's last column overflowed its cell, and the box of its Recent contacts pane, scrolled inside that cell, reached under the dock (to 1073 px of 1080, and past the foot at 768), which read as no chrome under the content. With Band activity over Spots beside the decode the columns overflow less, so the measure now reads the dock that was always there (the same 82 px floor CW has at 3440×1440). Nothing on screen moved down: the dock's own strip floor is unchanged."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "content",
+      "from": 72,
+      "to": 71,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 5.1,
+      "to": 6.1,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 0,
+      "to": 59,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "tails",
+      "from": 0,
+      "to": 1,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "tailPx",
+      "from": 0,
+      "to": 24,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 77.3,
+      "to": 76.9,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 4.3,
+      "to": 4.7,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 19,
+      "to": 54,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "content",
+      "from": 65.3,
+      "to": 64.8,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 10.8,
+      "to": 11.4,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 18,
+      "to": 31,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "tails",
+      "from": 0,
+      "to": 1,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "tailPx",
+      "from": 0,
+      "to": 24,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 73.9,
+      "to": 73.4,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 6.9,
+      "to": 7.5,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 79.7,
+      "to": 79,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 5.4,
+      "to": 6.1,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 80.5,
+      "to": 79.9,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 5.1,
+      "to": 5.2,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 82.4,
+      "to": 81.9,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 4.6,
+      "to": 4.7,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 86.9,
+      "to": 86.5,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 3.5,
+      "to": 3.6,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "cw",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 87,
+      "to": 86.6,
+      "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
     }
   ]
 }
