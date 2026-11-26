@@ -17,7 +17,7 @@ import { fireEvent } from '@testing-library/react'
 import { expect } from 'vitest'
 import type { View } from '../features/registry'
 import { surfaceSet } from '../features/windowScope'
-import { AREAS, areaLabel } from './areas'
+import { areaLabel, areas } from './areas'
 import { sectionWords } from './ShellNav'
 
 const sectionButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section[data-section]')]
@@ -26,13 +26,13 @@ const areaButton = (id: string) => document.querySelector<HTMLButtonElement>(`.s
 /** Before the app is mounted: this window was last on `view` in its area, so the area's button reopens
  *  it (shell/shellPrefs, the window's own memory). */
 export function lastSection(...views: View[]): void {
-  const last = Object.fromEntries(views.map((v) => [AREAS.find((a) => a.sections.includes(v))!.id, v]))
+  const last = Object.fromEntries(views.map((v) => [areas().find((a) => a.sections.includes(v))!.id, v]))
   surfaceSet('nexus.shell.last', JSON.stringify(last))
 }
 
 /** The section a visible label names, and its area. */
 function find(label: string): { view: View; area: string; single: boolean } | undefined {
-  for (const area of AREAS)
+  for (const area of areas())
     for (const view of area.sections)
       if (sectionWords(view).label === label || (area.sections.length === 1 && areaLabel(area) === label))
         return { view, area: area.id, single: area.sections.length === 1 }
@@ -77,5 +77,5 @@ export function pressNav(label: string): HTMLButtonElement[] {
 /** Every section the navigation can reach from here, by visible label: the row's, then one per
  *  other area's sections as the areas list them. */
 export function navLabels(): string[] {
-  return AREAS.flatMap((a) => (a.sections.length === 1 ? [areaLabel(a)] : a.sections.map((v) => sectionWords(v).label)))
+  return areas().flatMap((a) => (a.sections.length === 1 ? [areaLabel(a)] : a.sections.map((v) => sectionWords(v).label)))
 }

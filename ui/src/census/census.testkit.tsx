@@ -78,7 +78,7 @@ import { join } from 'node:path'
 import { expect, vi } from 'vitest'
 import { featureById, type FeatureId } from '../features/registry'
 import { t } from '../i18n'
-import { AREAS, areaLabel } from '../shell/areas'
+import { areaLabel, areas } from '../shell/areas'
 import { CENSUS_MOCK, transmitGuard } from './census.api'
 import { CENSUS_FIELD_INPUT, CENSUS_NOW, selectCensusFixture } from './census.fixtures'
 import { compareCensus, readLedger } from './census.ledger'
@@ -372,7 +372,7 @@ const TRANSMIT_PLACES: readonly { selector: string; why: string }[] = [
  *  one, whatever it is marked as. */
 function isShellArea(el: Element): boolean {
   if (!el.matches('.shell-areas > .shell-area')) return false
-  const area = AREAS.find((a) => a.id === el.getAttribute('data-area'))
+  const area = areas().find((a) => a.id === el.getAttribute('data-area'))
   return area !== undefined && clean(el.querySelector(':scope > .shell-area-label')?.textContent ?? '') === areaLabel(area)
 }
 

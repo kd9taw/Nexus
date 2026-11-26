@@ -16,6 +16,9 @@
 //     drawn disabled and says why.
 //   · THE ORDER IS THE OPERATOR'S: areas and the sections within one are dragged, saved in the list
 //     the rail's order was saved in, and "Reset order" puts both back.
+//   · SATELLITES TAKES ITS OWN PLACE IN THE BAR THE MOMENT A SATELLITE IS STARRED (areas.ts says why and
+//     when): both navs hear the star, read the areas and the saved order again, and draw the bar with
+//     Satellites after Hunt. Until then it is in Hunt's row and list, as it always was.
 import type { OpMode, Tier } from '../types'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -50,10 +53,10 @@ import { Tooltip, TooltipProvider } from '../components/ui/Tooltip'
 import { t, type MessageKey } from '../i18n'
 import { type FeatureId, type View } from '../features/registry'
 import { loadNavOrder, saveNavOrder, resetNavOrder } from '../navOrder'
+import { SAT_CHASE_EVENT } from '../features/satChase'
 import { contestBadgeName } from '../fdEvent'
 import { useShellChrome, type DigitalMode } from '../features/selfFed/shell'
 import {
-  AREAS,
   areaById,
   areaLabel,
   areaOf,
@@ -63,7 +66,9 @@ import {
   moveInOrder,
   orderedAreas,
   orderedSections,
+  satellitesOwnArea,
   sectionToOpen,
+  syncSatellitesArea,
   type AreaDef,
   type AreaId,
   type ShellOrder,
@@ -332,6 +337,27 @@ function useShellOrder(): ShellOrder {
   }, [])
   return readOrder()
 }
+
+/** Whether Satellites is an area of its own, kept current: a star set anywhere in the window is heard
+ *  here. When it has just become one, the saved order is read again against the new areas (a section's
+ *  order belongs to the area it stands in) and every nav is redrawn. */
+export function useSatellitesArea(): boolean {
+  const [own, setOwn] = useState(satellitesOwnArea)
+  useEffect(() => {
+    const onStar = () => {
+      if (syncSatellitesArea()) {
+        order = null
+        for (const l of [...orderListeners]) l()
+      }
+      setOwn(satellitesOwnArea())
+    }
+    // A star set between the first draw and this effect.
+    onStar()
+    window.addEventListener(SAT_CHASE_EVENT, onStar)
+    return () => window.removeEventListener(SAT_CHASE_EVENT, onStar)
+  }, [])
+  return own
+}
 /** Tests: the order is read from storage again (src/test-setup.ts runs these between tests). */
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
   order = null
@@ -377,6 +403,7 @@ function useDragOrder(ids: string[], onMove: (next: string[]) => void) {
 /** THE AREAS, in the global bar. */
 export function AreaNav() {
   const c = useShellChrome()
+  useSatellitesArea()
   const saved = useShellOrder()
   const last = useLastSections(c?.view)
   const areas = orderedAreas(saved)
@@ -480,6 +507,7 @@ export function AreaNav() {
  *  button in the bar is the screen. */
 export function SectionNav() {
   const c = useShellChrome()
+  useSatellitesArea()
   const saved = useShellOrder()
   const area: AreaDef | null = c ? areaById(areaOf(c.view)) : null
   const sections = area && area.sections.length > 1 ? orderedSections(area, saved) : []
@@ -560,6 +588,3 @@ export function ModeBadge() {
     </span>
   )
 }
-
-/** Every area, for a reader that lists them (the "what moved" guide, tests). */
-export { AREAS }

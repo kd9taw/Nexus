@@ -3,6 +3,29 @@
    only — the second row's own values (shell/shell.css `.shell-row`, `.shell-section`), so the bar reads as the
    row Conditions does not otherwise have. Colour only where it means something: the board on screen carries
    the selection treatment (the accent mark), nothing else is coloured. */
+
+/* THE ANSWER FIRST (components/connect/PaneFrame `PaneAnswer`): the one plain sentence a Conditions box says above
+   its instrument, wherever the box stands (this sheet loads with the frame). It is the box's own text size, in
+   the full ink and a step heavier than the instrument's labels, so it is what the eye lands on; it wraps, never
+   clips. The measured / modelled word after it is a quiet label, not a state: neutral ink, no colour. */
+.pane-answer {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pane-basis {
+  margin-left: 0.6em;
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;

@@ -56,6 +56,7 @@ import { BoxMenu } from './BoxMenu'
 import { paneHelpUrl } from './paneHelp'
 import type { PaneContext } from './paneContext'
 import type { PaneId, SlotId } from '../../features/connectConfig'
+import './conditions.css'
 
 /** Was the last press a pointer's (true) or a key's (false)? Document-level and capturing, so a Tab
  *  pressed outside the slot counts; installed once, by the first frame. */
@@ -267,13 +268,46 @@ export function PaneFrame<S extends string = SlotId>({
   )
 }
 
-/** A box's body: the pane's full panel, or its one-line state while the panel has nothing to show
- *  (`expert` returns null → `basic`). The ONE renderer of a box's body, wherever the box stands — this
- *  frame on Conditions, in the dashboard window and in the rail, and any area that shows an entry of
- *  the shared list (features/sharedPanes) — so no surface can draw a box differently. `instance` is the
- *  box's place (a slot, or a cockpit's box), which a pane keeping a choice per box keys it by. */
+/** THE ANSWER FIRST: the one plain sentence a box says above its instrument (the pane's `answer`,
+ *  components/connect/panes), with whether it was measured or modelled beside it. Nothing for a pane
+ *  that has no answer, or whose answer has nothing measured to say. */
+export function PaneAnswer({ pane, ctx }: { pane: PaneId; ctx: PaneContext }) {
+  const def = paneById(pane)
+  if (!def?.answer) return null
+  const answer = def.answer === true ? def.basic(ctx) : def.answer(ctx)
+  if (!answer) return null
+  return (
+    <p className="pane-answer">
+      {answer}
+      {def.basis === 'measured' && (
+        <span className="pane-basis" title={t('connect.answer.basis.measured.title')}>
+          {t('connect.answer.basis.measured')}
+        </span>
+      )}
+      {def.basis === 'modelled' && (
+        <span className="pane-basis" title={t('connect.answer.basis.modelled.title')}>
+          {t('connect.answer.basis.modelled')}
+        </span>
+      )}
+    </p>
+  )
+}
+
+/** A box's body: the pane's answer and, under it, its full panel; or its one-line state alone while
+ *  the panel has nothing to show (`expert` returns null → `basic`, said once). The ONE renderer of a
+ *  box's body, wherever the box stands — this frame on Conditions, in the dashboard window and in the
+ *  rail, and any area that shows an entry of the shared list (features/sharedPanes) — so no surface
+ *  can draw a box differently. `instance` is the box's place (a slot, or a cockpit's box), which a pane
+ *  keeping a choice per box keys it by. */
 export function PaneBody({ pane, ctx, instance }: { pane: PaneId; ctx: PaneContext; instance?: string }) {
   const def = paneById(pane)
   if (!def) return null
-  return <>{def.expert(ctx, instance) ?? <p className="pane-basic">{def.basic(ctx)}</p>}</>
+  const panel = def.expert(ctx, instance)
+  if (panel == null) return <p className="pane-basic">{def.basic(ctx)}</p>
+  return (
+    <>
+      <PaneAnswer pane={pane} ctx={ctx} />
+      {panel}
+    </>
+  )
 }

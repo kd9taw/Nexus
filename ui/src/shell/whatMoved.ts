@@ -34,6 +34,8 @@ export const MOVED_ROWS: readonly MovedRow[] = [
   { whatKey: 'frame.moved.help.what', fromKey: 'frame.moved.help.from', toKey: 'frame.moved.help.to' },
   // FT's keyboard took Ctrl+1–6 (WSJT-X's Tx rows), so the memory recall moved to Ctrl+Shift.
   { whatKey: 'frame.moved.memKeys.what', fromKey: 'frame.moved.memKeys.from', toKey: 'frame.moved.memKeys.to' },
+  // Satellites is an area of its own once a satellite is starred (shell/areas.ts); its word is the section's.
+  { whatKey: 'nav.sats.label', fromKey: 'frame.moved.sats.from', toKey: 'frame.moved.sats.to' },
 ]
 
 const SEEN_KEY = 'nexus.shell.movedSeen'

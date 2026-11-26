@@ -55,7 +55,7 @@ import { useCompactChrome } from '../features/compactChrome'
 import { catDetailText } from '../features/catDetail'
 import { localizeRefusal } from '../radioRefusal'
 import { useShellChrome, type ShellChrome } from '../features/selfFed/shell'
-import { AreaNav, ModeBadge, SectionNav } from './ShellNav'
+import { AreaNav, ModeBadge, SectionNav, useSatellitesArea } from './ShellNav'
 import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
 import { gearLabel, settingsHomeFor } from '../settings/gear'
@@ -571,7 +571,8 @@ export function GlobalBar() {
   const c = useShellChrome()
   const bar = useRef<HTMLElement>(null)
   // The words' widths change with the language, so the fit is taken again from the top.
-  const fit = useBarFit(bar, useLocale())
+  // Taken again when the words change, and when Satellites takes its own place in the bar (one more area).
+  const fit = useBarFit(bar, `${useLocale()}|${useSatellitesArea()}`)
   const [version, setVersion] = useState('')
   useEffect(() => {
     appVersion().then(setVersion).catch(() => {})
@@ -905,7 +906,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const hasGear = !!c?.onOpenSettings && c.view !== 'settings'
   const gearLevel = txLevels ? ROW_FIT.gearInHelp : ROW_FIT_PLAIN.gearInHelp
   const fitMax = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
-  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, fitMax)
+  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}|${useSatellitesArea()}`, fitMax)
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c

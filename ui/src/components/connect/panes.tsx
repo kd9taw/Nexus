@@ -80,6 +80,8 @@ import {
   outlookLine,
   openingsLine,
   spaceWxLine,
+  spaceWxAnswer,
+  bandAnswer,
   getoutLine,
   bestbandLine,
   activityLine,
@@ -130,6 +132,16 @@ export interface PaneDef {
    *  (PaneFrame then falls back to basic(), so loading/offline needs no special case). `instance` is
    *  the box's place (PaneBody), for a pane that keeps a choice of its own per box (Getting Out's sort). */
   expert: (c: PaneContext, instance?: string) => ReactNode
+  /** THE ANSWER FIRST: a box whose panel is an instrument says what it means in one plain sentence
+   *  above it (PaneFrame `PaneBody`). `true` = its one-line state, the same sentence it shows alone
+   *  when the panel has nothing; a function = a sentence of its own, or null to say nothing (what was
+   *  not measured is not answered). Left out where the panel already opens with its own sentence
+   *  (the advisory's headline, Greyline, Getting Out, Chase, Best times) or is not a reading. */
+  answer?: true | ((c: PaneContext) => string | null)
+  /** Whether the answer was measured (heard, reported, read off an instrument) or modelled, said
+   *  beside it because an operator trusts the two differently. Left out where a box mixes both or
+   *  already names its engine. */
+  basis?: 'measured' | 'modelled'
 }
 
 // ---- Expert renders: verbatim ConnectView panel JSX, locals → c.* ----
@@ -484,6 +496,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandAdvisorLine,
+    answer: bandAnswer,
     expert: (c) =>
       c.prop && c.prop.source !== 'offline' ? (
         <BandAdvisor
@@ -505,6 +518,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandAdvisorLine,
+    answer: bandAnswer,
     expert: (c) =>
       c.prop ? (
         <BandTiles
@@ -533,6 +547,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: outlookLine,
+    answer: true,
     // Selection-aware: path-to-the-selected-call, else band-outlook-to-DX (same JSX shape).
     expert: (c) => (c.selectedCall ? renderPath(c) : renderOutlook(c)),
   },
@@ -543,6 +558,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: openingsLine,
+    answer: true,
+    basis: 'measured',
     // No openings → null, so the frame falls back to the Basic "no openings" line: OpeningStrip draws
     // nothing for an empty list, and handed that element the box's body was empty.
     expert: (c) =>
@@ -579,6 +596,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'spaceWx',
     basic: spaceWxLine,
+    answer: spaceWxAnswer,
+    basis: 'measured',
     expert: (c) =>
       c.prop && c.prop.source !== 'offline' ? (
         <>
@@ -608,6 +627,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bestbandLine,
+    answer: true,
     expert: (c) => {
       const rows = c.prop && c.prop.source !== 'offline' ? c.prop.bestToRegion : undefined
       return rows?.length ? (
@@ -622,6 +642,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'activity',
     basic: activityLine,
+    answer: true,
+    basis: 'measured',
     expert: (c) => {
       const cells = c.prop && c.prop.source !== 'offline' ? c.prop.regionBand : undefined
       return cells?.length ? (
@@ -636,6 +658,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: beaconsLine,
+    answer: true,
     // Clock-derived — never gates on offline; only the heard badges need spots.
     expert: (c) => <BeaconMonitor spots={c.prop?.spots ?? null} />,
   },
@@ -682,6 +705,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandHoursLine,
+    answer: true,
+    basis: 'modelled',
     expert: (c) =>
       c.bandOutlook?.bands.length ? <LikelihoodHeatmap outlook={c.bandOutlook.bands} /> : null,
   },
@@ -692,6 +717,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: esNowcastLine,
+    answer: true,
+    basis: 'measured',
     expert: (c) => {
       // VHF openings → the cards; otherwise null so PaneFrame falls back to the (identical)
       // Basic season line — no duplicated empty state.
@@ -708,6 +735,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'spaceWx',
     basic: measuredMufLine,
+    answer: true,
+    basis: 'measured',
     expert: (c) => {
       const m = c.muf ?? []
       return m.length ? <MeasuredMuf stations={m} /> : null

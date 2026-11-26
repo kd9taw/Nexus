@@ -14,6 +14,8 @@
 //      text) and on the Logbook (the frequency control, the bar's widest shape), at 1366 px wide exactly (the
 //      laptop screen pinned at 100 %), at the laptop's own fit, at 1920×1080 and at 3440×1440: the bar is one line,
 //      44 px; the row is one line, 34 px; and in Japanese and both Chinese no navigation label is set in small caps.
+//      THE SAME WITH SATELLITES AS AN AREA OF ITS OWN (a satellite starred, shell/areas.ts): at 1366 px pinned and at
+//      the laptop's fit the bar draws nine areas, still on one line, in every language.
 //   3. WHAT LEAVES A FULL BAR LEAVES IN ORDER. Narrowing a window from 2600 to 1000 px a step at a time (English and
 //      Russian, a cockpit and the Logbook): the fit level never falls as the window narrows, what is drawn matches
 //      the level (the version, then the feed chips, then every chip, then the dial's Hz, then the spacing, then
@@ -86,9 +88,9 @@ async function sweep(view, sizes, storage = {}, css = null) {
 }
 
 /** Promise 1's reading of one measure: what is wrong with the navigation, as words. */
-function navFaults(m) {
+function navFaults(m, areas = 8) {
   const out = []
-  if (m.areas !== 8) out.push(`${m.areas} areas in the bar, not 8`)
+  if (m.areas !== areas) out.push(`${m.areas} areas in the bar, not ${areas}`)
   if (m.hidden.length) out.push(`not on screen or not on top: ${m.hidden.join(', ')}`)
   if (m.scrollers.length) out.push(`scrolls or clips: ${m.scrollers.join(', ')}`)
   if (m.pageSideways > 0) out.push(`the page scrolls sideways by ${m.pageSideways} px`)
@@ -181,15 +183,18 @@ try {
 
   // ── 2. one line at 1366 px in nine languages ───────────────────────────────────────────────────────────────────
   if (want('languages')) {
-    const CASES = [[LAPTOP, PIN, '1366 px wide, pinned at 100 %'], [LAPTOP, {}, '1366×768 at its fit'], [FHD, {}, '1920×1080'], [UWQHD, {}, '3440×1440']]
-    const jobs = LOCALES.flatMap((loc) => ['cw', 'operate', 'logbook', 'needed'].flatMap((view) => CASES.map(([size, st, name]) => async () =>
-      [loc, view, name, (await sweep(view, [size], { 'nexus.locale': loc, ...st }))[0][1]])))
+    // A satellite starred: Satellites stands in the bar as a ninth area (every section is switched on here).
+    const STAR = { 'nexus.sats.chasing': '["RS-44"]' }
+    const CASES = [[LAPTOP, PIN, '1366 px wide, pinned at 100 %', 8], [LAPTOP, {}, '1366×768 at its fit', 8], [FHD, {}, '1920×1080', 8], [UWQHD, {}, '3440×1440', 8],
+      [LAPTOP, { ...PIN, ...STAR }, '1366 px wide, pinned at 100 %, Satellites an area of its own', 9], [LAPTOP, STAR, '1366×768 at its fit, Satellites an area of its own', 9]]
+    const jobs = LOCALES.flatMap((loc) => ['cw', 'operate', 'logbook', 'needed'].flatMap((view) => CASES.map(([size, st, name, areas]) => async () =>
+      [loc, view, name, (await sweep(view, [size], { 'nexus.locale': loc, ...st }))[0][1], areas])))
     const levels = {}
-    for (const [loc, view, name, m] of await pool(jobs, 4)) {
+    for (const [loc, view, name, m, areas] of await pool(jobs, 4)) {
       const at = `${loc} ${view} at ${name}`
       if (!m || m.wrongView !== undefined) { never(`${at}: never drew`); continue }
       ;(levels[`${view} at ${name}`] ??= []).push(`${loc} ${m.fit}`)
-      for (const f of navFaults(m)) red(`${at}: ${f}`)
+      for (const f of navFaults(m, areas)) red(`${at}: ${f}`)
       if (COCKPIT_VIEWS.includes(view) && WIDE.includes(m.vp) && m.dash.count === 0) red(`${at} [${m.vp}]: no Dashboard switch in the bar`)
       if (m.barLines !== 1 || Math.abs(m.barH - 44) > 0.6) red(`${at}: the bar is ${m.barLines} line(s), ${m.barH} px (fit ${m.fit}, effective ${m.effW} px)`)
       if (m.rowLines !== 1 || Math.abs(m.rowH - 34) > 0.6) red(`${at}: the second row is ${m.rowLines} line(s), ${m.rowH} px (effective ${m.effW} px)`)

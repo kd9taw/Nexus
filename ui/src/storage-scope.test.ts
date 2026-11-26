@@ -423,6 +423,9 @@ const SHARED = [
   // is: per-surface, a second window would find "never seeded" and star ten
   // birds on top of whatever the operator had settled on.
   'nexus.sats.seeded',
+  // Whether the operator has set or cleared a satellite star themselves (the shell gives Satellites its own
+  // place in the bar for that). SHARED like the ★ set it speaks of: it is the station's, not a window's.
+  'nexus.sats.starredByHand',
   // The transponder picked last on each bird and its ★ favorite (features/satTransponderPref).
   // SHARED and durable, like the ★ set: which one this operator works on a bird is the station's,
   // not a window's.

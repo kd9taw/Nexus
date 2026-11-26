@@ -1166,8 +1166,7 @@ button.nb-chip:hover {
 
 /* Band advisor */
 .band-advisor h2,
-.prop-dxped h2,
-.dxped-calendar h2 {
+.prop-dxped h2 {
   font-size: var(--fs-title);
   font-weight: 600;
   margin: 0 0 var(--space-2);
@@ -1292,46 +1291,6 @@ button.nb-chip:hover {
   flex-direction: column;
   gap: var(--space-2);
 }
-
-/* Work-now cards */
-.worknow-card {
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-2);
-}
-.worknow-card.is-worknow {
-  border-left-color: var(--band-open);
-}
-.wn-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.wn-call {
-  font-family: var(--font-mono);
-}
-.wn-entity {
-  color: var(--text-dim);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wn-need {
-  font-size: var(--fs-micro);
-  font-weight: 700;
-}
-.wn-mid {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-  font-size: var(--fs-label);
-}
 .wn-band {
   font-family: var(--font-mono);
   font-weight: 600;
@@ -1345,15 +1304,6 @@ button.nb-chip:hover {
   gap: 2px;
   color: var(--status-confirmed);
   font-size: var(--fs-micro);
-}
-.wn-geo {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  color: var(--text-dim);
-}
-.wn-window {
-  font-size: var(--fs-label);
-  margin-top: 2px;
 }
 .wn-how {
   font-size: var(--fs-micro);
@@ -1386,60 +1336,6 @@ button.nb-chip:hover {
 .wn-chase.active {
   color: var(--raw-f5a524); /* the chase star burns gold */
 }
-/* Best-shot details expander on the card's window line. */
-.wn-details {
-  margin-left: var(--space-2);
-  padding: 0 var(--space-1);
-  background: none;
-  border: none;
-  font-size: var(--fs-micro);
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.wn-details:hover {
-  color: var(--text);
-}
-
-/* DXpedition calendar */
-.dxped-calendar .cal-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-.cal-entry {
-  border-top: 1px solid var(--border-soft);
-  padding-top: var(--space-3);
-  /* The identity rail — same hashed slot as this operation's calendar bar, so
-     jumping from a bar to its detail lands somewhere recognisable. */
-  border-left: 3px solid var(--dxc, transparent);
-  padding-left: var(--space-2);
-}
-.cal-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-.cal-call {
-  font-family: var(--font-mono);
-}
-.cal-entity {
-  color: var(--text-dim);
-}
-.cal-when {
-  font-family: var(--font-mono);
-  color: var(--accent);
-  font-size: var(--fs-label);
-}
-.cal-geo {
-  color: var(--text-faint);
-  font-size: var(--fs-label);
-}
-.cal-best {
-  margin-left: auto;
-  font-size: var(--fs-label);
-  font-weight: 600;
-}
 /* "Open their page" on a detail entry. Quiet by default; the QRZ fallback is
    dimmer still, so a real expedition site is the one that draws the eye. */
 .cal-site {
@@ -1458,12 +1354,6 @@ button.nb-chip:hover {
 .cal-site.fallback {
   color: var(--text-faint);
   border-color: var(--border-soft);
-}
-.cal-meta {
-  font-family: var(--font-mono);
-  font-size: var(--fs-label);
-  color: var(--text-dim);
-  margin: var(--space-1) 0;
 }
 /* Week-planner strip: one chip per modelled day, colored by best score. */
 .cal-week {
@@ -3379,35 +3269,9 @@ body.resizing-row {
   color: var(--raw-38bdf8);
   background: color-mix(in srgb, var(--raw-38bdf8) 12%, transparent);
 }
-.dxped-view .dx-section h2 {
-  font-size: 0.95rem;
-  margin: 14px 0 var(--space-2);
-}
-.dxped-view .dx-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 10px;
-}
 .dxped-view .dx-none {
   color: var(--text-dim);
   font-size: 0.88rem;
-}
-.dx-card-wrap {
-  display: flex;
-  flex-direction: column;
-}
-.dx-map-link {
-  margin-top: var(--space-1);
-  align-self: flex-end;
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 0.78rem;
-  cursor: pointer;
-  padding: 2px var(--space-1);
-}
-.dx-map-link:hover {
-  text-decoration: underline;
 }
 
 /* --- Selected-entity card (the map's "so what" panel) --- */
@@ -33321,316 +33185,6 @@ tr.sel .aprs-sym {
 /* The one-line compact recall (0.18.0's height-crush mitigation) lived here until 2026-07-31:
    the pane grid made the cockpit log pane's .pane-body the scroller, the full card came back,
    and compact lost its last caller. RecallPanel.test.tsx holds the negative census. */
-
-/* ── DXpedition month grid + chase digest (2026-07-29) ──────────────────────
-   The calendar's landing view. Deliberately QUIET: the old view carried
-   saturated yellow/orange/red on every row and "really dominates the whole
-   screen" (operator). Here the grid is neutral, TODAY is the single strong
-   accent, and colour appears only on an entity the operator is chasing. */
-.cal-topbar {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.cal-viewtabs {
-  display: flex;
-  gap: 2px;
-}
-.cal-viewtabs button {
-  font-size: var(--fs-label);
-  padding: 2px var(--space-2);
-  border: 1px solid var(--border-soft);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-.cal-viewtabs button.on {
-  color: var(--sel-ink);
-  border-color: var(--sel-border);
-  background: var(--sel-bg);
-  box-shadow: var(--sel-mark);
-}
-
-/* Digest — the "what to chase" answer, stated rather than implied. */
-.dxd {
-  margin: var(--space-2) 0;
-  padding: var(--space-2);
-  border: 1px solid var(--border-soft);
-  border-radius: 6px;
-}
-.dxd-h {
-  font-size: var(--fs-label);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-dim);
-  margin: 0 0 var(--space-1) 0;
-}
-.dxd-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.dxd-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  font-size: var(--fs-label);
-}
-.dxd-dot {
-  flex: none;
-  align-self: center;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--dxc, var(--border));
-}
-.dxd-call {
-  font-weight: 700;
-  font-family: var(--font-mono);
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--text);
-  cursor: pointer;
-}
-.dxd-call:hover {
-  color: var(--accent);
-}
-.dxd-entity {
-  color: var(--text-dim);
-}
-/* Beam heading beside the entity in the DXpedition digest — the payload has carried
-   this bearing since the view was built; only the octant was ever rendered. */
-.dxd-az {
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.dxd-when {
-  font-family: var(--font-mono);
-  color: var(--text-faint);
-}
-.dxd-row.live .dxd-when {
-  color: var(--accent);
-  font-weight: 700;
-}
-.dxd-best {
-  margin-left: auto;
-}
-.dxd-days {
-  font-family: var(--font-mono);
-  color: var(--text-dim);
-}
-
-/* Month grid. The WEEK is the grid, not the day cell: day cells span the row's
-   full height as its background (grid-row: 1 / -1), and each operation is ONE bar
-   placed across the columns it runs for. A spanning grid item covers the gutters
-   between the tracks it spans, which is what makes the bar continuous instead of
-   a row of chips. Row tracks come from the component (auto + N lanes). */
-.dxm {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: var(--space-2);
-  --dxm-lane: 16px;
-}
-.dxm-head,
-.dxm-week {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
-}
-.dxm-wd {
-  font-size: var(--fs-micro);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-faint);
-  text-align: center;
-  padding-bottom: 2px;
-}
-.dxm-day {
-  /* Spans every lane row, so it is the cell BEHIND the bars rather than their
-     container — the bars are grid-placed siblings painted over it. */
-  grid-row: 1 / -1;
-  min-height: 62px;
-  border: 1px solid var(--border-soft);
-  border-radius: 4px;
-  padding: 2px 3px;
-  overflow: hidden;
-}
-/* Days already gone stay readable but stop competing for attention. */
-.dxm-day.past {
-  opacity: 0.45;
-}
-.dxm-day.today {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.dxm-dom {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  color: var(--text-dim);
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
-}
-.dxm-day.today .dxm-dom {
-  color: var(--accent);
-  font-weight: 700;
-}
-.dxm-todaytag {
-  font-size: var(--fs-micro);
-  letter-spacing: 0.08em;
-}
-/* Each operation's identity colour, hashed from its callsign — the same slot on
-   the bar, the digest row and the detail entry, so one operation reads as one
-   thing wherever it turns up. */
-[data-dxc='0'] {
-  --dxc: var(--dxc-0);
-}
-[data-dxc='1'] {
-  --dxc: var(--dxc-1);
-}
-[data-dxc='2'] {
-  --dxc: var(--dxc-2);
-}
-[data-dxc='3'] {
-  --dxc: var(--dxc-3);
-}
-[data-dxc='4'] {
-  --dxc: var(--dxc-4);
-}
-[data-dxc='5'] {
-  --dxc: var(--dxc-5);
-}
-[data-dxc='6'] {
-  --dxc: var(--dxc-6);
-}
-[data-dxc='7'] {
-  --dxc: var(--dxc-7);
-}
-[data-dxc='8'] {
-  --dxc: var(--dxc-8);
-}
-[data-dxc='9'] {
-  --dxc: var(--dxc-9);
-}
-
-/* One span bar. Colour is IDENTITY, not severity — a solid spine plus a low
-   tint, ink stays neutral, so ten of these on screen stay calm. Rounded and
-   inset only at the operation's real start/end; a run continuing past the week
-   edge goes square and flush so the eye carries it to the next row. */
-.dxm-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  overflow: hidden;
-  margin: 0 2px;
-  padding: 0 var(--space-1);
-  border: none;
-  border-radius: 3px;
-  font-size: var(--fs-micro);
-  font-family: var(--font-mono);
-  line-height: 1;
-  text-align: left;
-  cursor: pointer;
-  color: var(--text);
-  background: color-mix(in srgb, var(--dxc, var(--border-soft)) 20%, transparent);
-  box-shadow: inset 3px 0 0 0 var(--dxc, var(--border));
-}
-.dxm-bar.cont-prev {
-  margin-left: 0;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.dxm-bar.cont-next {
-  margin-right: 0;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.dxm-bar:hover {
-  background: color-mix(in srgb, var(--dxc, var(--border-soft)) 34%, transparent);
-}
-/* An entity the operator chose to chase still shouts louder than the rest. */
-.dxm-bar.chased {
-  background: color-mix(in srgb, var(--dxc, var(--accent)) 40%, transparent);
-  font-weight: 700;
-}
-.dxm-barcall {
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Bands ride the right end, dimmer than the callsign — the answer to "what do I
-   need to be ready for", available without opening anything. */
-.dxm-barbands {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-dim);
-}
-/* "…and it carries on past Sunday." */
-.dxm-barmore {
-  flex: none;
-  margin-left: auto;
-  opacity: 0.55;
-}
-.dxm-barbands ~ .dxm-barmore {
-  margin-left: 0;
-}
-/* The lane cap's escape hatch: a day with more operations than the week has room
-   for says so, rather than hiding them behind an overflow clip. */
-.dxm-more {
-  align-self: center;
-  justify-self: start;
-  margin: 0 2px;
-  padding: 0 3px;
-  border: none;
-  border-radius: 3px;
-  background: var(--border-soft);
-  color: var(--text-dim);
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  line-height: 1.4;
-  cursor: pointer;
-}
-.dxm-more:hover {
-  background: var(--border);
-  color: var(--text);
-}
-.dxm-less {
-  justify-self: center;
-  padding: 0 var(--space-2);
-}
-/* Narrow: a seven-column grid cannot compress below a readable cell, so it
-   SCROLLS in its own container rather than vanishing (hiding it would leave the
-   month view showing nothing at all) — and the page body still never scrolls
-   sideways. */
-.dxm {
-  overflow-x: auto;
-}
-/* This min-width is what ARMS the `.dxm { overflow-x: auto }` escape above:
-   the week rows are repeat(7, minmax(0, 1fr)) — a 0 floor never exceeds the
-   container, so without it the scroller never engages and the seven day
-   columns silently squash to slivers. It was keyed on 'narrow'/'phone'
-   (never emitted) and therefore dead since birth. */
-[data-viewport='sm'] .dxm-head,
-[data-viewport='sm'] .dxm-week,
-[data-viewport='xs'] .dxm-head,
-[data-viewport='xs'] .dxm-week {
-  min-width: 460px;
-}
 
 /* SSTV band view: the waterfall that stands in for the picture when nothing is
    decoding. Fills the same region the image occupies, so the two states swap in

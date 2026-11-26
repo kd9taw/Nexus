@@ -1,11 +1,19 @@
-// THE AREAS — the navigation model of the shell: eight areas in the global bar, each with the sections
-// its second row lists. Pure data and pure helpers (no React, no window), the registry's pattern, so
-// every rule here is unit-tested in node.
+// THE AREAS — the navigation model of the shell: the areas in the global bar, each with the sections
+// its second row lists. Data and helpers with no React in them, the registry's pattern, so every rule
+// here is unit-tested without drawing anything.
 //
 // What this module guarantees:
-//   · EVERY SECTION HAS EXACTLY ONE AREA. `AREAS` lists every `View` the feature registry knows once
-//     (areas.test.ts holds it to the registry), so a section added to the registry is a red test until
-//     it is given an area: nothing can exist with no way to reach it.
+//   · EVERY SECTION HAS EXACTLY ONE AREA. The list names every `View` the feature registry knows once
+//     (areas.test.ts holds it to the registry, both ways the list can stand), so a section added to the
+//     registry is a red test until it is given an area: nothing can exist with no way to reach it.
+//   · SATELLITES IS AN AREA OF ITS OWN ONCE A SATELLITE IS SET UP, AND UNDER HUNT UNTIL THEN. "Set up"
+//     is a satellite THE OPERATOR starred or unstarred (features/satSeed `satSetUpByOperator`; the app
+//     has no satellite-radio setting to read, the rig is routed per pick). The stars the Satellites
+//     screen sets by itself the first time it is opened are its suggestion and do not count. A station that never
+//     opened Satellites keeps the shipped eight areas and finds Satellites where it was, in Hunt's row
+//     and list, so the screen that sets it up is always one press away. The first star gives it its own
+//     place in the bar, after Hunt. IT NEVER GOES BACK WHILE THE WINDOW IS OPEN: clearing the last star
+//     does not move the bar under the operator; the next window reads the stars afresh.
 //   · NOTHING IS LOST TO A SAVED ORDER. An order names what the operator dragged; anything it does not
 //     name (a section or an area added in a later build) keeps its shipped place after the named ones,
 //     an id that no longer exists is dropped, and a repeated id counts once (`orderNav`'s rules).
@@ -17,9 +25,10 @@
 //     that section is still switched on, else the area's home section, else its first that is on.
 import { orderNav } from '../navOrder'
 import type { View } from '../features/registry'
+import { satSetUpByOperator } from '../features/satSeed'
 import { t, type MessageKey } from '../i18n'
 
-export type AreaId = 'operate' | 'conditions' | 'hunt' | 'log' | 'events' | 'station' | 'networks' | 'settings'
+export type AreaId = 'operate' | 'conditions' | 'hunt' | 'satellites' | 'log' | 'events' | 'station' | 'networks' | 'settings'
 
 export interface AreaDef {
   id: AreaId
@@ -33,9 +42,9 @@ export interface AreaDef {
   noRow?: boolean
 }
 
-/** The eight areas, in the shipped order. Operate's order is the operator's long-standing one: the two
- *  voice-and-key cockpits, then the digital modes. */
-export const AREAS: readonly AreaDef[] = [
+/** The areas, in the shipped order, for a station with no satellite set up. Operate's order is the
+ *  operator's long-standing one: the two voice-and-key cockpits, then the digital modes. */
+const SHIPPED: readonly AreaDef[] = [
   {
     id: 'operate',
     labelKey: 'frame.area.operate',
@@ -52,20 +61,65 @@ export const AREAS: readonly AreaDef[] = [
   { id: 'settings', labelKey: 'nav.settings.label', sections: ['settings'] },
 ]
 
-const AREA_IDS: readonly AreaId[] = AREAS.map((a) => a.id)
+/** Satellites as an area: its one screen, under the section's own word. */
+const SATELLITES: AreaDef = { id: 'satellites', labelKey: 'nav.sats.label', sections: ['sats'] }
+
+/** The same list with Satellites taken out of Hunt and standing after it. */
+const WITH_SATELLITES: readonly AreaDef[] = SHIPPED.flatMap((a) =>
+  a.id === 'hunt' ? [{ ...a, sections: a.sections.filter((v) => v !== 'sats') }, SATELLITES] : [a],
+)
+
+/** The areas, for a station with (`true`) or without a satellite set up. */
+export function areasFor(satellitesOwn: boolean): readonly AreaDef[] {
+  return satellitesOwn ? WITH_SATELLITES : SHIPPED
+}
+
+// Whether Satellites stands as its own area in this window: read from the stars on first use, and only
+// ever turned on after that (see the header).
+let satellitesOwn: boolean | null = null
+const starred = () => satSetUpByOperator()
+
+/** Whether Satellites is an area of its own in this window. */
+export function satellitesOwnArea(): boolean {
+  return (satellitesOwn ??= starred())
+}
+
+/** Read the stars again (the shell calls this when one changes). True when Satellites has just become
+ *  an area of its own, so what was read from the old list must be read again. */
+export function syncSatellitesArea(): boolean {
+  if (satellitesOwn === true) return false
+  satellitesOwn = starred()
+  return satellitesOwn
+}
+
+/** A new window: the stars are read again on next use. For tests, and for nothing else. */
+export function resetSatellitesArea(): void {
+  satellitesOwn = null
+}
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(resetSatellitesArea)
+
+/** The areas of this window, in the shipped order. */
+export function areas(): readonly AreaDef[] {
+  return areasFor(satellitesOwnArea())
+}
+
+/** Every area id there can be, in the shipped order with Satellites in it. */
+const EVERY_AREA_ID: readonly AreaId[] = WITH_SATELLITES.map((a) => a.id)
 
 /** An area's word, read when it is drawn (a constant would freeze the first language loaded). */
 export function areaLabel(area: AreaDef): string {
   return t(area.labelKey)
 }
 
+/** An area by its id. Satellites answers as its own area even while the bar does not draw it. */
 export function areaById(id: AreaId): AreaDef {
-  return AREAS.find((a) => a.id === id)!
+  return areas().find((a) => a.id === id) ?? WITH_SATELLITES.find((a) => a.id === id)!
 }
 
-/** The area a section belongs to. */
+/** The area a section belongs to in this window. */
 export function areaOf(view: View): AreaId {
-  return (AREAS.find((a) => a.sections.includes(view)) ?? AREAS[0]).id
+  const list = areas()
+  return (list.find((a) => a.sections.includes(view)) ?? list[0]).id
 }
 
 /** What the operator dragged: the areas' order, and each area's sections' order. Either may name only
@@ -84,7 +138,7 @@ export function isCustomOrder(o: ShellOrder): boolean {
 
 /** The areas in the operator's order. */
 export function orderedAreas(o: ShellOrder): AreaDef[] {
-  return orderNav([...AREA_IDS], o.areas).map((id) => areaById(id as AreaId))
+  return orderNav(areas().map((a) => a.id), o.areas).map((id) => areaById(id as AreaId))
 }
 
 /** One area's sections in the operator's order. */
@@ -100,12 +154,15 @@ const AREA_TAG = 'area:'
  *  areas are ordered); and a build that still has the rail reads this list as its own, skipping the
  *  entries it does not know. */
 export function encodeOrder(o: ShellOrder): string[] {
-  return [...o.areas.map((a) => AREA_TAG + a), ...AREA_IDS.flatMap((id) => o.sections[id] ?? [])]
+  return [...o.areas.map((a) => AREA_TAG + a), ...EVERY_AREA_ID.flatMap((id) => o.sections[id] ?? [])]
 }
 
-/** The stored list as an order. Unknown ids are dropped and a repeated id counts once. */
+/** The stored list as an order, read against this window's areas: a section is ordered within the area
+ *  it stands in now (an order saved while Satellites was under Hunt keeps the other three's order).
+ *  Unknown ids are dropped and a repeated id counts once. */
 export function decodeOrder(stored: readonly string[]): ShellOrder {
   if (stored.length === 0) return NO_ORDER
+  const here = areasFor(satellitesOwnArea())
   const sections: Partial<Record<AreaId, string[]>> = {}
   const named: AreaId[] = []
   // The areas in the order their first section stands, for a list with no area entries: the rail's.
@@ -113,10 +170,10 @@ export function decodeOrder(stored: readonly string[]): ShellOrder {
   for (const entry of stored) {
     if (entry.startsWith(AREA_TAG)) {
       const id = entry.slice(AREA_TAG.length) as AreaId
-      if (AREA_IDS.includes(id) && !named.includes(id)) named.push(id)
+      if (EVERY_AREA_ID.includes(id) && !named.includes(id)) named.push(id)
       continue
     }
-    const area = AREAS.find((x) => (x.sections as readonly string[]).includes(entry))
+    const area = here.find((x) => (x.sections as readonly string[]).includes(entry))
     if (!area) continue
     if (!met.includes(area.id)) met.push(area.id)
     const list = (sections[area.id] ??= [])
