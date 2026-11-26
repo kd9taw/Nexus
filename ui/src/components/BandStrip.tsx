@@ -146,7 +146,9 @@ export function spotFlag(
     .join(' · ')
   // A program's spot only tunes, and its tooltip says so.
   const tip = program != null ? t('bandStrip.spot.tci.title', { detail }) : t('bandStrip.spot.title', { detail })
-  return { program, key, opacity, need, beacon, needCls, badge, dimCls, mark, markWords, multTag, detail, tip }
+  // A program's spot's source, for beside its call.
+  const source = program != null ? tciSource(program) : null
+  return { program, source, key, opacity, need, beacon, needCls, badge, dimCls, mark, markWords, multTag, detail, tip }
 }
 
 /**

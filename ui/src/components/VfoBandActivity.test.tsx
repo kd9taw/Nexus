@@ -34,7 +34,7 @@ const onWorkSpot = vi.fn()
 const onTciSpot = vi.fn()
 const base = { markers: true, onWorkSpot, onTciSpot }
 const marks = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>('.vfo-act-mark')]
-const markFor = (root: HTMLElement, call: string) => marks(root).find((b) => b.querySelector('.vfo-act-call')?.textContent === call)!
+const markFor = (root: HTMLElement, call: string) => marks(root).find((b) => b.querySelector('.vfo-act-call')?.textContent?.startsWith(call))!
 const left = (el: HTMLElement) => parseFloat(el.style.left)
 
 beforeEach(() => {
@@ -90,6 +90,8 @@ describe('a marker does what the pane’s flag did', () => {
     expect(onTciSpot.mock.calls[0][0]).toBe(program)
     expect(onWorkSpot, 'never the Work for a program’s spot').toHaveBeenCalledTimes(1)
     expect(markFor(container, 'K7TCI').className).toContain('from-tci')
+    expect(markFor(container, 'K7TCI').querySelector('.type-tci')?.textContent, 'its source beside the call').toBe('TCI 2')
+    expect(markFor(container, 'K7TCI').title).toMatch(/click to tune/)
   })
 
   it('the pointer or the keyboard on a marker spells the station out under the bar, and its tooltip is the strip’s', () => {

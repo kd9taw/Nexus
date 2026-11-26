@@ -119,15 +119,15 @@ async function mountCw(): Promise<void> {
   await waitFor(() => expect(document.querySelector('main.board-frame[data-frame="cw"]')).toBeTruthy(), { timeout: 15_000 })
 }
 
-/** The band strip's flag for `call`. */
+/** The marker for `call` on the VFO's band display (where the band strip's flags stand now). */
 const flag = (call: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>('.bandstrip-spot')].find((b) =>
-    b.querySelector('.bandstrip-spot-call')?.textContent?.startsWith(call),
+  [...document.querySelectorAll<HTMLButtonElement>('.vfo-act-mark')].find((b) =>
+    b.querySelector('.vfo-act-call')?.textContent?.startsWith(call),
   )
 
 const sent = (cmd: string) => calls.filter(([c]) => c === cmd)
 
-describe("programs' spots on the CW cockpit's band strip, in the app", () => {
+describe("programs' spots on the CW cockpit's VFO band display, in the app", () => {
   it("draws a program's spot with its source; its click sends click_tci_spot and never work_spot", async () => {
     await mountCw()
     await waitFor(() => expect(flag('K1ABC')).toBeTruthy(), { timeout: 15_000 })

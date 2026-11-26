@@ -201,7 +201,10 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
                   <span className="vfo-act-pin" />
                   {f.beacon && <span className={`vfo-act-type spot-type-badge ${f.beacon.cls}`}>{f.beacon.ch}</span>}
                   {f.badge && <span className={`vfo-act-type spot-type-badge ${f.badge.cls}`}>{f.badge.ch}</span>}
-                  <span className="vfo-act-call mono">{f.s.call}</span>
+                  <span className="vfo-act-call mono">
+                    {f.s.call}
+                    {f.source && <span className="spot-type-badge type-tci">{f.source}</span>}
+                  </span>
                 </button>
               )
             }

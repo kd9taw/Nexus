@@ -1016,6 +1016,11 @@ button.rw-band {
   white-space: nowrap;
   pointer-events: none;
 }
+.vfo-act-call .spot-type-badge.type-tci {
+  margin-left: var(--space-1);
+  border-color: currentColor;
+  color: inherit;
+}
 .vfo-act-mark.lean-left .vfo-act-call {
   left: auto;
   right: 0;
