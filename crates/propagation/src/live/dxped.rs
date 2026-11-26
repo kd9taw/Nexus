@@ -999,6 +999,31 @@ mod tests {
         }
     }
 
+    /// Club Log says an operation is on the air: its window is made to include now. The plan's
+    /// end is exclusive, so the instant of the end itself is already "over" and must be bumped
+    /// too, while the last second before it is inside the announced dates and is left as it was.
+    #[test]
+    fn club_log_keeps_an_active_operation_on_the_air_at_and_past_its_announced_end() {
+        let end = ymd_to_unix(2026, 6, 8); // the instant after its last day, Jun 7
+        for (now, bumped) in [(end - 1, false), (end, true), (end + 3 * 86_400, true)] {
+            let plans = Feeds::new()
+                .plans(&Fake::new(true, true, true), now)
+                .expect("the calendar answered");
+            let p = plans.iter().find(|p| p.call == "C91RU").unwrap();
+            assert!(p.active(now), "Club Log has it on the air at {now}");
+            assert_eq!(p.end_unix != end, bumped, "end at {now}: {}", p.end_unix);
+        }
+        // CONTROL: with Club Log silent, the announced end stands and it is over.
+        let plans = Feeds::new()
+            .plans(&Fake::new(true, false, true), end)
+            .expect("the calendar answered");
+        assert!(!plans
+            .iter()
+            .find(|p| p.call == "C91RU")
+            .unwrap()
+            .active(end));
+    }
+
     /// THE REPORTED BUG. `fetch_plans` runs on every propagation snapshot. With NG3K failing
     /// and nothing ever kept, every snapshot asked ClubLog `expeditions.php` again (it was
     /// asked first, before NG3K, and the failure path had no cache to back off on). Snapshots

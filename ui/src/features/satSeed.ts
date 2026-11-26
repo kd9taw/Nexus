@@ -101,10 +101,11 @@ export function satSeedRecord(): SatSeedRecord | null {
 /** True while the one-time seed is setting its stars. */
 let seeding = false
 
-/** Whether the OPERATOR has set satellites up: a star they set or cleared themselves. The one-time
- *  seed's stars are the app's suggestion, not the operator's set-up, and do not count. For a station
- *  whose stars predate this rule there is no mark to read, so they are judged by what is starred: a
- *  set with no seed on record, or one that differs from what the seed starred, is the operator's. */
+/** Whether the OPERATOR has set satellites up: a star they SET themselves. The one-time seed's
+ *  stars are the app's suggestion, not the operator's set-up, and do not count; nor does clearing
+ *  one of them. For a station whose stars predate this rule there is no mark to read, so they are
+ *  judged by what is starred: a star with no seed on record, or one the seed did not set, is the
+ *  operator's. */
 export function satSetUpByOperator(): boolean {
   if (satStarTouchedByOperator()) return true
   if (seeding) return false
@@ -113,7 +114,7 @@ export function satSetUpByOperator(): boolean {
   const seeded = satSeedRecord()
   if (!seeded) return true
   const names = new Set(seeded.names.map((n) => n.toUpperCase()))
-  return stars.size !== names.size || [...stars].some((s) => !names.has(s))
+  return [...stars].some((s) => !names.has(s))
 }
 
 /** Should the Satellites section show the "we starred these for you" line? */

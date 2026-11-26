@@ -32,6 +32,13 @@ export function lastDay(endUnix: number): string {
   return utcDate(endUnix - 1)
 }
 
+/** An operation's announced days, first to last; one day alone for a one-day operation. */
+export function runDates(startUnix: number, endUnix: number): string {
+  const from = utcDate(startUnix)
+  const to = lastDay(endUnix)
+  return from === to ? from : `${from} – ${to}`
+}
+
 /** A UTC time of day, `17:20`. */
 export function utcTime(unix: number): string {
   const d = new Date(unix * 1000)

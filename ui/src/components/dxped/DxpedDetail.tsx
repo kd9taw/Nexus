@@ -22,7 +22,7 @@ import { ModelBasis } from '../prop/ModelBasis'
 import { dxpedLink, dxpedLinkTitle } from '../prop/dxpedLink'
 import { t } from '../../i18n'
 import type { DxpedWindow, NeedKind } from '../../types'
-import { lastDay, needChip, utcDate, utcTime } from './dxpedWords'
+import { needChip, runDates, utcDate, utcTime } from './dxpedWords'
 
 /** The ITU recommendation's number — a citation, not a word. */
 const ENGINE_P533 = 'P.533'
@@ -176,7 +176,7 @@ export function DxpedDetail({
             <>
               <dt>{row ? t('dxped.detail.dates') : t('dxped.detail.datesAnnounced')}</dt>
               <dd>
-                {utcDate(entry.startUnix)} – {lastDay(entry.endUnix)}
+                {runDates(entry.startUnix, entry.endUnix)}
                 {row && ` · ${t('dxped.detail.daysLeft', { days: Math.max(1, Math.ceil((entry.endUnix - nowUnix) / 86_400)) })}`}
               </dd>
             </>

@@ -375,6 +375,13 @@
 [data-viewport='xxxl'] .dxped-page > .dxped-detail-slot {
   grid-row: 2;
 }
+/* …and there the top row may take a little over half the page before the table scrolls: the time line below has
+   the whole width, and a table one row too long for 45 % scrolled by a few pixels. */
+[data-viewport='xl'] .dxped-page.section-page,
+[data-viewport='xxl'] .dxped-page.section-page,
+[data-viewport='xxxl'] .dxped-page.section-page {
+  grid-template-rows: auto fit-content(55%) minmax(0, 1fr);
+}
 [data-viewport='xl'] .dxped-page > .dxped-coming,
 [data-viewport='xxl'] .dxped-page > .dxped-coming,
 [data-viewport='xxxl'] .dxped-page > .dxped-coming {
@@ -483,18 +490,22 @@
   font-weight: 700;
   cursor: pointer;
 }
+/* The place name is the cell that gives way: it takes the table's slack and asks for none of its own, cut with an
+   ellipsis as the pane narrows (its whole name is in its tooltip and in the detail panel). */
 .dxo-table .dxo-where {
-  max-width: 16em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* The strip's cell takes the table's slack and asks for none of its own (no minimum width, clipped): as the pane
-   narrows the strip gives way first, before the window's words or a control are pushed out. */
-.dxo-table .dxo-today {
   width: 100%;
   max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* The day strip keeps a width its 24 hours can be read at, and that its header fits in in every language. */
+.dxo-table .dxo-today {
+  min-width: 13em;
+}
+[data-viewport='xl'] .dxo-table .dxo-today,
+[data-viewport='xxl'] .dxo-table .dxo-today,
+[data-viewport='xxxl'] .dxo-table .dxo-today {
+  min-width: 22em;
 }
 /* The modelled label after a column's words is the column head's size. */
 .dxo-table th > .pane-basis {
@@ -525,7 +536,6 @@
   grid-template-columns: repeat(24, minmax(2px, 1fr));
   gap: 1px;
   height: 14px;
-  max-width: 22em;
 }
 .dxo-hour {
   background: color-mix(in srgb, var(--text) 9%, transparent);

@@ -17,7 +17,7 @@ import { useState, type CSSProperties } from 'react'
 import type { CalendarEntry, NeedKind } from '../../types'
 import { passesFilter, timeline, type TimelineFilter } from '../../features/dxpedBoard'
 import { t } from '../../i18n'
-import { lastDay, needChip, utcDate } from './dxpedWords'
+import { needChip, runDates, utcDate } from './dxpedWords'
 
 /** Where the announcements come from: the two calendars' own names. */
 const SOURCES = 'NG3K · DX-World'
@@ -116,7 +116,7 @@ export function DxpedTimeline({
                 const key = e.call.toUpperCase()
                 const isSel = selected === key
                 const chip = needChip(e.need)
-                const dates = `${utcDate(e.startUnix)} – ${lastDay(e.endUnix)}`
+                const dates = runDates(e.startUnix, e.endUnix)
                 const when = r.startsInDays == null ? t('dxped.calendar.onAir') : t('dxped.coming.in', { days: r.startsInDays })
                 return (
                   <li key={`${key}-${e.startUnix}`} className={`dxt-row${isSel ? ' selected' : ''}`}>
