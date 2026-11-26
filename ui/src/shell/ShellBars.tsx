@@ -929,9 +929,11 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // where a long word is. Same landing, same name, either way.
   const gearHome = hasGear ? settingsHomeFor(c.view, c.tier) : undefined
   const gearInMenu = gearHome !== undefined && fit >= gearLevel
+  /** The row's level among its own folds (the label, the timing, the gear): the board control's fold is beyond them. */
+  const rowFit = Math.min(fit, rowFolds)
   const openGear = () => c.onOpenSettings?.(gearHome ?? '')
   return (
-    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={Math.min(fit, rowFolds)} data-boards-folded={boardsLevel != null && fit >= boardsLevel ? '' : undefined}>
+    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={rowFit} data-boards-folded={boardsLevel != null && fit >= boardsLevel ? '' : undefined}>
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>
@@ -982,7 +984,8 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
             on the screens with no cockpit from md up, where the top bar drew it too. There it gives
             way before the transmit buttons would be pushed off the line: it folds behind its button. */}
         {screen.slotTiming &&
-          (fit >= ROW_FIT.fold ? (
+          // The row's own level (`rowFit`): the board control's fold, one past it, is not a fold of the timing.
+          (rowFit >= ROW_FIT.fold ? (
             <FoldedTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
           ) : (
             <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />

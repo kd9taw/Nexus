@@ -149,6 +149,16 @@ describe('the slot timing on the screens with no cockpit', () => {
 })
 
 describe('the slot timing when the row’s line is full', () => {
+  it('FT keeps its timing whole when the row’s last fold (the board control’s) is taken: that fold is not the timing’s', () => {
+    document.documentElement.dataset.viewport = 'md'
+    fit.level = 2
+    const { row } = bars('operate', { onOpenSettings: () => {} })
+    expect(row.hasAttribute('data-boards-folded')).toBe(true)
+    expect(row.dataset.fit).toBe('1')
+    expect(row.querySelector('.shell-timing'), 'the timing folded with the board control').toBeNull()
+    expect(row.querySelector('.slot-clock, .clock-stack, .timesync, .dt-readout'), 'no timing in the line').not.toBeNull()
+  })
+
   it('level 1 takes only the area’s word from the row: the timing is still in the line', () => {
     fit.level = 1
     const { row } = bars('logbook')
