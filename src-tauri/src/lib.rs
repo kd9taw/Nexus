@@ -32715,6 +32715,19 @@ fn start_cq(
     Ok(eng.snapshot())
 }
 
+/// The CQ word Tx6 carries, picked on the FT dock's CQ chip or left by a Tx6 edit
+/// ([`tempo_app::engine::Engine::set_cq_type`]): `dir` is the word, `None` for a plain CQ. Starts
+/// nothing; a station calling CQ keys the word at its next over, and one in a contact returns to
+/// CQ with it. Refused, with the reason, for a word the packer does not take and for a
+/// nonstandard call. Not wired for a computer driving the station: it is a transmit command, and
+/// those are signed one by one.
+#[tauri::command(async)]
+fn set_cq_type(state: State<'_, SharedEngine>, dir: Option<String>) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.set_cq_type(dir.as_deref())?;
+    Ok(eng.snapshot())
+}
+
 /// The Operate strip's Call CQ ([`tempo_app::engine::Engine::start_running_with_cq`]), and the Tx6
 /// row's while a contest runs. `dir` is the direction of the CQ typed in the Tx6 row, which the
 /// contest's Running calls where WSJT-X has no activity for the contest; `None` for a plain CQ,
@@ -55388,6 +55401,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         override_next_tx,
         redecode,
         start_cq,
+        set_cq_type,
         start_running,
         start_search_and_pounce,
         call_cq,

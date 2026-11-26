@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import {
   clampOffsetHz,
+  CQ_PRESETS,
   cqTypeFromTx6,
   cqWithType,
   formatReport,
   genStdMessages,
   gridFromMessage,
+  isCqToken,
   isIgnored,
   isStdCall,
   packsBesideHash,
@@ -391,6 +393,21 @@ describe('cqTypeFromTx6 / cqWithType — the CQ word an edited Tx6 leaves behind
     expect(cqWithType('CQ KD9TAW EN52', 'DX')).toBe('CQ DX KD9TAW EN52')
     expect(cqWithType('CQ KD9TAW EN52', null)).toBe('CQ KD9TAW EN52')
     expect(cqWithType('', 'DX')).toBe('')
+  })
+})
+
+describe('the Tx6 CQ chip’s words: the packer’s rule (packjt77.f90 pack28: 1-4 letters or exactly 3 digits)', () => {
+  it('every word on the list packs as a CQ token, and makes its CQ', () => {
+    expect(CQ_PRESETS).toEqual(['DX', 'POTA', 'NA', 'SA', 'EU', 'AS', 'AF', 'OC', 'TEST'])
+    for (const w of CQ_PRESETS) {
+      expect(isCqToken(w), w).toBe(true)
+      expect(cqWithType('CQ W8NET EN91', w)).toBe(`CQ ${w} W8NET EN91`)
+      expect(cqTypeFromTx6(`CQ ${w} W8NET EN91`), 'and reads back from the box').toBe(w)
+    }
+  })
+  it('Other… takes exactly what the packer takes', () => {
+    for (const w of ['SOTA', 'A', 'ABCD', '040', '145']) expect(isCqToken(w), w).toBe(true)
+    for (const w of ['14', '1', '1234', 'A1', 'ABCDE', '', 'dx', 'D-X']) expect(isCqToken(w), w).toBe(false)
   })
 })
 

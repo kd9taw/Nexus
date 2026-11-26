@@ -6937,6 +6937,10 @@ export interface AppSnapshot {
    *  its direction to that Running. Absent everywhere else, from the Remote, and from an older
    *  station. */
   contestCqTyped?: boolean
+  /** The CQ word Tx6 carries ("DX", "POTA", "040"), WSJT-X's `m_CQtype`, as the engine holds it
+   *  (`Engine::set_cq_type`, and a POTA or SOTA activation's): the dock's CQ chip follows it.
+   *  Absent for a plain CQ, and from an older station. */
+  cqType?: string | null
   /** The over the contest's sequencer sends next while a contest runs (`Engine::contest_tx_now`):
    *  the Operate strip's TX line there, as `qso.txNow` is outside one. Absent everywhere else, from
    *  the Remote, and from an older station. */

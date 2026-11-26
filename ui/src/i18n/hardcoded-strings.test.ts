@@ -694,6 +694,7 @@ const MIGRATED = [
   'components/useFtTxMachine.ts',
   // FT's dock: the Tx1–Tx6 rows re-housed; their tokens as TxPanel's.
   'components/FtDock.tsx',
+  'components/CqWordPicker.tsx',
   // FT's screen in its board frame: the board tools (the layout picker, the map, the pop-out), as the cockpit drew them.
   'components/ftScreen.tsx',
   'components/OperateDecodes.tsx',

@@ -268,6 +268,17 @@ export function clampOffsetHz(hz: number): number {
 /** A valid directed-CQ token: 1–4 letters, OR exactly 3 digits (contest/zone CQ). */
 const CQ_TOKEN_RE = /^([A-Z]{1,4}|\d{3})$/
 
+/** Whether `word` is one the packer takes after CQ (`packjt77.f90` `pack28`, 759-777: exactly 3
+ *  digits, or 1–4 letters), as the engine's `is_cq_dir`. Upper case only, as the boxes type it. */
+export function isCqToken(word: string): boolean {
+  return CQ_TOKEN_RE.test(word)
+}
+
+/** The Tx6 CQ chip's list after plain CQ: DX, POTA and TEST, and the continents of WSJT-X's own
+ *  Fox direction list (`mainwindow.ui` 2603-2697) that pack as a standard CQ (not AN, which a
+ *  CQ never names, nor the single digits, which the packer does not take). */
+export const CQ_PRESETS: readonly string[] = ['DX', 'POTA', 'NA', 'SA', 'EU', 'AS', 'AF', 'OC', 'TEST']
+
 /**
  * WSJT-X's CQ type of an edited Tx6 (`m_CQtype`, set by `on_tx6_editingFinished`,
  * mainwindow.cpp 10075-10086): the row's second word when it is a word a CQ carries (1–4

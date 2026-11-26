@@ -5588,6 +5588,12 @@ pub struct AppSnapshot {
     /// receives this field.
     #[serde(default, skip_serializing_if = "is_false")]
     pub contest_cq_typed: bool,
+    /// The CQ word Tx6 carries (`CQ DX`, `CQ POTA` …), WSJT-X's `m_CQtype`: the engine's, so the
+    /// dock's CQ chip, a second window and a computer driving the station read one word, an
+    /// activation's included ([`crate::engine::Engine::set_cq_type`]). `None`, and then not sent
+    /// at all, for a plain CQ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cq_type: Option<String>,
     /// The over the contest's sequencer sends next, as `plan_tx` keys it, while a contest runs
     /// ([`crate::engine::Engine::contest_tx_now`]): what the Operate strip's TX line shows there,
     /// as `qso.tx_now` is outside one. A logger's Reply to a CQ hands the station to the contest's

@@ -67,6 +67,29 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* The Tx 6 row's CQ chip (components/CqWordPicker): ONE width in every state, four characters and the caret, so the row
+   never moves for the word it carries (CQ, DX, POTA, 040). The box beside it takes what is left. */
+.ft-dock .ftdock-cqword {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  box-sizing: border-box;
+  width: calc(5ch + 2 * var(--space-1) + 4px);
+  height: 26px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ft-dock .ftdock-cqword-word {
+  overflow: hidden;
+}
 .ft-dock .ftdock-edit {
   height: 26px;
   padding: 0 var(--space-1);

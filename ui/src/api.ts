@@ -1577,6 +1577,14 @@ export async function rewriteCq(text: string): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('start_cq', { dir: null, text, rewrite: true })
 }
 
+/** The CQ word Tx6 carries (the dock's CQ chip, or a Tx6 edit finished), WSJT-X's `m_CQtype`; null
+ *  for a plain CQ (`Engine::set_cq_type`). Starts nothing: a station calling CQ keys the word at
+ *  its next over, and one in a contact returns to CQ with it. Refused, with the reason, for a
+ *  word the packer does not take and for a nonstandard call. */
+export async function setCqType(dir: string | null): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_cq_type', { dir })
+}
+
 /** The Operate strip's Call CQ on this computer (`Engine::start_running_with_cq`), and the Tx6 row's
  * while a contest runs (`snap.contestCq`, `snap.contestCqTyped`). `dir` is the direction of the CQ
  * typed in Tx6, which the contest's Running calls where WSJT-X has no activity for the contest
