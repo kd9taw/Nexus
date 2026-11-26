@@ -397,9 +397,8 @@ interface Props {
   contest?: { state: string; dxcall?: string | null; txNow?: string | null } | null
   /** Switch the sequencer role (Call CQ / Monitor S&P). */
   onSetMode: (mode: ModeRequest) => void
-  /** Start a PLAIN CQ run (clears any sticky directed token — the labelled
-   * "Call CQ" button must never silently transmit a leftover "CQ DX"). The
-   * DIRECTED machine lives in the Tx panel's editable Tx6. */
+  /** Start a CQ run with the Tx6 row's text, as WSJT-X's CQ is its Tx6 box: a CQ word typed there
+   * (CQ DX, CQ POTA …) goes out, and stays until the operator edits it away. */
   onCallCq?: () => void
   /** Re-arm the current message (re-transmit a stalled/uncopied step). */
   onResend: () => void

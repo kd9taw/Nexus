@@ -53,6 +53,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   qsySetEnabled: 'transmit', // turns on coordinated QSY, announced on the air
   resendChat: 'transmit', // re-queues a chat message
   resumeChatCq: 'transmit', // resumes a CQ run
+  rewriteCq: 'transmit', // changes the CQ a calling station keys at its next over
   rttyAutoAnswer: 'transmit', // answers a CQ
   rttyAutoCq: 'transmit', // starts an auto CQ run
   rttySend: 'transmit', // queues RTTY text

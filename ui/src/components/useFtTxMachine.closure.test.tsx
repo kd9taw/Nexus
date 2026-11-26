@@ -19,7 +19,7 @@ vi.mock('../toast', () => ({ pushToast: vi.fn() }))
 
 afterEach(cleanup)
 
-const SNAP = { mycall: 'KD9TAW', mygrid: 'EN52', stations: [], qso: null } as unknown as AppSnapshot
+const SNAP = { mycall: 'KD9TAW', mygrid: 'EN52', stations: [], qso: null, radio: { dialMhz: 14.074, transmitting: false } } as unknown as AppSnapshot
 
 function mount(over: Partial<FtTxMachineInput> = {}) {
   const base: FtTxMachineInput = { snap: SNAP, tier: 'FT8', preferRrr: false, dxClearTick: 0, onOverrideTx: vi.fn(), ...over }
