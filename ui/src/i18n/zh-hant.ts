@@ -4158,10 +4158,8 @@ export const ZH_HANT: PartialCatalog = {
   "map.coverage.dim.grids": "網格",
   "map.coverage.dim.zones": "CQ 分區",
   "map.style.label": "地圖樣式",
-  "map.style.title": "地球儀、平面與波束地圖如何繪製陸地與海洋：地圖集為淺色，深色在任一主題下都是深色。深色主題會使用自帶的地圖，直到你另行選擇。3D 地球儀保留地球照片。",
+  "map.style.title": "地球儀、平面和方位地圖如何繪製陸地與海洋。「自動」跟隨主題：淺色主題用 Atlas，深色主題用暮色。固定 Atlas、暮色或夜間，可在任何主題下保持不變。白晝一側始終較亮。3D 地球儀保留其地球照片。",
   "map.style.atlas": "地圖集",
-  "map.style.dark": "深色",
-  "map.style.theme": "主題自帶",
   "map.hover.workHint": " — 按兩下開始通聯",
   "map.hover.liveConfirmed": " · 即時已確認",
   "map.hover.dxped": "{{call}} · {{entity}}{{az}} · {{band}} 上{{need}} · {{likelihood}}",
@@ -11074,4 +11072,6 @@ export const ZH_HANT: PartialCatalog = {
   "connect.answer.band.marginal": "目前最佳波段：{{band}}，但只是勉強可用。",
   "connect.answer.band.marginalRegion": "目前最佳波段：對 {{region}} 的 {{band}}，但只是勉強可用。",
   "connect.answer.band.none": "此面板關注的波段目前都未開通。",
+  "map.style.auto": "自動",
+  "map.style.dusk": "暮色",
 }

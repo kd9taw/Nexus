@@ -4762,10 +4762,8 @@ export const DE: PartialCatalog = {
   "map.coverage.dim.grids": "Locator",
   "map.coverage.dim.zones": "CQ-Zonen",
   "map.style.label": "Kartenstil",
-  "map.style.title": "Wie die Karten Globus, Flach und Beam Land und Meer malen: Atlas ist hell, Dunkel ist in beiden Designs dunkel. Ein dunkles Design bringt seine eigene Karte mit, bis Sie eine wählen. Der 3D-Globus behält sein Foto der Erde.",
+  "map.style.title": "Wie Globus-, Flach- und Beam-Karte Land und Meer darstellen. Auto folgt dem Design: Atlas bei hellem, Dämmerung bei dunklem Design. Atlas, Dämmerung oder Nacht anheften, um eine Darstellung unabhängig vom Design zu behalten. Die Tagseite ist immer die hellere. Der 3D-Globus behält sein Foto der Erde.",
   "map.style.atlas": "Atlas",
-  "map.style.dark": "Dunkel",
-  "map.style.theme": "Vom Design",
   "map.hover.workHint": " — Doppelklick zum Arbeiten",
   "map.hover.liveConfirmed": " · live bestätigt",
   "map.hover.dxped": "{{call}} · {{entity}}{{az}} · {{need}} auf {{band}} · {{likelihood}}",
@@ -11108,4 +11106,6 @@ export const DE: PartialCatalog = {
   "connect.answer.band.marginal": "Bestes Band jetzt: {{band}}, aber nur grenzwertig.",
   "connect.answer.band.marginalRegion": "Bestes Band jetzt: {{band}} nach {{region}}, aber nur grenzwertig.",
   "connect.answer.band.none": "Keines der Bänder dieses Boards ist gerade offen.",
+  "map.style.auto": "Auto",
+  "map.style.dusk": "Dämmerung",
 }

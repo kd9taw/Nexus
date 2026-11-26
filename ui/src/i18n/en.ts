@@ -4174,10 +4174,10 @@ export const EN = {
   'map.coverage.dim.grids': 'Grids',
   'map.coverage.dim.zones': 'CQ zones',
   'map.style.label': 'Map style',
-  'map.style.title': 'How the Globe, Flat and Beam maps paint land and sea: Atlas is light, Dark is dark in either theme. A dark theme brings its own map until you pick one. The 3D globe keeps its photo of the Earth.',
+  'map.style.title': "How the Globe, Flat and Beam maps paint land and sea. Auto follows the theme: Atlas on a light theme, Dusk on a dark one. Pin Atlas, Dusk or Night to keep one whatever the theme. The daylight side is always the lighter one. The 3D globe keeps its photo of the Earth.",
   'map.style.atlas': 'Atlas',
-  'map.style.dark': 'Dark',
-  'map.style.theme': "Theme's own",
+  'map.style.auto': 'Auto',
+  'map.style.dusk': 'Dusk',
 
   // Hover tooltips. The station line is pure measurement and is not here at all. Each of
   // these carries its own leading separator where it is an appended clause.

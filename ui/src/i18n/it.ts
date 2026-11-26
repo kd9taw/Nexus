@@ -4349,10 +4349,8 @@ export const IT: PartialCatalog = {
   "map.coverage.dim.grids": "Locatori",
   "map.coverage.dim.zones": "Zone CQ",
   "map.style.label": "Stile mappa",
-  "map.style.title": "Come le mappe Globo, Piatta e Azimutale colorano terra e mare: Atlante è chiaro, Scuro è scuro con entrambi i temi. Un tema scuro porta la sua mappa finché non ne scegli una. Il globo 3D mantiene la sua foto della Terra.",
+  "map.style.title": "Come le mappe Globo, Piatta e Beam disegnano terra e mare. Auto segue il tema: Atlas con un tema chiaro, Crepuscolo con uno scuro. Fissa Atlas, Crepuscolo o Notte per mantenerne uno qualunque sia il tema. Il lato diurno è sempre il più chiaro. Il globo 3D mantiene la sua foto della Terra.",
   "map.style.atlas": "Atlante",
-  "map.style.dark": "Scuro",
-  "map.style.theme": "Del tema",
   "map.hover.workHint": " — doppio clic per collegare",
   "map.hover.liveConfirmed": " · confermato dal vivo",
   "map.hover.dxped": "{{call}} · {{entity}}{{az}} · {{need}} su {{band}} · {{likelihood}}",
@@ -11080,4 +11078,6 @@ export const IT: PartialCatalog = {
   "connect.answer.band.marginal": "Banda migliore ora: {{band}}, ma solo marginale.",
   "connect.answer.band.marginalRegion": "Banda migliore ora: {{band}} verso {{region}}, ma solo marginale.",
   "connect.answer.band.none": "Nessuna delle bande di questa board è aperta in questo momento.",
+  "map.style.auto": "Auto",
+  "map.style.dusk": "Crepuscolo",
 }

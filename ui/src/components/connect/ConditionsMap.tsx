@@ -234,7 +234,7 @@ export function ConditionsMap({
                 <span className="map-bar-lead">{t('conditions.map.title')}</span>
                 {controls}
                 {/* The 2-D map's style, beside its views: the same pick the map's own Layers panel offers. */}
-                {!map3d && <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} segments />}
+                {!map3d && <MapStylePick pick={mapStyle} onPick={setMapStyle} segments />}
                 {layersMenu}
               </>,
               barSlot,

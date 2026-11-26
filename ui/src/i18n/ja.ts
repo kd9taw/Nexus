@@ -2849,10 +2849,8 @@ export const JA: PartialCatalog = {
   "map.coverage.dim.grids": "グリッド",
   "map.coverage.dim.zones": "CQゾーン",
   "map.style.label": "地図のスタイル",
-  "map.style.title": "地球儀・平面・ビームの地図で陸と海をどう塗るか：アトラスは明るく、ダークはどちらのテーマでも暗い地図です。ダーク系のテーマは、ここで選ぶまで独自の地図を使います。3D地球儀は地球の写真のままです。",
+  "map.style.title": "地球儀・平面・ビームの各マップで陸と海をどう描くかを選びます。自動はテーマに従い、明るいテーマでは Atlas、暗いテーマでは夕暮れになります。Atlas・夕暮れ・夜のいずれかを固定すると、テーマにかかわらずそのまま使われます。昼側は常に明るく描かれます。3D 地球儀は地球の写真のままです。",
   "map.style.atlas": "アトラス",
-  "map.style.dark": "ダーク",
-  "map.style.theme": "テーマの地図",
   "map.hover.workHint": " — ダブルクリックで交信",
   "map.hover.liveConfirmed": "・ライブ確認済み",
   "map.hover.dxped": "{{call}}・{{entity}}{{az}}・{{band}}で{{need}}・{{likelihood}}",
@@ -11101,4 +11099,6 @@ export const JA: PartialCatalog = {
   "connect.answer.band.marginal": "今のベストバンド: {{band}}（ただしぎりぎり）。",
   "connect.answer.band.marginalRegion": "今のベストバンド: {{region}} 方面の {{band}}（ただしぎりぎり）。",
   "connect.answer.band.none": "このボードが対象とするバンドは、今はどれもオープンしていません。",
+  "map.style.auto": "自動",
+  "map.style.dusk": "夕暮れ",
 }

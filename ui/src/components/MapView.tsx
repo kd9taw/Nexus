@@ -1753,7 +1753,7 @@ export function MapView({
     // each token exactly once (the point of the memo), and the first frame
     // after a theme switch can never paint from the old theme's cache.
     // A Dark map is read from the well (see `inkWellRef`); Street is MapLibre's map, in the UI theme.
-    invalidateCssVarCache((paintStyle === 'dark' || paintStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
+    invalidateCssVarCache((paintStyle === 'dusk' || paintStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
     /** A basemap ink: the picked style's, or the theme's token where nothing is picked. */
     const baseInk = (token: MapToken) => stylePalette?.[token] ?? mapInk(token)
     const canvas = canvasRef.current
@@ -4248,7 +4248,7 @@ export function MapView({
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (
             <MapLayersPanel className="map-layers" title={t('map.layers.head')} narrow={size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}>
-              <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
+              <MapStylePick pick={mapStyle} onPick={setMapStyle} />
               {APRS_LAYER_CHOICES.map((k) => (
                 <div
                   className={`map-layer${streetScale && WORLD_SCALE_LAYERS.includes(k) ? ' street-dim' : ''}`}
@@ -4281,7 +4281,7 @@ export function MapView({
               title={t('map.layers.head')}
               narrow={boardHost || (prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX)}
             >
-              <MapStylePick pick={mapStyle} onPick={setMapStyle} theme={theme} />
+              <MapStylePick pick={mapStyle} onPick={setMapStyle} />
               {(Object.keys(layers) as LayerKey[]).map((k) => (
                 // At street scale the world-scale fields show no detail: dimmed, saying why. Their
                 // state is the operator's and is never touched here.

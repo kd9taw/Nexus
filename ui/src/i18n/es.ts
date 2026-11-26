@@ -4278,10 +4278,8 @@ export const ES: PartialCatalog = {
   "map.coverage.dim.title": "Qué colorear: tus locators trabajados (VUCC) o las zonas CQ (WAZ)",
   "map.coverage.dim.zones": "Zonas CQ",
   "map.style.label": "Estilo del mapa",
-  "map.style.title": "Cómo pintan tierra y mar los mapas Globo, Plano y Rumbos: Atlas es claro, Oscuro es oscuro en cualquier tema. Un tema oscuro trae su propio mapa hasta que elijas uno. El globo 3D conserva su foto de la Tierra.",
+  "map.style.title": "Cómo pintan la tierra y el mar los mapas Globo, Plano y Beam. Auto sigue el tema: Atlas con un tema claro, Crepúsculo con uno oscuro. Fija Atlas, Crepúsculo o Noche para conservar uno sea cual sea el tema. El lado diurno es siempre el más claro. El globo 3D conserva su foto de la Tierra.",
   "map.style.atlas": "Atlas",
-  "map.style.dark": "Oscuro",
-  "map.style.theme": "El del tema",
   "map.empty.detail": "El Mapa de rumbos se centra en tu locator Maidenhead — indícalo en Ajustes y cada rumbo y cada anillo de distancia se miden desde tu QTH.",
   "map.empty.title": "Pon tu locator para ver el mapa",
   "map.emptyHint": "Aún no se ha decodificado ninguna estación con locator — según se decodifiquen, las que envían locator salen aquí, centradas en tu locator {{grid}}, coloreadas según lo que te falta.",
@@ -11118,4 +11116,6 @@ export const ES: PartialCatalog = {
   "connect.answer.band.marginal": "Mejor banda ahora: {{band}}, pero solo marginal.",
   "connect.answer.band.marginalRegion": "Mejor banda ahora: {{band}} hacia {{region}}, pero solo marginal.",
   "connect.answer.band.none": "Ninguna de las bandas de este tablero está abierta ahora.",
+  "map.style.auto": "Auto",
+  "map.style.dusk": "Crepúsculo",
 }

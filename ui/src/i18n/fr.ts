@@ -4278,10 +4278,8 @@ export const FR: PartialCatalog = {
   "map.coverage.dim.title": "Ce qu'il faut colorer : vos locators contactés (VUCC) ou les zones CQ (WAZ)",
   "map.coverage.dim.zones": "Zones CQ",
   "map.style.label": "Style de carte",
-  "map.style.title": "Comment les cartes Globe, Plate et Azimutale peignent terres et mers : Atlas est clair, Sombre est sombre dans les deux thèmes. Un thème sombre apporte sa propre carte tant que vous n'en choisissez pas une. Le globe 3D garde sa photo de la Terre.",
+  "map.style.title": "Comment les cartes Globe, Plate et Beam peignent la terre et la mer. Auto suit le thème : Atlas avec un thème clair, Crépuscule avec un thème sombre. Épinglez Atlas, Crépuscule ou Nuit pour en garder un quel que soit le thème. Le côté jour est toujours le plus clair. Le globe 3D garde sa photo de la Terre.",
   "map.style.atlas": "Atlas",
-  "map.style.dark": "Sombre",
-  "map.style.theme": "Celle du thème",
   "map.empty.detail": "La carte azimutale se centre sur votre locator Maidenhead — indiquez-le dans les Réglages, et tous les caps et cercles de distance seront mesurés depuis votre QTH.",
   "map.empty.title": "Indiquez votre locator pour voir la carte",
   "map.emptyHint": "Aucune station décodée avec un locator pour l'instant — au fil des décodages, celles qui envoient un locator apparaissent ici, centrées sur votre locator {{grid}}, colorées selon ce qui vous manque encore.",
@@ -11118,4 +11116,6 @@ export const FR: PartialCatalog = {
   "connect.answer.band.marginal": "Meilleure bande maintenant : {{band}}, mais seulement marginale.",
   "connect.answer.band.marginalRegion": "Meilleure bande maintenant : {{band}} vers {{region}}, mais seulement marginale.",
   "connect.answer.band.none": "Aucune des bandes de ce tableau n’est ouverte pour le moment.",
+  "map.style.auto": "Auto",
+  "map.style.dusk": "Crépuscule",
 }

@@ -4417,10 +4417,8 @@ export const RU: PartialCatalog = {
   "map.coverage.dim.grids": "Локаторы",
   "map.coverage.dim.zones": "Зоны CQ",
   "map.style.label": "Стиль карты",
-  "map.style.title": "Как карты Глобус, Плоская и Азимут рисуют сушу и море: Атлас — светлая карта, Тёмная остаётся тёмной в любой теме. Тёмная тема приносит свою карту, пока вы не выберете другую. 3D-глобус сохраняет фото Земли.",
+  "map.style.title": "Как карты «Глобус», «Плоская» и «Азимутальная» рисуют сушу и море. «Авто» следует теме: Atlas в светлой теме, «Сумерки» в тёмной. Закрепите Atlas, «Сумерки» или «Ночь», чтобы оставить один стиль при любой теме. Дневная сторона всегда светлее. 3D-глобус сохраняет фотографию Земли.",
   "map.style.atlas": "Атлас",
-  "map.style.dark": "Тёмная",
-  "map.style.theme": "Из темы",
   "map.hover.workHint": " — двойной щелчок, чтобы вызвать",
   "map.hover.liveConfirmed": " · подтверждено в эфире",
   "map.hover.dxped": "{{call}} · {{entity}}{{az}} · {{need}} на {{band}} · {{likelihood}}",
@@ -11081,4 +11079,6 @@ export const RU: PartialCatalog = {
   "connect.answer.band.marginal": "Лучший диапазон сейчас: {{band}}, но лишь на грани.",
   "connect.answer.band.marginalRegion": "Лучший диапазон сейчас: {{band}} на {{region}}, но лишь на грани.",
   "connect.answer.band.none": "Сейчас не открыт ни один диапазон этой доски.",
+  "map.style.auto": "Авто",
+  "map.style.dusk": "Сумерки",
 }
