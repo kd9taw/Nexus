@@ -327,8 +327,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         entering and leaving it moves no box of Stop TX, the transmit strip, the dock or the
                         shell's second row; in it Stop TX is whole and topmost, off the air and on it; every cap
                         is inside its widget's box and meets neither the strip nor the dock; Done is always
-                        reachable; Esc with the keyboard on a cap halts exactly once and does not leave; on the
-                        air no cap offers a ✕, the head's divider is not one, and Delete changes no board. Caps
+                        reachable; Esc with the keyboard on a cap asks for the same stops as outside edit mode
+                        and does not leave, and Phone's talk key asks for the same; a width step, a height step,
+                        a removal and its undo in the canvas move none of them; on the air no cap offers a ✕,
+                        the head's divider is not one, and Delete changes no board. Caps
                         put in the flow, and a cap let out over the window, must each be caught (controls)
                         (ui/probe/boardedit-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and

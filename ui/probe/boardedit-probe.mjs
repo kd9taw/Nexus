@@ -16,6 +16,10 @@
 //       still on after it;
 //   (g) SPACE ON PHONE KEYS AND UNKEYS AS BEFORE: held and released with the keyboard on a cap it asks the radio for
 //       exactly what it asks for with the keyboard on the page before edit mode (the key down, the key up);
+//   (h) NO EDIT IN THE CANVAS MOVES THE STRIP OR THE DOCK: with the keyboard on a canvas panel, a width step, a height
+//       step, a removal and its undo each leave Stop TX, the strip, the dock and the row where they were (the first
+//       of them makes the operator's own board from the factory board, which must move nothing either), and the
+//       steps did change the board;
 //   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; Delete on a cap changes no board.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
@@ -130,6 +134,9 @@ const HELPERS = (frame) => `(() => {
         radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button, .board-edit-cap[data-edit-item="radioHead"] button'),
       }
     },
+    // The keyboard on a canvas panel that can be removed (so not the radio line), by its key or the first one.
+    focusCanvasCap: (key) => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((x) => x.querySelector('button') && !x.closest('[hidden]')); const c = caps.find((x) => x.dataset.editItem === key) ?? caps[0]; c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
+    arrangement: () => fr().querySelector('.board-canvas').getAttribute('style') + '|' + [...fr().querySelectorAll('.board-canvas .board-widget')].map((w) => w.dataset.item + ':' + w.getAttribute('style')).join(','),
     focusCap: () => { const c = [...fr().querySelectorAll('.board-edit-cap')].find((x) => x.querySelector('button') && !x.closest('[hidden]')); c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
     board: () => fr().querySelector('.board-canvas')?.getAttribute('data-board') + '|' + [...fr().querySelectorAll('.board-widget')].map((w) => w.dataset.item).join(','),
@@ -165,8 +172,9 @@ async function openPage(route, frame, size, css = null) {
     for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
     await sleep(250)
   }
-  const key = async (k, code, vk) => {
-    for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk })
+  /** `mods`: CDP's bits (2 Ctrl, 8 Shift). */
+  const key = async (k, code, vk, mods = 0) => {
+    for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
     await sleep(150)
   }
   return { ok, evaluate, call, click, key, close: () => browser.call('Target.closeTarget', { targetId }) }
@@ -249,6 +257,26 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (editEsc !== plainEsc) red(`${at}: Esc on a cap asked for [${editEsc}], and on the page before edit mode for [${plainEsc}]`)
     if (['ft', 'tempo', 'phone', 'cw'].includes(frame) && !/haltTx×1/.test(editEsc)) red(`${at}: Esc on a cap did not halt once: [${editEsc}]`)
     if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc left edit mode`)
+    // (h) Edits in the canvas, from the keyboard: nothing of the transmit chrome moves.
+    {
+      const target = await p.evaluate('window.__be.focusCanvasCap()')
+      let changed = 0
+      const steps = [['a width step', 'ArrowRight', 'ArrowRight', 39, 8], ['a width step back', 'ArrowLeft', 'ArrowLeft', 37, 8], ['a height step', 'ArrowDown', 'ArrowDown', 40, 8], ['a removal', 'Delete', 'Delete', 46, 0], ['its undo', 'z', 'KeyZ', 90, 2]]
+      for (const [what, k, code, vk, mods] of target ? steps : []) {
+        const was = await p.evaluate('window.__be.arrangement()')
+        // After a removal the keyboard is on the panel next to where it stood; Undo is pressed there.
+        if (what !== 'its undo') await p.evaluate(`window.__be.focusCanvasCap(${JSON.stringify(target)})`)
+        await p.key(k, code, vk, mods)
+        await sleep(450)
+        if ((await p.evaluate('window.__be.arrangement()')) !== was) changed++
+        const now = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(inEdit[part], now[part])) red(`${at}: ${what} on "${target}" moved the ${part}: ${fmt(inEdit[part])} → ${fmt(now[part])}`)
+        const st = await p.evaluate('window.__be.stop()')
+        if (!st.whole || !st.top) red(`${at}: after ${what} Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+      }
+      if (!target) red(`${at}: no canvas panel took the keyboard`)
+      else if (changed < 2) red(`${at}: the case is vacuous: ${changed} of the canvas edits on "${target}" changed the board`)
+    }
     // (f) On the air.
     const board = await p.evaluate('window.__be.board()')
     await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
@@ -320,5 +348,5 @@ if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
 if (reds.length || moveControl !== true || coverControl !== true) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
-console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap halts once; nothing offered or applied on the air')
+console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)
