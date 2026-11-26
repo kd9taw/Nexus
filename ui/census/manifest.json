@@ -1303,6 +1303,7 @@
     {"section":"connect","state":"capable › menu: Options for Bands for you","role":"menuitem","name":"Smaller text","shortcut":"","count":1},
     {"section":"connect","state":"capable › menu: Options for Best times","role":"menuitem","name":"Best times in the manual","shortcut":"","count":1},
     {"section":"connect","state":"capable › menu: Options for Best times","role":"menuitem","name":"Larger text","shortcut":"","count":1},
+    {"section":"connect","state":"capable › menu: Options for Best times","role":"menuitem","name":"Remove Best times from this slot","shortcut":"","count":1},
     {"section":"connect","state":"capable › menu: Options for Best times","role":"menuitem","name":"Smaller text","shortcut":"","count":1},
     {"section":"connect","state":"capable › menu: Options for Chase","role":"menuitem","name":"Add a tab","shortcut":"","count":1},
     {"section":"connect","state":"capable › menu: Options for Chase","role":"menuitem","name":"Chase in the manual","shortcut":"","count":1},

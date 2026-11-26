@@ -77,13 +77,13 @@ describe('the factory boards', () => {
   }
 
   it('nothing a board had is gone from it: every box it shipped with is still on it, as a box or one tab away', () => {
-    // What each board shipped with before its boxes were chosen for its question (the Needed board and the
-    // Satellites board's chase feed had already left, by the operator's ruling).
+    // What each board shipped with before its boxes were chosen for its question (the Needed board, the
+    // Satellites board's chase feed and insights box, and DX chase's Chase and chase feed left by the operator's ruling).
     const HAD: Record<string, string[]> = {
-      dx: ['spacewx', 'kpOutlook', 'bandTiles', 'bandAdvisor', 'bestband', 'chase', 'chaseFeed', 'selection', 'bestTimes', 'openings', 'openingsLog', 'getout', 'greyline', 'rotor'],
+      dx: ['spacewx', 'kpOutlook', 'bandTiles', 'bandAdvisor', 'bestband', 'selection', 'bestTimes', 'openings', 'openingsLog', 'getout', 'greyline', 'rotor'],
       pota: ['clock', 'spacewx', 'kpOutlook', 'pota', 'spotsBoard', 'activation', 'bandTiles', 'bandAdvisor', 'getout'],
       contest: ['spacewx', 'kpOutlook', 'bandTiles', 'openings', 'contests', 'activityMatrix', 'bestband', 'rotor', 'spotsBoard', 'bandHours', 'operators'],
-      sats: ['clock', 'rotor', 'satPasses', 'spacewx', 'kpOutlook', 'getout', 'insights', 'selection'],
+      sats: ['clock', 'rotor', 'satPasses', 'spacewx', 'kpOutlook', 'getout', 'selection'],
       vhf: ['esNowcast', 'openings', 'bandTiles', 'openingsLog', 'activityMatrix', 'getout', 'insights'],
     }
     for (const [id, had] of Object.entries(HAD)) {
@@ -92,8 +92,18 @@ describe('the factory boards', () => {
     }
   })
 
+  it('the boards are about conditions: no chase box on DX chase, no HF insights on Satellites', () => {
+    for (const w of ['chase', 'chaseFeed']) expect([...shipped('dx')], `dx ships ${w}`).not.toContain(w)
+    expect([...shipped('dx')]).toContain('selection')
+    expect([...shipped('sats')]).not.toContain('insights')
+    // The Contest board keeps its spot table until it has the multipliers available.
+    expect([...shipped('contest')]).toContain('spotsBoard')
+  })
+
   it('the two ring layers: Reach from here on the chase, park and contest maps; the MUF rings on Propagation alone', () => {
     const pins = (id: (typeof ALL)[number]) => ((conditionsFactoryBoard(id).settings?.[MAP_KEY] as { pins?: string[] } | undefined)?.pins ?? [])
+    // On the park map Reach from here took over from the plain range rings.
+    expect(pins('pota')).not.toContain('rings')
     for (const id of ['dx', 'pota', 'contest', 'rove'] as const) {
       expect(pins(id), id).toContain('reach')
       expect(pins(id), id).not.toContain('mufBands')
@@ -158,20 +168,20 @@ describe('a box keeps the slots’ rules', () => {
   const board = conditionsFactoryBoard('dx')
   const boxes = boxesOf(board, undefined)
   it('a pane picked from another box swaps places with the one shown here', () => {
-    const next = assignPane(boxes, 'reach', 'chase')
-    expect(next.reach.shown).toBe('chase')
-    expect(boxPanes(next.chase)).toContain('reach')
+    const next = assignPane(boxes, 'reach', 'pathRegions')
+    expect(next.reach.shown).toBe('pathRegions')
+    expect(boxPanes(next.pathRegions)).toContain('reach')
   })
   it('Add a tab moves a tab from another box, never another box’s only pane', () => {
-    expect(addablePanes(boxes, 'reach')).not.toContain('bestTimes')
-    const next = addPaneTab(boxes, 'reach', 'chaseFeed')!
-    expect(boxPanes(next.reach)).toEqual(['reach', 'chaseFeed'])
-    expect(boxPanes(next.chase)).not.toContain('chaseFeed')
-    expect(addPaneTab(boxes, 'reach', 'bestTimes')).toBeNull()
+    expect(addablePanes(boxes, 'pathRegions')).not.toContain('reach')
+    const next = addPaneTab(boxes, 'reach', 'openings')!
+    expect(boxPanes(next.reach)).toEqual(['reach', 'openings'])
+    expect(boxPanes(next.pathRegions)).not.toContain('openings')
+    expect(addPaneTab(boxes, 'pathRegions', 'reach')).toBeNull()
   })
   it('Remove takes the shown tab out, and refuses a box’s only pane', () => {
-    const next = removePaneTab(boxes, 'chase')!
-    expect(boxPanes(next.chase)).toEqual(['chaseFeed', 'selection'])
+    const next = removePaneTab(boxes, 'pathRegions')!
+    expect(boxPanes(next.pathRegions)).toEqual(['openings', 'openingsLog'])
     expect(removePaneTab(boxes, 'reach')).toBeNull()
   })
 })

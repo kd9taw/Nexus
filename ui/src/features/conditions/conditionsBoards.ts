@@ -67,8 +67,10 @@ interface StockBoard {
 // DX CHASE — "Which band, which way, right now?" The beam map (bearings are straight lines on it) with the
 // reach of the bands; what is open by region now; the paths over the day; Best times to one station; the
 // greyline (a tab behind who hears you); and what the sun is doing to a path. The band tiles and advisor,
-// the openings and the rotor are one tab away. Chase, its feed and the selection still stand on it: taking
-// them off is a removal that waits for the maintainer.
+// the openings and the rotor are one tab away. Chase and its feed are not on it: the board is about
+// conditions, and the spots stay on Hunt ▸ Spots (the operator's ruling). The selection is a tab behind Best
+// times, the other box about one station; Getting out ends the column the chase box left, so every column
+// still ends in a box that can take its height.
 const DX: StockBoard = {
   id: 'dx',
   intent: 'dx',
@@ -80,14 +82,14 @@ const DX: StockBoard = {
     pathRegions: tabs('pathRegions', 'openings', 'openingsLog'),
     spacewx: tabs('spacewx', 'kpOutlook', 'rotor'),
     getout: tabs('getout', 'greyline'),
-    chase: tabs('chase', 'chaseFeed', 'selection'),
+    bestTimes: tabs('bestTimes', 'selection'),
   },
   layouts: {
     // The 1366×768 laptop: Reach by band needs a column's height, so it stands in the full-height column with
     // Space Wx, as on POTA/SOTA; the row under the map is tall enough for Open now by region.
-    md: layout(4, [cell(0, 0, [MAP_KEY], 3), cell(3, 0, ['spacewx', 'reach', 'chase'], 1, 2), cell(0, 1, ['activityMatrix']), cell(1, 1, ['pathRegions']), cell(2, 1, ['getout', 'bestTimes'])], [1, 1, 1, 1.25], [1.5, 1]),
-    lg: layout(3, [cell(0, 0, ['activityMatrix', 'pathRegions', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'reach', 'chase'], 1, 2), cell(1, 1, ['bestTimes'])], [1.1, 2.5, 1.1], [2.6, 1]),
-    xl: layout(3, [cell(0, 0, ['activityMatrix', 'pathRegions', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'reach', 'beacons', 'chase'], 1, 2), cell(1, 1, ['bestTimes'])], [1.5, 2.8, 1.7], [2.6, 1]),
+    md: layout(4, [cell(0, 0, [MAP_KEY], 3), cell(3, 0, ['spacewx', 'reach', 'getout'], 1, 2), cell(0, 1, ['activityMatrix']), cell(1, 1, ['pathRegions']), cell(2, 1, ['bestTimes'])], [1, 1, 1, 1.25], [1.5, 1]),
+    lg: layout(3, [cell(0, 0, ['activityMatrix', 'pathRegions'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'reach', 'getout'], 1, 2), cell(1, 1, ['bestTimes'])], [1.1, 2.5, 1.1], [2.6, 1]),
+    xl: layout(3, [cell(0, 0, ['activityMatrix', 'pathRegions'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'reach', 'beacons', 'getout'], 1, 2), cell(1, 1, ['bestTimes'])], [1.5, 2.8, 1.7], [2.6, 1]),
   },
 }
 
@@ -100,7 +102,8 @@ const POTA: StockBoard = {
   name: () => t('conditions.board.pota'),
   title: () => t('conditions.board.pota.title'),
   settings: {
-    [MAP_KEY]: { pins: ['ota', 'reach', 'daynight', 'rings'] },
+    // Reach from here is the park map's distance answer; the plain range rings are not pinned beside it.
+    [MAP_KEY]: { pins: ['ota', 'reach', 'daynight'] },
     pota: tabs('pota', 'spotsBoard'),
     reach: tabs('reach', 'bandTiles', 'bandAdvisor'),
     clock: tabs('clock', 'spacewx', 'kpOutlook'),
@@ -137,8 +140,8 @@ const CONTEST: StockBoard = {
 }
 
 // SATELLITES — "What is the next pass I can work?" The globe with the birds and the tracked pass, the passes,
-// the clock and the rotor. Space weather, Getting out and the selection are one tab away. The insights box
-// still stands on it: taking it off is a removal that waits for the maintainer.
+// the clock and the rotor. Space weather, Getting out and the selection are one tab away. The insights box is
+// not on it: it printed HF band news on a board about passes (the operator's ruling), so the map takes the height.
 const SATS: StockBoard = {
   id: 'sats',
   intent: 'sats',
@@ -150,8 +153,8 @@ const SATS: StockBoard = {
     satPasses: tabs('satPasses', 'getout', 'selection'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2), cell(0, 1, ['insights'], 2)], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2), cell(0, 1, ['insights'], 2)], [1.5, 1.5, 1.2], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2, 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2)], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, [MAP_KEY], 2, 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2)], [1.5, 1.5, 1.2], [2.6, 1]),
   },
 }
 
