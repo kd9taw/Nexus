@@ -272,6 +272,7 @@ pub const WIRED: &[(&str, Wired)] = &[
     ("send_message", Wired::Chat),
     ("set_beacon", Wired::Chat),
     ("set_chat_cq", Wired::Chat),
+    ("set_cq_type", Wired::Ft),
     ("set_mode", Wired::Ft),
     ("set_ptt", Wired::HeldPress),
     ("set_tune", Wired::Tune),

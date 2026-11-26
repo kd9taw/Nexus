@@ -7617,6 +7617,7 @@ export const DE: PartialCatalog = {
   "operate.tx.tx6.contest.aria": "Tx6 CQ rufen (das CQ des Contests)",
   "operate.tx.tx6.contest.hint": "Das CQ des Contests — Tx 6 ruft es wie CQ rufen",
   "operate.tx.callCq.title": "CQ rufen (Alt+6)",
+  "operate.strip.callCq.calls": "Ruft: {{text}}",
   "operate.tx.cqWord.title": "Das Wort in deinem CQ: {{cq}}. Wähle ein anderes, und Tx 6 wird damit neu geschrieben (ein dort getippter Locator oder Text wird ersetzt). Es sendet von selbst nichts.",
   "operate.tx.cqWord.aria": "CQ-Wort: {{word}}",
   "operate.tx.cqWord.contest.title": "Das CQ-Wort des Contests, {{word}}. Dein eigenes Wort ist zurück, wenn der Contest endet.",

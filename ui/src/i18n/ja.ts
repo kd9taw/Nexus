@@ -8228,6 +8228,7 @@ export const JA: PartialCatalog = {
   "operate.tx.tx6.contest.aria": "Tx6 CQ 呼出し（コンテストの CQ）",
   "operate.tx.tx6.contest.hint": "コンテストの CQ — Tx 6 は CQ 呼出しと同じように送出します",
   "operate.tx.callCq.title": "CQ 呼出し（Alt+6）",
+  "operate.strip.callCq.calls": "送出: {{text}}",
   "operate.tx.cqWord.title": "CQ に付ける語: {{cq}}。別の語を選ぶと Tx 6 がその語で書き直されます（そこに入力したグリッドや文は置き換わります）。選ぶだけでは何も送信しません。",
   "operate.tx.cqWord.aria": "CQ の語: {{word}}",
   "operate.tx.cqWord.contest.title": "コンテストの CQ の語 {{word}}。コンテストが終わると自分の語に戻ります。",

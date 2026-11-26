@@ -180,8 +180,9 @@ describe('the Tx 6 row’s CQ chip', () => {
     expect(chip.title).toMatch(/contest/i)
   })
   it('a nonstandard call greys it, with the reason', () => {
-    const chip = chipOf(render(<Dock tx={machine({ myCall: 'PJ4/K1ABC' })} />).container)!
+    const chip = chipOf(render(<Dock tx={machine({ myCall: 'PJ4/K1ABC', cqType: 'QSO' })} />).container)!
     expect(chip.disabled).toBe(true)
+    expect(chip.textContent, 'its CQ is plain').toBe('CQ▾')
     expect(chip.title).toMatch(/PJ4\/K1ABC is a nonstandard call/)
   })
   it('a Tx6 edit finished (Enter, or the box left) is the machine’s finishTx6Edit', () => {
@@ -282,6 +283,22 @@ describe('the dock’s sheet, computed', () => {
     expect(widths[0][0]).not.toBe('auto')
     expect(widths[0][1], 'flex: none').toBe('0 0 auto')
     for (const w of widths) expect(w).toEqual(widths[0])
+  })
+  // Tx 6 carries the CQ chip beside its box, and at 1366×768 three equal columns left the box 116 px for its 185 px of
+  // message ("CQ POTA KD9T…"). Its column is the weighted one in the parked forms and the log box gave up 40 px; the real
+  // measurement, window by window from the floor up, is the ftdock probe's `tx6Room`.
+  it('Tx 6’s column is the wider one in the parked forms; the log box gave the rows 40 px', () => {
+    const cols = (tier: BoardTier) => {
+      const c = render(<Dock tx={machine()} tier={tier} />).container
+      const got = [css(c.querySelector('.ftdock-rows')!, 'grid-template-columns'), css(c.querySelector('.ftdock-log')!, 'width')]
+      cleanup()
+      return got
+    }
+    expect(cols('lg')).toEqual(['minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr)', '440px'])
+    expect(cols('xl')[0]).toBe('repeat(5, minmax(0, 1fr)) minmax(0, 1.3fr)')
+    // Tx 6 is the last cell of the third column at lg and of the sixth at xl.
+    const c = render(<Dock tx={machine()} tier="lg" />).container
+    expect([...c.querySelectorAll('.ftdock-row')].indexOf(c.querySelector('.ftdock-tx6')!.closest('.ftdock-row')!)).toBe(5)
   })
   it('folded it has no box of its own and parks nothing', () => {
     const c = render(<Dock tx={machine()} tier="sm" fold />).container

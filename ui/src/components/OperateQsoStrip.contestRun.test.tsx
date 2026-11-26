@@ -74,3 +74,16 @@ describe("the AUTO-CQ pill follows a contest's Running", () => {
     }
   })
 })
+
+describe('Call CQ names what it sends', () => {
+  it('its tooltip ends with the Tx6 row it calls, word and all', () => {
+    const noop = vi.fn()
+    const { container } = render(
+      <OperateQsoStrip qso={null} radio={radio(false)} onSetMode={noop} onCallCq={noop} callCqText="CQ POTA W8NET EN91" onResend={noop}
+        onFreetext={noop} onLog={noop} onSetTxEnabled={noop} onSetTune={noop} onHaltTx={noop} onSetHoldTxFreq={noop} />,
+    )
+    const call = container.querySelector<HTMLButtonElement>('.cq-call')!
+    expect(call.title).toBe(`${t('operate.strip.callCq.title')} · ${t('operate.strip.callCq.calls', { text: 'CQ POTA W8NET EN91' })}`)
+    expect(call.textContent, 'its label does not grow with the word').toBe(t('operate.strip.callCq.label'))
+  })
+})

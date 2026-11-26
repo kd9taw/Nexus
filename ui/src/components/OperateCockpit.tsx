@@ -1693,6 +1693,7 @@ export function OperateCockpit({
         // row shows the activity's CQ and that is called. A refusal is shown with its reason.
         void startRunning(null, tx6).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
       }}
+      callCqText={contestCq ?? tx6}
       onResend={onResend}
       onFreetext={onFreetext}
       logWaiting={snap.logQsoWaiting ?? 0}

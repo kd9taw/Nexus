@@ -12972,6 +12972,7 @@ export const EN = {
   'operate.tx.tx6.contest.aria': "Tx6 Call CQ (the contest's CQ)",
   'operate.tx.tx6.contest.hint': "The contest's CQ — Tx 6 calls it as Call CQ does",
   'operate.tx.callCq.title': 'Call CQ (Alt+6)',
+  'operate.strip.callCq.calls': "Calls: {{text}}",
   // The Tx 6 CQ chip (CqWordPicker). The CQ words themselves (DX, POTA ...) go on the air and stay as written.
   'operate.tx.cqWord.title': "The word your CQ carries: {{cq}}. Pick another and Tx 6 is written again with it (a grid or text typed there is replaced). It sends nothing by itself.",
   'operate.tx.cqWord.aria': "CQ word: {{word}}",

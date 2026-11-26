@@ -5298,6 +5298,7 @@ export const FR: PartialCatalog = {
   "digital.dock.form.pinned": "La saisie de concours reste ouverte pendant un concours",
   "digital.dock.form.close": "Fermer le formulaire complet",
   "operate.tx.callCq.title": "Appel CQ (Alt+6)",
+  "operate.strip.callCq.calls": "Appelle : {{text}}",
   "operate.tx.cqWord.title": "Le mot que porte votre CQ : {{cq}}. Choisissez-en un autre et Tx 6 est réécrit avec (un locator ou un texte tapé là est remplacé). Il n'émet rien de lui-même.",
   "operate.tx.cqWord.aria": "Mot du CQ : {{word}}",
   "operate.tx.cqWord.contest.title": "Le mot CQ du concours, {{word}}. Votre propre mot revient à la fin du concours.",

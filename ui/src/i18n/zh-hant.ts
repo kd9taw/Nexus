@@ -2931,6 +2931,7 @@ export const ZH_HANT: PartialCatalog = {
   "operate.tx.tx6.contest.aria": "Tx6 呼叫 CQ（競賽的 CQ）",
   "operate.tx.tx6.contest.hint": "競賽的 CQ — Tx 6 像呼叫 CQ 那樣呼叫它",
   "operate.tx.callCq.title": "呼叫 CQ（Alt+6）",
+  "operate.strip.callCq.calls": "呼叫：{{text}}",
   "operate.tx.cqWord.title": "你的 CQ 所帶的詞：{{cq}}。選另一個詞，Tx 6 會用它重寫（那裡輸入的網格或文字會被取代）。選擇本身不發射任何內容。",
   "operate.tx.cqWord.aria": "CQ 詞：{{word}}",
   "operate.tx.cqWord.contest.title": "競賽的 CQ 詞 {{word}}。競賽結束後恢復你自己的詞。",

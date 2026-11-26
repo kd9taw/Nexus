@@ -3019,6 +3019,7 @@ export const IT: PartialCatalog = {
   "operate.tx.tx6.contest.aria": "Tx6 Chiama CQ (il CQ del contest)",
   "operate.tx.tx6.contest.hint": "Il CQ del contest — Tx 6 lo chiama come fa Chiama CQ",
   "operate.tx.callCq.title": "Chiama CQ (Alt+6)",
+  "operate.strip.callCq.calls": "Chiama: {{text}}",
   "operate.tx.cqWord.title": "La parola del tuo CQ: {{cq}}. Scegline un'altra e Tx 6 viene riscritto con essa (un locatore o testo digitato lì viene sostituito). Da sola non trasmette nulla.",
   "operate.tx.cqWord.aria": "Parola del CQ: {{word}}",
   "operate.tx.cqWord.contest.title": "La parola CQ del contest, {{word}}. La tua parola torna quando il contest finisce.",

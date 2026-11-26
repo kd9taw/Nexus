@@ -5298,6 +5298,7 @@ export const ES: PartialCatalog = {
   "digital.dock.form.pinned": "La entrada de concurso sigue abierta mientras dura el concurso",
   "digital.dock.form.close": "Cerrar el formulario completo",
   "operate.tx.callCq.title": "Llamar CQ (Alt+6)",
+  "operate.strip.callCq.calls": "Llama: {{text}}",
   "operate.tx.cqWord.title": "La palabra que lleva su CQ: {{cq}}. Elija otra y Tx 6 se vuelve a escribir con ella (un locator o texto escrito ahí se reemplaza). No transmite nada por sí misma.",
   "operate.tx.cqWord.aria": "Palabra del CQ: {{word}}",
   "operate.tx.cqWord.contest.title": "La palabra CQ del concurso, {{word}}. Su propia palabra vuelve cuando termina el concurso.",

@@ -44,7 +44,8 @@ export function CqWordPicker({ word, onPick, contestCq, mycall }: Props) {
   const nonstandard = mycall.trim() !== '' && !isStdCall(mycall)
   const contestWord = contestCq != null ? cqTypeFromTx6(contestCq) ?? null : null
   const disabled = contestCq != null || nonstandard
-  const shown = contestCq != null ? contestWord ?? CQ : word ?? CQ
+  // A nonstandard call's CQ is always plain, whatever its Tx6 row reads as a word.
+  const shown = contestCq != null ? contestWord ?? CQ : nonstandard ? CQ : word ?? CQ
   const title =
     contestCq != null
       ? t('operate.tx.cqWord.contest.title', { word: shown })

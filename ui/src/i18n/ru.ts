@@ -3080,6 +3080,7 @@ export const RU: PartialCatalog = {
   "operate.tx.tx6.contest.aria": "Tx6 Дать CQ (CQ соревнования)",
   "operate.tx.tx6.contest.hint": "CQ соревнования — Tx 6 передаёт его так же, как «Дать CQ»",
   "operate.tx.callCq.title": "Дать CQ (Alt+6)",
+  "operate.strip.callCq.calls": "Передаёт: {{text}}",
   "operate.tx.cqWord.title": "Слово в вашем CQ: {{cq}}. Выберите другое, и Tx 6 будет переписан с ним (набранный там локатор или текст заменяется). Само по себе ничего не передаёт.",
   "operate.tx.cqWord.aria": "Слово CQ: {{word}}",
   "operate.tx.cqWord.contest.title": "Слово CQ соревнования, {{word}}. Ваше слово вернётся, когда соревнование закончится.",

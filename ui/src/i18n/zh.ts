@@ -2929,6 +2929,7 @@ export const ZH: PartialCatalog = {
   "operate.tx.tx6.contest.aria": "Tx6 呼叫 CQ（竞赛的 CQ）",
   "operate.tx.tx6.contest.hint": "竞赛的 CQ — Tx 6 像呼叫 CQ 那样呼叫它",
   "operate.tx.callCq.title": "呼叫 CQ（Alt+6）",
+  "operate.strip.callCq.calls": "呼叫：{{text}}",
   "operate.tx.cqWord.title": "你的 CQ 所带的词：{{cq}}。选另一个词，Tx 6 会用它重写（那里输入的网格或文字会被替换）。选择本身不发射任何内容。",
   "operate.tx.cqWord.aria": "CQ 词：{{word}}",
   "operate.tx.cqWord.contest.title": "竞赛的 CQ 词 {{word}}。竞赛结束后恢复你自己的词。",

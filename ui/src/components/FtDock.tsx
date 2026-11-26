@@ -159,7 +159,7 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
                   <CqWordPicker word={tx.cqType} onPick={tx.pickCqType} contestCq={tx.contestCq} mycall={tx.myCall} />
                   <input
                     type="text"
-                    className="ftdock-text ftdock-edit mono"
+                    className="ftdock-text ftdock-edit ftdock-tx6 mono"
                     value={tx.contestCq ?? tx.tx6}
                     readOnly={tx.contestCq != null}
                     maxLength={22}

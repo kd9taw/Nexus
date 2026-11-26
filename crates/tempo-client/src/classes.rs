@@ -526,7 +526,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("set_clublog_password",           RefusedHere, "Credentials are set at the shack only."),
     ("set_comp_level",                 RunsAtShack, "The shack's rig control."),
     ("set_contest_esm",                RunsAtShack, "The shack's Enter Sends Message switch; keys nothing."),
-    ("set_cq_type",                    StartsTx,    "Sets the CQ word a run calling CQ keys at its next over."),
+    ("set_cq_type",                    StartsTx,    "Sets the CQ word a run calling CQ keys at its next over; starts nothing."),
     ("set_custom_awards",              RunsAtShack, "Replaces the shack's custom award definitions; touches no contact."),
     ("set_cw_keyer",                   RunsAtShack, "The shack's CW keyer setup; keys nothing."),
     ("set_cw_macros",                  RunsAtShack, "The shack's CW macros; sends nothing."),
