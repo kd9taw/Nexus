@@ -80,6 +80,18 @@ describe('what the registry declares for the two rules', () => {
     for (const id of inHeads) expect(mayStandInHead(WIDGET_CATALOG.get(id)!), id).toBe(true)
   })
 
+  it('`leads` is declared by the heavy widgets (the waterfall, the scopes, the Conditions map), and each already leads its stack on every factory board at every size', () => {
+    expect(WIDGETS.filter((w) => w.leads).map((w) => w.id).sort()).toEqual(['conditionsMap', 'radioScope', 'rfScope', 'waterfall'])
+    for (const b of OPERATING) {
+      for (const l of [...Object.values(b.layouts), ...Object.values(b.head ?? {})]) {
+        for (const c of l.cells) {
+          const at = c.items.findIndex((i) => widgetById(i.widget)?.leads)
+          expect(at <= 0, `${b.id}: "${c.items[Math.max(0, at)].widget}" stands at ${at} in its stack: the first edit would move it`).toBe(true)
+        }
+      }
+    }
+  })
+
   it('the Satellites view and its places are bound to the Satellites section, the Activation head to POTA/SOTA; nothing else is bound', () => {
     const bound = Object.fromEntries(WIDGETS.filter((w) => w.homes).map((w) => [w.id, w.homes]))
     expect(bound).toEqual({

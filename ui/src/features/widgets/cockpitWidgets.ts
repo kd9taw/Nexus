@@ -102,6 +102,8 @@ interface CockpitWidgetBase {
   readonly head?: true
   /** The homes it is bound to (boardSchema `BoardWidgetSpec.homes`): a part its own section's view fills. */
   readonly homes?: readonly HomeId[]
+  /** Heavy or stateful: first in its stack at every size (boardSchema `BoardWidgetSpec.leads`). */
+  readonly leads?: true
 }
 
 /** One entry of the list (see the header). */
@@ -131,8 +133,8 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
  *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
 export const COCKPIT_WIDGETS = [
   { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft', ...DIGITAL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true, head: true },
-  { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget },
-  { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget, ownFrame: true },
+  { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget, leads: true },
+  { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget, ownFrame: true, leads: true },
   { id: 'callRoster', title: () => t('operate.panel.callRoster'), role: 'fill', weight: 1.2, minWidthEm: 30, minHeightEm: 8, usefulWidthEm: 62, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: CallRosterWidget },
   { id: 'bandActivity', title: () => t('operate.panel.bandActivity'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandActivityWidget },
   { id: 'rxfreq', title: () => t('operate.panel.rxfreq'), role: 'fill', weight: 1, minWidthEm: 24, minHeightEm: 6, usefulWidthEm: 52, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RxFrequencyWidget },
@@ -148,7 +150,7 @@ export const COCKPIT_WIDGETS = [
   ...DIGITAL_WIDGETS,
   // The Conditions map (features/widgets/conditions): a free board's widget. A double-click works a station
   // through App's handler (moves the rig, opens a cockpit, keys nothing), as the boxes' Work does.
-  { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true },
+  { id: 'conditionsMap', title: () => t('conditions.map.title'), role: 'fill', weight: 3, minWidthEm: 24, minHeightEm: 12, frames: 'any', transmits: 'never', remote: false, defaults: SETTINGS, links: STATION, component: ConditionsMapWidget, ownFrame: true, leads: true },
   // The sections' tables (features/widgets/sections): each the lead of its section's free board, its toolbar its
   // head, and on free boards only (a section's table is a section, not a cockpit's pane). A row's click moves the rig and opens a cockpit through App's handlers, as on the section; it keys nothing.
   { id: 'neededTable', title: () => t('needed.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 84, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: NeededTableWidget, ownFrame: true },

@@ -97,6 +97,9 @@ export interface BoardWidgetSpec {
   /** The homes (features/boards/boardStore `HomeId`) it is bound to, where narrower than `frames`: a part its
    *  own section's view fills, empty anywhere else. Absent: any home its frames allow. */
   readonly homes?: readonly string[]
+  /** Heavy or stateful (a map, a waterfall, a scope): it is FIRST in its stack at every size, so a change of window
+   *  size never remounts it. The edit engine keeps it first (features/boards/boardEdit). */
+  readonly leads?: boolean
 }
 
 export interface BoardCatalog {
