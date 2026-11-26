@@ -400,6 +400,8 @@ interface Props {
   /** Start a CQ run with the Tx6 row's text, as WSJT-X's CQ is its Tx6 box: a CQ word typed there
    * (CQ DX, CQ POTA …) goes out, and stays until the operator edits it away. */
   onCallCq?: () => void
+  /** What Call CQ sends (the Tx6 row's text, or the contest's CQ standing in it), named in its tooltip. */
+  callCqText?: string | null
   /** Re-arm the current message (re-transmit a stalled/uncopied step). */
   onResend: () => void
   /** Send in-QSO free text (WSJT-X Tx5). */
@@ -567,6 +569,7 @@ export function OperateQsoStrip({
   contest,
   onSetMode,
   onCallCq,
+  callCqText,
   onResend,
   onFreetext,
   onLog,
@@ -841,7 +844,7 @@ export function OperateQsoStrip({
           aria-pressed={running}
           onClick={() => (onCallCq ? onCallCq() : onSetMode('qso-run'))}
           disabled={noQso}
-          title={noQso ? noQsoWhy : t('operate.strip.callCq.title')}
+          title={noQso ? noQsoWhy : callCqText?.trim() ? `${t('operate.strip.callCq.title')} · ${t('operate.strip.callCq.calls', { text: callCqText.trim() })}` : t('operate.strip.callCq.title')}
         >
           {t('operate.strip.callCq.label')}
         </button>

@@ -266,15 +266,16 @@ fn a_shack_only_command_is_refused_at_both_ends() {
 
 /// The desktop's FT buttons that start a transmission, as the operator signed them for a computer
 /// driving the shack: Enable TX, CQ and directed CQ, a reply to a decode, Tx5 and the next-message
-/// choice, resend, the Operate strip's Call CQ and contest S&P, and a run mode entered (a CQ run,
-/// or Field Day's Running). Written here, not read from the table, so a change to the table cannot
-/// move them.
-const FT_STARTS: [&str; 10] = [
+/// choice, resend, the Operate strip's Call CQ and contest S&P, a run mode entered (a CQ run,
+/// or Field Day's Running), and the CQ word of Tx 6 (the operator's yes of 2026-11-26). Written
+/// here, not read from the table, so a change to the table cannot move them.
+const FT_STARTS: [&str; 11] = [
     "call_cq",
     "call_station",
     "override_next_tx",
     "qso_freetext",
     "qso_resend",
+    "set_cq_type",
     "set_mode",
     "set_tx_enabled",
     "start_cq",

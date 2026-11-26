@@ -32755,6 +32755,25 @@ fn start_cq(
     Ok(eng.snapshot())
 }
 
+/// The CQ word Tx6 carries, picked on the FT dock's CQ chip or left by a Tx6 edit
+/// ([`tempo_app::engine::Engine::set_cq_type`]): `dir` is the word, `None` for a plain CQ. Starts
+/// nothing; a station calling CQ keys the word at its next over, and one in a contact returns to
+/// CQ with it. Refused, with the reason, for a word the packer does not take and for a
+/// nonstandard call. `afar`: as [`set_tx_enabled`]'s, refused under a stand-down a halt has moved
+/// since. A computer driving the station may pick the word (the operator's yes of 2026-11-26); it
+/// starts nothing there, so nothing is noted as started from afar.
+#[tauri::command(async)]
+fn set_cq_type(
+    state: State<'_, SharedEngine>,
+    dir: Option<String>,
+    afar: Option<command_dispatch::Afar>,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    command_dispatch::still_bound(&eng, afar.as_ref())?;
+    eng.set_cq_type(dir.as_deref())?;
+    Ok(eng.snapshot())
+}
+
 /// The Operate strip's Call CQ ([`tempo_app::engine::Engine::start_running_with_cq`]), and the Tx6
 /// row's while a contest runs. `dir` is the direction of the CQ typed in the Tx6 row, which the
 /// contest's Running calls where WSJT-X has no activity for the contest; `None` for a plain CQ,
@@ -55428,6 +55447,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         override_next_tx,
         redecode,
         start_cq,
+        set_cq_type,
         start_running,
         start_search_and_pounce,
         call_cq,
@@ -73238,7 +73258,7 @@ mod tests {
         use crate::command_dispatch::{tauri_runner, Runner, STOPPED_SINCE};
         use crate::{
             call_cq, call_station, override_next_tx, play_voice_message, qso_freetext, qso_resend,
-            set_tx_enabled, start_cq,
+            set_cq_type, set_tx_enabled, start_cq,
         };
         use serde_json::{json, Value};
         let dir = std::env::temp_dir().join(format!("nexus-afar-{}", std::process::id()));
@@ -73270,6 +73290,7 @@ mod tests {
                 play_voice_message,
                 qso_freetext,
                 qso_resend,
+                set_cq_type,
                 set_tx_enabled,
                 start_cq
             ])
@@ -73309,6 +73330,7 @@ mod tests {
             ("play_voice_message", json!({"slot": 1})),
             ("qso_freetext", json!({"text": "TNX 73"})),
             ("qso_resend", json!({})),
+            ("set_cq_type", json!({"dir": "DX"})),
             ("set_tx_enabled", json!({"enabled": true})),
             ("start_cq", json!({})),
         ] {
@@ -73353,6 +73375,49 @@ mod tests {
         );
         assert!(off.is_ok(), "CONTROL: the off half runs: {off:?}");
         assert!(!engine_lock(&engine).tx_enabled(), "CONTROL: TX off");
+
+        // ⭐ THE CQ WORD PICKED FROM AFAR CHANGES THE WORD AND NOTHING ELSE: idle, nothing starts; on a
+        // run the shack started with TX off, the next CQ carries the word and TX stays off; with TX on
+        // it stays on. Never a key, never a start.
+        let now = || engine_lock(&engine).remote_transmit_stand_down_generation();
+        let snap = || engine_lock(&engine).snapshot();
+        engine_lock(&engine).halt_tx();
+        engine_lock(&engine).set_mode("chat").expect("idle");
+        let idle = snap();
+        let picked = ask("set_cq_type", with(json!({"dir": "POTA"}), Some(now())));
+        assert!(picked.is_ok(), "picked from afar: {picked:?}");
+        let after = snap();
+        assert_eq!(after.cq_type.as_deref(), Some("POTA"));
+        assert!(!engine_lock(&engine).tx_enabled(), "idle: TX stays off");
+        assert_eq!(
+            after.qso.map(|q| q.tx_now),
+            idle.qso.map(|q| q.tx_now),
+            "idle: nothing starts"
+        );
+        engine_lock(&engine)
+            .start_cq(None)
+            .expect("the shack's run");
+        // Call CQ arms TX at the shack; turned off there, so the pick from afar is seen not to arm it.
+        engine_lock(&engine).set_tx_enabled(false);
+        let picked = ask("set_cq_type", with(json!({"dir": "DX"}), Some(now())));
+        assert!(picked.is_ok(), "{picked:?}");
+        assert!(
+            !engine_lock(&engine).tx_enabled(),
+            "a run with TX off: still off"
+        );
+        assert_eq!(
+            snap().qso.and_then(|q| q.tx_now).as_deref(),
+            Some("CQ DX W9XYZ EN52"),
+            "the next CQ carries the word"
+        );
+        engine_lock(&engine).set_tx_enabled(true);
+        let picked = ask("set_cq_type", with(json!({"dir": null}), Some(now())));
+        assert!(picked.is_ok(), "{picked:?}");
+        assert!(
+            engine_lock(&engine).tx_enabled(),
+            "TX on at the shack: still on"
+        );
+        assert_eq!(snap().cq_type, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

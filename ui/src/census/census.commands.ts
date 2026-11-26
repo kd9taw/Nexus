@@ -64,6 +64,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   sendMessage: 'transmit', // sends a chat message
   setBeacon: 'transmit', // turns the beacon on
   setChatCq: 'transmit', // starts a chat CQ run
+  setCqType: 'transmit', // changes the CQ word a calling station keys at its next over
   setPtt: 'transmit', // keys the rig
   setRigFunc: 'transmit', // its 'vox' turns on voice-operated keying: the rig keys on audio by itself
   setTune: 'transmit', // keys a tune carrier

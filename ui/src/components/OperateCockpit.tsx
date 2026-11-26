@@ -973,6 +973,7 @@ export function OperateCockpit({
     handleTx5,
     tx6,
     handleTx6,
+    finishTx6Edit,
     contestCq,
     nextIndex,
     txWorksNobody,
@@ -1382,6 +1383,7 @@ export function OperateCockpit({
               onTx5={handleTx5}
               tx6={tx6}
               onTx6={handleTx6}
+              onTx6Done={finishTx6Edit}
               tx6Contest={contestCq}
               nextIndex={nextIndex}
               onTx={doTx}
@@ -1691,6 +1693,7 @@ export function OperateCockpit({
         // row shows the activity's CQ and that is called. A refusal is shown with its reason.
         void startRunning(null, tx6).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
       }}
+      callCqText={contestCq ?? tx6}
       onResend={onResend}
       onFreetext={onFreetext}
       logWaiting={snap.logQsoWaiting ?? 0}
@@ -2508,6 +2511,7 @@ export function OperateCockpit({
                       onTx5={handleTx5}
                       tx6={tx6}
                       onTx6={handleTx6}
+                      onTx6Done={finishTx6Edit}
                       tx6Contest={contestCq}
                       nextIndex={nextIndex}
                       onTx={doTx}

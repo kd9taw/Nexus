@@ -9,15 +9,17 @@
 //   · firing a row (`doTx`): Tx6 calls CQ with the row's text as typed (the contest's Running where one runs), and the
 //     station refuses, with its reason, what it cannot send; Tx1–Tx5 force the row's text to the DX (`onOverrideTx`),
 //     never on a tier that works nobody;
-//   · the CQ word an edited Tx6 leaves (WSJT-X's `m_CQtype`), which every rewrite of Tx6 keeps (`regenTx6`);
+//   · the CQ word an edited Tx6 leaves (WSJT-X's `m_CQtype`), which every rewrite of Tx6 keeps (`regenTx6`), picked
+//     from the dock's CQ chip too (`pickCqType`), and told to the engine (`setCqType`), whose word it follows
+//     (`snap.cqType`: a POTA or SOTA activation's, another window's);
 //   · a decode's single click (`selectDecode`): the DX boxes only, no RF action.
 // The host keeps what is its own: the callsign card's dismissal runs as `onCleared` at the end of every clear.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
 import type { AppSnapshot, Tier } from '../types'
 import { isRxOnly, isBeacon } from '../types'
-import { cqTypeFromTx6, cqWithType, genStdMessages, snrForCall, stdMessageList, txRowIndex } from '../txMessages'
-import { clearDxCall, rewriteCq, setDxBox, startCq, startRunning } from '../api'
+import { cqTypeFromTx6, cqWithType, genStdMessages, isStdCall, snrForCall, stdMessageList, txRowIndex } from '../txMessages'
+import { clearDxCall, rewriteCq, setCqType as sendCqType, setDxBox, startCq, startRunning } from '../api'
 import { pushToast } from '../toast'
 import { tx4Rrr } from './tx4Final'
 
@@ -62,7 +64,10 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
   // 13858). `regenTx6` is that rewrite, at each of those points below.
   const [tx6, setTx6] = useState('')
   const tx6Edited = useRef(false)
-  const [cqType, setCqType] = useState<string | null>(null)
+  // Seeded from the engine's word, so a cockpit mounted mid-session (a second window, a board switch) shows it.
+  const [cqType, setCqType] = useState<string | null>(snap.cqType ?? null)
+  const cqTypeRef = useRef(cqType)
+  cqTypeRef.current = cqType
   // Locally picked "next" row (0-based) until qso.txNow confirms one.
   const [localNext, setLocalNext] = useState<number | null>(null)
   // RPT = the DX's current heard SNR (case-insensitive), −10 when unheard.
@@ -126,6 +131,40 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
     const type = cqTypeFromTx6(v)
     if (type !== undefined) setCqType(type)
   }
+
+  // ⭐ THE ENGINE HOLDS THE CQ WORD TOO (`Engine::set_cq_type`): the return to CQ after a contact is built from its word,
+  // so a word typed or picked during a contact is told to it at once, or the box would show CQ DX and the air send the
+  // old word. A nonstandard call has no directed CQ (the packer has no form for one), and tells it nothing.
+  const tellCqType = (word: string | null) => {
+    if (!isStdCall(snap.mycall)) return
+    void sendCqType(word).then((s) => onSnapRef.current?.(s)).catch((e) => pushToast(String(e), 'error'))
+  }
+  /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which sets `m_CQtype`. */
+  const finishTx6Edit = () => {
+    if (cqTypeRef.current !== (snap.cqType ?? null)) tellCqType(cqTypeRef.current)
+  }
+  /** A word picked from the dock's CQ chip (null: plain CQ). Exactly a Tx6 edit of the word: the box is written again as
+   *  WSJT-X's `genCQMsg` writes it (a hand-typed grid or free text in it is replaced, as Generate replaces it), and the
+   *  engine is told; a station calling CQ keys the word at its next over. Sends nothing by itself. */
+  const pickCqType = (word: string | null) => {
+    setCqType(word)
+    tx6Edited.current = false
+    setTx6(cqWithType(msgs.tx6, word))
+    tellCqType(word)
+  }
+  // The engine's word changed under the box (an activation started, stopped or confirmed; another window's pick): the
+  // box follows, written again as `genCQMsg` writes it. A change that is the box's own coming back is not one.
+  const cqTypeSeen = useRef(snap.cqType ?? null)
+  useEffect(() => {
+    const word = snap.cqType ?? null
+    if (word === cqTypeSeen.current) return
+    cqTypeSeen.current = word
+    if (word === cqTypeRef.current) return
+    setCqType(word)
+    tx6Edited.current = false
+    setTx6(cqWithType(msgs.tx6, word))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap.cqType])
   const handleGenerate = () => {
     tx5Edited.current = false
     setTx5(msgs.tx5)
@@ -338,6 +377,11 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
     handleTx5,
     tx6,
     handleTx6,
+    finishTx6Edit,
+    cqType,
+    pickCqType,
+    /** The station's call, which the CQ chip reads (a nonstandard one has no directed CQ). */
+    myCall: snap.mycall,
     contestCq,
     contestCqTyped,
     rowTexts,

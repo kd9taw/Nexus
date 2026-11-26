@@ -43,7 +43,11 @@
   flex: 1 1 0%;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Tx 6's column (the third: Tx 3 over Tx 6) is the wider one: its row carries the CQ chip as well as its box, and
+     the box holds its whole message (22 characters) from the comfort floor, 1366×768 at 100 %, up, beside rows
+     whose standard messages fit too (ftdock probe, `tx6Room`). Weights, not a content size: no message's length
+     ever moves a column, and below the floor every column gives way in proportion. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr);
   grid-auto-rows: 32px;
   gap: var(--space-1) var(--space-2);
 }
@@ -67,6 +71,29 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* The Tx 6 row's CQ chip (components/CqWordPicker): ONE width in every state, four characters and the caret, so the row
+   never moves for the word it carries (CQ, DX, POTA, 040). The box beside it takes what is left. */
+.ft-dock .ftdock-cqword {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  box-sizing: border-box;
+  width: calc(5ch + 2 * var(--space-1) + 4px);
+  height: 26px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ft-dock .ftdock-cqword-word {
+  overflow: hidden;
+}
 .ft-dock .ftdock-edit {
   height: 26px;
   padding: 0 var(--space-1);
@@ -83,7 +110,9 @@
 }
 .ft-dock .ftdock-log {
   flex: none;
-  width: 480px;
+  /* 440, not 480: the 40 px went to the Tx rows, so Tx 6's whole message fits beside the CQ chip at the floor. The log
+     line's own boxes shrink (call, grid) and its lookup line ends in an ellipsis, as before. */
+  width: 440px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -173,7 +202,7 @@
   align-items: center;
 }
 .ft-dock[data-dock-form='one'] .ftdock-rows {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.3fr);
   align-content: center;
 }
 .ft-dock[data-dock-form='one'] .ftdock-log {

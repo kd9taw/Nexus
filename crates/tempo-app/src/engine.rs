@@ -114,6 +114,10 @@ mod data_mode_licence_tests;
 /// The receive decoders a screen started, stopped when the operator leaves for another section.
 pub mod decoder_screens;
 mod field_day_display;
+/// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
+/// POTA or SOTA activation calls its own.
+#[cfg(test)]
+mod ft_cq_type_tests;
 /// A directed CQ goes on the air with the four-character grid, as WSJT-X's Tx6 does.
 #[cfg(test)]
 mod ft_directed_cq_grid_tests;
@@ -4681,6 +4685,11 @@ pub struct Engine {
     /// contact. None = plain CQ. Sticky until the operator starts a plain run
     /// (stock: the edited Tx6 text persists the same way).
     cq_dir: Option<String>,
+    /// The CQ word a POTA or SOTA activation set when it became active ([`Self::activation_cq_edge`]),
+    /// and the word it replaced: its Stop puts that one back while [`Self::cq_dir`] is still the
+    /// activation's, and leaves a word the operator picked during it alone. `None` with no
+    /// activation, or one restored and not yet confirmed. Session only, as `cq_dir` is.
+    activation_cq: Option<(String, Option<String>)>,
     /// The Tx6 row's text as the packer sends it ([`Self::start_cq_as_typed`]), for the run's
     /// FIRST CQ only: [`Self::set_mode`] takes it, and the return to CQ after a contact or Clear DX
     /// builds the CQ again from [`Self::cq_dir`] and Settings, as WSJT-X's `genCQMsg` rewrites its
@@ -8052,6 +8061,7 @@ impl Engine {
             hrd_purged_since_take: false,
             hrd_link_up: None,
             cq_dir: None,
+            activation_cq: None,
             cq_typed: None,
             last_wire_decodes: Vec::new(),
             tx_dial_shift_hz: 0,
@@ -32503,6 +32513,97 @@ contact yourself."
         Ok(())
     }
 
+    /// The CQ word picked for Tx6 (the dock's CQ chip, or a Tx6 edit finished): `dir` is WSJT-X's
+    /// `m_CQtype` (`on_tx6_editingFinished`, mainwindow.cpp 10075-10087), `None` for a plain CQ.
+    /// WSJT-X has no split between its box and what it keys; Nexus has, so the word is set here
+    /// whatever the station is doing: a station calling CQ keys the new word at its next over (its
+    /// count of CQs stands, as [`Self::rewrite_cq`]'s), and one in a contact returns to CQ with it
+    /// after the contact, as WSJT-X's `genCQMsg` writes Tx6 again from `m_CQtype` then.
+    ///
+    /// ⚠️ Refused, with nothing changed: a word the packer does not take as a CQ's
+    /// (`packjt77.f90` `pack28`, 759-777: 1-4 letters or exactly 3 digits), and any word for a
+    /// nonstandard call, which no standard frame carries a directed CQ for (`pack77_4`, 1421-1422).
+    pub fn set_cq_type(&mut self, dir: Option<&str>) -> Result<(), String> {
+        use tempo_core::message::{is_cq_dir, is_std_call};
+        let dir = dir
+            .map(|d| d.trim().to_uppercase())
+            .filter(|d| !d.is_empty());
+        if let Some(d) = &dir {
+            if !is_cq_dir(d) {
+                return Err(format!(
+                    "\"{d}\" cannot go after CQ: a CQ carries 1 to 4 letters, or exactly 3 digits."
+                ));
+            }
+            if !is_std_call(&self.settings.mycall) {
+                return Err(format!(
+                    "{} cannot call a directed CQ: FT8 and FT4 have no form for it with a nonstandard call.",
+                    self.settings.mycall.trim().to_uppercase()
+                ));
+            }
+        }
+        self.apply_cq_dir(dir);
+        Ok(())
+    }
+
+    /// [`Self::cq_dir`] set to `dir`, and the CQ a station calling CQ keys next rebuilt with it
+    /// as the return to CQ builds it ([`QsoStation::set_cq_dir`]); the over changes and nothing
+    /// else, as [`Self::rewrite_cq`]'s. A contest's station keeps the word for its Running, which
+    /// calls it where WSJT-X has no activity and passes it by where it has one.
+    fn apply_cq_dir(&mut self, dir: Option<String>) {
+        self.cq_dir = dir;
+        let word = self.cq_dir.clone().unwrap_or_default();
+        let calling = self.cq_running;
+        match &mut self.mode {
+            Mode::Qso {
+                station,
+                running: true,
+            } if calling && station.state == QsoState::CallingCq && !station.stalled() => {
+                station.pending = Some(Msg::Cq {
+                    de: station.mycall.clone(),
+                    grid: station.mygrid.clone(),
+                    dir: word,
+                });
+            }
+            Mode::FieldDay { station, .. } => station.set_cq_dir(&word),
+            _ => {}
+        }
+    }
+
+    /// ⭐ **An activation that has just become active calls CQ POTA or CQ SOTA** (the operator's
+    /// ruling; WSJT-X has no activations): started, or a restored one confirmed with "Still
+    /// activating". It switches whatever word was picked, and remembers that word for the Stop
+    /// ([`Self::activation_cq_return`]). A restored activation not yet confirmed changes nothing,
+    /// and nor does a nonstandard call, which cannot call a directed CQ.
+    fn activation_cq_edge(&mut self) {
+        let Some(a) = self.station.activation_record() else {
+            return;
+        };
+        if a.restored || !tempo_core::message::is_std_call(&self.settings.mycall) {
+            return;
+        }
+        let word = a.program.trim().to_uppercase();
+        if !tempo_core::message::is_cq_dir(&word) {
+            return;
+        }
+        // A second activation started over a running one keeps the word from before the first.
+        let before = match self.activation_cq.take() {
+            Some((_, before)) => before,
+            None => self.cq_dir.clone(),
+        };
+        self.activation_cq = Some((word.clone(), before));
+        self.apply_cq_dir(Some(word));
+    }
+
+    /// The activation's Stop: the word from before it is back while the CQ word is still the one
+    /// the activation set; a word the operator picked during it stays.
+    fn activation_cq_return(&mut self) {
+        if let Some((set, before)) = self.activation_cq.take() {
+            if self.cq_dir.as_deref() == Some(set.as_str()) {
+                self.apply_cq_dir(before);
+            }
+        }
+    }
+
     /// The over the Tx6 row's `text` makes ([`Self::start_cq_as_typed`]), as the packer sends it,
     /// or the refusal; on success the row's CQ word is [`Self::cq_dir`], WSJT-X's `m_CQtype`.
     fn tx6_message(&mut self, text: &str) -> Result<Msg, String> {
@@ -32819,11 +32920,15 @@ contact yourself."
             if let Some(why) = self.contest_exchange_refusal(messages) {
                 return Err(why);
             }
-            let typed = dir
-                .map(|d| d.trim().to_uppercase())
-                .filter(|d| !d.is_empty() && self.contest_cq_typed());
-            // In place before the Running is built, which reads it; a refusal puts it back.
-            let before = std::mem::replace(&mut self.cq_dir, typed);
+            // In place before the Running is built, which reads it; a refusal puts it back. Where
+            // WSJT-X has an activity for the contest its word stands in for the operator's, which
+            // waits underneath for the contest's end (`genCQMsg` 9507-9526 leaves `m_CQtype` alone).
+            let before = self.cq_dir.clone();
+            if self.contest_cq_typed() {
+                self.cq_dir = dir
+                    .map(|d| d.trim().to_uppercase())
+                    .filter(|d| !d.is_empty());
+            }
             if let Err(why) = self.set_mode("fieldday-run") {
                 self.cq_dir = before;
                 return Err(why);
@@ -34207,6 +34312,7 @@ contact yourself."
         s.contest_entry = self.contest_entry_dto();
         s.contest_cq = self.contest_running_cq();
         s.contest_cq_typed = self.contest_cq_typed();
+        s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.pending_log = self.pending_log().cloned().map(Into::into);
@@ -38381,6 +38487,7 @@ contact yourself."
         if started.is_ok() {
             self.station.set_activation_station_profile_return(back);
             self.pick_station_profile_for_activation(from_afar);
+            self.activation_cq_edge();
         }
         started
     }
@@ -38418,6 +38525,7 @@ contact yourself."
         let back = self.station.activation_station_profile_return();
         self.station.clear_activation();
         self.sync_fd_activation();
+        self.activation_cq_return();
         self.return_from_activation_station_profile(back, from_afar)
     }
 
@@ -38425,6 +38533,7 @@ contact yourself."
     pub fn resume_activation(&mut self) -> Result<(), String> {
         self.station.resume_activation()?;
         self.sync_fd_activation();
+        self.activation_cq_edge();
         Ok(())
     }
 
