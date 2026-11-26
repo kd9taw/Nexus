@@ -6501,6 +6501,8 @@ export const RU: PartialCatalog = {
   "connect.getout.showAll": "Показать все",
   "connect.getout.showAll.title": "Снова считать все отчёты о приёме",
   "connect.getout.none.since": "Пока нет отчётов о приёме с {{time}} — дайте CQ и смотрите, кто вас слышит.",
+  "connect.getout.none.vhf": "Пока нет отчётов о приёме на 6 м и выше — дайте CQ на 6 м и смотрите, кто вас слышит.",
+  "connect.getout.none.vhf.since": "Пока нет отчётов о приёме на 6 м и выше с {{time}} — дайте CQ на 6 м и смотрите, кто вас слышит.",
   "connect.getout.sort.aria": "Сортировка станций, которые вас слышат",
   "connect.getout.sort.distance": "Расстояние",
   "connect.getout.sort.call": "Позывной A–Z",

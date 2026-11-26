@@ -84,6 +84,7 @@ import {
   spaceWxAnswer,
   bandAnswer,
   getoutLine,
+  getoutNone,
   bestbandLine,
   activityLine,
   beaconsLine,
@@ -433,9 +434,7 @@ function renderGetout(c: PaneContext, instance: string): ReactNode {
         )}
       </div>
       {!g || g.count === 0 ? (
-        <p className="cp-none">
-          {since == null ? t('connect.getout.none') : t('connect.getout.none.since', { time: fmtSinceUtc(since) })}
-        </p>
+        <p className="cp-none">{getoutNone(c)}</p>
       ) : (
         <>
           <p className="getout-summary">

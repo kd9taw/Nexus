@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { MufStation } from '../../types'
-import { destination, reachFrom } from './reach'
+import { closedByModel, destination, reachFrom } from './reach'
 import { hearVerdict } from './useReach'
 
 const EN52 = { lat: 42.5, lon: -89 }
@@ -25,5 +25,16 @@ describe('can I hear this activator', () => {
     expect(hearVerdict(rings, null, at(200, 125), 14.2)).toBe('unknown')
     expect(hearVerdict(rings, EN52, { lat: null, lon: null }, 14.2)).toBe('unknown')
     expect(hearVerdict(rings, EN52, at(200, 125), 146.52)).toBe('unknown')
+  })
+})
+
+describe('the chip and the Reach box agree', () => {
+  // Noon: the sounders give 80 m a first hop on every bearing, but the band model calls 80 m closed (D-layer
+  // absorption), so the Reach box says closed. The chip reads the same rule and cannot say IN REACH.
+  const noon = { source: 'live', advisory: { bands: [{ band: '80m', modeled: 'Closed', tier: 'Closed' }, { band: '40m', modeled: 'Open', tier: 'Moderate' }] } } as unknown as Parameters<typeof closedByModel>[0]
+  it('an 80 m park the box calls closed is not in reach; a 40 m park the box calls open still is', () => {
+    expect(hearVerdict(rings, EN52, at(200, 125), 3.573)).toBe('reach')
+    expect(hearVerdict(rings, EN52, at(200, 125), 3.573, closedByModel(noon))).not.toBe('reach')
+    expect(hearVerdict(rings, EN52, at(200, 125), 7.032, closedByModel(noon))).toBe('reach')
   })
 })

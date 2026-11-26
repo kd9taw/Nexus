@@ -2800,19 +2800,38 @@ export function MapView({
     // own colour. The outer edge is a solid line carrying the band's name; the skip zone's edge is dashed and
     // says so, so the hole never reads as the reach.
     if (layers.reach.visible && reachLines.length > 0) {
+      ctx.save()
       ctx.globalAlpha = layers.reach.opacity
       ctx.font = `${Math.round(10 * ms)}px ${cssVar('--font-mono') || 'monospace'}`
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
       const stroke = (lines: [number, number][][]) => {
         ctx.beginPath()
         path({ type: 'MultiLineString', coordinates: lines.map((l) => l.map(([la, lo]) => [lo, la])) })
         ctx.stroke()
       }
-      // Each ring's words stand at a bearing of their own (the rings are a third of a turn apart, the skip
-      // zone's a sixth on from its ring's), so three bands' names never land on one another.
+      // Each ring's words start at a bearing of their own (the rings are a third of a turn apart, the skip
+      // zone's a sixth on from its ring's) and move on along their line, a twelfth of a turn at a time, past
+      // any words already placed or the canvas edge. Words with no clear place on their line are left off: on
+      // a small map the rings crowd round the grid, and a pile of names there reads as none.
+      // Haloed like every other map label (`haloText`), so a band's ink reads on a pale map as on a dark one.
+      const placed: { x0: number; y0: number; x1: number; y1: number }[] = []
       const label = (line: [number, number][] | undefined, words: string, turn: number) => {
-        const p = line ? line[Math.floor((((turn % 1) + 1) % 1) * (line.length - 1))] : undefined
-        const at = p ? placePoint(kind, proj, { lat: p[0], lon: p[1] }) : null
-        if (at) ctx.fillText(words, at[0] + 3, at[1] - 3)
+        if (!line) return
+        const tw = ctx.measureText(words).width
+        const th = 11 * ms
+        for (let k = 0; k < 12; k++) {
+          const at1 = (((turn + k / 12) % 1) + 1) % 1
+          const p = line[Math.floor(at1 * (line.length - 1))]
+          const at = p ? placePoint(kind, proj, { lat: p[0], lon: p[1] }) : null
+          if (!at) continue
+          const box = { x0: at[0] + 1, y0: at[1] - 3 - th, x1: at[0] + 5 + tw, y1: at[1] - 1 }
+          if (box.x0 < 0 || box.y0 < 0 || box.x1 > w || box.y1 > h) continue
+          if (placed.some((b) => box.x0 < b.x1 && b.x0 < box.x1 && box.y0 < b.y1 && b.y0 < box.y1)) continue
+          placed.push(box)
+          haloText(words, at[0] + 3, at[1] - 3)
+          return
+        }
       }
       for (const [n, ring] of reachLines.entries()) {
         const turn = 1 / 8 + n / 3
@@ -2825,6 +2844,7 @@ export function MapView({
         // The outer edge is where one hop ends, not where the band stops: it says so.
         label(ring.outer[0], t('map.reach.edge', { band: ring.band }), turn)
         if (ring.skip.length) {
+          ctx.strokeStyle = ink // the label's halo borrowed the stroke
           ctx.lineWidth = 1.2 * ms
           ctx.setLineDash([4 * ms, 4 * ms])
           stroke(ring.skip)
@@ -2832,7 +2852,7 @@ export function MapView({
           label(ring.skip[0], t('map.reach.skip', { band: ring.band }), turn + 1 / 6)
         }
       }
-      ctx.globalAlpha = 1
+      ctx.restore()
     }
 
     // Aurora oval (OVATION forecast, labelled with its time on the layer row) — green (low) →
@@ -4287,9 +4307,10 @@ export function MapView({
               </div>
             </div>
           )}
-          {/* Only over a map with nothing on it: not over live spots or parks, and never on the Satellites
-              board, whose map is the birds. */}
-          {!embedded && intent !== 'sats' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
+          {/* Only over a map with nothing on it: not over live spots or parks, never on the Satellites
+              board, whose map is the birds, and never on the 6m/VHF board, whose spots are cut to 6 m and up
+              (features/conditions/vhfOnly): an HF decode it leaves out is not "nothing decoded". */}
+          {!embedded && intent !== 'sats' && intent !== 'vhf' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
             <div className="map-empty-hint">{t('map.emptyHint', { grid: myGrid })}</div>
           )}
           {satAllHidden > 0 && (
@@ -4298,7 +4319,9 @@ export function MapView({
             </div>
           )}
           {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
-          {layers.muf.visible && <MufLegend />}
+          {/* The MUF key reads 40 m to 10 m: an HF scale, so the 6m/VHF board, which asks about 6 m and up,
+              does not carry it (the diamonds keep their hover). */}
+          {layers.muf.visible && intent !== 'vhf' && <MufLegend />}
           {/* The APRS map's Layers panel: the same overlay as Connect's, with the layers that mean
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (

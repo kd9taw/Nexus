@@ -7588,6 +7588,8 @@ export const JA: PartialCatalog = {
   "connect.getout.showAll": "すべて表示",
   "connect.getout.showAll.title": "すべての受信レポートを再び数えます",
   "connect.getout.none.since": "{{time}} 以降の受信レポートはまだありません — CQを出して、どこに届くか確認しましょう。",
+  "connect.getout.none.vhf": "6 m以上の受信レポートはまだありません — 6 mでCQを出して、どこに届くか確認しましょう。",
+  "connect.getout.none.vhf.since": "{{time}} 以降、6 m以上の受信レポートはまだありません — 6 mでCQを出して、どこに届くか確認しましょう。",
   "connect.getout.sort.aria": "あなたを受信している局の並べ替え",
   "connect.getout.sort.distance": "距離",
   "connect.getout.sort.call": "コールサイン A–Z",

@@ -1317,7 +1317,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
             // CAN I HEAR THIS PARK is read off its band's ring at the park's own distance and bearing. BAND OPEN
             // only says the operator is heard somewhere on the band, so it stands (chip and row mark) only where
             // there is no ring to read: a park in the skip zone of an open band is still in the skip zone.
-            const hear = hearVerdict(reach.rings, reach.me, s, s.freqKhz / 1000)
+            const hear = hearVerdict(reach.rings, reach.me, s, s.freqKhz / 1000, reach.closed)
             const bandOpenShown = !!s.bandOpen && hear === 'unknown'
 
             // Identity, because `huntedSpot` was found in this very array — the pair match is

@@ -217,7 +217,9 @@ const VHF: StockBoard = {
   },
 }
 
-/** Rove / portable: a small screen in the field — the clock, how far you get out, the bands, the activation. */
+/** Rove / portable: a small screen in the field — the clock, how far you get out, the bands, the activation.
+ *  Space Wx stands in the full-height column, above the activation, which takes what is left: in the row under
+ *  the map, beside the amplifier, it ran below the window at 1366 (and at 1920 on a storm day, when it says more). */
 const ROVE: StockBoard = {
   id: 'rove',
   intent: 'pota',
@@ -227,7 +229,7 @@ const ROVE: StockBoard = {
     [MAP_KEY]: { pins: ['reach', 'rings', 'gridLabels', 'liveSpots'] },
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'bandTiles', 'activation'], 1, 2), cell(0, 1, ['getout']), cell(1, 1, ['amp', 'spacewx'])], [1.2, 1.2, 1.1], [2.4, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'bandTiles', 'spacewx', 'activation'], 1, 2), cell(0, 1, ['getout']), cell(1, 1, ['amp'])], [1.2, 1.2, 1.1], [2.4, 1]),
   },
 }
 

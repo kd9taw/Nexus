@@ -52,4 +52,15 @@ describe('the empty-map banner', () => {
   it('never stands on the Satellites board', async () => {
     expect(await hint('sats', prop([]))).toBeNull()
   })
+  it('never stands on the 6m/VHF board, whose map is cut to 6 m and up: an HF decode left out is not "nothing decoded"', async () => {
+    expect(await hint('vhf', prop([]))).toBeNull()
+  })
+  it('the ionosonde MUF key (40 m to 10 m) stands on an HF board and not on the 6m/VHF board', async () => {
+    localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers: { muf: { visible: true } } }, vhf: { layers: { muf: { visible: true } } } }))
+    await hint('dx', prop([]))
+    expect(document.querySelector('.muf-legend')).not.toBeNull()
+    cleanup()
+    await hint('vhf', prop([]))
+    expect(document.querySelector('.muf-legend')).toBeNull()
+  })
 })

@@ -6252,6 +6252,8 @@ export const IT: PartialCatalog = {
   "connect.getout.showAll": "Mostra tutti",
   "connect.getout.showAll.title": "Conta di nuovo tutti i rapporti di ricezione",
   "connect.getout.none.since": "Ancora nessun rapporto di ricezione dalle {{time}}: chiama CQ, poi guarda chi ti sente.",
+  "connect.getout.none.vhf": "Ancora nessun rapporto di ricezione su 6 m e oltre: chiama CQ in 6 m, poi guarda chi ti sente.",
+  "connect.getout.none.vhf.since": "Ancora nessun rapporto di ricezione su 6 m e oltre dalle {{time}}: chiama CQ in 6 m, poi guarda chi ti sente.",
   "connect.getout.sort.aria": "Ordina le stazioni che ti sentono",
   "connect.getout.sort.distance": "Distanza",
   "connect.getout.sort.call": "Nominativo A–Z",

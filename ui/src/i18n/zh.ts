@@ -10117,6 +10117,8 @@ export const ZH: PartialCatalog = {
   "connect.getout.fresh": "重新开始",
   "connect.getout.fresh.title": "只统计从现在起收到的接收报告，用于试验天线。不会删除任何内容。",
   "connect.getout.none.since": "自 {{time}} 起还没有接收报告 — 先呼叫 CQ，再看看谁收到了你。",
+  "connect.getout.none.vhf": "还没有 6 m 及以上的接收报告 — 在 6 m 呼叫 CQ，然后看谁听到了你。",
+  "connect.getout.none.vhf.since": "自 {{time}} 起还没有 6 m 及以上的接收报告 — 在 6 m 呼叫 CQ，然后看谁听到了你。",
   "connect.getout.showAll": "显示全部",
   "connect.getout.showAll.title": "重新统计全部接收报告",
   "connect.getout.since": "自 {{time}} 起",
