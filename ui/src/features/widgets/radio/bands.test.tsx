@@ -5,7 +5,8 @@
 // with a dashed outline for no data, never red — with the forecast's words as each button's title.
 //   · the tint follows the condition, computed through the real sheets in both themes, and none is red;
 //   · the label stays readable on every tint (4.5:1);
-//   · the band you are on carries the selection mark, whatever its tint;
+//   · the band you are on carries the selection mark, whatever its tint, and is unmistakable: the WHOLE button is
+//     the selection's (an accent-tinted fill inside a full accent ring, bold full ink), never a line along one edge;
 //   · without a band handler the buttons are plain cells, never controls that do nothing.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
@@ -79,6 +80,38 @@ describe('the band buttons', () => {
   })
 
   for (const mode of ['dark', 'light'] as const) {
+    it(`the band you are on is unmistakable: the whole button is the selection’s, on every forecast (${mode})`, () => {
+      const accent = tokenColour('--accent', mode)!
+      for (const current of ['20m', '17m', '15m', '40m']) {
+        const { container } = render(<BandButtons current={current} condition={cond} onPick={() => {}} />)
+        const on = container.querySelector<HTMLElement>(`[data-band="${current}"]`)!
+        const fill = colourOn(on, mode, 'background', 'background-color')!
+        const ink = colourOn(on, mode, 'color')!
+        // The fill is the selection's own, whatever the forecast: it leans to the accent, away from every tint.
+        // (A band with no data has no fill of its own: the pane shows through it, and the pane is checked below.)
+        const others = [...container.querySelectorAll<HTMLElement>('.rw-band')].filter((c) => c !== on && c.dataset.cond !== 'unknown')
+        for (const c of others) {
+          const f = colourOn(c, mode, 'background', 'background-color')
+          if (f) expect(deltaEOf(rgbOf(fill), rgbOf(f)), `${current} against ${c.dataset.band}`).toBeGreaterThanOrEqual(0.05)
+        }
+        expect(deltaEOf(rgbOf(fill), rgbOf(tokenColour('--panel', mode)!)), `${current} against the pane`).toBeGreaterThanOrEqual(0.05)
+        expect(deltaEOf(rgbOf(fill), rgbOf(accent)), `${current} leans to the accent`).toBeLessThan(deltaEOf(rgbOf(tokenColour('--bg-elev', mode)!), rgbOf(accent)))
+        // A ring on all four sides: the edge is the accent, and the inset shadow has no offset (a line along one
+        // edge has one), so it is drawn all the way round.
+        expect(colourOn(on, mode, 'border-color'), `${current} edge`).toBe(accent)
+        expect(valueOn(on, mode, 'border-style'), `${current} edge is solid`).toBe('solid')
+        const shadow = valueOn(on, mode, 'box-shadow')!
+        expect(shadow, `${current} ring`).toMatch(/^inset 0 0 0 [1-9]\d*px /)
+        // It reads: the label on the fill (text), the ring against the fill, the pane and the tints (a shape).
+        expect(contrastOf(rgbOf(ink), rgbOf(fill)), `${current} label`).toBeGreaterThanOrEqual(4.5)
+        expect(valueOn(on, mode, 'font-weight'), `${current} label weight`).toBe('800')
+        for (const [name, bg] of [['its fill', fill], ['the pane', tokenColour('--panel', mode)!], ...others.map((c) => [c.dataset.band!, colourOn(c, mode, 'background', 'background-color')] as [string, string | null])] as Array<[string, string | null]>) {
+          if (bg) expect(contrastOf(rgbOf(accent), rgbOf(bg)), `${current} ring against ${name}`).toBeGreaterThanOrEqual(3)
+        }
+        cleanup()
+      }
+    })
+
     it(`tints green open, amber fair, grey closed, nothing for no data, never red, label readable (${mode})`, () => {
       const { container } = render(<BandButtons current="10m" condition={cond} />)
       const bg = (band: string) => colourOn(container.querySelector(`[data-band="${band}"]`)!, mode, 'background', 'background-color')!

@@ -3436,7 +3436,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // In the frame the header's parts are panes of the board's head, so the board can stand them as the Console (two
   // side columns round the meters, the dials and the scope) or as the Strip (one row across the top). Each is the
   // header's own element or the chain panes' own groups, on the same handlers: nothing here is a second control.
-  // None keys or stops anything: PTT, Lock and the voice keyer are the dock's, Tune, Stop TX, VOX and Split the strip's.
+  // None keys or stops anything: PTT, Lock and the voice keyer are the dock's, Tune, Stop TX and VOX the strip's; Split rides in the tuning row.
   const onAir = isOnAir(snap.radio)
   // Built only for the frame: the cockpit draws none of them.
   const bandGridPane = framed && (
@@ -3488,15 +3488,20 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     </RadioVfo>
   )
   // THE TUNING ROW: the header's tuning strip (the nudges, the step, A/B, RIT, XIT), then its occasional controls
-  // (the receive level, the amplifier, the memories, Spot, Rec). RF power stands with the levels; here only where
-  // the operator has hidden that pane, so it is never without a home.
+  // (the amplifier, the memories, Spot, Rec), one group that follows the strip. RF power stands with the levels;
+  // here only where the operator has hidden that pane, so it is never without a home. No receive meter of its own:
+  // the window's top bar shows the receive level, named, on this screen too, and an unnamed bar beside the
+  // amplifier's Operate chip read as the amplifier's state.
   const tuningPane = framed && (
     <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
+      {/* SPLIT, right after XIT (the operator's ruling, 2026-11-25): beside the step and the clarifiers, where the
+          hand is while the dial is set. The same element and the same handlers as it had in the strip. It keys
+          nothing; the row it rides in is in every head and no ⊞ Panels tick hides it. */}
+      {splitEl}
       <div className="radio-tune-end">
-        {rxMeterEl}
         {!hasTransmitterPane && <CockpitPower power={powerSpec} />}
-        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
         {memoryEl}
         <FrameNarrow>{rotorEl}</FrameNarrow>
         {spotBtn}
@@ -3861,7 +3866,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // The head (the radio's controls, the readouts, the scope) and the panes are the board's widgets; the strip and the
   // dock are this cockpit's own, on the same handlers as the cockpit below. Each frame pane is the element built above
   // for the pane region (radioFrame): the same JSX and the same handlers, placed by the board instead of the region.
-  // In the frame VOX and Split stand in the strip, and the voice keyer and the log form in the dock, because each of
+  // In the frame VOX stands in the strip (Split in the tuning row, after XIT), and the voice keyer and the log form in the dock, because each of
   // them keys the rig or decides where it transmits (the log form's Enter sends a message while a contest runs).
   const framePanes: RadioFramePanes = {
     bandGrid: bandGridPane,
@@ -3909,10 +3914,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           tabLabel={radioTabLabel}
           onHeadFill={setHeadFill}
           strip={renderTxStrip(
-            <>
-              {splitEl}
-              {funcToggle(TX_FUNCS[1])}
-            </>,
+            funcToggle(TX_FUNCS[1]),
             // What goes out when the rig is keyed, and where the antenna points: readouts beside the controls
             // that decide them. The rotator's own controls turn the antenna; none keys or stops a transmission.
             // On a frame under 1100 px the contract heads the dock and the rotator stands in the tuning row.

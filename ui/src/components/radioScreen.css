@@ -152,16 +152,77 @@
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 6px;
   padding: 4px 8px;
 }
+/* The row is ONE group, packed from its start: the occasional controls (the amplifier, the memories, Rec) follow
+   the tuning strip behind a hairline, each group behind its own, so a wide window's spare width is all at the row's
+   end and never between two groups. */
+/* THE ROW KEEPS ONE LINE WHILE THE FRAME NARROWS (the Dashboard opening beside it): the head's height may not
+   move, because Stop TX stands right under it. So the group is as wide as its fixed parts and takes what the line
+   has left, and the memories are what gives way: they stand last, count for a label and a button toward the row's
+   width (their own width is contained, so their chips never widen the row), grow into what is left and scroll
+   sideways inside it, as they always have. The row breaks only on a frame too narrow for its fixed parts. */
 .radio-tune-end {
-  margin-left: auto;
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 6px;
   min-width: 0;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-soft);
+}
+.radio-tune-end > * + * {
+  padding-left: 6px;
+  border-left: 1px solid var(--border-soft);
+}
+.radio-tune-end > .mem-strip {
+  order: 1;
+  flex: 1 1 4.5em;
+  min-width: 4.5em;
+  contain: inline-size;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-soft);
+}
+.radio-tune-end > .mem-strip:first-child + * {
+  padding-left: 0;
+  border-left: 0;
+}
+/* Split's own plate and offset, a little closer set in this row than in a strip: the row has to hold the tuning
+   strip, Split and the occasional group on one line beside an open Dashboard. */
+.radio-tune.panel > .ph-split > .ph-split-toggle {
+  padding: 3px 7px;
+}
+.radio-tune.panel > .ph-split > .ph-split-amt {
+  min-width: 2.4em;
+}
+/* SPLIT IN THE ROW (right after the tuning strip): one width whatever the radio says. The row is in the head, whose
+   height may not move with the radio (Stop TX stands right under it), and the "no rig control" word beside a dead
+   Split would widen it and could break the row onto another line. So that word is here for a screen reader only
+   (the visually-hidden box); on screen the three buttons are disabled like the tuning strip's own beside them, and
+   each says why on hover. */
+.radio-tune.panel > .ph-split > .ph-unavail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Spot's button carries the old header's push to the far end; in this group it stands in its place. */
+.radio-tune-end > .cockpit-popout {
+  margin-left: 0;
+}
+/* The amplifier's name in the row (components/AmpStrip `caption`): the memories' own label's look. */
+.amp-strip-cap {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
 }
 
 /* ── The side columns: Band, Mode, Filter and DSP, Levels ──────────────────────────────────── */

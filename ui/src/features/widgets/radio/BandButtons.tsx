@@ -7,7 +7,8 @@
 //     unknown is never green (that module's rule).
 //   · NEVER COLOUR ALONE. Each cell says its band and the forecast's word to a screen reader (visually
 //     hidden text), and its title is the forecast's own words; the tint is a third carrier.
-//   · THE BAND YOU ARE ON carries the calm selection look (full ink, thin accent underline) over its tint.
+//   · THE BAND YOU ARE ON is unmistakable: the whole button is the selection's (an accent-tinted fill in a full
+//     accent ring, bold full ink) in place of its tint; its forecast stays in its title and its spoken words.
 //   · NO DEAD CONTROLS. Given a band handler the cells are buttons that pick the band; without one they
 //     are plain cells, never buttons that do nothing. A band the host says it cannot pick (`canPick`: outside
 //     the licence's plan for the mode) is a plain cell too, dimmed, with the reason as its title. Picking a

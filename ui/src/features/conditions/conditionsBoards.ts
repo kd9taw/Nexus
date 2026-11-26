@@ -11,6 +11,8 @@
 //   · ONE KEY IS ONE BOX, the same box at every width class, so a box keeps its tabs and its text size
 //     when the window changes class.
 //   · EVERY COLUMN ENDS IN A FEED or in the map, so no column leaves a blank under its last box.
+//   · A BOARD IS ABOUT ITS OWN JOB. The Needed board has a screen of its own and is on none of DX chase, POTA/SOTA
+//     and Contest as they ship; the HF chase feed is not on Satellites. Both can still be put on any board.
 //   · EVERY BOX CAN STAND ON EVERY BOARD. A board names a few boxes; the box picker and ⋯ ▸ Add a tab offer
 //     every one of the shared list's boxes on every board (`conditionsPaneChoices`).
 //   · DATA IN CODE. The ids are `factory:` ids, which nothing stored or imported can take; the names are
@@ -59,6 +61,8 @@ interface StockBoard {
 
 // Width classes: md is the 1366×768 laptop, lg the 1920×1080 desktop, xl the 3440-wide screen (xxl and
 // xxxl read xl's; xs and sm merge md's down, column by column).
+// On the xl boards that gave up a fourth column of boxes, the two box columns took its width: the map keeps
+// the share of the window it had (a little under half), so the freed width goes to the conditions boxes.
 
 const DX: StockBoard = {
   id: 'dx',
@@ -76,7 +80,7 @@ const DX: StockBoard = {
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'bandTiles', 'chase']), cell(0, 1, ['bestTimes']), cell(1, 1, ['openings', 'getout']), cell(2, 1, ['rotor'])], [1.2, 1.2, 1], [2.4, 1]),
     lg: layout(3, [cell(0, 0, ['bandTiles', 'openings', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'rotor', 'chase'], 1, 2), cell(1, 1, ['bestTimes'])], [1, 2.6, 1.1], [2.6, 1]),
-    xl: layout(4, [cell(0, 0, ['bandTiles', 'openings', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'rotor', 'chase'], 1, 2), cell(3, 0, ['neededBoard'], 1, 2), cell(1, 1, ['bestTimes'])], [1, 2.8, 1.1, 1.1], [2.6, 1]),
+    xl: layout(3, [cell(0, 0, ['bandTiles', 'openings', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'rotor', 'chase'], 1, 2), cell(1, 1, ['bestTimes'])], [1.5, 2.8, 1.7], [2.6, 1]),
   },
 }
 
@@ -94,7 +98,7 @@ const POTA: StockBoard = {
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'spacewx', 'pota'], 1, 2), cell(0, 1, ['activation']), cell(1, 1, ['bandTiles', 'getout'])], [1.2, 1.2, 1.1], [2.4, 1]),
     lg: layout(3, [cell(0, 0, ['clock', 'bandTiles', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'pota'], 1, 2), cell(1, 1, ['activation'])], [1, 2.6, 1.2], [2.6, 1]),
-    xl: layout(4, [cell(0, 0, ['clock', 'bandTiles', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['activation']), cell(2, 0, ['pota'], 1, 2), cell(3, 0, ['spacewx', 'neededBoard'], 1, 2)], [1, 2.8, 1.3, 1.1], [2.6, 1]),
+    xl: layout(3, [cell(0, 0, ['clock', 'bandTiles', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['activation']), cell(2, 0, ['spacewx', 'pota'], 1, 2)], [1.5, 2.8, 1.9], [2.6, 1]),
   },
 }
 
@@ -112,7 +116,7 @@ const CONTEST: StockBoard = {
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'bandTiles', 'contests'], 1, 2), cell(0, 1, ['activityMatrix']), cell(1, 1, ['rotor', 'spotsBoard'])], [1.2, 1.2, 1.1], [2.4, 1]),
     lg: layout(3, [cell(0, 0, ['bandTiles', 'activityMatrix', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'rotor', 'operators', 'contests'], 1, 2)], [1.1, 2.5, 1.1], [2.6, 1]),
-    xl: layout(4, [cell(0, 0, ['bandTiles', 'activityMatrix', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'rotor', 'contests'], 1, 2), cell(3, 0, ['operators', 'neededBoard'], 1, 2)], [1.1, 2.8, 1, 1.2], [2.6, 1]),
+    xl: layout(3, [cell(0, 0, ['bandTiles', 'activityMatrix', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'rotor', 'operators', 'contests'], 1, 2)], [1.6, 2.8, 1.7], [2.6, 1]),
   },
 }
 
@@ -128,7 +132,7 @@ const SATS: StockBoard = {
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2), cell(0, 1, ['spacewx', 'getout']), cell(1, 1, ['insights'])], [1.2, 1.2, 1.1], [2.4, 1]),
     lg: layout(3, [cell(0, 0, ['clock', 'spacewx', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['rotor', 'satPasses'], 1, 2), cell(1, 1, ['insights'])], [1, 2.6, 1.2], [2.6, 1]),
-    xl: layout(4, [cell(0, 0, ['clock', 'spacewx', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['insights']), cell(2, 0, ['rotor', 'satPasses'], 1, 2), cell(3, 0, ['selection', 'chaseFeed'], 1, 2)], [1, 2.8, 1.2, 1], [2.6, 1]),
+    xl: layout(3, [cell(0, 0, ['clock', 'spacewx', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['insights']), cell(2, 0, ['rotor', 'selection', 'satPasses'], 1, 2)], [1.5, 2.8, 1.7], [2.6, 1]),
   },
 }
 

@@ -3962,7 +3962,7 @@ export const EN = {
   'map.path.figure': '{{brg}}° · {{dist}}',
 
   'map.emptyHint':
-    'No located stations yet — decoded stations with a grid appear here, centered on {{grid}}, colored by what you still need.',
+    'Nothing decoded with a grid yet — as stations are decoded, the ones that send a grid appear here, centered on your grid {{grid}}, colored by what you still need.',
   // Not a plural entry: the shipped English says "all 1 satellites" when exactly one bird is
   // hidden, and this phase changes no visible text. A locale writes its own agreement.
   'map.sats.allHidden':
@@ -15835,6 +15835,7 @@ export const EN = {
   // NO PLURAL ENTRIES — see the Settings ▸ Amplifier block for why.
   // The amplifier's cockpit strip. Same invariant-token rule as the pane above: W stays W.
   'amp.strip.aria': 'Amplifier',
+  'amp.strip.cap': 'AMP',
   'amp.strip.toOperate.title': 'Put the amplifier into Operate.',
   'amp.strip.toStandby.title': 'Put the amplifier into Standby. This does NOT stop a transmission — the exciter keeps keying and the drive passes straight through.',
   'amp.strip.keyed.title': 'Not while you are transmitting. Changing band or mode on a keyed amplifier can damage it.',

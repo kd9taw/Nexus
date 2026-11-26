@@ -82,8 +82,8 @@ export function ftBoardOf(base: Board, mode: FtLayoutMode, shown: (widget: strin
     const weights = COL_WEIGHTS[mode][tier]
     const cells = columns.map((c, x) => cellAt(x, c.items))
     const colWeights = columns.map((c) => weights[c.col])
-    // Needed on this band, which the old cockpit never had: its own column from lg, as on the factory board; at md
-    // only where ticked on, at the foot of the last column.
+    // Needed on this band, which the old cockpit never had and no factory board holds: only where ticked on, in its
+    // own column from lg and at the foot of the last column at md.
     if (shown('neededBand') && (ticked('neededBand') || ftFactoryHas(base, tier, 'neededBand'))) {
       if (tier === 'lg') {
         cells.push(cellAt(cells.length, [{ key: 'neededBand', widget: 'neededBand' }]))

@@ -29,6 +29,24 @@ describe('the factory boards', () => {
     expect(CONDITIONS_BOARD_IDS).toEqual(['dx', 'pota', 'contest', 'sats', 'bandwatch', 'prop'])
   })
 
+  // What a board shows as it ships: every box at every width class, and every tab of every box.
+  const shipped = (id: (typeof ALL)[number]) => {
+    const board = conditionsFactoryBoard(id)
+    const placed = Object.values(board.layouts).flatMap((l) => l!.cells.flatMap((c) => c.items.map((i) => i.widget)))
+    const tabbed = Object.values(board.settings ?? {}).flatMap((s) => s.tabs ?? [])
+    return new Set([...placed, ...tabbed])
+  }
+  it('a board is about its own job: no Needed board on DX chase, POTA/SOTA or Contest (it has its own screen), no HF chase feed on Satellites', () => {
+    for (const id of ['dx', 'pota', 'contest'] as const) expect([...shipped(id)], id).not.toContain('neededBoard')
+    expect([...shipped('sats')]).not.toContain('chaseFeed')
+    // Removed from the boards as they ship, never from what can be placed: both stay in the catalogue, and the
+    // picker still offers both on every board (each board's own test below puts every box on it).
+    expect(WIDGET_CATALOG.get('neededBoard')).toBeDefined()
+    expect(WIDGET_CATALOG.get('chaseFeed')).toBeDefined()
+    expect(PANE_IDS).toContain('needed')
+    expect(PANE_IDS).toContain('chaseFeed')
+  })
+
   for (const id of ALL) {
     const board = conditionsFactoryBoard(id)
     it(`${id}: passes the board gate as written (nothing dropped, nothing renamed), on the free frame`, () => {

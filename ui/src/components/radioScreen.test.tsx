@@ -3,14 +3,16 @@
 // PHONE AND CW IN THEIR BOARD FRAMES: WHERE THE TRANSMIT CONTROLS STAND. The frame is the screen's `<main>`; its
 // parts stand in the order the frames table fixes (head, strip, canvas, dock); and every control that keys the rig,
 // stops it, or decides what or where it transmits stands in the strip or the dock, never in a board region and
-// never inside a widget: PTT, Lock, Stop TX, Tune, VOX, Split, the voice keyer, the CW keys, the send row, the
+// never inside a widget: PTT, Lock, Stop TX, Tune, VOX, the voice keyer, the CW keys, the send row, the
 // keyer back-end and the log form. The board regions hold the head's radio controls and the panes, each drawn by
 // the cockpit's own element (radioFrame), and the voice keyer's fold is the Panels record's one state.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { cwFramed, panelsWith, phoneFramed, settle, snap, type Case } from './stop-line.testkit'
 import { PhoneCockpit } from './PhoneCockpit'
-import { useRadioReadouts } from './radioScreen'
+import { RADIO_READOUTS, useRadioReadouts } from './radioScreen'
+import { BOARD_TIERS, layoutForTier } from '../features/boards/boardGrid'
+import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged } from '../features/widgets/radio/radioBoards'
 import type { PanelLayoutApi } from '../features/panelState'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -72,14 +74,12 @@ describe('every transmit control stands in the strip or the dock, never in a boa
     ['Lock', () => [...document.querySelectorAll('.ph-lock')], 'dock'],
     ['Stop TX', () => screen.queryAllByRole('button', { name: /^stop tx$/i }), 'strip'],
     ['Tune', () => screen.queryAllByRole('button', { name: /^tune$/i }), 'strip'],
-    ['Split', () => [...document.querySelectorAll('.ph-split')], 'strip'],
     ['the voice keyer', () => [...document.querySelectorAll('.ph-keyer-dock')], 'dock'],
     ['the log form', () => screen.queryAllByTestId('log-stub'), 'dock'],
   ]
   const cwControls: Array<[string, () => Element[], 'strip' | 'dock']> = [
     ['Stop TX', () => screen.queryAllByRole('button', { name: /^stop tx$/i }), 'strip'],
     ['Tune', () => screen.queryAllByRole('button', { name: /^tune$/i }), 'strip'],
-    ['Split', () => [...document.querySelectorAll('.ph-split')], 'strip'],
     ['the F-keys', () => [...document.querySelectorAll('.cw-macros button')], 'dock'],
     ['the send row', () => [...document.querySelectorAll('.cw-send')], 'dock'],
     ['the keyer back-end', () => [...document.querySelectorAll('.cw-keyer-select')], 'dock'],
@@ -108,6 +108,43 @@ describe('every transmit control stands in the strip or the dock, never in a boa
         expect(els.length, `${view}: ${label} went with the panes`).toBeGreaterThan(0)
         for (const el of els) expect(partOf(el), `${view}: ${label}`).toBe(part)
       }
+    })
+  }
+})
+
+// SPLIT IS THE ONE TRANSMIT-PATH CONTROL THAT STANDS IN THE HEAD (the operator's ruling, 2026-11-25: beside the
+// tuning step and XIT, where the hand already is when the dial is being set). It decides where the rig
+// transmits; it keys nothing and stops nothing. What keeps it from being moved or hidden: it is no widget and
+// has no id of its own; it rides in the tuning row, which no ⊞ Panels tick hides and which every factory head
+// holds at every width class and in every arrangement, so it is drawn exactly once on every Phone and CW frame.
+describe('Split stands in the tuning row, right after the tuning strip, once, and nothing hides it', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const [view, c] of [['phone', phoneFramed], ['cw', cwFramed]] as Array<[string, Case<any>]>) {
+    it(`${view}: once, in the head’s tuning row, the next thing after the tuning strip; none in the strip`, async () => {
+      for (const hidden of [[], [...c.ids]]) {
+        c.render(panelsWith<string>(hidden))
+        await settle()
+        const f = frame(view)!
+        const splits = [...f.querySelectorAll('.ph-split')]
+        expect(splits, `${view}: one Split (${hidden.length} panes hidden)`).toHaveLength(1)
+        expect(partOf(splits[0])).toBe('head')
+        expect(splits[0].closest('[data-widget]')?.getAttribute('data-widget')).toBe('tuning')
+        expect(splits[0].previousElementSibling?.classList.contains('tuning-strip'), 'right after the tuning strip (its last group is XIT)').toBe(true)
+        expect(f.querySelector(':scope > .cockpit-txstrip .ph-split'), 'not in the strip as well').toBeNull()
+        // Its three controls, each a button a click reaches.
+        expect(splits[0].querySelectorAll('button')).toHaveLength(3)
+        cleanup()
+      }
+    })
+
+    it(`${view}: every factory head holds the tuning row, at every width class and in every arrangement, and no ⊞ Panels tick names it`, () => {
+      const base = view === 'phone' ? PHONE_BOARD : CW_BOARD
+      for (const arrangement of RADIO_ARRANGEMENTS)
+        for (const tier of BOARD_TIERS) {
+          const head = layoutForTier(radioBoardArranged(base, arrangement).head!, tier)!
+          expect(head.cells.some((cell) => cell.items.some((i) => i.widget === 'tuning')), `${arrangement} ${tier}`).toBe(true)
+        }
+      expect([...c.ids, ...RADIO_READOUTS] as string[]).not.toContain('tuning')
     })
   }
 })
