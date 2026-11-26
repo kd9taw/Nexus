@@ -7978,6 +7978,8 @@ export const DE: PartialCatalog = {
   "connect.getout.showAll": "Alle zeigen",
   "connect.getout.showAll.title": "Wieder alle Empfangsberichte zählen",
   "connect.getout.none.since": "Noch keine Empfangsberichte seit {{time}} — CQ rufen und dann sehen, wer Sie hört.",
+  "connect.getout.none.vhf": "Noch keine Empfangsberichte auf 6 m und höher — CQ auf 6 m rufen und dann sehen, wer Sie hört.",
+  "connect.getout.none.vhf.since": "Noch keine Empfangsberichte auf 6 m und höher seit {{time}} — CQ auf 6 m rufen und dann sehen, wer Sie hört.",
   "connect.getout.sort.aria": "Stationen sortieren, die Sie hören",
   "connect.getout.sort.distance": "Entfernung",
   "connect.getout.sort.call": "Rufzeichen A–Z",

@@ -10121,6 +10121,8 @@ export const ZH_HANT: PartialCatalog = {
   "connect.getout.fresh": "重新開始",
   "connect.getout.fresh.title": "只統計從現在起收到的接收報告，用於試驗天線。不會刪除任何內容。",
   "connect.getout.none.since": "自 {{time}} 起還沒有接收報告 — 先呼叫 CQ，再看看誰收到了你。",
+  "connect.getout.none.vhf": "還沒有 6 m 及以上的接收報告 — 在 6 m 呼叫 CQ，然後看誰聽到了你。",
+  "connect.getout.none.vhf.since": "自 {{time}} 起還沒有 6 m 及以上的接收報告 — 在 6 m 呼叫 CQ，然後看誰聽到了你。",
   "connect.getout.showAll": "顯示全部",
   "connect.getout.showAll.title": "重新統計全部接收報告",
   "connect.getout.since": "自 {{time}} 起",

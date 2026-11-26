@@ -12055,6 +12055,8 @@ export const EN = {
   'connect.getout.showAll': 'Show all',
   'connect.getout.showAll.title': 'Count every reception report again',
   'connect.getout.none.since': 'No reception reports since {{time}} yet — call CQ, then watch who hears you.',
+  'connect.getout.none.vhf': 'No reception reports on 6 m and up yet — call CQ on 6 m, then watch who hears you.',
+  'connect.getout.none.vhf.since': 'No reception reports on 6 m and up since {{time}} yet — call CQ on 6 m, then watch who hears you.',
   'connect.getout.sort.aria': 'Sort the stations hearing you',
   'connect.getout.sort.distance': 'Distance',
   'connect.getout.sort.call': 'Call A–Z',

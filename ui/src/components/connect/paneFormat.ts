@@ -267,12 +267,19 @@ export function spaceWxAnswer(c: PaneContext): string | null {
   return sun ? `${field} ${sun}` : field
 }
 
+/** No reception reports: since a Start fresh time when one is set, and on 6 m and up on the 6m/VHF board,
+ *  which counts only those (features/conditions/vhfOnly), so HF reports it left out never read as none. */
+export function getoutNone(c: Pick<PaneContext, 'getoutSince' | 'intent'>): string {
+  const time = c.getoutSince != null ? fmtSinceUtc(c.getoutSince) : null
+  if (c.intent === 'vhf') return time != null ? t('connect.getout.none.vhf.since', { time }) : t('connect.getout.none.vhf')
+  return time != null ? t('connect.getout.none.since', { time }) : t('connect.getout.none')
+}
+
 /** A Start fresh time narrows the count, so the sentence names it whenever one is set. */
 export function getoutLine(c: PaneContext): string {
   const g = c.getout
   const time = c.getoutSince != null ? fmtSinceUtc(c.getoutSince) : null
-  if (!g || g.count === 0)
-    return time != null ? t('connect.getout.none.since', { time }) : t('connect.getout.none')
+  if (!g || g.count === 0) return getoutNone(c)
   const dir = getoutSummary(g.reports, c.units)
   const dist = fmtDistanceKm(g.maxKm, c.units)
   if (time != null)

@@ -1527,6 +1527,8 @@ export const ES: PartialCatalog = {
   "connect.getout.showAll": "Mostrar todo",
   "connect.getout.showAll.title": "Volver a contar todos los reportes de recepción",
   "connect.getout.none.since": "Aún no hay reportes de recepción desde las {{time}} — llama CQ y mira quién te oye.",
+  "connect.getout.none.vhf": "Aún no hay reportes de recepción en 6 m y superiores — llama CQ en 6 m y mira quién te oye.",
+  "connect.getout.none.vhf.since": "Aún no hay reportes de recepción en 6 m y superiores desde las {{time}} — llama CQ en 6 m y mira quién te oye.",
   "connect.getout.sort.aria": "Ordenar las estaciones que te oyen",
   "connect.getout.sort.distance": "Distancia",
   "connect.getout.sort.call": "Indicativo A–Z",
