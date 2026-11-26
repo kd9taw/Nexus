@@ -10997,6 +10997,7 @@ export const DE: PartialCatalog = {
   "map.bar.group.stations": "Stationen",
   "map.bar.group.reference": "Referenz",
   "map.layer.mufBands.label": "MUF-Bänder (Ringe)",
+  "map.mufBands.closed": "{{band}} geschlossen",
   "map.muf.qth.head": "MUF (3000 km) · an Ihrem QTH",
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} ist das höchste offene Band · {{open}} offen",

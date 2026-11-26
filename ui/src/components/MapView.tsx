@@ -154,6 +154,7 @@ import { useViewportClass, viewportAtLeast } from '../useViewport'
 // laid over the World view's land (Natural Earth's hillshade, public domain). See basemap.ts.
 import {
   basemapAt,
+  equirectCopies,
   onBasemapLoaded,
   paintEquirect,
   paintProjected,
@@ -1970,11 +1971,19 @@ export function MapView({
           states: layers.states.visible ? layers.states.opacity : 0,
         }
         if (kind === 'world') {
-          const [tx, ty] = proj.translate()
+          // The flat map is turned to the operator's longitude, so the stored world is drawn in a copy
+          // each side of the seam, each clipped to its own columns.
           const relief = layers.relief.visible ? reliefRef.current : null
-          paintEquirect(ctx, ppd, tx, ty, paint, relief
-            ? (c) => paintRelief(c, relief, tx - 180 * ppd, ty - 90 * ppd, tx + 180 * ppd, ty + 90 * ppd, w, h, reliefAlphaFor(ppd) * layers.relief.opacity)
-            : undefined)
+          for (const { tx, ty, clipX0, clipX1, region } of equirectCopies(proj, w, h)) {
+            ctx.save()
+            ctx.beginPath()
+            ctx.rect(clipX0, 0, clipX1 - clipX0, h)
+            ctx.clip()
+            paintEquirect(ctx, ppd, tx, ty, { ...paint, region }, relief
+              ? (c) => paintRelief(c, relief, tx - 180 * ppd, ty - 90 * ppd, tx + 180 * ppd, ty + 90 * ppd, w, h, reliefAlphaFor(ppd) * layers.relief.opacity)
+              : undefined)
+            ctx.restore()
+          }
         } else {
           paintProjected(ctx, proj, paint)
         }
@@ -2736,8 +2745,9 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // MUF RINGS: where each band's MUF edge lies (inside the ring the band is open over a 3000 km hop), in the
-    // band's own colour, with its name where the ring starts.
+    // MUF RINGS: where each band's MUF edge lies (features/conditions/mufContours), in the band's own colour.
+    // A ring alone does not say which side is open, so ticks stand on its OPEN side; a loop with the band
+    // closed inside (a low auroral island) is labelled "30m closed", the others with the band's name.
     if (layers.mufBands.visible && mufRingLines.length > 0) {
       ctx.globalAlpha = layers.mufBands.opacity
       ctx.lineWidth = 1.6 * ms
@@ -2748,12 +2758,26 @@ export function MapView({
         ctx.beginPath()
         path({ type: 'MultiLineString', coordinates: ring.lines.map((l) => l.map(([la, lo]) => [lo, la])) })
         ctx.stroke()
-        const first = ring.lines[0][Math.floor(ring.lines[0].length / 2)]
-        const at = first ? placePoint(kind, proj, { lat: first[0], lon: first[1] }) : null
-        if (at) {
-          ctx.fillStyle = BAND_COLOR[ring.band] ?? GREYLINE_INK
-          ctx.fillText(ring.band, at[0] + 3, at[1] - 3)
+        ctx.beginPath()
+        for (const t of ring.openTicks) {
+          const a = placePoint(kind, proj, { lat: t.at[0], lon: t.at[1] })
+          const b = placePoint(kind, proj, { lat: t.toward[0], lon: t.toward[1] })
+          if (!a || !b) continue
+          const d = Math.hypot(b[0] - a[0], b[1] - a[1])
+          if (!(d > 0)) continue
+          ctx.moveTo(a[0], a[1])
+          ctx.lineTo(a[0] + ((b[0] - a[0]) / d) * 5 * ms, a[1] + ((b[1] - a[1]) / d) * 5 * ms)
         }
+        ctx.stroke()
+        ctx.fillStyle = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        // The band's name once, on its first line that is not a closed island; each closed island its own.
+        const plain = ring.closedInside.indexOf(false)
+        ring.lines.forEach((line, i) => {
+          if (!ring.closedInside[i] && i !== plain) return
+          const mid = line[Math.floor(line.length / 2)]
+          const at = mid ? placePoint(kind, proj, { lat: mid[0], lon: mid[1] }) : null
+          if (at) ctx.fillText(ring.closedInside[i] ? t('map.mufBands.closed', { band: ring.band }) : ring.band, at[0] + 3, at[1] - 3)
+        })
       }
       ctx.globalAlpha = 1
     }

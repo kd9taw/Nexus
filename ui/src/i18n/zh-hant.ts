@@ -10963,6 +10963,7 @@ export const ZH_HANT: PartialCatalog = {
   "map.bar.group.stations": "電台",
   "map.bar.group.reference": "參考",
   "map.layer.mufBands.label": "MUF 波段(環)",
+  "map.mufBands.closed": "{{band}} 關閉",
   "map.muf.qth.head": "MUF (3000 km) · 你的 QTH",
   "map.muf.qth.value": "{{mhz}} MHz",
   "map.muf.qth.edge": "{{band}} 是開通的最高波段 · 開通 {{open}} 個",
