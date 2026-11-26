@@ -345,6 +345,7 @@
     "soundDecodeTick": false,
     "soundCwTurn": false,
     "soundLogPrompt": false,
+    "dateFormat": "",
     "soundTxState": false,
     "source": "native",
     "specialOp": "none",

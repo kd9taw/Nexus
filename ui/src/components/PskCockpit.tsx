@@ -13,6 +13,7 @@ import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { PSK_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { KeyboardTxLine } from './KeyboardTxLine'
 import { DockLog, KeyboardDock } from './KeyboardDock'
 import { DigitalBoardTools, DigitalLine } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -888,6 +889,8 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           onReset={() => void resetMacro(editing)}
         />
   ) : null
+  // THE TX LINE — RTTY's, fed PSK's state; display only (it starts and stops nothing).
+  const txLine = <KeyboardTxLine tx={psk} title={t('psk.txline.title')} />
   const composeAndSend = (
     <>
         <input
@@ -1105,6 +1108,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
             .catch((e) => pushToast(String(e), 'error'))
         }
         alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        out={txLine}
         note={
           psk?.keyerError ? (
             <span role="alert">⚠ {psk.keyerError}</span>
@@ -1504,6 +1508,9 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
       {editorEl}
 
       <div className="cw-send cw-send-wrap cockpit-txdock-keep">
+        {/* THE TX LINE: what this station is sending, in the compose row as RTTY's is — the dock
+            gains no height. Display only; see KeyboardTxLine. */}
+        {txLine}
         {composeAndSend}
         {/* THE STOPS — the latch and Esc/Stop at the right end of the send row, RTTY's arrangement and
             reason: this is the dock's keep row, the one row still parked while the dock is folded. */}

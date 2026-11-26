@@ -8220,7 +8220,7 @@ export const EN = {
   'freq.readout.dial.label': 'Dial frequency (MHz)',
   'freq.readout.title.editable': 'Click to type a frequency (MHz), then press Enter. Esc cancels.',
   'freq.readout.title.digitTune':
-    'Scroll a digit to tune it (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click to type a frequency (MHz) and press Enter',
+    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
   'freq.readout.announce.dial': '{{dial}} megahertz',
   'freq.readout.announce.digit': '{{step}} digit',
 
@@ -9987,6 +9987,12 @@ export const EN = {
   'settings.digital.units.imperial': 'Imperial (mi, °F)',
   'settings.digital.units.hint':
     "Distances, temperature and wind speed. Automatic follows your operating system's region. Applies everywhere in the app immediately.",
+  // #554: the date format. The option VALUES and the three patterns are tokens in the component.
+  'settings.dateFormat.label': 'Date format',
+  'settings.dateFormat.auto': 'Automatic',
+  'settings.dateFormat.iso': 'ISO ({{pattern}})',
+  'settings.dateFormat.hint':
+    'How dates read everywhere in the app: the log, lists, status lines. Automatic keeps every screen as it is. Display only: your log, ADIF files and exports keep their own format.',
 
   // ── Settings ▸ JT65 ─────────────────────────────────────────────────────────────────
   // ⚠️ `60\u00a0s` is a NON-BREAKING SPACE, written as an escape so it cannot be lost to a
@@ -13276,6 +13282,10 @@ export const EN = {
     "Keep the rig's ALC near zero — an overdriven PSK31 signal splatters (IMD). Lower TX audio until the ALC meter barely moves.",
   'psk.drive.title':
     "PSK31 is an amplitude-shaped mode: if the rig's ALC is compressing, the signal splatters into the neighbors (IMD). Nexus keys at a modest drive by default — set TX audio / power so the rig's ALC meter barely moves.",
+  // ── PSK ▸ the TX line: RTTY's line and words, minus the transcript promise (PSK's decoded
+  // text keeps no sent marks) ──
+  'psk.txline.title':
+    'What this station is sending: the over going out now, or the last one. Underlined characters have gone out; the rest has not gone yet. When an over is stopped, what never went out is struck through.',
 
   // ── JTTY ▸ the cockpit (receive) ────────────────────────────────────────────────────────
   // JTTY, WSJT-X, Rx, F Tol, Hz and the decoded lines are tokens and stay in the code. The two
@@ -15972,7 +15982,7 @@ export const EN = {
   // What is here is the rest: the wheel-tune tooltips, the runaway-guard toast, the power
   // slider (a CONFIGURATION control on the transmit path) and the CAT pill.
   'cockpit.header.readout.wheelTune.title': 'Scroll to tune',
-  'cockpit.header.readout.digitTune.title': 'Scroll a digit to tune it',
+  'cockpit.header.readout.digitTune.title': 'Scroll a digit, or click its top or bottom half, to tune it',
   // The red readout's words when the data MODE is the whole licence lock (`dataModeRefusal`). `{{mode}}` is the mode as
   // picked, period and submode included ("Q65-30E", "MSK144-15").
   'cockpit.header.readout.txLock.tooWide':

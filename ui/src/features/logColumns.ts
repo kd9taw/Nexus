@@ -28,6 +28,7 @@ import { t, type MessageKey } from '../i18n'
 import type { LoggedQso, UploadStatus } from '../types'
 import type { LogSortKey } from './logQuery'
 import { parkRefs } from './potaActivation'
+import { displayDate, displayUtcDay } from './dateFormat'
 
 export type LogColumnGroup = 'contact' | 'location' | 'qsl' | 'uploads' | 'contest' | 'station'
 
@@ -437,11 +438,16 @@ export function eqslAg(q: LoggedQso): boolean {
   return extraTag(q, 'APP_EQSL_AG')?.toUpperCase() === 'Y'
 }
 
-/** An ADIF date (`YYYYMMDD`) as the table prints dates; anything else as it came. */
+/** An ADIF date (`YYYYMMDD`) as the table prints dates — ISO, or the operator's date format;
+ *  anything else as it came. */
 export function adifDate(v: string | null): string | null {
   if (!v) return null
   const m = /^(\d{4})(\d{2})(\d{2})$/.exec(v)
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : v
+  if (!m) return v
+  const iso = `${m[1]}-${m[2]}-${m[3]}`
+  // A day that does not exist (20261302) is shown as stored, never rolled into another one.
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? displayDate(d, 'utc', () => iso) : iso
 }
 
 /** The sent and received exchange of a contest contact: the exchange as logged, else the ADIF
@@ -532,7 +538,7 @@ export function addedColumnText(q: LoggedQso, id: string): string | null {
     case 'eqslRcvdDate':
       return adifDate(extraTag(q, 'EQSL_QSLRDATE'))
     case 'qslSentDate':
-      return q.qslSent?.dateUnix ? new Date(q.qslSent.dateUnix * 1000).toISOString().slice(0, 10) : null
+      return q.qslSent?.dateUnix ? displayUtcDay(new Date(q.qslSent.dateUnix * 1000)) : null
     case 'contest':
       return q.contest?.contestId?.trim() || null
     case 'exchSent':

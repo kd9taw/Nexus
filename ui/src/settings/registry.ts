@@ -814,6 +814,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'larger text', 'bigger text',
       'density', 'compact', 'comfortable', 'touch', 'touchscreen',
       'pane', 'layout', 'clock', 'local time', 'time zone', 'utc',
+      // #554: the date format beside Language.
+      'date format', 'date', 'dd-mm-yyyy', 'mm-dd-yyyy', 'yyyy-mm-dd', 'iso date',
       // #343: the TX meters' look, Bars or Needle.
       'needle', 'needle meter', 'analog meter', 'analogue meter', 'peak hold', 'meter style'],
   },

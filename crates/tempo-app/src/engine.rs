@@ -5704,6 +5704,12 @@ pub struct Engine {
     /// ceiling's why-did-it-unkey note, or why refused overs were dropped,
     /// `poll_psk_one`). Mirrors `rtty_keyer_error`.
     psk_keyer_error: Option<String>,
+    /// THE PSK TX LINE: the over going out now — or the last one that did — exactly as
+    /// `rtty_tx_over` is for RTTY, minus the transcript echo (PSK's transcript carries no sent
+    /// marks). Written by the radio loop's reports ([`Engine::psk_over_keyed`] /
+    /// [`Engine::psk_over_advance`] / [`Engine::psk_over_cut`]) and by the latched stream's
+    /// feed; read only by [`Engine::psk_state`]. Display bookkeeping: no gate reads it.
+    psk_tx_over: Option<RttyTxOver>,
     /// APRS (AFSK-1200 / AX.25) RX decoder arm state + HOW it was armed (session-only, never
     /// persisted). See [`AprsArm`] — the distinction gates the auto-ack, so it is TX-safety state.
     aprs_arm: AprsArm,
@@ -6829,6 +6835,43 @@ struct RttyTxOver {
     stream: Option<u64>,
 }
 
+/// The TX line every keyboard mode shows — `(text, keyed, cut)`, see [`RttyRxState::tx_text`] —
+/// assembled from that mode's current over, its latch session and what still waits behind it.
+/// RTTY and PSK share it, so the two lines cannot disagree about what "current" means.
+fn keyboard_tx_line(
+    over: Option<&RttyTxOver>,
+    streaming: bool,
+    session: Option<u64>,
+    type_buf: &VecDeque<char>,
+    queue: &VecDeque<String>,
+) -> (String, usize, bool) {
+    let mut text = String::new();
+    let (mut keyed, mut cut) = (0, false);
+    if let Some(over) = over {
+        let one_shot_going = over.stream.is_none() && !over.cut && over.keyed < over.chars.len();
+        // While a latch streams, only ITS over (or a one-shot still finishing ahead of
+        // it) is current; an earlier session's line is history.
+        if !streaming || one_shot_going || over.stream == session {
+            text.extend(over.chars.iter());
+            keyed = over.keyed;
+            cut = over.cut;
+        }
+    }
+    // Still to go: the latch's un-keyed type-ahead, then any overs queued behind.
+    let mut pending: String = type_buf.iter().collect();
+    for queued in queue {
+        // One space between overs, unless one is already there (a framed macro opens
+        // with its own line break).
+        let before = pending.chars().last().or_else(|| text.chars().last());
+        if before.is_some_and(|c| !c.is_whitespace()) && !queued.starts_with(char::is_whitespace) {
+            pending.push(' ');
+        }
+        pending.push_str(queued);
+    }
+    text.extend(pending.chars().take(RTTY_TX_LINE_PENDING));
+    (text, keyed, cut)
+}
+
 /// The longest keyed tail a STREAM over keeps for the TX line. A latched over has no end,
 /// so the line shows its recent past; the transcript keeps the whole of it.
 const RTTY_TX_LINE_TAIL: usize = 240;
@@ -6868,6 +6911,15 @@ pub struct PskRxState {
     /// live from the instant the latch goes up, before the first chunk keys.
     pub latched: bool,
     pub keyer_error: Option<String>,
+    // --- THE TX LINE: what this station is sending, for the dock's field ---
+    /// The over going out now — or, when nothing is, the last one that did — followed by
+    /// anything still waiting behind it (the latched type-ahead, queued overs). Empty before
+    /// the first over of the session. [`RttyRxState::tx_text`]'s contract, PSK's text.
+    pub tx_text: String,
+    /// How many characters at the START of `tx_text` have gone to the air.
+    pub tx_keyed: usize,
+    /// The over was stopped before its end: `tx_text[tx_keyed..]` was never keyed.
+    pub tx_cut: bool,
 }
 
 /// One operation applied to the RTTY auto-sequencer via [`Engine::rtty_drive`].
@@ -8251,6 +8303,7 @@ impl Engine {
             psk_latch_start_ms: None,
             psk_sending: false,
             psk_keyer_error: None,
+            psk_tx_over: None,
             aprs_arm: AprsArm::Off,
             aprs_stations: std::collections::HashMap::new(),
             aprs_uplink_queue: VecDeque::new(),
@@ -28381,6 +28434,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// The compact PSK state the UI polls (`get_psk_state`).
     pub fn psk_state(&self) -> PskRxState {
+        let (tx_text, tx_keyed, tx_cut) = self.psk_tx_line();
         PskRxState {
             armed: self.psk_armed,
             afc_hz: self.psk_afc_hz,
@@ -28399,6 +28453,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             sending: self.psk_sending || !self.psk_queue.is_empty() || self.psk_streaming(),
             latched: self.psk_latched,
             keyer_error: self.psk_keyer_error.clone(),
+            tx_text,
+            tx_keyed,
+            tx_cut,
         }
     }
 
@@ -28761,6 +28818,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if let Some(start) = res.watchdog_start {
             self.tx_watchdog_start = Some(start);
         }
+        // The TX line: what the latch hands the loop this tick is what this session's line
+        // shows as keyed — only when it will actually radiate (`poll_rtty_stream`'s rule: a
+        // gate that went down or a stop in flight means the loop keys none of it).
+        if res.drop.is_none() && !self.psk_abort {
+            if let PskStreamTick::Text(sent) = &res.tick {
+                self.psk_stream_keyed(sent);
+            }
+        }
         match res.drop {
             None => res.tick,
             Some(why) => {
@@ -28792,6 +28857,107 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Surface (or clear) a PSK TX failure in the cockpit.
     pub fn set_psk_keyer_error(&mut self, e: Option<String>) {
         self.psk_keyer_error = e;
+    }
+
+    // ----- THE PSK TX LINE — display bookkeeping only. -----
+    //
+    // RTTY's TX line, PSK's air time. A one-shot over is handed to the radio loop whole by
+    // `poll_psk_one`, so the loop reports that it STARTED keying ([`Self::psk_over_keyed`],
+    // only once the audio ring has it), how far the air has got ([`Self::psk_over_advance`],
+    // every tick) and that it was CUT ([`Self::psk_over_cut`], when the loop consumes an
+    // abort), all on the loop's own clock.
+    //
+    // ⛔ A PURE SIDE EFFECT. These write `psk_tx_over` and nothing else: no TX gate, queue or
+    // abort flag is read or written, and none returns anything the loop could act on.
+
+    /// A one-shot PSK over started keying at loop time `now_ms`: record it for the TX line.
+    ///
+    /// Each character's end comes from the SAME framing the loop keys — the idle preamble
+    /// (`psk_over_bits_for` / `qpsk_over_bits`: the same air time at either symbol rate), then
+    /// each character's varicode and its `00` separator — at the sub-mode's own symbol rate.
+    /// QPSK carries one varicode bit per symbol, so its count is BPSK31's. A character the
+    /// varicode table cannot send (above ASCII) takes no air time and is not shown.
+    pub fn psk_over_keyed(&mut self, text: &str, mode: tempo_core::psk::PskModeKind, now_ms: f64) {
+        // Whatever the last over was, the air has moved on to this one: settle it first.
+        self.psk_over_advance(now_ms);
+        let baud = mode.baud();
+        let bit_ms = 1000.0 / baud as f64;
+        let scale = (baud / tempo_core::psk::BAUD).round().max(1.0) as usize;
+        let mut bits = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS * scale;
+        let (mut chars, mut ends_ms) = (Vec::new(), Vec::new());
+        for c in text.chars() {
+            let n = tempo_core::psk::encode_bits(c.encode_utf8(&mut [0; 4])).len();
+            if n > 0 {
+                bits += n;
+                chars.push(c);
+                ends_ms.push(now_ms + bits as f64 * bit_ms);
+            }
+        }
+        self.psk_tx_over = Some(RttyTxOver {
+            chars,
+            ends_ms,
+            keyed: 0,
+            cut: false,
+            stream: None,
+        });
+    }
+
+    /// The air has reached loop time `now_ms`: every character of the one-shot over whose
+    /// separator has gone out counts as keyed. Idle when no one-shot over is going out.
+    pub fn psk_over_advance(&mut self, now_ms: f64) {
+        if let Some(over) = self.psk_tx_over.as_mut() {
+            if over.stream.is_none() && !over.cut {
+                over.keyed = over
+                    .keyed
+                    .max(over.ends_ms.partition_point(|&end| end <= now_ms));
+            }
+        }
+    }
+
+    /// The loop consumed an abort at loop time `now_ms` and flushed the transmitter: what had
+    /// keyed by then stays keyed on the line, and the rest of the over never went out.
+    pub fn psk_over_cut(&mut self, now_ms: f64) {
+        self.psk_over_advance(now_ms);
+        if let Some(over) = self.psk_tx_over.as_mut() {
+            if over.stream.is_none() && over.keyed < over.chars.len() {
+                over.cut = true;
+            }
+        }
+    }
+
+    /// The latched stream handed these characters to the loop to key: they go onto this latch
+    /// session's TX line as keyed (a new session starts a new line).
+    fn psk_stream_keyed(&mut self, sent: &str) {
+        let chars: Vec<char> = sent.chars().collect();
+        let session = Some(self.psk_latch_start_ms.unwrap_or_default());
+        match self.psk_tx_over.as_mut() {
+            Some(over) if over.stream == session => {
+                over.chars.extend(&chars);
+                let excess = over.chars.len().saturating_sub(RTTY_TX_LINE_TAIL);
+                over.chars.drain(..excess);
+                over.keyed = over.chars.len();
+            }
+            _ => {
+                self.psk_tx_over = Some(RttyTxOver {
+                    keyed: chars.len(),
+                    chars,
+                    ends_ms: Vec::new(),
+                    cut: false,
+                    stream: session,
+                });
+            }
+        }
+    }
+
+    /// What the cockpit's TX line shows: `(text, keyed, cut)` — see [`PskRxState::tx_text`].
+    fn psk_tx_line(&self) -> (String, usize, bool) {
+        keyboard_tx_line(
+            self.psk_tx_over.as_ref(),
+            self.psk_streaming(),
+            Some(self.psk_latch_start_ms.unwrap_or_default()),
+            &self.psk_type_buf,
+            &self.psk_queue,
+        )
     }
 
     /// May the operator's class key the Keyboard section's EMISSION at `dial`? USB always (the
@@ -29283,36 +29449,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// What the cockpit's TX line shows: `(text, keyed, cut)` — see [`RttyRxState::tx_text`].
     fn rtty_tx_line(&self) -> (String, usize, bool) {
-        let streaming = self.rtty_streaming();
-        let session = Some(self.rtty_latch_start_ms.unwrap_or_default());
-        let mut text = String::new();
-        let (mut keyed, mut cut) = (0, false);
-        if let Some(over) = &self.rtty_tx_over {
-            let one_shot_going =
-                over.stream.is_none() && !over.cut && over.keyed < over.chars.len();
-            // While a latch streams, only ITS over (or a one-shot still finishing ahead of
-            // it) is current; an earlier session's line is history.
-            if !streaming || one_shot_going || over.stream == session {
-                text.extend(over.chars.iter());
-                keyed = over.keyed;
-                cut = over.cut;
-            }
-        }
-        // Still to go: the latch's un-keyed type-ahead, then any overs queued behind.
-        let mut pending: String = self.rtty_type_buf.iter().collect();
-        for queued in &self.rtty_queue {
-            // One space between overs, unless one is already there (a framed macro opens
-            // with its own line break).
-            let before = pending.chars().last().or_else(|| text.chars().last());
-            if before.is_some_and(|c| !c.is_whitespace())
-                && !queued.starts_with(char::is_whitespace)
-            {
-                pending.push(' ');
-            }
-            pending.push_str(queued);
-        }
-        text.extend(pending.chars().take(RTTY_TX_LINE_PENDING));
-        (text, keyed, cut)
+        keyboard_tx_line(
+            self.rtty_tx_over.as_ref(),
+            self.rtty_streaming(),
+            Some(self.rtty_latch_start_ms.unwrap_or_default()),
+            &self.rtty_type_buf,
+            &self.rtty_queue,
+        )
     }
 
     // ----- RTTY continuous TX (the "TX" latch) — stay keyed and type into
@@ -41091,6 +41234,114 @@ mod tests {
         e.set_license_class("technician");
         e.set_frequency(14.070, "20m", "USB");
         assert!(e.psk_send_text("cq").unwrap_err().contains("license"));
+    }
+
+    /// Air time (ms) of the PSK one-shot framing up to and including the first `n` characters
+    /// of `text` at `mode`: the idle preamble, then each character's varicode and its `00`.
+    fn psk_air_ms(text: &str, n: usize, mode: tempo_core::psk::PskModeKind) -> f64 {
+        let baud = mode.baud() as f64;
+        let scale = (baud / tempo_core::psk::BAUD as f64).round() as usize;
+        let pre = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS * scale;
+        let body: String = text.chars().take(n).collect();
+        (pre + tempo_core::psk::encode_bits(&body).len()) as f64 * 1000.0 / baud
+    }
+
+    /// ⭐ **THE PSK TX LINE: A ONE-SHOT OVER SHOWS WHAT HAS GONE, AND A STOP MARKS WHAT NEVER
+    /// DID.** PSK had no line saying what it was sending while RTTY did; the loop now reports
+    /// the over starting, the air advancing and the cut, exactly as it does for RTTY, and the
+    /// state carries the result. A character counts once its `00` separator has gone out —
+    /// not a bit early.
+    #[test]
+    fn a_psk_over_shows_on_the_tx_line_as_it_keys_and_a_stop_marks_the_rest_unsent() {
+        use tempo_core::psk::PskModeKind;
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        e.set_operating_mode("keyboard", false);
+        let st = e.psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("", 0, false)
+        );
+        e.psk_send_text("cq test w9xyz").unwrap();
+        // Queued and not yet keyed: the whole over is still to go.
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("cq test w9xyz", 0));
+        let over = e.poll_psk_one().expect("the loop takes the over");
+        let t0 = 5_000.0;
+        e.psk_over_keyed(&over, PskModeKind::Bpsk31, t0);
+        let st = e.psk_state();
+        assert_eq!(st.tx_text, over, "the TX line holds the over");
+        assert_eq!((st.tx_keyed, st.tx_cut), (0, false));
+        // The preamble is air time with no character in it.
+        e.psk_over_advance(t0 + psk_air_ms(&over, 0, PskModeKind::Bpsk31) + 1.0);
+        assert_eq!(e.psk_state().tx_keyed, 0);
+        e.psk_over_advance(t0 + psk_air_ms(&over, 3, PskModeKind::Bpsk31) + 0.5);
+        assert_eq!(e.psk_state().tx_keyed, 3);
+        e.psk_over_advance(t0 + psk_air_ms(&over, 4, PskModeKind::Bpsk31) - 0.5);
+        assert_eq!(e.psk_state().tx_keyed, 3, "not a bit early");
+        // Stop TX mid-over: the loop consumes the abort and reports the cut.
+        e.psk_stop();
+        assert!(e.take_psk_abort());
+        e.psk_over_cut(t0 + psk_air_ms(&over, 5, PskModeKind::Bpsk31) + 0.5);
+        e.psk_over_advance(t0 + 600_000.0);
+        let st = e.psk_state();
+        assert_eq!(st.tx_text, over, "the TX line keeps the stopped over");
+        assert_eq!(
+            (st.tx_keyed, st.tx_cut),
+            (5, true),
+            "marked where the air was cut"
+        );
+    }
+
+    /// The line keeps PSK63's clock, not PSK31's: twice the symbol rate, the same preamble
+    /// AIR TIME (twice the bits). An over that ran to its end reads all gone and not cut.
+    #[test]
+    fn the_psk_tx_line_keeps_the_sub_modes_own_air_time() {
+        use tempo_core::psk::PskModeKind;
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        e.psk_over_keyed("CQ DE W9XYZ", PskModeKind::Bpsk63, 0.0);
+        let pre31 = psk_air_ms("", 0, PskModeKind::Bpsk31);
+        assert_eq!(
+            psk_air_ms("", 0, PskModeKind::Bpsk63),
+            pre31,
+            "same preamble air time"
+        );
+        e.psk_over_advance(psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk63) + 0.1);
+        assert_eq!(e.psk_state().tx_keyed, 2);
+        // At PSK31's rate those two characters would not have gone yet.
+        assert!(
+            psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk31)
+                > psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk63)
+        );
+        e.psk_over_advance(60_000.0);
+        let st = e.psk_state();
+        assert_eq!((st.tx_keyed, st.tx_cut), ("CQ DE W9XYZ".len(), false));
+        // A new over replaces the line.
+        e.psk_over_keyed("TU", PskModeKind::Qpsk31, 60_000.0);
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("TU", 0));
+    }
+
+    /// Continuous TX: what the latch hands the loop is keyed on this session's line, and what
+    /// is still typed ahead follows it, not yet gone. A stop in flight hands nothing over, so
+    /// the line never claims text the loop will not key.
+    #[test]
+    fn the_psk_tx_line_follows_the_latched_stream() {
+        let mut e = psk_latched_engine();
+        e.psk_type("CQ").unwrap();
+        assert_eq!(e.poll_psk_stream(4), PskStreamTick::Text("CQ".to_string()));
+        e.psk_type(" DE").unwrap();
+        let st = e.psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("CQ DE", 2, false)
+        );
+        assert_eq!(e.poll_psk_stream(4), PskStreamTick::Text(" DE".to_string()));
+        assert_eq!(e.psk_state().tx_keyed, 5);
+        // A stop drops the latch and its type-ahead: the line keeps what went, nothing more.
+        e.psk_type("X").unwrap();
+        e.psk_stop();
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("CQ DE", 5));
     }
 
     #[test]

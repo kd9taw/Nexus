@@ -67,6 +67,7 @@ import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { t } from './i18n'
 import { resolveUnits, setUnitsMirror } from './units'
+import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
@@ -396,6 +397,9 @@ const ENTRY_ARM: Record<DecoderScreen, () => Promise<unknown>> = {
   aprs: aprsAutoArm,
 }
 function App() {
+  // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
+  // every date on it reads the new choice.
+  useDateFormat()
   const [theme, setTheme, themeChoice] = useTheme()
   // The built-in themes (Settings ▸ Appearance ▸ Theme): App is the one writer of `data-skin`,
   // and Settings is handed the theme and the setter, the same way it gets the theme.
@@ -1683,6 +1687,12 @@ function App() {
   useEffect(() => {
     setUnitsMirror(settings?.units)
   }, [settings?.units])
+  // …and the date format the same way (features/dateFormat.ts). Not before the first load, so a
+  // window opening does not flash every date back to Automatic.
+  const settingsLoaded = settings != null
+  useEffect(() => {
+    if (settingsLoaded) setDateFormatMirror(settings?.dateFormat)
+  }, [settingsLoaded, settings?.dateFormat])
 
   // #476: the high-SWR cutoff, for the TX meters' tooltip (swrCutoff.ts). Not before the first
   // load, so a window opening does not blank the value every other window is showing.

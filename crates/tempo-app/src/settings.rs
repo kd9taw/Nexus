@@ -3877,6 +3877,12 @@ pub struct Settings {
     /// default, like every earcon, and off for a settings file from before it.
     #[serde(default)]
     pub sound_log_prompt: bool,
+    /// How the UI DISPLAYS a calendar date: "auto" (empty reads the same — every screen as it
+    /// always showed it), "iso" (YYYY-MM-DD), "dmy" (DD-MM-YYYY) or "mdy" (MM-DD-YYYY). Display
+    /// only: the log, ADIF, Cabrillo and file names keep their own formats whatever is chosen.
+    /// The engine never reads it; it is stored here so the choice follows the station.
+    #[serde(default)]
+    pub date_format: String,
 
     // --- Auto-CQ caller selection (W1.4) ---
     /// When running CQ and several stations answer, which one to work first:
@@ -7507,6 +7513,7 @@ impl Default for Settings {
             sound_decode_tick: false,
             sound_cw_turn: false,
             sound_log_prompt: false,
+            date_format: String::new(),
             lotw_username: String::new(),
             lotw_last_qsl: String::new(),
             lotw_cursor_every_call: false,
@@ -14130,6 +14137,35 @@ mod tests {
         };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(back.sound_log_prompt, "on survives a save and a load");
+    }
+
+    /// The date format ships Automatic (empty), on the wire key the UI writes (`dateFormat`), a
+    /// settings file from before it loads Automatic, and a choice survives a save.
+    #[test]
+    fn the_date_format_ships_automatic_on_its_wire_key_and_round_trips() {
+        let s = Settings::default();
+        assert_eq!(
+            s.date_format, "",
+            "nothing changes until the operator picks"
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            json.contains("\"dateFormat\":\"\""),
+            "the wire key the UI writes"
+        );
+        let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+        older.as_object_mut().unwrap().remove("dateFormat");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert_eq!(older.date_format, "", "a file from before it: Automatic");
+        let dmy = Settings {
+            date_format: "dmy".into(),
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&dmy).unwrap()).unwrap();
+        assert_eq!(
+            back.date_format, "dmy",
+            "a choice survives a save and a load"
+        );
     }
 
     /// The SSTV section's four fields, on the exact wire keys the UI hand-writes.
