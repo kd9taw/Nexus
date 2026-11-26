@@ -79,7 +79,9 @@ export function DxpedOnAir({
                 <th scope="col" className="dxo-acts">
                   <span className="sr-only">{t('dxped.onAir.col.actions')}</span>
                 </th>
-                <th scope="col">{t('dxped.onAir.col.where')}</th>
+                <th scope="col" className="dxo-where">
+                  {t('dxped.onAir.col.where')}
+                </th>
                 <th scope="col">{t('dxped.onAir.col.forYou')}</th>
                 <th scope="col" className="dxo-ends">
                   {t('dxped.onAir.col.ends')}
@@ -141,7 +143,9 @@ export function DxpedOnAir({
                         </button>
                       )}
                     </td>
-                    <td className="dxo-where">{r.entity}</td>
+                    <td className="dxo-where" title={r.entity}>
+                      {r.entity}
+                    </td>
                     <td className="dxo-for">
                       {chip && (
                         <span className="dxped-need" style={{ color: `var(${chip.cssVar})` }}>

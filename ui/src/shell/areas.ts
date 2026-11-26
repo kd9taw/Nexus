@@ -7,9 +7,10 @@
 //     (areas.test.ts holds it to the registry, both ways the list can stand), so a section added to the
 //     registry is a red test until it is given an area: nothing can exist with no way to reach it.
 //   · SATELLITES IS AN AREA OF ITS OWN ONCE A SATELLITE IS SET UP, AND UNDER HUNT UNTIL THEN. "Set up"
-//     is a satellite THE OPERATOR starred or unstarred (features/satSeed `satSetUpByOperator`; the app
+//     is a satellite THE OPERATOR starred (features/satSeed `satSetUpByOperator`; the app
 //     has no satellite-radio setting to read, the rig is routed per pick). The stars the Satellites
-//     screen sets by itself the first time it is opened are its suggestion and do not count. A station that never
+//     screen sets by itself the first time it is opened are its suggestion and do not count, and
+//     clearing one of them is turning a suggestion down, not setting satellites up. A station that never
 //     opened Satellites keeps the shipped eight areas and finds Satellites where it was, in Hunt's row
 //     and list, so the screen that sets it up is always one press away. The first star gives it its own
 //     place in the bar, after Hunt. IT NEVER GOES BACK WHILE THE WINDOW IS OPEN: clearing the last star

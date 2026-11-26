@@ -239,6 +239,14 @@ describe('the selected operation', () => {
     expect(chip.style.color).toBe('var(--state-pending)')
   })
 
+  it('a one-day operation says its one day, not the same day twice', async () => {
+    const day = Date.UTC(2026, 11, 5) / 1000
+    await mount(snap({ upcoming: [entry('FT4GL', 'Glorioso', day, day + DAY, 'Atno')] }))
+    fireEvent.click(coming().getByRole('button', { name: /FT4GL/ }))
+    const facts = document.querySelector('.dxped-detail .dxv-facts')!.textContent!
+    expect(facts).toContain('DatesDec 5Bearing')
+  })
+
   it('dates are written in the app’s language, not the computer’s', async () => {
     const { installCatalog, setLocale } = await import('../i18n')
     const { DE } = await import('../i18n/de')

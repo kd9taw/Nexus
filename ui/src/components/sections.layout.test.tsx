@@ -255,7 +255,7 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
     ] as const) {
       document.documentElement.setAttribute('data-viewport', vc)
       expect(winner(page, 'grid-template-columns'), vc).toBe(cols)
-      expect(winner(page, 'grid-template-rows'), vc).toBe('auto fit-content(45%) minmax(0, 1fr)')
+      expect(winner(page, 'grid-template-rows'), vc).toBe(`auto fit-content(${['xl', 'xxl', 'xxxl'].includes(vc) ? 55 : 45}%) minmax(0, 1fr)`)
       expect(winner(page, 'overflow'), vc).toBe('hidden')
       expect(winner(slot, 'grid-column'), vc).toBe('2')
       // To 2400 px the detail runs down both rows beside the lists. From there it stands beside On the air now
@@ -282,6 +282,7 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
         <table className="dxo-table">
           <tbody>
             <tr>
+              <td className="dxo-where" />
               <td className="dxo-ends" />
               <td className="dxo-window" />
               <td className="dxo-today" />
@@ -296,12 +297,18 @@ describe('the restyled DXpeditions, Memories and Repeaters', () => {
         </button>
       </div>,
     )
-    // THE STRIP GIVES WAY FIRST: its cell takes the slack and asks for none (a cell of no minimum width that
-    // clips), so the table only outgrows its pane once the strip is gone, never while it is still drawn.
-    document.documentElement.setAttribute('data-viewport', 'md')
-    expect(winner(q('.dxo-today'), 'width')).toBe('100%')
-    expect(winner(q('.dxo-today'), 'max-width')).toBe('0')
-    expect(winner(q('.dxo-today'), 'overflow')).toBe('hidden')
+    // THE DAY STRIP KEEPS A WIDTH ITS HOURS CAN BE READ AT (and its header fits in): 13em, 22em from 2400 px.
+    // The place name is the cell that gives way: it takes the table's slack, asks for none, and is cut with an
+    // ellipsis (its whole name is in its tooltip and in the detail).
+    document.documentElement.setAttribute('data-viewport', 'lg')
+    expect(winner(q('.dxo-today'), 'min-width')).toBe('13em')
+    expect(winner(q('.dxo-today'), 'max-width')).not.toBe('0')
+    expect(winner(q('.dxo-where'), 'width')).toBe('100%')
+    expect(winner(q('.dxo-where'), 'max-width')).toBe('0')
+    expect(winner(q('.dxo-where'), 'overflow')).toBe('hidden')
+    expect(winner(q('.dxo-where'), 'text-overflow')).toBe('ellipsis')
+    document.documentElement.setAttribute('data-viewport', 'xxl')
+    expect(winner(q('.dxo-today'), 'min-width')).toBe('22em')
     // The day strip is a picture of the window the row already names: a narrow window drops it.
     for (const vc of ['xs', 'sm']) {
       document.documentElement.setAttribute('data-viewport', vc)

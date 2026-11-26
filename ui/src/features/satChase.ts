@@ -10,10 +10,10 @@ import { durableGet, durableSet } from './durableStore'
 const KEY = 'nexus.sats.chasing'
 const NORAD_KEY = 'nexus.sats.chasingNorad'
 const FAV_ONLY_KEY = 'nexus.sats.favOnly'
-/** Present once the operator has starred or unstarred a satellite themselves. */
+/** Present once the operator has starred a satellite themselves. */
 const HAND_KEY = 'nexus.sats.starredByHand'
 
-/** Whether the operator has ever set or cleared a star themselves on this computer (from this build on). */
+/** Whether the operator has ever set a star themselves on this computer (from this build on). */
 export function satStarTouchedByOperator(): boolean {
   try {
     return localStorage.getItem(HAND_KEY) === '1'
@@ -90,15 +90,6 @@ export function satChasingNorads(): Record<string, number> {
  * Callers that know the bird's NORAD pass it so the name→NORAD record stays
  * current (see satChasingNorads); callers that don't simply omit it. */
 export function toggleSatChasing(name: string, norad?: number | null, by: 'operator' | 'seed' = 'operator'): boolean {
-  // A star the operator set or cleared, as against one the one-time seed set for them: the shell
-  // gives Satellites its own place in the bar only for the operator's own (shell/areas.ts).
-  if (by === 'operator') {
-    try {
-      localStorage.setItem(HAND_KEY, '1')
-    } catch {
-      /* storage blocked: the stars do not persist either */
-    }
-  }
   const set = satChasingSet()
   const key = name.toUpperCase()
   // Resolve the CURRENT state the way isSatChased does — NORAD first. After an
@@ -111,6 +102,16 @@ export function toggleSatChasing(name: string, norad?: number | null, by: 'opera
   const norads = satChasingNorads()
   const matches = [...set].filter((s) => s === key || (n != null && norads[s] === n))
   const now = matches.length === 0
+  // A star the operator SET, as against one the one-time seed set for them: the shell gives
+  // Satellites its own place in the bar only for that (shell/areas.ts). Clearing a star, the seed's
+  // or their own, marks nothing: turning a suggestion down is not setting satellites up.
+  if (now && by === 'operator') {
+    try {
+      localStorage.setItem(HAND_KEY, '1')
+    } catch {
+      /* storage blocked: the stars do not persist either */
+    }
+  }
   if (now) set.add(key)
   else {
     for (const s of matches) {

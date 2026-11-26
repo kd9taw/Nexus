@@ -102,23 +102,29 @@ describe('Satellites: under Hunt until a satellite is starred, then an area of i
     toggleSatChasing('ISS')
     expect(syncSatellitesArea()).toBe(false)
     expect(satellitesOwnArea()).toBe(true)
-    // And the next window keeps it: the operator set satellites up, and clearing a star is their doing too.
+    // And the next window keeps it: the operator once set a star themselves.
     resetSatellitesArea()
     expect(satellitesOwnArea()).toBe(true)
   })
 
-  it('ONLY THE OPERATOR’S OWN STARS COUNT: the first-open seed’s stars leave it under Hunt; the first star set or cleared by hand moves it', () => {
+  it('ONLY A STAR THE OPERATOR SETS COUNTS: the first-open seed’s stars leave it under Hunt, and so does clearing one of them; the first star set by hand moves it', () => {
     // What the Satellites screen does by itself the first time it is opened.
+    localStorage.setItem('nexus.sats.seeded', JSON.stringify({ at: 1, names: ['RS-44', 'ISS'] }))
     toggleSatChasing('RS-44', 44909, 'seed')
     toggleSatChasing('ISS', 25544, 'seed')
-    localStorage.setItem('nexus.sats.seeded', JSON.stringify({ at: 1, names: ['RS-44', 'ISS'] }))
     expect(syncSatellitesArea()).toBe(false)
     expect(areaOf('sats')).toBe('hunt')
-    // A new window with only the seed's stars: still under Hunt.
-    resetSatellitesArea()
-    expect(satellitesOwnArea()).toBe(false)
-    // The operator clears one of them: that is their own doing.
+    // Clearing a suggested star is turning a suggestion down, not setting satellites up.
     toggleSatChasing('ISS', 25544)
+    expect(syncSatellitesArea()).toBe(false)
+    resetSatellitesArea()
+    expect(satellitesOwnArea(), 'a new window with one suggestion cleared').toBe(false)
+    // Clearing every one of them: still not the operator's set-up.
+    toggleSatChasing('RS-44', 44909)
+    resetSatellitesArea()
+    expect(satellitesOwnArea(), 'every suggestion cleared').toBe(false)
+    // The operator stars one themselves.
+    toggleSatChasing('AO-7', 7530)
     expect(syncSatellitesArea()).toBe(true)
     expect(areaOf('sats')).toBe('satellites')
   })
@@ -131,6 +137,9 @@ describe('Satellites: under Hunt until a satellite is starred, then an area of i
     localStorage.setItem('nexus.sats.seeded', JSON.stringify({ at: 1, names: ['RS-44'] }))
     resetSatellitesArea()
     expect(satellitesOwnArea(), 'exactly what the seed starred').toBe(false)
+    localStorage.setItem('nexus.sats.seeded', JSON.stringify({ at: 1, names: ['RS-44', 'ISS'] }))
+    resetSatellitesArea()
+    expect(satellitesOwnArea(), 'what is left of the seed after one was cleared').toBe(false)
     stars(['RS-44', 'AO-7'])
     resetSatellitesArea()
     expect(satellitesOwnArea(), 'the operator added one').toBe(true)
