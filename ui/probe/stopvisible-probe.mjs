@@ -594,12 +594,55 @@ async function logCard(route, size, scale, css = null) {
 }
 const logReds = []
 let logControl = null
+/** Whether a pop-out window can draw the prompt to log at all: read from its module's source, not assumed. */
+const POPOUT_DRAWS_PROMPT = /\bLogConfirm\b/.test(await readFile(join(UI, 'src', 'DetachedPanel.tsx'), 'utf8'))
+let popRows = 0
+let popControl = null
+/** A window with no prompt, a contact waiting: is a card drawn, is Stop TX on screen and topmost over its whole face,
+ *  and does one real click on it stop exactly once. `css`: a plant, for the control. */
+async function popWithoutPrompt(route, size, scale, css = null) {
+  const p = await openPage(route, size, scale, 'en')
+  try {
+    let m = null
+    for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
+    if (!m?.stops.length) return { error: 'no Stop TX ever drew' }
+    await settle(p, await apply(p, PLAIN, route))
+    await p.evaluate(`globalThis.__push(null, { pendingLog: ${JSON.stringify(PENDING)} })`)
+    for (let i = 0; i < 12; i++) await frames(p)
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    m = await settle(p)
+    const stop = (m?.stops ?? []).find((s) => s.ok)
+    const at = await p.evaluate(`(() => { const b = [...document.querySelectorAll('.op-btn.stop')].find((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && q.bottom > 0 && q.top < innerHeight }); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
+    if (!at) return { error: 'no Stop TX on screen' }
+    const before = await p.evaluate('globalThis.__probeStops()')
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    await sleep(300)
+    const after = await p.evaluate('globalThis.__probeStops()')
+    return { card: await p.evaluate("!!document.querySelector('.logconfirm')"), onTop: !!stop, stops: after.halts - before.halts }
+  } finally {
+    await p.close()
+  }
+}
 if (process.env.STOPVIS_LOG !== '0') {
   const LOG_AT = [['auto', px(BELOW_FLOOR)], ['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)]]
-  // The prompt to log is the main window's (App asks it); a pop-out window draws none, so it is not opened there.
-  for (const [label, route] of VIEWS.filter(([l, r]) => wantViews.includes(l) && !r.startsWith('pop:'))) for (const [scale, size] of LOG_AT) {
-    const r = await logCard(route, size, scale)
+  for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) for (const [scale, size] of LOG_AT) {
     const at = `${label} ${lab(size)} ${scale}`
+    // A WINDOW THAT CANNOT DRAW THE PROMPT HAS NO PROMPT ROW, AND IS HELD TO SOMETHING STRONGER INSTEAD. The prompt to log
+    // is drawn by the main window alone (App mounts LogConfirm; the pop-out's module does not import it: read from the
+    // source below, so the day a pop-out gains the prompt these rows run for it with no edit here). For such a window
+    // the row is `popWithoutPrompt`: with the same contact waiting, NO card is drawn, and Stop TX is on screen, the
+    // topmost thing over its whole face, and one real click on it stops exactly once. Every other view's rows are as
+    // they were.
+    if (route.startsWith('pop:') && !POPOUT_DRAWS_PROMPT) {
+      const r = await popWithoutPrompt(route, size, scale)
+      console.log(`no prompt in its own window — ${at}: ${JSON.stringify(r)}`)
+      if (r.error || r.card || !r.onTop || r.stops !== 1) { logReds.push(`no prompt in its own window — ${at}: ${r.error ?? (r.card ? 'a prompt card drew (its rows must run: POPOUT_DRAWS_PROMPT is wrong)' : !r.onTop ? 'Stop TX is not on screen and topmost with a contact waiting' : `one real click on Stop TX stopped ${r.stops} times`)}`); console.log('RED ' + logReds.at(-1)) }
+      popRows++
+      continue
+    }
+    const r = await logCard(route, size, scale)
     if (!r) { logReds.push(`prompt to log — ${at}: the prompt never drew`); console.log('RED ' + logReds.at(-1)); continue }
     const meets = r.rows.filter((x) => x.meets), tx = r.rows.filter((x) => x.kind === 'stop-tx')
     console.log(`prompt to log — ${at}: card ${r.card.join(',')}${r.inWindow ? '' : ' (NOT inside the window)'}, Log ${r.log?.join('–')}${r.logSeen ? ' seen' : ' NOT seen without a scroll'}; stops ${r.rows.map((x) => `${x.kind}@${x.box.join(',')}${x.meets ? ' MEETS' : ''}${x.reach ? '' : ' unreachable'}`).join(' ')}`)
@@ -611,6 +654,14 @@ if (process.env.STOPVIS_LOG !== '0') {
   // The control: the card's placement taken away, so it is centred over the whole window as before (base's layout).
   // The room is the backdrop's padding and the card's own width and height (LogConfirm), so all three are put back.
   const c = await logCard('operate', px(BELOW_FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
+  // THE CONTROL for the window with no prompt: a box planted over its Stop TX must be caught (not on top, and the click
+  // stops nothing). If it is not, that row cannot fail and the probe says so.
+  if (popRows > 0) {
+    const [, popRoute] = VIEWS.find(([, r]) => r.startsWith('pop:'))
+    const c = await popWithoutPrompt(popRoute, px(LAPTOP), '100', 'body::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; background: rgba(0,0,0,0.2) }')
+    popControl = !c.error && !c.onTop && c.stops === 0
+    console.log(`CONTROL — FT in its own window, a box planted over the whole window: ${JSON.stringify(c)}${popControl ? ' (caught)' : ''}`)
+  }
   logControl = !!c && c.rows.some((x) => x.meets)
   console.log(`CONTROL — FT at the floor (100 %), the prompt centred over the whole window: ${c ? (logControl ? 'it meets a stop (caught)' : 'it meets none') : 'never drew'}`)
 }
@@ -730,9 +781,10 @@ if (mirrorControl === false) console.log('CONTROL FAILED: with the stop layer ta
 if (freshControl === false) console.log('CONTROL FAILED: a stale divider value was not caught: the fresh-layout guard cannot fail')
 if (freshReds.length) console.log(`stopvisible: RED — ${freshReds.length} rows where Stop TX stood off a fresh layout`)
 if (logControl === false) console.log('CONTROL FAILED: the prompt to log over the whole window met no stop: the prompt check cannot fail')
+if (popControl === false) console.log('CONTROL FAILED: a box planted over FT’s own window was not caught: its no-prompt row cannot fail')
 if (moveControl === false) console.log('CONTROL FAILED: the prompt to log held where it opened met no stop after the change: the moving-stop check cannot fail')
 if (moveReds.length) console.log(`stopvisible: RED — ${moveReds.length} rows where the prompt to log met a stop that moved while it was open:\n  ${moveReds.join('\n  ')}`)
 if (logReds.length) console.log(`stopvisible: RED — ${logReds.length} rows where the prompt to log met a stop control or hid Stop TX:\n  ${logReds.join('\n  ')}`)
-if (reds.length || freshReds.length || mirrorReds.length || logReds.length || moveReds.length || logControl === false || moveControl === false || mirrorControl === false || freshControl === false || control !== true || tabControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost`); process.exit(1) }
+if (reds.length || freshReds.length || mirrorReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || mirrorControl === false || freshControl === false || control !== true || tabControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost`); process.exit(1) }
 console.log('stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop behind FT’s parked line, FT’s Stop TX where a fresh layout puts it after a header change, one click through the stop layer stops once over a parked strip and a squeezed bar, the prompt to log meets no stop control and leaves Stop TX reachable, also after a stop moves while it is open; every control was caught')
 process.exit(0)
