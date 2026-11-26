@@ -83,7 +83,9 @@ const DX: StockBoard = {
     chase: tabs('chase', 'chaseFeed', 'selection'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'activityMatrix', 'chase']), cell(0, 1, ['bestTimes']), cell(1, 1, ['pathRegions']), cell(2, 1, ['reach', 'getout'])], [1.2, 1.2, 1], [2.4, 1]),
+    // The 1366×768 laptop: Reach by band needs a column's height, so it stands in the full-height column with
+    // Space Wx, as on POTA/SOTA; the row under the map is tall enough for Open now by region.
+    md: layout(4, [cell(0, 0, [MAP_KEY], 3), cell(3, 0, ['spacewx', 'reach', 'chase'], 1, 2), cell(0, 1, ['activityMatrix']), cell(1, 1, ['pathRegions']), cell(2, 1, ['getout', 'bestTimes'])], [1, 1, 1, 1.25], [1.5, 1]),
     lg: layout(3, [cell(0, 0, ['activityMatrix', 'pathRegions', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'reach', 'chase'], 1, 2), cell(1, 1, ['bestTimes'])], [1.1, 2.5, 1.1], [2.6, 1]),
     xl: layout(3, [cell(0, 0, ['activityMatrix', 'pathRegions', 'getout'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['spacewx', 'reach', 'beacons', 'chase'], 1, 2), cell(1, 1, ['bestTimes'])], [1.5, 2.8, 1.7], [2.6, 1]),
   },
@@ -110,7 +112,8 @@ const POTA: StockBoard = {
   },
 }
 
-// CONTEST — "Where are my rate and my multipliers this hour?" The beam map with the reach of the bands; the
+// CONTEST — "Which bands, and which way, this contest hour?" (the rate and the multipliers available are not
+// built yet, so the board does not promise them). The beam map with the reach of the bands; the
 // band plan over the next 24 hours; what is open by continent now; what the field does to the paths; the
 // low-band windows; the contest calendar; and the operators. The band tiles and the rotor are one tab away. The
 // spot table still stands on it: taking it off is a removal that waits for the maintainer.
@@ -125,7 +128,9 @@ const CONTEST: StockBoard = {
     spacewx: tabs('spacewx', 'kpOutlook', 'rotor'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['spacewx', 'activityMatrix', 'contests'], 1, 2), cell(0, 1, ['bandHours']), cell(1, 1, ['reach', 'spotsBoard'])], [1.2, 1.2, 1.1], [2.4, 1]),
+    // The 1366×768 laptop: Reach by band in the full-height column, as on DX chase; the 24-hour plan's ten bands
+    // set the height of the row under the map.
+    md: layout(4, [cell(0, 0, [MAP_KEY], 3), cell(3, 0, ['spacewx', 'reach', 'contests'], 1, 2), cell(0, 1, ['bandHours']), cell(1, 1, ['activityMatrix']), cell(2, 1, ['spotsBoard'])], [1, 1, 1, 1.25], [1.5, 1]),
     lg: layout(3, [cell(0, 0, ['activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'reach', 'operators', 'contests'], 1, 2)], [1.1, 2.5, 1.1], [2.6, 1]),
     xl: layout(3, [cell(0, 0, ['activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'reach', 'operators', 'contests'], 1, 2)], [1.6, 2.8, 1.7], [2.6, 1]),
   },

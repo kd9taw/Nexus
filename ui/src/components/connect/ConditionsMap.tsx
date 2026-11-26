@@ -21,7 +21,7 @@
 //     for the intent becomes its own (keepIntentSetup).
 //   · The host learns whether the 3-D globe is on screen (`onMap3d`): full screen is the 2-D map's, and a
 //     layout that turns a layer on writes it into the record of the map on screen.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { NeedTag, PropagationSnapshot, Station } from '../../types'
 import type { Theme } from '../../useTheme'
@@ -44,6 +44,7 @@ import { MapStylePick } from '../MapStylePick'
 import { useMapStyle } from '../../features/mapStyle'
 import './conditions.css'
 import { mufAt } from '../../features/conditions/mufContours'
+import { vhfSnapshot } from '../../features/conditions/vhfOnly'
 import type { PaneContext } from './paneContext'
 import { t } from '../../i18n'
 // The 3-D WebGL globe is LAZY-loaded: three.js only downloads when an operator turns on 3-D mode, so the
@@ -95,7 +96,7 @@ export function ConditionsMap({
   myGrid,
   theme,
   stations,
-  prop,
+  prop: propIn,
   selectedCall,
   onSelectCall,
   needByCall,
@@ -116,6 +117,9 @@ export function ConditionsMap({
   barSlot,
 }: ConditionsMapProps) {
   const [mapStyle, setMapStyle] = useMapStyle()
+  // The 6m/VHF board's map draws only the spots and openings on 6 m and up (features/conditions/vhfOnly), on
+  // every renderer.
+  const prop = useMemo(() => (intent === 'vhf' ? vhfSnapshot(propIn) : propIn), [intent, propIn])
   // The bar's own writes into the map's record: added to the host's revision, so the map reads them again.
   const [ownRev, setOwnRev] = useState(0)
   const rev = layersRev + ownRev

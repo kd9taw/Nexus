@@ -33,14 +33,16 @@ describe('Reach by band', () => {
     const row = (b: string) => rows.find((r) => r.querySelector('.reach-band')!.textContent === b)!
     // 40 m has no skip zone: its bar starts at the grid.
     expect(row('40m').querySelector<HTMLElement>('.reach-bar')!.style.left).toBe('0%')
-    expect(row('40m').textContent).toContain('from your grid to')
+    expect(row('40m').textContent).toContain('from your grid (no skip zone)')
+    // Where one hop ends is the same on every band and is not where the band stops: no row gives it in words.
+    expect(row('20m').textContent).toMatch(/^20mbeyond \d+ (mi|km)$/)
     // 20 m's bar starts past its skip zone, and stays on the track.
     const bar = row('20m').querySelector<HTMLElement>('.reach-bar')!
     expect(parseFloat(bar.style.left)).toBeGreaterThan(10)
     expect(parseFloat(bar.style.left)).toBeLessThan(100)
     expect(row('10m').querySelector('.reach-bar')).toBeNull()
     expect(row('10m').textContent).toContain('does not come back')
-    expect(container.querySelector('.reach-note')!.textContent).toContain('First hop only')
+    expect(container.querySelector('.reach-note')!.textContent).toContain('Modelled from the nearest ionosondes')
   })
 
   it('a band the band model calls closed is said closed, whatever the geometry gives, and leaves the answer', () => {

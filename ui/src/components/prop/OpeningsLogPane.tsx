@@ -10,6 +10,7 @@ import type { OpeningEpisode } from '../../types'
 import { getOpeningsLog } from '../../api'
 import { t } from '../../i18n'
 import { fmtDistanceKm, useUnits } from '../../units'
+import { vhfEpisodes } from '../../features/conditions/vhfOnly'
 
 /** Compact duration: 47m / 2h05. */
 function durLabel(secs: number): string {
@@ -47,9 +48,11 @@ const FILTERS = ['All', '6m', '2m'] as const
  *  an opening on it (the UHF bands open by tropo), so the row stays as it was until then. */
 const MORE_BANDS = ['4m', '70cm', '33cm', '23cm'] as const
 
-export function OpeningsLogPane() {
+/** `vhfOnly`: the 6m/VHF board's log, which holds only the openings on 6 m and up. */
+export function OpeningsLogPane({ vhfOnly = false }: { vhfOnly?: boolean } = {}) {
   const units = useUnits()
-  const [episodes, setEpisodes] = useState<OpeningEpisode[]>([])
+  const [allEpisodes, setEpisodes] = useState<OpeningEpisode[]>([])
+  const episodes = useMemo(() => (vhfOnly ? vhfEpisodes(allEpisodes) : allEpisodes), [vhfOnly, allEpisodes])
   const [filter, setFilter] = useState<string>('All')
   useEffect(() => {
     let live = true

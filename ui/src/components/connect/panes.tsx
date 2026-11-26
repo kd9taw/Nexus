@@ -577,7 +577,8 @@ export const PANES: PaneDef[] = [
     // Self-fetching pane (get_openings_log) — the Basic line stays a static
     // honest hint because the history lives inside the component, which draws it.
     basic: () => t('connect.pane.openingsLog.basic'),
-    expert: () => <OpeningsLogPane />,
+    // The 6m/VHF board's log holds only its own bands' openings.
+    expert: (c) => <OpeningsLogPane vhfOnly={c.intent === 'vhf'} />,
   },
   {
     id: 'kpOutlook',

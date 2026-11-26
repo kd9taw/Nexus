@@ -118,7 +118,7 @@ import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../fea
 import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
 import { useSkinActive } from '../useSkin'
 import { mufRings } from '../features/conditions/mufContours'
-import { closedByModel, reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
+import { closedByModel, parkBands, reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
 import {
   DEFAULT_LAYERS,
   INTENT_PRESETS,
@@ -871,14 +871,16 @@ export function MapView({
   // SWITCHING INTENT restores that intent's setup — or applies its preset if it has never been used
   // here. Done DURING RENDER (React's "adjust state when a prop changes" pattern), not in an effect:
   // the persist effect below then never sees the new intent paired with the old intent's state, so
-  // it can never write one intent's picks into another's record.
+  // it can never write one intent's picks into another's record. An intent never used here starts from the same
+  // table a first mount does, never from the intent shown before it: a preset applied over the last board's table
+  // carried that board's Reach rings, parks and paths onto every board opened after it.
   const [setupIntent, setSetupIntent] = useState(intent)
   if (!embedded && intent && intent !== setupIntent) {
     setSetupIntent(intent)
     const saved = loadIntentSetup(intent, dedicatedIntent)
     setKind(flatPick(saved?.map) ?? INTENT_PRESETS[intent].kind)
     setColorBy(saved?.colorBy ?? INTENT_PRESETS[intent].colorBy)
-    setLayers((L) => layersFromValue(saved?.layers) ?? withIntentPreset(L, intent))
+    setLayers(layersFromValue(saved?.layers) ?? withIntentPreset(withOwnGlobePicks(DEFAULT_LAYERS), intent))
   }
   // A HOST THAT REWROTE THE STORED LAYERS (a Connect layout turning one on: `setIntentMapLayer`) bumps
   // `layersRev`, and the map reads them again — during render, like the intent switch above, so the
@@ -1266,13 +1268,6 @@ export function MapView({
   )
   // Never draw "you are here" at a borrowed centre — that would invent a QTH.
   const showQth = myQth != null
-  // REACH FROM HERE (features/conditions/reach): the rings round the operator's own grid, never a borrowed
-  // centre, from the same sounders as the MUF layers; the focused band's alone while one is focused.
-  const reachLines = useMemo(() => {
-    if (!myQth) return []
-    // A band the band advice calls closed has no ring, as it has no bar in the Reach by band box.
-    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand, 3, closedByModel(prop)).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
-  }, [muf, myQth, focusBand, prop])
   // THE APRS MAP'S FOCUS: the followed station's position while one is followed, else the centre
   // above. Every other map's focus is its centre. Keyed by value, so a poll that hands over the
   // same position does not re-centre a picture the operator has just dragged.
@@ -1519,6 +1514,16 @@ export function MapView({
   // An explicit `ota` prop wins when a host supplies one (the APRS layer's shape);
   // otherwise the layer feeds itself.
   const otaSpots = ota ?? otaFetched
+
+  // REACH FROM HERE (features/conditions/reach): the rings round the operator's own grid, never a borrowed
+  // centre, from the same sounders as the MUF layers; the focused band's alone while one is focused. A park
+  // board (POTA/SOTA, Rove) rings the bands its activators are on, then 40 m and 20 m; the others the highest.
+  const reachLines = useMemo(() => {
+    if (!myQth) return []
+    // A band the band advice calls closed has no ring, as it has no bar in the Reach by band box.
+    const wanted = intent === 'pota' ? parkBands(otaSpots) : undefined
+    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand, 3, closedByModel(prop), wanted).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
+  }, [muf, myQth, focusBand, prop, intent, otaSpots])
 
   // Your own parks on the same layer: the running activation's, and the ones you have activated,
   // from the log and the park directory — never the network. Read with the spots.
@@ -2817,7 +2822,8 @@ export function MapView({
         ctx.lineWidth = 1.8 * ms
         ctx.setLineDash([])
         stroke(ring.outer)
-        label(ring.outer[0], ring.band, turn)
+        // The outer edge is where one hop ends, not where the band stops: it says so.
+        label(ring.outer[0], t('map.reach.edge', { band: ring.band }), turn)
         if (ring.skip.length) {
           ctx.lineWidth = 1.2 * ms
           ctx.setLineDash([4 * ms, 4 * ms])
@@ -4281,7 +4287,9 @@ export function MapView({
               </div>
             </div>
           )}
-          {!embedded && !anyLocated && (
+          {/* Only over a map with nothing on it: not over live spots or parks, and never on the Satellites
+              board, whose map is the birds. */}
+          {!embedded && intent !== 'sats' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
             <div className="map-empty-hint">{t('map.emptyHint', { grid: myGrid })}</div>
           )}
           {satAllHidden > 0 && (
@@ -4289,7 +4297,7 @@ export function MapView({
               {t('map.sats.allHidden', { count: satAllHidden })}
             </div>
           )}
-          {!embedded && <MapLegend />}
+          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
           {layers.muf.visible && <MufLegend />}
           {/* The APRS map's Layers panel: the same overlay as Connect's, with the layers that mean
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}

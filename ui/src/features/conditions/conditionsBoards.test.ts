@@ -61,7 +61,7 @@ describe('the factory boards', () => {
     dx: { has: ['activityMatrix', 'pathRegions', 'bestTimes', 'getout', 'spacewx', 'reach'], not: ['bandTiles', 'bandAdvisor', 'openings', 'neededBoard', 'rotor'] },
     // Which activators can I actually hear?
     pota: { has: ['pota', 'reach', 'getout', 'clock', 'activation'], not: ['spacewx', 'bandTiles', 'bandAdvisor', 'neededBoard'] },
-    // Where are my rate and my multipliers this hour?
+    // Which bands, and which way, this contest hour?
     contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'reach'], not: ['bandTiles', 'neededBoard', 'rotor'] },
     // What is the next pass I can work?
     sats: { has: ['satPasses', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },

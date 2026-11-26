@@ -21,6 +21,7 @@ import type { MufStation, PropagationSnapshot } from '../../types'
 import { bandWordState, dualStateLabel } from '../../propViz'
 import { MAX_AGE_SECS, MAX_REACH_KM, gcKm } from './mufContours'
 import { destinationPoint } from '../../mapGeo'
+import { bandLabelForMhz } from '../../band'
 
 const R_KM = 6371
 const deg = (r: number) => (r * 180) / Math.PI
@@ -210,14 +211,29 @@ export function reachVerdict(ring: ReachBand | undefined, km: number, bearing: n
   return km <= edge.hop.outerKm ? 'reach' : 'far'
 }
 
-/** The rings a map draws, never a band in `closed`: the focused band's when one is focused, else the three highest bands that have
- *  a first hop on at least half the bearings (the highest bands have the widest skip zones, which is the
- *  thing to see), highest first. */
-export function ringsToDraw(rings: readonly ReachBand[], focusBand?: string | null, max = 3, closed: ReadonlySet<string> = new Set()): ReachBand[] {
+/** The rings a map draws, never a band in `closed`: the focused band's when one is focused; else, on a board
+ *  that names its bands (`wanted`, a park board's `parkBands`), the first of them that have a first hop on at
+ *  least half the bearings, in that order; else the three highest bands that do (the highest bands have the
+ *  widest skip zones, which is what a DX chaser looks for), highest first. */
+export function ringsToDraw(rings: readonly ReachBand[], focusBand?: string | null, max = 3, closed: ReadonlySet<string> = new Set(), wanted?: readonly string[]): ReachBand[] {
   const live = rings.filter((r) => !closed.has(r.band))
   const focused = focusBand ? live.find((r) => r.band === focusBand && r.open > 0) : undefined
   if (focused) return [focused]
-  return [...live].reverse().filter((r) => r.open * 2 >= r.edges.length).slice(0, max)
+  const drawn = (r: ReachBand) => r.open * 2 >= r.edges.length
+  if (wanted) return wanted.flatMap((b) => live.filter((r) => r.band === b && drawn(r))).slice(0, max)
+  return [...live].reverse().filter(drawn).slice(0, max)
+}
+
+/** The bands a park board's map draws rings for: the HF bands the activators on the air are on, most activators
+ *  first, then 40 m and 20 m (where parks are worked) so the map has its rings with nobody spotted. */
+export function parkBands(spots: readonly { freqMhz: number }[]): string[] {
+  const n = new Map<string, number>()
+  for (const s of spots) {
+    const band = REACH_BANDS.find((b) => b.band === bandLabelForMhz(s.freqMhz))?.band
+    if (band) n.set(band, (n.get(band) ?? 0) + 1)
+  }
+  const byCount = [...n.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b)
+  return [...new Set([...byCount, '40m', '20m'])]
 }
 
 /** The bands the band advice calls closed with nobody heard on them. The rings know nothing of absorption

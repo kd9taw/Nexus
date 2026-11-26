@@ -1314,6 +1314,11 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
             if (s.comment) tooltipParts.push(s.comment)
             if (s.bandOpen) tooltipParts.push(t('ota.spot.bandOpen.tooltip'))
             const tooltip = tooltipParts.join('\n')
+            // CAN I HEAR THIS PARK is read off its band's ring at the park's own distance and bearing. BAND OPEN
+            // only says the operator is heard somewhere on the band, so it stands (chip and row mark) only where
+            // there is no ring to read: a park in the skip zone of an open band is still in the skip zone.
+            const hear = hearVerdict(reach.rings, reach.me, s, s.freqKhz / 1000)
+            const bandOpenShown = !!s.bandOpen && hear === 'unknown'
 
             // Identity, because `huntedSpot` was found in this very array — the pair match is
             // made once, not re-derived per row.
@@ -1327,7 +1332,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                 // treeitem), so a reader would drop it. aria-current is global and reads as
                 // "current item" — the mark is never colour alone.
                 aria-current={hunted ? 'true' : undefined}
-                className={`pota-spot pota-spot-v2${hunted ? ' selected' : ''}${s.bandOpen ? ' pota-spot-open' : ''}${s.newPark ? ' pota-spot-new' : ''}`}
+                className={`pota-spot pota-spot-v2${hunted ? ' selected' : ''}${bandOpenShown ? ' pota-spot-open' : ''}${s.newPark ? ' pota-spot-new' : ''}`}
                 title={tooltip}
                 {...callMenu.on(spotKey(s), s.activator)}
               >
@@ -1356,7 +1361,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                           {t('ota.badge.p2p')}
                         </span>
                       )}
-                      {s.bandOpen && (
+                      {bandOpenShown && (
                         <span
                           className="pota-badge pota-badge-open"
                           title={t('ota.badge.bandOpen.title')}
@@ -1365,8 +1370,6 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                         </span>
                       )}
                       {(() => {
-                        // Being heard on the band is a measurement and outranks the model: no chip beside it.
-                        const hear = s.bandOpen ? 'unknown' : hearVerdict(reach.rings, reach.me, s, s.freqKhz / 1000)
                         if (hear === 'reach')
                           return (
                             <span className="pota-badge pota-badge-hear" data-hear="reach" title={t('ota.badge.reach.title')}>

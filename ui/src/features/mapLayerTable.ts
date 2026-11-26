@@ -120,8 +120,9 @@ export const INTENT_PRESETS: Record<
   // `boardDefaultMap`), so `kind` here is only the 2-D map's first projection.
   // Contest: bearings matter — the beam map, need-coloured spots, greyline; no heat or DXpeditions.
   contest: { kind: 'aeqd', colorBy: 'need', layers: { dxped: false, rings: true, heat: false, reach: true } },
-  // Satellites: the birds with their footprints, the sun and the moon; nothing that crowds a pass.
-  sats: { kind: 'globe', colorBy: 'snr', layers: { sats: true, dxped: false, rings: false, heat: false, liveSpots: false } },
+  // Satellites: the birds with their footprints, the sun and the moon; nothing that crowds a pass, and none of the
+  // HF layers (who hears you on HF, the HF openings, the ionosondes' MUF).
+  sats: { kind: 'globe', colorBy: 'snr', layers: { sats: true, dxped: false, rings: false, heat: false, liveSpots: false, txPaths: false, openings: false, muf: false } },
   // Propagation: the measured MUF, the aurora oval, the polar cap and the greyline on the flat map.
   prop: { kind: 'world', colorBy: 'snr', layers: { muf: true, mufBands: true, aurora: true, pca: true, daynight: true, heat: true, dxped: false } },
 }
@@ -140,8 +141,9 @@ export function withOwnGlobePicks(L: Record<LayerKey, Layer>): Record<LayerKey, 
   return next
 }
 
-/** An intent's preset applied SOFTLY over a layer table: only the layers it names change, so the
- *  operator's other picks carry into an intent they open for the first time. */
+/** An intent's preset applied over a layer table: only the layers it names change. The table it goes over is
+ *  the defaults with this window's own globe picks, never another intent's table, so what an intent opens on
+ *  never depends on which board was shown before it. */
 export function withIntentPreset(L: Record<LayerKey, Layer>, intent: MapIntent): Record<LayerKey, Layer> {
   const p = INTENT_PRESETS[intent]
   const next = { ...L }

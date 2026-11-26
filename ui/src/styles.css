@@ -5145,6 +5145,12 @@ body.resizing-row {
   border-top-style: dotted;
   border-top-color: var(--raw-8fb8d8);
 }
+/* Reach from here: each ring is in its band's own colour, so the swatch is a neutral solid line (the outer
+   edge); the words say the dashed one is the skip zone. */
+.map-legend-line.reach {
+  border-top-style: solid;
+  border-top-color: var(--text-dim);
+}
 .map-empty-hint {
   position: absolute;
   left: 50%;

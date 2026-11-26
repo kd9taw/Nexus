@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { MufStation } from '../../types'
-import { REACH_BANDS, REACH_BEARINGS, destination, hopKm, longestHopKm, obliquity, reachFrom, reachSounders, reachVerdict, closedByModel, ringLines, ringsToDraw, virtualHeightKm } from './reach'
+import { REACH_BANDS, REACH_BEARINGS, destination, hopKm, longestHopKm, obliquity, reachFrom, reachSounders, reachVerdict, closedByModel, ringLines, ringsToDraw, parkBands, virtualHeightKm } from './reach'
 import { gcKm } from './mufContours'
 
 const EN52 = { lat: 42.5, lon: -89 }
@@ -130,6 +130,22 @@ describe('what a map draws', () => {
     expect([...closedByModel(null)]).toEqual([])
     expect([...closedByModel({ source: 'live' } as never)]).toEqual([])
     expect([...closedByModel({ ...prop, source: 'offline' } as never)]).toEqual([])
+  })
+
+  // The park boards drew the three HIGHEST bands (10, 12, 15 m: the DX chaser's), never 40 or 20 m where the
+  // activators are. They draw the bands the activators on the air are on, most activators first, then 40 m and
+  // 20 m (the park bands), each only while it comes back and the band model does not call it closed.
+  it('a park board draws the bands the activators are on, then 40 m and 20 m; never the highest three by default', () => {
+    const spots = [14.244, 14.062, 7.032, 14.3, 21.3, 146.52].map((freqMhz) => ({ freqMhz }))
+    expect(parkBands(spots)).toEqual(['20m', '40m', '15m'])
+    expect(parkBands([])).toEqual(['40m', '20m'])
+    expect(ringsToDraw(rings, null, 3, new Set(), parkBands([])).map((r) => r.band)).toEqual(['40m', '20m'])
+    expect(ringsToDraw(rings, null, 3, new Set(), parkBands(spots)).map((r) => r.band)).toEqual(['20m', '40m', '15m'])
+    // A band the model calls closed, or one that does not come back (10 m here), is passed over.
+    expect(ringsToDraw(rings, null, 3, new Set(['20m']), parkBands(spots)).map((r) => r.band)).toEqual(['40m', '15m'])
+    expect(ringsToDraw(rings, null, 3, new Set(), parkBands([{ freqMhz: 28.4 }])).map((r) => r.band)).toEqual(['40m', '20m'])
+    // The focused band still wins.
+    expect(ringsToDraw(rings, '80m', 3, new Set(), parkBands(spots)).map((r) => r.band)).toEqual(['80m'])
   })
 
   it('a ring is a closed outer line, and a closed skip line only where there is a skip zone', () => {

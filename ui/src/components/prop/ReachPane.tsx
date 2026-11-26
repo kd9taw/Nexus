@@ -10,6 +10,9 @@
 //   · EVERY BAR IS ON ONE SCALE (to 4000 km), so the bands compare by eye, and distances are in the
 //     operator's units.
 //   · IT SAYS WHAT IT IS: the note under the bars names what the model leaves out.
+//   · IT GIVES NO FAR EDGE IN WORDS: where one hop ends depends on the layer's height, not the band, so the
+//     far end is the same on every band and is not where the band stops (a second hop goes on). A row says
+//     where the band's first hop comes down (its skip zone); the note says where every bar ends and why.
 import type { PaneContext } from '../connect/paneContext'
 import { gridToLatLon } from '../../grid'
 import { fmtDistanceKm } from '../../units'
@@ -63,8 +66,8 @@ export function ReachPane({ ctx }: { ctx: PaneContext }) {
             : !has
               ? t('connect.reach.row.none')
               : r.skipKm === 0
-                ? t('connect.reach.row.noSkip', { outer: fmtDistanceKm(r.outerKm!, ctx.units) })
-                : t('connect.reach.row.ring', { skip: fmtDistanceKm(r.skipKm!, ctx.units), outer: fmtDistanceKm(r.outerKm!, ctx.units) })
+                ? t('connect.reach.row.noSkip')
+                : t('connect.reach.row.ring', { skip: fmtDistanceKm(r.skipKm!, ctx.units) })
           return (
             <li key={r.band} className={`reach-row${has ? '' : ' off'}${ctx.focusBand === r.band ? ' focused' : ''}`}>
               <button type="button" className="reach-band" aria-pressed={ctx.focusBand === r.band} onClick={() => ctx.toggleFocusBand(r.band)}>
