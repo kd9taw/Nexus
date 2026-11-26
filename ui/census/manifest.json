@@ -2867,6 +2867,7 @@
     {"section":"dxped","state":"capable","role":"button","name":"NeedBouvet Island 20m · Good","shortcut":"","count":1},
     {"section":"dxped","state":"capable","role":"button","name":"Needed — what you still need that's on the air now; single-click to QSY","shortcut":"","count":1},
     {"section":"dxped","state":"capable","role":"button","name":"Networks","shortcut":"","count":1},
+    {"section":"dxped","state":"capable","role":"button","name":"On the air too","shortcut":"","count":1},
     {"section":"dxped","state":"capable","role":"button","name":"Only what I need","shortcut":"","count":1},
     {"section":"dxped","state":"capable","role":"button","name":"Operate","shortcut":"","count":1},
     {"section":"dxped","state":"capable","role":"button","name":"POTA / SOTA — parks & summits: who's on now (hunt) + tag your activation","shortcut":"","count":1},
