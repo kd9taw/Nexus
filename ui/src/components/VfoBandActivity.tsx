@@ -223,7 +223,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
           className="vfo-act-lane"
           role="group"
           aria-label={`${t('phone.pane.bandActivity.title')}: ${count}`}
-          title={plan ? t(!sub && tuneEnabled === true ? 'bandStrip.track.title.tunable' : 'bandStrip.track.title', { band, lo: plan.lo.toFixed(3), hi: plan.hi.toFixed(3) }) : undefined}
+          title={!plan ? undefined : !sub && tuneEnabled === true ? t('bandStrip.track.title.tunable', { band, lo: plan.lo.toFixed(3), hi: plan.hi.toFixed(3) }) : t('bandStrip.track.title', { band, lo: plan.lo.toFixed(3), hi: plan.hi.toFixed(3) })}
           onKeyDown={onKey}
         >
           {groups.map((g) => {
