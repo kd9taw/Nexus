@@ -143,7 +143,7 @@ describe('Tempo stands in its board frame', () => {
     expect(f.querySelector('[data-widget="tempoBandActivity"] .right-rail')!.textContent, 'band activity is a board widget').toMatch(/Band Activity/)
   })
 
-  it('has no rail divider left over, as the operator ruled; the waterfall’s height is the head’s seam', async () => {
+  it('has no rail divider left over, as the operator ruled; the waterfall’s height is the head’s, changed in edit mode only', async () => {
     await mountTempo()
     expect(document.querySelector('.layout[data-three-pane]'), 'the three-pane screen is gone').toBeNull()
     // Tempo's own: the keep-alive cockpits behind it keep dividers of their own.
@@ -151,6 +151,8 @@ describe('Tempo stands in its board frame', () => {
     expect(names).not.toContain('stations panel width')
     expect(names).not.toContain('band activity panel width')
     expect(names).not.toContain('waterfall height')
-    expect(frame()!.querySelector('[role="separator"][aria-label="Waterfall and scope height"]'), 'the head seam').not.toBeNull()
+    // The head's divider is one only while the board is edited: on the operating screen its box is there, and no control.
+    expect(frame()!.querySelector(':scope > .board-head-seam'), 'the box of the head’s divider').not.toBeNull()
+    expect(names).not.toContain('Waterfall and scope height')
   })
 })
