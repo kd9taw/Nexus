@@ -2597,7 +2597,7 @@ export function CwCockpit({
     />
   )
   // The header's occasional controls, each one element: the header draws them inline or behind its ⋯; the frame
-  // stands Split, the memories and Rec in its tuning row and the rotator in its strip.
+  // stands the memories and Rec in its tuning row and the rotator and Split in its strip.
   const memoryEl = (
     <>
       {onRecallMemory && (
@@ -3295,9 +3295,6 @@ export function CwCockpit({
   const tuningPane = framed && (
     <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
-      {/* SPLIT, right after XIT (the operator's ruling, 2026-11-25): the same element and the same handlers as it
-          had in the strip. It keys nothing; the row it rides in is in every head and no ⊞ Panels tick hides it. */}
-      {splitEl}
       <div className="radio-tune-end">
         <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
         {memoryEl}
@@ -3347,7 +3344,7 @@ export function CwCockpit({
   // The head (the radio's controls, the readouts, the scope) and the panes are the board's widgets; the strip and the
   // dock are this cockpit's own, on the same handlers as the cockpit below. Each frame pane is the element built above
   // for the pane region (radioFrame): the same JSX and the same handlers, placed by the board instead of the region.
-  // In the frame Split stands in the tuning row, after XIT, and the keyer back-end, the macro profile and the log form in the dock,
+  // In the frame Split stands in the strip, and the keyer back-end, the macro profile and the log form in the dock,
   // beside the keys and the send line, because each decides what keys the rig, where, or what it sends (the log
   // form's Enter sends a message while a contest runs).
   const framePanes: RadioFramePanes = {
@@ -3398,7 +3395,7 @@ export function CwCockpit({
           renderWidget={(ctx) => renderRadioWidget(ctx, 'cw')}
           tabLabel={radioTabLabel}
           onHeadFill={setHeadFill}
-          strip={renderTxStrip(undefined, { tail: <FrameWide>{rotorEl}</FrameWide> })}
+          strip={renderTxStrip(splitEl, { tail: <FrameWide>{rotorEl}</FrameWide> })}
           dock={
             // THE DOCK, TWO HALF ROWS OF ONE HEIGHT (cockpit-panes.css `.radio-dock-cw`): the macro keys over the send
             // line (the keep row) on the left, the log line on the right at both rows' height. The keyer back-end and

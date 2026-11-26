@@ -171,21 +171,6 @@
   padding-left: 10px;
   border-left: 1px solid var(--border-soft);
 }
-/* SPLIT IN THE ROW (right after the tuning strip): one width whatever the radio says. The row is in the head, whose
-   height may not move with the radio (Stop TX stands right under it), and the "no rig control" word beside a dead
-   Split would widen it and could break the row onto another line. So that word is here for a screen reader only
-   (the visually-hidden box); on screen the three buttons are disabled like the tuning strip's own beside them, and
-   each says why on hover. */
-.radio-tune.panel > .ph-split > .ph-unavail {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 /* Spot's button carries the old header's push to the far end; in this group it stands in its place. */
 .radio-tune-end > .cockpit-popout {
   margin-left: 0;

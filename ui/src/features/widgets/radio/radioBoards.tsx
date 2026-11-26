@@ -17,10 +17,8 @@
 //     activity leads the column right beside the decode, over the Spots list it summarises: always on screen from
 //     1100 px, never a tab, never the last column.
 //   · NO TRANSMIT CONTROL IS HERE. A board names widgets, and no widget id names a transmit control (the
-//     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Tune and
-//     Stop TX are the frame's own strip and dock, never a board's. Split (where the rig transmits; it keys nothing)
-//     is no widget either: the cockpit draws it inside the tuning row, which every head here holds at every width
-//     class and in every arrangement (components/radioScreen.test.tsx holds that), so no board can drop it.
+//     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
+//     Stop TX are the frame's own strip and dock, never a board's.
 //   · ONE FRAME PER WIDGET (`renderRadioWidget`): a frame pane and a widget that draws its own frame are drawn bare;
 //     every other one is given the one box it stands in, `.board-pane`.
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take.

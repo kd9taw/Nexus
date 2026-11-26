@@ -14,8 +14,7 @@
 //     never a control with no handler behind it.
 //   · NOTHING HERE TRANSMITS OR STOPS A TRANSMISSION. The panes a cockpit may hand over are the ones that never
 //     key (`RADIO_FRAME_PANES`, each registered `transmits: 'never'`): PTT, Lock, the voice keyer, the CW keys
-//     and send line, VOX, Tune and Stop TX are the frame's own strip and dock and have no id here. Split has no
-//     id here either: it rides in the tuning row's element, after the tuning strip, and is not a pane.
+//     and send line, VOX, Split, Tune and Stop TX are the frame's own strip and dock and have no id here.
 //   · A widget the frame does not hand over (the self-fed readouts: the meters, the filter shape, the band plan)
 //     draws as it does anywhere (radioBoards `renderRadioWidget`), in the one box a host draws round it.
 //
