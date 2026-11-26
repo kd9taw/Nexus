@@ -140,6 +140,11 @@ describe('the slot timing on the screens with no cockpit', () => {
       expect(fit.asked[fit.asked.length - 1], view).toBe(levels)
       cleanup()
     }
+    // …and that fold is from md only: below it the row takes the lines it needs, as it always has.
+    document.documentElement.dataset.viewport = 'sm'
+    bars('cw')
+    expect(fit.asked[fit.asked.length - 1]).toBe(0)
+    cleanup()
   })
 })
 

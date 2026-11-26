@@ -908,7 +908,11 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // menu (which lists every board, ticked), after everything else has folded. The row stands over the transmit strip,
   // so it must never take a second line: FT's did at 1366 px in Italian and Russian with the gear already in Help.
   const rowFolds = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
-  const boardsLevel = screen?.boardTools ? rowFolds + 1 : null
+  // FROM md ONLY. Below it the row takes the lines it needs, as it always has, and the frames under it are sized
+  // for that: folding there made the row a line shorter, and at 1536×864 at 175 % CW's frame then stood exactly on
+  // its dock's fold threshold, so Stop TX stood in one place as the screen opened and in another after any change
+  // (radioframe probe).
+  const boardsLevel = screen?.boardTools && viewportAtLeast(vc, 'md') ? rowFolds + 1 : null
   // (The sheet keys the row's other folds on the level's number, so the row's `data-fit` stops at `rowFolds` and
   // this fold has an attribute of its own.)
   const fitMax = boardsLevel ?? rowFolds
