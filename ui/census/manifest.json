@@ -10180,6 +10180,7 @@
     {"section":"settings","state":"capable › tab: Appearance","role":"checkbox","name":"Highlight On my watch list","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"checkbox","name":"Show the 3-D globe above the Logbook","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"combobox","name":"Announce decodes (screen reader)","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: Appearance","role":"combobox","name":"Date format","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"combobox","name":"FT8 and FT4","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"combobox","name":"Phone, CW, RTTY and SSTV","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Appearance","role":"input","name":"Colour for CQ","shortcut":"","count":1},
