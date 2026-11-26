@@ -9131,6 +9131,8 @@ export const ZH: PartialCatalog = {
   "settings.connectStation.hint": "在本网络上查找你的台站，或在你登录 Nexus Remote 账户后经互联网接入。F11 可切换全屏与恢复窗口，画面上按 Esc 仍会停止发射。",
   "settings.connectStation.failed": "Nexus 无法打开“连接到我的台站”窗口。请重试。",
   "settings.digital.legend": "FT8 和 FT4",
+  "settings.digital.transmit.title": "发射与通联顺序",
+  "settings.digital.autoCq.title": "自动 CQ 与呼叫者选择",
   "settings.digital.logging.title": "记录行为",
   "settings.digital.autoLog.label": "自动记录 QSO",
   "settings.digital.autoLog.hint": "自动把每次完成的联络记入 ADIF 日志。你通过点击对方 RR73 或 RRR 发起的联络没有交换报告，绝不会自动记录：它会在弹窗中等待你确认。",

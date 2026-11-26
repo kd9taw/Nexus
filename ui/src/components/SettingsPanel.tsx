@@ -9555,10 +9555,11 @@ export function SettingsPanel({
                 TX, the CQ budget, the blocked-caller list and the best-caller pick. (The tune
                 timeout moved to Radio ▸ Transmit limits, #487.) Every label, hint and accessible name in them moves in its own batch with
                 the stop-line sweeps re-run, deliberately, because WSJT-X parity here is a
-                compatibility contract that cannot be checked in CI. Everything BELOW them —
+                compatibility contract that cannot be checked in CI. Only the two group
+                headings are in the catalog. Everything BELOW them —
                 Logging Behavior, Decoder, Station Housekeeping — is in the catalog. */}
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">Transmit &amp; Sequencing</span>
+              <span className="settings-featgroup-title">{t('settings.digital.transmit.title')}</span>
               <div className="settings-grid">
                 <div className="settings-field">
                   <label className="settings-toggle">
@@ -9679,7 +9680,7 @@ export function SettingsPanel({
             </div>
 
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">Auto-CQ &amp; Caller Selection</span>
+              <span className="settings-featgroup-title">{t('settings.digital.autoCq.title')}</span>
               <div className="settings-grid">
                 <div className="settings-field">
                   <label>

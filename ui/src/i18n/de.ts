@@ -6706,6 +6706,8 @@ export const DE: PartialCatalog = {
   "settings.transmit.freedv.heard.label": "Von FreeDV gehörte Rufzeichen",
   "settings.transmit.freedv.heard.hint": "Listet die Rufzeichen, die FreeDV dekodiert (ab FreeDV 2.4), im FreeDV-Bereich des Phone-Bildschirms. Nur FreeDV auf diesem Computer wird gehört. Windows fragt eventuell einmal, ob Nexus das Netzwerk verwenden darf.",
   "settings.digital.legend": "FT8 und FT4",
+  "settings.digital.transmit.title": "Senden & Ablaufsteuerung",
+  "settings.digital.autoCq.title": "Auto-CQ & Anruferauswahl",
   "settings.digital.logging.title": "Verhalten beim Loggen",
   "settings.digital.autoLog.label": "QSOs automatisch loggen",
   "settings.digital.autoLog.hint": "Trägt jedes abgeschlossene QSO von selbst ins ADIF-Logbuch ein. Ein QSO, das Sie mit einem Klick auf das RR73 oder RRR der Gegenstation begonnen haben, tauscht keine Rapporte aus und wird nie von selbst geloggt: Es wartet im Fenster auf Ihre Bestätigung.",

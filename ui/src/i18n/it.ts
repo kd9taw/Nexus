@@ -9561,6 +9561,8 @@ export const IT: PartialCatalog = {
   "settings.connectStation.hint": "Trova la tua stazione su questa rete, oppure la raggiunge via internet quando accedi con il tuo account Nexus Remote. F11 passa la finestra a schermo intero e ritorno, ed Esc sull'immagine ferma comunque la trasmissione.",
   "settings.connectStation.failed": "Nexus non è riuscito ad aprire la finestra Connetti alla mia stazione. Riprova.",
   "settings.digital.legend": "FT8 e FT4",
+  "settings.digital.transmit.title": "Trasmissione e sequenza",
+  "settings.digital.autoCq.title": "Auto-CQ e scelta del corrispondente",
   "settings.digital.logging.title": "Comportamento della registrazione",
   "settings.digital.autoLog.label": "Registra automaticamente i QSO",
   "settings.digital.autoLog.hint": "Registra da solo ogni collegamento completato nel log ADIF. Un collegamento che hai aperto cliccando il suo RR73 o RRR non scambia rapporti e non viene mai registrato da solo: attende la tua conferma nel popup.",

@@ -9642,6 +9642,8 @@ export const RU: PartialCatalog = {
   "settings.connectStation.hint": "Находит вашу станцию в этой сети или подключается к ней через интернет, если вы вошли в учётную запись Nexus Remote. F11 переключает окно в полноэкранный режим и обратно, а Esc над изображением по-прежнему останавливает передачу.",
   "settings.connectStation.failed": "Nexus не смог открыть окно «Подключиться к моей станции». Попробуйте ещё раз.",
   "settings.digital.legend": "FT8 и FT4",
+  "settings.digital.transmit.title": "Передача и последовательность",
+  "settings.digital.autoCq.title": "Авто-CQ и выбор корреспондента",
   "settings.digital.logging.title": "Поведение при ведении журнала",
   "settings.digital.autoLog.label": "Автозапись QSO",
   "settings.digital.autoLog.hint": "Автоматически записывать каждую завершённую связь в журнал ADIF. Связь, начатая щелчком по RR73 или RRR корреспондента, проходит без обмена рапортами и сама не записывается: она ждёт вашего подтверждения в окне.",

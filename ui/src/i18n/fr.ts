@@ -7948,6 +7948,8 @@ export const FR: PartialCatalog = {
   "settings.digital.journeyStreak.hint": "Désactivé par défaut. Un compteur discret de « semaines sur l'air » sur le tableau Journey — jamais une série quotidienne, jamais de pénalité si vous faites une pause.",
   "settings.digital.journeyStreak.label": "Journey — suivre une série hebdomadaire",
   "settings.digital.legend": "FT8 et FT4",
+  "settings.digital.transmit.title": "Émission et séquencement",
+  "settings.digital.autoCq.title": "Auto-CQ et choix du correspondant",
   "settings.digital.logging.title": "Comportement du journal",
   "settings.digital.passband.high": "F haute",
   "settings.digital.passband.high.aria": "F haute du décodeur (Hz)",

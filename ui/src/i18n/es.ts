@@ -7948,6 +7948,8 @@ export const ES: PartialCatalog = {
   "settings.digital.journeyStreak.hint": "Desactivado por defecto. Un contador tranquilo de “semanas en el aire” en el panel Journey — nunca una racha diaria, nunca un castigo por parar.",
   "settings.digital.journeyStreak.label": "Journey — llevar una racha semanal",
   "settings.digital.legend": "FT8 y FT4",
+  "settings.digital.transmit.title": "Transmisión y secuencia",
+  "settings.digital.autoCq.title": "Auto-CQ y selección de corresponsal",
   "settings.digital.logging.title": "Comportamiento del log",
   "settings.digital.passband.high": "F alta",
   "settings.digital.passband.high.aria": "F alta del decodificador (Hz)",

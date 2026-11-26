@@ -9865,8 +9865,8 @@ export const EN = {
 
   // ── Settings ▸ FT8 / FT4 ▸ FT8 and FT4 ────────────────────────────────────────────────────
   //
-  // ⚠️ TWO SUB-GROUPS OF THIS SECTION ARE MISSING FROM THIS FILE ON PURPOSE. "Transmit &
-  // Sequencing" and "Auto-CQ & Caller Selection" are the FT-mode TX / timing / QSO-management
+  // ⚠️ TWO SUB-GROUPS OF THIS SECTION ARE MISSING FROM THIS FILE ON PURPOSE, all but their
+  // headings. "Transmit & Sequencing" and "Auto-CQ & Caller Selection" are the FT-mode TX / timing / QSO-management
   // surface — the T/R period, the TX watchdog, disable-after-73, double-click-arms-TX, the
   // CQ budget, the blocked-caller list and the best-caller pick. Every label
   // and accessible name in them stays written in `SettingsPanel.tsx` until the transmit-path
@@ -9886,6 +9886,11 @@ export const EN = {
   // written here as the prose around them is, and re-pointing or grouping one (a decimal
   // comma, a thousands separator) would be an operating fault, not a cosmetic one.
   'settings.digital.legend': 'FT8 and FT4',
+
+  // The two FT-mode TX sub-groups' HEADINGS only. Each is a group title, not a control or an
+  // accessible name; the labels, hints and names under them stay written in the panel (above).
+  'settings.digital.transmit.title': 'Transmit & Sequencing',
+  'settings.digital.autoCq.title': 'Auto-CQ & Caller Selection',
 
   // Logging Behavior. "Prompt me to log QSO" is the WSJT-X checkbox this one mirrors, quoted
   // from that program's interface; RRR / RR73 / 73 are the messages themselves.

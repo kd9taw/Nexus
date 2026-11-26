@@ -9133,6 +9133,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.connectStation.hint": "在本網路上查詢你的台站，或在你登入 Nexus Remote 帳戶後經網際網路接入。F11 可切換全螢幕與恢復視窗，畫面上按 Esc 仍會停止發射。",
   "settings.connectStation.failed": "Nexus 無法開啟「連線到我的台站」視窗。請重試。",
   "settings.digital.legend": "FT8 與 FT4",
+  "settings.digital.transmit.title": "發射與通聯順序",
+  "settings.digital.autoCq.title": "自動 CQ 與呼叫者選擇",
   "settings.digital.logging.title": "記錄行為",
   "settings.digital.autoLog.label": "自動記錄 QSO",
   "settings.digital.autoLog.hint": "自動把每次完成的聯絡記入 ADIF 日誌。你透過點選對方 RR73 或 RRR 發起的聯絡沒有交換報告，絕不會自動記錄：它會在彈窗中等待你確認。",

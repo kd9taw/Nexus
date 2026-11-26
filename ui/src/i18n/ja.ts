@@ -6165,6 +6165,8 @@ export const JA: PartialCatalog = {
   "settings.transmit.freedv.heard.label": "FreeDVが受信したコールサイン",
   "settings.transmit.freedv.heard.hint": "FreeDVがデコードしたコールサイン（FreeDV 2.4以降）をPhone画面のFreeDVペインに一覧表示します。このコンピューターのFreeDVだけを受信します。WindowsがNexusのネットワーク使用を一度確認することがあります。",
   "settings.digital.legend": "FT8 と FT4",
+  "settings.digital.transmit.title": "送信とシーケンス",
+  "settings.digital.autoCq.title": "自動CQと応答局の選択",
   "settings.digital.logging.title": "ログ記録の動作",
   "settings.digital.autoLog.label": "QSOを自動記録",
   "settings.digital.autoLog.hint": "完了した交信を自動でADIFログブックに記録します。相手のRR73またはRRRをクリックして始めた交信はレポートを交換しないため自動では記録されず、ポップアップで確認を待ちます。",
