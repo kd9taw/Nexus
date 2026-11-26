@@ -38,7 +38,6 @@ function machine(over: Partial<FtTxMachine> = {}): FtTxMachine {
     nextIndex: null,
     txWorksNobody: false,
     doTx: vi.fn(),
-    refuseMalformedCq: vi.fn(),
     handleGenerate: vi.fn(),
     clearDx: vi.fn(),
     clearDxAndContact: vi.fn(),

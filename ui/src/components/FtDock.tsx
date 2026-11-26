@@ -5,7 +5,7 @@
 // WHAT THIS MODULE GUARANTEES
 //   · NOTHING SENT, NOR WHEN, CHANGES. Every control here calls the Tx1–Tx6 machine the cockpit runs (useFtTxMachine),
 //     with the guards TxPanel gives it: a row fires `doTx(n)`; Tx1–Tx5 are disabled with no DX call, on a tier that works
-//     nobody, or with no text; Tx6 is never disabled (it refuses a CQ outside WSJT-X's grammar itself); Tx5 and Tx6 are
+//     nobody, or with no text; Tx6 is never disabled (it is sent as typed; the station refuses what it cannot send); Tx5 and Tx6 are
 //     edited in place with TxPanel's limits; Tx6 is read-only while a contest's CQ stands in it. Log QSO is the strip's
 //     Log QSO (its handler, its disabled rule, its waiting count). Stop TX is not here: it is the strip's, and no
 //     control of the dock has a stop word.
