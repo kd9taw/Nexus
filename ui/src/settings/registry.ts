@@ -114,7 +114,22 @@ export interface SettingsSectionDef {
   /** True when a first-hour operator needs this to get on the air. Paired with `advanced`
    * by the rule test below: nothing needed in hour one may hide in a disclosure. */
   neededInHourOne?: boolean
+  /** The section's named groups, in render order, when it shows them as cards (the titled
+   * `.settings-featgroup`s directly inside its fieldset). Each is a place in the section list and a
+   * search result; registry.groups.test.tsx holds this list to what the panel draws. */
+  groups?: SettingsGroupDef[]
 }
+
+/** A named group inside a section: a card of its own. Its id is `<section>--<slug of its label>`. */
+export interface SettingsGroupDef {
+  id: string
+  /** Plain-text form of the group's title as the panel draws it in English. */
+  label: string
+}
+
+/** A section's groups from their labels, each id `<section>--<slug>`. */
+const groups = (section: string, ...labels: string[]): SettingsGroupDef[] =>
+  labels.map((label) => ({ id: `${section}--${sectionSlug(label)}`, label }))
 
 /**
  * Every named section of the Settings panel, in render order within its tab.
@@ -129,6 +144,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'operator-radio',
     label: 'Operator & Radio',
     tab: 'station',
+    groups: groups('operator-radio', 'My station profiles'),
     neededInHourOne: true,
     // Units (#248) lives here because it is app-wide: distances, temperature and wind speed.
     keywords: ['callsign', 'call sign', 'grid', 'maidenhead', 'locator', 'license', 'licence',
@@ -238,6 +254,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'audio',
     label: 'Audio',
     tab: 'radio',
+    groups: groups('audio', 'Computer microphone (Phone)'),
     neededInHourOne: true,
     keywords: ['sound card', 'soundcard', 'audio device', 'input', 'output', 'codec', 'mic',
       'microphone', 'speaker', 'usb audio', 'cm108', 'dax', 'tx level', 'rx gain', 'drive',
@@ -341,6 +358,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     // exists. The id is a public name and stays; the old heading's slug is in SECTION_ALIASES.
     label: 'FT8 and FT4',
     tab: 'ft',
+    groups: groups('digital-ft8-ft4', 'Transmit & Sequencing', 'Auto-CQ & Caller Selection', 'Logging Behavior', 'Decoder', 'Station Housekeeping'),
     neededInHourOne: true,
     // `tune` is here for Tune power, in this section's "Transmit & Sequencing" group. The Tune
     // timeout's own words (`tune timeout`, `tuner`…) moved to `transmit-limits` with it (#487).
@@ -407,6 +425,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'phone',
     label: 'Phone (SSB / FM)',
     tab: 'phone',
+    groups: groups('phone', 'Mode', 'Microphone'),
     neededInHourOne: true,
     keywords: ['ssb', 'usb', 'lsb', 'voice', 'fm', 'repeater', 'shift', 'offset', 'ctcss',
       'pl tone', 'tone', 'mic', 'microphone', 'voice keyer'],
@@ -415,6 +434,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'cw',
     label: 'CW',
     tab: 'cw',
+    groups: groups('cw', 'Keyer', 'Macros (F-key profiles)'),
     neededInHourOne: true,
     keywords: ['morse', 'keyer', 'winkeyer', 'paddle', 'straight key', 'wpm', 'speed',
       'sidetone', 'pitch', 'keyline', 'f-key', 'macro', 'iambic',
@@ -428,6 +448,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'rtty',
     label: 'RTTY',
     tab: 'keyboard',
+    groups: groups('rtty', 'Keying', 'Signal', 'Auto call'),
     keywords: ['rtty', 'baudot', 'fsk', 'afsk', 'shift', 'baud', '45.45', '50 baud', '170', 'reverse',
       'mark', 'space', 'low tone', 'tone pair', '1275', '2125', 'sideband', 'usb', 'lsb', 'upside down', 'auto arm', 'start receiving', 'not decoding', 'macro',
       // #304 asked for a "timer" and neither the control nor this section is called one.
@@ -444,6 +465,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'psk',
     label: 'PSK',
     tab: 'keyboard',
+    groups: groups('psk', 'JTTY'),
     keywords: ['psk31', 'psk63', 'bpsk', 'varicode', 'keyboard', 'ragchew', 'warble', '14.070',
       'afc', 'auto arm', 'start receiving', 'narrow band', 'digipan',
       // JTTY, the Keyboard section's other modem, keeps its one setting here.
@@ -453,6 +475,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'js8',
     label: 'JS8',
     tab: 'js8',
+    groups: groups('js8', 'Speed & receiving', 'Frequencies', 'Automatic transmissions', 'Station text', 'Sending', 'Composing', 'Spotting and APRS-IS', 'Lists and marks', 'Sounds', 'Colours and fonts', 'JS8Call API'),
     keywords: ['js8', 'js8call', 'heartbeat', 'hb', 'autoreply', 'relay', 'inbox',
       'store and forward', 'slow', 'normal', 'fast', 'turbo', 'js8 40', 'js8 60', 'ultra', '7.078', '14.078',
       'cq message', 'reply message', 'saved messages', 'macros', 'send at once', 'immediately transmit',
@@ -475,6 +498,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'sstv',
     label: 'SSTV',
     tab: 'sstv',
+    groups: groups('sstv', 'Receiving', 'Transmitting'),
     // 'fsk id' and its neighbours are the words an operator types looking for the
     // callsign burst (#FSK-ID) — it is a toggle inside this section, not a section of
     // its own, so search has to reach it through these. 'wraase' and 'pasokon' likewise
@@ -488,6 +512,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'aprs',
     label: 'APRS',
     tab: 'aprs',
+    groups: groups('aprs', 'Over the air', 'APRS-IS (internet feed)'),
     keywords: ['aprs', 'aprs-is', 'igate', 'beacon', 'symbol', 'digipeater', 'path', 'wide1-1',
       'ssid', 'position', 'weather', 'packet', 'tnc', '144.390', '144.800', 'channel',
       'frequency', 'comment', 'symbol table', 'over the air'],
@@ -557,6 +582,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'callbook',
     label: 'Callbook lookups',
     tab: 'logbook',
+    groups: groups('callbook', 'QRZ', 'HamQTH', 'Callbook cache'),
     neededInHourOne: true,
     keywords: ['qrz', 'qrz lookup', 'qrz xml', 'qrz password', 'qrz username', 'hamqth', 'callook',
       'callook.info', 'name lookup', 'autofill', 'name and grid', 'callbook cache', 'lookup cache',
@@ -609,6 +635,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'integrations-feeds',
     label: 'Integrations & Feeds',
     tab: 'services',
+    groups: groups('integrations-feeds', 'Local APIs & Loggers', 'Spot Sources', 'Propagation'),
     keywords: ['wsjt-x', 'udp', 'gridtracker', 'jtalert', 'hrd', 'ham radio deluxe', 'psk',
       'accept requests', 'other computers', 'another computer', 'reply', 'free text',
       'pskreporter', 'cluster', 'rbn', 'reverse beacon', 'spot source', 'cluster node',
@@ -648,6 +675,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'confirmations',
     label: 'Confirmations',
     tab: 'services',
+    groups: groups('confirmations', 'LoTW', 'eQSL', 'QRZ', 'ClubLog', 'HRDLog', 'World Radio League', 'RepeaterBook', 'Cloudlog / Wavelog'),
     neededInHourOne: true,
     keywords: ['lotw', 'eqsl', 'qrz', 'clublog', 'club log', 'hrdlog', 'cloudlog', 'wavelog',
       'hamqth', 'qsl', 'upload', 'auto-upload', 'password', 'api key', 'credential', 'login',
@@ -875,6 +903,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'features',
     label: 'Features',
     tab: 'app',
+    groups: groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA'),
     // Not 'contest mode': the switch is on the Contesting tab (`field-day`) and the Contest
     // screen only, so a search for it lands there.
     keywords: ['sections', 'enable', 'disable', 'turn off', 'hide', 'profile', 'goal',
@@ -1017,6 +1046,8 @@ export interface SettingsTarget {
   tab: SettingsTabId
   /** A `SETTINGS_SECTIONS` id. The panel scrolls it into view and expands it if collapsed. */
   section?: string
+  /** One of that section's named groups (`groups`): the panel scrolls to its card. */
+  group?: string
 }
 
 const norm = (s: string) => s.trim().toLowerCase()
@@ -1060,8 +1091,25 @@ export function sectionsForTab(tab: SettingsTabId): SettingsSectionDef[] {
  * A stale pointer MUST degrade to a landing, never to a dead end — that is the whole reason
  * the alias tables exist.
  */
+/** `target` with the group of its section (or, with no section, of its tab's sections) that `words`
+ *  names, if any: "JS8 ▸ Lists and marks" lands on that card. */
+function withGroup(target: SettingsTarget, words: string | undefined): SettingsTarget {
+  if (!words) return target
+  const pool = target.section ? SETTINGS_SECTIONS.filter((s) => s.id === target.section) : sectionsForTab(target.tab)
+  for (const s of pool) {
+    const g = s.groups?.find((x) => norm(x.label) === norm(words) || x.id === norm(words))
+    if (g) return { tab: s.tab, section: s.id, group: g.id }
+  }
+  return target
+}
+
 export function resolveTarget(raw: string): SettingsTarget | null {
   if (!raw) return null
+  // A group by its own id ("js8--lists-and-marks").
+  for (const s of SETTINGS_SECTIONS) {
+    const g = s.groups?.find((x) => x.id === norm(raw))
+    if (g) return { tab: s.tab, section: s.id, group: g.id }
+  }
   // Strip a leading "Settings" and split on the separators the app and docs actually use.
   const parts = raw
     .split(/[▸>›»→]|->/)
@@ -1074,11 +1122,11 @@ export function resolveTarget(raw: string): SettingsTarget | null {
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]
     const bySectionId = sectionById(p)
-    if (bySectionId) return { tab: bySectionId.tab, section: bySectionId.id }
+    if (bySectionId) return withGroup({ tab: bySectionId.tab, section: bySectionId.id }, parts[i + 1])
     const bySectionLabel = SETTINGS_SECTIONS.find((s) => norm(s.label) === norm(p))
-    if (bySectionLabel) return { tab: bySectionLabel.tab, section: bySectionLabel.id }
+    if (bySectionLabel) return withGroup({ tab: bySectionLabel.tab, section: bySectionLabel.id }, parts[i + 1])
     const bySlug = SETTINGS_SECTIONS.find((s) => sectionSlug(s.label) === norm(p))
-    if (bySlug) return { tab: bySlug.tab, section: bySlug.id }
+    if (bySlug) return withGroup({ tab: bySlug.tab, section: bySlug.id }, parts[i + 1])
   }
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]
@@ -1090,9 +1138,9 @@ export function resolveTarget(raw: string): SettingsTarget | null {
         const sec = sectionsForTab(tab.id).find(
           (s) => norm(s.label) === norm(r) || s.id === norm(r),
         )
-        if (sec) return { tab: tab.id, section: sec.id }
+        if (sec) return withGroup({ tab: tab.id, section: sec.id }, rest[rest.indexOf(r) + 1])
       }
-      return { tab: tab.id }
+      return withGroup({ tab: tab.id }, rest[0])
     }
     const alias = TAB_ALIASES[norm(p)]
     if (alias) {
@@ -1122,6 +1170,8 @@ export function resolveTarget(raw: string): SettingsTarget | null {
 
 export interface SettingsHit {
   section: SettingsSectionDef
+  /** A named group of the section the query names (its card), when the hit is the group's. */
+  group?: SettingsGroupDef
   /** What actually matched — the UI shows it so a result never looks arbitrary ("Audio —
    * matched 'sound card'"). */
   matched: string
@@ -1208,7 +1258,23 @@ export function searchSettings(query: string, limit = 8): SettingsHit[] {
     hits.push({ section, matched, score })
   }
 
+  // The named groups, by their labels: "Lists and marks" lands on JS8's card. A group ranks under a
+  // section of the same words (a section's exact label scores 100, a group's 85), and only on its
+  // own label, never on its section's keywords (the section's own hit carries those).
+  for (const section of SETTINGS_SECTIONS) {
+    for (const group of section.groups ?? []) {
+      const label = fold(group.label)
+      const labelSquashed = squash(group.label)
+      const qs = squash(query)
+      let score = 0
+      if (label === q || labelSquashed === qs) score = 85
+      else if (label.startsWith(q)) score = 75
+      else if (label.includes(q) || labelSquashed.includes(qs)) score = 55
+      else continue
+      hits.push({ section, group, matched: group.label, score })
+    }
+  }
   return hits
-    .sort((a, b) => b.score - a.score || a.section.label.localeCompare(b.section.label))
+    .sort((a, b) => b.score - a.score || (a.group?.label ?? a.section.label).localeCompare(b.group?.label ?? b.section.label))
     .slice(0, limit)
 }

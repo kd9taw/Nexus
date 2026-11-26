@@ -893,6 +893,7 @@ export const EN = {
     'Nothing matches “{{query}}”. Try the words on the control — “sound card”, “COM port”, “WPM”.',
   // `{{term}}` is a registry keyword — data, not prose. Never translated at this call site.
   'settings.search.matched': 'matched “{{term}}”',
+  'settings.search.inSection': 'in {{section}}',
   // #343. "⊞ Panels" and "TX Meters" are the menu's and the pane's own names in this locale.
   'settings.search.panelHint.txMeters':
     'Meters are not a setting: on the FT8, Phone and CW screens, ⊞ Panels ▸ TX Meters shows power, ALC, SWR and compression.',
@@ -8356,6 +8357,13 @@ export const EN = {
   'settings.tabs.app': 'App',
   'settings.tabs.weaksignal': 'Weak-signal',
   'settings.tabs.keyboard': 'Keyboard modes',
+  'settings.sections.aria': 'Sections of this tab',
+  'settings.status.aria': 'Status',
+  // The tab list's four groups: lines over the tabs, not tabs (no link lands on one).
+  'settings.tabs.group.station': 'Station',
+  'settings.tabs.group.modes': 'Modes',
+  'settings.tabs.group.logging': 'Logging',
+  'settings.tabs.group.program': 'Nexus',
 
   // Backup & reset, on the App tab. `<em>` marks the OLD location in the note — an operator who knew where these
   // used to be needs to be told they moved, once, rather than left to hunt.
@@ -8584,6 +8592,7 @@ export const EN = {
   'settings.radios.editingNote':
     "<b>Editing {{name}}</b> — not your operating radio. <b>Save</b> writes only this radio's CAT / audio config; your active radio and station-wide settings are untouched.",
   'settings.radios.name.placeholder': 'Radio name',
+  'settings.radios.name.aria': 'Name of this radio',
   'settings.radios.active.badge': 'Active',
   'settings.radios.active.title': 'Your operating radio.',
   'settings.radios.editing.badge': 'Editing',
