@@ -904,7 +904,14 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const txLevels = !!screen?.txCluster && viewportAtLeast(vc, 'md')
   const hasGear = !!c?.onOpenSettings && c.view !== 'settings'
   const gearLevel = txLevels ? ROW_FIT.gearInHelp : ROW_FIT_PLAIN.gearInHelp
-  const fitMax = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
+  // THE ROW'S LAST FOLD, where a screen has a board control: its factory segments leave the line for the control's
+  // menu (which lists every board, ticked), after everything else has folded. The row stands over the transmit strip,
+  // so it must never take a second line: FT's did at 1366 px in Italian and Russian with the gear already in Help.
+  const rowFolds = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
+  const boardsLevel = screen?.boardTools ? rowFolds + 1 : null
+  // (The sheet keys the row's other folds on the level's number, so the row's `data-fit` stops at `rowFolds` and
+  // this fold has an attribute of its own.)
+  const fitMax = boardsLevel ?? rowFolds
   const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, fitMax)
   if (!c || !screen) return null
   if (!screen.row) return null
@@ -920,7 +927,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const gearInMenu = gearHome !== undefined && fit >= gearLevel
   const openGear = () => c.onOpenSettings?.(gearHome ?? '')
   return (
-    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={fit}>
+    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={Math.min(fit, rowFolds)} data-boards-folded={boardsLevel != null && fit >= boardsLevel ? '' : undefined}>
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>

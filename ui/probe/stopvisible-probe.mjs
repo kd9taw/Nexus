@@ -596,7 +596,8 @@ const logReds = []
 let logControl = null
 if (process.env.STOPVIS_LOG !== '0') {
   const LOG_AT = [['auto', px(BELOW_FLOOR)], ['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)]]
-  for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) for (const [scale, size] of LOG_AT) {
+  // The prompt to log is the main window's (App asks it); a pop-out window draws none, so it is not opened there.
+  for (const [label, route] of VIEWS.filter(([l, r]) => wantViews.includes(l) && !r.startsWith('pop:'))) for (const [scale, size] of LOG_AT) {
     const r = await logCard(route, size, scale)
     const at = `${label} ${lab(size)} ${scale}`
     if (!r) { logReds.push(`prompt to log — ${at}: the prompt never drew`); console.log('RED ' + logReds.at(-1)); continue }

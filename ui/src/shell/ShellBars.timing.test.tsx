@@ -122,7 +122,7 @@ describe('the slot timing on the screens with no cockpit', () => {
     expect(repairClock).toHaveBeenCalledTimes(1)
   })
 
-  it('the row is fitted only where it carries the transmit buttons and the timing is drawn: from md up, never on a cockpit or an FT screen', () => {
+  it('the row’s timing folds only where it carries the transmit buttons and the timing is drawn: from md up, never on a cockpit or an FT screen (whose one fold is the board control’s)', () => {
     bars('logbook')
     expect(fit.asked[fit.asked.length - 1]).toBe(3)
     cleanup()
@@ -133,9 +133,11 @@ describe('the slot timing on the screens with no cockpit', () => {
       cleanup()
     }
     document.documentElement.dataset.viewport = 'md'
-    for (const view of ['operate', 'chat', 'cw', 'sats'] as View[]) {
+    // A cockpit's and an FT screen's row has no timing to fold. Where it carries a board control it has one fold of its
+    // own, the last: the control's factory segments into its menu, so the row over the transmit strip never wraps.
+    for (const [view, levels] of [['operate', 1], ['chat', 1], ['cw', 1], ['sats', 0]] as Array<[View, number]>) {
       bars(view)
-      expect(fit.asked[fit.asked.length - 1], view).toBe(0)
+      expect(fit.asked[fit.asked.length - 1], view).toBe(levels)
       cleanup()
     }
   })

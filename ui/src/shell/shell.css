@@ -890,3 +890,8 @@
 .shell-row .board-tools .board-menu-btn {
   position: relative;
 }
+/* …and the row's last fold (ShellBars `data-boards-folded`): the factory boards' segments leave the line for the
+   control's menu, which lists every board with its tick. */
+.shell-row[data-boards-folded] .board-tools .cockpit-layout-toggle {
+  display: none;
+}
