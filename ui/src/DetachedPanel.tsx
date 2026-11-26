@@ -28,6 +28,7 @@ import { setPopupCorner } from './features/popupCorner'
 import { announceMarkersChanged, entryCall, markHere, markerRefusal, MARKERS_CHANGED_KEY } from './features/freqMarkers'
 import { pollSingleFlight } from './singleFlight'
 import { WSPR_WATERFALL_WINDOW, markerWidthHz } from './waterfall'
+import { useRadioOnAir } from './features/widgets/boardLocks'
 import { isOnAir } from './types'
 import type {
   AppSnapshot,
@@ -273,6 +274,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   useTextSize()
   useMotion()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
+  // No board of any place changes under a transmission, whatever this window draws (features/widgets/boardLocks).
+  useRadioOnAir(snap ? isOnAir(snap.radio) : false)
   // The self-fed panes' slices of this window: the FT screen stages its own below, where it has the
   // values, as App does in the main window (features/selfFed/sliceStore, the pattern's rule for a
   // host other than App). Committed after each render; a window that stages nothing commits nothing.

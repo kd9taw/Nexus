@@ -102,6 +102,9 @@ interface HandleProps {
   reset: () => void
   /** Begin a drag, or null when there is nothing to drag (a hidden, zero-size box). */
   drag: (e: ReactPointerEvent<HTMLDivElement>) => SeamDrag | null
+  /** Esc cancels a drag in flight (a divider that asks for it: the board head's). The key is only read: it is not
+   *  prevented or stopped, so it still halts a transmission as it does everywhere. */
+  escCancels?: boolean
 }
 
 function SeamHandle(h: HandleProps) {
@@ -135,6 +138,7 @@ function SeamHandle(h: HandleProps) {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', esc)
       document.body.classList.remove('resizing')
       inFlight.current = null
       d.done?.()
@@ -151,7 +155,11 @@ function SeamHandle(h: HandleProps) {
       end()
       d.restore()
     }
+    const esc = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key === 'Escape') cancel()
+    }
     document.body.classList.add('resizing')
+    if (h.escCancels) window.addEventListener('keydown', esc)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
@@ -760,11 +768,13 @@ export interface ValueSeamProps {
    *  started at, which is right for a host that always paints a size (the Tempo rails) and wrong
    *  for one whose default is NO value at all (a grid cockpit's log column). */
   onCancel?: () => void
+  /** Esc cancels a drag in flight, and is left to do everything else it does (see `HandleProps.escCancels`). */
+  escCancels?: boolean
   /** Accessible name. */
   label: string
 }
 
-function ValueSeam({ axis, className, value, min, max, grows, onPaint, onCommit, onReset, onCancel, label }: ValueSeamProps) {
+function ValueSeam({ axis, className, value, min, max, grows, onPaint, onCommit, onReset, onCancel, escCancels, label }: ValueSeamProps) {
   // The floor wins a disagreement: a pane the operator cannot grab back is worse than a ceiling
   // overrun on a window below the supported minimum.
   const hi = Math.max(min, max)
@@ -782,6 +792,7 @@ function ValueSeam({ axis, className, value, min, max, grows, onPaint, onCommit,
       grows={grows}
       commit={(v) => onCommit(clampV(v))}
       reset={onReset}
+      escCancels={escCancels}
       drag={(e) => {
         if (value == null) return null
         // Relative to where the drag started, in CSS px.

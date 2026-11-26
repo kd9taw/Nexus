@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
+import { useRadioOnAir } from './features/widgets/boardLocks'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
 import {
@@ -3355,6 +3356,8 @@ function App() {
   // for an operator who hears the TX state rather than sees it (operator, 2026-09-27).
   const prevTxRef = useRef<boolean | null>(null)
   const txNow = snap ? isOnAir(snap.radio) : false
+  // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
+  useRadioOnAir(txNow)
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {

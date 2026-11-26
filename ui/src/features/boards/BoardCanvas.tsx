@@ -326,7 +326,8 @@ function vhEff(): number {
 }
 
 /** The divider under the head, in edit mode: the head's fill height, in px on screen, asked for in em on release.
- *  It paints nothing while it is dragged: the head, and the transmit strip under it, move once, on the drop. */
+ *  It paints nothing while it is dragged: the head, and the transmit strip under it, move once, on the drop. Esc
+ *  cancels a drag in flight (and still halts): the release after it asks for nothing. */
 function HeadSeam({ em, cap, fontPx, onCommit }: { em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
   const min = HEAD_FILL_MIN_EM * fontPx
   const max = Math.max(min, cap * vhEff())
@@ -343,6 +344,7 @@ function HeadSeam({ em, cap, fontPx, onCommit }: { em: number; cap: number; font
       onCommit={(px: number) => onCommit(Math.round((px / fontPx) * 100) / 100)}
       onReset={() => onCommit(null)}
       onCancel={() => {}}
+      escCancels
       label={t('board.head.seam.label')}
     />
   )

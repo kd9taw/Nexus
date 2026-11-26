@@ -20,7 +20,8 @@
 //       step, a removal and its undo each leave Stop TX, the strip, the dock and the row where they were (the first
 //       of them makes the operator's own board from the factory board, which must move nothing either), and the
 //       steps did change the board;
-//   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; Delete on a cap changes no board.
+//   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; with the keyboard on a canvas panel's
+//       cap (asserted: the cap is focused by its key), Delete changes no board, and Esc halts and does not leave.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the caps put in the flow of their widgets must move Stop TX (a);
@@ -137,7 +138,10 @@ const HELPERS = (frame) => `(() => {
     // The keyboard on a canvas panel that can be removed (so not the radio line), by its key or the first one.
     focusCanvasCap: (key) => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((x) => x.querySelector('button') && !x.closest('[hidden]')); const c = caps.find((x) => x.dataset.editItem === key) ?? caps[0]; c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
     arrangement: () => fr().querySelector('.board-canvas').getAttribute('style') + '|' + [...fr().querySelectorAll('.board-canvas .board-widget')].map((w) => w.dataset.item + ':' + w.getAttribute('style')).join(','),
-    focusCap: () => { const c = [...fr().querySelectorAll('.board-edit-cap')].find((x) => x.querySelector('button') && !x.closest('[hidden]')); c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
+    // The keyboard on a cap, BY ITS KEY (data-edit-item), whether or not it offers a ✕ (on the air none does); with no
+    // key, the first that can be removed. Answers the key only where that cap HAS the focus: every caller checks it.
+    focusCap: (key) => { const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((x) => !x.closest('[hidden]')); const c = key ? caps.find((x) => x.dataset.editItem === key) : caps.find((x) => x.querySelector('button')); c?.focus({ preventScroll: true }); return c && document.activeElement === c ? c.dataset.editItem : null },
+    focused: () => document.activeElement?.classList?.contains('board-edit-cap') ? document.activeElement.dataset.editItem : null,
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
     board: () => fr().querySelector('.board-canvas')?.getAttribute('data-board') + '|' + [...fr().querySelectorAll('.board-widget')].map((w) => w.dataset.item).join(','),
   }
@@ -241,7 +245,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     }
     // (g) …and with the keyboard on a cap, in the same state: the same asks.
     if (frame === 'phone') {
-      await p.evaluate('window.__be.focusCap()')
+      if (!(await p.evaluate('window.__be.focusCap()'))) red(`${at}: the case is vacuous: no cap took the keyboard for the talk key`)
       const spaceEdit = await space()
       if (!spacePlain) red(`${at}: the case is vacuous: Space asked the radio for nothing outside edit mode`)
       if (spaceEdit !== spacePlain) red(`${at}: Space on a cap asked for [${spaceEdit}], and on the page before edit mode for [${spacePlain}]`)
@@ -258,8 +262,10 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (['ft', 'tempo', 'phone', 'cw'].includes(frame) && !/haltTx×1/.test(editEsc)) red(`${at}: Esc on a cap did not halt once: [${editEsc}]`)
     if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc left edit mode`)
     // (h) Edits in the canvas, from the keyboard: nothing of the transmit chrome moves.
+    let canvasKey = null
     {
       const target = await p.evaluate('window.__be.focusCanvasCap()')
+      canvasKey = target
       let changed = 0
       const steps = [['a width step', 'ArrowRight', 'ArrowRight', 39, 8], ['a width step back', 'ArrowLeft', 'ArrowLeft', 37, 8], ['a height step', 'ArrowDown', 'ArrowDown', 40, 8], ['a removal', 'Delete', 'Delete', 46, 0], ['its undo', 'z', 'KeyZ', 90, 2]]
       for (const [what, k, code, vk, mods] of target ? steps : []) {
@@ -286,9 +292,18 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (air.caps.withX) red(`${at}: ${air.caps.withX} caps offer a ✕ on the air`)
     if (air.seam) red(`${at}: the head's divider is live on the air`)
     if (!air.stop.whole || !air.stop.top) red(`${at}: on the air in edit mode Stop TX is ${!air.stop.whole ? 'not whole in the window' : 'covered'}`)
-    await p.evaluate('window.__be.focusCap()')
+    // The keyboard on a canvas panel's cap, by its key: the one the canvas edits above were made on.
+    const airKey = canvasKey ? await p.evaluate(`window.__be.focusCap(${JSON.stringify(canvasKey)})`) : null
+    if (!airKey || airKey !== canvasKey) red(`${at}: the case is vacuous: on the air no cap took the keyboard (asked for "${canvasKey}", got "${airKey}")`)
     await p.key('Delete', 'Delete', 46)
-    if ((await p.evaluate('window.__be.board()')) !== board) red(`${at}: Delete on a cap changed the board on the air`)
+    if ((await p.evaluate('window.__be.board()')) !== board) red(`${at}: Delete on the cap of "${airKey}" changed the board on the air`)
+    if ((await p.evaluate('window.__be.focused()')) !== airKey) red(`${at}: the keyboard left the cap of "${airKey}" on the air`)
+    // Esc on that cap, on the air: it halts, and edit mode is still on.
+    const a0 = await stops()
+    await p.key('Escape', 'Escape', 27)
+    const airEsc = delta(a0, await stops())
+    if (!/haltTx×1/.test(airEsc)) red(`${at}: on the air, Esc on the cap of "${airKey}" did not halt once: [${airEsc}]`)
+    if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: on the air, Esc left edit mode`)
     await p.evaluate('globalThis.__push({ transmitting: false })')
     await sleep(400)
     // Done: everything where it was.
@@ -298,7 +313,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (await p.evaluate('window.__be.editing()')) red(`${at}: Done did not leave edit mode`)
     const after = await p.evaluate('window.__be.boxes()')
     for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], after[part])) red(`${at}: after edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(after[part])}`)
-    console.log(`${at}: ${caps.n} caps; Stop TX ${fmt(inEdit.stop)}; Done ${fmt(done.box)}; Esc asks [${editEsc}]`)
+    console.log(`${at}: ${caps.n} caps; Stop TX ${fmt(inEdit.stop)}; Done ${fmt(done.box)}; Esc asks [${editEsc}], on the air on "${airKey}" [${airEsc}]`)
   } finally {
     await p.close()
   }

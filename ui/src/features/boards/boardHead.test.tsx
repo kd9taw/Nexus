@@ -211,6 +211,38 @@ describe('the frame draws its head above the strip', () => {
     expect(screen.queryByRole('separator')).toBeNull()
   })
 
+  it('Esc cancels a drag of the head’s divider in flight, and is not swallowed: the release after it asks for nothing', () => {
+    windowClass('lg')
+    const headFill = vi.fn()
+    render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={renderWidget} headDivider />)
+    act(() => setBoardEditApi(editApi({ headFill })))
+    const seam = screen.getByRole('separator')
+    // jsdom lays nothing out: the divider's box is given a size so there is something to drag.
+    seam.getBoundingClientRect = () => ({ x: 0, y: 200, left: 0, top: 200, right: 800, bottom: 208, width: 800, height: 8, toJSON: () => ({}) })
+    const drag = () => {
+      fireEvent.pointerDown(seam, { button: 0, clientX: 100, clientY: 204, pointerId: 1 })
+      fireEvent.pointerMove(window, { clientX: 100, clientY: 260, pointerId: 1 })
+    }
+    // The control: a drag released asks for a height.
+    drag()
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 260, pointerId: 1 })
+    expect(headFill, 'the case is vacuous: a released drag asked for nothing').toHaveBeenCalledTimes(1)
+    headFill.mockClear()
+    drag()
+    const seen: boolean[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
+    window.addEventListener('keydown', onKey)
+    try {
+      expect(fireEvent.keyDown(document.body, { key: 'Escape' }), 'Esc was prevented').toBe(true)
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+    expect(seen, 'Esc did not reach the window’s own handlers').toEqual([false])
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 260, pointerId: 1 })
+    expect(headFill).not.toHaveBeenCalled()
+    expect(document.body.classList.contains('resizing')).toBe(false)
+  })
+
   it('a head of strips only has no fill row and no divider, edited or not', () => {
     windowClass('lg')
     const strips = <BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board({ head: { lg: { cols: 1, cells: [one(S1)] } } })} catalog={CATALOG} renderWidget={renderWidget} headDivider />

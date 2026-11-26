@@ -32,7 +32,7 @@ import { resetBoards } from './ownBoard.testkit'
 import { useBoardEdit, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
 import { isFactoryBoardId, widgetsOf, type Board } from '../features/boards/boardSchema'
 import { boardLibraryState, showBoard, useBoardInUse } from '../features/widgets/boardHost'
-import { __resetPlaceLocksForTests, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
+import { __resetPlaceLocksForTests, placeLock, setRadioOnAir, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
 
@@ -230,6 +230,40 @@ describe('nothing is applied on the air or under a contest’s lock, read when t
     act(() => setLock(null))
     act(() => line.action!())
     expect(widgetsOf(own()[0])).toContain(victim)
+  })
+})
+
+describe('a place this window no longer draws', () => {
+  it('is still locked while the radio is on the air: a removal’s Undo line pressed after Done and a change of screen changes no board (another window may be drawing it under the transmission)', () => {
+    const { before } = editingOwn()
+    const victim = widgetsOf({ layouts: own()[0].layouts })[1]
+    act(() => removeInBoardEdit(victim))
+    const line = lastToast()
+    const removed = library()
+    expect(removed).not.toBe(before)
+    act(() => leaveBoardEdit())
+    // The screen goes (an area click): nothing of this window answers for the place any more.
+    cleanup()
+    expect(placeLock('ft')).toBeNull()
+    act(() => setRadioOnAir(true))
+    expect(placeLock('ft')).toBe('air')
+    act(() => line.action!())
+    expect(library(), 'the line’s Undo changed a board while the radio was on the air').toBe(removed)
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setRadioOnAir(false))
+    expect(placeLock('ft')).toBeNull()
+    act(() => line.action!())
+    expect(widgetsOf(own()[0])).toContain(victim)
+  })
+
+  it('a screen’s own answer stands beside the radio’s: a contest’s lock is still a lock off the air, and on the air the answer is the air’s', () => {
+    render(<Screen />)
+    act(() => setLock('contest'))
+    expect(placeLock('ft')).toBe('contest')
+    act(() => setRadioOnAir(true))
+    expect(placeLock('ft')).toBe('air')
+    act(() => setRadioOnAir(false))
+    expect(placeLock('ft')).toBe('contest')
   })
 })
 

@@ -6,9 +6,12 @@
 //   · THE ANSWER IS THE ONE OF THE MOMENT IT IS ASKED. The screen writes its lock on every change of it (on the
 //     air, a running contest, neither); a reader calls `placeLock` when its button is pressed and never keeps the
 //     answer. So an action offered before a transmission began is refused once it has.
-//   · A PLACE NO SCREEN DRAWS HAS NO LOCK. A screen takes its answer away when it leaves; its board is then on no
-//     screen, so nothing above a transmit strip can change with it. (A screen kept mounted while hidden still
-//     answers, and its answer is still the radio's.)
+//   · THE RADIO ON THE AIR LOCKS EVERY PLACE, DRAWN HERE OR NOT. A screen takes its answer away when it leaves, but
+//     its board may be on ANOTHER window's screen (a pop-out) under the transmission, and the library is one for
+//     every window: so while the radio is on the air the answer for any place is `air`, whatever this window
+//     draws. The window's root says when the radio is (`useRadioOnAir`: App and a pop-out's own window, from the
+//     snapshot each already holds). Off the air, a place no screen of this window draws has no lock of its own
+//     (a contest's lock is the screen's own reading, and its Unlock is on that screen).
 import { useLayoutEffect } from 'react'
 
 /** Why boards cannot be switched or changed now, or null. */
@@ -17,9 +20,25 @@ export type BoardLock = 'air' | 'contest' | null
 const locks = new Map<string, Exclude<BoardLock, null>>()
 const listeners = new Set<() => void>()
 
-/** The place's lock now (see the header). */
+let radioOnAir = false
+
+/** The place's lock now (see the header): the air's first, then the screen's own. */
 export function placeLock(place: string): BoardLock {
-  return locks.get(place) ?? null
+  return radioOnAir ? 'air' : (locks.get(place) ?? null)
+}
+
+/** Whether the radio is on the air, as the window's root reads it. */
+export function setRadioOnAir(on: boolean): void {
+  if (radioOnAir === on) return
+  radioOnAir = on
+  for (const l of [...listeners]) l()
+}
+
+/** The window root's side: the radio's on-air state, for as long as the window lives. */
+export function useRadioOnAir(on: boolean): void {
+  useLayoutEffect(() => {
+    setRadioOnAir(on)
+  }, [on])
 }
 
 /** Told whenever any place's lock changes. */
@@ -47,4 +66,5 @@ export function usePlaceLock(place: string, lock: BoardLock): void {
 
 export function __resetPlaceLocksForTests(): void {
   locks.clear()
+  radioOnAir = false
 }
