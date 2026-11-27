@@ -36,6 +36,7 @@ import { BestTimesPane } from '../prop/BestTimesPane'
 import { radioModeOf } from '../../features/bestTimes'
 import { ReachPane, reachAnswer } from '../prop/ReachPane'
 import { RatePane, rateAnswer } from '../prop/RatePane'
+import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -968,6 +969,21 @@ export const PANES: PaneDef[] = [
     answer: (c) => rateAnswer(c),
     basis: 'measured',
     expert: (c) => (c.fieldDay ? <RatePane fieldDay={c.fieldDay} /> : null),
+  },
+  {
+    // AVAILABLE NOW — what the spots would add to the running contest: per band the stations not yet worked
+    // and the multipliers they would give, the richest band marked, and the stations that would add a
+    // multiplier (AvailablePane). It tunes and works nothing. With no contest running, or in a window with no
+    // spot list to lend, it returns no panel and the frame draws its one line.
+    id: 'contestMults',
+    get title() {
+      return t('connect.pane.contestMults.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.contestMults.basic'),
+    answer: availableAnswer,
+    basis: 'measured',
+    expert: (c) => (c.fieldDay && c.spotsFeed ? <AvailablePane ctx={c} /> : null),
   },
 ]
 

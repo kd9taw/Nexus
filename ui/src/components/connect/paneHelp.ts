@@ -62,6 +62,7 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   bestTimes: GRID,
   reach: GRID,
   contestRate: GRID,
+  contestMults: GRID,
 }
 
 /** The manual page for a pane, or null when the manual does not describe it. */

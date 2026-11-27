@@ -35,6 +35,8 @@ export const PANE_IDS = [
   'reach',
   // The contest's rate: is it holding, and its last two hours, off the running contest's log.
   'contestRate',
+  // Available now: what the spots would add to the running contest, band by band.
+  'contestMults',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

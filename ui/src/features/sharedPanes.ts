@@ -103,6 +103,9 @@ export const SHARED_PANES = [
   // The running contest's rate: a sentence, three figures and twelve bars of fixed height. Not on the hosted
   // page until the contest status it reads is checked there.
   { id: 'contestRate', pane: 'contestRate', role: 'content', remote: false },
+  // Available now: a small table and the stations that would add a multiplier, a list that grows and scrolls in
+  // its box. Not on the hosted page until the contest status it reads is checked there.
+  { id: 'contestMults', pane: 'contestMults', role: 'fill', weight: 1, remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))
