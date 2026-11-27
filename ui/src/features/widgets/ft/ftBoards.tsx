@@ -81,6 +81,26 @@ export const FT_CLASSIC_BOARD: Board = {
   },
 }
 
+/** THE SIMPLE LAYOUT'S FT BOARD (features/layout), a placeholder until Simple's own boards are drawn: WSJT-X's
+ *  two decode windows and nothing else, under the same head as the other two (so a switch to or from it moves
+ *  nothing above the transmit strip). The roster, the card, Needed on this band and Stations are one ⊞ Panels
+ *  tick away, and the first tick makes a board of the operator's own from it, as on any factory board. Unlike
+ *  Roster and Classic it is drawn AS IT IS: this window's panel record (Full's ticks) takes nothing off it and
+ *  puts nothing on it. Listed in both layouts; the stock board in Simple. */
+export const FT_SIMPLE_BOARD: Board = {
+  v: 1,
+  id: 'factory:ft-simple',
+  name: '',
+  frame: 'ft',
+  head: FT_HEAD,
+  headFill: FT_HEAD_FILL,
+  layouts: {
+    xs: layout([cell(0, 0, [item('bandActivity'), item('rxfreq')], true)]),
+    sm: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')])], [1.2, 1]),
+    md: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')])], [1.3, 1]),
+  },
+}
+
 /** The FT screen's two layouts, by the name the operator picks them by. */
 export type FtLayoutMode = 'roster' | 'classic'
 

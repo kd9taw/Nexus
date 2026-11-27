@@ -60,6 +60,7 @@ import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
 import { gearLabel, settingsHomeFor } from '../settings/gear'
 import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
+import { LayoutSwitch } from './LayoutSwitch'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
@@ -697,6 +698,10 @@ export function GlobalBar() {
 
       <UtcClock />
       {c.showLocalClock && <UtcClock local />}
+
+      {/* THE LAYOUT SWITCH, Full or Simple (shell/LayoutSwitch), the bar's last thing on every screen. Like the
+          Dashboard switch it never leaves the bar: where the NOW chips fold it becomes its icon alone. */}
+      <LayoutSwitch compact={fit >= FIT.foldRest} />
     </header>
   )
 }

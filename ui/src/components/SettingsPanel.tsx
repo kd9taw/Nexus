@@ -337,6 +337,8 @@ import { useCallCardHover } from '../features/callCardHover'
 import type { FeaturesApi } from '../useFeatures'
 import { FEATURES, featureById, featureCategoryLabel, type FeatureCategory, type FeatureDef, type FeatureId } from '../features/registry'
 import { PROFILE_LIST } from '../features/profiles'
+import { SettingsLayoutRow } from './SettingsLayoutRow'
+import { useLayout } from '../features/layout'
 import { checkForUpdateManual } from '../features/updateCheck'
 import { ARRL_SECTIONS_BY_DIVISION, RETIRED_SECTIONS } from '../features/arrlSections'
 
@@ -1477,6 +1479,8 @@ export function SettingsPanel({
   // whole-struct save so a stale form can't revert a mid-QSO Alt-click. Seeded from the
   // loaded settings; "unsaved" only relative to its own Apply.
   const [blockedText, setBlockedText] = useState<string | null>(null)
+  // The layout on screen (features/layout): Simple's UI scale never goes below 100 %.
+  const layout = useLayout()
   // Highest scale the CURRENT window can auto-fit (Auto never upscales past what
   // fits). Cap chips above this are dead — they all yield this same scale — so we
   // disable them and say why (operator report: "150 isn't bigger than 175"). Tracks
@@ -4744,6 +4748,9 @@ export function SettingsPanel({
           {tab === 'appearance' && (
           <fieldset className="settings-section" id="settings-workspace" {...fold('workspace')}>
             <legend>{t('settings.workspace.legend')}</legend>
+            {/* THE LAYOUT, Full or Simple, above the looks (components/SettingsLayoutRow): the main window's own
+                choice, so it is offered where this panel is the main window's (the looks' own condition). */}
+            {onFieldModeChange && <SettingsLayoutRow />}
             {/* THE ONE-TAP LOOKS, first on the tab and the full width of it: each look is a set of
                 the rows below and in Theme (features/looks.ts), named by reading them back. Offered
                 only when the host wires all five settings a look sets. Read-only on the Remote,
@@ -4918,11 +4925,14 @@ export function SettingsPanel({
                           type="button"
                           className={`theme-chip${scale === s ? ' active' : ''}`}
                           aria-pressed={scale === s}
-                          disabled={s > floorCeil}
+                          // Simple never draws below 100 % (useScale.ts `SIMPLE_FLOOR`): a smaller step is not offered there.
+                          disabled={s > floorCeil || (layout === 'simple' && s < 100)}
                           title={
                             s > floorCeil
                               ? t('settings.workspace.scale.overFloor', { max: floorCeil })
-                              : undefined
+                              : layout === 'simple' && s < 100
+                                ? t('settings.workspace.scale.simpleFloor')
+                                : undefined
                           }
                           onClick={() => onScaleModeChange(s)}
                         >

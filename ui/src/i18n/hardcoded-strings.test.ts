@@ -148,6 +148,12 @@ const MIGRATED = [
   // The words for macro keys 13–16 (2026-11-01), born migrated: their name where an F-key's would
   // go and the line that says a click sends them. It stops nothing.
   'features/macroSlotWords.ts',
+  // The layout, Full or Simple (features/layout), born migrated: the bar's switch, its Settings row, the setup
+  // wizard's step and the one-time offer on a small screen. None of them is a transmit control.
+  'shell/LayoutSwitch.tsx',
+  'components/SettingsLayoutRow.tsx',
+  'components/WizardLayoutStep.tsx',
+  'useLayoutOffer.ts',
   'components/SettingsClusterNodes.tsx',
   'components/SettingsSearch.tsx',
   'components/OnboardingBanner.tsx',

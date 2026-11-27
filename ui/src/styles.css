@@ -8262,6 +8262,16 @@ select optgroup {
 .settings-theme-field {
   margin-bottom: var(--space-4);
 }
+/* THE LAYOUT ROW, Full or Simple (SettingsLayoutRow.tsx), above the looks at the section's full width, spaced as
+   they are. A choice that cannot be made now (on the air, a contest's lock) reads as unavailable and still takes
+   the press, which says why. */
+.settings-layout-field {
+  margin-bottom: var(--space-4);
+}
+.settings-layout-field .theme-chip[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .settings-looks-row {
   display: flex;
   flex-wrap: wrap;
@@ -20032,6 +20042,43 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .wizard-mode-blurb {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-dim);
+}
+/* THE LAYOUT STEP (components/WizardLayoutStep): one card per layout, the full width of the dialog, each with a
+   picture of the three operating screens side by side. The pictures take their column's width and keep their
+   shape (their width and height are on the element), so nothing jumps as they load. */
+.wizard-layouts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: var(--space-3);
+}
+.wizard-layout-shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.wizard-layout-shot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wizard-layout-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.wizard-layout-cap {
+  font-size: calc(11px * var(--text-scale));
+  color: var(--text-dim);
+  text-align: center;
+}
+.wizard-layout-tag {
+  font-weight: 600;
+  color: var(--accent);
 }
 .wizard-actions {
   display: flex;

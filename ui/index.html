@@ -25,6 +25,11 @@
           var ts = localStorage.getItem('nexus-text-size')
           d.setAttribute('data-text-size', ts === 'large' || ts === 'larger' ? ts : 'normal')
           if (localStorage.getItem('nexus-motion') === 'reduce') d.setAttribute('data-motion', 'reduce')
+          // The layout, Full or Simple (features/layout.ts is the runtime copy; index-preseed.test.ts
+          // holds the two together): one word per computer, and anything but 'simple' is Full. Simple
+          // keeps its own UI scale choice and never draws the main window below 100 % (the zoom seed below).
+          var simple = localStorage.getItem('nexus-layout') === 'simple'
+          d.setAttribute('data-layout', simple ? 'simple' : 'full')
           // The contrast axis, and the asymmetry IS the feature (#215 — useFieldMode.ts is
           // the runtime copy of this derivation). EITHER field mode or the standing
           // high-contrast preference lights the tokens, so both must seed or the launch
@@ -82,8 +87,10 @@
           var sfx = panel
             ? '.' + panel + (inst && /^(w(0|[1-9][0-9]{0,2})|r(0|[1-9][0-9]{0,8}))$/.test(inst) ? '.' + inst : '')
             : ''
-          var modeRaw = sfx ? localStorage.getItem('nexus-ui-scale-mode' + sfx) : null
-          if (modeRaw == null) modeRaw = localStorage.getItem('nexus-ui-scale-mode')
+          // Per layout too (mirror of layoutKey in features/layout.ts): Simple's choice is its own key.
+          var modeKey = simple ? 'nexus-ui-scale-mode-simple' : 'nexus-ui-scale-mode'
+          var modeRaw = sfx ? localStorage.getItem(modeKey + sfx) : null
+          if (modeRaw == null) modeRaw = localStorage.getItem(modeKey)
           var mode = Number(modeRaw)
           // This window's fit ceiling (fitScale at the max step, floor 65). Auto is
           // bounded by it; so is a PIN in a pop-out (no scale UI there to recover
@@ -121,6 +128,9 @@
             if (fieldOn) cap = STEPS[STEPS.length - 1]
             z = Math.min(cap, fitCeil)
           }
+          // Simple's floor, last (mirror of layoutFloor / SIMPLE_FLOOR in src/useScale.ts): the main
+          // window is never drawn below 100 % in Simple, whatever Auto or a stored pin answered.
+          if (simple && !panel && z < 100) z = 100
           var zoom = z / 100
           d.style.setProperty('--ui-zoom', String(zoom))
           // Effective (zoom-adjusted) viewport, seeded pre-paint so every

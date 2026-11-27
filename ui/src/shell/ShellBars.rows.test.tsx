@@ -63,7 +63,7 @@ describe('the shell’s two bars', () => {
   it('the global bar: one flat header in the fixed order, the lamp, CAT and the clock always in it', () => {
     const { container } = renderBar()
     const bar = container.querySelector('header.shell-bar')!
-    expect(order(bar)).toEqual(['shell-brand', 'mycall', 'shell-areas', 'shell-opslot', 'status-lane', 'txrx-indicator', 'shell-dial', 'shell-cat', 'shell-now', 'mode-current', 'utc-clock'])
+    expect(order(bar)).toEqual(['shell-brand', 'mycall', 'shell-areas', 'shell-opslot', 'status-lane', 'txrx-indicator', 'shell-dial', 'shell-cat', 'shell-now', 'mode-current', 'utc-clock', 'shell-layout'])
     // And over a cockpit, the same bar: only what the dial is changes (text, not the control).
     cleanup()
     const cockpit = renderBar({ view: 'cw' }).container.querySelector('header.shell-bar')!

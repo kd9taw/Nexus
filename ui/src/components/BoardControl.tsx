@@ -52,6 +52,10 @@ export interface FactoryChoice {
   id: string
   label: string
   title?: string
+  /** A factory board drawn as it is stored (the Simple layout's board), not from the host's own record: it is in
+   *  the list only, never a segment, and a switch to or from it is never the live one (`factorySwitchLive`), because
+   *  its head need not be the head the other factory boards are drawn with in this window. */
+  fixed?: boolean
 }
 
 /** How long a deleted board can be put back from its line. */
@@ -125,7 +129,8 @@ export function BoardControl({
   )
 
   /** Whether a switch to this board is off now: locked, unless it is from one factory board to another under one head. */
-  const lockedTo = (id: string): boolean => locked != null && !(factorySwitchLive && isFactoryBoardId(id) && isFactoryBoardId(current.id))
+  const isFixed = (id: string) => factory.some((f) => f.id === id && f.fixed)
+  const lockedTo = (id: string): boolean => locked != null && !(factorySwitchLive && isFactoryBoardId(id) && isFactoryBoardId(current.id) && !isFixed(id) && !isFixed(current.id))
   const show = (id: string) => {
     if (lockedTo(id)) return
     showBoard(place, id)
@@ -255,7 +260,7 @@ export function BoardControl({
     <>
       {(factorySegments || lastOwn) && (
       <div className={`cockpit-layout-toggle${factorySegments ? '' : ' board-own-only'}`} role="group" aria-label={t('boards.control.aria')}>
-        {(factorySegments ? factory : []).map((f) => (
+        {(factorySegments ? factory.filter((f) => !f.fixed) : []).map((f) => (
           <button
             key={f.id}
             type="button"

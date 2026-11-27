@@ -4,7 +4,9 @@
 //                windows: durable (features/durableStore: in ui-state.json, beside the settings, in the backup).
 //   the PLACES   which board each place on screen shows (an operating screen, Conditions, the side stage, a
 //                section, a board's own window). PER WINDOW (features/windowScope), like every other choice of
-//                what a window shows.
+//                what a window shows, AND PER LAYOUT (features/layout): Full and Simple each remember their own
+//                boards, so a switch of layout writes nothing here and switching back shows what was left.
+//                Full's record is the key as it always was; the library is one for both.
 //
 // WHAT THIS MODULE GUARANTEES
 //   · EVERYTHING READ IS COERCED (features/boards/boardSchema `coerceBoard`, with the home it is filed under):
@@ -29,6 +31,7 @@
 //     written by the app. Where one exists (a test machine) and there is no library yet, it is read as the
 //     library, its frames as the homes of the same names, and it is never written or deleted.
 import { durableGet, durableSet } from '../durableStore'
+import { currentLayout, layoutKey, type Layout } from '../layout'
 import { surfaceGet, surfaceSet } from '../windowScope'
 import { BOARD_SCHEMA_VERSION, coerceBoard, isFactoryBoardId, type Board, type BoardCatalog } from './boardSchema'
 import type { FrameId } from './frames'
@@ -36,8 +39,10 @@ import { HOME_IDS, FREE_HOME_ID, homeFrame, isHomeId, type HomeId } from './home
 
 /** The library: one record, durable, shared by the station's windows. */
 export const BOARD_LIBRARY_KEY = 'nexus.boards.library'
-/** The places: one record per window. */
+/** The places: one record per window and per layout (`boardPlacesKey`). This is Full's, as it always was. */
 export const BOARD_PLACES_KEY = 'nexus.boards.place'
+/** The places' key for a layout (features/layout `layoutKey`). */
+export const boardPlacesKey = (layout: Layout = currentLayout()): string => layoutKey(BOARD_PLACES_KEY, layout)
 /** The record before the library (see the header): read where there is no library, never written. */
 const LEGACY_KEY = 'nexus.boards'
 
@@ -222,14 +227,14 @@ export function coerceBoardPlaces(raw: unknown): BoardPlaces {
   return out
 }
 
-/** This window's places. */
-export function loadBoardPlaces(): BoardPlaces {
-  return coerceBoardPlaces(parse(surfaceGet(BOARD_PLACES_KEY)))
+/** This window's places, in a layout (the one on screen unless named). */
+export function loadBoardPlaces(layout: Layout = currentLayout()): BoardPlaces {
+  return coerceBoardPlaces(parse(surfaceGet(boardPlacesKey(layout))))
 }
 
-/** Write this window's places. */
-export function saveBoardPlaces(places: BoardPlaces): void {
-  surfaceSet(BOARD_PLACES_KEY, JSON.stringify({ v: places.v, places: { ...places.places }, ...(places.last ? { last: { ...places.last } } : {}) }))
+/** Write this window's places, in a layout (the one on screen unless named). The other layout's are not touched. */
+export function saveBoardPlaces(places: BoardPlaces, layout: Layout = currentLayout()): void {
+  surfaceSet(boardPlacesKey(layout), JSON.stringify({ v: places.v, places: { ...places.places }, ...(places.last ? { last: { ...places.last } } : {}) }))
 }
 
 /**

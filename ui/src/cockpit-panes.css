@@ -26,6 +26,13 @@
    parked sticky at the bottom. Horizontal surplus has exactly one fate (another column).
    Nothing clips.
 
+   THE LAYOUT, Full or Simple, is ONE MORE ATTRIBUTE ON <html>: [data-layout='full|simple']
+   (features/layout.ts), beside [data-density] and [data-touch]. It is a choice, never a size: a
+   rule may key on it, and the responsive behaviour under it is still [data-viewport] and
+   --vw-eff/--vh-eff only. Simple shows other BOARDS (a board is panels) and never draws the
+   main window below 100 %; the transmit strip and the dock are frame code in both layouts,
+   and no selector here hides, moves or reorders one of them by it.
+
    THE REGION'S STATE IS TWO ATTRIBUTES, AND THAT SPLIT IS A BUG FIX (useRegionCols.ts):
      [data-cols='1|2|3'] is a TRACK COUNT — min(measured tier, how many column groups the
        cockpit can fill right now). It drives `grid-template-columns` and NOTHING else,

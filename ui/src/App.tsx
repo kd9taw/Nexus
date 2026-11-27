@@ -86,6 +86,11 @@ import { useNight } from './useNight'
 import { useScale } from './useScale'
 import { useDpiScaleSeed } from './useDpiSeed'
 import { useScaleFitNotice } from './useScaleFitNotice'
+import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout } from './features/layout'
+import { layoutLockReason } from './shell/LayoutSwitch'
+import { useLayoutOffer } from './useLayoutOffer'
+import { DEFAULT_LOG_COLUMNS } from './features/logColumns'
+import { readSimpleLogColumns, writeSimpleLogColumns } from './features/simpleLogColumns'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { useDensity } from './useDensity'
@@ -430,6 +435,15 @@ function App() {
   // A fractionally scaled display (Windows 125/150%) opens smaller than the classic fit; ask once
   // whether to keep that. See useScaleFitNotice.ts.
   useScaleFitNotice(scaleFitOffer, setScaleFitRule)
+  // THE LAYOUT, Full or Simple (features/layout): one word per computer. What each layout keeps for itself is read
+  // where it is used (the boards' places, the UI scale's choice, the Logbook's columns below).
+  const layout = useLayout()
+  const [simpleLogColumns, setSimpleLogColumns] = useState(readSimpleLogColumns)
+  /** A layout picked outside the bar's switch (the wizard, the small-screen offer): refused on the air, with why. */
+  const pickLayout = useCallback((next: Layout) => {
+    const res = switchLayout(next)
+    if (!res.ok) pushToast(layoutLockReason(res.lock), 'info')
+  }, [])
   // A window too small for the 1366×768 comfort floor even at the smallest scale (heavy OS display
   // scaling) is best effort; say so once, with the lever that helps. See useBelowFloorHint.ts.
   useBelowFloorHint(scale)
@@ -3358,6 +3372,8 @@ function App() {
   const txNow = snap ? isOnAir(snap.radio) : false
   // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
   useRadioOnAir(txNow)
+  // An install from before there were layouts is told once, on a small screen, that Simple exists (useLayoutOffer).
+  useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout })
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
@@ -3932,8 +3948,16 @@ function App() {
             activation={snap.activation ?? null}
             // The column choice lives in settings.json, saved through its one writer: a settings
             // save from an older copy keeps the live one (`set_logbook_columns`).
-            columns={settings?.logbookColumns}
+            // Simple keeps its own choice, on this computer (features/simpleLogColumns): Full's is not read
+            // or written while Simple is on. The table is keyed by the layout, so a switch shows the other's.
+            key={layout}
+            columns={layout === 'simple' ? simpleLogColumns : settings?.logbookColumns}
             onColumnsChange={(logbookColumns) => {
+              if (layout === 'simple') {
+                setSimpleLogColumns(logbookColumns ?? DEFAULT_LOG_COLUMNS)
+                writeSimpleLogColumns(logbookColumns)
+                return
+              }
               setSettings((prev) => (prev ? { ...prev, logbookColumns } : prev))
               void withErrorToast(() => setLogbookColumns(logbookColumns), t('logbook.columns.saveFailed'))
             }}
@@ -4587,6 +4611,9 @@ function App() {
               onOpenServices={() => openSettingsAt('confirmations')}
               askExperience={wizardAsks}
               rerun={!wizardAsks}
+              // The layout step (features/layout): a new install on a small screen opens it on Simple; nothing
+              // is switched until Finish, and never on the air.
+              layoutChoice={{ current: layout, suggested: suggestedLayout(screenWorkArea().w, screenWorkArea().h), onPick: pickLayout }}
             />
           )}
 

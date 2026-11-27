@@ -107,7 +107,7 @@ import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
 import { placeLock, usePlaceLock } from '../features/widgets/boardLocks'
-import { factoryBoards } from '../features/widgets/factoryBoards'
+import { factoryBoards, isSimpleBoardId } from '../features/widgets/factoryBoards'
 import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
 import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
 import { restoreTarget } from '../features/boards/boardLibrary'
@@ -779,7 +779,13 @@ export function OperateCockpit({
   const ownBoard = framed && boardInUse && !isFactoryBoardId(boardInUse.id) ? boardInUse : null
   const ownBoardLive = useRef(ownBoard)
   ownBoardLive.current = ownBoard
-  const boardHolds = (id: OperatePanelId) => ownBoard != null && FT_TOGGLED.includes(id)
+  // THE SIMPLE BOARD (features/widgets/ft/ftBoards `FT_SIMPLE_BOARD`) IS A FACTORY BOARD DRAWN AS IT IS: this window's
+  // panel record takes nothing off it and puts nothing on it, so its ⊞ Panels ticks read the board, as an own
+  // board's do. It is never changed: the first tick makes the operator's own board from it, as on Roster or Classic.
+  const fixedBoard = framed && boardInUse && isSimpleBoardId('ft', boardInUse.id) ? boardInUse : null
+  /** The board whose own widgets are what is on screen: the operator's own, or the Simple board. */
+  const asStored = ownBoard ?? fixedBoard
+  const boardHolds = (id: OperatePanelId) => asStored != null && FT_TOGGLED.includes(id)
   /** An edit of the own board on screen (components/boardActions): the board as the library holds it now, saved. */
   const editOwn = (edit: (board: Board, ctx: EditContext) => EditResult) => {
     const id0 = ownBoardLive.current?.id
@@ -788,7 +794,7 @@ export function OperateCockpit({
   const tickOwnBoard = (id: OperatePanelId, on: boolean) => editOwn((b, ctx) => (on ? addWidget(b, id, ctx) : removeWidget(b, id, ctx)))
   const layoutStateOf = (id: OperatePanelId): PanelState =>
     boardHolds(id)
-      ? boardHas(ownBoard!, id)
+      ? boardHas(asStored!, id)
         ? 'docked'
         : 'removed'
       : id === 'neededBand'
@@ -1725,7 +1731,7 @@ export function OperateCockpit({
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
   const [headFill] = useFtHeadFill()
-  const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
+  const boardName = fixedBoard ? t('layout.simple') : layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
   // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
   // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
   const signalOrder = useHighlightOrder()
@@ -1741,13 +1747,21 @@ export function OperateCockpit({
     const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
     // An own board is drawn as it is stored: nothing in this window's record takes a pane off it.
     if (ownBoard) return withHeadFill(ownBoard, headFill)
+    // The Simple board is drawn as it is too (see `fixedBoard`), named in the language on screen.
+    if (fixedBoard) return withHeadFill({ ...fixedBoard, name: boardName }, headFill)
     return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
-  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey, ownBoard])
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey, ownBoard, fixedBoard])
   // THE FIRST CHANGE TO A FACTORY BOARD (see `layoutSetPanelState`): the board on screen with one pane ticked on or
   // off, placed exactly where the factory board's own rules put it (features/widgets/ft/ftBoards), saved as a board
   // of the operator's own named after the factory board, and shown. The factory board and this window's record are
   // left as they are; Undo takes the copy away and shows the factory board again.
   const factoryWithTick = (id: OperatePanelId, tickOn: boolean): Board => {
+    // The Simple board with one pane ticked: the edit engine's own add or remove, on the board on screen.
+    if (fixedBoard) {
+      const ctx = boardEditContext('ft')
+      const next = tickOn ? addWidget(board, id, ctx) : removeWidget(board, id, ctx)
+      return next.ok ? next.board : board
+    }
     const on = new Set(shownKey.split(','))
     const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
     const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
@@ -1768,7 +1782,12 @@ export function OperateCockpit({
   // THE FIRST CHANGE OF A CANVAS PANE ON THE AIR, OR UNDER A CONTEST, STILL MAKES THE COPY AND SHOWS IT (the operator's
   // ruling): the head is the same across that switch, which is all the lock protects. Its Undo reads the lock when
   // it is pressed.
-  tickFactoryBoard.current = (id, tickOn) => void makeOwnBoard({ place: 'ft', home: 'ft', changed: factoryWithTick(id, tickOn), from: boardName, lock: () => placeLock('ft') })
+  tickFactoryBoard.current = (id, tickOn) => {
+    const changed = factoryWithTick(id, tickOn)
+    // A tick the Simple board refuses (nothing to add or take off) makes no copy.
+    if (fixedBoard && changed === board) return
+    makeOwnBoard({ place: 'ft', home: 'ft', changed, from: boardName, lock: () => placeLock('ft') })
+  }
   // The head on screen is read from the board in use, own or factory: the waterfall and the RF scope today, and
   // whatever a board of the operator's own holds above the strip.
   headWouldChange.current = (id, tickOn) => {
@@ -1946,6 +1965,9 @@ export function OperateCockpit({
               onReset={() => {
                 // Reset may bring the waterfall back: never on the air. From an own board it is a switch too.
                 if (boardLock === 'air' || (ownBoard && boardLock)) return refuseLocked(boardLock)
+                // The Simple board is drawn as it is: nothing of this window's record is on it, so there is nothing
+                // to put back, and the record (which the other factory boards are drawn from) is left alone.
+                if (fixedBoard) return
                 panels.reset()
                 const target = ownBoard ? restoreTarget(ownBoard, factoryBoards('ft')) : null
                 if (!target) return

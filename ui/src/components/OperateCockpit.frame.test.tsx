@@ -43,6 +43,7 @@ import { addWidget, removeWidget } from '../features/boards/boardEdit'
 import { copyOf, removeBoard, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf, type Board } from '../features/boards/boardSchema'
 import { __resetDurableForTest } from '../features/durableStore'
+import { __resetLayoutForTests } from '../features/layout'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -931,5 +932,89 @@ describe('edit mode on the FT screen: the strip and the dock are as while operat
     await act(async () => {})
     expect(frame().querySelector('.board-head-seam')).not.toBeNull()
     expect(screen.queryByRole('separator', { name: t('board.head.seam.label') })).toBeNull()
+  })
+})
+
+describe('the Simple layout’s board on the FT screen (features/layout): a factory board drawn as it is', () => {
+  const widgets = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-widget')].map((w) => w.dataset.widget)
+  const SIMPLE = ['radioLine', 'waterfall', 'bandActivity', 'rxfreq']
+  beforeEach(() => {
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+  })
+  /** The Simple layout, as a stored choice (cleared with the rest of storage before the next test). */
+  const goSimple = () => {
+    localStorage.setItem('nexus-layout', 'simple')
+    __resetLayoutForTests()
+    __resetBoardHostForTests()
+  }
+
+  it('reads Full (control): with nothing remembered FT draws the layout pick’s Roster board', async () => {
+    screenOf({ framed: true, layout: 'roster', shell: true })
+    await act(async () => {})
+    expect(widgets()).toContain('callRoster')
+  })
+
+  it('in Simple, with nothing remembered, FT draws the two WSJT-X windows under the same head, WHATEVER this window’s record ticks; every transmit control once', async () => {
+    goSimple()
+    // Full's record has nothing unticked: on Roster that is the roster, the card and more. None of it is on Simple.
+    screenOf({ framed: true, layout: 'roster', shell: true, panels: panelsWith<OperatePanelId>([]) })
+    await act(async () => {})
+    expect(widgets().sort()).toEqual([...SIMPLE].sort())
+    expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
+    expect(loadBoardPlaces().places.ft, 'nothing was written by showing it').toBeUndefined()
+    expect(localStorage.getItem('nexus.boards.place'), 'nor to Full’s places').toBeNull()
+  })
+
+  it('⊞ Panels reads the Simple board (the roster unticked though Full’s record shows it); the FIRST TICK MAKES THE COPY from Simple, and the Simple board is not changed', async () => {
+    goSimple()
+    const set = vi.fn()
+    screenOf({ framed: true, layout: 'roster', shell: true, panels: { ...panelsWith<OperatePanelId>([]), setPanelState: set } })
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    const tick = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+    expect(tick('Band Activity').checked).toBe(true)
+    expect(tick('Call Roster').checked).toBe(false)
+    await act(async () => void fireEvent.click(tick('Call Roster')))
+    const own = boardLibraryState().library.homes.ft?.boards ?? []
+    expect(own.map((b) => [b.name, b.base])).toEqual([[t('boards.name.my', { name: t('layout.simple') }), 'factory:ft-simple']])
+    expect(widgetsOf(own[0]).sort()).toEqual([...SIMPLE, 'callRoster'].sort())
+    expect(widgets()).toContain('callRoster')
+    expect(tick('Call Roster').checked).toBe(true)
+    expect(set, 'Full’s panel record was written').not.toHaveBeenCalled()
+    // Simple's places remember the copy; Full's are untouched.
+    expect(JSON.parse(localStorage.getItem('nexus.boards.place-simple')!).places.ft).toBe(own[0].id)
+    expect(localStorage.getItem('nexus.boards.place')).toBeNull()
+    // The factory board itself is as it was.
+    expect(widgetsOf(factoryBoards('ft').find((b) => b.id === 'factory:ft-simple')!).sort()).toEqual([...SIMPLE].sort())
+  })
+
+  it('Simple is in the Boards list in BOTH layouts and never a segment; picking it in Full shows it and leaves the layout pick alone', async () => {
+    const onLayoutMode = vi.fn()
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
+    await act(async () => {})
+    const segments = [...document.querySelectorAll('.board-tools .cockpit-layout-toggle .clt-opt')].map((b) => b.textContent)
+    expect(segments).toEqual([t('operate.header.layout.classic.label'), t('operate.header.layout.roster.label')])
+    const menu = await openBoards()
+    await act(async () => void fireEvent.click(within(menu).getByRole('menuitem', { name: exact(t('layout.simple')) })))
+    expect(loadBoardPlaces().places.ft).toBe('factory:ft-simple')
+    expect(widgets().sort()).toEqual([...SIMPLE].sort())
+    expect(onLayoutMode).not.toHaveBeenCalled()
+  })
+
+  it('⛔ ON THE AIR the Simple board is neither shown nor left: its head need not be the head on screen, so that switch is never the live one', async () => {
+    const onLayoutMode = vi.fn()
+    // This window's record puts the RF scope in the factory board's head: the Simple board's head differs.
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode, transmitting: true })
+    await act(async () => {})
+    const menu = await openBoards()
+    const item = within(menu).getByRole('menuitem', { name: exact(t('layout.simple')) })
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    await act(async () => void fireEvent.click(item))
+    expect(loadBoardPlaces().places.ft).toBeUndefined()
+    expect(widgets()).toContain('callRoster')
+    // Classic ↔ Roster stays live, as it always was.
+    expect((screen.getByRole('button', { name: t('operate.header.layout.classic.label') }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

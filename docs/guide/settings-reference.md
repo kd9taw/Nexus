@@ -2879,6 +2879,15 @@ UI-only preferences (applied live, not via Save) and the section toggles.
 
 ### Workspace
 
+- **Layout** — Full or Simple. **Full** shows everything at once and is made for
+  a desk monitor. **Simple** shows less on screen at full size, for a laptop or a
+  simple job; what it leaves out is one press or one ⊞ Panels tick away, and
+  nothing is removed. Simple never draws the main window below 100%. Each layout
+  keeps its own boards, UI scale choice and Logbook columns, so switching back
+  shows Full exactly as you left it; your boards themselves, and every other
+  setting, are shared by both. The same switch is the button at the right end of
+  the top bar. The layout cannot be switched while you are transmitting, or
+  while a running contest holds the boards. Remembered per computer.
 - **Look** — Shack, Field / POTA, Night, Contest, Big & clear or Touch: one tap
   sets several of the rows below and in **Theme** together, and the row names the
   look that is on screen, or **Custom** when your own mix matches none of them.

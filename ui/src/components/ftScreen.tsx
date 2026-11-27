@@ -26,7 +26,7 @@ import { openPanelWindow } from '../api'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
 import { headFillValue, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
-import type { FtLayoutMode } from '../features/widgets/ft/ftBoards'
+import { FT_SIMPLE_BOARD, type FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
 import { dockHasMeters } from './FtDock'
@@ -147,6 +147,8 @@ export function FtBoardTools({
         factory={[
           { id: 'factory:ft-classic', label: t('operate.header.layout.classic.label'), title: t('operate.header.layout.classic.title') },
           { id: 'factory:ft-roster', label: t('operate.header.layout.roster.label'), title: t('operate.header.layout.roster.title') },
+          // The Simple layout's board (features/layout): a default entry of the library, in both layouts.
+          { id: FT_SIMPLE_BOARD.id, label: t('layout.simple'), title: t('layout.board.simple.title'), fixed: true },
         ]}
         // Classic and Roster stand under one head (features/widgets/ft/ftBoards; its test holds the two heads equal), so
         // a pick between them moves nothing above the strip and stays live, on the air too, as it always was.

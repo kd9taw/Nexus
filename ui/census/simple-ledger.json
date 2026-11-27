@@ -1,0 +1,160 @@
+{
+ "version": 1,
+ "notes": "The Simple layout's second read of the census (src/census/census.simple.ts). Every control Full has is, in Simple, drawn, or one named press away, or one Panels tick away. Each screen's table is PROPOSED until the maintainer approves it, once per screen; a proposed table is enforced by nothing. Rows are generated from the two reads once Simple's screens are built, then read by a reviewer.",
+ "screens": [
+  {
+   "section": "operate",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "FT2 and More modes; the tuning arrows and step; A/B, RIT, XIT, split; memories; record; Hound; the rotor cell",
+     "reach": "press",
+     "via": "radio"
+    },
+    {
+     "what": "Fast, Norm, Deep; the Rx and Tx Hz boxes; Decode; palette, gain and zoom; the callsign tags",
+     "reach": "press",
+     "via": "scope"
+    },
+    {
+     "what": "Tx1 to Tx6 as six rows, Generate, Clear",
+     "reach": "press",
+     "via": "tx"
+    },
+    {
+     "what": "Free text and Send; TX even and odd; Skip Tx1; Drive; S&P; ATU where there is no tuner",
+     "reach": "press",
+     "via": "strip"
+    },
+    {
+     "what": "Band Activity's filter chips",
+     "reach": "press",
+     "via": "filters"
+    },
+    {
+     "what": "Call roster; the callsign card; Needed on this band; Stations; Contact stats; Recent contacts; the TX meters pane; any Conditions box",
+     "reach": "tick",
+     "panels": [
+      "callRoster",
+      "recall",
+      "neededBand",
+      "stations",
+      "stats",
+      "recent",
+      "txMetersPane"
+     ]
+    },
+    {
+     "what": "The other digital modes; Conditions, Hunt, Events, Station, Settings; Help, Field, the board menu, Panels",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "cw",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "The tuning row; VFO B; Filter and DSP; Levels; the band grid",
+     "reach": "press",
+     "via": "radio"
+    },
+    {
+     "what": "The scope's tool row",
+     "reach": "press",
+     "via": "scope"
+    },
+    {
+     "what": "The keyer picker; the log form",
+     "reach": "press",
+     "via": "dock"
+    },
+    {
+     "what": "Copilot; Recent contacts; Contact stats; the rig scope",
+     "reach": "tick",
+     "panels": [
+      "copilot",
+      "lastContacts",
+      "stats",
+      "rigscope"
+     ]
+    },
+    {
+     "what": "The areas and their sections; Help, Field, the board menu, Panels, Settings",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "phone",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "The tuning row; VFO B; Filter and DSP; Levels; the band grid; the mode buttons beyond the picker",
+     "reach": "press",
+     "via": "radio"
+    },
+    {
+     "what": "The passband scope's tool row",
+     "reach": "press",
+     "via": "scope"
+    },
+    {
+     "what": "The voice keyer's slots; the log form",
+     "reach": "press",
+     "via": "dock"
+    },
+    {
+     "what": "FreeDV; the rig scope; Recent contacts; Contact stats",
+     "reach": "tick",
+     "panels": [
+      "freedv",
+      "rigscope",
+      "lastContacts",
+      "stats"
+     ]
+    },
+    {
+     "what": "The areas and their sections; Help, Field, the board menu, Panels, Settings",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "pota",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "Programme, sort, continent, country, the park-list tools, Refresh",
+     "reach": "press",
+     "via": "filters"
+    },
+    {
+     "what": "The Events POTA/SOTA screen itself, with its map and park directory",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "logbook",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "The filter chips, Columns, Import, Sync, Tools, the QSL legend, the docked card",
+     "reach": "press",
+     "via": "toolbar"
+    },
+    {
+     "what": "Awards and Stats",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  }
+ ],
+ "rows": []
+}
