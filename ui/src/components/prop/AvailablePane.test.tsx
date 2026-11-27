@@ -73,6 +73,15 @@ describe('Available now', () => {
     expect([...container.querySelectorAll('.avail-mults td')].map((c) => c.textContent)).toEqual(['12'])
   })
 
+  it('counts the contest bands only: a spot on a WARC band or 60 m is no contest contact', () => {
+    const rows = [...ROWS, spot('DX1WARC', '17m', { contestMults: [{ id: 'zone', value: '1' }, { id: 'zone', value: '2' }, { id: 'zone', value: '3' }, { id: 'zone', value: '4' }] }), spot('DX2WARC', '30m'), spot('DX3', '12m'), spot('DX4', '60m')]
+    const c = ctx({ spotsFeed: { rows, board: {} } } as never)
+    expect(availableAnswer(c)).toBe('15m has the most on the spots: stations not worked 2, multipliers 3.')
+    const { container } = render(<AvailablePane ctx={c} />)
+    expect([...container.querySelectorAll('.avail-band')].map((b) => b.textContent)).toEqual(['40m', '20m', '15m'])
+    expect(container.textContent).not.toContain('DX1WARC')
+  })
+
   it('a contest with no multipliers shows the stations row alone', () => {
     const { container } = render(<AvailablePane ctx={ctx({ fieldDay: fd({ multCount: undefined }) })} />)
     expect(container.querySelector('.avail-mults')).toBeNull()

@@ -2,7 +2,7 @@
 // opening beats everything; without one each way says the most it honestly can.
 import { describe, expect, it } from 'vitest'
 import type { PropagationSnapshot } from '../../types'
-import { LADDER_BANDS, LADDER_WAYS, bandLadder, firstOpen, showerOn } from './bandLadder'
+import { LADDER_BANDS, LADDER_WAYS, bandLadder, firstOpen, showerOn, unclassifiedOpening } from './bandLadder'
 
 const NOV = Date.UTC(2026, 10, 25, 15, 11, 0)
 const JUN = Date.UTC(2026, 5, 20, 15, 0, 0)
@@ -41,9 +41,9 @@ describe('the band ladder', () => {
     expect(firstOpen(l)).toEqual({ band: '6m', way: 'es' })
   })
 
-  it('sporadic-E without an opening: in season in the northern summer, no outside it', () => {
+  it('sporadic-E without an opening: in season in the northern summer, out of season outside it', () => {
     expect(bandLadder(prop({}, JUN), JUN)!['6m'].es).toEqual({ kind: 'season' })
-    expect(bandLadder(prop(), NOV)!['6m'].es).toEqual({ kind: 'no' })
+    expect(bandLadder(prop(), NOV)!['6m'].es).toEqual({ kind: 'offSeason' })
   })
 
   it('F2 without an opening is the band model’s word, said as the model’s; a band the model does not cover has no data', () => {
@@ -76,6 +76,12 @@ describe('the band ladder', () => {
     expect(bandLadder(prop(), NOV)!['6m'].meteors).toEqual({ kind: 'random' })
     const dec = Date.UTC(2026, 11, 13, 12, 0, 0)
     expect(bandLadder(prop({}, dec), dec)!['2m'].meteors).toEqual({ kind: 'shower', name: 'Geminids' })
+  })
+
+  it('an opening the station has not classified is found for the ladder’s bands, 6 m first', () => {
+    expect(unclassifiedOpening(prop({ openings: [opening('2m', 'Unknown'), opening('6m', 'Unknown')] }))).toBe('6m')
+    expect(unclassifiedOpening(prop({ openings: [opening('20m', 'Unknown'), opening('6m', 'Sporadic-E')] }))).toBeNull()
+    expect(unclassifiedOpening(null)).toBeNull()
   })
 
   it('with no live snapshot there is no ladder, and with no opening nothing is first', () => {

@@ -3,10 +3,13 @@
 // each read from a different place; the ladder puts them side by side.
 //
 // What it guarantees:
+//   · AN OPENING THE STATION HAS NOT CLASSIFIED YET (its mode is none of the five ways) fills no cell, and
+//     is still an opening: `unclassifiedOpening` finds it so the box never says "no opening" over it.
 //   · A MEASURED OPENING IS THE RUNG. An opening the station's spot evidence found on that band by that way
 //     (`PropagationSnapshot.openings`) is said open, with its direction and how many stations show it.
 //   · WITHOUT ONE, EACH WAY SAYS THE MOST IT HONESTLY CAN, AND NO MORE:
-//       - sporadic-E: only whether it is the season (features/es `isEsSeason`), never an opening;
+//       - sporadic-E: only whether it is the season or out of it (features/es `isEsSeason`), never an
+//         opening;
 //       - F2: the band model's own word for the band (open or marginal, said as the model's), or no;
 //       - aurora: the measured Kp, when it is a fresh reading: possible from Kp 5, unlikely under it;
 //       - meteor scatter: a shower within a day of its yearly peak, by name, else the random meteors that
@@ -31,8 +34,9 @@ export type Rung =
   | { kind: 'open'; octant: string; stations: number }
   /** The band model's word, with no opening heard. */
   | { kind: 'model'; state: 'open' | 'marginal' }
-  /** The sporadic-E season, with no opening heard. */
+  /** The sporadic-E season, with no opening heard; and outside it. */
   | { kind: 'season' }
+  | { kind: 'offSeason' }
   /** The measured Kp, and whether it is high enough for aurora. */
   | { kind: 'kp'; likely: boolean; kp: number }
   /** A meteor shower at its yearly peak. */
@@ -90,7 +94,7 @@ function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs
   if (heard) return { kind: 'open', octant: heard.octant, stations: heard.stations }
   switch (way) {
     case 'es':
-      return isEsSeason(nowMs) ? { kind: 'season' } : { kind: 'no' }
+      return isEsSeason(nowMs) ? { kind: 'season' } : { kind: 'offSeason' }
     case 'f2': {
       const b = prop.advisory.bands.find((x) => x.band === band)
       if (!b) return { kind: 'noData' }
@@ -120,6 +124,16 @@ export function bandLadder(prop: PropagationSnapshot | null | undefined, nowMs: 
     for (const w of LADDER_WAYS) out[b][w] = rung(prop, b, w, nowMs)
   }
   return out
+}
+
+/** The first of the ladder's bands (6 m first) on which the station reports an opening whose mechanism it has
+ *  not classified: its mode is none of the five ways. Such an opening fills no cell, and the box must not
+ *  say "no opening" over it. Null with none, and with no live snapshot. */
+export function unclassifiedOpening(prop: PropagationSnapshot | null | undefined): LadderBand | null {
+  if (!prop || prop.source === 'offline') return null
+  const ways = new Set(Object.values(MODE))
+  for (const band of ['6m', '2m', '10m', '70cm'] as const) if (prop.openings.some((o) => o.band === band && !ways.has(o.mode))) return band
+  return null
 }
 
 /** The first measured opening, 6 m first (the board's question), then 2 m, 10 m and 70 cm. Null with none. */

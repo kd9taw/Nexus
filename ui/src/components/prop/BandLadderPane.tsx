@@ -6,15 +6,16 @@
 //     ("open S · 12": where it points and how many stations show it), the band model's word ("open
 //     (model)"), the season, the measured Kp, a shower at its peak, or "no data". Only a measured opening is
 //     marked as heard (`data-rung="open"`); the rest are neutral words.
-//   · THE ANSWER IS THE FIRST MEASURED OPENING, 6 m first, as one whole sentence per way. With none it says
-//     so; it never promotes a season or a model word to an opening.
+//   · THE ANSWER IS THE FIRST MEASURED OPENING, 6 m first, as one whole sentence per way. An opening the
+//     station has not classified yet is said open, with its way not known. With none it says so; it never
+//     promotes a season or a model word to an opening.
 //   · TROPO HAS NO FORECAST in Nexus, and the note says so.
 //   · A band's name focuses that band on the board, as a band tile does. It tunes nothing.
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Band names, compass points, counts,
 // Kp and the showers' own names are data.
 import type { PaneContext } from '../connect/paneContext'
-import { LADDER_BANDS, LADDER_WAYS, bandLadder, firstOpen, type LadderWay, type Rung } from '../../features/conditions/bandLadder'
+import { LADDER_BANDS, LADDER_WAYS, bandLadder, firstOpen, unclassifiedOpening, type LadderWay, type Rung } from '../../features/conditions/bandLadder'
 import { t } from '../../i18n'
 
 /** Not a way this band opens. A symbol, not prose. */
@@ -39,6 +40,8 @@ function words(r: Rung): string {
       return r.state === 'open' ? t('connect.ladder.model.open') : t('connect.ladder.model.marginal')
     case 'season':
       return t('connect.ladder.season')
+    case 'offSeason':
+      return t('connect.ladder.offSeason')
     case 'kp':
       return r.likely ? t('connect.ladder.kp.possible', { kp: r.kp }) : t('connect.ladder.kp.unlikely', { kp: r.kp })
     case 'shower':
@@ -59,7 +62,11 @@ export function ladderAnswer(c: Pick<PaneContext, 'prop'>): string | null {
   const l = bandLadder(c.prop, Date.now())
   if (!l) return null
   const first = firstOpen(l)
-  if (!first) return t('connect.ladder.answer.none')
+  if (!first) {
+    // An opening the station has not classified yet is still an opening.
+    const band = unclassifiedOpening(c.prop)
+    return band ? t('connect.ladder.answer.unknown', { band }) : t('connect.ladder.answer.none')
+  }
   switch (first.way) {
     case 'es':
       return t('connect.ladder.answer.es', { band: first.band })

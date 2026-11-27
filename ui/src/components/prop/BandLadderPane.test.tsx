@@ -42,6 +42,12 @@ describe('the band ladder', () => {
     expect(ladderAnswer(ctx({ prop: prop({ openings: [opening('2m', 'Meteor scatter', 'W', 2)] }) }))).toBe('2m is open by meteor scatter.')
     expect(ladderAnswer(ctx({ prop: prop({ openings: [opening('10m', 'F2', 'SE', 20)] }) }))).toBe('10m is open by F2.')
     expect(ladderAnswer(ctx())).toBe('No opening is being heard on 10m, 6m, 2m or 70cm right now.')
+    // The station reports an opening whose mechanism it has not classified yet: the box does not say "no opening".
+    expect(ladderAnswer(ctx({ prop: prop({ openings: [opening('6m', 'Unknown', 'S', 5)] }) }))).toBe('6m is open; how it is open is not known yet.')
+    // A classified opening is still said first.
+    expect(ladderAnswer(ctx({ prop: prop({ openings: [opening('6m', 'Unknown', 'S', 5), opening('2m', 'Tropo', 'E', 3)] }) }))).toBe('2m is open by tropo.')
+    // An unclassified opening on a band the ladder does not hold says nothing here.
+    expect(ladderAnswer(ctx({ prop: prop({ openings: [opening('20m', 'Unknown', 'S', 5)] }) }))).toBe('No opening is being heard on 10m, 6m, 2m or 70cm right now.')
     expect(ladderAnswer(ctx({ prop: null }))).toBeNull()
     expect(paneById('bandLadder')!.expert(ctx({ prop: null }))).toBeNull()
     expect(paneById('bandLadder')!.basic(ctx())).toBe('What is carrying 10 m, 6 m, 2 m and 70 cm right now: sporadic-E, F2, tropo, aurora or meteor scatter.')
@@ -51,9 +57,9 @@ describe('the band ladder', () => {
     at()
     const { container } = render(<BandLadderPane ctx={ctx({ prop: prop({ openings: [opening('6m', 'Sporadic-E', 'S', 12)] }) })} />)
     expect([...container.querySelectorAll('thead th')].map((h) => h.textContent)).toEqual(['', 'Es', 'F2 / TEP', 'Tropo', 'Aurora', 'Meteors'])
-    expect(cells(container, '10m')).toEqual(['no', 'open (model)', '—', '—', '—'])
+    expect(cells(container, '10m')).toEqual(['out of season', 'open (model)', '—', '—', '—'])
     expect(cells(container, '6m')).toEqual(['open S · 12', 'no', 'no data', 'unlikely, Kp 2', 'random'])
-    expect(cells(container, '2m')).toEqual(['no', '—', 'no data', 'unlikely, Kp 2', 'random'])
+    expect(cells(container, '2m')).toEqual(['out of season', '—', 'no data', 'unlikely, Kp 2', 'random'])
     expect(cells(container, '70cm')).toEqual(['—', '—', 'no data', '—', '—'])
     // Only what was heard is marked as heard.
     expect([...container.querySelectorAll('td[data-rung="open"]')].map((d) => d.textContent)).toEqual(['open S · 12'])

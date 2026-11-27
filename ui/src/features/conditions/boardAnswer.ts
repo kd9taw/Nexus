@@ -10,7 +10,8 @@
 //     at all the answer is null: the line then shows the question alone.
 //   · A QUESTION PER BOARD THAT SHIPS. The operator's own board asks none.
 //
-// Pure: the Satellites answer is handed the passes (the line fetches them; components/connect/BoardAnswerLine).
+// Pure: the Satellites answer is handed the passes the board plans with (the line reads them through the
+// board's one shared read, ★ filter and eight-hour window included; components/connect/BoardAnswerLine).
 import type { SatView } from '../../types'
 import type { PaneContext } from '../../components/connect/paneContext'
 import { bandAnswer, esNowcastLine, measuredMufLine, openingsLine, spaceWxAnswer } from '../../components/connect/paneFormat'
@@ -57,7 +58,9 @@ export function boardAnswer(id: StockBoardId, c: PaneContext, sats: SatView | nu
       // While a contest runs: the rate, and what the spots are worth. Before one: the band and the field.
       return c.fieldDay ? said(rateAnswer(c), availableAnswer(c)) : said(bandAnswer(c), spaceWxAnswer(c))
     case 'sats':
-      return sats ? satPassesLine(sats) : null
+      // The passes it is handed are the board's own (the line hands it features/conditions/satPlan's); with
+      // none of them still to come there is nothing to name.
+      return sats && sats.passes.some((p) => p.losUnix > Date.now() / 1000) ? satPassesLine(sats) : null
     case 'bandwatch':
       return said(bandAnswer(c), c.prop && c.prop.source !== 'offline' && c.prop.openings.length > 0 ? openingsLine(c) : null)
     case 'prop':

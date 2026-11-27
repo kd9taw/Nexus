@@ -7,6 +7,7 @@
 //     board's DUPE and MULT tags come from the same marks, so the two cannot disagree.
 //   · A PREDICTION IS SAID APART. A multiplier only the call history predicts is tagged MULT?, as on the
 //     Spots board, and is not in the multiplier row.
+//   · THE CONTEST BANDS ONLY: a spot on a WARC band or on 60 m is not counted and not listed.
 //   · A CONTEST WITH NO MULTIPLIERS (both Field Days) shows the stations row alone.
 //   · THE LIST IS SHORT: the eight freshest stations that would add a multiplier. The counts above it are of
 //     every spot, and every spot is in the spot table.
@@ -18,6 +19,7 @@
 // multipliers' rule ids and values are data.
 import { useMemo } from 'react'
 import type { PaneContext } from '../connect/paneContext'
+import { bandsOfIntent } from '../connect/paneFormat'
 import { contestSpotMarker } from '../../features/contestSpotMarks'
 import { availableNow, type Available } from '../../features/conditions/availableNow'
 import { t } from '../../i18n'
@@ -29,11 +31,15 @@ const SEP = ' · '
  *  every spot is in the spot table. */
 export const MAX_LISTED = 8
 
+/** The bands a contest is run on: no WARC band and no 60 m (paneFormat `bandsOfIntent`, the rule the Contest
+ *  board's band boxes use). A spot elsewhere is no contest contact, whatever marks it carries. */
+const CONTEST_BAND = bandsOfIntent('contest')
+
 /** What the spots would add, or null with no contest or no spot list. */
 function availableOf(c: Pick<PaneContext, 'fieldDay' | 'spotsFeed'>): Available | null {
   const marker = contestSpotMarker(c.fieldDay)
   if (!marker || !c.spotsFeed) return null
-  return availableNow(c.spotsFeed.rows, marker)
+  return availableNow(c.spotsFeed.rows.filter((s) => CONTEST_BAND(s.band)), marker)
 }
 
 /** Whether the running contest counts multipliers at all (absent on both Field Days). */

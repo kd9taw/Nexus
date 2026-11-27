@@ -23,6 +23,7 @@ import { CONDITIONS_BOARD_IDS, GALLERY_BOARD_IDS, stockIntent, type StockBoardId
 import { destination } from '../../features/conditions/reach'
 import { getSatellites } from '../../api'
 import { forgetSatPlan } from '../../features/conditions/useSatPlan'
+import { toggleSatChasing } from '../../features/satChase'
 
 const NOW = Date.UTC(2026, 10, 25, 15, 11, 0)
 const EN52 = { lat: 42.5, lon: -89 }
@@ -48,6 +49,7 @@ afterEach(() => {
   vi.useRealTimers()
   sats.view = null
   forgetSatPlan()
+  localStorage.clear()
 })
 
 describe('each factory board asks one question', () => {
@@ -92,7 +94,7 @@ describe('the answer is the boxes’ own sentences', () => {
     expect(boardAnswer('contest', ctx('contest', { fieldDay: null }), null)).toBe('Best band now: 20m, open to Europe. Quiet field: paths are stable, including the ones over the poles.')
   })
 
-  it('Satellites: the next pass, and nothing before the passes are known', () => {
+  it('Satellites: the next pass of the passes it is handed, and nothing before the passes are known', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(NOW))
     const now = NOW / 1000
@@ -135,7 +137,7 @@ describe('the line under the board picker', () => {
   it('asks for the passes only on the Satellites board', async () => {
     vi.mocked(getSatellites).mockClear()
     const now = Math.floor(Date.now() / 1000)
-    sats.view = { passes: [{ name: 'ISS', aosUnix: now + 7200, losUnix: now + 7800, maxElDeg: 38, aosAzDeg: 300, losAzDeg: 120 }] }
+    sats.view = { birds: [], passes: [{ name: 'ISS', aosUnix: now + 7200, losUnix: now + 7800, maxElDeg: 38, aosAzDeg: 300, losAzDeg: 120 }] }
     const dx = render(<BoardAnswerLine board="dx" ctx={ctx('dx')} />)
     await act(async () => {})
     expect(getSatellites).not.toHaveBeenCalled()
@@ -144,6 +146,43 @@ describe('the line under the board picker', () => {
     await act(async () => {})
     expect(getSatellites).toHaveBeenCalledTimes(1)
     expect(container.querySelector('.conditions-answer')!.textContent).toMatch(/^Next: ISS \d{4}Z, max 38° NW→SE\.$/)
+  })
+
+  it('on Satellites it names the pass the board’s boxes name: the ★ birds’ first pass inside the eight hours', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const p = (name: string, norad: number, inMin: number) => ({ name, norad, aosUnix: now + inMin * 60, losUnix: now + inMin * 60 + 600, maxElDeg: 40, aosAzDeg: 300, losAzDeg: 120 })
+    // A beacon-only bird rises first and an unstarred bird second; the starred one third.
+    sats.view = { birds: [{ name: 'BEACONSAT', norad: 1, classes: ['beacon'] }, { name: 'SO-50', norad: 27607, classes: ['fm'] }, { name: 'RS-44', norad: 44909, classes: ['linear'] }], passes: [p('BEACONSAT', 1, 5), p('SO-50', 27607, 20), p('RS-44', 44909, 45)] }
+    // Nothing starred: every bird that can be worked, so not the beacon.
+    const none = render(<BoardAnswerLine board="sats" ctx={ctx('sats')} />)
+    await act(async () => {})
+    expect(none.container.querySelector('.conditions-answer')!.textContent).toMatch(/^Next: SO-50 in 20 min/)
+    none.unmount()
+    forgetSatPlan()
+    toggleSatChasing('RS-44', 44909)
+    const starred = render(<BoardAnswerLine board="sats" ctx={ctx('sats')} />)
+    await act(async () => {})
+    expect(starred.container.querySelector('.conditions-answer')!.textContent).toMatch(/^Next: RS-44 in 45 min/)
+    starred.unmount()
+    forgetSatPlan()
+    // A pass more than eight hours off is on no box of the board, so the line does not name it.
+    sats.view = { birds: [{ name: 'RS-44', norad: 44909, classes: ['linear'] }], passes: [p('RS-44', 44909, 9 * 60)] }
+    const far = render(<BoardAnswerLine board="sats" ctx={ctx('sats')} />)
+    await act(async () => {})
+    expect(far.container.querySelector('.conditions-answer')).toBeNull()
+  })
+
+  it('on Contest the rate is read again every five seconds, as the Rate box reads it', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(NOW))
+    const now = NOW / 1000
+    const log = Array.from({ length: 60 }, (_, i) => ({ call: `K${i}AA`, class: '', section: '', band: '15m', whenUnix: now - 30 - i * 60 }))
+    const fieldDay = { running: true, state: 'idle', qsoCount: 60, sections: 0, points: 60, log, event: 'cqww', multCount: 3 } as unknown as FieldDayStatus
+    const { container } = render(<BoardAnswerLine board="contest" ctx={ctx('contest', { fieldDay })} />)
+    expect(container.querySelector('.conditions-answer')!.textContent).toMatch(/^Rate is steady: 60 contacts/)
+    // Twenty minutes with nothing logged and no new snapshot: the line says so by itself.
+    await act(async () => { vi.advanceTimersByTime(20 * 60_000) })
+    expect(container.querySelector('.conditions-answer')!.textContent).toMatch(/^Rate is falling: /)
   })
 
   it('is one line of its own height that clips with an ellipsis: it never wraps and never takes the board’s room', () => {

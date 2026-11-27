@@ -317,8 +317,8 @@ pub fn pass_track(
 /// (`los_unix`), each as `(unix, km/s)`.
 ///
 /// The closest approach is the whole second of the pass at which the range is smallest, found
-/// on a 1 s walk: it is where the Doppler shift passes through zero, and it need not be the
-/// instant of peak elevation's sample on a coarser track. `None` when the window is empty or
+/// on a 5 s walk refined to 1 s round its minimum: it is where the Doppler shift passes
+/// through zero, and it need not be the instant of peak elevation's sample on a coarser track. `None` when the window is empty or
 /// the element set cannot be propagated across it.
 ///
 /// For PLANNING a pass (a frequency table). Steering a radio through one reads

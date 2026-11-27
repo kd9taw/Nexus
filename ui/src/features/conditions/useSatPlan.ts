@@ -54,19 +54,20 @@ export function useSatView(on = true): SatView | null {
   return on ? view : null
 }
 
-/** The time, in whole seconds, moving every `everyMs`. */
+/** The time, in whole seconds, moving every `everyMs` (0 = not at all: read once). */
 export function useNowUnix(everyMs: number): number {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => {
+    if (everyMs <= 0) return
     const id = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), everyMs)
     return () => window.clearInterval(id)
   }, [everyMs])
-  return now
+  return everyMs > 0 ? now : Math.floor(Date.now() / 1000)
 }
 
 /** The passes the board plans with (features/conditions/satPlan), with the view they came from. */
-export function useSatPlan(everyMs = 30_000): { sats: SatView | null; passes: PlannedPass[]; now: number } {
-  const sats = useSatView()
+export function useSatPlan(everyMs = 30_000, on = true): { sats: SatView | null; passes: PlannedPass[]; now: number } {
+  const sats = useSatView(on)
   const now = useNowUnix(everyMs)
   const [, bump] = useState(0)
   useEffect(() => {
