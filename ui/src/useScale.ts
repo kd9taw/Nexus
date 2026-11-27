@@ -26,7 +26,7 @@ const CAP_KEY = 'nexus-ui-scale-cap'
 // show); 'classic' = the operator chose the old size; anything else = the scaled rule, asked.
 const FIT_RULE_KEY = 'nexus-ui-scale-fit-rule'
 // SHARED: "Shrink to fit" — 'on' brings back the main window's old Auto, which shrank the UI below
-// 100 % to fit a small window (see `MAIN_AUTO_FLOOR`). Absent or anything else = off, the default.
+// 100 % to fit a window of any width (see `MAIN_AUTO_FLOOR`). Absent or anything else = off, the default.
 const SHRINK_KEY = 'nexus-ui-scale-shrink'
 
 /**
@@ -48,8 +48,8 @@ export interface Natural {
 /**
  * Nexus is data-dense: a cockpit stacks waterfall + decodes + roster + QSO + TX at
  * once. The fit below scales a surface DOWN so everything stays visible. A pop-out still
- * does that; the MAIN window no longer does (`MAIN_AUTO_FLOOR`): it keeps 100 % and lays
- * a small window out for its own size instead.
+ * does that; the MAIN window does it only below 1280 px wide (`MAIN_AUTO_FLOOR`): from there
+ * up it keeps 100 % and lays the window out for its own size instead.
  *
  * `MAIN_NATURAL` = the densest cockpit's UNZOOMED target footprint in CSS px (the
  * comfortable size at which FT8-classic shows everything). If the densest view fits,
@@ -248,21 +248,32 @@ export function scaleCeiling(innerW: number, innerH: number): Scale {
 }
 
 /**
- * THE MAIN WINDOW'S AUTO FLOOR. By default Auto never shrinks the main window below 100 %, at any OS
- * display scaling and in field mode. Shrinking the 1920-class layout into a laptop window (1366×768 fitted
- * to 85 %, 1280×720 to 80 %) put nearly every label under the 12 px floor; at 100 % the window's
- * effective width picks the size class, and so the board, drawn for that width (1366 and 1280 lay
- * out as `md`). The fit functions are unchanged and still answer "how much fits", for a pop-out and
- * for Settings; only what Auto APPLIES in the main window is floored. A scale the operator pins below
- * 100 % is a choice, not Auto, and applies as pinned. "Shrink to fit" (Settings, under Auto) turns the
- * floor off and gives back the old fit exactly, the scaled-display rule and its prompt included.
+ * THE MAIN WINDOW'S AUTO FLOOR. By default Auto never shrinks a main window that is at least
+ * `MAIN_HOLD_WIDTH` (1280) CSS px wide below 100 %, at any OS display scaling and in field mode.
+ * Shrinking the 1920-class layout into a laptop window (1366×768 fitted to 85 %, 1280×720 to 80 %) put
+ * nearly every label under the 12 px floor; at 100 % the window's effective width picks the size class,
+ * and so the board, drawn for that width (1280 to 1599 lays out as `md`, the board made for a laptop).
+ *
+ * WHY 1280, AND NOT EVERY WIDTH. 1280×720 is the smallest designed size. A narrower window held at
+ * 100 % lays out as `sm`, whose digital frames are not built to hold their transmit controls clear of
+ * the strip and dock once the frame scrolls (`browser-probe --desktop overlaystop` was red on rtty,
+ * psk, jtty and js8 at 1366×768 under 125-175 % OS scaling). Below 1280 Auto therefore shrinks exactly
+ * as it used to, which lands those windows on `md` or wider.
+ *
+ * The fit functions are unchanged and still answer "how much fits", for a pop-out and for Settings;
+ * only what Auto APPLIES in the main window is floored. A scale the operator pins below 100 % is a
+ * choice, not Auto, and applies as pinned. "Shrink to fit" (Settings, under Auto) turns the floor off
+ * and gives back the old fit at every width, the scaled-display rule and its prompt included.
  */
 export const MAIN_AUTO_FLOOR: Scale = 100
+/** The CSS window width from which Auto holds the main window at `MAIN_AUTO_FLOOR`. */
+export const MAIN_HOLD_WIDTH = 1280
 
-/** An Auto result as the main window may apply it (see `MAIN_AUTO_FLOOR`); a pop-out keeps its fit,
- *  and so does the main window with Shrink to fit on. */
-export function autoFloor(z: Scale, mainSurface: boolean, shrink = false): Scale {
-  return mainSurface && !shrink && z < MAIN_AUTO_FLOOR ? MAIN_AUTO_FLOOR : z
+/** An Auto result as the main window may apply it (see `MAIN_AUTO_FLOOR`): held at 100 % in a window
+ *  `innerW` ≥ 1280 CSS px wide. A pop-out keeps its fit, and so does the main window with Shrink to
+ *  fit on or under 1280 wide. Pure. */
+export function autoFloor(z: Scale, mainSurface: boolean, shrink: boolean, innerW: number): Scale {
+  return mainSurface && !shrink && innerW >= MAIN_HOLD_WIDTH && z < MAIN_AUTO_FLOOR ? MAIN_AUTO_FLOOR : z
 }
 
 /** Whether the operator turned Shrink to fit on. Storage failure reads as off, the default. */
@@ -539,6 +550,7 @@ export function useScale(field = false): ScaleControl {
               : pickInitialZoom(window.innerWidth, window.innerHeight, nat),
           surfaceId() === 'main',
           shrink,
+          window.innerWidth,
         )
       : capPinnedScale(mode, surfaceId() === 'main', window.innerWidth, window.innerHeight, nat)
     return underCeiling(z, surfaceId() === 'main', window.innerWidth, window.innerHeight)
@@ -601,6 +613,7 @@ export function useScale(field = false): ScaleControl {
               : fitScale(w, h, cap, scaleRef.current, nat),
           main,
           shrink,
+          w,
         ),
         main,
         w,
@@ -609,7 +622,7 @@ export function useScale(field = false): ScaleControl {
       if (z !== scaleRef.current) setScaleState(z)
       // Never asked, and the scaled rule moved us off the classic size: offer the choice. Not
       // sticky — a window resized to where both rules agree has nothing to ask about.
-      const classic = underCeiling(autoFloor(fitScale(w, h, cap, undefined, nat), main, shrink), main, w, h)
+      const classic = underCeiling(autoFloor(fitScale(w, h, cap, undefined, nat), main, shrink, w), main, w, h)
       const offer = scaled && fitRule === null && z !== classic ? { scaled: z, classic } : null
       setFitOffer((o) => (o?.scaled === offer?.scaled && o?.classic === offer?.classic ? o : offer))
     }

@@ -28,9 +28,9 @@ const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
 // The preseed is the first PLAIN <script> (the app entry is type="module").
 const src = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1]
 
-// What Auto applies in the MAIN window: the fit, never below 100 (useScale.ts `autoFloor`).
-const mainAuto = (w: number, h: number) => autoFloor(fitScale(w, h), true)
-const mainField = (w: number, h: number) => autoFloor(fieldFitScale(w, h), true)
+// What Auto applies in the MAIN window: the fit, held at 100 from 1280 wide (useScale.ts `autoFloor`).
+const mainAuto = (w: number, h: number) => autoFloor(fitScale(w, h), true, false, w)
+const mainField = (w: number, h: number) => autoFloor(fieldFitScale(w, h), true, false, w)
 
 function setWin(w: number, h: number) {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true })
@@ -152,11 +152,10 @@ describe('index.html preseed: per-surface natural footprint', () => {
 })
 
 describe('index.html preseed: Shrink to fit', () => {
-  it('seeds the old fit in the main window when it is on, and 100 when it is off', () => {
+  it('seeds the old fit in the main window when it is on, and 100 from 1280 wide when it is off', () => {
     for (const [w, h] of [
       [1366, 768],
       [1280, 720],
-      [900, 600],
     ] as const) {
       for (const on of [true, false]) {
         localStorage.clear()
@@ -166,10 +165,25 @@ describe('index.html preseed: Shrink to fit', () => {
         setWin(w, h)
         runPreseed()
         expect(document.documentElement.style.getPropertyValue('--ui-zoom'), `${w}×${h} shrink ${on}`).toBe(
-          String(autoFloor(fitScale(w, h), true, on) / 100),
+          String(autoFloor(fitScale(w, h), true, on, w) / 100),
         )
       }
       // The positive control: at these windows the two answers really differ.
+      expect(fitScale(w, h)).toBeLessThan(100)
+    }
+  })
+
+  it('under 1280 wide the seed is the old fit with Shrink to fit off too (1279×720, 900×600)', () => {
+    for (const [w, h] of [
+      [1279, 720],
+      [900, 600],
+    ] as const) {
+      localStorage.clear()
+      document.documentElement.removeAttribute('style')
+      window.history.replaceState(null, '', '/')
+      setWin(w, h)
+      runPreseed()
+      expect(document.documentElement.style.getPropertyValue('--ui-zoom'), `${w}×${h}`).toBe(String(fitScale(w, h) / 100))
       expect(fitScale(w, h)).toBeLessThan(100)
     }
   })

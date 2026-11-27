@@ -429,8 +429,9 @@ interface Props {
    *  where the rule cannot apply (a pop-out, a browser), and with no setter, no row. */
   scaleFitRule?: FitRule
   onScaleFitRuleChange?: (r: FitRule) => void
-  /** Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): off keeps Auto at 100 % or more; on lets it shrink
-   *  the UI to fit a small window, as it used to. With no setter, no row (and the floor applies). */
+  /** Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): off holds Auto at 100 % or more from 1280 px wide;
+   *  on lets it shrink the UI to fit at any width, as it used to. With no setter, no row (and the
+   *  floor applies). */
   scaleShrink?: boolean
   onScaleShrinkChange?: (on: boolean) => void
   density: Density
@@ -1521,7 +1522,7 @@ export function SettingsPanel({
   const [windowFit, setWindowFit] = useState<Scale>(() =>
     fitScale(window.innerWidth, window.innerHeight, MAX_STEP),
   )
-  const autoCeil = autoFloor(windowFit, true, scaleShrink)
+  const autoCeil = autoFloor(windowFit, true, scaleShrink, window.innerWidth)
   // The comfort-floor ceiling (useScale.ts `scaleCeiling`): no step above it is offered, Manual
   // or Auto cap, because it would leave the layout less than 1366×768 of room in this window.
   // useScale clamps a stored choice above it; this keeps the picker from offering one.
@@ -4991,25 +4992,28 @@ export function SettingsPanel({
                         )
                       })}
                     </div>
-                    {/* Three WHOLE messages, not one opening plus a tail: the second sentence
+                    {/* WHOLE messages, not one opening plus a tail: the second sentence
                         is a different answer in each case, and a sentence assembled from two
-                        keys cannot be reordered by a translator who needs to. */}
+                        keys cannot be reordered by a translator who needs to. Shrink to fit off
+                        has its own message, because Auto then never shrinks to fit. */}
                     <span className="settings-hint">
-                      {autoCeil < 100
-                        ? t('settings.workspace.scale.auto.hint.tooSmall', {
-                            scale,
-                            fits: autoCeil,
-                          })
-                        : autoCeil < MAX_STEP
-                          ? t('settings.workspace.scale.auto.hint.limited', {
+                      {!scaleShrink
+                        ? t('settings.workspace.scale.auto.hint.noShrink', { scale, fits: autoCeil })
+                        : autoCeil < 100
+                          ? t('settings.workspace.scale.auto.hint.tooSmall', {
                               scale,
                               fits: autoCeil,
                             })
-                          : t('settings.workspace.scale.auto.hint.full', { scale })}
+                          : autoCeil < MAX_STEP
+                            ? t('settings.workspace.scale.auto.hint.limited', {
+                                scale,
+                                fits: autoCeil,
+                              })
+                            : t('settings.workspace.scale.auto.hint.full', { scale })}
                     </span>
-                    {/* Shrink to fit: off (the default) keeps Auto at 100 % or more and lays a
-                        small window out for its own size; on brings back the old fit, which
-                        shrinks the whole UI to fit. A hint label, like the cap's, so the row keeps
+                    {/* Shrink to fit: off (the default) holds Auto at 100 % or more from 1280 px
+                        wide and lays the window out for its own size; on brings back the old fit,
+                        which shrinks the whole UI to fit at any width. A hint label, like the cap's, so the row keeps
                         one settings-label. */}
                     {onScaleShrinkChange && (
                       <>

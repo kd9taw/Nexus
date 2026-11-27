@@ -172,6 +172,19 @@ describe('Settings ▸ Workspace ▸ UI scale: Shrink to fit', () => {
     }
   })
 
+  it('the Auto hint says what Auto does in each case: lays out at 100 % when off, fits by shrinking when on', async () => {
+    const offHint = EN['settings.workspace.scale.auto.hint.noShrink'].split('{{')[0]
+    const { unmount } = renderPanel({ scaleShrink: false, onScaleShrinkChange: () => {} })
+    await screen.findByRole('group', { name: SHRINK })
+    expect(screen.getByText((c) => c.startsWith(offHint))).toBeTruthy()
+    expect(screen.queryByText((c) => c.startsWith('Fits the whole interface'))).toBeNull()
+    unmount()
+    renderPanel({ scaleShrink: true, onScaleShrinkChange: () => {} })
+    await screen.findByRole('group', { name: SHRINK })
+    expect(screen.queryByText((c) => c.startsWith(offHint))).toBeNull()
+    expect(screen.getByText((c) => c.startsWith('Fits the whole interface'))).toBeTruthy()
+  })
+
   it('reports the choice the operator taps', async () => {
     const changed = vi.fn()
     renderPanel({ scaleShrink: false, onScaleShrinkChange: changed })

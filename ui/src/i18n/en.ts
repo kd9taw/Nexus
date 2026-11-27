@@ -11441,13 +11441,16 @@ export const EN = {
   'settings.workspace.scale.fit.off': 'Off',
   'settings.workspace.scale.fit.hint':
     'When Windows display scaling is 125% to 175%, Auto makes Nexus smaller so everything fits without crowding (80% at 125%, 70% at 150%). Off keeps the size Nexus used before.',
-  // Shrink to fit, under UI scale ▸ Auto (SettingsPanel.tsx): Off = Auto never below 100 %, the
-  // default; On = the old fit, which shrinks the whole interface to fit the window.
+  // Shrink to fit, under UI scale ▸ Auto (SettingsPanel.tsx): Off = Auto holds 100 % from 1280 px wide
+  // up, the default; On = the old fit, which shrinks the whole interface to fit the window.
   'settings.workspace.scale.shrink.label': 'Shrink to fit',
   'settings.workspace.scale.shrink.off': 'Off',
   'settings.workspace.scale.shrink.on': 'On',
   'settings.workspace.scale.shrink.hint':
-    'Off keeps Auto at 100 % or more: a small window gets the layout drawn for its size. On shrinks the whole interface below 100 % so the large layout fits, with smaller text.',
+    'Off holds Auto at 100 % from 1280 px wide up, where the layout made for a laptop fits; only a narrower window is shrunk. On shrinks the whole interface to fit at any size, so the large layout shows, with smaller text.',
+  // The Auto hint with Shrink to fit off; {{scale}} and {{fits}} are percents.
+  'settings.workspace.scale.auto.hint.noShrink':
+    "From 1280 px wide up, Nexus holds 100% and lays the interface out for the window's size; a narrower window is shrunk to fit (now {{scale}}%). Raise the max to make it bigger on a large monitor (this window allows up to {{fits}}%).",
   // #215 text size: the ids are the persisted tokens (useTextSize.ts); the words are prose.
   'settings.workspace.textSize.label': 'Text size',
   'settings.workspace.textSize.normal': 'Normal',
