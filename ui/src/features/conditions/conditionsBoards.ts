@@ -145,11 +145,12 @@ const CONTEST: StockBoard = {
   },
 }
 
-// SATELLITES — "What is the next pass I can work?" The globe with the birds and the tracked pass; the next pass
-// (its countdown and its track across the sky), with its frequencies with Doppler one tab behind it; the passes
-// of the next eight hours on a line of time; the clock and the rotor. The list of passes is one tab behind the
-// time line, with Getting out and the selection; space weather is one tab behind the clock. The insights box is not on it: it printed HF band news on a board about
-// passes (the operator's ruling), so the map takes the height.
+// SATELLITES — "What is the next pass I can work?" The globe with the birds and the tracked pass, over the passes
+// of the next eight hours on a line of time (a wide chart: it has the map's width); beside them the next pass
+// (its countdown and its track across the sky, with its frequencies with Doppler one tab behind it), the clock,
+// the rotor and the list of passes, whose stars choose the birds every box here plans with. Space weather,
+// Getting out and the selection are one tab away. The insights box is not on it: it printed HF band news on a
+// board about passes (the operator's ruling).
 const SATS: StockBoard = {
   id: 'sats',
   intent: 'sats',
@@ -159,11 +160,11 @@ const SATS: StockBoard = {
     [MAP_KEY]: { pins: ['sats', 'pass', 'daynight'] },
     clock: tabs('clock', 'spacewx', 'kpOutlook'),
     satNext: tabs('satNext', 'satDoppler'),
-    satTimeline: tabs('satTimeline', 'satPasses', 'getout', 'selection'),
+    satPasses: tabs('satPasses', 'getout', 'selection'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2, 2), cell(2, 0, ['satNext', 'clock', 'rotor', 'satTimeline'], 1, 2)], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, [MAP_KEY], 2, 2), cell(2, 0, ['satNext', 'clock', 'rotor', 'satTimeline'], 1, 2)], [1.5, 1.5, 1.2], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(0, 1, ['satTimeline'], 2), cell(2, 0, ['satNext', 'clock', 'rotor', 'satPasses'], 1, 2)], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(0, 1, ['satTimeline'], 2), cell(2, 0, ['satNext', 'clock', 'rotor', 'satPasses'], 1, 2)], [1.5, 1.5, 1.2], [2.6, 1]),
   },
 }
 

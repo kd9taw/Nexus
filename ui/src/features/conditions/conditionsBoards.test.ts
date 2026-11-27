@@ -65,8 +65,7 @@ describe('the factory boards', () => {
     // (Reach by band is one tab behind Space Wx there: the map's rings carry the reach, and the rate leads the column.)
     contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'contestRate', 'contestMults', 'spotsBoard'], not: ['bandTiles', 'neededBoard', 'rotor', 'reach'] },
     // What is the next pass I can work?
-    // (The list of passes is one tab behind the time line that draws the same passes.)
-    sats: { has: ['satNext', 'satTimeline', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
+    sats: { has: ['satNext', 'satTimeline', 'satPasses', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
     // Is the magic band open, and how?
     vhf: { has: ['esNowcast', 'bandLadder', 'heardNear', 'openingsLog', 'getout', 'kpOutlook'], not: ['bandTiles', 'activityMatrix', 'bandAdvisor', 'bestband'] },
   }
