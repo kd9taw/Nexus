@@ -90,7 +90,9 @@ const POPOUT_NATURAL: Natural = { w: 640, h: 520 }
 export const PANEL_NATURAL = new Map<string, Natural>([
   // The SAME dense cockpit as the main window — 1200×900 genuinely IS its question, and
   // it is the one surface whose natural exceeds the window it opens in (1140×760 → 80%,
-  // exactly as before). Keep the asymmetry; it is not an oversight.
+  // exactly as before). Keep the asymmetry; it is not an oversight. It also still shrinks to
+  // fit at any width, by design: the main window's 100 % hold (`MAIN_AUTO_FLOOR`) is for the
+  // window an operator works in, and a pop-out cockpit is a small window chosen as one.
   ['operate', MAIN_NATURAL],
   // Band map: `.bandmap` padding + `.bandstrip-head` + the SpotLegend's wrapping chip
   // rows + `.bandmap-track`'s hard `min-height: 240px` floor. Height stays ELASTIC above
@@ -492,6 +494,9 @@ export function capNeverChosen(): boolean {
   }
 }
 
+// A cap below 100 (an old store; the chips offer 100 and up) is read as stored, and in a main window
+// 1280 or more wide the Auto floor then holds 100 over it: deliberate, since the floor is the rule
+// and a cap only ever bounds Auto from above.
 function readCap(): Scale {
   try {
     const n = Number(localStorage.getItem(CAP_KEY))
