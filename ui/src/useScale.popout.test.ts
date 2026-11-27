@@ -106,7 +106,7 @@ describe('useScale auto-fit picks the natural from the surface', () => {
     window.history.replaceState(null, '', '/')
     setWin(1366, 768)
     const { result } = renderHook(() => useScale())
-    expect(result.current.scale).toBe(85)
+    expect(result.current.scale).toBe(100) // the main window's Auto never goes below 100
   })
 
   it('pop-out: an inherited pin still WINS over auto, now up to the panel’s own ceiling', () => {

@@ -420,6 +420,8 @@ function App() {
     cap: scaleCap,
     setMode: setScaleMode,
     setCap: setScaleCap,
+    shrink: scaleShrink,
+    setShrink: setScaleShrink,
     fitOffer: scaleFitOffer,
     setFitRule: setScaleFitRule,
     fitRule: scaleFitRule,
@@ -4052,6 +4054,8 @@ function App() {
             onScaleCapChange={setScaleCap}
             scaleFitRule={scaleFitRule}
             onScaleFitRuleChange={setScaleFitRule}
+            scaleShrink={scaleShrink}
+            onScaleShrinkChange={setScaleShrink}
             density={density}
             onDensityChange={setDensity}
             textSize={textSize}

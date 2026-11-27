@@ -25,6 +25,9 @@ const CAP_KEY = 'nexus-ui-scale-cap'
 // `scaledFitScale`. Absent = never asked (the scaled rule applies and the one-time prompt may
 // show); 'classic' = the operator chose the old size; anything else = the scaled rule, asked.
 const FIT_RULE_KEY = 'nexus-ui-scale-fit-rule'
+// SHARED: "Shrink to fit" — 'on' brings back the main window's old Auto, which shrank the UI below
+// 100 % to fit a small window (see `MAIN_AUTO_FLOOR`). Absent or anything else = off, the default.
+const SHRINK_KEY = 'nexus-ui-scale-shrink'
 
 /**
  * A surface's NATURAL FOOTPRINT: the smallest unzoomed CSS-px box in which that
@@ -44,8 +47,9 @@ export interface Natural {
 
 /**
  * Nexus is data-dense: a cockpit stacks waterfall + decodes + roster + QSO + TX at
- * once. Rather than hide panes on small/short windows, we scale the whole UI DOWN so
- * everything stays visible (operator directive: "even if harder to read, scale it").
+ * once. The fit below scales a surface DOWN so everything stays visible. A pop-out still
+ * does that; the MAIN window no longer does (`MAIN_AUTO_FLOOR`): it keeps 100 % and lays
+ * a small window out for its own size instead.
  *
  * `MAIN_NATURAL` = the densest cockpit's UNZOOMED target footprint in CSS px (the
  * comfortable size at which FT8-classic shows everything). If the densest view fits,
@@ -241,6 +245,33 @@ export function scaleCeiling(innerW: number, innerH: number): Scale {
   let z: Scale = 100
   for (const s of SCALE_STEPS) if (s > 100 && s <= target + 1e-9) z = s
   return z
+}
+
+/**
+ * THE MAIN WINDOW'S AUTO FLOOR. By default Auto never shrinks the main window below 100 %, at any OS
+ * display scaling and in field mode. Shrinking the 1920-class layout into a laptop window (1366×768 fitted
+ * to 85 %, 1280×720 to 80 %) put nearly every label under the 12 px floor; at 100 % the window's
+ * effective width picks the size class, and so the board, drawn for that width (1366 and 1280 lay
+ * out as `md`). The fit functions are unchanged and still answer "how much fits", for a pop-out and
+ * for Settings; only what Auto APPLIES in the main window is floored. A scale the operator pins below
+ * 100 % is a choice, not Auto, and applies as pinned. "Shrink to fit" (Settings, under Auto) turns the
+ * floor off and gives back the old fit exactly, the scaled-display rule and its prompt included.
+ */
+export const MAIN_AUTO_FLOOR: Scale = 100
+
+/** An Auto result as the main window may apply it (see `MAIN_AUTO_FLOOR`); a pop-out keeps its fit,
+ *  and so does the main window with Shrink to fit on. */
+export function autoFloor(z: Scale, mainSurface: boolean, shrink = false): Scale {
+  return mainSurface && !shrink && z < MAIN_AUTO_FLOOR ? MAIN_AUTO_FLOOR : z
+}
+
+/** Whether the operator turned Shrink to fit on. Storage failure reads as off, the default. */
+export function readShrink(): boolean {
+  try {
+    return localStorage.getItem(SHRINK_KEY) === 'on'
+  } catch {
+    return false
+  }
 }
 
 /** `z` as the main window may apply it (see `scaleCeiling`); a pop-out keeps its own fit. */
@@ -470,6 +501,10 @@ export interface ScaleControl {
   setMode: (m: ScaleMode) => void
   /** Set the auto-fit max cap. */
   setCap: (c: Scale) => void
+  /** Shrink to fit: Auto may take the main window below 100 % (the old fit). Off by default. */
+  shrink: boolean
+  /** Turn Shrink to fit on or off. */
+  setShrink: (on: boolean) => void
   /** Set while the main window, never asked, sits at a different auto-fit size than the
    *  classic rule would give it (a fractionally scaled display) — the one-time prompt. */
   fitOffer: FitOffer | null
@@ -484,6 +519,7 @@ export interface ScaleControl {
 export function useScale(field = false): ScaleControl {
   const [mode, setModeState] = useState<ScaleMode>(readMode)
   const [cap, setCapState] = useState<Scale>(readCap)
+  const [shrink, setShrinkState] = useState<boolean>(readShrink)
   const [fitRule, setFitRuleState] = useState<FitRule | null>(readFitRule)
   const [fitOffer, setFitOffer] = useState<FitOffer | null>(null)
   // The natural footprint is read from the URL HERE, not at module scope: a pop-out
@@ -495,11 +531,15 @@ export function useScale(field = false): ScaleControl {
   const [scale, setScaleState] = useState<Scale>(() => {
     const nat = naturalFor(surfacePanel())
     const z = mode === 'auto'
-      ? field
-        ? fieldFitScale(window.innerWidth, window.innerHeight, undefined, nat)
-        : scaledRuleApplies(fitRule)
-          ? scaledFitScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, DEFAULT_CAP)
-          : pickInitialZoom(window.innerWidth, window.innerHeight, nat)
+      ? autoFloor(
+          field
+            ? fieldFitScale(window.innerWidth, window.innerHeight, undefined, nat)
+            : scaledRuleApplies(fitRule)
+              ? scaledFitScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, DEFAULT_CAP)
+              : pickInitialZoom(window.innerWidth, window.innerHeight, nat),
+          surfaceId() === 'main',
+          shrink,
+        )
       : capPinnedScale(mode, surfaceId() === 'main', window.innerWidth, window.innerHeight, nat)
     return underCeiling(z, surfaceId() === 'main', window.innerWidth, window.innerHeight)
   })
@@ -553,11 +593,15 @@ export function useScale(field = false): ScaleControl {
       // scaled rule reads the ratio LIVE: it changes when the window crosses to a monitor with
       // a different scaling, and the answer must follow it.
       const z = underCeiling(
-        field
-          ? fieldFitScale(w, h, scaleRef.current, nat)
-          : scaled
-            ? scaledFitScale(w, h, window.devicePixelRatio, cap, scaleRef.current)
-            : fitScale(w, h, cap, scaleRef.current, nat),
+        autoFloor(
+          field
+            ? fieldFitScale(w, h, scaleRef.current, nat)
+            : scaled
+              ? scaledFitScale(w, h, window.devicePixelRatio, cap, scaleRef.current)
+              : fitScale(w, h, cap, scaleRef.current, nat),
+          main,
+          shrink,
+        ),
         main,
         w,
         h,
@@ -565,7 +609,7 @@ export function useScale(field = false): ScaleControl {
       if (z !== scaleRef.current) setScaleState(z)
       // Never asked, and the scaled rule moved us off the classic size: offer the choice. Not
       // sticky — a window resized to where both rules agree has nothing to ask about.
-      const classic = underCeiling(fitScale(w, h, cap, undefined, nat), main, w, h)
+      const classic = underCeiling(autoFloor(fitScale(w, h, cap, undefined, nat), main, shrink), main, w, h)
       const offer = scaled && fitRule === null && z !== classic ? { scaled: z, classic } : null
       setFitOffer((o) => (o?.scaled === offer?.scaled && o?.classic === offer?.classic ? o : offer))
     }
@@ -598,7 +642,7 @@ export function useScale(field = false): ScaleControl {
       dprQuery?.removeEventListener('change', onDpr)
       cancelAnimationFrame(raf)
     }
-  }, [mode, cap, field, fitRule])
+  }, [mode, cap, field, fitRule, shrink])
 
   const setMode = useCallback((m: ScaleMode) => {
     setModeState(m)
@@ -609,6 +653,15 @@ export function useScale(field = false): ScaleControl {
     setCapState(c)
     try {
       localStorage.setItem(CAP_KEY, String(c))
+    } catch {
+      /* storage blocked */
+    }
+  }, [])
+
+  const setShrink = useCallback((on: boolean) => {
+    setShrinkState(on)
+    try {
+      localStorage.setItem(SHRINK_KEY, on ? 'on' : 'off')
     } catch {
       /* storage blocked */
     }
@@ -630,6 +683,8 @@ export function useScale(field = false): ScaleControl {
     cap,
     setMode,
     setCap,
+    shrink,
+    setShrink,
     fitOffer: mode === 'auto' ? fitOffer : null,
     setFitRule,
     fitRule: scaledRuleApplies(null) ? (fitRule ?? 'scaled') : undefined,

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
-import { fitScale, fieldFitScale, naturalFor } from './useScale'
+import { autoFloor, fitScale, fieldFitScale, naturalFor } from './useScale'
 import { useTextSize } from './useTextSize'
 import { useDensity } from './useDensity'
 import { useTheme } from './useTheme'
@@ -27,6 +27,10 @@ vi.setConfig({ testTimeout: 15_000 })
 const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
 // The preseed is the first PLAIN <script> (the app entry is type="module").
 const src = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1]
+
+// What Auto applies in the MAIN window: the fit, never below 100 (useScale.ts `autoFloor`).
+const mainAuto = (w: number, h: number) => autoFloor(fitScale(w, h), true)
+const mainField = (w: number, h: number) => autoFloor(fieldFitScale(w, h), true)
 
 function setWin(w: number, h: number) {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true })
@@ -128,7 +132,7 @@ describe('index.html preseed: per-surface natural footprint', () => {
     )
   })
 
-  it('the MAIN window seed is unchanged — no ?panel=, main cockpit footprint', () => {
+  it('the MAIN window seed is the main cockpit footprint, never below 100 — no ?panel=', () => {
     for (const [w, h] of [
       [1920, 1080],
       [1366, 768],
@@ -141,8 +145,32 @@ describe('index.html preseed: per-surface natural footprint', () => {
       setWin(w, h)
       runPreseed()
       expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(
-        String(fitScale(w, h) / 100),
+        String(mainAuto(w, h) / 100),
       )
+    }
+  })
+})
+
+describe('index.html preseed: Shrink to fit', () => {
+  it('seeds the old fit in the main window when it is on, and 100 when it is off', () => {
+    for (const [w, h] of [
+      [1366, 768],
+      [1280, 720],
+      [900, 600],
+    ] as const) {
+      for (const on of [true, false]) {
+        localStorage.clear()
+        if (on) localStorage.setItem('nexus-ui-scale-shrink', 'on')
+        document.documentElement.removeAttribute('style')
+        window.history.replaceState(null, '', '/')
+        setWin(w, h)
+        runPreseed()
+        expect(document.documentElement.style.getPropertyValue('--ui-zoom'), `${w}×${h} shrink ${on}`).toBe(
+          String(autoFloor(fitScale(w, h), true, on) / 100),
+        )
+      }
+      // The positive control: at these windows the two answers really differ.
+      expect(fitScale(w, h)).toBeLessThan(100)
     }
   })
 })
@@ -161,7 +189,7 @@ describe('index.html preseed: field mode', () => {
       setWin(w, h)
       runPreseed()
       expect(document.documentElement.getAttribute('data-contrast'), `${w}x${h}`).toBe('high')
-      const want = String(fieldFitScale(w, h) / 100)
+      const want = String(mainField(w, h) / 100)
       expect(
         document.documentElement.style.getPropertyValue('--ui-zoom'),
         `${w}x${h}: seed disagrees with fieldFitScale — first-paint flash`,
@@ -174,7 +202,8 @@ describe('index.html preseed: field mode', () => {
     // leaves the zoom alone. This is the test that tells the split apart from a second name
     // for field mode — an OR that also fed the zoom seed passes the attribute half of the
     // case above and fails the `fitScale` assertion here.
-    for (const [w, h] of [[1024, 768], [1366, 768], [1920, 1080]] as const) {
+    // Windows where the field bump survives the main window's 100 % Auto floor.
+    for (const [w, h] of [[1536, 864], [1920, 1080], [2560, 1440]] as const) {
       localStorage.clear()
       localStorage.setItem('nexus-high-contrast', '1')
       document.documentElement.removeAttribute('style')
@@ -186,11 +215,11 @@ describe('index.html preseed: field mode', () => {
       expect(
         document.documentElement.style.getPropertyValue('--ui-zoom'),
         `${w}x${h}: high contrast moved the zoom — that is field mode's half, not this one`,
-      ).toBe(String(fitScale(w, h) / 100))
+      ).toBe(String(mainAuto(w, h) / 100))
       // The positive control for that negative result: at this window the two fits really
       // do differ, so "unchanged" is a fact about the seed and not about the arithmetic.
-      expect(fieldFitScale(w, h), `${w}x${h}: the two fits agree — this case proves nothing`)
-        .not.toBe(fitScale(w, h))
+      expect(mainField(w, h), `${w}x${h}: the two fits agree — this case proves nothing`)
+        .not.toBe(mainAuto(w, h))
     }
   })
 
@@ -207,7 +236,7 @@ describe('index.html preseed: field mode', () => {
     runPreseed()
     expect(document.documentElement.getAttribute('data-contrast')).toBe('high')
     expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(
-      String(fieldFitScale(1366, 768) / 100),
+      String(mainField(1366, 768) / 100),
     )
   })
 
@@ -220,7 +249,7 @@ describe('index.html preseed: field mode', () => {
     runPreseed()
     expect(document.documentElement.getAttribute('data-contrast')).toBeNull()
     expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(
-      String(fitScale(1366, 768) / 100),
+      String(mainAuto(1366, 768) / 100),
     )
   })
 })
@@ -428,7 +457,7 @@ describe('index.html preseed: colour roles', () => {
     for (const r of PALETTE_ROLES) {
       expect(document.documentElement.getAttribute(r.attr), r.id).toBe(r.presets[r.presets.length - 1].id)
     }
-    expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(String(fitScale(1366, 768) / 100))
+    expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(String(mainAuto(1366, 768) / 100))
   })
 })
 
@@ -465,7 +494,7 @@ describe('index.html preseed: Night', () => {
     setWin(1366, 768)
     runPreseed()
     expect(root.getAttribute('data-night')).toBe('1')
-    expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(String(fitScale(1366, 768) / 100))
+    expect(document.documentElement.style.getPropertyValue('--ui-zoom')).toBe(String(mainAuto(1366, 768) / 100))
     for (const stored of ['auto', 'off']) {
       localStorage.clear()
       localStorage.setItem('nexus-night', stored)
@@ -561,7 +590,7 @@ describe('index.html preseed: the built-in themes', () => {
         setWin(1366, 768)
         runPreseed()
         expect(root.getAttribute('data-skin'), `${x.id} on ${theme}`).toBe(theme === x.base ? x.id : null)
-        expect(root.style.getPropertyValue('--ui-zoom'), `${x.id} on ${theme}`).toBe(String(fitScale(1366, 768) / 100))
+        expect(root.style.getPropertyValue('--ui-zoom'), `${x.id} on ${theme}`).toBe(String(mainAuto(1366, 768) / 100))
       }
     }
     reset()

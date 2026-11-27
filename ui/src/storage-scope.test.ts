@@ -346,6 +346,9 @@ const SHARED = [
   // The answer to the one-time scaled-display prompt (useScale.ts): about the station's screen
   // and the eyes in front of it, like the cap; only the main window ever asks or reads it.
   'nexus-ui-scale-fit-rule',
+  // Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): whether Auto may take the main window below 100 %. About
+  // the station's screen and the eyes in front of it, like the cap; only the main window reads it.
+  'nexus-ui-scale-shrink',
   'nexus.connect.chaseDefault.v1',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.

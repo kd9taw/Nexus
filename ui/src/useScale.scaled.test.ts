@@ -5,6 +5,10 @@
 // hands the webview a 1536×824 window, which the classic fit put at 90% — an effective width
 // just under where the top bar and the RTTY/PSK docks stop wrapping. 80% there (70% at 150%)
 // is the size whose glyphs equal the same panel at 100% scaling.
+//
+// All of it applies with Shrink to fit on (useScale.ts `MAIN_AUTO_FLOOR`); this file runs with it on.
+// Off, the default, Auto never takes the main window below 100 % and there is nothing to offer: the
+// last block here, and useScale.noshrink.test.ts.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { fitScale, scaledFitScale, isFractionalScaling, useScale, type Scale } from './useScale'
@@ -14,6 +18,7 @@ import { dismissToast, subscribeToasts, type Toast } from './toast'
 const RULE_KEY = 'nexus-ui-scale-fit-rule'
 const MODE_KEY = 'nexus-ui-scale-mode'
 const CAP_KEY = 'nexus-ui-scale-cap'
+const SHRINK_KEY = 'nexus-ui-scale-shrink'
 
 function setWin(w: number, h: number, dpr: number) {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true })
@@ -48,6 +53,7 @@ let toasts: Toast[] = []
 let unsub = () => {}
 beforeEach(() => {
   localStorage.clear()
+  localStorage.setItem(SHRINK_KEY, 'on')
   window.history.replaceState(null, '', '/')
   desktop(true)
   stubMatchMedia()
@@ -307,4 +313,26 @@ describe('corrupt saved values are clamped on load', () => {
       expect(result.current.scale).toBe(80)
     },
   )
+})
+
+describe('with Shrink to fit off (the default)', () => {
+  it('opens at 100 at 125 %, never asks, and comes back to 80 the moment it is turned on', async () => {
+    localStorage.removeItem(SHRINK_KEY)
+    setWin(1536, 824, 1.25)
+    const { result } = renderHook(() => {
+      const s = useScale()
+      useScaleFitNotice(s.fitOffer, s.setFitRule)
+      return s
+    })
+    expect(result.current.scale).toBe(100)
+    await act(frame)
+    expect(result.current.scale).toBe(100)
+    expect(result.current.fitOffer).toBeNull()
+    expect(toasts).toHaveLength(0)
+    expect(localStorage.getItem(RULE_KEY)).toBeNull()
+    act(() => result.current.setShrink(true))
+    await act(frame)
+    expect(result.current.scale).toBe(80)
+    expect(localStorage.getItem(SHRINK_KEY)).toBe('on')
+  })
 })
