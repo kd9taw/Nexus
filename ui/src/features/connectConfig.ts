@@ -43,6 +43,8 @@ export const PANE_IDS = [
   'satNext',
   // Coming up: each band's next opening or closing in the band model's forecast.
   'coming',
+  // The band ladder: 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens.
+  'bandLadder',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

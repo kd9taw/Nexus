@@ -104,7 +104,7 @@ describe('a box says its answer first', () => {
   })
 
   it('the boxes that answer, and the ones whose body already opens with its own sentence', () => {
-    expect(PANES.filter((p) => p.answer).map((p) => p.id)).toEqual(['bandAdvisor', 'bandTiles', 'outlook', 'openings', 'spacewx', 'bestband', 'activity', 'beacons', 'bandHours', 'esNowcast', 'measuredMuf', 'reach', 'contestRate', 'contestMults', 'coming'])
+    expect(PANES.filter((p) => p.answer).map((p) => p.id)).toEqual(['bandAdvisor', 'bandTiles', 'outlook', 'openings', 'spacewx', 'bestband', 'activity', 'beacons', 'bandHours', 'esNowcast', 'measuredMuf', 'reach', 'contestRate', 'contestMults', 'coming', 'bandLadder'])
     // Greyline opens with "Sunrise in …", Getting Out with who hears you, the advisory with its headline.
     for (const id of ['greyline', 'getout', 'advisory']) expect(PANES.find((p) => p.id === id)!.answer, id).toBeUndefined()
   })

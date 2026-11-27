@@ -430,6 +430,53 @@
   color: var(--text-dim);
 }
 
+/* THE BAND LADDER (components/prop/BandLadderPane): a row per band, a column per way. A cell that was HEARD is the
+   text colour and bold; every other cell is dim words. No state colour: most of the table is not a state heard. */
+.ladder-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.ladder-table th,
+.ladder-table td {
+  padding: 3px 4px;
+  text-align: left;
+  font-weight: 400;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+.ladder-table tbody tr {
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.ladder-table th[scope='row'],
+.ladder-table thead th:first-child {
+  width: 3.4em;
+}
+.ladder-table td[data-rung='open'] {
+  color: var(--text);
+  font-weight: 700;
+}
+.ladder-band {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 700;
+  cursor: pointer;
+}
+.ladder-band[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.ladder-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;

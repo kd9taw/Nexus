@@ -115,6 +115,8 @@ export const SHARED_PANES = [
   // Coming up: a short list of fixed rows (one per band at most) and a note. Not on the hosted page until it is
   // checked there.
   { id: 'coming', pane: 'coming', role: 'content', remote: false },
+  // The band ladder: four fixed rows and a note. Not on the hosted page until it is checked there.
+  { id: 'bandLadder', pane: 'bandLadder', role: 'content', remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))

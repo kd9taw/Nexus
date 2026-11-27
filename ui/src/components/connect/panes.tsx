@@ -40,6 +40,7 @@ import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
 import { SatTimelinePane } from '../prop/SatTimelinePane'
 import { SatNextPane } from '../prop/SatNextPane'
 import { ComingPane, comingAnswer } from '../prop/ComingPane'
+import { BandLadderPane, ladderAnswer } from '../prop/BandLadderPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -1025,6 +1026,19 @@ export const PANES: PaneDef[] = [
     answer: comingAnswer,
     basis: 'modelled',
     expert: (c) => (c.bandOutlook?.bands.length ? <ComingPane ctx={c} /> : null),
+  },
+  {
+    // THE BAND LADDER — 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens, each cell saying what
+    // it rests on (BandLadderPane). It mixes what was heard with the season, the model and the calendar, so it
+    // carries no measured/modelled mark: each cell says which it is. No live snapshot: its one line.
+    id: 'bandLadder',
+    get title() {
+      return t('connect.pane.bandLadder.title')
+    },
+    category: 'bands',
+    basic: () => t('connect.pane.bandLadder.basic'),
+    answer: ladderAnswer,
+    expert: (c) => (c.prop && c.prop.source !== 'offline' ? <BandLadderPane ctx={c} /> : null),
   },
 ]
 

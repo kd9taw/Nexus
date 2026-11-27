@@ -208,7 +208,8 @@ const PROP: StockBoard = {
 /** 6m/VHF: the old intent of that name, as a board — band heat and openings over the map, Sporadic-E and
  *  the openings beside it. */
 // 6m/VHF — "Is the magic band open, and how?" The map with the band heat and the openings; the Sporadic-E
-// nowcast; what changed; who hears you; and the Kp outlook (the aurora's). No HF box stands on it at rest: the
+// nowcast; the band ladder (10 m to 70 cm against the five ways VHF opens); what changed; who hears you; and
+// the Kp outlook (the aurora's). No HF box stands on it at rest: the
 // band tiles and the activity matrix are one tab away.
 const VHF: StockBoard = {
   id: 'vhf',
@@ -221,8 +222,8 @@ const VHF: StockBoard = {
     kpOutlook: tabs('kpOutlook', 'insights'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['esNowcast', 'kpOutlook', 'openingsLog'], 1, 2), cell(0, 1, ['getout'], 2)], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, ['esNowcast', 'getout'], 1, 2), cell(1, 0, [MAP_KEY], 1, 2), cell(2, 0, ['kpOutlook', 'openingsLog'], 1, 2)], [1, 2.6, 1.2], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['esNowcast', 'bandLadder', 'kpOutlook', 'openingsLog'], 1, 2), cell(0, 1, ['getout'], 2)], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, ['esNowcast', 'bandLadder', 'getout'], 1, 2), cell(1, 0, [MAP_KEY], 1, 2), cell(2, 0, ['kpOutlook', 'openingsLog'], 1, 2)], [1, 2.6, 1.2], [2.6, 1]),
   },
 }
 
