@@ -197,7 +197,7 @@ describe('the frame draws its head above the strip', () => {
     const [tier, em] = headFill.mock.calls[0]
     expect(tier).toBe('lg')
     expect(em).toBeGreaterThanOrEqual(HEAD_FILL_MIN_EM)
-    // The step painted nothing: the head is the height the board says until the owner changes the board.
+    // The step moved nothing: the head is the height the board says until the owner changes the board.
     expect(container.querySelector<HTMLElement>('.board-head')!.style.getPropertyValue('--board-head-fill')).toBe('11em')
     act(() => void fireEvent.keyDown(seam, { key: 'Backspace' }))
     expect(headFill).toHaveBeenLastCalledWith(tier, null)
@@ -223,12 +223,17 @@ describe('the frame draws its head above the strip', () => {
       fireEvent.pointerDown(seam, { button: 0, clientX: 100, clientY: 204, pointerId: 1 })
       fireEvent.pointerMove(window, { clientX: 100, clientY: 260, pointerId: 1 })
     }
-    // The control: a drag released asks for a height.
+    // The control: a drag released asks for a height. While it is dragged the divider alone follows the pointer, as a
+    // preview (a transform, which moves nothing else), and the head is the height the board says.
+    const head = document.querySelector<HTMLElement>('.board-head')!
     drag()
+    expect(seam.style.transform, 'the divider did not follow the pointer').toMatch(/^translateY\([1-9][0-9.]*px\)$/)
+    expect(head.style.getPropertyValue('--board-head-fill')).toBe('11em')
     fireEvent.pointerUp(window, { clientX: 100, clientY: 260, pointerId: 1 })
     expect(headFill, 'the case is vacuous: a released drag asked for nothing').toHaveBeenCalledTimes(1)
     headFill.mockClear()
     drag()
+    expect(seam.style.transform, 'the divider did not follow the pointer').toMatch(/^translateY\([1-9][0-9.]*px\)$/)
     const seen: boolean[] = []
     const onKey = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
     window.addEventListener('keydown', onKey)
@@ -238,6 +243,8 @@ describe('the frame draws its head above the strip', () => {
       window.removeEventListener('keydown', onKey)
     }
     expect(seen, 'Esc did not reach the window’s own handlers').toEqual([false])
+    // The preview went back as the drag was cancelled.
+    expect(seam.style.transform).toBe('')
     fireEvent.pointerUp(window, { clientX: 100, clientY: 260, pointerId: 1 })
     expect(headFill).not.toHaveBeenCalled()
     expect(document.body.classList.contains('resizing')).toBe(false)

@@ -520,14 +520,14 @@ export function resizeStack(board: Board, key: string, steps: number, ctx: EditC
   return gated(withArrangement(board, region, tier, { ...layout, cells: layout.cells.map((c) => (c === at.cell ? { ...c, items } : c)) }), ctx, board)
 }
 
-/** The head's height at one size, in em, in half-em steps inside the gate's range; null puts the factory height
- *  back. An operating frame only (`head`). */
+/** The head's height at one size, in em, as the gate keeps it (hundredths, inside its range: a divider let go stays
+ *  where it was let go); null puts the factory height back. An operating frame only (`head`). */
 export function setHeadFill(board: Board, tier: BoardTier, em: number | null, ctx: EditContext): EditResult {
   if (!isOperatingFrame(board.frame)) return { ok: false, reason: 'head' }
   const fill = { ...(board.headFill ?? {}) }
   if (em == null) delete fill[tier]
   else {
-    const v = headFillValue(Math.round(em * 2) / 2)
+    const v = headFillValue(em)
     if (v == null) return { ok: false, reason: 'limit' }
     fill[tier] = v
   }

@@ -20,6 +20,10 @@
 //       step, a removal and its undo each leave Stop TX, the strip, the dock and the row where they were (the first
 //       of them makes the operator's own board from the factory board, which must move nothing either), and the
 //       steps did change the board;
+//   (i) THE HEAD'S DIVIDER, DRAGGED, COVERS NOTHING OF THE STRIP AND MOVES NOTHING: pressed with the real mouse and
+//       moved 30 px down, over the transmit strip, the divider follows as a preview, the strip and Stop TX stand where
+//       they were, Stop TX is still topmost, and at the divider's own place the topmost thing is the strip's, not the
+//       divider; Esc then cancels the drag (and halts), and the release changes no board;
 //   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; with the keyboard on a canvas panel's
 //       cap (asserted: the cap is focused by its key), Delete changes no board, and Esc halts and does not leave.
 //
@@ -143,6 +147,9 @@ const HELPERS = (frame) => `(() => {
     focusCap: (key) => { const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((x) => !x.closest('[hidden]')); const c = key ? caps.find((x) => x.dataset.editItem === key) : caps.find((x) => x.querySelector('button')); c?.focus({ preventScroll: true }); return c && document.activeElement === c ? c.dataset.editItem : null },
     focused: () => document.activeElement?.classList?.contains('board-edit-cap') ? document.activeElement.dataset.editItem : null,
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
+    seamBox: () => box(fr().querySelector(':scope > [role="separator"].board-head-seam')),
+    // With the divider dragged: where it is, and what is topmost at its centre where that is inside the strip's box.
+    seamOver: () => { const el = fr().querySelector(':scope > .board-head-seam'); const b = box(el), s = box(strip()); const x = b.x + b.w / 2, y = b.y + b.h / 2; const inStrip = y > s.y + 1 && y < s.y + s.h - 1; const t = document.elementFromPoint(x, y); return { y: b.y, inStrip, seamOnTop: !!t && (t === el || el.contains(t)), stripOnTop: !!t && !!strip().contains(t) } },
     board: () => fr().querySelector('.board-canvas')?.getAttribute('data-board') + '|' + [...fr().querySelectorAll('.board-widget')].map((w) => w.dataset.item).join(','),
   }
   return 1
@@ -282,6 +289,34 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       }
       if (!target) red(`${at}: no canvas panel took the keyboard`)
       else if (changed < 2) red(`${at}: the case is vacuous: ${changed} of the canvas edits on "${target}" changed the board`)
+    }
+    // (i) The head's divider dragged over the strip, with the real mouse.
+    {
+      const sb = await p.evaluate('window.__be.seamBox()')
+      if (sb) {
+        const [x, y] = [sb.x + sb.w / 2, sb.y + sb.h / 2]
+        const was = await p.evaluate('window.__be.boxes()')
+        const boardWas = await p.evaluate('window.__be.board()')
+        const m = (type, yy, buttons) => p.call('Input.dispatchMouseEvent', { type, x, y: yy, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+        await m('mouseMoved', y, 0); await m('mousePressed', y, 1)
+        for (const dy of [10, 20, 30]) { await m('mouseMoved', y + dy, 1); await sleep(60) }
+        const over = await p.evaluate('window.__be.seamOver()')
+        const now = await p.evaluate('window.__be.boxes()')
+        const st = await p.evaluate('window.__be.stop()')
+        if (Math.abs(over.y - sb.y) < 8) red(`${at}: the head's divider did not follow the pointer (${Math.round(over.y - sb.y)} px after 30)`)
+        for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], now[part])) red(`${at}: dragging the head's divider moved the ${part} before the drop: ${fmt(was[part])} → ${fmt(now[part])}`)
+        if (!st.whole || !st.top) red(`${at}: with the head's divider dragged, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+        if (over.inStrip && (over.seamOnTop || !over.stripOnTop)) red(`${at}: the head's divider, dragged over the transmit strip, is painted over it`)
+        const h0 = await stops()
+        await p.key('Escape', 'Escape', 27)
+        await m('mouseReleased', y + 30, 0)
+        await sleep(300)
+        if (!/haltTx×1/.test(delta(h0, await stops()))) red(`${at}: Esc during the divider's drag did not halt once`)
+        if ((await p.evaluate('window.__be.board()')) !== boardWas) red(`${at}: a drag of the head's divider cancelled with Esc changed the board`)
+        const back = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], back[part])) red(`${at}: after a cancelled drag of the head's divider the ${part} stands elsewhere`)
+        if (process.env.BOARDEDIT_DEBUG === '1') console.log('DEBUG seam', JSON.stringify(over))
+      }
     }
     // (f) On the air.
     const board = await p.evaluate('window.__be.board()')

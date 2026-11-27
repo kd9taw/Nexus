@@ -255,8 +255,8 @@ describe('resizeRows and resizeStack: twelfths of what two neighbours share', ()
 })
 
 describe('the head’s height, and one arrangement for every size', () => {
-  it('half-em steps inside the gate’s range, per size; null puts the factory height back; a free frame has no head', () => {
-    const b = ok(setHeadFill(board(), 'lg', 12.3, ctx))
+  it('the height as the gate keeps it (hundredths of an em, inside its range), per size; null puts the factory height back; a free frame has no head', () => {
+    const b = ok(setHeadFill(board(), 'lg', 12.504, ctx))
     expect(b.headFill).toEqual({ lg: 12.5 })
     expect(ok(setHeadFill(b, 'md', 999, ctx)).headFill).toEqual({ md: 60, lg: 12.5 })
     expect(ok(setHeadFill(b, 'md', 1, ctx)).headFill).toEqual({ md: 5, lg: 12.5 })

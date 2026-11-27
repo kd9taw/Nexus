@@ -28,9 +28,10 @@
 //     cap is one more child after the widget, so the widget is the same element in the same place in both states.
 //   · THE HEAD'S HEIGHT CHANGES ONLY IN EDIT MODE, ON THE DROP, AND NEVER ON THE AIR. The divider under the head is
 //     a divider only while the board is being edited and nothing is paused; at every other time the same box
-//     stands there and does nothing, so the transmit strip is at the same place in both states. A drag paints
-//     nothing: the height is asked for once, on release, and the owner of edit mode decides (boardEditMode).
-import { useEffect, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+//     stands there and does nothing, so the transmit strip is at the same place in both states. A drag moves
+//     the divider alone, as a preview: the height is asked for once, on release, and the owner of edit mode
+//     decides (boardEditMode).
+import { useEffect, useLayoutEffect, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
@@ -309,7 +310,7 @@ export function BoardHead({
       </div>
       {divider && fills && tier ? (
         edit && !edit.paused ? (
-          <HeadSeam em={em} cap={cap} fontPx={win.fontPx} onCommit={(v) => edit.headFill(tier, v)} />
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} onCommit={(v) => edit.headFill(tier, v)} />
         ) : (
           // The divider's own box, doing nothing (see the header): the strip under it stands where it does in edit mode.
           <div className="pane-splitter horizontal board-head-seam" aria-hidden="true" data-rest="" style={{ cursor: 'default', pointerEvents: 'none' }} />
@@ -326,12 +327,26 @@ function vhEff(): number {
 }
 
 /** The divider under the head, in edit mode: the head's fill height, in px on screen, asked for in em on release.
- *  It paints nothing while it is dragged: the head, and the transmit strip under it, move once, on the drop. Esc
- *  cancels a drag in flight (and still halts): the release after it asks for nothing. */
-function HeadSeam({ em, cap, fontPx, onCommit }: { em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
+ *  WHILE IT IS DRAGGED IT FOLLOWS THE POINTER AS A PREVIEW AND NOTHING ELSE MOVES: the divider itself is shifted by a
+ *  transform, which changes no layout, so the head and the transmit strip under it stand still until the drop and
+ *  move once. The divider is under the strip in the frame's stacking (cockpit-panes.css), so dragged down it passes
+ *  behind the strip and covers nothing of it. Esc cancels a drag in flight (and still halts): the preview goes back
+ *  and the release after it asks for nothing. */
+function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
   const min = HEAD_FILL_MIN_EM * fontPx
   const max = Math.max(min, cap * vhEff())
   const value = Math.min(max, Math.max(min, em * fontPx))
+  // The divider's own element: the head's next sibling in the frame.
+  const seam = () => head.current?.nextElementSibling as HTMLElement | null | undefined
+  const preview = (px: number | null) => {
+    const el = seam()
+    if (!el) return
+    if (px == null) el.style.removeProperty('transform')
+    else el.style.setProperty('transform', `translateY(${Math.round((px - value) * 100) / 100}px)`)
+  }
+  // A preview left by a drop is taken off as the new height lands (with it, before the paint, so the divider does not
+  // jump back and forth), never by a render in between: the screen draws again many times during a drag.
+  useLayoutEffect(() => preview(null), [value])
   return (
     <PaneSeam
       axis="y"
@@ -340,10 +355,14 @@ function HeadSeam({ em, cap, fontPx, onCommit }: { em: number; cap: number; font
       min={min}
       max={max}
       grows={1}
-      onPaint={() => {}}
-      onCommit={(px: number) => onCommit(Math.round((px / fontPx) * 100) / 100)}
+      onPaint={preview}
+      onCommit={(px: number) => {
+        onCommit(Math.round((px / fontPx) * 100) / 100)
+        // Where the height did not change (refused on the air, or already there) nothing lands: the preview goes back.
+        setTimeout(() => preview(null), 80)
+      }}
       onReset={() => onCommit(null)}
-      onCancel={() => {}}
+      onCancel={() => preview(null)}
       escCancels
       label={t('board.head.seam.label')}
     />
