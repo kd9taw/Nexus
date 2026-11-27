@@ -558,9 +558,9 @@ try {
       }
       rows.push([name, m])
       table.push(`${tag.padEnd(16)} ${name.padEnd(12)} ${String(m.px.w).padStart(5)} × ${String(m.px.h).padStart(3)} px  picture ${String(m.px.canvasW).padStart(4)} × ${String(m.px.canvasH).padStart(3)}  (25 % of ${m.shellCs.toFixed(0)} CSS px = ${(0.25 * m.shellCs).toFixed(0)}, divider ${m.now} of ${m.min}–${m.max}${m.now >= m.max - 1 ? ', AT ITS CEILING' : ''})`)
-      if (m.now == null) red(`${name} at ${tag}: no height divider beside the waterfall`)
       // The head's height changes only in edit mode: on the operating screen its divider is no control.
       if (m.framed && m.headLive) red(`${name} at ${tag}: the head's divider is a live control outside edit mode`)
+      if (m.now == null) red(`${name} at ${tag}: no height divider beside the waterfall`)
       else if (!NO_HEIGHT.has(name)) {
         const r = defaultRed(`${name} at ${tag}`, m)
         if (r) red(r)

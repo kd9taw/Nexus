@@ -33,7 +33,7 @@ import {
 import { resetBoards } from './ownBoard.testkit'
 import { useBoardEdit, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
 import { addWidget } from '../features/boards/boardEdit'
-import { isFactoryBoardId, widgetAllowed, widgetsOf, type Board } from '../features/boards/boardSchema'
+import { isFactoryBoardId, mayStandInHead, widgetAllowed, widgetsOf, type Board } from '../features/boards/boardSchema'
 import { OPERATING_FRAME_IDS, type FrameId } from '../features/boards/frames'
 import { WIDGET_GROUPS } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
@@ -488,6 +488,87 @@ describe('adding from the palette, and a panel’s options', () => {
     act(() => setLock('air'))
     act(() => api!.setOption(id, 'textScale', 1))
     expect(library()).toBe(before)
+  })
+})
+
+describe('a panel carried to a place', () => {
+  it('a panel of the board is moved there at the size on screen, as one step; a dry run changes nothing; on the air nothing moves', () => {
+    const { before } = editingOwn()
+    const [a, b] = widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })
+    expect(api!.move({ kind: 'panel', key: a }, { to: 'tab', anchor: b }, AT, true)).toBe(true)
+    expect(api!.move({ kind: 'panel', key: a }, { to: 'tab', anchor: 'nope' }, AT, true)).toBe(false)
+    expect(library()).toBe(before)
+    const n = session!.history.past.length
+    let done = false
+    act(() => void (done = api!.move({ kind: 'panel', key: a }, { to: 'tab', anchor: b }, AT)))
+    expect(done).toBe(true)
+    const cell = own()[0].layouts.lg!.cells.find((c) => c.items.some((i) => i.key === a))!
+    expect([cell.tabs, cell.items.map((i) => i.key).includes(b)]).toEqual([true, true])
+    expect(session!.history.past.length).toBe(n + 1)
+    expect(api!.reveal?.key).toBe(a)
+    const moved = library()
+    act(() => setLock('air'))
+    expect(api!.move({ kind: 'panel', key: a }, { to: 'edge', side: 'left' }, AT, true)).toBe(false)
+    act(() => void (done = api!.move({ kind: 'panel', key: a }, { to: 'edge', side: 'left' }, AT)))
+    expect([done, library()]).toEqual([false, moved])
+  })
+
+  it('a widget carried from the palette is added to the board and stood at the place, as ONE step; a sender of another mode has no place', () => {
+    editingOwn()
+    const id = paletteFor('ft', 'ft', current).find((e) => !e.on && WIDGETS.find((w) => w.id === e.id)!.source === 'box')!.id
+    const anchor = widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })[0]
+    const n = session!.history.past.length
+    act(() => void api!.move({ kind: 'new', widget: id }, { to: 'stack', anchor, where: 'before' }, AT))
+    const cell = own()[0].layouts.lg!.cells.find((c) => c.items.some((i) => i.key === anchor))!
+    const keys = cell.items.map((i) => i.widget)
+    expect(keys.indexOf(id), 'the widget does not stand where it was dropped').toBe(keys.indexOf(anchor) - 1)
+    expect(session!.history.past.length).toBe(n + 1)
+    act(() => undoBoardEdit())
+    expect(widgetsOf(own()[0])).not.toContain(id)
+    // Not a widget of this frame: refused, dry and for real, and the board is not touched.
+    const before = library()
+    expect(api!.move({ kind: 'new', widget: 'decode' }, { to: 'tab', anchor }, AT, true)).toBe(false)
+    act(() => void api!.move({ kind: 'new', widget: 'decode' }, { to: 'tab', anchor }, AT))
+    expect(library()).toBe(before)
+  })
+
+  it('above the transmit strip only what may stand there has a place', () => {
+    editingOwn()
+    const head = { region: 'head' as const, tier: 'lg' as const }
+    const anchor = 'radioLine'
+    // A strip that does not say it may stand there (the clock) has no place in the head; a feed has.
+    expect(mayStandInHead(WIDGET_CATALOG.get('clock')!), 'the case is vacuous: the clock may stand in the head').toBe(false)
+    expect(api!.move({ kind: 'new', widget: 'clock' }, { to: 'stack', anchor, where: 'after' }, head, true)).toBe(false)
+    expect(api!.move({ kind: 'new', widget: 'clock' }, { to: 'stack', anchor: widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })[0], where: 'after' }, AT, true)).toBe(true)
+    const feed = widgetsOf({ layouts: { lg: own()[0].layouts.lg! } }).find((w) => mayStandInHead(WIDGET_CATALOG.get(w)!))!
+    expect(api!.move({ kind: 'panel', key: feed }, { to: 'stack', anchor, where: 'after' }, head, true)).toBe(true)
+  })
+})
+
+describe('a divider dragged', () => {
+  it('a dry run says whether the engine would take the step and changes nothing; the release changes the board once, as a step that can be undone', () => {
+    const { before } = editingOwn()
+    const steps = session!.history
+    expect(api!.divide({ kind: 'col', index: 0 }, 1, AT, true)).toBe(true)
+    expect(api!.divide({ kind: 'col', index: 0 }, 99, AT, true)).toBe(false)
+    expect(api!.divide({ kind: 'col', index: 42 }, 1, AT, true)).toBe(false)
+    expect([library(), session!.history]).toEqual([before, steps])
+    let done = false
+    act(() => void (done = api!.divide({ kind: 'col', index: 0 }, 1, AT)))
+    expect(done).toBe(true)
+    expect(library()).not.toBe(before)
+    act(() => undoBoardEdit())
+    expect(library()).toBe(before)
+  })
+
+  it('on the air a dry run says no and a release changes nothing', () => {
+    const { before } = editingOwn()
+    act(() => setLock('air'))
+    expect(api!.divide({ kind: 'col', index: 0 }, 1, AT, true)).toBe(false)
+    let done = true
+    act(() => void (done = api!.divide({ kind: 'col', index: 0 }, 1, AT)))
+    expect([done, library()]).toEqual([false, before])
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
   })
 })
 

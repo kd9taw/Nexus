@@ -292,7 +292,7 @@ describe('the fence: styles.css never names a structural class', () => {
     // The edit layer over a board (features/boards/BoardEditLayer): a cap over a widget's own box, its one line, the
     // guide over the canvas. A styles.css rule naming one could put a cap in flow (edit mode would then move the
     // transmit strip) or let it out of its widget's box.
-    'board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette']) {
+    'board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-bar', 'board-edit-ghost']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)

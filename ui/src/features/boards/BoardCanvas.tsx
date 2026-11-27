@@ -31,7 +31,7 @@
 //     stands there and does nothing, so the transmit strip is at the same place in both states. A drag moves
 //     the divider alone, as a preview: the height is asked for once, on release, and the owner of edit mode
 //     decides (boardEditMode).
-import { useEffect, useLayoutEffect, useMemo, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
@@ -43,6 +43,7 @@ import { useShownTab } from './boardTabs'
 import { BoardEditCap, BoardEditGuide, type RegionEdit } from './BoardEditLayer'
 import type { BoardEditApi } from './boardEditMode'
 import { BoardPalette } from './BoardPalette'
+import { BoardDividers } from './BoardDividers'
 
 /** What a widget is handed: itself in its stack, the cell it stands in, and its own settings. Never
  *  a size. */
@@ -88,15 +89,25 @@ function CellStack({
   boardId,
   cell,
   label,
+  reveal,
   children,
 }: {
   boardId: string
   cell: ResolvedCell
+  /** A widget edit mode asks to bring into view (boardEditMode `reveal`): where it is a tab of this cell that is not
+   *  shown, its tab is shown, so a panel just added or found is on screen. */
+  reveal?: { key: string; n: number } | null
   label: (item: ResolvedItem) => ReactNode
   children: (item: ResolvedItem, panel?: { id: string; tab: string; shown: boolean }) => ReactNode
 }) {
   const keys = useMemo(() => cell.items.map((i) => i.key), [cell.items])
   const [shown, show] = useShownTab(boardId, cell.key, keys)
+  const asked = reveal && cell.tabs && keys.includes(reveal.key) ? reveal : null
+  useEffect(() => {
+    if (asked) show(asked.key)
+    // Once for each request (its count), not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked?.key, asked?.n])
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const i = keys.indexOf(shown)
     const n = keys.length
@@ -165,7 +176,7 @@ function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: Ret
         )
         return (
           <div className="board-cell" key={cell.key} data-cell={cell.key} data-rigid={cell.rigid || undefined} data-tabs={cell.tabs || undefined} style={cellStyle(cell)}>
-            <CellStack boardId={safe?.id ?? ''} cell={cell} label={tabLabel}>
+            <CellStack boardId={safe?.id ?? ''} cell={cell} label={tabLabel} reveal={edit?.api.reveal}>
               {widget}
             </CellStack>
           </div>
@@ -235,7 +246,8 @@ export function BoardCanvas({
   const { ref, win: own } = useBoardWindow<HTMLDivElement>()
   const win = useHeldWindow(own, windowTier)
   const safe = useSafeBoard(board, catalog, frame, factory)
-  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizingOf(catalog)), [safe, win, catalog])
+  const sizing = useMemo(() => sizingOf(catalog), [catalog])
+  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizing), [safe, win, sizing])
   useEffect(() => {
     onTier?.(resolved.tier)
   }, [onTier, resolved.tier])
@@ -245,9 +257,10 @@ export function BoardCanvas({
   }, [arranging, resolved.tier])
   const region = useRegionEdit(edit, 'canvas', resolved, win, catalog)
   return (
-    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
+    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={gridStyle(resolved)}>
       <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       {region ? <BoardEditGuide /> : null}
+      {region && edit && !edit.paused ? <BoardDividers canvas={ref} edit={edit} at={region.at} resolved={resolved} sizing={sizing} /> : null}
       {edit?.palette.open ? <BoardPalette palette={edit.palette} unitEm={win.width != null && win.fontPx > 0 ? win.width / 24 / win.fontPx : null} /> : null}
     </div>
   )
@@ -307,7 +320,7 @@ export function BoardHead({
   const fills = resolved.rowTemplate.includes(HEAD_FILL_ROW)
   return (
     <>
-      <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} style={style}>
+      <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
         <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       </div>
       {divider && fills && tier ? (
@@ -340,7 +353,11 @@ function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDiv
   const value = Math.min(max, Math.max(min, em * fontPx))
   // The divider's own element: the head's next sibling in the frame.
   const seam = () => head.current?.nextElementSibling as HTMLElement | null | undefined
+  // The timer that takes a preview off where a drop changed nothing: one at a time, and none left over a new drag.
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null)
   const preview = (px: number | null) => {
+    if (settle.current != null) clearTimeout(settle.current)
+    settle.current = null
     const el = seam()
     if (!el) return
     if (px == null) el.style.removeProperty('transform')
@@ -349,6 +366,7 @@ function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDiv
   // A preview left by a drop is taken off as the new height lands (with it, before the paint, so the divider does not
   // jump back and forth), never by a render in between: the screen draws again many times during a drag.
   useLayoutEffect(() => preview(null), [value])
+  useEffect(() => () => void (settle.current != null && clearTimeout(settle.current)), [])
   return (
     <PaneSeam
       axis="y"
@@ -361,7 +379,7 @@ function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDiv
       onCommit={(px: number) => {
         onCommit(Math.round((px / fontPx) * 100) / 100)
         // Where the height did not change (refused on the air, or already there) nothing lands: the preview goes back.
-        setTimeout(() => preview(null), 80)
+        settle.current = setTimeout(() => preview(null), 80)
       }}
       onReset={() => onCommit(null)}
       onCancel={() => preview(null)}

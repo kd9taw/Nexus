@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { BoardFrame } from './BoardFrame'
-import { neighbourOf, optionItems } from './BoardEditLayer'
+import { neighbourOf, optionItems, placeWords, placesFor } from './BoardEditLayer'
+import type { MoveTarget } from './boardEdit'
 import { BoardPalette } from './BoardPalette'
 import { setBoardEditApi, type BoardEditApi } from './boardEditMode'
 import { resolveLayout } from './boardGrid'
@@ -41,7 +42,7 @@ function board(): Board {
 }
 
 const calls = () => ({ select: vi.fn(), remove: vi.fn(), widen: vi.fn(), heighten: vi.fn(), headFill: vi.fn(), undo: vi.fn(), redo: vi.fn(), arranging: vi.fn() })
-const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...fns, ...over })
+const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...fns, ...over })
 
 let mounts = 0
 const Counted = ({ id }: { id: string }) => {
@@ -185,11 +186,11 @@ describe('the cap’s keys', () => {
     expect([fns.widen, fns.heighten, fns.remove, fns.undo, fns.redo].some((f) => f.mock.calls.length > 0)).toBe(false)
   })
 
-  it('binds nothing that operates the radio: Space, Enter, Esc, the F-keys, PgUp, PgDn, Ctrl+Y and the letters are not prevented and ask for nothing', () => {
+  it('binds nothing that operates the radio: Space, Esc, the F-keys, PgUp, PgDn, Ctrl+Y, a modified Enter and the letters are not prevented and ask for nothing', () => {
     const { container, fns } = setup()
     const c = cap(container, F1)
     const keys: Array<Partial<KeyboardEventInit>> = [
-      { key: ' ' }, { key: 'Enter' }, { key: 'Escape' }, { key: 'PageUp' }, { key: 'PageDown' }, { key: 'Tab' },
+      { key: ' ' }, { key: 'Escape' }, { key: 'Enter', ctrlKey: true }, { key: 'Enter', shiftKey: true }, { key: 'PageUp' }, { key: 'PageDown' }, { key: 'Tab' },
       ...Array.from({ length: 12 }, (_, i) => ({ key: `F${i + 1}` })),
       { key: 'y', ctrlKey: true }, { key: 'd', ctrlKey: true }, { key: 'o', ctrlKey: true }, { key: 'w', altKey: true }, { key: '1', ctrlKey: true }, { key: 'z' }, { key: 'a' },
       { key: 'ArrowLeft', altKey: true }, { key: 'ArrowUp', ctrlKey: true }, { key: 'Delete', ctrlKey: true },
@@ -233,6 +234,95 @@ describe('the cap’s keys', () => {
     const { container } = setup({ paused: true })
     expect(container.querySelector('.board-edit-cap button')).toBeNull()
     expect(cap(container, F1).hasAttribute('data-paused')).toBe(true)
+  })
+})
+
+describe('the keyboard’s pick-up', () => {
+  const setup = (takes: (target: MoveTarget) => boolean = () => true, over: Partial<BoardEditApi> = {}) => {
+    document.documentElement.dataset.viewport = 'lg'
+    const move = vi.fn((_s: unknown, target: MoveTarget, _at: unknown, _dry?: boolean) => takes(target))
+    const announce = vi.fn()
+    const r = render(frame())
+    act(() => setBoardEditApi(editApi(calls(), { move, announce, ...over })))
+    const applied = () => move.mock.calls.filter((c) => c[3] !== true).map((c) => [c[0], c[1]])
+    return { ...r, move, announce, applied }
+  }
+
+  it('the places are around every other panel of the region, in reading order, and the canvas’s four edges; none around the panel itself', () => {
+    const cells = resolveLayout(board().layouts, { tier: 'lg', width: null, fontPx: 13 }, sizingOf(CATALOG)).cells
+    const places = placesFor(cells, F3, 'canvas')
+    expect(places.filter((p) => 'anchor' in p && p.anchor === F3)).toEqual([])
+    expect(places.length).toBe(4 * 5 + 4)
+    expect(places.slice(0, 5)).toEqual([{ to: 'stack', anchor: 'callRoster', where: 'before' }, { to: 'stack', anchor: 'callRoster', where: 'after' }, { to: 'tab', anchor: 'callRoster' }, { to: 'split', anchor: 'callRoster', side: 'left' }, { to: 'split', anchor: 'callRoster', side: 'right' }])
+    expect(places.slice(-4).map((p) => p.to)).toEqual(['edge', 'edge', 'edge', 'edge'])
+    expect(placesFor(cells, F3, 'head').some((p) => p.to === 'edge')).toBe(false)
+    expect(placeWords({ to: 'stack', anchor: 'x', where: 'before' }, () => 'Roster')).toBe('Above Roster')
+    expect(placeWords({ to: 'split', anchor: 'x', side: 'right' }, () => 'Roster')).toBe('Right of Roster')
+    expect(placeWords({ to: 'edge', side: 'top' }, () => '')).toBe('A row of its own across the top')
+  })
+
+  it('Enter picks the panel up among the places the engine would take, the arrows step through them (each said), Enter drops it there: the board is asked to change once', () => {
+    // The engine takes tabs and edges only, here.
+    const { container, announce, applied, move } = setup((t) => t.to === 'tab' || t.to === 'edge')
+    const c = cap(container, F3)
+    expect(fireEvent.keyDown(c, { key: 'Enter' }), 'Enter was not taken').toBe(false)
+    expect(c.hasAttribute('data-picked')).toBe(true)
+    expect(move.mock.calls.every((x) => x[3] === true), 'the board was asked to change on the pick-up').toBe(true)
+    expect(announce).toHaveBeenLastCalledWith(`Picked up <${F3}>. In a tab with <callRoster>. Arrows choose among 8 places, Enter drops, Esc puts it back.`)
+    fireEvent.keyDown(c, { key: 'ArrowRight' })
+    expect(announce).toHaveBeenLastCalledWith(`In a tab with <${S1}>, 2 of 8`)
+    fireEvent.keyDown(c, { key: 'ArrowLeft' })
+    fireEvent.keyDown(c, { key: 'ArrowUp' })
+    expect(announce).toHaveBeenLastCalledWith('A row of its own across the foot, 8 of 8')
+    expect(applied()).toEqual([])
+    expect(fireEvent.keyDown(c, { key: 'Enter' })).toBe(false)
+    expect(applied()).toEqual([[{ kind: 'panel', key: F3 }, { to: 'edge', side: 'bottom' }]])
+    expect(c.hasAttribute('data-picked')).toBe(false)
+    // While it was picked up the arrows did not move the keyboard to another panel.
+    expect(document.activeElement === cap(container, F2)).toBe(false)
+  })
+
+  it('Esc puts the panel back and is not swallowed: not prevented, it reaches the window, and nothing is asked of the board', () => {
+    const { container, announce, applied } = setup()
+    const c = cap(container, F3)
+    fireEvent.keyDown(c, { key: 'Enter' })
+    fireEvent.keyDown(c, { key: 'ArrowRight' })
+    const seen: boolean[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
+    window.addEventListener('keydown', onKey)
+    try {
+      expect(fireEvent.keyDown(c, { key: 'Escape' }), 'Esc was prevented').toBe(true)
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+    expect(seen).toEqual([false])
+    expect(c.hasAttribute('data-picked')).toBe(false)
+    expect(announce).toHaveBeenLastCalledWith(`<${F3}> is back where it was`)
+    expect(applied()).toEqual([])
+    // The arrows are the selection's again.
+    c.focus()
+    fireEvent.keyDown(c, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(cap(container, F2))
+  })
+
+  it('a panel with no other place says so; paused, Enter picks nothing up; the keyboard leaving the panel puts it back', () => {
+    const none = setup(() => false)
+    fireEvent.keyDown(cap(none.container, F3), { key: 'Enter' })
+    expect(cap(none.container, F3).hasAttribute('data-picked')).toBe(false)
+    expect(none.announce).toHaveBeenLastCalledWith(`There is no other place for <${F3}>`)
+    cleanup()
+    const paused = setup(() => true, { paused: true })
+    fireEvent.keyDown(cap(paused.container, F3), { key: 'Enter' })
+    expect([cap(paused.container, F3).hasAttribute('data-picked'), paused.move.mock.calls.length]).toEqual([false, 0])
+    cleanup()
+    const left = setup()
+    const c = cap(left.container, F3)
+    c.focus()
+    fireEvent.keyDown(c, { key: 'Enter' })
+    expect(c.hasAttribute('data-picked')).toBe(true)
+    fireEvent.blur(c)
+    expect(c.hasAttribute('data-picked')).toBe(false)
+    expect(left.applied()).toEqual([])
   })
 })
 
@@ -339,6 +429,20 @@ describe('the palette and a panel’s options', () => {
     act(() => setBoardEditApi(editApi(calls(), { reveal: { key: F3, n: 1 } })))
     expect(document.activeElement).toBe(cap(container, F1))
     act(() => setBoardEditApi(editApi(calls(), { reveal: { key: F3, n: 2 } })))
+    expect(document.activeElement).toBe(cap(container, F3))
+  })
+
+  it('a panel revealed in a tab that is not shown has its tab shown, and then the keyboard', async () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const res = coerceBoard({ v: 1, id: 'tabbed', name: 'T', frame: 'ft', layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, tabs: true, items: one(F1, F2, F3) }] } } }, CATALOG, { home: 'ft' })
+    if (!res.ok) throw new Error(res.reason)
+    const { container } = render(<BoardFrame frame="ft" strip={strip} dock={dock} board={res.board} catalog={CATALOG} renderWidget={({ item }) => <Counted id={item.key} />} />)
+    act(() => setBoardEditApi(editApi(calls())))
+    const shown = () => [...container.querySelectorAll<HTMLElement>('.board-widget')].filter((w) => !w.hidden).map((w) => w.dataset.item)
+    expect(shown()).toEqual([F1])
+    act(() => setBoardEditApi(editApi(calls(), { reveal: { key: F3, n: 1 } })))
+    expect(shown()).toEqual([F3])
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))))
     expect(document.activeElement).toBe(cap(container, F3))
   })
 

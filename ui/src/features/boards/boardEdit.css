@@ -147,3 +147,51 @@
 .be-palette-min {
   white-space: nowrap;
 }
+.be-bar::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.be-bar:hover::before,
+.be-bar[data-dragging]::before {
+  background: var(--accent);
+}
+.be-bar[data-limit]::before {
+  background: repeating-linear-gradient(45deg, var(--state-warn) 0 4px, transparent 4px 8px);
+}
+.be-bubble {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale, 1));
+  white-space: nowrap;
+  pointer-events: none;
+}
+.be-tag {
+  cursor: grab;
+}
+.be-ghost {
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  font-size: calc(12px * var(--text-scale, 1));
+  padding: 4px 8px;
+}
+.be-ghost[data-refused] {
+  border-style: dashed;
+  border-color: var(--state-warn);
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--state-warn) 22%, transparent) 0 6px, transparent 6px 12px);
+}
+.be-cap[data-picked] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}

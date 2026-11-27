@@ -331,7 +331,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         and does not leave, and Phone's talk key asks for the same; a width step, a height step,
                         a removal and its undo in the canvas move none of them; the palette opens inside the
                         canvas, adds a panel and closes on Esc (which still halts) without moving them, and is
-                        shut on the air; the head's divider dragged over the strip covers nothing of it; on the
+                        shut on the air; the head's divider dragged over the strip covers nothing of it; every
+                        divider dragged far past both limits leaves no cell squeezed and moves nothing of them;
+                        a panel carried across the strip and the dock draws no ghost over them and drops
+                        nothing there; a panel's gear menu leaves Stop TX on top; on the
                         air no cap offers a ✕,
                         the head's divider is not one, and Delete changes no board. Caps
                         put in the flow, and a cap let out over the window, must each be caught (controls)

@@ -30,6 +30,15 @@
 //       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut;
 //   (k) A PANEL'S ⚙ MENU DOES NOT COVER STOP TX: opened on the panel just added (the clock, which has options), Stop TX
 //       is still whole and topmost and nothing of the strip, the dock or the row moved; Esc closes it;
+//   (l) EVERY DIVIDER, DRAGGED TO BOTH ITS LIMITS with the real mouse (far past them, each way): while it is held the
+//       strip, the dock and Stop TX stand still; after each release they stand where they were, Stop TX is topmost, the
+//       canvas does not scroll sideways and no cell's content is wider than its cell; and the drags did change the
+//       board (a column bar on every screen that has two columns);
+//   (m) A PANEL CARRIED WITH THE REAL MOUSE ACROSS THE TRANSMIT STRIP AND THE DOCK DRAWS NOTHING OVER THEM: pressed on
+//       its cap's line and moved over Stop TX and over the dock, no ghost exists outside the head and the canvas, the
+//       topmost thing at Stop TX's centre is Stop TX and at the dock's centre the dock's own, and nothing of them
+//       moves; a release over the dock drops nothing; carried on to another panel the ghost is inside the canvas, and
+//       the release there changes the board and still moves nothing of the strip, the dock or the row;
 //   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; with the keyboard on a canvas panel's
 //       cap (asserted: the cap is focused by its key), Delete changes no board, and Esc halts and does not leave.
 //
@@ -162,6 +171,20 @@ const HELPERS = (frame) => `(() => {
     capFocused: (key) => document.activeElement?.classList?.contains('board-edit-cap') && document.activeElement.dataset.editItem === key,
     addFocused: () => document.activeElement?.classList?.contains('shell-edit-add') === true,
     focusSearch: () => { const i = fr().querySelector('.board-palette input[type="search"]'); i?.focus({ preventScroll: true }); return document.activeElement === i },
+    // Two canvas panels a drag can go between: where to press the first (its cap's line, clear of its buttons) and the
+    // centre of the second.
+    dragPair: () => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((c) => !c.closest('[hidden]') && c.getBoundingClientRect().height > 40 && c.getBoundingClientRect().width > 120); if (caps.length < 2) return null
+      const a = caps[0], b = caps[caps.length - 1]; const t = a.querySelector('.board-edit-tag').getBoundingClientRect(), q = b.getBoundingClientRect()
+      return { from: [t.left + 40, t.top + t.height / 2], to: [q.left + q.width / 2, q.top + q.height / 2], a: a.dataset.editItem, b: b.dataset.editItem } },
+    ghosts: () => { const all = [...document.querySelectorAll('.board-edit-ghost')]; return { n: all.length, outside: all.filter((g) => !g.parentElement.matches('.board-head, .board-canvas')).length, box: box(all[0]),
+      // What can be seen of a ghost (its region clips it) meets neither the strip nor the dock.
+      meets: all.some((g) => { const b = box(g), r = box(g.parentElement); const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }; return vis.w > 0 && vis.h > 0 && (meets(vis, box(strip())) || meets(vis, box(dock()))) }) } },
+    centres: () => { const s = stop().getBoundingClientRect(), d = dock().getBoundingClientRect(); const ts = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2), td = document.elementFromPoint(d.left + d.width / 2, d.top + Math.min(d.height / 2, 20))
+      return { stop: [s.left + s.width / 2, s.top + s.height / 2], dock: [d.left + d.width / 2, d.top + Math.min(d.height / 2, 20)], stopTop: !!ts && (ts === stop() || stop().contains(ts) || !!ts.closest('[data-stop-mirror]')), dockTop: !!td && (dock().contains(td) || !!td.closest('[data-stop-mirror]')) } },
+    bars: () => [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].map((b) => ({ id: b.dataset.divider, axis: b.dataset.axis, box: box(b) })),
+    bar: (id) => { const b = [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].find((x) => x.dataset.divider === id); return b ? { box: box(b), limit: b.hasAttribute('data-limit'), words: b.textContent } : null },
+    // The canvas after a resize: it does not scroll sideways, and no cell holds content wider than itself.
+    squeezed: () => { const c = fr().querySelector(':scope > .board-canvas'); const wide = [...c.querySelectorAll(':scope > .board-cell')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.dataset.cell); return { sideways: c.scrollWidth > c.clientWidth + 1, wide } },
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
     seamBox: () => box(fr().querySelector(':scope > [role="separator"].board-head-seam')),
     // With the divider dragged: where it is, and what is topmost at its centre where that is inside the strip's box.
@@ -227,6 +250,10 @@ const red = (line) => { reds.push(line); console.log('RED ' + line) }
 const t0 = Date.now()
 let rows = 0
 let gearRows = 0
+let dividers = 0
+let carried = 0
+let drops = 0
+let dividerMoves = 0
 
 for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
   const at = `${name} ${size.name ?? `${size.w}×${size.h}`}`
@@ -307,6 +334,96 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       }
       if (!target) red(`${at}: no canvas panel took the keyboard`)
       else if (changed < 2) red(`${at}: the case is vacuous: ${changed} of the canvas edits on "${target}" changed the board`)
+    }
+    // (l) The dividers, each dragged far past both its limits with the real mouse.
+    {
+      const bars = await p.evaluate('window.__be.bars()')
+      const was = await p.evaluate('window.__be.boxes()')
+      let moved = 0
+      for (const b0 of bars.slice(0, 6)) {
+        for (const dir of [1, -1]) {
+          const b = await p.evaluate(`window.__be.bar(${JSON.stringify(b0.id)})`)
+          if (!b) continue
+          const [x, y] = [b.box.x + b.box.w / 2, b.box.y + Math.min(b.box.h / 2, 40)]
+          const far = (k) => (b0.axis === 'x' ? [x + dir * k, y] : [x, y + dir * k])
+          const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+          const before = await p.evaluate('window.__be.arrangement()')
+          await m('mouseMoved', [x, y], 0); await m('mousePressed', [x, y], 1)
+          for (const k of [40, 200, 900, 3000]) { await m('mouseMoved', far(k), 1); await sleep(40) }
+          const held = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: with the divider ${b0.id} held, the ${part} moved before the drop: ${fmt(was[part])} → ${fmt(held[part])}`)
+          await m('mouseReleased', far(3000), 0)
+          await sleep(350)
+          if ((await p.evaluate('window.__be.arrangement()')) !== before) moved++
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: the divider ${b0.id} dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+          const st = await p.evaluate('window.__be.stop()')
+          if (!st.whole || !st.top) red(`${at}: after the divider ${b0.id}, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+          const sq = await p.evaluate('window.__be.squeezed()')
+          if (sq.sideways) red(`${at}: after the divider ${b0.id} at its limit the canvas scrolls sideways`)
+          if (sq.wide.length) red(`${at}: after the divider ${b0.id} at its limit, content is wider than its cell: ${sq.wide.join(', ')}`)
+        }
+      }
+      dividers += Math.min(6, bars.length)
+      if (bars.some((b) => b.id.startsWith('col')) && moved === 0) red(`${at}: the case is vacuous: no divider drag changed the board (${bars.map((b) => b.id).join(' ')})`)
+      dividerMoves += moved
+    }
+    // (m) A panel carried across the strip and the dock with the real mouse.
+    {
+      const pair = await p.evaluate('window.__be.dragPair()')
+      if (!pair) console.log(`${at}: note: fewer than two canvas panels big enough to drag between`)
+      else {
+        const was = await p.evaluate('window.__be.boxes()')
+        const c = await p.evaluate('window.__be.centres()')
+        const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+        const carry = async (to) => { await m('mouseMoved', to, 1); await sleep(60); await m('mouseMoved', [to[0] + 2, to[1] + 1], 1); await sleep(60) }
+        const over = async (what) => {
+          const g = await p.evaluate('window.__be.ghosts()')
+          const cc = await p.evaluate('window.__be.centres()')
+          if (g.outside) red(`${at}: a ghost is drawn outside the head and the canvas while a panel is carried over ${what}`)
+          if (g.n && g.meets) red(`${at}: the ghost meets the strip or the dock while a panel is carried over ${what}`)
+          if (!cc.stopTop) red(`${at}: with a panel carried over ${what}, Stop TX is not the topmost thing at its own centre`)
+          if (!cc.dockTop) red(`${at}: with a panel carried over ${what}, the dock is not topmost at its own place`)
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], now[part])) red(`${at}: carrying a panel over ${what} moved the ${part}`)
+          return g
+        }
+        // To the dock and let go there: nothing is dropped.
+        const b0 = await p.evaluate('window.__be.arrangement()')
+        await m('mouseMoved', pair.from, 0); await m('mousePressed', pair.from, 1)
+        await carry(c.stop)
+        const gs = await over('Stop TX')
+        if (gs.n) red(`${at}: a ghost is shown with the pointer on Stop TX (the strip is no place)`)
+        await carry(c.dock)
+        const gd = await over('the dock')
+        if (gd.n) red(`${at}: a ghost is shown with the pointer on the dock (the dock is no place)`)
+        await m('mouseReleased', c.dock, 0)
+        await sleep(300)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: a panel let go over the dock changed the board`)
+        // Across the strip again and on to the other panel: a ghost in the canvas, and the drop changes the board.
+        await m('mouseMoved', pair.from, 0); await m('mousePressed', pair.from, 1)
+        await carry(c.stop)
+        await carry(pair.to)
+        const gp = await over(`the panel "${pair.b}"`)
+        if (gp.n !== 1) red(`${at}: ${gp.n} ghosts with "${pair.a}" carried onto "${pair.b}"`)
+        else carried++
+        await m('mouseReleased', pair.to, 0)
+        await sleep(450)
+        const changed = (await p.evaluate('window.__be.arrangement()')) !== b0
+        if (gp.n === 1 && !changed) console.log(`${at}: note: the drop of "${pair.a}" on "${pair.b}" was refused by the engine (no change)`)
+        if (changed) drops++
+        const now = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: dropping "${pair.a}" on "${pair.b}" moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+        if ((await p.evaluate('window.__be.ghosts()')).n) red(`${at}: a ghost is left after the drop`)
+        // The panel dropped has the keyboard; Ctrl+Z there puts the board back for the checks that follow.
+        if (changed) {
+          if (!(await p.evaluate(`window.__be.capFocused(${JSON.stringify(pair.a)})`))) red(`${at}: the panel dropped ("${pair.a}") did not get the keyboard`)
+          await p.evaluate(`window.__be.focusCap(${JSON.stringify(pair.a)})`)
+          await p.key('z', 'KeyZ', 90, 2)
+          await sleep(400)
+          if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: Ctrl+Z after the drop did not put the board back`)
+        }
+      }
     }
     // (j) The palette.
     {
@@ -484,6 +601,10 @@ await server.close()
 await rm(cacheDir, { recursive: true, force: true })
 await rm(STUB_API, { force: true })
 
+console.log(`dividers: ${dividers} dragged to both limits, ${dividerMoves} drags changed the board`)
+if (rows > 0 && dividerMoves === 0) { reds.push('the case is vacuous: no divider was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
+console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
+if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} sizes), ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
 if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
@@ -491,5 +612,5 @@ if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu wa
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
 if (reds.length || moveControl !== true || coverControl !== true) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
-console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
+console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); every divider dragged to both limits; a panel carried across the strip and the dock; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)

@@ -28,10 +28,13 @@ import { t } from '../i18n'
 import { pushToast } from '../toast'
 import {
   addWidget,
+  moveWidget,
   pushEdit,
   redoEdit,
   removeWidget,
   resizeColumnOf,
+  resizeColumns,
+  resizeRows,
   resizeStack,
   restoreBoard,
   revertEdits,
@@ -44,12 +47,14 @@ import {
   type EditHistory,
   type EditRefusal,
   type EditResult,
+  type MoveTarget,
 } from '../features/boards/boardEdit'
-import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type OptionView, type PaletteEntry } from '../features/boards/boardEditMode'
+import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type DividerRef, type DragSource, type OptionView, type PaletteEntry } from '../features/boards/boardEditMode'
 import { CELL_MIN_EM, type BoardTier } from '../features/boards/boardGrid'
 import { clampOption, isFactoryBoardId, widgetAllowed, type Board } from '../features/boards/boardSchema'
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
 import type { HomeId } from '../features/boards/homes'
+import { boardLibraryState } from '../features/widgets/boardHost'
 import { placeLock, subscribePlaceLocks, type BoardLock } from '../features/widgets/boardLocks'
 import { WIDGET_GROUPS, WIDGET_GROUP_LABEL } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
@@ -112,6 +117,9 @@ function publish(): void {
         remove: removeInBoardEdit,
         widen: (key, units, at) => void change((b, ctx) => resizeColumnOf(b, key, units, ctx, at.tier, at.region), at, () => (units > 0 ? t('boardEdit.said.wider', { name: nameOfKey(s, key) }) : t('boardEdit.said.narrower', { name: nameOfKey(s, key) }))),
         heighten: (key, steps, at) => void change((b, ctx) => resizeStack(b, key, steps, ctx, at.tier, at.region), at, () => (steps > 0 ? t('boardEdit.said.taller', { name: nameOfKey(s, key) }) : t('boardEdit.said.shorter', { name: nameOfKey(s, key) }))),
+        announce: say,
+        move: (source, target, at, dry) => moveInBoardEdit(source, target, at, dry === true),
+        divide: (bar, steps, at, dry) => divideInBoardEdit(bar, steps, at, dry === true),
         headFill: (tier, em) => void change((b, ctx) => setHeadFill(b, tier, em, ctx), undefined, () => t('boardEdit.said.head')),
         undo: undoBoardEdit,
         redo: redoBoardEdit,
@@ -239,6 +247,58 @@ function change(edit: (board: Board, ctx: EditContext) => EditResult, at?: Board
   const now = session ?? s
   set({ ...now, boardId: res.board.id, name: res.board.name, history: step(now.history, res.board), said: said ? { text: said(), n: now.said.n + 1 } : now.said })
   return res.board
+}
+
+/** The board an edit would be made to now: the operator's own as the library holds it, or the factory board on screen. */
+function editable(s: BoardEditSession): Board | undefined {
+  const cur = boardOf(s)
+  if (!cur || isFactoryBoardId(cur.id)) return cur
+  return boardLibraryState().library.homes[s.home]?.boards.find((b) => b.id === cur.id) ?? cur
+}
+
+/** A divider moved by whole steps (see `BoardEditApi.divide`). A dry run asks the engine and changes nothing: no
+ *  lock is read for it and nothing is said, because nothing is applied; the release that follows goes through the
+ *  one way a board changes here, which reads the lock then. */
+function divideInBoardEdit(bar: DividerRef, steps: number, at: BoardEditAt, dry: boolean): boolean {
+  const s = session
+  if (!s || steps === 0) return false
+  const edit = (b: Board, ctx: EditContext): EditResult =>
+    bar.kind === 'col' ? resizeColumns(b, bar.index, steps, ctx, at.tier, at.region) : bar.kind === 'row' ? resizeRows(b, bar.index, steps, ctx, at.tier, at.region) : resizeStack(b, bar.key, steps, ctx, at.tier, at.region)
+  if (dry) {
+    const b = editable(s)
+    return b != null && s.lock == null && edit(b, { ...boardEditContext(s.home), ...(at.canvas ? { canvas: at.canvas } : {}) }).ok
+  }
+  return change(edit, at, () => t('boardEdit.said.resized')) != null
+}
+
+/** What a pointer carries put at a place (see `BoardEditApi.move`): a panel of the board moved there at the size on
+ *  screen, or a widget of the palette added to the board and then stood there, as one step. A dry run changes and
+ *  says nothing (see `divideInBoardEdit`). */
+function moveInBoardEdit(source: DragSource, target: MoveTarget, at: BoardEditAt, dry: boolean): boolean {
+  const s = session
+  if (!s) return false
+  let moved: string | null = null
+  const edit = (b: Board, ctx: EditContext): EditResult => {
+    if (source.kind === 'panel') {
+      moved = source.key
+      return moveWidget(b, source.key, target, ctx, at.tier, at.region)
+    }
+    const had = new Set(itemsOf(b).map((i) => i.key))
+    const added = addWidget(b, source.widget, ctx, at.region)
+    if (!added.ok) return added
+    moved = itemsOf(added.board).find((i) => i.widget === source.widget && !had.has(i.key))?.key ?? source.widget
+    const placed = moveWidget(added.board, moved, target, ctx, at.tier, at.region)
+    // Already where it was asked to stand (its default place was that place): the add is the edit.
+    return placed.ok || placed.reason !== 'unchanged' ? placed : added
+  }
+  if (dry) {
+    const b = editable(s)
+    return b != null && s.lock == null && edit(b, { ...boardEditContext(s.home), ...(at.canvas ? { canvas: at.canvas } : {}) }).ok
+  }
+  const name = source.kind === 'panel' ? nameOfKey(s, source.key) : nameOf(source.widget)
+  const done = change(edit, at, () => (source.kind === 'panel' ? t('boardEdit.said.moved', { name }) : t('boardEdit.said.added', { name })))
+  if (done && moved) revealInBoardEdit(moved)
+  return done != null
 }
 
 /** A step back or forward: the board put back as the step had it. The steps move only where the board did, or

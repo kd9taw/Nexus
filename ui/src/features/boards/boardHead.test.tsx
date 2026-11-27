@@ -30,7 +30,7 @@ const windowClass = (tier: string) => {
 }
 
 /** Edit mode as a frame sees it, with nothing behind it. */
-const editApi = (over: Partial<BoardEditApi>): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...over })
+const editApi = (over: Partial<BoardEditApi>): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...over })
 
 afterEach(() => {
   setBoardEditApi(null)
@@ -248,6 +248,52 @@ describe('the frame draws its head above the strip', () => {
     fireEvent.pointerUp(window, { clientX: 100, clientY: 260, pointerId: 1 })
     expect(headFill).not.toHaveBeenCalled()
     expect(document.body.classList.contains('resizing')).toBe(false)
+  })
+
+  it('a stored height above what the window allows: the divider announces the height the head is held to, and a drag starts from there (it does not jump on the first move)', () => {
+    windowClass('lg')
+    // The window allows 30 % of 400 px = 120 px; the board asks for 40 em (520 px at 13 px).
+    document.documentElement.style.setProperty('--vh-eff', '400')
+    try {
+      render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board({ headFill: { lg: 40 } })} catalog={CATALOG} renderWidget={renderWidget} headDivider />)
+      act(() => setBoardEditApi(editApi({})))
+      const seam = screen.getByRole('separator')
+      expect(seam.getAttribute('aria-valuenow'), 'the divider announces the stored height, not the one on screen').toBe('120')
+      expect(seam.getAttribute('aria-valuemax')).toBe('120')
+      seam.getBoundingClientRect = () => ({ x: 0, y: 200, left: 0, top: 200, right: 800, bottom: 208, width: 800, height: 8, toJSON: () => ({}) })
+      fireEvent.pointerDown(seam, { button: 0, clientX: 100, clientY: 204, pointerId: 1 })
+      // One pixel up is one pixel of preview: the drag is relative to the clamped height.
+      fireEvent.pointerMove(window, { clientX: 100, clientY: 203, pointerId: 1 })
+      expect(seam.style.transform).toBe('translateY(-1px)')
+      fireEvent.pointerMove(window, { clientX: 100, clientY: 194, pointerId: 1 })
+      expect(seam.style.transform).toBe('translateY(-10px)')
+      // Down is past the ceiling: it stays where it is.
+      fireEvent.pointerMove(window, { clientX: 100, clientY: 260, pointerId: 1 })
+      expect(seam.style.transform).toBe('translateY(0px)')
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+    } finally {
+      document.documentElement.style.removeProperty('--vh-eff')
+    }
+  })
+
+  it('a lock that arrives while the divider is dragged (a transmission began) drops the drag: the release asks for nothing, the preview is gone, nothing is left resizing', () => {
+    windowClass('lg')
+    const headFill = vi.fn()
+    const { container } = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={renderWidget} headDivider />)
+    act(() => setBoardEditApi(editApi({ headFill })))
+    const seam = screen.getByRole('separator')
+    seam.getBoundingClientRect = () => ({ x: 0, y: 200, left: 0, top: 200, right: 800, bottom: 208, width: 800, height: 8, toJSON: () => ({}) })
+    fireEvent.pointerDown(seam, { button: 0, clientX: 100, clientY: 204, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 100, clientY: 230, pointerId: 1 })
+    expect(seam.style.transform).not.toBe('')
+    expect(document.body.classList.contains('resizing')).toBe(true)
+    act(() => setBoardEditApi(editApi({ headFill, paused: true })))
+    fireEvent.pointerMove(window, { clientX: 100, clientY: 250, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 250, pointerId: 1 })
+    expect(headFill).not.toHaveBeenCalled()
+    expect(document.body.classList.contains('resizing')).toBe(false)
+    const box = container.querySelector<HTMLElement>('.board-head-seam')!
+    expect([box.getAttribute('role'), box.style.transform]).toEqual([null, ''])
   })
 
   it('a head of strips only has no fill row and no divider, edited or not', () => {

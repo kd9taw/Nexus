@@ -11,7 +11,7 @@
 //     refuses with its reason while a transmission is on the air or a contest holds the boards.
 import { useSyncExternalStore } from 'react'
 import type { BoardTier } from './boardGrid'
-import type { BoardRegion } from './boardEdit'
+import type { BoardRegion, MoveTarget } from './boardEdit'
 import type { BoardOptionSpec } from './boardSchema'
 import type { FrameId } from './frames'
 
@@ -41,6 +41,13 @@ export interface PaletteEntry {
 /** One option of a placement, as its ⚙ shows it: the declaration, its name, and the value the board holds now. */
 export type OptionView = Exclude<BoardOptionSpec, { kind: 'ids' | 'id' }> & { label: string; value: number | boolean | string }
 
+/** A divider a pointer drags: between column track `index` and the next, between row `index` and the next, or under
+ *  the feed `key` in its stack. */
+export type DividerRef = { kind: 'col'; index: number } | { kind: 'row'; index: number } | { kind: 'stack'; key: string }
+
+/** What a pointer carries: a panel of the board, by its key, or a widget from the palette that is not on it yet. */
+export type DragSource = { kind: 'panel'; key: string } | { kind: 'new'; widget: string }
+
 export interface BoardEditApi {
   /** The frame whose board is being edited. */
   frame: FrameId
@@ -60,6 +67,15 @@ export interface BoardEditApi {
   widen: (key: string, units: number, at: BoardEditAt) => void
   /** One step taller (`steps` > 0) or shorter for a feed in its stack. */
   heighten: (key: string, steps: number, at: BoardEditAt) => void
+  /** Put what a pointer carries at a place (a panel moved, or a widget added there). `dry`: only say whether the edit
+   *  would be taken. True where it was (or would be) taken. */
+  move: (source: DragSource, target: MoveTarget, at: BoardEditAt, dry?: boolean) => boolean
+  /** Say a line in edit mode's one polite live region (where the keyboard's pick-up is, which place is chosen). */
+  announce: (text: string) => void
+  /** Move a divider by whole steps (guide units for a column, twelfths for a row or a stack; right and down are
+   *  positive). `dry`: only say whether the edit would be taken, changing nothing and saying nothing. True where it
+   *  was (or would be) taken. */
+  divide: (bar: DividerRef, steps: number, at: BoardEditAt, dry?: boolean) => boolean
   /** The head's height at a size, in em (null: the factory height). */
   headFill: (tier: BoardTier, em: number | null) => void
   undo: () => void
@@ -97,6 +113,11 @@ function subscribe(l: () => void): () => void {
   return () => {
     listeners.delete(l)
   }
+}
+
+/** Edit mode as it is at this moment, for what acts later than it was drawn (a drag in flight). */
+export function currentBoardEdit(): BoardEditApi | null {
+  return api
 }
 
 /** A frame's side: edit mode, where it is this frame's board that is being edited. */

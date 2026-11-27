@@ -13,15 +13,18 @@
 //     rows (down from the search box enters it, up from its first row goes back), Home and End jump.
 //   · IT BINDS NO KEY OF THE RADIO AND STOPS NO EVENT. Esc closes the drawer AND still halts: the key is read, not
 //     prevented or stopped. Space in the search box is a space.
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../i18n'
 import { GUIDE_UNITS } from './boardEdit'
 import type { BoardEditApi, PaletteEntry } from './boardEditMode'
+import { watchBoardDrag } from './BoardDrag'
 
 /** `unitEm`: one guide unit of the canvas (a 24th of its width) in em, where it is measured: a row then says the least
  *  width its panel is useful at, in the guide's units. */
 export function BoardPalette({ palette, unitEm }: { palette: BoardEditApi['palette']; unitEm?: number | null }) {
   const [query, setQuery] = useState('')
+  // Whether the press now in hand became a drag: its click then adds nothing (the drop did, or was refused).
+  const dragged = useRef<() => boolean>(() => false)
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
     const shown = palette.entries.filter((e) => q === '' || e.name.toLowerCase().includes(q) || e.describe.toLowerCase().includes(q))
@@ -84,7 +87,18 @@ export function BoardPalette({ palette, unitEm }: { palette: BoardEditApi['palet
                   aria-label={min ? `${label} ${min}` : label}
                   tabIndex={e.id === firstId ? 0 : -1}
                   title={e.on ? t('palette.find') : t('palette.add')}
-                  onClick={() => (e.on ? palette.find(e.id) : palette.add(e.id))}
+                  // A press that moves carries the widget to a place of the operator's choosing (BoardDrag); one that
+                  // does not is the click below.
+                  onPointerDown={(ev) => {
+                    if (!e.on) dragged.current = watchBoardDrag(ev, { kind: 'new', widget: e.id }, ev.currentTarget.closest<HTMLElement>('.board-frame'))
+                  }}
+                  onClick={() => {
+                    const wasDrag = dragged.current()
+                    dragged.current = () => false
+                    if (wasDrag) return
+                    if (e.on) palette.find(e.id)
+                    else palette.add(e.id)
+                  }}
                 >
                   <span className="be-palette-name">
                     {e.name} <span className="be-role">{role}</span>

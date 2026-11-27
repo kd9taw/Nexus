@@ -1,0 +1,191 @@
+// @vitest-environment jsdom
+//
+// MOVING A PANEL WITH THE POINTER (features/boards/BoardDrag): the zones of a panel, the canvas's edges, and a drag from
+// press to release. jsdom lays nothing out, so the boxes and what is under the pointer are given here; that the ghost
+// is inside its region and never over the strip in a real window is Chrome's to hold (the boardedit probe).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DRAG_START_PX, edgeOf, placeAt, targetOf, watchBoardDrag, zoneOf } from './BoardDrag'
+import { setBoardEditApi, type BoardEditApi } from './boardEditMode'
+
+const R = { left: 100, top: 200, width: 400, height: 200 }
+
+describe('the zones of a panel', () => {
+  it('its left and right quarters split its column, its top and bottom are places in its stack, its centre makes a tab pair', () => {
+    expect(zoneOf(R, 110, 300).zone).toBe('left')
+    expect(zoneOf(R, 490, 300).zone).toBe('right')
+    expect(zoneOf(R, 300, 210).zone).toBe('top')
+    expect(zoneOf(R, 300, 390).zone).toBe('bottom')
+    expect(zoneOf(R, 300, 300).zone).toBe('centre')
+    // The ghost shows the half the panel would take, or the whole panel for a tab.
+    expect(zoneOf(R, 110, 300).box).toEqual({ left: 100, top: 200, width: 200, height: 200 })
+    expect(zoneOf(R, 490, 300).box).toEqual({ left: 300, top: 200, width: 200, height: 200 })
+    expect(zoneOf(R, 300, 390).box).toEqual({ left: 100, top: 300, width: 400, height: 100 })
+    expect(zoneOf(R, 300, 300).box).toEqual(R)
+    expect(targetOf('left', 'k')).toEqual({ to: 'split', anchor: 'k', side: 'left' })
+    expect(targetOf('right', 'k')).toEqual({ to: 'split', anchor: 'k', side: 'right' })
+    expect(targetOf('top', 'k')).toEqual({ to: 'stack', anchor: 'k', where: 'before' })
+    expect(targetOf('bottom', 'k')).toEqual({ to: 'stack', anchor: 'k', where: 'after' })
+    expect(targetOf('centre', 'k')).toEqual({ to: 'tab', anchor: 'k' })
+  })
+
+  it('the canvas’s own edge is a few pixels wide, and nothing outside the canvas is an edge', () => {
+    expect(edgeOf(R, 105, 300)?.side).toBe('left')
+    expect(edgeOf(R, 495, 300)?.side).toBe('right')
+    expect(edgeOf(R, 300, 205)?.side).toBe('top')
+    expect(edgeOf(R, 300, 395)?.side).toBe('bottom')
+    expect(edgeOf(R, 300, 300)).toBeNull()
+    expect(edgeOf(R, 90, 300)).toBeNull()
+    expect(edgeOf(R, 300, 410)).toBeNull()
+  })
+})
+
+/** A frame as the board draws one in edit mode: a head and a canvas with a cap each, a strip and a dock between and after. */
+function frame() {
+  document.body.innerHTML = `
+    <main class="board-frame">
+      <div class="board-head" data-edit-tier="lg"><div class="board-widget"><div class="board-edit-cap" data-edit-item="headItem"></div></div></div>
+      <div class="cockpit-txstrip"><button>Stop TX</button></div>
+      <div class="board-canvas" data-edit-tier="lg">
+        <div class="board-widget"><div class="board-edit-cap" data-edit-item="a"></div></div>
+        <div class="board-widget"><div class="board-edit-cap" data-edit-item="b"></div></div>
+        <aside class="board-palette"></aside>
+      </div>
+      <div class="cockpit-txdock"><button>Tx1</button></div>
+    </main>`
+  const main = document.querySelector<HTMLElement>('.board-frame')!
+  const q = (sel: string) => main.querySelector<HTMLElement>(sel)!
+  const rect = (el: HTMLElement, left: number, top: number, width: number, height: number) => {
+    el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) })
+  }
+  rect(q('.board-head'), 0, 0, 1000, 100)
+  rect(q('[data-edit-item="headItem"]'), 0, 0, 1000, 100)
+  rect(q('.cockpit-txstrip'), 0, 100, 1000, 60)
+  rect(q('.board-canvas'), 0, 160, 1000, 400)
+  rect(q('[data-edit-item="a"]'), 20, 180, 460, 360)
+  rect(q('[data-edit-item="b"]'), 520, 180, 460, 360)
+  rect(q('.cockpit-txdock'), 0, 560, 1000, 80)
+  // What is under a point: innermost first, as the browser answers.
+  const inside = (el: HTMLElement, x: number, y: number) => {
+    const r = el.getBoundingClientRect()
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+  }
+  document.elementsFromPoint = (x: number, y: number) => ['[data-edit-item="headItem"]', '.board-head', '[data-edit-item="a"]', '[data-edit-item="b"]', '.board-canvas', '.cockpit-txstrip', '.cockpit-txdock'].map(q).filter((el) => inside(el, x, y))
+  return { main, q }
+}
+
+describe('the place under the pointer', () => {
+  it('a zone of a panel in the canvas or the head, an edge of the canvas; nothing over the strip, the dock or the panel carried', () => {
+    const { main } = frame()
+    expect(placeAt(main, 250, 360, null)).toMatchObject({ target: { to: 'tab', anchor: 'a' }, at: { region: 'canvas', tier: 'lg' } })
+    expect(placeAt(main, 960, 360, null)?.target).toEqual({ to: 'split', anchor: 'b', side: 'right' })
+    expect(placeAt(main, 5, 360, null)?.target).toEqual({ to: 'edge', side: 'left' })
+    expect(placeAt(main, 500, 50, null)).toMatchObject({ target: { to: 'tab', anchor: 'headItem' }, at: { region: 'head', tier: 'lg' } })
+    expect(placeAt(main, 500, 130, null), 'the transmit strip is a place').toBeNull()
+    expect(placeAt(main, 500, 600, null), 'the dock is a place').toBeNull()
+    expect(placeAt(main, 250, 360, 'a'), 'a panel is a place for itself').toBeNull()
+    expect(placeAt(main, 2000, 2000, null)).toBeNull()
+  })
+})
+
+describe('a drag, from press to release', () => {
+  const move = vi.fn((_source: unknown, _target: unknown, _at: unknown, _dry?: boolean) => true)
+  const api = (over: Partial<BoardEditApi> = {}) => ({ frame: 'ft', paused: false, move, ...over }) as unknown as BoardEditApi
+  const pointer = (type: string, x: number, y: number) => window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1 }))
+  const applied = () => move.mock.calls.filter((c) => c[3] !== true)
+  beforeEach(() => {
+    move.mockClear()
+    move.mockImplementation(() => true)
+    setBoardEditApi(api())
+  })
+  afterEach(() => {
+    pointer('pointerup', 0, 0)
+    setBoardEditApi(null)
+    document.body.innerHTML = ''
+    document.body.className = ''
+  })
+  const press = (main: HTMLElement, x = 250, y = 190) => watchBoardDrag({ button: 0, clientX: x, clientY: y, currentTarget: null }, { kind: 'panel', key: 'a' }, main)
+
+  it('a press that does not move is no drag: no ghost, nothing asked', () => {
+    const { main } = frame()
+    const wasDrag = press(main)
+    pointer('pointermove', 250 + DRAG_START_PX - 2, 190)
+    pointer('pointerup', 252, 190)
+    expect([wasDrag(), main.querySelector('.board-edit-ghost'), move.mock.calls.length]).toEqual([false, null, 0])
+  })
+
+  it('carried over another panel, the ghost stands in that panel’s region over the place; the release asks the board to change once', () => {
+    const { main, q } = frame()
+    const wasDrag = press(main)
+    pointer('pointermove', 750, 360)
+    expect(wasDrag()).toBe(true)
+    const ghost = main.querySelector<HTMLElement>('.board-edit-ghost')!
+    expect(ghost.parentElement).toBe(q('.board-canvas'))
+    expect([ghost.style.left, ghost.style.top, ghost.style.width, ghost.style.height]).toEqual(['520px', '20px', '460px', '360px'])
+    expect(ghost.hasAttribute('data-refused')).toBe(false)
+    expect(applied(), 'the board was asked to change during the drag').toEqual([])
+    // The drawer is tucked away for the drag.
+    expect(q('.board-palette').style.visibility).toBe('hidden')
+    pointer('pointerup', 750, 360)
+    expect(applied().map((c) => [c[0], c[1]])).toEqual([[{ kind: 'panel', key: 'a' }, { to: 'tab', anchor: 'b' }]])
+    expect(main.querySelector('.board-edit-ghost')).toBeNull()
+    expect([q('.board-palette').style.visibility, main.hasAttribute('data-board-dragging'), document.body.classList.contains('resizing')]).toEqual(['', false, false])
+  })
+
+  it('carried across the transmit strip and the dock there is no ghost and no place: a release there drops nothing, and nothing was ever drawn in either', () => {
+    const { main, q } = frame()
+    press(main)
+    for (const [x, y] of [[750, 360], [500, 130], [500, 600]] as const) {
+      pointer('pointermove', x, y)
+      expect(q('.cockpit-txstrip').children.length + q('.cockpit-txdock').children.length, 'something was drawn in the strip or the dock').toBe(2)
+      expect(main.querySelector('.cockpit-txstrip .board-edit-ghost, .cockpit-txdock .board-edit-ghost')).toBeNull()
+    }
+    expect(main.querySelector('.board-edit-ghost')).toBeNull()
+    pointer('pointerup', 500, 600)
+    expect(applied()).toEqual([])
+  })
+
+  it('a place the engine refuses is shown as refused, in words, and drops nothing', () => {
+    move.mockImplementation(() => false)
+    const { main } = frame()
+    press(main)
+    pointer('pointermove', 500, 50)
+    const ghost = main.querySelector<HTMLElement>('.board-edit-ghost')!
+    expect(ghost.parentElement!.classList.contains('board-head')).toBe(true)
+    expect(ghost.hasAttribute('data-refused')).toBe(true)
+    expect(ghost.textContent!.length).toBeGreaterThan(10)
+    pointer('pointerup', 500, 50)
+    expect(applied()).toEqual([])
+  })
+
+  it('Esc cancels the drag and is not swallowed; a transmission that begins under it ends it too', () => {
+    const { main } = frame()
+    press(main)
+    pointer('pointermove', 750, 360)
+    const seen: boolean[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
+    window.addEventListener('keydown', onKey)
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    document.body.dispatchEvent(esc)
+    window.removeEventListener('keydown', onKey)
+    expect([esc.defaultPrevented, seen]).toEqual([false, [false]])
+    expect(main.querySelector('.board-edit-ghost')).toBeNull()
+    pointer('pointerup', 750, 360)
+    expect(applied()).toEqual([])
+    // Paused under the drag (on the air): the next move ends it.
+    press(main)
+    pointer('pointermove', 750, 360)
+    setBoardEditApi(api({ paused: true }))
+    pointer('pointermove', 760, 360)
+    expect(main.querySelector('.board-edit-ghost')).toBeNull()
+    pointer('pointerup', 760, 360)
+    expect(applied()).toEqual([])
+  })
+
+  it('not the left button, and no frame: no drag', () => {
+    const { main } = frame()
+    const a = watchBoardDrag({ button: 2, clientX: 250, clientY: 190, currentTarget: null }, { kind: 'panel', key: 'a' }, main)
+    pointer('pointermove', 750, 360)
+    expect([a(), main.querySelector('.board-edit-ghost')]).toEqual([false, null])
+    expect(watchBoardDrag({ button: 0, clientX: 0, clientY: 0, currentTarget: null }, { kind: 'panel', key: 'a' }, null)()).toBe(false)
+  })
+})

@@ -463,6 +463,8 @@ const MIGRATED = [
   'components/BoardEditBar.tsx',
   'features/boards/BoardEditLayer.tsx',
   'features/boards/BoardPalette.tsx',
+  'features/boards/BoardDividers.tsx',
+  'features/boards/BoardDrag.ts',
   'features/widgets/palette.ts',
   // Build your own contest (2026-11-14): born migrated — every string is a catalog key; the operator's
   // contest names and captions are data, mode names and WSJT-X's message names invariant tokens.

@@ -12,20 +12,24 @@
 //   · A WIDGET UNDER ITS CAP IS INERT: its content takes no pointer and no key (a row cannot be clicked, a
 //     double-click cannot call a station), and is one stop in the tab order, the cap.
 //   · IT BINDS NO KEY THAT OPERATES THE RADIO. On a cap: the arrows move the selection, Shift with an arrow resizes,
-//     Delete or Backspace removes, Ctrl+Z and Ctrl+Shift+Z undo and redo. Never Space, Enter, Esc, an F-key, PgUp,
-//     PgDn or a letter alone; a key it does not use is not touched, and no event is stopped: every other handler
+//     Delete or Backspace removes, Ctrl+Z and Ctrl+Shift+Z undo and redo, and Enter picks the panel up (then the
+//     arrows choose a place, Enter drops it, Esc puts it back and still halts). Never Space, an F-key, PgUp, PgDn
+//     or a letter alone; Esc is only ever read; a key it does not use is not touched, and no event is stopped: every other handler
 //     of the window still has it (Esc still halts).
+//   · A CAP'S LINE IS THE PANEL'S HANDLE: pressed and moved, it carries the panel to another place (features/boards/
+//     BoardDrag, which draws the one box of a drag and holds it inside the head or the canvas).
 //   · A PLACEMENT'S ⚙ IS GENERATED from the options its widget declares (the owner hands them over with their values)
 //     and is not drawn for a widget that declares none. It is a menu of the app's own (components/ui/Menu), which
 //     stands in the stop layer's order like every menu: Stop TX is on top of it.
 //   · WHAT IS PART OF THE SCREEN HAS NO ✕ (the radio line: `permanent`), and Delete does nothing on it.
 //   · IT ASKS, THE OWNER DECIDES (features/boards/boardEditMode). On the air the caps are quiet and every request is
 //     refused where it is made.
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../i18n'
-import { columnUnits, GUIDE_UNITS } from './boardEdit'
+import { columnUnits, GUIDE_UNITS, type MoveTarget } from './boardEdit'
 import type { BoardEditApi, BoardEditAt, OptionView } from './boardEditMode'
 import { Menu, type MenuEntry } from '../../components/ui/Menu'
+import { showPlace, watchBoardDrag } from './BoardDrag'
 import type { ResolvedCell, ResolvedItem, ResolvedLayout } from './boardGrid'
 import './boardEdit.css'
 
@@ -90,6 +94,29 @@ export function optionItems(options: readonly OptionView[], set: (option: string
   })
 }
 
+/** The places a picked-up panel may be asked to go, in reading order: around every other panel of its region (above
+ *  and below it in its stack, a tab with it, left and right of it) and, in the canvas, the four edges. */
+export function placesFor(cells: readonly ResolvedCell[], key: string, region: 'head' | 'canvas'): MoveTarget[] {
+  const out: MoveTarget[] = []
+  for (const c of [...cells].sort((a, b) => a.x - b.x || a.y - b.y)) {
+    for (const i of c.items) {
+      if (i.key === key) continue
+      out.push({ to: 'stack', anchor: i.key, where: 'before' }, { to: 'stack', anchor: i.key, where: 'after' }, { to: 'tab', anchor: i.key }, { to: 'split', anchor: i.key, side: 'left' }, { to: 'split', anchor: i.key, side: 'right' })
+    }
+  }
+  if (region === 'canvas') for (const side of ['left', 'right', 'top', 'bottom'] as const) out.push({ to: 'edge', side })
+  return out
+}
+
+/** A place in the operator's words. */
+export function placeWords(target: MoveTarget, nameOfKey: (key: string) => string): string {
+  if (target.to === 'edge') return target.side === 'left' ? t('boardEdit.place.edgeLeft') : target.side === 'right' ? t('boardEdit.place.edgeRight') : target.side === 'top' ? t('boardEdit.place.edgeTop') : t('boardEdit.place.edgeBottom')
+  const name = nameOfKey(target.anchor)
+  if (target.to === 'tab') return t('boardEdit.place.tab', { name })
+  if (target.to === 'split') return target.side === 'left' ? t('boardEdit.place.left', { name }) : t('boardEdit.place.right', { name })
+  return target.where === 'before' ? t('boardEdit.place.above', { name }) : t('boardEdit.place.below', { name })
+}
+
 /** One widget's cap (see the header). The last child of its widget frame. */
 export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: ResolvedCell; edit: RegionEdit }) {
   const { api, at, resolved } = edit
@@ -112,7 +139,13 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
   // Asked for by the owner (a panel just added, one found from the palette): into view, and the keyboard on its cap.
   const revealed = api.reveal?.key === item.key ? api.reveal.n : 0
   useLayoutEffect(() => {
-    if (revealed > 0 && ref.current) focusCap(ref.current.closest('.board-canvas, .board-head'), item.key)
+    const cap = ref.current
+    if (revealed === 0 || !cap) return
+    const go = () => cap.isConnected && focusCap(cap.closest('.board-canvas, .board-head'), item.key)
+    // A tab that is not shown is shown first by its cell (BoardCanvas): the keyboard goes to it once it is drawn.
+    if (!cap.closest('[hidden]')) return void go()
+    const later = setTimeout(go, 0)
+    return () => clearTimeout(later)
   }, [revealed, item.key])
   const name = api.nameOf(item.widget)
   const role = item.role === 'content' ? t('boardEdit.role.strip') : t('boardEdit.role.feed')
@@ -122,9 +155,56 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
   const permanent = edit.permanent(item.widget)
   const options = api.optionsOf(item.key)
   const selected = api.selected === item.key
+  // THE KEYBOARD'S PICK-UP: Enter picks the panel up, the arrows step through the places the engine would take (each
+  // said, and shown by the same ghost a pointer's drag draws), Enter drops it there, Esc puts it back (and still halts).
+  const [picked, setPicked] = useState<{ places: MoveTarget[]; at: number } | null>(null)
+  const regionEl = () => ref.current?.closest<HTMLElement>('.board-canvas, .board-head') ?? null
+  const nameOfKey = (key: string) => api.nameOf(resolved.cells.flatMap((c) => c.items).find((i) => i.key === key)?.widget ?? key)
+  const putBack = (say: boolean) => {
+    showPlace(regionEl(), null)
+    setPicked(null)
+    if (say) api.announce(t('boardEdit.pick.back', { name }))
+  }
+  // A pick-up does not outlive its cap, a pause, or the keyboard leaving the panel.
+  useLayoutEffect(() => () => showPlace(regionEl(), null), [])
+  useLayoutEffect(() => {
+    if (api.paused && picked) putBack(false)
+  }, [api.paused])
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The cap's own keys only: a key pressed on its ✕ is the button's.
     if (e.target !== e.currentTarget || e.altKey) return
+    const plain = !e.ctrlKey && !e.metaKey && !e.shiftKey
+    if (picked) {
+      // Esc is read, never prevented or stopped: it puts the panel back AND halts, as everywhere.
+      if (e.key === 'Escape') return putBack(true)
+      const step = plain ? (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0) : 0
+      if (step !== 0) {
+        e.preventDefault()
+        const next = (picked.at + step + picked.places.length) % picked.places.length
+        setPicked({ ...picked, at: next })
+        showPlace(regionEl(), picked.places[next])
+        api.announce(t('boardEdit.pick.place', { place: placeWords(picked.places[next], nameOfKey), n: next + 1, of: picked.places.length }))
+        return
+      }
+      if (e.key === 'Enter' && plain) {
+        e.preventDefault()
+        const target = picked.places[picked.at]
+        putBack(false)
+        api.move({ kind: 'panel', key: item.key }, target, at)
+        return
+      }
+      // Any other key ends the pick-up and is then the cap's own, as below.
+      putBack(false)
+    } else if (e.key === 'Enter' && plain) {
+      e.preventDefault()
+      if (api.paused) return
+      const places = placesFor(resolved.cells, item.key, at.region).filter((p) => api.move({ kind: 'panel', key: item.key }, p, at, true))
+      if (places.length === 0) return api.announce(t('boardEdit.pick.none', { name }))
+      setPicked({ places, at: 0 })
+      showPlace(regionEl(), places[0])
+      api.announce(t('boardEdit.pick.up', { name, place: placeWords(places[0], nameOfKey), of: places.length }))
+      return
+    }
     const arrow: Dir | null = e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowRight' ? 'right' : e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null
     const mod = e.ctrlKey || e.metaKey
     if (arrow && !mod) {
@@ -164,11 +244,19 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
       data-edit-item={item.key}
       data-selected={selected ? '' : undefined}
       data-paused={api.paused ? '' : undefined}
+      data-picked={picked ? '' : undefined}
+      onBlur={(e) => e.target === e.currentTarget && picked && putBack(false)}
       onFocus={(e) => e.target === e.currentTarget && api.select(item.key)}
       onPointerDown={() => api.select(item.key)}
       onKeyDown={onKeyDown}
     >
-      <div className="board-edit-tag be-tag">
+      <div
+        className="board-edit-tag be-tag"
+        // The cap's line is the panel's handle: a press that moves carries the panel (BoardDrag). Not from its buttons.
+        onPointerDown={(e) => {
+          if (!api.paused && !(e.target as HTMLElement).closest('button')) watchBoardDrag(e, { kind: 'panel', key: item.key }, e.currentTarget.closest<HTMLElement>('.board-frame'))
+        }}
+      >
         <span className="be-grip" aria-hidden="true">
           ⠿
         </span>

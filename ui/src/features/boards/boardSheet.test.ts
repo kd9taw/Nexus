@@ -81,7 +81,7 @@ function winner(block: Array<[string, string]>, prop: string): string | null {
 
 const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane'] as const
 /** The edit layer's three (cockpit-panes.css, THE EDIT LAYER): one rule each too. */
-const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette'] as const
+const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-bar', 'board-edit-ghost'] as const
 const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
 
 /** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
@@ -108,7 +108,7 @@ describe('six classes, one rule each', () => {
   })
 })
 
-describe('the edit layer: four classes, one rule each, none of them in flow', () => {
+describe('the edit layer: six classes, one rule each, none of them in flow', () => {
   it.each(EDIT)('.%s is declared exactly once, as a bare class', (cls) => {
     expect(() => block(SHEET, cls)).not.toThrow()
   })
@@ -142,6 +142,21 @@ describe('the edit layer: four classes, one rule each, none of them in flow', ()
     // The guard bites: a drawer fixed to the window, or one wider than the canvas, is caught.
     expect(drawer(broken('board-palette', 'position: absolute', 'position: fixed'))).toBe(false)
     expect(drawer(broken('board-palette', 'width: min(22em, 100%)', 'width: 22em'))).toBe(false)
+  })
+
+  it('a divider is out of flow in the canvas, placed by data alone, and takes the touch itself', () => {
+    expect(of('board-edit-bar', 'position')).toBe('absolute')
+    // Its place is inline (measured): the rule gives it none, so no rule can put it anywhere.
+    for (const side of ['top', 'right', 'bottom', 'left', 'width', 'height']) expect(of('board-edit-bar', side), side).toBeNull()
+    expect(of('board-edit-bar', 'touch-action')).toBe('none')
+    expect(Number(of('board-edit-bar', 'z-index'))).toBeLessThan(4)
+  })
+
+  it('the ghost of a drag is out of flow, placed by data alone, and takes no pointer', () => {
+    expect(of('board-edit-ghost', 'position')).toBe('absolute')
+    for (const side of ['top', 'right', 'bottom', 'left', 'width', 'height']) expect(of('board-edit-ghost', side), side).toBeNull()
+    expect(of('board-edit-ghost', 'pointer-events')).toBe('none')
+    expect(Number(of('board-edit-ghost', 'z-index'))).toBeLessThan(4)
   })
 
   it('the guide takes no pointer; a cap’s levels stay inside the widget frame’s own stacking context', () => {
