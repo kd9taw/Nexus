@@ -9,7 +9,7 @@
 // jsdom lays nothing out: the stickies are injected and the boxes stubbed, as the strips' own
 // tests do (CockpitTxStrip.fold.test.tsx, OperateQsoStrip.parkLine.test.tsx).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, fireEvent } from '@testing-library/react'
 import { CockpitTxStrip, FOLD_ROOM_EM, keepInSight, revealAfterPress } from '../../components/CockpitTxStrip'
 import { OperateQsoStrip } from '../../components/OperateQsoStrip'
 import type { RadioStatus } from '../../types'
@@ -141,6 +141,21 @@ describe('the real transmit strip in a board frame: the frame is the shell it me
     frame().scrollTop = 500
     keepInSight(document.querySelector<HTMLElement>('.in-widget')!)
     // Its centre (330.5) goes to the middle of the room between the strip (ends 167) and the keep row (300), in layout px.
+    expect(frame().scrollTop).toBeCloseTo(500 + (330.5 - 233.5) / ZOOM, 3)
+  })
+
+  it('a Tab onto a control behind the keep row scrolls the FRAME, the strip-to-keep-row room, never a <main> round it', () => {
+    frameH = FITS - 1
+    Object.assign(boxes, { 'cockpit-txstrip': box(100, 67), 'cockpit-txdock-keep': box(300, 156), 'board-frame': box(50, 400), 'in-widget': box(300, 61) })
+    const raf: Array<() => void> = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { raf.push(() => cb(0)); return raf.length })
+    render(<main className="outer-main"><CwFrame /></main>)
+    const outer = document.querySelector<HTMLElement>('.outer-main')!
+    frame().scrollTop = 500
+    fireEvent.keyDown(window, { key: 'Tab' })
+    document.querySelector<HTMLElement>('.in-widget')!.focus()
+    raf.splice(0).forEach((f) => f())
+    expect(outer.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
     expect(frame().scrollTop).toBeCloseTo(500 + (330.5 - 233.5) / ZOOM, 3)
   })
 
