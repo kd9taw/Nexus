@@ -609,6 +609,10 @@ function parkedEdges(shell: HTMLElement, strip: HTMLElement, dock: HTMLElement |
  *  Either way Enter would act on a control the operator cannot see, so its centre is brought to the middle of its room,
  *  after the browser's own reveal. The parked surfaces hold their own focus. */
 function centreIfBehind(shell: HTMLElement, strip: HTMLElement, dock: HTMLElement | undefined, el: HTMLElement): void {
+  if (shell.classList.contains('board-frame')) {
+    centreInFrame(shell, strip, dock, el)
+    return
+  }
   if (strip.contains(el) || el.closest('.panels-menu-pop') || shell.offsetHeight === 0) return
   const head = pinnedAbove(shell, strip)
   const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
@@ -649,6 +653,22 @@ function centreIfBehind(shell: HTMLElement, strip: HTMLElement, dock: HTMLElemen
     sc.scrollTop = was + move / z
     move -= (sc.scrollTop - was) * z
   }
+}
+
+/** IN A BOARD FRAME (Phone, CW, FT…) the strip does not park at the frame's top as it does in a cockpit shell: it parks at
+ *  the FOOT, right above the dock (`--cockpit-txstrip-foot-h`), so the edge model above (`parkedEdges`, a strip at the
+ *  top) puts the room in the wrong place. The room is read off the live boxes instead: from the strip's bottom to the
+ *  folded dock's keep row, where a control behind the row is centred. Only a folded dock's keep row is cleared here. */
+function centreInFrame(frame: HTMLElement, strip: HTMLElement, dock: HTMLElement | undefined, el: HTMLElement): void {
+  const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
+  if (!keep || keep.contains(el) || strip.contains(el) || el.closest('.panels-menu-pop')) return
+  const q = el.getBoundingClientRect()
+  const s = strip.getBoundingClientRect()
+  const parked = parkedTop(keep).top
+  const cy = q.top + q.height / 2
+  if (cy < parked && (cy < s.top || cy > s.bottom)) return
+  if (parked <= s.bottom || frame.offsetHeight === 0) return
+  frame.scrollTop += (cy - (s.bottom + parked) / 2) / (frame.getBoundingClientRect().height / frame.offsetHeight)
 }
 
 /** The same, for something opened rather than focused (JS8's heartbeat menu): where it scrolls with a folded dock's
@@ -755,6 +775,7 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     // keydown within this task; nothing else counts.
     let tabAt = -Infinity
     // What scrolls: the shell, or where the strip stands in a wrapper with no dock (Tempo's header) the `<main>` round it.
+    // The nearest `<main>`: in a board frame that is the frame itself, never a `<main>` outside it.
     const scroller = shell.tagName === 'MAIN' ? shell : (shell.closest<HTMLElement>('main') ?? shell)
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Tab') tabAt = e.timeStamp
