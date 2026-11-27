@@ -77,6 +77,12 @@ const OFF = [[700, 800], [900, 600], [1200, 750]]
 /** [scale ('auto' = the app's own fit), sizes, languages]: one page per view × scale × language, resized through its sizes.
  *  The scale is the app's own; the floor's row is 1366×768 at the OS's 175 % (a 780×438 window at ratio 1.75), the same
  *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % and at the OS's 200 %. */
+/** THE SIMPLE LAYOUT (src/features/layout.ts) is an axis of its own: a `simple:` scale opens the page with the layout
+ *  stored as Simple and the scale as SIMPLE'S own choice (its key, not Full's). Simple shows other boards and never draws
+ *  the main window below 100 %, so the frame stands where Full's shrunk one never did; Stop TX holds there as everywhere.
+ *  Its designed sizes are the laptop screens: 1280×720 and 1366×768, and the latter at the OS's 125 % and 150 %. */
+const SIMPLE_SIZES = [[1280, 720], px(LAPTOP), [1093, 614, 1.25], [911, 512, 1.5]]
+const SIMPLE = [['simple:auto', SIMPLE_SIZES, ['en']], ['simple:100', SIMPLE_SIZES, ['en', 'ru']]]
 const CI = [
   // The app's own 150 and 175 % now stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so the windows these
   // rows held at those scales (700×800 and 900×600 at 175 %, 900×600 at 150 %, 1366×768 at both) are drawn at their
@@ -87,6 +93,7 @@ const CI = [
   // …and the redesign's ultra-wides (probe/sizes.mjs SPEC): 3440×1440 and 4K are the xxl tier, 5120×2160 the xxxl.
   ['100', [px(BELOW_FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
   ['auto', [[1200, 750], px(BELOW_FLOOR)], ['en']],
+  ...SIMPLE,
 ]
 const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
 // The app's 125-175 % here are held to the comfort-floor ceiling on each window (useScale.ts `scaleCeiling`): a row's
@@ -94,6 +101,7 @@ const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
 const FULL = [
   ['175', FULL_SIZES, ALL_LOCS], ['150', FULL_SIZES, ALL_LOCS], ['125', FULL_SIZES, ALL_LOCS],
   ['100', FULL_SIZES, ALL_LOCS], ['auto', FULL_SIZES, ALL_LOCS],
+  ['simple:auto', SIMPLE_SIZES, ALL_LOCS], ['simple:100', SIMPLE_SIZES, ALL_LOCS],
 ]
 const pick = (env, all) => (process.env[env] ? process.env[env].split(',').map((s) => s.trim()) : all)
 const wantViews = pick('STOPVIS_VIEWS', VIEWS.map((v) => v[0]))
@@ -249,7 +257,11 @@ async function openPage(route, [W, H, D = 1], scale, loc) {
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
   // Tempo is the MSG workspace's screen; on 'dx' its route opens FT.
-  const ls = { 'nexus.workspace': route === 'chat' ? 'msg' : 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', 'nexus.locale': loc, ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}) }
+  // A `simple:` scale is the Simple layout with Simple's own scale choice (see SIMPLE).
+  const simple = scale.startsWith('simple:')
+  const pin = simple ? scale.slice(7) : scale
+  const ls = { 'nexus.workspace': route === 'chat' ? 'msg' : 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', 'nexus.locale': loc,
+    ...(simple ? { 'nexus-layout': 'simple' } : {}), ...(pin !== 'auto' ? { [simple ? 'nexus-ui-scale-mode-simple' : 'nexus-ui-scale-mode']: pin } : {}) }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
   await call('Page.navigate', { url: `${origin}${urlOf(route)}` })
   return { told: false, call, evaluate, size, close: () => browser.call('Target.closeTarget', { targetId }) }
@@ -341,7 +353,7 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
             // screen reads as such, and a page that never drew it anywhere is a red below.
             if (state === 'firstRun') { row.nudge = !!m?.nudge; nudgeRows.push(row) }
             // Every pinned scale: above 100 % the app's own scale is held to the floor ceiling on these windows.
-            if (route === 'operate' && state === 'plain' && scale !== 'auto' && TAB_SIZES(W, H)) {
+            if (route === 'operate' && state === 'plain' && !scale.endsWith('auto') && TAB_SIZES(W, H)) {
               const hidden = await tabWalk(p)
               const what = `${label} ${sz} ${scale} ${loc} plain: Tab focuses ${hidden.length} controls behind the parked QSO-strip line${hidden.length ? ` (${hidden.slice(0, 8).join(', ')})` : ''}`
               // Under the comfort floor (1366×768) the layout is best effort and this is printed, not failed: only Stop

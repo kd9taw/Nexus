@@ -8,8 +8,7 @@ import type { Entry } from './census.plan'
 import { SECTIONS } from './census.plan'
 import { enforcedSections, missingInSimple, validateSimpleLedger, type SimpleRow } from './census.simple'
 
-const placeable = new Set(PLACEABLE.map((p) => p.id))
-const opts = { placeable, sections: SECTIONS, today: '2026-11-26' }
+const opts = { placeable: PLACEABLE, sections: SECTIONS, today: '2026-11-26' }
 const file = () => JSON.parse(readFileSync(resolve(process.cwd(), 'census/simple-ledger.json'), 'utf8')) as { screens: Record<string, unknown>[]; rows: unknown[] }
 const key = (state: string, name: string) => ({ section: 'operate', state, role: 'button', name, shortcut: '' })
 const entry = (state: string, name: string, count = 1): Entry => ({ ...key(state, name), count })
@@ -64,6 +63,23 @@ describe('what the file may not say', () => {
     for (const panel of ['txmsgs', 'voiceKeyer', 'stopTx', 'ptt'])
       expect(bad((d) => d.rows.push({ from: key('capable', 'Tx 1'), reach: 'tick', panel, note: 'n' })), panel).toThrow(/not a placeable panel/)
     expect(bad((d) => d.screens[0].placements.push({ what: 'the Tx rows', reach: 'tick', panels: ['txmsgs'] }))).toThrow(/not a placeable panel/)
+  })
+
+  it('a tick for a panel that cannot stand on that screen’s board: CW cannot tick on a Phone-only panel', () => {
+    const cw = () => ({ version: 1, screens: [{ section: 'cw', status: 'proposed', placements: [] as unknown[] }], rows: [] as unknown[] })
+    const withPanel = (panel: string) => {
+      const d = cw()
+      d.screens[0].placements.push({ what: 'a pane', reach: 'tick', panels: [panel] })
+      return () => validateSimpleLedger(d, opts)
+    }
+    expect(withPanel('copilot')).not.toThrow()
+    expect(withPanel('spacewx'), 'a shared panel stands on any board').not.toThrow()
+    for (const phoneOnly of ['rigscope', 'freedv']) expect(withPanel(phoneOnly), phoneOnly).toThrow(/cannot stand on the cw board/)
+    // FT's own panes are FT's: not CW's to tick, and the same for a row.
+    expect(withPanel('callRoster')).toThrow(/cannot stand on the cw board/)
+    const d = cw()
+    d.rows.push({ from: { section: 'cw', state: 'capable', role: 'button', name: 'Roster sort', shortcut: '' }, reach: 'tick', panel: 'callRoster', note: 'n' })
+    expect(() => validateSimpleLedger(d, opts)).toThrow(/cannot stand on the cw board/)
   })
 
   it('two rows for one entry, and a row for a section with no screen', () => {

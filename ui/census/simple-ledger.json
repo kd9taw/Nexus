@@ -71,13 +71,12 @@
      "via": "dock"
     },
     {
-     "what": "Copilot; Recent contacts; Contact stats; the rig scope",
+     "what": "Copilot; Recent contacts; Contact stats",
      "reach": "tick",
      "panels": [
       "copilot",
       "lastContacts",
-      "stats",
-      "rigscope"
+      "stats"
      ]
     },
     {

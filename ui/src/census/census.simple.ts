@@ -28,12 +28,23 @@
 //     reviewer. Empty until Simple's screens exist to be read.
 //
 // WHAT THIS MODULE CHECKS (validateSimpleLedger): the shapes; a press from the closed list; a tick's panel on the
-// placeable list; a `to` one step deeper than its `from` in the same section; no two rows for one entry; a row
+// placeable list AND able to stand on that screen's own board (a Phone-only panel is not one CW can tick on); a `to` one step deeper than its `from` in the same section; no two rows for one entry; a row
 // only for a section the file has a screen for; an approval well formed and not dated in the future. And the
 // rule itself, as a pure function over two reads (`missingInSimple`), for the shards to call once Simple's
 // screens are built.
 import { entryKey, type Entry } from './census.plan'
 import type { Approval, Key } from './census.ledger'
+
+/** A placeable panel as the check reads it (features/widgets/placeable.manifest `PlaceableEntry`). */
+export interface PlaceablePanel {
+  readonly id: string
+  readonly frames: 'any' | readonly string[]
+}
+
+/** The board frame a census section's screen draws: an operating mode's own, else the free frame. FT's section is
+ *  `operate`, Tempo's is `chat`; every other operating section is named as its frame is. */
+const OPERATING_SECTIONS: Readonly<Record<string, string>> = { operate: 'ft', chat: 'tempo', phone: 'phone', cw: 'cw', rtty: 'rtty', psk: 'psk', jtty: 'jtty', sstv: 'sstv', aprs: 'aprs', js8: 'js8' }
+export const sectionFrame = (section: string): string => OPERATING_SECTIONS[section] ?? 'free'
 
 export const REACHES = ['press', 'tick'] as const
 export type Reach = (typeof REACHES)[number]
@@ -118,7 +129,7 @@ function readApproval(raw: unknown, today: string): Approval | string {
  *  name. `sections`: the census's sections. `today` (YYYY-MM-DD) bounds an approval's date. */
 export function validateSimpleLedger(
   raw: unknown,
-  opts: { placeable: ReadonlySet<string>; sections: readonly string[]; today?: string },
+  opts: { placeable: readonly PlaceablePanel[]; sections: readonly string[]; today?: string },
 ): SimpleLedger {
   const today = opts.today ?? new Date().toISOString().slice(0, 10)
   const errors: string[] = []
@@ -139,10 +150,19 @@ export function validateSimpleLedger(
     if (o.via !== undefined) return fail(`${at}: a tick names no press`)
     return { reach }
   }
-  const panelOk = (id: unknown, at: string): id is string => {
-    if (typeof id === 'string' && opts.placeable.has(id)) return true
-    errors.push(`${at}: "${String(id)}" is not a placeable panel (a transmit control has no panel id, so a tick can never reach one)`)
-    return false
+  const panels = new Map(opts.placeable.map((p) => [p.id, p]))
+  const panelOk = (id: unknown, at: string, section: string): id is string => {
+    const panel = typeof id === 'string' ? panels.get(id) : undefined
+    if (!panel) {
+      errors.push(`${at}: "${String(id)}" is not a placeable panel (a transmit control has no panel id, so a tick can never reach one)`)
+      return false
+    }
+    const frame = sectionFrame(section)
+    if (panel.frames !== 'any' && !panel.frames.includes(frame)) {
+      errors.push(`${at}: "${panel.id}" cannot stand on the ${frame} board (it stands on ${panel.frames.join(', ')}), so no tick on this screen adds it`)
+      return false
+    }
+    return true
   }
 
   const screens: SimpleScreen[] = []
@@ -170,7 +190,7 @@ export function validateSimpleLedger(
       if (!r) return
       if (r.reach === 'tick') {
         if (!Array.isArray(p.panels) || p.panels.length === 0) return void errors.push(`${pat}: a tick names its panels`)
-        if (!p.panels.every((id) => panelOk(id, pat))) return
+        if (!p.panels.map((id) => panelOk(id, pat, s.section as string)).every(Boolean)) return
         placements.push({ what: p.what, reach: 'tick', panels: p.panels as string[] })
       } else placements.push({ what: p.what, reach: 'press', via: r.via })
     })
@@ -192,7 +212,7 @@ export function validateSimpleLedger(
     if (!reach) return
     if (reach.reach === 'tick') {
       if (r.to !== undefined) return void errors.push(`${at}: a tick has no "to" (the panel is not on the board until it is ticked)`)
-      if (!panelOk(r.panel, at)) return
+      if (!panelOk(r.panel, at, from.section)) return
       rows.push({ from, reach: 'tick', panel: r.panel, note: r.note })
       return
     }

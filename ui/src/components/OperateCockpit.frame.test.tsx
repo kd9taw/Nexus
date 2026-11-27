@@ -1003,6 +1003,56 @@ describe('the Simple layout’s board on the FT screen (features/layout): a fact
     expect(onLayoutMode).not.toHaveBeenCalled()
   })
 
+  it('CLASSIC OR ROSTER PICKED IN SIMPLE IS SIMPLE’S: the screen draws it, Simple’s place remembers it, and the host’s pick (what Full shows) is never written', async () => {
+    goSimple()
+    const onLayoutMode = vi.fn()
+    // Full's pick is Roster.
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
+    await act(async () => {})
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('operate.header.layout.classic.label') })))
+    expect(onLayoutMode, 'Full’s pick was written from Simple').not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem('nexus.boards.place-simple')!).places.ft).toBe('factory:ft-classic')
+    expect(localStorage.getItem('nexus.boards.place')).toBeNull()
+    // Classic is on screen, though the host still says Roster: its Stations pane, and no call roster.
+    expect(widgets()).toContain('stations')
+    expect(widgets()).not.toContain('callRoster')
+    expect(screen.getByRole('button', { name: t('operate.header.layout.classic.label') }).getAttribute('aria-pressed')).toBe('true')
+    // And Roster again, the same way.
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: t('operate.header.layout.roster.label') })))
+    expect(onLayoutMode).not.toHaveBeenCalled()
+    expect(widgets()).toContain('callRoster')
+    // Back in Full, the screen is the host's pick, untouched: Roster.
+    cleanup()
+    localStorage.setItem('nexus-layout', 'full')
+    __resetLayoutForTests()
+    __resetBoardHostForTests()
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
+    await act(async () => {})
+    expect(widgets()).toContain('callRoster')
+    expect(loadBoardPlaces().places.ft).toBeUndefined()
+  })
+
+  it('reads Full (control): a pick there IS the host’s to keep', async () => {
+    const onLayoutMode = vi.fn()
+    screenOf({ framed: true, layout: 'roster', shell: true, onLayoutMode })
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: t('operate.header.layout.classic.label') }))
+    expect(onLayoutMode.mock.calls).toEqual([['classic']])
+  })
+
+  it('the head heights this window stored for Full’s factory boards are not put on the Simple board: its first copy carries the Simple board’s own', async () => {
+    localStorage.setItem('nexus.ft.headFill', JSON.stringify({ md: 30, lg: 30, xl: 30 }))
+    goSimple()
+    screenOf({ framed: true, layout: 'roster', shell: true, panels: panelsWith<OperatePanelId>([]) })
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: 'Call Roster' })))
+    const own = boardLibraryState().library.homes.ft?.boards ?? []
+    expect(own).toHaveLength(1)
+    expect(own[0].headFill).toEqual(factoryBoards('ft').find((b) => b.id === 'factory:ft-simple')!.headFill)
+    expect(localStorage.getItem('nexus.ft.headFill'), 'Full’s record is as it was').toBe(JSON.stringify({ md: 30, lg: 30, xl: 30 }))
+  })
+
   it('⛔ ON THE AIR the Simple board is neither shown nor left: its head need not be the head on screen, so that switch is never the live one', async () => {
     const onLayoutMode = vi.fn()
     // This window's record puts the RF scope in the factory board's head: the Simple board's head differs.

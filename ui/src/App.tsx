@@ -3949,8 +3949,9 @@ function App() {
             // The column choice lives in settings.json, saved through its one writer: a settings
             // save from an older copy keeps the live one (`set_logbook_columns`).
             // Simple keeps its own choice, on this computer (features/simpleLogColumns): Full's is not read
-            // or written while Simple is on. The table is keyed by the layout, so a switch shows the other's.
-            key={layout}
+            // or written while Simple is on. `columnsOf` tells the table whose it shows; the Logbook is not
+            // remounted by a switch, so a contact being typed and the search stay.
+            columnsOf={layout}
             columns={layout === 'simple' ? simpleLogColumns : settings?.logbookColumns}
             onColumnsChange={(logbookColumns) => {
               if (layout === 'simple') {
