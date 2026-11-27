@@ -4421,6 +4421,14 @@ const DAEMON_NO_ANSWER: &str = "the radio didn't confirm PTT";
 
 /// The PTT line for an over dropped because Nexus's own daemon had no answer to its key
 /// ([`DAEMON_NO_ANSWER`]): not confirmed, and nothing was sent.
+/// The PTT line while a new frequency, mode or split waits for a radio keyed at its own mic
+/// (`RadioLoop::retune_held`): Nexus keys nothing until the radio has taken it.
+const RETUNE_HELD: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Waiting for the radio to take the new frequency: it is transmitting from its own \
+     microphone or key. Nexus will not transmit until it has.",
+);
+
 const PTT_UNCONFIRMED_DROPPED: (AudioErrorKind, &str) = (
     AudioErrorKind::PttUnconfirmed,
     "The radio didn't confirm PTT, so nothing was sent — check the CAT link to the radio.",
@@ -5495,6 +5503,12 @@ struct RadioLoop {
     /// answered a dial read with the split's TX frequency. Mirrored and read exactly as the
     /// flag above.
     split_inferred_keyed: bool,
+    /// The split write the engine is waiting to hand this loop, mirrored with the flag above.
+    split_write_pending: bool,
+    /// ⛔ A dial, mode or split write is held from a radio keyed at its own mic
+    /// (`radio_keyed_at_the_radio`), so the radio is not where the engine (and the licence
+    /// gate) believe it is: `may_key` refuses every key of Nexus's own until it has taken them.
+    retune_held: bool,
     /// A tracked satellite pass is UP (`Engine::sat_pass_engaged`), mirrored on
     /// the same tick as the flag above. Only the PTT-poll cadence reads it.
     sat_pass_engaged: bool,
@@ -6088,6 +6102,8 @@ impl RadioLoop {
             ptt_diag: ptt_diag::PttDiag::default(),
             sat_inferred_keyed: false,
             split_inferred_keyed: false,
+            split_write_pending: false,
+            retune_held: false,
             sat_pass_engaged: false,
             last_ptt_poll: 0.0,
             key_watch_until: None,
@@ -8649,8 +8665,14 @@ impl RadioLoop {
         None
     }
 
+    /// ⛔ Nexus never keys while it holds a dial, mode or split the radio has not taken
+    /// (`retune_held`): the radio would transmit where the licence gate never looked, and the
+    /// contact would be logged on a frequency it was not made on.
     fn may_key(&self) -> bool {
-        !self.handoff_deferred && !self.cat_hold_active && !self.switch_unhanded
+        !self.handoff_deferred
+            && !self.cat_hold_active
+            && !self.switch_unhanded
+            && !self.retune_held
     }
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
@@ -10515,6 +10537,7 @@ impl RadioLoop {
                 // answering from this tick's truth.
                 self.sat_inferred_keyed = eng.sat_inferred_keyed();
                 self.split_inferred_keyed = eng.split_inferred_keyed();
+                self.split_write_pending = eng.split_request_pending();
                 self.sat_pass_engaged = eng.sat_pass_engaged();
                 // For the PTT method line only (`ptt_diag`).
                 self.ptt_diag.share = (eng.cat_share_port(), eng.settings().cat_broker_ptt);
@@ -10590,6 +10613,15 @@ impl RadioLoop {
             self.cur_dial = dial;
             self.cur_md = md.clone();
             self.cur_section_cw = section_cw;
+            // What the hold above keeps from the radio, said once on each edge (`may_key`).
+            let retune_held = self.radio_keyed_at_the_radio()
+                && (self.split_write_pending
+                    || (dial != 0 && dial != self.last_dial)
+                    || (!md.trim().is_empty() && md != self.last_mode));
+            if retune_held != self.retune_held {
+                self.retune_held = retune_held;
+                self.report_ptt_as(engine, retune_held.then_some(RETUNE_HELD));
+            }
             // The DATA-word judgement's held re-set and verdict, only outside the key guard (D2).
             if can_retune && !link_down {
                 self.apply_owed_data_judgement(engine, rig, now);
@@ -52195,6 +52227,16 @@ mod tests {
             if l.starts_with("S 0") {
                 self.split.store(false, SeqCst);
             }
+            // Where a key of Nexus's would transmit: the TX VFO in split, the receive one if not.
+            if l.starts_with("T 1") {
+                let on = if self.split.load(SeqCst) {
+                    &self.tx
+                } else {
+                    &self.rx
+                };
+                let at = format!("keyed on {}", on.load(SeqCst));
+                self.log.lock().unwrap().push(at);
+            }
             if l == "f" {
                 format!("{}\n", vfo.load(SeqCst))
             } else if l == "t" && self.ptt.load(SeqCst) == 0 {
@@ -52465,13 +52507,179 @@ mod tests {
 
     #[test]
     fn an_app_retune_mid_over_writes_nothing_to_the_keyed_rig_and_goes_out_after_the_unkey() {
-        // A spot clicked while the radio is keyed at its own mic. The retune turns split off
-        // and moves the dial, and NONE of it may reach the keyed rig: not the dial (its selected
-        // VFO is the transmit one), and not the split off either. Sent mid-over, `S 0` makes the
-        // keyed radio simplex, its dial read then answers the receive VFO as if it had unkeyed,
-        // and the new dial followed straight onto the transmitting rig. After the unkey all of
-        // it goes out, and the receive VFO coming back at the OLD dial is not a knob turned
-        // back to it. With the PTT read answering, and without it.
+        // A spot clicked while the radio is keyed at its own mic, its PTT read answering. The
+        // retune turns split off and moves the dial, and NONE of it may reach the keyed rig: not
+        // the dial (its selected VFO is the transmit one), and not the split off either. Sent
+        // mid-over, `S 0` makes the keyed radio simplex, its dial read then answers the receive
+        // VFO as if it had unkeyed, and the new dial followed straight onto the transmitting rig.
+        // After the unkey all of it goes out, and the receive VFO coming back at the OLD dial is
+        // not a knob turned back to it.
+        let mut s = SplitScene::new(0);
+        s.key(true);
+        s.run(3);
+        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
+        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+        s.clear();
+        s.run(8);
+        assert!(
+            s.writes().is_empty(),
+            "nothing is written to the keyed rig: {:?}",
+            s.traffic()
+        );
+        s.key(false);
+        s.run(8);
+        assert_eq!(s.dial_mhz(), 14.030, "the retune is not undone");
+        assert!(
+            s.traffic().iter().any(|l| l.starts_with("S 0")) && s.pushed(14_030_000),
+            "and it reaches the rig once it is receiving: {:?}",
+            s.traffic()
+        );
+        assert_eq!(s.rx_on_rig(), 14_030_000, "the rig is on the new dial");
+        assert!(
+            s.traffic().iter().any(|l| l.starts_with("M ")),
+            "and so does the retune's mode: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn an_app_retune_mid_over_on_a_radio_with_no_ptt_read_never_dials_the_keyed_rig() {
+        // The same over on a radio whose PTT read never answers. With the split gone from the
+        // engine, nothing can say the radio is still keyed on the old pair, so its TX reading is
+        // taken for what the frequency says (`Engine::split_tx_read`): the dial follows the radio
+        // and the retune is given up rather than held for good. What matters is that no DIAL
+        // reaches the keyed rig, and that the display ends on the frequency the radio is on.
+        let mut s = SplitScene::new(2);
+        s.key(true);
+        s.run(3);
+        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
+        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+        s.clear();
+        s.run(8);
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("F ")),
+            "no dial goes to the keyed rig: {:?}",
+            s.traffic()
+        );
+        s.key(false);
+        s.run(8);
+        assert!(!s.inferred_keyed());
+        assert_eq!(
+            (s.dial_mhz() * 1e6).round() as u64,
+            s.rx_on_rig(),
+            "the display shows the frequency the radio is on: {:?}",
+            s.traffic()
+        );
+    }
+
+    /// A radio whose PTT read never answers, its knob parked on the split's TX frequency, so
+    /// every reading is the TX frequency, then a new frequency picked in Nexus and Nexus's own
+    /// PTT pressed. Returns the scene and the frequencies Nexus keyed on.
+    fn knob_on_the_split_tx_then_a_pick_and_ptt(
+        class: tempo_app::settings::LicenseClass,
+        pick: (f64, &str),
+    ) -> (SplitScene, Vec<String>) {
+        let mut s = SplitScene::new(2);
+        {
+            let mut e = s.engine.lock().unwrap();
+            let mut st = e.settings().clone();
+            st.license_class = class;
+            e.apply_settings(st);
+            e.set_operating_mode("phone", false);
+        }
+        s.run(2);
+        s.knob(14_027_000);
+        s.run(4);
+        assert!(
+            s.inferred_keyed(),
+            "scene: the TX reading is held as the rig keyed"
+        );
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_frequency(pick.0, pick.1, "USB");
+            e.set_tx_enabled(true);
+            e.set_ptt(true);
+        }
+        s.clear();
+        s.run(10);
+        let keyed: Vec<String> = s
+            .traffic()
+            .into_iter()
+            .filter(|l| l.starts_with("keyed on "))
+            .collect();
+        (s, keyed)
+    }
+
+    #[test]
+    fn a_technician_never_keys_on_a_frequency_the_radio_holds_from_a_pick_it_never_took() {
+        // The pick (28.400, a Technician's phone segment) waits behind a key the frequency says
+        // the radio holds. Keying then would put the transmitter on 14.027, where a Technician
+        // has no privilege, with the licence gate judging 28.400.
+        let (s, keyed) = knob_on_the_split_tx_then_a_pick_and_ptt(
+            tempo_app::settings::LicenseClass::Technician,
+            (28.400, "10m"),
+        );
+        assert!(
+            keyed.iter().all(|k| k == "keyed on 28400000"),
+            "Nexus keyed where the licence gate never looked: {keyed:?} {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn nexus_never_keys_on_a_frequency_the_display_does_not_show() {
+        // The open-licence twin: no gate to refuse, so the invariant itself. Whatever Nexus
+        // keys on is the frequency the display shows at the end.
+        let (s, keyed) = knob_on_the_split_tx_then_a_pick_and_ptt(
+            tempo_app::settings::LicenseClass::Open,
+            (14.030, "20m"),
+        );
+        let shown = format!("keyed on {}", (s.dial_mhz() * 1e6).round() as u64);
+        assert!(
+            keyed.iter().all(|k| *k == shown),
+            "keyed on {keyed:?}, display {shown}: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn a_ptt_read_that_dies_after_the_arm_does_not_hold_a_retune_for_good() {
+        // An over at the mic, the unkey onto a knob parked on the split TX frequency, and the
+        // PTT read dying right after its first "off". A pick then turns split off in the
+        // engine: with nothing left to say the radio is keyed, the belief ends and nothing is
+        // held from the radio.
+        let mut s = SplitScene::new(0);
+        s.key(true);
+        s.run_every(75, 20.0);
+        s.clear();
+        s.key(false);
+        s.knob(14_027_000);
+        for _ in 0..300 {
+            s.run_every(1, 20.0);
+            if s.traffic().iter().any(|l| l == "t") {
+                s.rig_ptt(2);
+                break;
+            }
+        }
+        s.run(25);
+        s.engine.lock().unwrap().set_frequency(14.031, "20m", "USB");
+        s.clear();
+        s.run(12);
+        assert!(!s.inferred_keyed(), "the belief is released");
+        assert!(s.state.may_key(), "nothing is held from the radio");
+        assert_eq!(
+            (s.dial_mhz() * 1e6).round() as u64,
+            s.rx_on_rig(),
+            "and the display shows where the radio is: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn a_mode_owed_to_a_radio_keyed_at_its_own_mic_waits_for_the_unkey() {
+        // The loop believes the radio's mode differs from the one it wants (a retried mode
+        // write, a give-up undone): the steady path would write it with no one-shot asking,
+        // under the operator's voice.
         for ptt in [0, 2] {
             let mut s = SplitScene::new(ptt);
             s.key(true);
@@ -52480,30 +52688,19 @@ mod tests {
                 s.inferred_keyed(),
                 "ptt {ptt}: scene: the rig is taken as keyed"
             );
-            s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+            s.state.last_mode = "LSB".to_string();
             s.clear();
             s.run(8);
             assert!(
-                s.writes().is_empty(),
-                "ptt {ptt}: nothing is written to the keyed rig: {:?}",
+                !s.traffic().iter().any(|l| l.starts_with("M ")),
+                "ptt {ptt}: no mode goes to the keyed rig: {:?}",
                 s.traffic()
             );
             s.key(false);
             s.run(8);
-            assert_eq!(s.dial_mhz(), 14.030, "ptt {ptt}: the retune is not undone");
-            assert!(
-                s.traffic().iter().any(|l| l.starts_with("S 0")) && s.pushed(14_030_000),
-                "ptt {ptt}: and it reaches the rig once it is receiving: {:?}",
-                s.traffic()
-            );
-            assert_eq!(
-                s.rx_on_rig(),
-                14_030_000,
-                "ptt {ptt}: the rig is on the new dial"
-            );
             assert!(
                 s.traffic().iter().any(|l| l.starts_with("M ")),
-                "ptt {ptt}: and so does the retune's mode: {:?}",
+                "ptt {ptt}: control: it goes once the radio is receiving: {:?}",
                 s.traffic()
             );
         }

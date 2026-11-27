@@ -4947,6 +4947,10 @@ pub struct Engine {
     /// before it is taken as the knob: off makes it the knob, on makes it the over it was
     /// ([`Engine::observe_rig_ptt_read`]). Ended by any other reading.
     split_knob_pending: Option<u64>,
+    /// What the last PTT read off the rig said: true for "transmitting". The only evidence that
+    /// can keep the keyed belief on the old pair once the split is gone from the engine (see
+    /// [`Engine::split_tx_read`]).
+    last_ptt_read_on: bool,
     /// `(receive dial, transmit frequency)` as they stood when `split_inferred_keyed` was set.
     /// While the belief stands, a reading of either is judged against these, not against the
     /// dial and split of the moment: an app retune or a split change made mid-over moves those,
@@ -8184,6 +8188,7 @@ impl Engine {
             split_inferred_keyed: false,
             split_tx_read_unkeyed: false,
             split_knob_pending: None,
+            last_ptt_read_on: false,
             split_keyed_legs: (0, 0),
             sat_mode_released: false,
             split_tx_mhz: None,
@@ -26478,14 +26483,24 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.split_inferred_keyed = false;
         self.split_tx_read_unkeyed = false;
         self.split_knob_pending = None;
+        self.last_ptt_read_on = false;
     }
 
     /// [`Self::split_tx_reading`], or, while the keyed belief stands, the TX frequency it was
     /// set on (`split_keyed_legs`): the rig is still keyed on that pair.
+    ///
+    /// ⛔ Once the split is gone from the engine (an app retune turned it off), the old pair is
+    /// believed only while the radio's PTT read says it is transmitting. With no PTT read to say
+    /// so (a radio that never answers it, or one whose answer died), a reading of the old TX
+    /// frequency could renew the belief for ever: a knob parked there would hold the retune
+    /// back for good, the display on the new frequency and the radio on the old one, and a
+    /// Nexus key would then transmit where the licence gate never looked.
     fn split_tx_read(&self, hz: u64) -> bool {
         let near = |f: u64| f.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ;
         let (rx, tx) = self.split_keyed_legs;
-        self.split_tx_reading(hz) || (self.split_inferred_keyed && near(tx) && !near(rx))
+        let pair_holds = self.split_tx_mhz.is_some() || self.last_ptt_read_on;
+        self.split_tx_reading(hz)
+            || (self.split_inferred_keyed && pair_holds && near(tx) && !near(rx))
     }
 
     /// Is `hz` the TX frequency of the split standing now, as a keyed rig reports it, and not
@@ -26523,6 +26538,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// frequency read between two "not transmitting" reads ([`Self::observe_rig_freq`]). The
     /// radio loop then knows the rig's dial is there.
     pub fn observe_rig_ptt_read(&mut self, on: bool) -> Option<u64> {
+        self.last_ptt_read_on = on;
         if !on {
             self.sat_inferred_keyed = false;
             if let Some(hz) = self.split_knob_pending.take() {
@@ -26545,6 +26561,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// The radio loop asks for that read at once.
     pub fn split_knob_pending(&self) -> bool {
         self.split_knob_pending.is_some()
+    }
+
+    /// A split write is waiting for the radio loop (`take_split_request` has not taken it).
+    pub fn split_request_pending(&self) -> bool {
+        self.split_dirty
     }
 
     /// Is the tracked pass UP? The radio loop mirrors this per tick — see
