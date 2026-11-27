@@ -352,6 +352,37 @@
 .conditions-boardbar[data-fit='4'] .conditions-board {
   padding: 0 6px;
 }
+/* THE BOARD'S QUESTION AND ANSWER (connect/BoardAnswerLine): one line under the bar. The question is a label and
+   keeps its width; the answer is text and is what clips. Neutral ink: the line is words, not a state. */
+.conditions-answerline {
+  display: flex;
+  align-items: baseline;
+  column-gap: 10px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+  font-size: calc(12.5px * var(--text-scale));
+  line-height: 1.3;
+}
+.conditions-question {
+  flex: none;
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.08em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+}
+.conditions-answer {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
 /* What the map has to say stays over the map (a stand-in's reason, the scrubbed hour): one quiet line. */
 .connect-map-bar.connect-map-notes {
   padding: var(--space-1) var(--space-3);

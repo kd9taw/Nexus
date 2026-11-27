@@ -1991,6 +1991,10 @@
 .conditions-boardbar {
   flex: 0 0 auto;
 }
+/* The board's question and answer (components/connect/BoardAnswerLine): one line of its own height under the bar. */
+.conditions-answerline {
+  flex: 0 0 auto;
+}
 .conditions-cell {
   flex: 1 1 auto;
   min-width: 0;

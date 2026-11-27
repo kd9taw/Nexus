@@ -18,6 +18,8 @@
 //   · THE MAP LEADS ITS CELL at every width class under one key, so a width-class switch never remounts it.
 //   · FIRST OPEN MIGRATES (features/conditions/conditionsMigrate): the window's old arrangement becomes "Your
 //     layout", or the factory board for its goal where it was on the default; the old records stay as they were.
+//   · EACH STOCK BOARD SAYS WHAT IT IS FOR: its question and the answer in a sentence, on one line under the bar
+//     (connect/BoardAnswerLine). The operator's own board asks none, and the side stage's column has no line.
 //   · ON THE SIDE STAGE (`stage`, components/DashRail) it is the same boards with a record of their own: the stage
 //     first opens on a copy of the screen's record and keeps its own from its first change, so a board picked
 //     beside a cockpit never moves the Conditions screen. There it is not the window's goal (it writes no intent)
@@ -46,6 +48,7 @@ import { Menu } from './ui/Menu'
 import { PanelsMenu } from './PanelsMenu'
 import { PaneFrame } from './connect/PaneFrame'
 import { ConditionsMap } from './connect/ConditionsMap'
+import { BoardAnswerLine } from './connect/BoardAnswerLine'
 import { paneById } from './connect/panes'
 import { resolveSelection, usePaneContext } from './connect/usePaneContext'
 import {
@@ -349,6 +352,7 @@ export function ConditionsScreen(props: Props) {
   )
   const mine = boards.find((b) => b.id === MINE_ID)
   const galleryActive = GALLERY_BOARD_IDS.some((g) => stock(g) === active.id)
+  const activeStock = stockIdOf(active.id)
   const panelItems = keys.map((k) => ({
     id: k,
     label: paneById(boxes[k]?.shown ?? ('clock' as PaneId))?.title ?? k,
@@ -398,6 +402,8 @@ export function ConditionsScreen(props: Props) {
           </div>
         </div>
       )}
+      {/* The board's question and its answer: the screen's stock boards, not the side stage's column. */}
+      {!full && !stage && activeStock && <BoardAnswerLine board={activeStock} ctx={ctx} />}
       <BoardFrame frame="free" nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
     </div>
   )

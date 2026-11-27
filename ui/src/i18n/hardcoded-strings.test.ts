@@ -115,6 +115,7 @@ const MIGRATED = [
   'components/ConditionsScreen.tsx',
   'components/connect/ConditionsMap.tsx',
   'features/conditions/conditionsBoards.ts',
+  'features/conditions/boardAnswer.ts',
   'features/conditions/conditionsMigrate.ts',
   'features/widgets/conditions/ConditionsMapWidget.tsx',
   'components/connect/MapLayersMenu.tsx',
@@ -358,6 +359,7 @@ const MIGRATED = [
   'components/prop/ReachPane.tsx',
   'components/prop/RatePane.tsx',
   'components/prop/AvailablePane.tsx',
+  'components/connect/BoardAnswerLine.tsx',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
