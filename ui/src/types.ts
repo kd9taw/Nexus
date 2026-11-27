@@ -1320,10 +1320,18 @@ export interface PropagationSnapshot {
   bestToRegion?: RegionBest[]
   /** The operator-anchored (region, band) activity matrix. */
   regionBand?: RegionBandCell[]
-  /** The stations a receiver near the operator is copying right now, freshest first: within 800 km, the
-   *  last 15 minutes, 80 rows at most. A board narrows it by each row's `rxKm`. Empty with no grid set;
-   *  absent from a station that predates the field. */
-  heardNear?: HeardNear[]
+  /** The stations a receiver near the operator is copying right now (the last 15 minutes). Empty with no
+   *  grid set; absent from a station that predates the field. */
+  heardNear?: HeardNearList
+}
+
+/** Heard near you, as the station sends it (`propagation::heardnear`). Near is decided there, per band
+ *  group: 500 km on HF, 400 km on 6 m and up. `rows` is freshest first and holds at most 40 of each group,
+ *  so a busy HF window never pushes a 6 m station out; the totals count every station of each group. */
+export interface HeardNearList {
+  rows: HeardNear[]
+  hfTotal: number
+  vhfTotal: number
 }
 
 /** One station a receiver near the operator is copying (`propagation::heardnear`). A measurement: the
@@ -1342,7 +1350,7 @@ export interface HeardNear {
   /** The NEAREST receiver copying it, and how far that receiver is from the operator (km). */
   rxCall: string
   rxKm: number
-  /** How many distinct near receivers have it. */
+  /** How many distinct receivers inside the band group's distance have it. */
   receivers: number
   /** The best signal report among them (dB), when any carried one. */
   snr?: number | null

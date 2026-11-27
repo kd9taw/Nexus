@@ -887,11 +887,16 @@ static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
 const REGION_RADIUS_KM: f64 = 800.0;
 
 /// HEARD NEAR YOU (`propagation::heardnear`): how far from the operator a receiver may be
-/// and still be asked what it is copying, how old a report may be, and how many rows the
-/// snapshot carries. The widest any board asks for; a board narrows by each row's distance.
-const HEARD_NEAR_RADIUS_KM: f64 = 800.0;
+/// and still count as near (500 km on HF; 400 km, 250 mi, on 6 m and up, where a sporadic-E
+/// patch is small), how old a report may be, and how many rows the snapshot carries for EACH
+/// of the two band groups, so a busy HF window never pushes a 6 m station out. The boxes
+/// print these two distances (ui HeardNearPane `NEAR_KM_HF`, `NEAR_KM_VHF`).
+const HEARD_NEAR_LIMITS: propagation::NearLimits = propagation::NearLimits {
+    hf_km: 500.0,
+    vhf_km: 400.0,
+    rows_per_group: 40,
+};
 const HEARD_NEAR_WINDOW_SECS: i64 = 900;
-const HEARD_NEAR_ROWS: usize = 80;
 
 /// Liveness of the background live feeds, updated from their daemon threads and
 /// read by `get_feed_health` for the Now-Bar connector pills. Timestamps are Unix
@@ -10153,19 +10158,18 @@ async fn get_propagation(
     snap.spots = propagation::build_map_spots(now, &mycall, &wide, 400);
 
     // Heard near you: the stations a receiver close to the operator is copying, from the same
-    // merged window. Wider than any board asks for (each row carries its receiver's distance,
-    // and a board narrows by it); nothing without a grid, since "near" has no meaning then.
+    // merged window, HF and 6 m and up each inside its own radius and cap. Nothing without a
+    // grid, since "near" has no meaning then.
     snap.heard_near = match me_ll_for_gate {
         Some(me) => propagation::heard_near(
             now,
             &mycall,
             me,
             &wide,
-            HEARD_NEAR_RADIUS_KM,
+            HEARD_NEAR_LIMITS,
             HEARD_NEAR_WINDOW_SECS,
-            HEARD_NEAR_ROWS,
         ),
-        None => Vec::new(),
+        None => Default::default(),
     };
 
     // --- space-weather trend + trend-aware predictive insights (A2 + A3) ---

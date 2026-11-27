@@ -16,9 +16,12 @@
 //!   and its distance from the operator, and how many distinct near receivers have it.
 //! - **Fresh.** Only reports inside `max_age_secs`; one row per station and band, carrying
 //!   its freshest report's frequency and mode.
+//! - **Near is per band group, and so is the cap.** HF and 6 m and up each have their own
+//!   radius (a sporadic-E patch is small, so VHF's is the shorter) and their own row cap, so
+//!   a busy HF window can never push a 6 m station out of the list. The totals say how many
+//!   stations each group really has, whatever the cap kept.
 //!
-//! It ranks nothing by need and filters nothing by licence: it is a measurement. A board
-//! narrows it (to a band group, to a shorter distance) with the distance every row carries.
+//! It ranks nothing by need and filters nothing by licence: it is a measurement.
 
 use std::collections::HashMap;
 
@@ -51,21 +54,43 @@ pub struct HeardNear {
     pub age_secs: i64,
 }
 
-/// The stations receivers within `radius_km` of `me` are copying, from the spot window
-/// `spots`: one row per station and band, freshest first, at most `cap` rows.
+/// How near is near, and how many rows are kept, for each band group.
+#[derive(Debug, Clone, Copy)]
+pub struct NearLimits {
+    /// Radius for the HF bands (km).
+    pub hf_km: f64,
+    /// Radius for 6 m and up (km).
+    pub vhf_km: f64,
+    /// Rows kept PER GROUP (HF, and 6 m and up), the freshest.
+    pub rows_per_group: usize,
+}
+
+/// The list, with how many stations each band group really has (the rows are capped per
+/// group; the totals are not).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardNearList {
+    /// Freshest first, HF and VHF together.
+    pub rows: Vec<HeardNear>,
+    pub hf_total: u32,
+    pub vhf_total: u32,
+}
+
+/// The stations receivers near `me` are copying, from the spot window `spots`: one row per
+/// station and band, freshest first, each band group inside its own radius and its own cap.
 pub fn heard_near(
     now: i64,
     me_call: &str,
     me: (f64, f64),
     spots: &[PathSpot],
-    radius_km: f64,
+    limits: NearLimits,
     max_age_secs: i64,
-    cap: usize,
-) -> Vec<HeardNear> {
+) -> HeardNearList {
     struct Acc {
         row: HeardNear,
         latest: i64,
         rx: Vec<String>,
+        vhf: bool,
     }
     let me_call = me_call.to_uppercase();
     let mut by_key: HashMap<(String, &'static str), Acc> = HashMap::new();
@@ -82,7 +107,8 @@ pub fn heard_near(
             continue;
         };
         let km = haversine_km(me, rx_ll);
-        if km > radius_km {
+        let vhf = s.band.is_vhf();
+        if km > if vhf { limits.vhf_km } else { limits.hf_km } {
             continue;
         }
         let acc = by_key
@@ -102,6 +128,7 @@ pub fn heard_near(
                 },
                 latest: i64::MIN,
                 rx: Vec::new(),
+                vhf,
             });
         if !acc.rx.contains(&rx) {
             acc.rx.push(rx.clone());
@@ -130,23 +157,46 @@ pub fn heard_near(
             acc.row.snr = Some(acc.row.snr.map_or(snr, |b| b.max(snr)));
         }
     }
-    let mut out: Vec<HeardNear> = by_key
+    let mut all: Vec<(bool, HeardNear)> = by_key
         .into_values()
-        .map(|a| HeardNear {
-            receivers: a.rx.len() as u32,
-            age_secs: (now - a.latest).max(0),
-            ..a.row
+        .map(|a| {
+            (
+                a.vhf,
+                HeardNear {
+                    receivers: a.rx.len() as u32,
+                    age_secs: (now - a.latest).max(0),
+                    ..a.row
+                },
+            )
         })
         .collect();
-    out.sort_by(|a, b| {
+    all.sort_by(|(_, a), (_, b)| {
         a.age_secs
             .cmp(&b.age_secs)
             .then_with(|| a.rx_km.total_cmp(&b.rx_km))
             .then_with(|| a.call.cmp(&b.call))
             .then_with(|| a.band.cmp(&b.band))
     });
-    out.truncate(cap);
-    out
+    let vhf_total = all.iter().filter(|(v, _)| *v).count() as u32;
+    let hf_total = all.len() as u32 - vhf_total;
+    // Each group keeps its own freshest rows; the list stays freshest first across both.
+    let (mut hf_kept, mut vhf_kept) = (0usize, 0usize);
+    let rows = all
+        .into_iter()
+        .filter_map(|(vhf, row)| {
+            let kept = if vhf { &mut vhf_kept } else { &mut hf_kept };
+            if *kept >= limits.rows_per_group {
+                return None;
+            }
+            *kept += 1;
+            Some(row)
+        })
+        .collect();
+    HeardNearList {
+        rows,
+        hf_total,
+        vhf_total,
+    }
 }
 
 #[cfg(test)]
@@ -157,6 +207,14 @@ mod tests {
     const NOW: i64 = 1_800_000_000;
     /// EN52: southern Wisconsin.
     const ME: (f64, f64) = (42.5, -89.0);
+
+    fn lim(hf_km: f64, vhf_km: f64, rows_per_group: usize) -> NearLimits {
+        NearLimits {
+            hf_km,
+            vhf_km,
+            rows_per_group,
+        }
+    }
 
     fn spot(tx: &str, rx: &str, rx_grid: Option<&str>, band: Band, ago: i64) -> PathSpot {
         PathSpot {
@@ -182,7 +240,7 @@ mod tests {
             // A receiver with no known place proves nothing about near.
             spot("ZS6AAA", "N0WHERE", None, Band::B20, 60),
         ];
-        let got = heard_near(NOW, "KD9TAW", ME, &spots, 500.0, 900, 50);
+        let got = heard_near(NOW, "KD9TAW", ME, &spots, lim(500.0, 400.0, 50), 900).rows;
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].call, "DL1ABC");
         assert_eq!(got[0].rx_call, "K9NEAR");
@@ -194,10 +252,70 @@ mod tests {
         assert_eq!(got[0].receivers, 1);
         assert_eq!(got[0].age_secs, 60);
         // The same window with a continent-wide radius admits Boston: the radius is the rule.
+        let wide = heard_near(NOW, "KD9TAW", ME, &spots, lim(2000.0, 400.0, 50), 900);
+        assert_eq!(wide.rows.len(), 2);
+    }
+
+    #[test]
+    fn a_receiver_between_one_and_two_radii_away_is_not_near() {
+        // EN82 (Detroit) is about 480 km from EN52: inside 500 km, outside 400 km, and far
+        // inside twice either. The radius is the radius, not a multiple of it.
+        let hf = [spot("DL1ABC", "W8MID", Some("EN82"), Band::B20, 60)];
         assert_eq!(
-            heard_near(NOW, "KD9TAW", ME, &spots, 2000.0, 900, 50).len(),
-            2
+            heard_near(NOW, "KD9TAW", ME, &hf, lim(500.0, 400.0, 50), 900)
+                .rows
+                .len(),
+            1
         );
+        assert!(
+            heard_near(NOW, "KD9TAW", ME, &hf, lim(300.0, 400.0, 50), 900)
+                .rows
+                .is_empty(),
+            "480 km is not inside 300 km"
+        );
+        // The same receiver on 6 m is judged by the VHF radius, not the HF one.
+        let vhf = [spot("W4ES", "W8MID", Some("EN82"), Band::B6, 60)];
+        assert!(
+            heard_near(NOW, "KD9TAW", ME, &vhf, lim(500.0, 400.0, 50), 900)
+                .rows
+                .is_empty(),
+            "480 km is not inside the 400 km VHF radius"
+        );
+        assert_eq!(
+            heard_near(NOW, "KD9TAW", ME, &vhf, lim(300.0, 500.0, 50), 900)
+                .rows
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_busy_hf_window_never_pushes_a_6_m_station_out_and_the_totals_are_real() {
+        // 200 HF stations, all fresher than the two 6 m ones.
+        let mut spots: Vec<PathSpot> = (0..200)
+            .map(|i| spot(&format!("K{i}HF"), "K9NEAR", Some("EN61"), Band::B20, 5 + i))
+            .collect();
+        spots.push(spot("W4ES", "K9NEAR", Some("EN61"), Band::B6, 600));
+        spots.push(spot("K5STU", "K9NEAR", Some("EN61"), Band::B2, 700));
+        let got = heard_near(NOW, "KD9TAW", ME, &spots, lim(500.0, 400.0, 40), 900);
+        assert!(
+            got.rows.iter().any(|r| r.call == "W4ES"),
+            "6 m kept under 200 HF rows"
+        );
+        assert!(
+            got.rows.iter().any(|r| r.call == "K5STU"),
+            "2 m kept as well"
+        );
+        assert_eq!(
+            got.rows.iter().filter(|r| r.band == "20m").count(),
+            40,
+            "HF capped at its own 40"
+        );
+        assert_eq!(got.rows.len(), 42);
+        // The totals count every station, not the rows kept.
+        assert_eq!((got.hf_total, got.vhf_total), (200, 2));
+        // Still freshest first across both groups.
+        assert!(got.rows.windows(2).all(|w| w[0].age_secs <= w[1].age_secs));
     }
 
     #[test]
@@ -207,7 +325,9 @@ mod tests {
             spot("KD9TAW", "K9NEAR", Some("EN61"), Band::B20, 30), // they heard me
             spot("dl1abc", "kd9taw", Some("EN52"), Band::B20, 30), // case does not matter
         ];
-        assert!(heard_near(NOW, "kd9taw", ME, &spots, 500.0, 900, 50).is_empty());
+        let got = heard_near(NOW, "kd9taw", ME, &spots, lim(500.0, 400.0, 50), 900);
+        assert!(got.rows.is_empty());
+        assert_eq!((got.hf_total, got.vhf_total), (0, 0));
     }
 
     #[test]
@@ -219,24 +339,26 @@ mod tests {
         near.freq_mhz = Some(14.030);
         let again = spot("DL1ABC", "K9NEAR", Some("EN61"), Band::B20, 90);
         let other_band = spot("DL1ABC", "K9NEAR", Some("EN61"), Band::B15, 50);
+        // A third receiver past the radius has it too: it is not one of the near receivers.
+        let outside = spot("DL1ABC", "W1FAR", Some("FN42"), Band::B20, 10);
         let got = heard_near(
             NOW,
             "KD9TAW",
             ME,
-            &[far, near, again, other_band],
-            600.0,
+            &[far, near, again, other_band, outside],
+            lim(600.0, 400.0, 50),
             900,
-            50,
-        );
+        )
+        .rows;
         assert_eq!(got.len(), 2, "20 m and 15 m are two rows");
         let r20 = got.iter().find(|r| r.band == "20m").unwrap();
         assert_eq!(r20.rx_call, "K9NEAR", "the nearest receiver is named");
         assert_eq!(
             r20.receivers, 2,
-            "two distinct receivers, however many reports"
+            "two distinct receivers inside the radius, however many reports"
         );
         assert_eq!(r20.snr, Some(31.0), "the best report");
-        assert_eq!(r20.age_secs, 90, "the freshest report");
+        assert_eq!(r20.age_secs, 90, "the freshest near report");
         assert_eq!(
             r20.freq_mhz,
             Some(14.025),
@@ -247,7 +369,22 @@ mod tests {
     }
 
     #[test]
-    fn old_reports_are_left_out_and_the_list_is_capped() {
+    fn an_old_report_is_left_out_by_its_age_alone() {
+        // Two rows and a cap far above them: only the age can remove one.
+        let spots = [
+            spot("FRESH1", "K9NEAR", Some("EN61"), Band::B40, 900),
+            spot("OLD1", "K9NEAR", Some("EN61"), Band::B40, 901),
+        ];
+        let got = heard_near(NOW, "KD9TAW", ME, &spots, lim(500.0, 400.0, 1000), 900);
+        assert_eq!(
+            got.rows.iter().map(|r| r.call.as_str()).collect::<Vec<_>>(),
+            ["FRESH1"]
+        );
+        assert_eq!(got.hf_total, 1, "an old report is not in the total either");
+    }
+
+    #[test]
+    fn the_list_is_capped_per_group_keeping_the_freshest() {
         let spots: Vec<PathSpot> = (0..30)
             .map(|i| {
                 spot(
@@ -258,12 +395,11 @@ mod tests {
                     10 + i,
                 )
             })
-            .chain([spot("OLD1", "K9NEAR", Some("EN61"), Band::B40, 901)])
             .collect();
-        let got = heard_near(NOW, "KD9TAW", ME, &spots, 500.0, 900, 12);
-        assert_eq!(got.len(), 12);
-        assert!(got.iter().all(|r| r.call != "OLD1"));
-        assert_eq!(got[0].call, "K0AA", "the freshest leads");
+        let got = heard_near(NOW, "KD9TAW", ME, &spots, lim(500.0, 400.0, 12), 900);
+        assert_eq!(got.rows.len(), 12);
+        assert_eq!(got.rows[0].call, "K0AA", "the freshest leads");
+        assert_eq!(got.hf_total, 30);
     }
 
     #[test]
@@ -275,11 +411,19 @@ mod tests {
         let mut older = spot("W4ES", "N9TWO", Some("EN52"), Band::B6, 300);
         older.freq_mhz = Some(50.313);
         older.mode = Some("FT8".to_string());
-        let got = heard_near(NOW, "KD9TAW", ME, &[fresh, older], 400.0, 900, 50);
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].grid.as_deref(), Some("EM73"));
-        assert_eq!(got[0].freq_mhz, Some(50.313));
-        assert_eq!(got[0].mode.as_deref(), Some("FT8"));
-        assert_eq!(got[0].band, "6m");
+        let got = heard_near(
+            NOW,
+            "KD9TAW",
+            ME,
+            &[fresh, older],
+            lim(500.0, 400.0, 50),
+            900,
+        );
+        assert_eq!(got.rows.len(), 1);
+        assert_eq!(got.rows[0].grid.as_deref(), Some("EM73"));
+        assert_eq!(got.rows[0].freq_mhz, Some(50.313));
+        assert_eq!(got.rows[0].mode.as_deref(), Some("FT8"));
+        assert_eq!(got.rows[0].band, "6m");
+        assert_eq!((got.hf_total, got.vhf_total), (0, 1));
     }
 }
