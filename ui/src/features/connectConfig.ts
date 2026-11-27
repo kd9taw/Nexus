@@ -45,6 +45,8 @@ export const PANE_IDS = [
   'coming',
   // The band ladder: 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens.
   'bandLadder',
+  // Frequencies with Doppler: where to listen and transmit at the next pass's rise, closest approach and set.
+  'satDoppler',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

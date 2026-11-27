@@ -70,7 +70,7 @@ const BOARDS = ['spots', 'pota', 'needed'] as const satisfies readonly PaneId[]
 
 /** The boxes whose panel is a component of its own. The frame never sees that component draw
  *  nothing, so each one draws its box's one line itself. */
-const SELF_DRAWN = ['openingsLog', 'chase', 'chaseFeed', 'satPasses', 'contests', 'rotor', 'amp', 'satTimeline', 'satNext'] as const
+const SELF_DRAWN = ['openingsLog', 'chase', 'chaseFeed', 'satPasses', 'contests', 'rotor', 'amp', 'satTimeline', 'satNext', 'satDoppler'] as const
 
 /** What `node` draws on its own, settled. */
 async function drawn(node: ReactNode): Promise<string> {

@@ -1012,6 +1012,11 @@ export interface SatDetail {
   pass: SatPass | null
   /** (unix, az°, el°) samples across `pass` for the polar plot; empty without a pass. */
   passTrack: [number, number, number][]
+  /** The range rate (km/s, positive while the bird recedes) at `pass`'s rise, its closest approach and its
+   *  set, each `[unix, km/s]`: what a planning table shifts the bird's frequencies by. Empty without a pass;
+   *  absent from a station that predates the field. For planning only: the tracker reads the range rate
+   *  itself on every tick. */
+  passRates?: [number, number][]
 }
 
 /** Live pass auto-track state (sat_track_status); null = not tracking. */

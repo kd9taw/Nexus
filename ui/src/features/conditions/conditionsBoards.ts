@@ -143,9 +143,9 @@ const CONTEST: StockBoard = {
 }
 
 // SATELLITES — "What is the next pass I can work?" The globe with the birds and the tracked pass; the next pass
-// (its countdown and its track across the sky); the passes of the next eight hours on a line of time; the clock
-// and the rotor. The list of passes is one tab behind the time line, with Getting out and the selection; space
-// weather is one tab behind the clock. The insights box is not on it: it printed HF band news on a board about
+// (its countdown and its track across the sky), with its frequencies with Doppler one tab behind it; the passes
+// of the next eight hours on a line of time; the clock and the rotor. The list of passes is one tab behind the
+// time line, with Getting out and the selection; space weather is one tab behind the clock. The insights box is not on it: it printed HF band news on a board about
 // passes (the operator's ruling), so the map takes the height.
 const SATS: StockBoard = {
   id: 'sats',
@@ -155,6 +155,7 @@ const SATS: StockBoard = {
   settings: {
     [MAP_KEY]: { pins: ['sats', 'pass', 'daynight'] },
     clock: tabs('clock', 'spacewx', 'kpOutlook'),
+    satNext: tabs('satNext', 'satDoppler'),
     satTimeline: tabs('satTimeline', 'satPasses', 'getout', 'selection'),
   },
   layouts: {

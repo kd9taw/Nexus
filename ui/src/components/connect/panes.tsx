@@ -39,6 +39,7 @@ import { RatePane, rateAnswer } from '../prop/RatePane'
 import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
 import { SatTimelinePane } from '../prop/SatTimelinePane'
 import { SatNextPane } from '../prop/SatNextPane'
+import { SatDopplerPane } from '../prop/SatDopplerPane'
 import { ComingPane, comingAnswer } from '../prop/ComingPane'
 import { BandLadderPane, ladderAnswer } from '../prop/BandLadderPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
@@ -1039,6 +1040,18 @@ export const PANES: PaneDef[] = [
     basic: () => t('connect.pane.bandLadder.basic'),
     answer: ladderAnswer,
     expert: (c) => (c.prop && c.prop.source !== 'offline' ? <BandLadderPane ctx={c} /> : null),
+  },
+  {
+    // FREQUENCIES WITH DOPPLER — for the next pass, where to listen and transmit at its rise, its closest
+    // approach and its set (SatDopplerPane). Self-fetching, so its one line is a static description the
+    // component draws itself when it has nothing. It tunes nothing and holds no control.
+    id: 'satDoppler',
+    get title() {
+      return t('connect.pane.satDoppler.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.satDoppler.basic'),
+    expert: () => <SatDopplerPane />,
   },
 ]
 

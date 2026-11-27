@@ -477,6 +477,49 @@
   color: var(--text-dim);
 }
 
+/* FREQUENCIES WITH DOPPLER (components/prop/SatDopplerPane): the sentence, then a table of dial readings. Plain
+   mono figures; nothing here is a state. */
+.satdop-line {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+}
+.satdop-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.satdop-table th,
+.satdop-table td {
+  padding: 2px 6px 2px 0;
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.satdop-head th,
+.satdop-table th[scope='row'] {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.satdop-table td {
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+}
+.satdop-table .satdop-name {
+  padding-top: var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.satdop-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;
