@@ -144,3 +144,6 @@
   padding: 8px;
   color: var(--text-dim);
 }
+.be-palette-min {
+  white-space: nowrap;
+}

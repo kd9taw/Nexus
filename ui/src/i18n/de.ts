@@ -11210,6 +11210,7 @@ export const DE: PartialCatalog = {
   "palette.close": "Liste der Felder schließen",
   "palette.search": "Feld suchen",
   "palette.none": "Kein Feld passt",
+  "palette.min": "mindestens {{units}} von {{of}} breit",
   "palette.on": "auf dem Board",
   "palette.add": "Zum Board hinzufügen",
   "palette.find": "Auf dem Board zeigen",

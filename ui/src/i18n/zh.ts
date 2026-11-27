@@ -11174,6 +11174,7 @@ export const ZH: PartialCatalog = {
   "palette.close": "关闭面板列表",
   "palette.search": "查找面板",
   "palette.none": "没有匹配的面板",
+  "palette.min": "宽度至少 {{units}}/{{of}}",
   "palette.on": "已在布局上",
   "palette.add": "添加到布局",
   "palette.find": "在布局上显示",

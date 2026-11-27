@@ -13,6 +13,7 @@ import { useEffect } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { BoardFrame } from './BoardFrame'
 import { neighbourOf, optionItems } from './BoardEditLayer'
+import { BoardPalette } from './BoardPalette'
 import { setBoardEditApi, type BoardEditApi } from './boardEditMode'
 import { resolveLayout } from './boardGrid'
 import { boardCatalog, coerceBoard, sizingOf, type Board } from './boardSchema'
@@ -40,7 +41,7 @@ function board(): Board {
 }
 
 const calls = () => ({ select: vi.fn(), remove: vi.fn(), widen: vi.fn(), heighten: vi.fn(), headFill: vi.fn(), undo: vi.fn(), redo: vi.fn(), arranging: vi.fn() })
-const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...fns, ...over })
+const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...fns, ...over })
 
 let mounts = 0
 const Counted = ({ id }: { id: string }) => {
@@ -237,9 +238,9 @@ describe('the cap’s keys', () => {
 
 describe('the palette and a panel’s options', () => {
   const entries = [
-    { id: 'a', name: 'Alpha', describe: 'The first one', group: 'radio', groupLabel: 'Radio and scope', role: 'fill' as const, on: false },
-    { id: 'b', name: 'Bravo', describe: 'On it already', group: 'radio', groupLabel: 'Radio and scope', role: 'content' as const, on: true },
-    { id: 'c', name: 'Charlie', describe: 'Weather numbers', group: 'conditions', groupLabel: 'Conditions', role: 'content' as const, on: false },
+    { id: 'a', name: 'Alpha', describe: 'The first one', group: 'radio', groupLabel: 'Radio and scope', role: 'fill' as const, on: false, minWidthEm: 24 },
+    { id: 'b', name: 'Bravo', describe: 'On it already', group: 'radio', groupLabel: 'Radio and scope', role: 'content' as const, on: true, minWidthEm: 16 },
+    { id: 'c', name: 'Charlie', describe: 'Weather numbers', group: 'conditions', groupLabel: 'Conditions', role: 'content' as const, on: false, minWidthEm: 16 },
   ]
   const open = (over: Partial<BoardEditApi['palette']> = {}) => {
     document.documentElement.dataset.viewport = 'lg'
@@ -276,6 +277,69 @@ describe('the palette and a panel’s options', () => {
     fireEvent.click(row('b'))
     expect(fns.find.mock.calls).toEqual([['b']])
     expect(fns.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('the list is one stop after the search box: down from the box enters it, the arrows walk its rows, up from the first goes back, Home and End jump; no key is stopped', () => {
+    const { container } = open()
+    const search = container.querySelector<HTMLInputElement>('.board-palette input[type="search"]')!
+    const rows = [...container.querySelectorAll<HTMLElement>('.board-palette [role="option"]')]
+    expect(rows.map((r) => r.tabIndex)).toEqual([0, -1, -1])
+    const seen: string[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', onKey)
+    try {
+      search.focus()
+      fireEvent.keyDown(search, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(rows[0])
+      fireEvent.keyDown(rows[0], { key: 'ArrowDown' })
+      fireEvent.keyDown(rows[1], { key: 'ArrowDown' })
+      fireEvent.keyDown(rows[2], { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(rows[2])
+      fireEvent.keyDown(rows[2], { key: 'Home' })
+      expect(document.activeElement).toBe(rows[0])
+      fireEvent.keyDown(rows[0], { key: 'End' })
+      expect(document.activeElement).toBe(rows[2])
+      fireEvent.keyDown(rows[2], { key: 'ArrowUp' })
+      fireEvent.keyDown(rows[1], { key: 'ArrowUp' })
+      fireEvent.keyDown(rows[0], { key: 'ArrowUp' })
+      expect(document.activeElement).toBe(search)
+      // In the search box Home, End and a modified arrow are the caret's: not prevented.
+      expect(fireEvent.keyDown(search, { key: 'Home' })).toBe(true)
+      expect(fireEvent.keyDown(search, { key: 'ArrowDown', shiftKey: true })).toBe(true)
+      expect(document.activeElement).toBe(search)
+      expect(seen.length, 'a key pressed in the palette did not reach the window').toBe(11)
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
+  it('a row says the least width its panel is useful at, in the guide’s units, where the canvas is measured', () => {
+    // jsdom measures nothing: no unit, so no claim.
+    const { container } = open()
+    expect(container.querySelector('.be-palette-min')).toBeNull()
+    cleanup()
+    // One unit of a 1248 px canvas at 13 px is 4 em: 24 em is 6 units, 16 em is 4.
+    const fns = { close: () => {}, add: () => {}, find: () => {} }
+    const r = render(<BoardPalette palette={{ open: true, entries, ...fns }} unitEm={4} />)
+    const row = (id: string) => r.container.querySelector<HTMLElement>(`[data-widget="${id}"]`)!
+    expect(row('a').querySelector('.be-palette-min')!.textContent).toContain('at least 6 of 24 wide')
+    expect(row('a').getAttribute('aria-label')).toBe('Add Alpha, feed. The first one at least 6 of 24 wide')
+    expect(row('c').querySelector('.be-palette-min')!.textContent).toContain('at least 4 of 24 wide')
+  })
+
+  it('a panel the owner asks to reveal gets the keyboard on its cap, each time it is asked', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    act(() => setBoardEditApi(editApi(calls())))
+    expect(document.activeElement).not.toBe(cap(container, F3))
+    act(() => setBoardEditApi(editApi(calls(), { reveal: { key: F3, n: 1 } })))
+    expect(document.activeElement).toBe(cap(container, F3))
+    cap(container, F1).focus()
+    // The same request again is not a new one; a new count is.
+    act(() => setBoardEditApi(editApi(calls(), { reveal: { key: F3, n: 1 } })))
+    expect(document.activeElement).toBe(cap(container, F1))
+    act(() => setBoardEditApi(editApi(calls(), { reveal: { key: F3, n: 2 } })))
+    expect(document.activeElement).toBe(cap(container, F3))
   })
 
   it('the search box narrows the list by name or by line, and says when nothing matches', () => {

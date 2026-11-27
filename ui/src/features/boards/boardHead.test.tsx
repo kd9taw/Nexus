@@ -30,7 +30,7 @@ const windowClass = (tier: string) => {
 }
 
 /** Edit mode as a frame sees it, with nothing behind it. */
-const editApi = (over: Partial<BoardEditApi>): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, nameOf: (w) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...over })
+const editApi = (over: Partial<BoardEditApi>): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...over })
 
 afterEach(() => {
   setBoardEditApi(null)

@@ -11203,6 +11203,7 @@ export const JA: PartialCatalog = {
   "palette.close": "パネル一覧を閉じる",
   "palette.search": "パネルを検索",
   "palette.none": "該当するパネルはありません",
+  "palette.min": "最小幅 {{of}} 分の {{units}}",
   "palette.on": "ボード上にあり",
   "palette.add": "ボードに追加",
   "palette.find": "ボード上で表示",

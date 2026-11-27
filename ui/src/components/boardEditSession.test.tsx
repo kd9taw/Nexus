@@ -411,6 +411,9 @@ describe('adding from the palette, and a panel’s options', () => {
     expect(own().length).toBe(1)
     expect(widgetsOf(own()[0])).toContain(id)
     expect(session!.selected).toBe(id)
+    // The layer is asked to bring it into view and give it the keyboard.
+    expect(api!.reveal?.key).toBe(id)
+    const asked = api!.reveal!.n
     expect(api!.palette.entries.find((e) => e.id === id)!.on).toBe(true)
     expect(session!.said.text).toContain('Added')
     // A second add of the same widget is refused and said.
@@ -420,6 +423,32 @@ describe('adding from the palette, and a panel’s options', () => {
     act(() => api!.select(null))
     act(() => api!.palette.find(id))
     expect(session!.selected).toBe(id)
+    expect([api!.reveal?.key, api!.reveal!.n > asked]).toEqual([id, true])
+    // Every row says the least width its panel is useful at.
+    for (const e of api!.palette.entries) expect(e.minWidthEm, e.id).toBeGreaterThan(0)
+  })
+
+  it('the keyboard goes back to ＋ Add panel when the palette closes: by its own close, and by a lock', () => {
+    render(<Screen />)
+    enter()
+    const add = screen.getByRole('button', { name: /Add panel/ })
+    act(() => setBoardPalette(true))
+    // (The drawer is the canvas's; this screen draws none: the focus is on the page, as it is once a drawer is gone.)
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    act(() => api!.palette.close())
+    expect(document.activeElement).toBe(add)
+    add.blur()
+    act(() => setBoardPalette(true))
+    act(() => setLock('air'))
+    expect(api!.palette.open).toBe(false)
+    expect(document.activeElement).toBe(add)
+    act(() => setLock(null))
+    // A control that has the keyboard elsewhere keeps it.
+    const done = screen.getByRole('button', { name: 'Done' })
+    act(() => setBoardPalette(true))
+    done.focus()
+    act(() => setBoardPalette(false))
+    expect(document.activeElement).toBe(done)
   })
 
   it('on the air nothing is added, the palette does not open, and one that is open closes', () => {

@@ -34,6 +34,8 @@ export interface PaletteEntry {
   role: 'content' | 'fill'
   /** It stands on the board already (and may stand only once): its row finds it. */
   on: boolean
+  /** The least width it is useful at, in em. */
+  minWidthEm: number
 }
 
 /** One option of a placement, as its ⚙ shows it: the declaration, its name, and the value the board holds now. */
@@ -46,6 +48,9 @@ export interface BoardEditApi {
   paused: boolean
   /** The selected widget's key. */
   selected: string | null
+  /** A widget to bring into view and give the keyboard (one just added, one found from the palette): its key, and a
+   *  count that makes asking again for the same one a new request. */
+  reveal: { key: string; n: number } | null
   /** A widget's name in the operator's words. */
   nameOf: (widget: string) => string
   select: (key: string | null) => void

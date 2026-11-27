@@ -248,7 +248,7 @@ export function BoardCanvas({
     <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
       <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       {region ? <BoardEditGuide /> : null}
-      {edit?.palette.open ? <BoardPalette palette={edit.palette} /> : null}
+      {edit?.palette.open ? <BoardPalette palette={edit.palette} unitEm={win.width != null && win.fontPx > 0 ? win.width / 24 / win.fontPx : null} /> : null}
     </div>
   )
 }

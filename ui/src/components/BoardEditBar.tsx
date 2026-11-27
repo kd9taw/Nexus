@@ -14,11 +14,25 @@
 //     While editing is paused the change buttons say why and stay reachable; Done always leaves.
 //   · IT TAKES NO KEY. Its buttons are buttons; Esc is not handled here (it halts, as everywhere).
 //   · ANNOUNCEMENTS ARE POLITE: one live region, never assertive, so nothing talks over a transmit alarm.
+import { useLayoutEffect, useRef } from 'react'
 import { t } from '../i18n'
 import { leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
 
 export function BoardEditBar() {
   const s = useBoardEditSession()
+  // THE KEYBOARD GOES BACK TO ＋ Add panel WHEN THE PALETTE CLOSES (Esc, its ✕, a lock): the drawer is gone, and what
+  // had the focus in it with it. Only where the focus was in the drawer or has been dropped to the page: a panel just
+  // added keeps the keyboard it was given.
+  const add = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  const open = s?.palette === true
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open) {
+      const at = document.activeElement
+      if (at == null || at === document.body || !at.isConnected || at.closest('.board-palette')) add.current?.focus({ preventScroll: true })
+    }
+    wasOpen.current = open
+  }, [open])
   if (!s) return null
   const paused = s.lock != null
   const why = paused ? (s.lock === 'air' ? t('boardEdit.paused.air') : t('boards.lock.contest')) : undefined
@@ -39,7 +53,7 @@ export function BoardEditBar() {
           {t('boardEdit.bar.everySize')}
         </button>
       </div>
-      <button type="button" className="theme-chip shell-edit-add" {...off(false)} aria-expanded={s.palette} title={why ?? t('boardEdit.bar.add.title')} onClick={() => setBoardPalette(!s.palette)}>
+      <button type="button" ref={add} className="theme-chip shell-edit-add" {...off(false)} aria-expanded={s.palette} title={why ?? t('boardEdit.bar.add.title')} onClick={() => setBoardPalette(!s.palette)}>
         {t('boardEdit.bar.add')}
       </button>
       <button type="button" className="theme-chip shell-edit-btn" {...off(!canUndo)} aria-label={t('boardEdit.bar.undo')} title={why ?? t('boardEdit.bar.undo')} onClick={undoBoardEdit}>

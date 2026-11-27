@@ -11220,6 +11220,7 @@ export const FR: PartialCatalog = {
   "palette.close": "Fermer la liste des panneaux",
   "palette.search": "Chercher un panneau",
   "palette.none": "Aucun panneau ne correspond",
+  "palette.min": "au moins {{units}} sur {{of}} de large",
   "palette.on": "sur le tableau",
   "palette.add": "L’ajouter au tableau",
   "palette.find": "Le montrer sur le tableau",

@@ -11183,6 +11183,7 @@ export const RU: PartialCatalog = {
   "palette.close": "Закрыть список блоков",
   "palette.search": "Найти блок",
   "palette.none": "Ни один блок не подходит",
+  "palette.min": "ширина не меньше {{units}} из {{of}}",
   "palette.on": "на доске",
   "palette.add": "Добавить на доску",
   "palette.find": "Показать на доске",

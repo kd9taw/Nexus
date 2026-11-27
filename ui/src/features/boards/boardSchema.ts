@@ -138,9 +138,10 @@ export function clampOption(opt: BoardOptionSpec, v: unknown): number | boolean 
     case 'choice':
       return typeof v === 'string' && opt.choices.includes(v) ? v : undefined
     case 'ids':
-      return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && OPTION_ID.test(x)))].slice(0, opt.max) : undefined
+      // (Never a name of the transmit chrome: a list of ids is where a board could otherwise smuggle one in.)
+      return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && OPTION_ID.test(x) && !namesTxControl(x)))].slice(0, opt.max) : undefined
     case 'id':
-      return typeof v === 'string' && OPTION_ID.test(v) ? v : undefined
+      return typeof v === 'string' && OPTION_ID.test(v) && !namesTxControl(v) ? v : undefined
   }
 }
 

@@ -16741,6 +16741,7 @@ export const EN = {
   'palette.close': 'Close the list of panels',
   'palette.search': 'Find a panel',
   'palette.none': 'No panel matches',
+  'palette.min': 'at least {{units}} of {{of}} wide',
   'palette.on': 'on board',
   'palette.add': 'Add it to the board',
   'palette.find': 'Show it on the board',

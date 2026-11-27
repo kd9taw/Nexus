@@ -11182,6 +11182,7 @@ export const IT: PartialCatalog = {
   "palette.close": "Chiudi l’elenco dei pannelli",
   "palette.search": "Cerca un pannello",
   "palette.none": "Nessun pannello corrisponde",
+  "palette.min": "almeno {{units}} di {{of}} di larghezza",
   "palette.on": "sulla scheda",
   "palette.add": "Aggiungilo alla scheda",
   "palette.find": "Mostralo sulla scheda",

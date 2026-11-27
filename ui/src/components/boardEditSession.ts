@@ -46,7 +46,7 @@ import {
   type EditResult,
 } from '../features/boards/boardEdit'
 import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type OptionView, type PaletteEntry } from '../features/boards/boardEditMode'
-import type { BoardTier } from '../features/boards/boardGrid'
+import { CELL_MIN_EM, type BoardTier } from '../features/boards/boardGrid'
 import { clampOption, isFactoryBoardId, widgetAllowed, type Board } from '../features/boards/boardSchema'
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
 import type { HomeId } from '../features/boards/homes'
@@ -85,6 +85,8 @@ export interface BoardEditSession {
   said: { text: string; n: number }
   /** The palette (＋ Add panel) is open. */
   palette: boolean
+  /** The panel the layer is asked to bring into view and focus (see `BoardEditApi.reveal`). */
+  reveal: { key: string; n: number } | null
 }
 
 let session: BoardEditSession | null = null
@@ -104,6 +106,7 @@ function publish(): void {
         frame: s.frame,
         paused: s.lock != null,
         selected: s.selected,
+        reveal: s.reveal,
         nameOf,
         select: selectInBoardEdit,
         remove: removeInBoardEdit,
@@ -115,7 +118,7 @@ function publish(): void {
         arranging: (tier) => {
           if (session && session.tier !== tier) set({ ...session, tier })
         },
-        palette: { open: s.palette, entries: paletteEntries(s), close: () => setBoardPalette(false), add: addInBoardEdit, find: (widget) => selectInBoardEdit(keyOfWidget(s, widget)) },
+        palette: { open: s.palette, entries: paletteEntries(s), close: () => setBoardPalette(false), add: addInBoardEdit, find: (widget) => revealInBoardEdit(keyOfWidget(s, widget)) },
         optionsOf: (key) => optionsOf(s, key),
         setOption: (key, option, value) => void change((b, ctx) => setWidgetOptions(b, key, { [option]: value }, ctx), undefined, () => t('boardEdit.said.option', { name: nameOfKey(s, key) })),
       }
@@ -151,7 +154,7 @@ export function paletteFor(frame: FrameId, home: string, board: Board | undefine
     const spec = WIDGET_CATALOG.get(w.id)
     return spec != null && widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
   })
-    .map((w) => ({ id: w.id, name: w.title, describe: w.describe, group: w.group, groupLabel: WIDGET_GROUP_LABEL[w.group](), role: w.role, on: on.has(w.id) && !WIDGET_CATALOG.get(w.id)?.multiple }))
+    .map((w) => ({ id: w.id, name: w.title, describe: w.describe, group: w.group, groupLabel: WIDGET_GROUP_LABEL[w.group](), role: w.role, on: on.has(w.id) && !WIDGET_CATALOG.get(w.id)?.multiple, minWidthEm: w.minWidthEm ?? CELL_MIN_EM }))
     .sort((a, b) => WIDGET_GROUPS.indexOf(a.group) - WIDGET_GROUPS.indexOf(b.group) || a.name.localeCompare(b.name))
 }
 
@@ -297,8 +300,16 @@ export function setBoardPalette(open: boolean): void {
 
 /** Put a widget on the board being edited, at its default place (the palette's ＋ and Enter), and select it. */
 export function addInBoardEdit(widget: string): void {
+  const had = new Set(itemsOf(session ? boardOf(session) : undefined).map((i) => i.key))
   const done = change((b, ctx) => addWidget(b, widget, ctx, 'canvas'), undefined, () => t('boardEdit.said.added', { name: nameOf(widget) }))
-  if (done && session) set({ ...session, selected: itemsOf(done).find((i) => i.widget === widget)?.key ?? null })
+  // The placement just made (a widget that may stand twice has more than one): the one whose key is new.
+  if (done) revealInBoardEdit(itemsOf(done).find((i) => i.widget === widget && !had.has(i.key))?.key ?? itemsOf(done).find((i) => i.widget === widget)?.key ?? null)
+}
+
+/** Select a panel and ask the layer to bring it into view and give it the keyboard. */
+export function revealInBoardEdit(key: string | null): void {
+  if (!session || key == null) return
+  set({ ...session, selected: key, reveal: { key, n: (session.reveal?.n ?? 0) + 1 } })
 }
 
 export function selectInBoardEdit(key: string | null): void {
@@ -414,7 +425,7 @@ export function enterBoardEdit(place: string, from?: HTMLElement | null): boolea
     return false
   }
   returnTo = from ?? null
-  set({ place, home: host.home, frame: host.current.frame, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null, tier: null, lock: null, said: { text: t('boardEdit.said.entered'), n: 1 }, palette: false })
+  set({ place, home: host.home, frame: host.current.frame, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null, tier: null, lock: null, said: { text: t('boardEdit.said.entered'), n: 1 }, palette: false, reveal: null })
   return true
 }
 

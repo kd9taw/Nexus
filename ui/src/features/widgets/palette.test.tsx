@@ -83,6 +83,10 @@ describe('a stored record is held to what the widget declares', () => {
     expect(clampOptions({ textScale: '1.2', rows: Number.NaN, compact: 'yes', sort: 'size' }, OPTS)).toEqual({})
     expect(clampOptions({ textScale: 1.234567, rows: 7.6 }, OPTS)).toEqual({ rows: 8, textScale: 1.23 })
     expect(clampOptions({ textScale: 1.2 }, [])).toEqual({})
+    // A list of ids and an id: short plain names, none twice, and never a name of the transmit chrome.
+    const lists: BoardOptionSpec[] = [{ key: 'tabs', kind: 'ids', default: null, max: 4, portable: true }, { key: 'shown', kind: 'id', default: null, portable: true }]
+    expect(clampOptions({ tabs: ['chase', 'stopTx', 'PTT', 'tx-dock', 'chase', 'clock', 'has space', 5], shown: 'haltTx' }, lists)).toEqual({ tabs: ['chase', 'clock'] })
+    expect(clampOptions({ tabs: [], shown: 'clock' }, lists)).toEqual({ shown: 'clock', tabs: [] })
   })
 
   const box = WIDGETS.find((w) => w.source === 'box')!.id

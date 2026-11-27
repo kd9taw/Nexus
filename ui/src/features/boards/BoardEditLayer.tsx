@@ -109,6 +109,11 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
       for (const el of box.children) el.removeAttribute('inert')
     }
   }, [])
+  // Asked for by the owner (a panel just added, one found from the palette): into view, and the keyboard on its cap.
+  const revealed = api.reveal?.key === item.key ? api.reveal.n : 0
+  useLayoutEffect(() => {
+    if (revealed > 0 && ref.current) focusCap(ref.current.closest('.board-canvas, .board-head'), item.key)
+  }, [revealed, item.key])
   const name = api.nameOf(item.widget)
   const role = item.role === 'content' ? t('boardEdit.role.strip') : t('boardEdit.role.feed')
   const units = columnUnits(resolved.layout)

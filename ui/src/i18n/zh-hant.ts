@@ -11176,6 +11176,7 @@ export const ZH_HANT: PartialCatalog = {
   "palette.close": "關閉面板清單",
   "palette.search": "尋找面板",
   "palette.none": "沒有符合的面板",
+  "palette.min": "寬度至少 {{units}}/{{of}}",
   "palette.on": "已在佈局上",
   "palette.add": "加入佈局",
   "palette.find": "在佈局上顯示",

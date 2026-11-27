@@ -28,6 +28,8 @@
 //       drawer is inside the canvas's box and meets neither the strip nor the dock; Stop TX, the strip, the dock and
 //       the row do not move and Stop TX is topmost; a row clicked adds its panel and still nothing of them moves; Esc
 //       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut;
+//   (k) A PANEL'S ⚙ MENU DOES NOT COVER STOP TX: opened on the panel just added (the clock, which has options), Stop TX
+//       is still whole and topmost and nothing of the strip, the dock or the row moved; Esc closes it;
 //   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; with the keyboard on a canvas panel's
 //       cap (asserted: the cap is focused by its key), Delete changes no board, and Esc halts and does not leave.
 //
@@ -153,7 +155,12 @@ const HELPERS = (frame) => `(() => {
     add: () => { const b = document.querySelector('.shell-edit .shell-edit-add'); return { box: box(b), ...seen(b) } },
     palette: () => { const d = fr().querySelector('.board-palette'); if (!d) return null; const b = box(d), c = box(fr().querySelector(':scope > .board-canvas')); return { box: b, inCanvas: inside(b, c), meets: meets(b, box(strip())) || meets(b, box(dock())), parent: d.parentElement.className.split(' ')[0], rows: d.querySelectorAll('[role="option"]').length } },
     // A row of a panel that is not on the board yet, scrolled into view: its box and its widget.
-    paletteRow: () => { const r = [...fr().querySelectorAll('.board-palette [role="option"]:not([data-on])')][0]; if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return { box: box(r), widget: r.dataset.widget } },
+    // (A shared box first, the clock: it has options, so its ⚙ can be opened below.)
+    paletteRow: () => { const rows = [...fr().querySelectorAll('.board-palette [role="option"]:not([data-on])')]; const r = rows.find((x) => x.dataset.widget === 'clock') ?? rows[0]; if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return { box: box(r), widget: r.dataset.widget } },
+    gear: (key) => (() => { const g = [...fr().querySelectorAll('.board-edit-cap')].find((c) => c.dataset.editItem === key && !c.closest('[hidden]'))?.querySelector('.be-gear'); g?.scrollIntoView({ block: 'nearest' }); return box(g) })(),
+    menuOpen: () => [...document.querySelectorAll('.ui-menu [role="menuitem"]')].map((i) => i.textContent).length,
+    capFocused: (key) => document.activeElement?.classList?.contains('board-edit-cap') && document.activeElement.dataset.editItem === key,
+    addFocused: () => document.activeElement?.classList?.contains('shell-edit-add') === true,
     focusSearch: () => { const i = fr().querySelector('.board-palette input[type="search"]'); i?.focus({ preventScroll: true }); return document.activeElement === i },
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
     seamBox: () => box(fr().querySelector(':scope > [role="separator"].board-head-seam')),
@@ -219,6 +226,7 @@ let never = 0
 const red = (line) => { reds.push(line); console.log('RED ' + line) }
 const t0 = Date.now()
 let rows = 0
+let gearRows = 0
 
 for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
   const at = `${name} ${size.name ?? `${size.w}×${size.h}`}`
@@ -324,6 +332,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             const shot = await p.call('Page.captureScreenshot', { format: 'png' })
             await writeFile(join(process.env.BOARDEDIT_SHOTS, `palette-${name}-${size.w}x${size.h}.png`.toLowerCase()), Buffer.from(shot.data, 'base64'))
           }
+          let added = null
           const row = await p.evaluate('window.__be.paletteRow()')
           const before = await p.evaluate('window.__be.board()')
           if (!row) red(`${at}: the palette offers nothing to add`)
@@ -333,14 +342,36 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             const after = await p.evaluate('window.__be.board()')
             if (after === before || !after.includes(row.widget)) red(`${at}: a click on the palette's row for "${row.widget}" did not add it`)
             await chk(`adding "${row.widget}" from the palette`)
+            // The panel just added has the keyboard on its cap.
+            if (!(await p.evaluate(`window.__be.capFocused(${JSON.stringify(row.widget)})`))) red(`${at}: the panel added from the palette ("${row.widget}") did not get the keyboard`)
+            added = row.widget
           }
           if (!(await p.evaluate('window.__be.focusSearch()'))) red(`${at}: the palette's search box did not take the keyboard`)
           const e0 = await stops()
           await p.key('Escape', 'Escape', 27)
           const closed = !(await p.evaluate('window.__be.palette()'))
           if (!closed) red(`${at}: Esc did not close the palette`)
+          else if (!(await p.evaluate('window.__be.addFocused()'))) red(`${at}: the keyboard did not go back to ＋ Add panel when the palette closed`)
           if (!/haltTx×1/.test(delta(e0, await stops()))) red(`${at}: Esc in the palette did not halt once`)
           if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc in the palette left edit mode`)
+          // (k) With the drawer shut (it stood over the panel it had just added):
+          if (added) {
+            // Its ⚙ (a panel with options): the menu open, Stop TX is still on top and nothing moved.
+            const gear = await p.evaluate(`window.__be.gear(${JSON.stringify(added)})`)
+            if (added === 'clock' && !gear) red(`${at}: the clock has no ⚙`)
+            if (gear) {
+              await p.click(gear)
+              const n = await p.evaluate('window.__be.menuOpen()')
+              if (n < 3) red(`${at}: the ⚙ menu of "${added}" did not open (${n} entries)`)
+              else {
+                await chk(`with the ⚙ menu of "${added}" open`)
+                gearRows++
+              }
+              await p.key('Escape', 'Escape', 27)
+              await sleep(250)
+              if (await p.evaluate('window.__be.menuOpen()')) red(`${at}: Esc did not close the ⚙ menu`)
+            }
+          }
           // Open again for the on-air check below: a transmission must shut it.
           const again = await p.evaluate('window.__be.add()')
           if (again.box) await p.click(again.box)
@@ -455,6 +486,8 @@ await rm(STUB_API, { force: true })
 
 console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} sizes), ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
+if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
+if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu was opened on any screen'); console.log('RED ' + reds.at(-1)) }
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
 if (reds.length || moveControl !== true || coverControl !== true) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
