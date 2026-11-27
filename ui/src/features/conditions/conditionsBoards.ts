@@ -163,6 +163,9 @@ const SATS: StockBoard = {
   },
 }
 
+// BAND WATCH — "Where is it open, and who is on?" The flat map with who is on; the bands by region and the
+// activity; what changed (the openings log) and what the band model expects to change next (Coming up); the
+// plain-words insights and the beacons. The greyline is one tab behind Coming up.
 const BANDWATCH: StockBoard = {
   id: 'bandwatch',
   intent: 'casual',
@@ -172,11 +175,12 @@ const BANDWATCH: StockBoard = {
     [MAP_KEY]: { pins: ['heat', 'openings', 'daynight'] },
     activityMatrix: tabs('activityMatrix', 'bandHours'),
     openingsLog: tabs('openingsLog', 'openings'),
+    coming: tabs('coming', 'greyline'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['bestband', 'activityMatrix', 'openingsLog'], 1, 2), cell(0, 1, ['greyline']), cell(1, 1, ['insights'])], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, ['bestband', 'greyline', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(1, 1, ['beacons'])], [1.1, 2.4, 1.2], [2.6, 1]),
-    xl: layout(4, [cell(0, 0, ['bestband', 'greyline', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['beacons']), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(3, 0, ['advisory', 'esNowcast', 'pathRegions'], 1, 2)], [1.1, 2.6, 1.2, 1.1], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['bestband', 'activityMatrix', 'openingsLog'], 1, 2), cell(0, 1, ['coming']), cell(1, 1, ['insights'])], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, ['bestband', 'coming', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(1, 1, ['beacons'])], [1.1, 2.4, 1.2], [2.6, 1]),
+    xl: layout(4, [cell(0, 0, ['bestband', 'coming', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['beacons']), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(3, 0, ['advisory', 'esNowcast', 'pathRegions'], 1, 2)], [1.1, 2.6, 1.2, 1.1], [2.6, 1]),
   },
 }
 

@@ -362,6 +362,7 @@ const MIGRATED = [
   'components/connect/BoardAnswerLine.tsx',
   'components/prop/SatTimelinePane.tsx',
   'components/prop/SatNextPane.tsx',
+  'components/prop/ComingPane.tsx',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',

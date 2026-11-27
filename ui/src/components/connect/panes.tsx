@@ -39,6 +39,7 @@ import { RatePane, rateAnswer } from '../prop/RatePane'
 import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
 import { SatTimelinePane } from '../prop/SatTimelinePane'
 import { SatNextPane } from '../prop/SatNextPane'
+import { ComingPane, comingAnswer } from '../prop/ComingPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -1010,6 +1011,20 @@ export const PANES: PaneDef[] = [
     category: 'activity',
     basic: () => t('connect.pane.satNext.basic'),
     expert: () => <SatNextPane />,
+  },
+  {
+    // COMING UP — each band's next opening or closing in the band model's forecast, soonest first, the next
+    // change said first (ComingPane). The 24h Band×Hour box's own forecast, so it is marked modelled. With no
+    // forecast from the station yet it returns no panel and the frame draws its one line.
+    id: 'coming',
+    get title() {
+      return t('connect.pane.coming.title')
+    },
+    category: 'bands',
+    basic: () => t('connect.pane.coming.basic'),
+    answer: comingAnswer,
+    basis: 'modelled',
+    expert: (c) => (c.bandOutlook?.bands.length ? <ComingPane ctx={c} /> : null),
   },
 ]
 

@@ -41,6 +41,8 @@ export const PANE_IDS = [
   'satTimeline',
   // The next pass: its countdown, its rise, peak and set, and its track across the sky.
   'satNext',
+  // Coming up: each band's next opening or closing in the band model's forecast.
+  'coming',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

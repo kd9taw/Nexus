@@ -112,6 +112,9 @@ export const SHARED_PANES = [
   // The next pass: a sentence, a sky plot and four figures of fixed height. Not on the hosted page, like Satellite
   // Passes: the satellite view is a question to the station.
   { id: 'satNext', pane: 'satNext', role: 'content', remote: false },
+  // Coming up: a short list of fixed rows (one per band at most) and a note. Not on the hosted page until it is
+  // checked there.
+  { id: 'coming', pane: 'coming', role: 'content', remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))

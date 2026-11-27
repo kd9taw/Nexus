@@ -65,6 +65,7 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   contestMults: GRID,
   satTimeline: GRID,
   satNext: GRID,
+  coming: GRID,
 }
 
 /** The manual page for a pane, or null when the manual does not describe it. */
