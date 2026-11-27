@@ -6213,6 +6213,25 @@ impl RadioLoop {
         self.rig_keyed || self.sat_inferred_keyed || self.split_inferred_keyed
     }
 
+    /// ⛔ The radio is transmitting at its own mic or paddle in a terrestrial split, as the
+    /// frequency it reported says (`split_inferred_keyed`): hold EVERY retune-class write (dial,
+    /// mode, split on or off, split TX dial) until it unkeys. They are left pending, not dropped,
+    /// and go out on the first tick after.
+    ///
+    /// A keyed radio in split reports and takes writes on its transmit VFO, and a split write
+    /// is worse than a dial write there: `S 0` sent mid-over (an app retune turns split off)
+    /// makes the keyed radio simplex, its next dial read answers the receive VFO as if it had
+    /// unkeyed, and the retune's new dial then went straight to the transmitting radio. The
+    /// mode would change under the operator's voice.
+    ///
+    /// The polled PTT (`rig_keyed`) is not part of this: a split asked for while the poll says
+    /// keyed has its own handling (refused and the standing split kept), and on a satellite
+    /// pass the uplink's split writes must keep going through an over (see the note at
+    /// `can_retune`). The satellite arm never sets the split's inference.
+    fn radio_keyed_at_the_radio(&self) -> bool {
+        self.split_inferred_keyed
+    }
+
     /// After a dial reading went to `Engine::observe_rig_freq`: did the engine hold it as a
     /// standing split's TX frequency, the rig transmitting (`Engine::split_inferred_keyed`)?
     /// Then the receive VFO is still where it was, so `last_dial` goes back to `dial_before`:
@@ -8851,6 +8870,8 @@ impl RadioLoop {
             && now >= self.cw_keying_until + CW_HANG_MS
             && !rig.keyed
             && !self.rig_keyed
+            // …or keyed at its own mic, as the frequency says (`radio_keyed_at_the_radio`).
+            && !self.split_inferred_keyed
             && lead_ms >= crate::slot::SPLIT_PRESET_LEAD_MS
             && self.last_slot == Some(self.clock.slot_index(now));
         let free = self.may_key()
@@ -9012,6 +9033,8 @@ impl RadioLoop {
             && now >= self.cw_keying_until + CW_HANG_MS
             && !rig.keyed
             && !self.rig_keyed
+            // …or keyed at its own mic, as the frequency says (`radio_keyed_at_the_radio`).
+            && !self.split_inferred_keyed
             && lead_ms >= crate::slot::SPLIT_PRESET_LEAD_MS
             && self.last_slot == Some(self.clock.slot_index(now));
         let free = self.may_key()
@@ -10529,14 +10552,14 @@ impl RadioLoop {
                     } else {
                         eng.take_cat_reprobe()
                     },
-                    if can_retune {
+                    if can_retune && !self.radio_keyed_at_the_radio() {
                         eng.take_immediate_retune()
                     } else {
                         false
                     },
                     // Split is a retune-class command — same mid-TX guard, same
                     // leave-it-pending semantics when keyed.
-                    if can_retune {
+                    if can_retune && !self.radio_keyed_at_the_radio() {
                         eng.take_split_request()
                     } else {
                         None
@@ -10549,7 +10572,9 @@ impl RadioLoop {
                 )
             };
             // No retune toward a radio the handoff has not handed over — `rig` is the old one.
-            let can_retune = can_retune && !self.switch_unhanded;
+            // …nor toward one keyed at its own mic or paddle (`radio_keyed_at_the_radio`).
+            let can_retune =
+                can_retune && !self.switch_unhanded && !self.radio_keyed_at_the_radio();
             // …and not while the CAT link is DOWN: pushing a dial at a dead link is the retry
             // storm the give-ups were invented to stop, and it fed a give-up that outlived the
             // outage. The breaker owns recovery — its re-probe reads the rig, and the loop then
@@ -52127,29 +52152,74 @@ mod tests {
         );
     }
 
-    /// A terrestrial split at the radio loop: RX 14.025, TX 14.027, on a rigctld stub whose
-    /// dial (`f`, which an `F` write also moves) and PTT answer (`t`) the test moves. `ptt`: 0 off, 1 keyed, 2 no answer at all.
+    /// A terrestrial split at the radio loop, against a rigctld stub that behaves like a radio in
+    /// split: `f` answers the receive VFO, or the transmit VFO while the radio is keyed in split
+    /// (as an Icom does); `F` moves whichever of those `f` would answer, `I` moves the transmit
+    /// VFO, `S 1`/`S 0` turn split on and off. The test keys the radio at its own mic
+    /// ([`Self::key`]), turns its knob ([`Self::knob`]), and picks how `t` answers: 0 honestly
+    /// (the keyed state), 2 not at all.
     struct SplitScene {
         engine: Arc<Mutex<Engine>>,
         state: RadioLoop,
         backend: MockBackend,
         rig: Rig,
-        log: Arc<Mutex<Vec<String>>>,
-        dial: Arc<std::sync::atomic::AtomicU64>,
-        ptt: Arc<std::sync::atomic::AtomicU64>,
+        radio: Arc<SplitRadio>,
         tick: f64,
+    }
+
+    /// The radio behind [`SplitScene`]'s stub.
+    struct SplitRadio {
+        log: Mutex<Vec<String>>,
+        rx: std::sync::atomic::AtomicU64,
+        tx: std::sync::atomic::AtomicU64,
+        split: std::sync::atomic::AtomicBool,
+        keyed: std::sync::atomic::AtomicBool,
+        ptt: std::sync::atomic::AtomicU64,
+    }
+
+    impl SplitRadio {
+        fn answer(&self, l: &str) -> String {
+            use std::sync::atomic::Ordering::SeqCst;
+            self.log.lock().unwrap().push(l.to_string());
+            let on_tx = self.keyed.load(SeqCst) && self.split.load(SeqCst);
+            let vfo = if on_tx { &self.tx } else { &self.rx };
+            if let Some(hz) = l.strip_prefix("F ").and_then(|f| f.parse().ok()) {
+                vfo.store(hz, SeqCst);
+            }
+            if let Some(hz) = l.strip_prefix("I ").and_then(|f| f.parse().ok()) {
+                self.tx.store(hz, SeqCst);
+            }
+            if l.starts_with("S 1") {
+                self.split.store(true, SeqCst);
+            }
+            if l.starts_with("S 0") {
+                self.split.store(false, SeqCst);
+            }
+            if l == "f" {
+                format!("{}\n", vfo.load(SeqCst))
+            } else if l == "t" && self.ptt.load(SeqCst) == 0 {
+                format!("{}\n", u8::from(self.keyed.load(SeqCst)))
+            } else {
+                "RPRT 0\n".to_string()
+            }
+        }
     }
 
     impl SplitScene {
         fn new(ptt: u64) -> Self {
             use std::io::{BufRead, BufReader, Write};
-            use std::sync::atomic::{AtomicU64, Ordering};
+            use std::sync::atomic::{AtomicBool, AtomicU64};
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
-            let log = Arc::new(Mutex::new(Vec::<String>::new()));
-            let dial = Arc::new(AtomicU64::new(14_025_000));
-            let ptt = Arc::new(AtomicU64::new(ptt));
-            let (log2, dial2, ptt2) = (Arc::clone(&log), Arc::clone(&dial), Arc::clone(&ptt));
+            let radio = Arc::new(SplitRadio {
+                log: Mutex::new(Vec::new()),
+                rx: AtomicU64::new(14_025_000),
+                tx: AtomicU64::new(14_025_000),
+                split: AtomicBool::new(false),
+                keyed: AtomicBool::new(false),
+                ptt: AtomicU64::new(ptt),
+            });
+            let radio2 = Arc::clone(&radio);
             std::thread::spawn(move || {
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { break };
@@ -52162,20 +52232,7 @@ mod tests {
                             Ok(0) | Err(_) => break,
                             Ok(_) => {}
                         }
-                        let l = line.trim().to_string();
-                        log2.lock().unwrap().push(l.clone());
-                        let p = ptt2.load(Ordering::SeqCst);
-                        // A dial write moves the dial, as on a radio.
-                        if let Some(hz) = l.strip_prefix("F ").and_then(|f| f.parse().ok()) {
-                            dial2.store(hz, Ordering::SeqCst);
-                        }
-                        let reply = if l == "f" {
-                            format!("{}\n", dial2.load(Ordering::SeqCst))
-                        } else if l == "t" && p < 2 {
-                            format!("{p}\n")
-                        } else {
-                            "RPRT 0\n".to_string()
-                        };
+                        let reply = radio2.answer(line.trim());
                         if stream.write_all(reply.as_bytes()).is_err() {
                             break;
                         }
@@ -52187,9 +52244,7 @@ mod tests {
                 state: loop_state(),
                 backend: MockBackend::new(),
                 rig: Rig::rigctld(&addr),
-                log,
-                dial,
-                ptt,
+                radio,
                 tick: 0.0,
             };
             // The scene: the rig is on 14.025 (as a CAT open seeds it), then split goes up.
@@ -52200,11 +52255,12 @@ mod tests {
             assert_eq!(scene.dial_mhz(), 14.025, "scene: the dial followed the rig");
             assert_eq!(scene.split(), Some(14.027), "scene: split is up");
             assert!(
-                scene.traffic().iter().any(|l| l.starts_with("S 1")),
+                scene.radio.split.load(std::sync::atomic::Ordering::SeqCst)
+                    && scene.radio.tx.load(std::sync::atomic::Ordering::SeqCst) == 14_027_000,
                 "scene: the split reached the rig: {:?}",
                 scene.traffic()
             );
-            scene.log.lock().unwrap().clear();
+            scene.clear();
             scene
         }
         fn run(&mut self, n: usize) {
@@ -52229,20 +52285,38 @@ mod tests {
                     .unwrap();
             }
         }
-        /// The rig's dial reads `hz` from now on, and the wire log starts afresh.
-        fn rig_reads(&mut self, hz: u64) {
-            self.dial.store(hz, std::sync::atomic::Ordering::SeqCst);
-            self.log.lock().unwrap().clear();
+        /// The operator keys (or unkeys) the radio at its own mic or paddle.
+        fn key(&self, on: bool) {
+            self.radio
+                .keyed
+                .store(on, std::sync::atomic::Ordering::SeqCst);
+        }
+        /// The operator turns the radio's knob: the receive VFO moves.
+        fn knob(&self, hz: u64) {
+            self.radio.rx.store(hz, std::sync::atomic::Ordering::SeqCst);
         }
         fn rig_ptt(&self, p: u64) {
-            self.ptt.store(p, std::sync::atomic::Ordering::SeqCst);
+            self.radio.ptt.store(p, std::sync::atomic::Ordering::SeqCst);
+        }
+        fn rx_on_rig(&self) -> u64 {
+            self.radio.rx.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn clear(&self) {
+            self.radio.log.lock().unwrap().clear();
         }
         fn traffic(&self) -> Vec<String> {
-            self.log.lock().unwrap().clone()
+            self.radio.log.lock().unwrap().clone()
         }
         fn pushed(&self, hz: u64) -> bool {
             let f = format!("F {hz}");
             self.traffic().contains(&f)
+        }
+        /// Every write in the log: a dial, a split, a split TX dial or a mode.
+        fn writes(&self) -> Vec<String> {
+            self.traffic()
+                .into_iter()
+                .filter(|l| ["F ", "S ", "I ", "M "].iter().any(|w| l.starts_with(w)))
+                .collect()
         }
         fn dial_mhz(&self) -> f64 {
             self.engine.lock().unwrap().settings().dial_mhz
@@ -52268,7 +52342,7 @@ mod tests {
         // belief here is the receive VFO coming back.
         let mut s = SplitScene::new(2);
 
-        s.rig_reads(14_027_000);
+        s.key(true);
         s.run(8);
         let keyed = s.traffic();
         assert!(
@@ -52282,27 +52356,22 @@ mod tests {
              knob QSY: the split stands"
         );
         assert!(
-            !keyed.iter().any(|l| l.starts_with("S 0")),
-            "nothing hands the rig back to simplex mid-over: {keyed:?}"
+            s.writes().is_empty(),
+            "nothing is written to the keyed rig: {keyed:?}"
         );
         assert_eq!(s.dial_mhz(), 14.025, "the receive dial is not moved");
-        assert!(
-            !keyed.iter().any(|l| l.starts_with("F ")),
-            "and no dial goes out at the rig's selected VFO, which while keyed is the \
-             transmit one: {keyed:?}"
-        );
         assert!(s.inferred_keyed(), "the reading is taken as the rig keyed");
 
         // ---- UNKEY: the rig reports its receive VFO again. ----
-        s.rig_reads(14_025_000);
+        s.clear();
+        s.key(false);
         s.run(8);
-        let back = s.traffic();
         assert_eq!(
             s.split(),
             Some(14.027),
             "the receive VFO coming back is no QSY"
         );
-        assert!(!back.iter().any(|l| l.starts_with("S 0")), "{back:?}");
+        assert!(s.writes().is_empty(), "{:?}", s.traffic());
         assert_eq!(s.dial_mhz(), 14.025);
         assert!(
             !s.inferred_keyed(),
@@ -52311,7 +52380,8 @@ mod tests {
 
         // ---- POSITIVE CONTROL: a real knob turn, away from both frequencies, is a QSY and
         // clears the split exactly as before. ----
-        s.rig_reads(14_030_000);
+        s.clear();
+        s.knob(14_030_000);
         s.run(8);
         assert_eq!(s.dial_mhz(), 14.030, "control: the dial follows the knob");
         assert_eq!(
@@ -52330,25 +52400,18 @@ mod tests {
     fn a_real_over_keyed_at_the_radio_keeps_the_split_and_pushes_nothing_while_keyed() {
         // The same over on a rig whose PTT read answers: keyed, then unkeyed.
         let mut s = SplitScene::new(0);
-        s.rig_ptt(1);
-        s.rig_reads(14_027_000);
-        s.run(8);
-        let keyed = s.traffic();
-        assert!(
-            !keyed
-                .iter()
-                .any(|l| l.starts_with("F ") || l.starts_with("S 0")),
-            "nothing goes out at a keyed rig: {keyed:?}"
-        );
-        assert_eq!(s.split(), Some(14.027));
-        s.rig_ptt(0);
-        s.rig_reads(14_025_000);
+        s.key(true);
         s.run(8);
         assert!(
-            !s.traffic().iter().any(|l| l.starts_with("S 0")),
-            "{:?}",
+            s.writes().is_empty(),
+            "nothing goes out at a keyed rig: {:?}",
             s.traffic()
         );
+        assert_eq!(s.split(), Some(14.027));
+        s.clear();
+        s.key(false);
+        s.run(8);
+        assert!(s.writes().is_empty(), "{:?}", s.traffic());
         assert_eq!(
             s.split(),
             Some(14.027),
@@ -52363,7 +52426,7 @@ mod tests {
         // A few hertz off the receive dial is the operator's hand on the knob, not the receive
         // VFO reported back: the dial follows it, and nothing pushes the old dial at the rig.
         let mut s = SplitScene::new(0);
-        s.rig_reads(14_025_005);
+        s.knob(14_025_005);
         s.run(10);
         assert!(
             !s.pushed(14_025_000),
@@ -52376,10 +52439,11 @@ mod tests {
 
     #[test]
     fn a_knob_turned_onto_the_split_tx_frequency_is_a_knob_move_once_the_ptt_says_unkeyed() {
-        // The one reading the frequency alone cannot tell from a keyed rig. The radio's PTT read
-        // can: a fresh "not transmitting" after it makes the TX frequency a knob turned onto it.
+        // The one reading the frequency alone cannot tell from a keyed rig. The radio's PTT reads
+        // can: "not transmitting" before it and after it make the TX frequency a knob turned
+        // onto it.
         let mut s = SplitScene::new(0);
-        s.rig_reads(14_027_000);
+        s.knob(14_027_000);
         s.run(10);
         assert!(
             !s.pushed(14_025_000),
@@ -52388,6 +52452,11 @@ mod tests {
         );
         assert_eq!(s.dial_mhz(), 14.027, "the dial follows the knob");
         assert!(
+            !s.pushed(14_027_000),
+            "and nothing is written to a rig that is already there: {:?}",
+            s.traffic()
+        );
+        assert!(
             !s.inferred_keyed(),
             "the PTT read released the keyed belief"
         );
@@ -52395,31 +52464,54 @@ mod tests {
     }
 
     #[test]
-    fn an_app_retune_mid_over_sends_no_dial_to_the_keyed_rig() {
-        // Clicking a spot while the radio is keyed at its own mic: the rig's selected VFO is the
-        // transmit one, so the new dial must wait for the unkey. The keyed belief read off the
-        // frequency is what holds it (this stub never answers `t`).
-        let mut s = SplitScene::new(2);
-        s.rig_reads(14_027_000);
-        s.run(2);
-        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
-        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
-        s.log.lock().unwrap().clear();
-        s.run(5);
-        assert!(
-            !s.traffic().iter().any(|l| l.starts_with("F ")),
-            "no dial goes out at the keyed rig's transmit VFO: {:?}",
-            s.traffic()
-        );
+    fn an_app_retune_mid_over_writes_nothing_to_the_keyed_rig_and_goes_out_after_the_unkey() {
+        // A spot clicked while the radio is keyed at its own mic. The retune turns split off
+        // and moves the dial, and NONE of it may reach the keyed rig: not the dial (its selected
+        // VFO is the transmit one), and not the split off either. Sent mid-over, `S 0` makes the
+        // keyed radio simplex, its dial read then answers the receive VFO as if it had unkeyed,
+        // and the new dial followed straight onto the transmitting rig. After the unkey all of
+        // it goes out, and the receive VFO coming back at the OLD dial is not a knob turned
+        // back to it. With the PTT read answering, and without it.
+        for ptt in [0, 2] {
+            let mut s = SplitScene::new(ptt);
+            s.key(true);
+            s.run(3);
+            assert!(
+                s.inferred_keyed(),
+                "ptt {ptt}: scene: the rig is taken as keyed"
+            );
+            s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+            s.clear();
+            s.run(8);
+            assert!(
+                s.writes().is_empty(),
+                "ptt {ptt}: nothing is written to the keyed rig: {:?}",
+                s.traffic()
+            );
+            s.key(false);
+            s.run(8);
+            assert_eq!(s.dial_mhz(), 14.030, "ptt {ptt}: the retune is not undone");
+            assert!(
+                s.traffic().iter().any(|l| l.starts_with("S 0")) && s.pushed(14_030_000),
+                "ptt {ptt}: and it reaches the rig once it is receiving: {:?}",
+                s.traffic()
+            );
+            assert_eq!(
+                s.rx_on_rig(),
+                14_030_000,
+                "ptt {ptt}: the rig is on the new dial"
+            );
+        }
     }
 
     #[test]
     fn a_ptt_off_read_after_a_split_tx_reading_reads_the_dial_at_once() {
         // The knob arm speaks only for the reading right after the PTT read, so that reading is
         // taken on the very next tick, not up to a dial interval later when the rig may have
-        // keyed again. At the loop's real 20 ms tick.
+        // keyed again. At the loop's real 20 ms tick. The knob is on the TX frequency and the
+        // PTT read is silent until the test lets it answer.
         let mut s = SplitScene::new(2);
-        s.rig_reads(14_027_000);
+        s.knob(14_027_000);
         s.run(4);
         assert!(
             s.inferred_keyed(),
@@ -52431,7 +52523,7 @@ mod tests {
         s.state.last_freq_poll = t1 - 20.0;
         s.state.last_rig_poll = t1;
         s.state.last_ptt_poll = t1 - RIG_PTT_POLL_MS;
-        s.log.lock().unwrap().clear();
+        s.clear();
         s.run_every(1, 20.0);
         assert!(
             s.traffic().iter().any(|l| l == "t"),
@@ -52439,7 +52531,7 @@ mod tests {
             s.traffic()
         );
         assert!(!s.inferred_keyed(), "scene: and released the belief");
-        s.log.lock().unwrap().clear();
+        s.clear();
         s.run_every(1, 20.0);
         assert!(
             s.traffic().iter().any(|l| l == "f"),
@@ -52452,49 +52544,23 @@ mod tests {
     #[test]
     fn back_to_back_overs_keyed_at_the_radio_keep_the_split() {
         // Short overs with short gaps, keyed at the radio's own mic or paddle, at the loop's
-        // real 20 ms tick: 300 ms keyed (the rig reads its TX VFO and its PTT says 1), 300 ms
-        // receiving (RX VFO, PTT 0). A PTT read of 0 at the very end of a gap, then the dial read
-        // after it landing in the next over, read the over's TX VFO as a knob turned onto it,
-        // and split went off at a keyed rig.
+        // real 20 ms tick: 300 ms keyed, 300 ms receiving, the PTT read answering. A PTT read
+        // of 0 at the very end of a gap, then the dial read after it landing in the next over,
+        // read the over's TX VFO as a knob turned onto it, and split went off at a keyed rig.
         let mut s = SplitScene::new(0);
         for over in 0..8 {
-            s.rig_ptt(1);
-            s.dial
-                .store(14_027_000, std::sync::atomic::Ordering::SeqCst);
+            s.key(true);
             s.run_every(15, 20.0);
-            s.rig_ptt(0);
-            s.dial
-                .store(14_025_000, std::sync::atomic::Ordering::SeqCst);
+            s.key(false);
             s.run_every(15, 20.0);
             assert_eq!(s.split(), Some(14.027), "over {over}: the split stands");
         }
         assert!(
-            !s.traffic().iter().any(|l| l.starts_with("S 0")),
-            "split never goes off at the rig: {:?}",
-            s.traffic()
+            s.writes().is_empty(),
+            "nothing is written to the radio: {:?}",
+            s.writes()
         );
         assert_eq!(s.dial_mhz(), 14.025, "and the receive dial never moved");
-    }
-
-    #[test]
-    fn an_app_retune_mid_over_goes_out_after_the_unkey() {
-        // A spot clicked while the radio is keyed at its own mic: the new dial waits for the
-        // unkey (the test above), and then it goes out. The receive VFO coming back is still
-        // at the OLD dial, which is not a knob turned back to it.
-        let mut s = SplitScene::new(2);
-        s.rig_reads(14_027_000);
-        s.run(2);
-        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
-        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
-        s.run(3);
-        s.rig_reads(14_025_000);
-        s.run(5);
-        assert_eq!(s.dial_mhz(), 14.030, "the retune is not undone");
-        assert!(
-            s.pushed(14_030_000),
-            "and it reaches the rig once it is receiving: {:?}",
-            s.traffic()
-        );
     }
 
     #[test]
@@ -52502,7 +52568,7 @@ mod tests {
         // A belief read off the frequency must not outlive the link that gave it: it holds the
         // CAT rebuild off, which waits for an unkeyed rig.
         let mut s = SplitScene::new(2);
-        s.rig_reads(14_027_000);
+        s.key(true);
         s.run(4);
         assert!(
             s.inferred_keyed(),
