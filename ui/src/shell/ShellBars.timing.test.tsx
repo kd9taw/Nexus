@@ -266,7 +266,7 @@ describe('the edit bar stands over the section tabs’ own box', () => {
     const { row } = bars('logbook')
     edit()
     const bar = row.querySelector<HTMLElement>('.shell-edit')!
-    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Use at every size', 'Undo', 'Redo', 'Revert', 'Done'])
+    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Use at every size', '＋ Add panel', 'Undo', 'Redo', 'Revert', 'Done'])
     const seen: string[] = []
     const onKey = (e: KeyboardEvent) => seen.push(e.key)
     window.addEventListener('keydown', onKey)

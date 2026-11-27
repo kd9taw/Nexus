@@ -18,6 +18,8 @@
 //   · CHANGES ARE SAVED AS THEY ARE MADE. Leaving asks nothing. Undo and Redo walk the steps of this visit; Revert
 //     puts the board back as edit mode found it, as one more step. A board switched from under edit mode (a line's
 //     Undo, another window's delete) starts the steps again from the board now on screen.
+//   · THE PALETTE LISTS EXACTLY WHAT THE BOARD MAY HOLD (`paletteFor`), and adding from it is the engine's `addWidget`
+//     through the same one way a board changes here: on the air it is refused, and the palette closes with a lock.
 //   · IT ENDS WHEN THE SCREEN GOES. The board control that hosts it leaving the screen (an area click, a rig mode
 //     change) ends edit mode; the keyboard goes back to the control that started it on Done.
 //   · IT KEYS NOTHING. No import here reaches a transmit command.
@@ -25,6 +27,7 @@ import { useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { pushToast } from '../toast'
 import {
+  addWidget,
   pushEdit,
   redoEdit,
   removeWidget,
@@ -33,6 +36,7 @@ import {
   restoreBoard,
   revertEdits,
   setHeadFill,
+  setWidgetOptions,
   startHistory,
   undoEdit,
   useEverywhere,
@@ -41,13 +45,14 @@ import {
   type EditRefusal,
   type EditResult,
 } from '../features/boards/boardEdit'
-import { setBoardEditApi, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
+import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type OptionView, type PaletteEntry } from '../features/boards/boardEditMode'
 import type { BoardTier } from '../features/boards/boardGrid'
-import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import { clampOption, isFactoryBoardId, widgetAllowed, type Board } from '../features/boards/boardSchema'
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
 import type { HomeId } from '../features/boards/homes'
 import { placeLock, subscribePlaceLocks, type BoardLock } from '../features/widgets/boardLocks'
-import { widgetById } from '../features/widgets/registry'
+import { WIDGET_GROUPS, WIDGET_GROUP_LABEL } from '../features/widgets/palette'
+import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
 import { BOARD_UNDO_MS, boardEditContext, editOwnBoard, lockedReason, makeOwnBoard, refuseLocked } from './boardActions'
 
 /** What the screen that draws a place tells edit mode about it (the board control's own props). */
@@ -78,6 +83,8 @@ export interface BoardEditSession {
   lock: BoardLock
   /** The live region's line, and a count that makes a repeated line a new one. */
   said: { text: string; n: number }
+  /** The palette (＋ Add panel) is open. */
+  palette: boolean
 }
 
 let session: BoardEditSession | null = null
@@ -87,6 +94,8 @@ const hosts = new Map<string, BoardEditHost>()
 const listeners = new Set<() => void>()
 
 const nameOf = (widget: string): string => widgetById(widget)?.title ?? widget
+/** A placement's name: its widget's, whatever key it stands under on the board. */
+const nameOfKey = (s: BoardEditSession, key: string): string => nameOf(itemsOf(hosts.get(s.place)?.current).find((i) => i.key === key)?.widget ?? key)
 
 function publish(): void {
   const s = session
@@ -98,14 +107,17 @@ function publish(): void {
         nameOf,
         select: selectInBoardEdit,
         remove: removeInBoardEdit,
-        widen: (key, units, at) => void change((b, ctx) => resizeColumnOf(b, key, units, ctx, at.tier, at.region), at, () => (units > 0 ? t('boardEdit.said.wider', { name: nameOf(key) }) : t('boardEdit.said.narrower', { name: nameOf(key) }))),
-        heighten: (key, steps, at) => void change((b, ctx) => resizeStack(b, key, steps, ctx, at.tier, at.region), at, () => (steps > 0 ? t('boardEdit.said.taller', { name: nameOf(key) }) : t('boardEdit.said.shorter', { name: nameOf(key) }))),
+        widen: (key, units, at) => void change((b, ctx) => resizeColumnOf(b, key, units, ctx, at.tier, at.region), at, () => (units > 0 ? t('boardEdit.said.wider', { name: nameOfKey(s, key) }) : t('boardEdit.said.narrower', { name: nameOfKey(s, key) }))),
+        heighten: (key, steps, at) => void change((b, ctx) => resizeStack(b, key, steps, ctx, at.tier, at.region), at, () => (steps > 0 ? t('boardEdit.said.taller', { name: nameOfKey(s, key) }) : t('boardEdit.said.shorter', { name: nameOfKey(s, key) }))),
         headFill: (tier, em) => void change((b, ctx) => setHeadFill(b, tier, em, ctx), undefined, () => t('boardEdit.said.head')),
         undo: undoBoardEdit,
         redo: redoBoardEdit,
         arranging: (tier) => {
           if (session && session.tier !== tier) set({ ...session, tier })
         },
+        palette: { open: s.palette, entries: paletteEntries(s), close: () => setBoardPalette(false), add: addInBoardEdit, find: (widget) => selectInBoardEdit(keyOfWidget(s, widget)) },
+        optionsOf: (key) => optionsOf(s, key),
+        setOption: (key, option, value) => void change((b, ctx) => setWidgetOptions(b, key, { [option]: value }, ctx), undefined, () => t('boardEdit.said.option', { name: nameOfKey(s, key) })),
       }
     : null
   setBoardEditApi(api)
@@ -119,6 +131,38 @@ function set(next: BoardEditSession | null): void {
 
 function say(text: string): void {
   if (session) set({ ...session, said: { text, n: session.said.n + 1 } })
+}
+
+/** The board on screen in the place being edited. */
+const boardOf = (s: BoardEditSession): Board | undefined => hosts.get(s.place)?.current
+const itemsOf = (b: Board | undefined) => (b ? [...Object.values(b.layouts), ...Object.values(b.head ?? {})].flatMap((l) => l.cells.flatMap((c) => c.items)) : [])
+const widgetOfKey = (s: BoardEditSession, key: string): string | undefined => itemsOf(boardOf(s)).find((i) => i.key === key)?.widget
+const keyOfWidget = (s: BoardEditSession, widget: string): string | null => itemsOf(boardOf(s)).find((i) => i.widget === widget)?.key ?? null
+
+/**
+ * WHAT THE PALETTE LISTS: every widget the board being edited may hold, and nothing else. The one rule is the
+ * engine's own (boardSchema `widgetAllowed`, and a widget bound to other homes left out), so the list is exactly what
+ * `addWidget` would take: a mode's own panels and the shared ones on its board, never another mode's, and on a free
+ * board nothing that transmits. Grouped in the palette's order, by name inside a group.
+ */
+export function paletteFor(frame: FrameId, home: string, board: Board | undefined): PaletteEntry[] {
+  const on = new Set(itemsOf(board).map((i) => i.widget))
+  return WIDGETS.filter((w) => {
+    const spec = WIDGET_CATALOG.get(w.id)
+    return spec != null && widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
+  })
+    .map((w) => ({ id: w.id, name: w.title, describe: w.describe, group: w.group, groupLabel: WIDGET_GROUP_LABEL[w.group](), role: w.role, on: on.has(w.id) && !WIDGET_CATALOG.get(w.id)?.multiple }))
+    .sort((a, b) => WIDGET_GROUPS.indexOf(a.group) - WIDGET_GROUPS.indexOf(b.group) || a.name.localeCompare(b.name))
+}
+
+const paletteEntries = (s: BoardEditSession): PaletteEntry[] => (s.palette ? paletteFor(s.frame, s.home, boardOf(s)) : [])
+
+/** A placement's options with the values its board holds now. */
+function optionsOf(s: BoardEditSession, key: string): OptionView[] {
+  const widget = widgetOfKey(s, key)
+  const entry = widget ? widgetById(widget) : undefined
+  const stored = boardOf(s)?.settings?.[key] ?? {}
+  return (entry?.options ?? []).map(({ label, ...spec }) => ({ ...spec, label: label(), value: (clampOption(spec, stored[spec.key]) ?? spec.default) as never }))
 }
 
 /** A refusal in the operator's words. */
@@ -136,6 +180,10 @@ function refusalLine(reason: EditRefusal): string {
       return t('boardEdit.refused.head')
     case 'unchanged':
       return t('boardEdit.refused.unchanged')
+    case 'full':
+      return t('boardEdit.refused.full')
+    case 'copy':
+      return t('boardEdit.refused.copy')
     default:
       return t('boardEdit.refused.other')
   }
@@ -145,7 +193,8 @@ function refusalLine(reason: EditRefusal): string {
 subscribePlaceLocks(() => {
   if (!session) return
   const lock = placeLock(session.place)
-  if (lock !== session.lock) set({ ...session, lock, said: lock ? { text: lock === 'air' ? t('boardEdit.paused.air') : lockedReason(lock), n: session.said.n + 1 } : session.said })
+  // (The palette closes with a lock: nothing it offers could be applied.)
+  if (lock !== session.lock) set({ ...session, lock, palette: lock ? false : session.palette, said: lock ? { text: lock === 'air' ? t('boardEdit.paused.air') : lockedReason(lock), n: session.said.n + 1 } : session.said })
 })
 
 /**
@@ -234,6 +283,23 @@ export function useArrangementEverywhere(): void {
   change((b, ctx) => useEverywhere(b, tier, ctx), undefined, () => t('boardEdit.said.everySize'))
 }
 
+/** Open or close the palette. Not opened while nothing can be applied (on the air, a contest's lock). */
+export function setBoardPalette(open: boolean): void {
+  const s = session
+  if (!s || s.palette === open) return
+  if (open) {
+    const lock = placeLock(s.place)
+    if (lock) return refuseLocked(lock)
+  }
+  set({ ...s, palette: open })
+}
+
+/** Put a widget on the board being edited, at its default place (the palette's ＋ and Enter), and select it. */
+export function addInBoardEdit(widget: string): void {
+  const done = change((b, ctx) => addWidget(b, widget, ctx, 'canvas'), undefined, () => t('boardEdit.said.added', { name: nameOf(widget) }))
+  if (done && session) set({ ...session, selected: itemsOf(done).find((i) => i.widget === widget)?.key ?? null })
+}
+
 export function selectInBoardEdit(key: string | null): void {
   if (session && session.selected !== key) set({ ...session, selected: key })
 }
@@ -243,7 +309,7 @@ export function removeInBoardEdit(key: string): void {
   const s = session
   const host = s ? hosts.get(s.place) : undefined
   if (!s || !host) return
-  const name = nameOf(key)
+  const name = nameOfKey(s, key)
   const wasFactory = isFactoryBoardId(host.current.id)
   let before: Board | null = null
   const after = change(
@@ -277,9 +343,13 @@ export function removeInBoardEdit(key: string): void {
 
 /** The board control's side: what its place shows now. Told on every render of it. */
 export function setBoardEditHost(host: BoardEditHost): void {
+  const was = hosts.get(host.place)?.current
   hosts.set(host.place, host)
   const s = session
   if (!s || s.place !== host.place) return
+  // What the layer is told of the board (what the palette marks as on it, a placement's options) is read off the
+  // board on screen: said again when that board is another object.
+  if (was !== host.current && host.current.id === s.boardId && host.current.name === s.name) return publish()
   // The board changed under edit mode by another hand (a line's Undo, a delete, a pick in another window): the steps
   // begin again from the board now on screen.
   if (host.current.id !== s.boardId) set({ ...s, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null })
@@ -343,7 +413,7 @@ export function enterBoardEdit(place: string, from?: HTMLElement | null): boolea
     return false
   }
   returnTo = from ?? null
-  set({ place, home: host.home, frame: host.current.frame, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null, tier: null, lock: null, said: { text: t('boardEdit.said.entered'), n: 1 } })
+  set({ place, home: host.home, frame: host.current.frame, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null, tier: null, lock: null, said: { text: t('boardEdit.said.entered'), n: 1 }, palette: false })
   return true
 }
 

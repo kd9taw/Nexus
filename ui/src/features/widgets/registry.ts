@@ -80,6 +80,7 @@ import { paneById } from '../../components/connect/panes'
 import { paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { boardCatalog, specRefusal, type BoardCatalog, type BoardWidgetSpec } from '../boards/boardSchema'
 import type { FrameId } from '../boards/frames'
+import { BOX_OPTIONS, NO_OPTIONS, WIDGET_PALETTE, type WidgetGroup, type WidgetOption } from './palette'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
 import { COCKPIT_WIDGETS, type CockpitWidgetDef, type CockpitWidgetProps, type WidgetLinks } from './cockpitWidgets'
 import { PLACEABLE, manifestIndex, matchesManifest, type PlaceableEntry } from './placeable.manifest'
@@ -170,6 +171,12 @@ interface WidgetBase {
   readonly leads?: true
   /** Never taken off a board (boardSchema `BoardWidgetSpec.permanent`). */
   readonly permanent?: true
+  /** The palette's group for it, and the one line that says what it is (features/widgets/palette). */
+  readonly group: WidgetGroup
+  readonly describe: string
+  /** Its per-placement options (features/widgets/palette): the text size for a widget drawn in the shared box
+   *  frame, none for one that draws itself. */
+  readonly options: readonly WidgetOption[]
 }
 
 /** A Conditions box, drawn through the box body. */
@@ -201,6 +208,18 @@ export type BoxWidgetEntry = Extract<WidgetEntry, { source: 'box' }>
 /** Every shared widget links to both selection values, through its pane context. */
 const BOTH_LINKS: WidgetLinks = Object.freeze({ reads: Object.freeze(['station', 'band'] as const), publishes: Object.freeze(['station', 'band'] as const) })
 
+/** A widget's palette row as its entry carries it. An id with no row (a test's own list) is filed last, with no
+ *  line: the registry's test holds that no real entry is. */
+function paletteOf(id: string): { readonly group: WidgetGroup; readonly describe: string } {
+  const row = WIDGET_PALETTE[id]
+  return {
+    group: row?.group ?? 'station',
+    get describe() {
+      return row?.describe() ?? ''
+    },
+  }
+}
+
 function fromSharedPane(e: SharedPane): WidgetEntry {
   const role = e.role === 'fill' ? ({ role: 'fill', weight: e.weight } as const) : ({ role: 'content' } as const)
   const floor = paneRoleStyle(role.role === 'fill' ? { weight: role.weight } : { fit: 'content' }).minHeight
@@ -218,6 +237,8 @@ function fromSharedPane(e: SharedPane): WidgetEntry {
     frames: 'any',
     links: BOTH_LINKS,
     defaults: WIDGET_DEFAULT_SETTINGS,
+    ...paletteOf(e.id),
+    options: BOX_OPTIONS,
     ...role,
   } as const
   return entry
@@ -243,6 +264,10 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     links: d.links,
     defaults: d.defaults,
     component: d.component,
+    ...paletteOf(d.id),
+    // A cockpit entry with no element of its own behind it (a self-fed widget) is drawn in the shared box frame too,
+    // but its words are its component's own: no option until it declares one.
+    options: NO_OPTIONS,
     ...(d.ownFrame ? { ownFrame: true as const } : {}),
     ...(d.head ? { head: true as const } : {}),
     ...(d.homes ? { homes: d.homes } : {}),
@@ -268,6 +293,8 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.homes ? { homes: w.homes } : {}),
     ...(w.leads ? { leads: true } : {}),
     ...(w.permanent ? { permanent: true } : {}),
+    // What the engine clamps a placement's stored record by: the declaration without its name.
+    options: w.options.map(({ label: _label, ...spec }) => spec),
   }
 }
 

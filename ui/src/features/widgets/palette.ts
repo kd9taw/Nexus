@@ -1,0 +1,154 @@
+// WHAT THE PALETTE SAYS OF EACH WIDGET, AND WHAT A PLACEMENT MAY BE SET TO — one row per registry entry: the group it
+// is listed under when a panel is added to a board, the one line that says what it is, and its per-placement options.
+// Data only: nothing here draws, and nothing here decides where a widget may stand (that is the catalogue's `frames`,
+// `homes` and `transmits`, read by features/boards/boardSchema `widgetAllowed`).
+//
+// WHAT IT GUARANTEES
+//   · EVERY REGISTRY ENTRY HAS A ROW, AND EVERY ROW AN ENTRY. The registry refuses, at import, an entry with no row
+//     here (features/widgets/registry), and its test holds the two lists equal: a widget cannot reach the palette
+//     with no group or no line, and a row cannot outlive its widget.
+//   · A GROUP IS ONE OF A FIXED LIST, in the order the palette shows them.
+//   · AN OPTION IS DECLARED, NEVER GUESSED. A placement's options are the ones its entry lists, each with its kind, its
+//     default and its range or choices; what a board stores for a placement is clamped to that list wherever a board
+//     is read (features/boards/boardSchema), so a key no entry declares is dropped and a value out of range is brought
+//     in. Only an option declared `portable` is written to an exported file.
+//   · THE TEXT SIZE IS THE BOXES' OWN (80 to 160 %, the A− / A+ of a Conditions box): offered on the widgets drawn in
+//     the shared box frame, which is what reads it (features/widgets/WidgetView). A cockpit's own pane draws its own
+//     words and declares no option until it has one that works.
+import { t } from '../../i18n'
+import type { BoardOptionSpec } from '../boards/boardSchema'
+
+/** The palette's groups, in the order they are listed. */
+export const WIDGET_GROUPS = ['radio', 'mode', 'contact', 'conditions', 'station'] as const
+export type WidgetGroup = (typeof WIDGET_GROUPS)[number]
+
+/** Each group's heading. Literal keys, resolved when read. */
+export const WIDGET_GROUP_LABEL: Record<WidgetGroup, () => string> = {
+  radio: () => t('palette.group.radio'),
+  mode: () => t('palette.group.mode'),
+  contact: () => t('palette.group.contact'),
+  conditions: () => t('palette.group.conditions'),
+  station: () => t('palette.group.station'),
+}
+
+/** A per-placement option as the registry declares it: what the board engine clamps by, and its name. */
+export type WidgetOption = BoardOptionSpec & { readonly label: () => string }
+
+/** The text size of a placement drawn in the shared box frame. */
+export const TEXT_SIZE_OPTION: WidgetOption = Object.freeze({ key: 'textScale', kind: 'scale', default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true, label: () => t('palette.option.textSize') })
+
+/** The options of a widget drawn in the shared box frame, and of one that draws itself. */
+export const BOX_OPTIONS: readonly WidgetOption[] = Object.freeze([TEXT_SIZE_OPTION])
+export const NO_OPTIONS: readonly WidgetOption[] = Object.freeze([])
+
+export interface PaletteRow {
+  readonly group: WidgetGroup
+  /** One line that says what the widget is, in the language now. */
+  readonly describe: () => string
+}
+
+/** Every registry entry's row (see the header). */
+export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
+  radioLine: { group: 'radio', describe: () => t('palette.describe.radioLine') },
+  waterfall: { group: 'radio', describe: () => t('palette.describe.waterfall') },
+  rfScope: { group: 'radio', describe: () => t('palette.describe.rfScope') },
+  callRoster: { group: 'mode', describe: () => t('palette.describe.callRoster') },
+  bandActivity: { group: 'mode', describe: () => t('palette.describe.bandActivity') },
+  rxfreq: { group: 'mode', describe: () => t('palette.describe.rxfreq') },
+  neededBand: { group: 'mode', describe: () => t('palette.describe.neededBand') },
+  stations: { group: 'mode', describe: () => t('palette.describe.stations') },
+  recall: { group: 'contact', describe: () => t('palette.describe.recall') },
+  stats: { group: 'contact', describe: () => t('palette.describe.stats') },
+  recent: { group: 'contact', describe: () => t('palette.describe.recent') },
+  txMetersPane: { group: 'radio', describe: () => t('palette.describe.txMetersPane') },
+  conditionsMap: { group: 'conditions', describe: () => t('palette.describe.conditionsMap') },
+  neededTable: { group: 'contact', describe: () => t('palette.describe.neededTable') },
+  spotsTable: { group: 'contact', describe: () => t('palette.describe.spotsTable') },
+  bandMap: { group: 'radio', describe: () => t('palette.describe.bandMap') },
+  otaHunt: { group: 'contact', describe: () => t('palette.describe.otaHunt') },
+  otaActivate: { group: 'contact', describe: () => t('palette.describe.otaActivate') },
+  satSchedule: { group: 'station', describe: () => t('palette.describe.satSchedule') },
+  satPass: { group: 'station', describe: () => t('palette.describe.satPass') },
+  satRadio: { group: 'station', describe: () => t('palette.describe.satRadio') },
+  satLog: { group: 'contact', describe: () => t('palette.describe.satLog') },
+  satBirds: { group: 'station', describe: () => t('palette.describe.satBirds') },
+  satGlobe: { group: 'station', describe: () => t('palette.describe.satGlobe') },
+  meterNeedle: { group: 'radio', describe: () => t('palette.describe.meterNeedle') },
+  meterBars: { group: 'radio', describe: () => t('palette.describe.meterBars') },
+  filterShape: { group: 'radio', describe: () => t('palette.describe.filterShape') },
+  bandPlan: { group: 'radio', describe: () => t('palette.describe.bandPlan') },
+  bandGrid: { group: 'radio', describe: () => t('palette.describe.bandGrid') },
+  modeGrid: { group: 'radio', describe: () => t('palette.describe.modeGrid') },
+  vfoA: { group: 'radio', describe: () => t('palette.describe.vfoA') },
+  vfoB: { group: 'radio', describe: () => t('palette.describe.vfoB') },
+  tuning: { group: 'radio', describe: () => t('palette.describe.tuning') },
+  filterDsp: { group: 'radio', describe: () => t('palette.describe.filterDsp') },
+  levels: { group: 'radio', describe: () => t('palette.describe.levels') },
+  contact: { group: 'contact', describe: () => t('palette.describe.contact') },
+  lastContacts: { group: 'contact', describe: () => t('palette.describe.lastContacts') },
+  radioHead: { group: 'radio', describe: () => t('palette.describe.radioHead') },
+  radioScope: { group: 'radio', describe: () => t('palette.describe.radioScope') },
+  bandSpots: { group: 'mode', describe: () => t('palette.describe.bandSpots') },
+  spots: { group: 'contact', describe: () => t('palette.describe.spots') },
+  needed: { group: 'contact', describe: () => t('palette.describe.needed') },
+  rigscope: { group: 'radio', describe: () => t('palette.describe.rigscope') },
+  freedv: { group: 'mode', describe: () => t('palette.describe.freedv') },
+  decode: { group: 'mode', describe: () => t('palette.describe.decode') },
+  sent: { group: 'mode', describe: () => t('palette.describe.sent') },
+  copilot: { group: 'mode', describe: () => t('palette.describe.copilot') },
+  cockpitBoxes: { group: 'conditions', describe: () => t('palette.describe.cockpitBoxes') },
+  compass: { group: 'station', describe: () => t('palette.describe.compass') },
+  rttyStream: { group: 'mode', describe: () => t('palette.describe.rttyStream') },
+  rttyTuning: { group: 'mode', describe: () => t('palette.describe.rttyTuning') },
+  pskStream: { group: 'mode', describe: () => t('palette.describe.pskStream') },
+  jttyAll: { group: 'mode', describe: () => t('palette.describe.jttyAll') },
+  jttyQso: { group: 'mode', describe: () => t('palette.describe.jttyQso') },
+  tempoStations: { group: 'mode', describe: () => t('palette.describe.tempoStations') },
+  tempoConversation: { group: 'mode', describe: () => t('palette.describe.tempoConversation') },
+  tempoBandActivity: { group: 'mode', describe: () => t('palette.describe.tempoBandActivity') },
+  sstvReceive: { group: 'mode', describe: () => t('palette.describe.sstvReceive') },
+  sstvGallery: { group: 'mode', describe: () => t('palette.describe.sstvGallery') },
+  sstvComposer: { group: 'mode', describe: () => t('palette.describe.sstvComposer') },
+  aprsMap: { group: 'mode', describe: () => t('palette.describe.aprsMap') },
+  aprsStations: { group: 'mode', describe: () => t('palette.describe.aprsStations') },
+  aprsMessages: { group: 'mode', describe: () => t('palette.describe.aprsMessages') },
+  aprsStationCard: { group: 'mode', describe: () => t('palette.describe.aprsStationCard') },
+  js8Rx: { group: 'mode', describe: () => t('palette.describe.js8Rx') },
+  js8Band: { group: 'mode', describe: () => t('palette.describe.js8Band') },
+  js8Stations: { group: 'mode', describe: () => t('palette.describe.js8Stations') },
+  js8Inbox: { group: 'mode', describe: () => t('palette.describe.js8Inbox') },
+  advisory: { group: 'conditions', describe: () => t('palette.describe.advisory') },
+  bandAdvisor: { group: 'conditions', describe: () => t('palette.describe.bandAdvisor') },
+  selection: { group: 'contact', describe: () => t('palette.describe.selection') },
+  outlook: { group: 'conditions', describe: () => t('palette.describe.outlook') },
+  openings: { group: 'conditions', describe: () => t('palette.describe.openings') },
+  openingsLog: { group: 'conditions', describe: () => t('palette.describe.openingsLog') },
+  spacewx: { group: 'conditions', describe: () => t('palette.describe.spacewx') },
+  getout: { group: 'conditions', describe: () => t('palette.describe.getout') },
+  bestband: { group: 'conditions', describe: () => t('palette.describe.bestband') },
+  activityMatrix: { group: 'conditions', describe: () => t('palette.describe.activityMatrix') },
+  beacons: { group: 'conditions', describe: () => t('palette.describe.beacons') },
+  insights: { group: 'conditions', describe: () => t('palette.describe.insights') },
+  chase: { group: 'contact', describe: () => t('palette.describe.chase') },
+  greyline: { group: 'conditions', describe: () => t('palette.describe.greyline') },
+  bandHours: { group: 'conditions', describe: () => t('palette.describe.bandHours') },
+  esNowcast: { group: 'conditions', describe: () => t('palette.describe.esNowcast') },
+  measuredMuf: { group: 'conditions', describe: () => t('palette.describe.measuredMuf') },
+  chaseFeed: { group: 'contact', describe: () => t('palette.describe.chaseFeed') },
+  satPasses: { group: 'station', describe: () => t('palette.describe.satPasses') },
+  rotor: { group: 'station', describe: () => t('palette.describe.rotor') },
+  contests: { group: 'contact', describe: () => t('palette.describe.contests') },
+  bandScope: { group: 'radio', describe: () => t('palette.describe.bandScope') },
+  amp: { group: 'station', describe: () => t('palette.describe.amp') },
+  kpOutlook: { group: 'conditions', describe: () => t('palette.describe.kpOutlook') },
+  bandTiles: { group: 'conditions', describe: () => t('palette.describe.bandTiles') },
+  clock: { group: 'station', describe: () => t('palette.describe.clock') },
+  spotsBoard: { group: 'contact', describe: () => t('palette.describe.spotsBoard') },
+  pota: { group: 'contact', describe: () => t('palette.describe.pota') },
+  neededBoard: { group: 'contact', describe: () => t('palette.describe.neededBoard') },
+  operators: { group: 'station', describe: () => t('palette.describe.operators') },
+  activation: { group: 'contact', describe: () => t('palette.describe.activation') },
+  pathDay: { group: 'conditions', describe: () => t('palette.describe.pathDay') },
+  pathRegions: { group: 'conditions', describe: () => t('palette.describe.pathRegions') },
+  bestTimes: { group: 'conditions', describe: () => t('palette.describe.bestTimes') },
+}

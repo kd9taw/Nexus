@@ -1860,7 +1860,7 @@
   padding: 6px 10px;
 }
 /* ══ THE EDIT LAYER (features/boards/BoardEditLayer) ═════════════════════════════════════════════════
-   What edit mode draws over a board. THREE CLASSES, ONE RULE EACH, no state variants, and styles.css names none.
+   What edit mode draws over a board. FOUR CLASSES, ONE RULE EACH, no state variants, and styles.css names none.
    THE CAP (`.board-edit-cap`) covers its widget's own box and nothing else: absolutely placed in the widget frame,
    which is its containing block and its stacking context (`.board-widget` above), so a cap is as much inside the
    canvas or the head as its widget is and cannot reach the transmit strip or the dock. It is a column: its tag,
@@ -1893,7 +1893,25 @@
   inset: 0;
   z-index: 1;
   pointer-events: none;
+}/* THE PALETTE (`.board-palette`, features/boards/BoardPalette) is the drawer a panel is added from: a child of the
+   canvas, out of flow against its right edge and never wider than the canvas, a column that scrolls its own list. It
+   is inside the canvas's box and its stacking context, so it cannot reach the transmit strip or the dock. */
+.board-palette {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: min(22em, 100%);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
 }
+
 
 
 /* THE SECTION BOARD (features/sections/SectionBoard): a re-laid-out section's screen (Needed, Spots, POTA/SOTA), one

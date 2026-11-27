@@ -2,7 +2,8 @@
 // the gate (features/boards/boardSchema `coerceBoard`), or a refusal with its reason: put a widget on a board,
 // take one off, put another in its place (what a tick in ⊞ Panels and a box's picker do); move one (stack it,
 // tab it, split a column for it, give it a column or a row of its own at an edge); resize a column, a row or a
-// share of a stack; set the head's height; use one size's arrangement at every size; and an undo history.
+// share of a stack; set the head's height; use one size's arrangement at every size; set a placement's options; and
+// an undo history.
 //
 // WHAT THIS MODULE GUARANTEES
 //   · THE REGION IS TYPED `'head' | 'canvas'`. No operation has a parameter that could name the transmit strip
@@ -37,7 +38,7 @@
 //     radio head). It moves and resizes like any widget; remove and replace refuse it (`permanent`).
 //   · THE BOARD HANDED IN IS NEVER CHANGED, and an edit that changes nothing answers `unchanged`.
 import { BOARD_GAP_PX, BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, TRACK_WEIGHT_MIN, cellRole, layoutFits, layoutForTier, normalizeLayout, rowCount, rowKinds, trackWidthsPx, type BoardCell, type BoardItem, type BoardLayout, type BoardTier } from './boardGrid'
-import { coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions } from './boardSchema'
+import { clampOption, clampOptions, coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions } from './boardSchema'
 import { isOperatingFrame } from './frames'
 
 /** The two parts of a frame a board arranges. Never the strip, never the dock. */
@@ -557,6 +558,31 @@ export function restoreBoard(board: Board, snapshot: Board, ctx: EditContext): E
   if (snapshot.headFill) next.headFill = snapshot.headFill
   if (snapshot.settings) next.settings = snapshot.settings
   return gated(next, ctx, board)
+}
+
+/**
+ * Set some of a placement's options (the ⚙ of a panel). Each value is held to what its widget declares
+ * (`BoardWidgetSpec.options`): a key it does not declare is refused (`unknown`), a value is brought into range, and
+ * one back at its default is no longer stored. `null` puts an option back to its default.
+ */
+export function setWidgetOptions(board: Board, key: string, patch: Readonly<Record<string, number | boolean | string | null>>, ctx: EditContext): EditResult {
+  const item = allItems(board).find((i) => i.key === key)
+  if (!item) return { ok: false, reason: 'missing' }
+  const options = ctx.catalog.get(item.widget)?.options ?? []
+  const now: Record<string, unknown> = { ...(board.settings?.[key] ?? {}) }
+  for (const [k, v] of Object.entries(patch)) {
+    const opt = options.find((o) => o.key === k)
+    if (!opt) return { ok: false, reason: 'unknown' }
+    if (v === null) delete now[k]
+    else if (clampOption(opt, v) === undefined) return { ok: false, reason: 'limit' }
+    else now[k] = v
+  }
+  const rest = { ...(board.settings ?? {}) }
+  delete rest[key]
+  const mine = clampOptions(now, options)
+  const settings = Object.keys(mine).length > 0 ? { ...rest, [key]: mine } : rest
+  const { settings: _was, ...bare } = board
+  return gated(Object.keys(settings).length > 0 ? { ...bare, settings } : bare, ctx, board)
 }
 
 // ── UNDO ───────────────────────────────────────────────────────────────────────────────────────────────────────

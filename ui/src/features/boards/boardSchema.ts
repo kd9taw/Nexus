@@ -103,6 +103,44 @@ export interface BoardWidgetSpec {
   /** Part of the screen it stands on (the radio line, Phone's and CW's radio head): it can be moved and resized,
    *  never taken off a board. The edit engine's remove and replace refuse it (features/boards/boardEdit). */
   readonly permanent?: boolean
+  /** The per-placement options it declares. Where it declares a list (even an empty one), what a board stores for a
+   *  placement of it is held to that list wherever the board is read: a key not on it is dropped, a value is brought
+   *  into its range, and a value at its default is not stored. Absent (a catalogue that says nothing): the stored
+   *  record is kept as bounded plain JSON, as before. */
+  readonly options?: readonly BoardOptionSpec[]
+}
+
+/** One per-placement option: its key in the stored record, its kind, its default, and its range or choices.
+ *  `portable`: it may be written to an exported file (a choice that means something on another station). */
+export type BoardOptionSpec =
+  | { readonly key: string; readonly kind: 'scale'; readonly default: number; readonly min: number; readonly max: number; readonly step: number; readonly portable: boolean }
+  | { readonly key: string; readonly kind: 'int'; readonly default: number; readonly min: number; readonly max: number; readonly portable: boolean }
+  | { readonly key: string; readonly kind: 'bool'; readonly default: boolean; readonly portable: boolean }
+  | { readonly key: string; readonly kind: 'choice'; readonly default: string; readonly choices: readonly string[]; readonly portable: boolean }
+
+/** One option's value, clamped as its declaration says, or undefined for a value that is not of its kind. */
+export function clampOption(opt: BoardOptionSpec, v: unknown): number | boolean | string | undefined {
+  switch (opt.kind) {
+    case 'scale':
+      return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(opt.max, Math.max(opt.min, v)) * 100) / 100 : undefined
+    case 'int':
+      return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(opt.max, Math.max(opt.min, v))) : undefined
+    case 'bool':
+      return typeof v === 'boolean' ? v : undefined
+    case 'choice':
+      return typeof v === 'string' && opt.choices.includes(v) ? v : undefined
+  }
+}
+
+/** A placement's stored record held to its widget's declared options (see `BoardWidgetSpec.options`). */
+export function clampOptions(raw: Record<string, unknown>, options: readonly BoardOptionSpec[]): BoardSettings {
+  const out: BoardSettings = {}
+  for (const opt of [...options].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
+    if (!Object.prototype.hasOwnProperty.call(raw, opt.key)) continue
+    const v = clampOption(opt, raw[opt.key])
+    if (v !== undefined && v !== opt.default) out[opt.key] = v
+  }
+  return out
 }
 
 export interface BoardCatalog {
@@ -624,7 +662,9 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
   if (isObject(raw.settings)) {
     const src = raw.settings
     const own = (k: string) => (Object.prototype.hasOwnProperty.call(src, k) && isObject(src[k]) ? (src[k] as Record<string, unknown>) : null)
-    const keys = new Set([...Object.values(layouts), ...Object.values(head)].flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.key))))
+    const placed = [...Object.values(layouts), ...Object.values(head)].flatMap((l) => l.cells.flatMap((c) => c.items))
+    const keys = new Set(placed.map((i) => i.key))
+    const widgetOfKey = new Map(placed.map((i) => [i.key, i.widget] as const))
     // A renamed widget's settings, by the key it stands under now.
     const movedTo = new Map<string, string>()
     for (const [was, now] of st.renamed) if (!movedTo.has(now) && own(was)) movedTo.set(now, was)
@@ -634,7 +674,9 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
       const from = own(key) ? key : movedTo.get(key)
       if (from == null) continue
       used.add(from)
-      const clean = cleanSettings(own(from)!, 0)
+      // Held to what the widget declares, where it declares (see `BoardWidgetSpec.options`).
+      const declared = widgetOfKey.get(key) != null ? catalog.get(widgetOfKey.get(key)!)?.options : undefined
+      const clean = declared ? clampOptions(own(from)!, declared) : cleanSettings(own(from)!, 0)
       if (Object.keys(clean).length > 0 && JSON.stringify(clean).length <= SETTINGS_MAX_BYTES) settings[key] = clean
     }
     if (Object.keys(settings).length > 0) board.settings = settings

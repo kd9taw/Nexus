@@ -254,12 +254,12 @@ function RadioFrameItem({ widget, instance, Widget, ownFrame }: { widget: string
 }
 
 /** One widget as the Phone and CW frames draw it. `scope` is the screen, for the widget's instance key. */
-export function renderRadioWidget({ item }: BoardItemContext, scope: 'phone' | 'cw'): ReactNode {
+export function renderRadioWidget({ item, settings }: BoardItemContext, scope: 'phone' | 'cw'): ReactNode {
   const entry = widgetById(item.widget)
   if (!entry) return null
   // A shared panel (a Conditions box) on a Phone or CW board: the box, over what the window lends, in the frame it
   // has on every board (features/widgets/WidgetView).
-  if (entry.source === 'box') return <WidgetView id={item.widget} instance={`${scope}.${item.key}`} />
+  if (entry.source === 'box') return <WidgetView id={item.widget} instance={`${scope}.${item.key}`} settings={settings ?? {}} />
   return <RadioFrameItem widget={item.widget} instance={`${scope}.${item.key}`} Widget={entry.component} ownFrame={entry.ownFrame === true} />
 }
 

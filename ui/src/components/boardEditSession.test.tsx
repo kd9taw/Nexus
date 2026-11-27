@@ -21,8 +21,10 @@ import {
   leaveBoardEdit,
   mountBoardEditBar,
   redoBoardEdit,
+  paletteFor,
   removeInBoardEdit,
   revertBoardEdits,
+  setBoardPalette,
   undoBoardEdit,
   useArrangementEverywhere,
   useBoardEditSession,
@@ -30,8 +32,13 @@ import {
 } from './boardEditSession'
 import { resetBoards } from './ownBoard.testkit'
 import { useBoardEdit, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
-import { isFactoryBoardId, widgetsOf, type Board } from '../features/boards/boardSchema'
-import { boardLibraryState, showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { addWidget } from '../features/boards/boardEdit'
+import { isFactoryBoardId, widgetAllowed, widgetsOf, type Board } from '../features/boards/boardSchema'
+import { OPERATING_FRAME_IDS, type FrameId } from '../features/boards/frames'
+import { WIDGET_GROUPS } from '../features/widgets/palette'
+import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
+import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { replaceBoard } from '../features/boards/boardLibrary'
 import { __resetPlaceLocksForTests, placeLock, setRadioOnAir, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
@@ -63,6 +70,7 @@ function Screen({ withControl = true }: { withControl?: boolean }) {
 }
 
 const library = () => JSON.stringify(boardLibraryState().library)
+const boardItems = (b: Board) => [...Object.values(b.layouts), ...Object.values(b.head ?? {})].flatMap((l) => l.cells.flatMap((c) => c.items))
 const own = (): Board[] => boardLibraryState().library.homes.ft?.boards ?? []
 const lastToast = () => toasts[toasts.length - 1]
 let unmountBar = () => {}
@@ -217,7 +225,8 @@ describe('nothing is applied on the air or under a contest’s lock, read when t
     const victim = widgetsOf({ layouts: own()[0].layouts })[1]
     act(() => removeInBoardEdit(victim))
     const line = lastToast()
-    expect(line.message).toContain('Removed')
+    // Named as the operator knows it (the widget's title), whatever key it stands under on the board.
+    expect(line.message).toBe(`Removed ${widgetById(own().length ? (boardItems(JSON.parse(before).homes.ft.boards[0]).find((i) => i.key === victim)?.widget ?? victim) : victim)!.title}`)
     expect(line.actionLabel).toBe('Undo')
     const removed = library()
     expect(removed).not.toBe(before)
@@ -304,6 +313,28 @@ describe('Undo, Redo and Revert', () => {
   })
 })
 
+describe('a panel is named as the operator knows it', () => {
+  it('a line about a panel says its title, whatever key it stands under on its board', () => {
+    render(<Screen />)
+    enter()
+    // The operator's own board, with the clock on it under a key of its own.
+    act(() => removeInBoardEdit(widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!))
+    act(
+      () =>
+        void changeBoardLibrary((l) => {
+          const res = addWidget(own()[0], 'clock', { catalog: WIDGET_CATALOG, home: 'ft' }, 'canvas', 'wallClock')
+          if (!res.ok) throw new Error(res.reason)
+          const saved = replaceBoard(l, 'ft', res.board)
+          return saved.ok ? saved.library : null
+        }),
+    )
+    expect(boardItems(own()[0]).find((i) => i.key === 'wallClock')?.widget).toBe('clock')
+    act(() => removeInBoardEdit('wallClock'))
+    expect(session!.said.text).toBe(`Removed ${widgetById('clock')!.title}`)
+    expect(lastToast().message).toBe(`Removed ${widgetById('clock')!.title}`)
+  })
+})
+
 describe('what is part of the screen stays', () => {
   it('the radio line is not removed by edit mode, and the refusal is said', () => {
     render(<Screen />)
@@ -317,6 +348,116 @@ describe('what is part of the screen stays', () => {
     act(() => removeInBoardEdit(victim))
     const before = library()
     act(() => api!.remove('radioLine'))
+    expect(library()).toBe(before)
+  })
+})
+
+describe('the palette lists exactly what the board may hold', () => {
+  const ids = (frame: FrameId, home: string) => paletteFor(frame, home, undefined).map((e) => e.id).sort()
+  const allowed = (frame: FrameId, home: string) =>
+    WIDGETS.filter((w) => {
+      const spec = WIDGET_CATALOG.get(w.id)!
+      return widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
+    })
+      .map((w) => w.id)
+      .sort()
+
+  it.each([...OPERATING_FRAME_IDS.map((f) => [f, f] as const), ['free', 'free'] as const, ['free', 'section-sats'] as const])('%s in %s: the list is `widgetAllowed`, no more and no less, and everything on it can be added to an empty board', (frame, home) => {
+    expect(ids(frame, home)).toEqual(allowed(frame, home))
+    expect(ids(frame, home).length, 'the case is vacuous: nothing may stand here').toBeGreaterThan(5)
+    const empty: Board = { v: 1, id: 'e', name: 'E', frame, layouts: {} }
+    for (const id of ids(frame, home)) {
+      const res = addWidget(empty, id, { catalog: WIDGET_CATALOG, home })
+      expect(res.ok, `${frame}: the palette lists "${id}" and the engine refuses it`).toBe(true)
+    }
+  })
+
+  it('a free place lists no sender and nothing that needs a cockpit; a mode’s board lists no other mode’s own panel', () => {
+    for (const home of ['free', 'section-sats', 'section-needed']) {
+      for (const e of paletteFor('free', home, undefined)) {
+        const w = WIDGETS.find((x) => x.id === e.id)!
+        expect(w.transmits, `${home}: "${e.id}" transmits`).toBe('never')
+        expect(w.frames === 'any' || w.frames.includes('free'), `${home}: "${e.id}" is another frame’s`).toBe(true)
+      }
+    }
+    expect(paletteFor('ft', 'ft', undefined).map((e) => e.id)).not.toContain('decode')
+    expect(paletteFor('cw', 'cw', undefined).map((e) => e.id)).not.toContain('callRoster')
+    expect(paletteFor('phone', 'phone', undefined).map((e) => e.id)).not.toContain('rttyStream')
+    // A Satellites part is listed on the Satellites section's board alone.
+    expect(paletteFor('free', 'section-sats', undefined).map((e) => e.id)).toContain('satPass')
+    expect(paletteFor('free', 'free', undefined).map((e) => e.id)).not.toContain('satPass')
+  })
+
+  it('it is grouped in the palette’s order, and a widget already on the board says so', () => {
+    const list = paletteFor('ft', 'ft', ROSTER)
+    const order = list.map((e) => WIDGET_GROUPS.indexOf(e.group as never))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(list.find((e) => e.id === 'radioLine')!.on).toBe(true)
+    expect(list.filter((e) => !e.on).length).toBeGreaterThan(10)
+  })
+})
+
+describe('adding from the palette, and a panel’s options', () => {
+  const missing = () => paletteFor('ft', 'ft', current).find((e) => !e.on && WIDGETS.find((w) => w.id === e.id)!.source === 'box')!.id
+
+  it('＋ Add panel opens the palette; a row adds its widget to the board (the first one makes the operator’s own board), selects it and marks it as on the board', () => {
+    render(<Screen />)
+    enter()
+    expect(api!.palette.open).toBe(false)
+    act(() => void fireEvent.click(screen.getByRole('button', { name: /Add panel/ })))
+    expect(api!.palette.open).toBe(true)
+    const id = missing()
+    act(() => api!.palette.add(id))
+    expect(own().length).toBe(1)
+    expect(widgetsOf(own()[0])).toContain(id)
+    expect(session!.selected).toBe(id)
+    expect(api!.palette.entries.find((e) => e.id === id)!.on).toBe(true)
+    expect(session!.said.text).toContain('Added')
+    // A second add of the same widget is refused and said.
+    act(() => api!.palette.add(id))
+    expect(session!.said.text).toBe('That panel is already on the board')
+    // Its row now finds it.
+    act(() => api!.select(null))
+    act(() => api!.palette.find(id))
+    expect(session!.selected).toBe(id)
+  })
+
+  it('on the air nothing is added, the palette does not open, and one that is open closes', () => {
+    render(<Screen />)
+    enter()
+    act(() => setBoardPalette(true))
+    const id = missing()
+    const before = library()
+    act(() => setLock('air'))
+    expect(api!.palette.open, 'the palette stayed open on the air').toBe(false)
+    act(() => api!.palette.add(id))
+    expect(library()).toBe(before)
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setBoardPalette(true))
+    expect(api!.palette.open).toBe(false)
+    act(() => void fireEvent.click(screen.getByRole('button', { name: /Add panel/ })))
+    expect(api!.palette.open).toBe(false)
+  })
+
+  it('a placement’s option is set on the board, clamped by what its widget declares, undone like any step, and refused on the air', () => {
+    render(<Screen />)
+    enter()
+    const id = missing()
+    act(() => api!.palette.add(id))
+    expect(api!.optionsOf(id).map((o) => [o.key, o.value])).toEqual([['textScale', 1]])
+    expect(api!.optionsOf('radioLine')).toEqual([])
+    act(() => api!.setOption(id, 'textScale', 1.3))
+    expect(own()[0].settings).toEqual({ [id]: { textScale: 1.3 } })
+    expect(api!.optionsOf(id)[0].value).toBe(1.3)
+    act(() => api!.setOption(id, 'textScale', 99))
+    expect(own()[0].settings).toEqual({ [id]: { textScale: 1.6 } })
+    act(() => undoBoardEdit())
+    expect(own()[0].settings).toEqual({ [id]: { textScale: 1.3 } })
+    const before = library()
+    act(() => api!.setOption(id, 'colour', 'red'))
+    expect(library()).toBe(before)
+    act(() => setLock('air'))
+    act(() => api!.setOption(id, 'textScale', 1))
     expect(library()).toBe(before)
   })
 })

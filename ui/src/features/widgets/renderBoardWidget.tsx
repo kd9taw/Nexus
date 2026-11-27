@@ -30,7 +30,7 @@ export function renderBoardWidget(frame: FrameId, ctx: BoardItemContext, scope: 
     case 'cw':
       return renderRadioWidget(ctx, frame)
     case 'free':
-      return <WidgetView id={ctx.item.widget} instance={`${scope}.${ctx.item.key}`} />
+      return <WidgetView id={ctx.item.widget} instance={`${scope}.${ctx.item.key}`} settings={ctx.settings ?? {}} />
     default:
       return renderDigitalWidget(ctx, frame)
   }

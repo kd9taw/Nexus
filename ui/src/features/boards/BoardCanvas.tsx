@@ -42,6 +42,7 @@ import { useBoardWindow } from './useBoardWindow'
 import { useShownTab } from './boardTabs'
 import { BoardEditCap, BoardEditGuide, type RegionEdit } from './BoardEditLayer'
 import type { BoardEditApi } from './boardEditMode'
+import { BoardPalette } from './BoardPalette'
 
 /** What a widget is handed: itself in its stack, the cell it stands in, and its own settings. Never
  *  a size. */
@@ -247,6 +248,7 @@ export function BoardCanvas({
     <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
       <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       {region ? <BoardEditGuide /> : null}
+      {edit?.palette.open ? <BoardPalette palette={edit.palette} /> : null}
     </div>
   )
 }

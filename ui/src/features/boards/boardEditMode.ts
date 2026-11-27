@@ -12,6 +12,7 @@
 import { useSyncExternalStore } from 'react'
 import type { BoardTier } from './boardGrid'
 import type { BoardRegion } from './boardEdit'
+import type { BoardOptionSpec } from './boardSchema'
 import type { FrameId } from './frames'
 
 /** Where on screen a request was made: the region, the size class it draws, and the canvas's measured size. */
@@ -20,6 +21,23 @@ export interface BoardEditAt {
   tier: BoardTier
   canvas?: { widthPx: number; fontPx: number }
 }
+
+/** One widget the board being edited may hold, as the palette lists it. */
+export interface PaletteEntry {
+  id: string
+  name: string
+  /** One line that says what it is. */
+  describe: string
+  /** Its group's key and heading; entries arrive grouped, in the palette's order. */
+  group: string
+  groupLabel: string
+  role: 'content' | 'fill'
+  /** It stands on the board already (and may stand only once): its row finds it. */
+  on: boolean
+}
+
+/** One option of a placement, as its ⚙ shows it: the declaration, its name, and the value the board holds now. */
+export type OptionView = BoardOptionSpec & { label: string; value: number | boolean | string }
 
 export interface BoardEditApi {
   /** The frame whose board is being edited. */
@@ -43,6 +61,20 @@ export interface BoardEditApi {
   redo: () => void
   /** The canvas says which size class it draws, so the bar can name it. */
   arranging: (tier: BoardTier | null) => void
+  /** The palette: open or not, what it lists (exactly what this board may hold), and what its rows ask for. */
+  palette: {
+    open: boolean
+    entries: readonly PaletteEntry[]
+    close: () => void
+    /** Put a widget on the board, at its default place. */
+    add: (widget: string) => void
+    /** Select the widget already on the board. */
+    find: (widget: string) => void
+  }
+  /** A placement's options (none: it has no ⚙). */
+  optionsOf: (key: string) => readonly OptionView[]
+  /** Set one option of a placement; null puts its default back. */
+  setOption: (key: string, option: string, value: number | boolean | string | null) => void
 }
 
 let api: BoardEditApi | null = null

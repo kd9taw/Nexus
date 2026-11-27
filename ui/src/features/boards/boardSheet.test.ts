@@ -81,7 +81,7 @@ function winner(block: Array<[string, string]>, prop: string): string | null {
 
 const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane'] as const
 /** The edit layer's three (cockpit-panes.css, THE EDIT LAYER): one rule each too. */
-const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide'] as const
+const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette'] as const
 const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
 
 /** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
@@ -108,7 +108,7 @@ describe('six classes, one rule each', () => {
   })
 })
 
-describe('the edit layer: three classes, one rule each, none of them in flow', () => {
+describe('the edit layer: four classes, one rule each, none of them in flow', () => {
   it.each(EDIT)('.%s is declared exactly once, as a bare class', (cls) => {
     expect(() => block(SHEET, cls)).not.toThrow()
   })
@@ -130,6 +130,18 @@ describe('the edit layer: three classes, one rule each, none of them in flow', (
     expect(overItsBox('board-edit-cap', broken('board-edit-cap', 'position: absolute', 'position: static'))).toBe(false)
     expect(overItsBox('board-edit-cap', broken('board-edit-cap', 'inset: 0', 'inset: -40px 0 0 0'))).toBe(false)
     expect(overItsBox('board-edit-guide', broken('board-edit-guide', 'position: absolute', 'position: fixed'))).toBe(false)
+  })
+
+  it('the palette is a drawer inside the canvas: out of flow against its right edge, top to bottom, never wider than the canvas, and it scrolls what it cannot show', () => {
+    const drawer = (css = SHEET) => of('board-palette', 'position', css) === 'absolute' && ['top', 'right', 'bottom'].every((side) => of('board-palette', side, css) === '0') && /^min\(.+, 100%\)$/.test(of('board-palette', 'width', css) ?? '')
+    expect(drawer()).toBe(true)
+    expect(of('board-palette', 'overflow-y')).toBe('auto')
+    expect(of('board-palette', 'min-height')).toBe('0')
+    // Its level is a number inside the canvas's own stacking context (the canvas is at 0 under the strip and the dock).
+    expect(Number(of('board-palette', 'z-index'))).toBeLessThan(4)
+    // The guard bites: a drawer fixed to the window, or one wider than the canvas, is caught.
+    expect(drawer(broken('board-palette', 'position: absolute', 'position: fixed'))).toBe(false)
+    expect(drawer(broken('board-palette', 'width: min(22em, 100%)', 'width: 22em'))).toBe(false)
   })
 
   it('the guide takes no pointer; a cap’s levels stay inside the widget frame’s own stacking context', () => {

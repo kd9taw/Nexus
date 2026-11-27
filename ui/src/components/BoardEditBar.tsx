@@ -15,7 +15,7 @@
 //   · IT TAKES NO KEY. Its buttons are buttons; Esc is not handled here (it halts, as everywhere).
 //   · ANNOUNCEMENTS ARE POLITE: one live region, never assertive, so nothing talks over a transmit alarm.
 import { t } from '../i18n'
-import { leaveBoardEdit, redoBoardEdit, revertBoardEdits, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
+import { leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
 
 export function BoardEditBar() {
   const s = useBoardEditSession()
@@ -39,6 +39,9 @@ export function BoardEditBar() {
           {t('boardEdit.bar.everySize')}
         </button>
       </div>
+      <button type="button" className="theme-chip shell-edit-add" {...off(false)} aria-expanded={s.palette} title={why ?? t('boardEdit.bar.add.title')} onClick={() => setBoardPalette(!s.palette)}>
+        {t('boardEdit.bar.add')}
+      </button>
       <button type="button" className="theme-chip shell-edit-btn" {...off(!canUndo)} aria-label={t('boardEdit.bar.undo')} title={why ?? t('boardEdit.bar.undo')} onClick={undoBoardEdit}>
         ↶
       </button>

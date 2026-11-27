@@ -24,6 +24,10 @@
 //       moved 30 px down, over the transmit strip, the divider follows as a preview, the strip and Stop TX stand where
 //       they were, Stop TX is still topmost, and at the divider's own place the topmost thing is the strip's, not the
 //       divider; Esc then cancels the drag (and halts), and the release changes no board;
+//   (j) THE PALETTE IS INSIDE THE CANVAS: opened from ＋ Add panel (whole in the window and topmost, like Done), the
+//       drawer is inside the canvas's box and meets neither the strip nor the dock; Stop TX, the strip, the dock and
+//       the row do not move and Stop TX is topmost; a row clicked adds its panel and still nothing of them moves; Esc
+//       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut;
 //   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; with the keyboard on a canvas panel's
 //       cap (asserted: the cap is focused by its key), Delete changes no board, and Esc halts and does not leave.
 //
@@ -146,6 +150,11 @@ const HELPERS = (frame) => `(() => {
     // key, the first that can be removed. Answers the key only where that cap HAS the focus: every caller checks it.
     focusCap: (key) => { const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((x) => !x.closest('[hidden]')); const c = key ? caps.find((x) => x.dataset.editItem === key) : caps.find((x) => x.querySelector('button')); c?.focus({ preventScroll: true }); return c && document.activeElement === c ? c.dataset.editItem : null },
     focused: () => document.activeElement?.classList?.contains('board-edit-cap') ? document.activeElement.dataset.editItem : null,
+    add: () => { const b = document.querySelector('.shell-edit .shell-edit-add'); return { box: box(b), ...seen(b) } },
+    palette: () => { const d = fr().querySelector('.board-palette'); if (!d) return null; const b = box(d), c = box(fr().querySelector(':scope > .board-canvas')); return { box: b, inCanvas: inside(b, c), meets: meets(b, box(strip())) || meets(b, box(dock())), parent: d.parentElement.className.split(' ')[0], rows: d.querySelectorAll('[role="option"]').length } },
+    // A row of a panel that is not on the board yet, scrolled into view: its box and its widget.
+    paletteRow: () => { const r = [...fr().querySelectorAll('.board-palette [role="option"]:not([data-on])')][0]; if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return { box: box(r), widget: r.dataset.widget } },
+    focusSearch: () => { const i = fr().querySelector('.board-palette input[type="search"]'); i?.focus({ preventScroll: true }); return document.activeElement === i },
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
     seamBox: () => box(fr().querySelector(':scope > [role="separator"].board-head-seam')),
     // With the divider dragged: where it is, and what is topmost at its centre where that is inside the strip's box.
@@ -270,6 +279,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc left edit mode`)
     // (h) Edits in the canvas, from the keyboard: nothing of the transmit chrome moves.
     let canvasKey = null
+    let paletteOpened = false
     {
       const target = await p.evaluate('window.__be.focusCanvasCap()')
       canvasKey = target
@@ -289,6 +299,54 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       }
       if (!target) red(`${at}: no canvas panel took the keyboard`)
       else if (changed < 2) red(`${at}: the case is vacuous: ${changed} of the canvas edits on "${target}" changed the board`)
+    }
+    // (j) The palette.
+    {
+      const add = await p.evaluate('window.__be.add()')
+      if (!add.whole || !add.top) red(`${at}: ＋ Add panel is ${!add.box ? 'not drawn' : !add.whole ? `not whole in the window (${fmt(add.box)})` : 'covered'}`)
+      else {
+        const was = await p.evaluate('window.__be.boxes()')
+        await p.click(add.box)
+        const pal = await p.evaluate('window.__be.palette()')
+        if (!pal) red(`${at}: the palette did not open`)
+        else {
+          if (pal.parent !== 'board-canvas' || !pal.inCanvas) red(`${at}: the palette is not inside the canvas's box (${fmt(pal.box)}, in ${pal.parent})`)
+          if (pal.meets) red(`${at}: the palette meets the transmit strip or the dock`)
+          if (pal.rows < 5) red(`${at}: the palette lists ${pal.rows} panels`)
+          const chk = async (what) => {
+            const now = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: ${what} moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+            const st = await p.evaluate('window.__be.stop()')
+            if (!st.whole || !st.top) red(`${at}: ${what}, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+          }
+          await chk('with the palette open')
+          if (process.env.BOARDEDIT_SHOTS) {
+            const shot = await p.call('Page.captureScreenshot', { format: 'png' })
+            await writeFile(join(process.env.BOARDEDIT_SHOTS, `palette-${name}-${size.w}x${size.h}.png`.toLowerCase()), Buffer.from(shot.data, 'base64'))
+          }
+          const row = await p.evaluate('window.__be.paletteRow()')
+          const before = await p.evaluate('window.__be.board()')
+          if (!row) red(`${at}: the palette offers nothing to add`)
+          else {
+            await p.click(row.box)
+            await sleep(500)
+            const after = await p.evaluate('window.__be.board()')
+            if (after === before || !after.includes(row.widget)) red(`${at}: a click on the palette's row for "${row.widget}" did not add it`)
+            await chk(`adding "${row.widget}" from the palette`)
+          }
+          if (!(await p.evaluate('window.__be.focusSearch()'))) red(`${at}: the palette's search box did not take the keyboard`)
+          const e0 = await stops()
+          await p.key('Escape', 'Escape', 27)
+          const closed = !(await p.evaluate('window.__be.palette()'))
+          if (!closed) red(`${at}: Esc did not close the palette`)
+          if (!/haltTx×1/.test(delta(e0, await stops()))) red(`${at}: Esc in the palette did not halt once`)
+          if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc in the palette left edit mode`)
+          // Open again for the on-air check below: a transmission must shut it.
+          const again = await p.evaluate('window.__be.add()')
+          if (again.box) await p.click(again.box)
+          paletteOpened = !!(await p.evaluate('window.__be.palette()'))
+        }
+      }
     }
     // (i) The head's divider dragged over the strip, with the real mouse.
     {
@@ -326,6 +384,8 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (!air.editing) red(`${at}: a transmission ended edit mode`)
     if (air.caps.withX) red(`${at}: ${air.caps.withX} caps offer a ✕ on the air`)
     if (air.seam) red(`${at}: the head's divider is live on the air`)
+    if (!paletteOpened) red(`${at}: the case is vacuous: the palette was not open when the transmission began`)
+    else if (await p.evaluate('!!window.__be.palette()')) red(`${at}: the palette is open on the air`)
     if (!air.stop.whole || !air.stop.top) red(`${at}: on the air in edit mode Stop TX is ${!air.stop.whole ? 'not whole in the window' : 'covered'}`)
     // The keyboard on a canvas panel's cap, by its key: the one the canvas edits above were made on.
     const airKey = canvasKey ? await p.evaluate(`window.__be.focusCap(${JSON.stringify(canvasKey)})`) : null
@@ -398,5 +458,5 @@ if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
 if (reds.length || moveControl !== true || coverControl !== true) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
-console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
+console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)

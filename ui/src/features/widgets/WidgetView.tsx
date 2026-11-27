@@ -32,6 +32,7 @@ import type { BoxSelection } from '../../components/panes/CockpitBox'
 import type { MapIntent } from '../../components/MapView'
 import { surfaceGet } from '../windowScope'
 import { widgetById } from './registry'
+import { clampOptions, type BoardSettings } from '../boards/boardSchema'
 import { useWidgetSettings } from './settings'
 import { selectStation, toggleBand, useWidgetSelection } from './selectionBus'
 import { useAppLentWidgetData } from './appLent'
@@ -45,11 +46,16 @@ function lastIntent(): MapIntent {
   return v != null && (INTENTS as readonly string[]).includes(v) ? (v as MapIntent) : 'dx'
 }
 
-export function WidgetView({ id, instance }: { id: string; instance: string }) {
+/** `settings`: the placement's options as its board stores them (features/boards/BoardCanvas hands them to every
+ *  renderer): where given, they are the board's and the board is their one home; a host with no board (the side
+ *  rail) leaves it out and the window's own store answers. */
+export function WidgetView({ id, instance, settings }: { id: string; instance: string; settings?: BoardSettings }) {
   const entry = widgetById(id)
   const lent = useAppLentWidgetData()
   const { station, band } = useWidgetSelection()
-  const { textScale } = useWidgetSettings(instance, entry?.defaults)
+  const stored = useWidgetSettings(instance, entry?.defaults)
+  // Held to the widget's declaration again here: a renderer may be handed a board that did not come through the gate.
+  const textScale = settings ? Number(clampOptions(settings, entry?.options ?? []).textScale ?? entry?.defaults.textScale ?? 1) : stored.textScale
   const [intent] = useState(lastIntent)
   const selection: BoxSelection = useMemo(
     () => ({ selectedCall: station, onSelectCall: selectStation, focusBand: band, toggleFocusBand: toggleBand, intent }),

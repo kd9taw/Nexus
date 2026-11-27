@@ -329,7 +329,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         is inside its widget's box and meets neither the strip nor the dock; Done is always
                         reachable; Esc with the keyboard on a cap asks for the same stops as outside edit mode
                         and does not leave, and Phone's talk key asks for the same; a width step, a height step,
-                        a removal and its undo in the canvas move none of them; on the air no cap offers a ✕,
+                        a removal and its undo in the canvas move none of them; the palette opens inside the
+                        canvas, adds a panel and closes on Esc (which still halts) without moving them, and is
+                        shut on the air; the head's divider dragged over the strip covers nothing of it; on the
+                        air no cap offers a ✕,
                         the head's divider is not one, and Delete changes no board. Caps
                         put in the flow, and a cap let out over the window, must each be caught (controls)
                         (ui/probe/boardedit-probe.mjs; it builds nothing)

@@ -15,13 +15,17 @@
 //     Delete or Backspace removes, Ctrl+Z and Ctrl+Shift+Z undo and redo. Never Space, Enter, Esc, an F-key, PgUp,
 //     PgDn or a letter alone; a key it does not use is not touched, and no event is stopped: every other handler
 //     of the window still has it (Esc still halts).
+//   · A PLACEMENT'S ⚙ IS GENERATED from the options its widget declares (the owner hands them over with their values)
+//     and is not drawn for a widget that declares none. It is a menu of the app's own (components/ui/Menu), which
+//     stands in the stop layer's order like every menu: Stop TX is on top of it.
 //   · WHAT IS PART OF THE SCREEN HAS NO ✕ (the radio line: `permanent`), and Delete does nothing on it.
 //   · IT ASKS, THE OWNER DECIDES (features/boards/boardEditMode). On the air the caps are quiet and every request is
 //     refused where it is made.
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { t } from '../../i18n'
 import { columnUnits, GUIDE_UNITS } from './boardEdit'
-import type { BoardEditApi, BoardEditAt } from './boardEditMode'
+import type { BoardEditApi, BoardEditAt, OptionView } from './boardEditMode'
+import { Menu, type MenuEntry } from '../../components/ui/Menu'
 import type { ResolvedCell, ResolvedItem, ResolvedLayout } from './boardGrid'
 import './boardEdit.css'
 
@@ -66,6 +70,26 @@ function focusCap(root: Element | null, key: string): void {
   cap?.scrollIntoView?.({ block: 'nearest' })
 }
 
+/** A placement's options as the entries of its ⚙ menu, generated from what its widget declares: a size steps up and
+ *  down and goes back to its default, a switch is ticked, a choice lists its values. */
+export function optionItems(options: readonly OptionView[], set: (option: string, value: number | boolean | string | null) => void): MenuEntry[] {
+  return options.flatMap((o, n): MenuEntry[] => {
+    const first = { separatorBefore: n > 0 }
+    if (o.kind === 'scale' || o.kind === 'int') {
+      const step = o.kind === 'scale' ? o.step : 1
+      const value = Number(o.value)
+      const shown = o.kind === 'scale' ? `${Math.round(value * 100)} %` : String(value)
+      return [
+        { label: t('boardEdit.option.larger', { label: o.label }), hint: shown, onSelect: () => set(o.key, Math.round((value + step) * 100) / 100), disabled: value >= o.max, focusableWhenDisabled: true, ...first },
+        { label: t('boardEdit.option.smaller', { label: o.label }), onSelect: () => set(o.key, Math.round((value - step) * 100) / 100), disabled: value <= o.min, focusableWhenDisabled: true },
+        { label: t('boardEdit.option.default', { label: o.label }), onSelect: () => set(o.key, null), disabled: value === o.default, focusableWhenDisabled: true },
+      ]
+    }
+    if (o.kind === 'bool') return [{ label: o.label, icon: o.value === true ? '✓' : undefined, onSelect: () => set(o.key, o.value !== true), ...first }]
+    return o.choices.map((c, i): MenuEntry => ({ label: `${o.label}: ${c}`, icon: o.value === c ? '✓' : undefined, onSelect: () => set(o.key, c), separatorBefore: i === 0 && n > 0 }))
+  })
+}
+
 /** One widget's cap (see the header). The last child of its widget frame. */
 export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: ResolvedCell; edit: RegionEdit }) {
   const { api, at, resolved } = edit
@@ -91,6 +115,7 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
     .slice(cell.x, cell.x + cell.w)
     .reduce((a, b) => a + b, 0)
   const permanent = edit.permanent(item.widget)
+  const options = api.optionsOf(item.key)
   const selected = api.selected === item.key
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The cap's own keys only: a key pressed on its ✕ is the button's.
@@ -145,6 +170,16 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
         <span className="be-name">{name}</span>
         <span className="be-role">{role}</span>
         {selected && <span className="be-size">{t('boardEdit.panel.units', { units, of: GUIDE_UNITS })}</span>}
+        {!api.paused && options.length > 0 && (
+          <Menu
+            trigger={
+              <button type="button" className="be-x be-gear" aria-label={t('boardEdit.options', { name })} title={t('boardEdit.options', { name })}>
+                ⚙
+              </button>
+            }
+            items={optionItems(options, (option, value) => api.setOption(item.key, option, value))}
+          />
+        )}
         {!permanent && !api.paused && (
           <button type="button" className="be-x" aria-label={t('boardEdit.remove', { name })} title={t('boardEdit.remove', { name })} onClick={() => api.remove(item.key)}>
             ✕

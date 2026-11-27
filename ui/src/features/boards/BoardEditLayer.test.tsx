@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { BoardFrame } from './BoardFrame'
-import { neighbourOf } from './BoardEditLayer'
+import { neighbourOf, optionItems } from './BoardEditLayer'
 import { setBoardEditApi, type BoardEditApi } from './boardEditMode'
 import { resolveLayout } from './boardGrid'
 import { boardCatalog, coerceBoard, sizingOf, type Board } from './boardSchema'
@@ -40,7 +40,7 @@ function board(): Board {
 }
 
 const calls = () => ({ select: vi.fn(), remove: vi.fn(), widen: vi.fn(), heighten: vi.fn(), headFill: vi.fn(), undo: vi.fn(), redo: vi.fn(), arranging: vi.fn() })
-const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, nameOf: (w) => `<${w}>`, ...fns, ...over })
+const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, ...fns, ...over })
 
 let mounts = 0
 const Counted = ({ id }: { id: string }) => {
@@ -232,6 +232,109 @@ describe('the cap’s keys', () => {
     const { container } = setup({ paused: true })
     expect(container.querySelector('.board-edit-cap button')).toBeNull()
     expect(cap(container, F1).hasAttribute('data-paused')).toBe(true)
+  })
+})
+
+describe('the palette and a panel’s options', () => {
+  const entries = [
+    { id: 'a', name: 'Alpha', describe: 'The first one', group: 'radio', groupLabel: 'Radio and scope', role: 'fill' as const, on: false },
+    { id: 'b', name: 'Bravo', describe: 'On it already', group: 'radio', groupLabel: 'Radio and scope', role: 'content' as const, on: true },
+    { id: 'c', name: 'Charlie', describe: 'Weather numbers', group: 'conditions', groupLabel: 'Conditions', role: 'content' as const, on: false },
+  ]
+  const open = (over: Partial<BoardEditApi['palette']> = {}) => {
+    document.documentElement.dataset.viewport = 'lg'
+    const fns = { close: vi.fn(), add: vi.fn(), find: vi.fn() }
+    const r = render(frame())
+    act(() => setBoardEditApi(editApi(calls(), { palette: { open: true, entries, ...fns, ...over } })))
+    return { ...r, fns }
+  }
+
+  it('is drawn inside the canvas and nowhere else, only while it is open; the strip and the dock are untouched', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container, getByTestId } = render(frame())
+    const [stripHtml, dockHtml] = [getByTestId('strip').outerHTML, getByTestId('dock').outerHTML]
+    act(() => setBoardEditApi(editApi(calls())))
+    expect(container.querySelector('.board-palette')).toBeNull()
+    act(() => setBoardEditApi(editApi(calls(), { palette: { open: true, entries, close: () => {}, add: () => {}, find: () => {} } })))
+    const drawer = container.querySelector('.board-palette')!
+    expect(drawer.parentElement!.classList.contains('board-canvas')).toBe(true)
+    expect(container.querySelectorAll('.board-palette').length).toBe(1)
+    expect([getByTestId('strip').outerHTML, getByTestId('dock').outerHTML]).toEqual([stripHtml, dockHtml])
+    expect([...container.querySelector('.board-frame')!.children].some((k) => k.classList.contains('board-palette'))).toBe(false)
+  })
+
+  it('lists what it is given, in its groups; a row adds its widget, on a click and on Enter as any button; a widget on the board says so and its row finds it', () => {
+    const { container, fns } = open()
+    const groups = [...container.querySelectorAll('.board-palette [role="group"]')].map((g) => [g.getAttribute('aria-label'), [...g.querySelectorAll('[role="option"]')].map((o) => (o as HTMLElement).dataset.widget)])
+    expect(groups).toEqual([['Radio and scope', ['a', 'b']], ['Conditions', ['c']]])
+    const row = (id: string) => container.querySelector<HTMLButtonElement>(`.board-palette [data-widget="${id}"]`)!
+    expect(row('a').tagName).toBe('BUTTON')
+    expect(row('a').getAttribute('aria-label')).toBe('Add Alpha, feed. The first one')
+    expect(row('b').getAttribute('aria-label')).toBe('Bravo, strip, on this board. On it already')
+    fireEvent.click(row('a'))
+    expect(fns.add.mock.calls).toEqual([['a']])
+    fireEvent.click(row('b'))
+    expect(fns.find.mock.calls).toEqual([['b']])
+    expect(fns.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('the search box narrows the list by name or by line, and says when nothing matches', () => {
+    const { container } = open()
+    const shown = () => [...container.querySelectorAll<HTMLElement>('.board-palette [role="option"]')].map((o) => o.dataset.widget)
+    const search = container.querySelector<HTMLInputElement>('.board-palette input[type="search"]')!
+    fireEvent.change(search, { target: { value: 'weather' } })
+    expect(shown()).toEqual(['c'])
+    fireEvent.change(search, { target: { value: 'BRAV' } })
+    expect(shown()).toEqual(['b'])
+    fireEvent.change(search, { target: { value: 'zzz' } })
+    expect(shown()).toEqual([])
+    expect(container.querySelector('.board-palette')!.textContent).toContain('No panel matches')
+  })
+
+  it('Esc in the drawer closes it and is not swallowed: it is not prevented and still reaches the window; Space and Enter in the search box are the box’s own', () => {
+    const { container, fns } = open()
+    const search = container.querySelector<HTMLInputElement>('.board-palette input[type="search"]')!
+    const seen: string[] = []
+    const onKey = (e: KeyboardEvent) => seen.push(`${e.key}:${e.defaultPrevented}`)
+    window.addEventListener('keydown', onKey)
+    try {
+      expect(fireEvent.keyDown(search, { key: ' ' })).toBe(true)
+      expect(fns.close).not.toHaveBeenCalled()
+      expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(true)
+      expect(fns.close).toHaveBeenCalledTimes(1)
+      expect(seen).toEqual([' :false', 'Escape:false'])
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
+  it('a panel has a ⚙ only where its widget declares options, and none while paused; its menu’s entries are generated from the declaration', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const setOption = vi.fn()
+    const size = { key: 'textScale', kind: 'scale' as const, default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true, label: 'Text size', value: 1.2 }
+    const { container } = render(frame())
+    const api = (over: Partial<BoardEditApi> = {}) => editApi(calls(), { optionsOf: (key) => (key === F2 ? [size] : []), setOption, ...over })
+    act(() => setBoardEditApi(api()))
+    expect(cap(container, F2).querySelector('.be-gear')!.getAttribute('aria-label')).toBe(`Options for <${F2}>`)
+    expect(cap(container, F1).querySelector('.be-gear')).toBeNull()
+    act(() => setBoardEditApi(api({ paused: true })))
+    expect(container.querySelector('.be-gear')).toBeNull()
+    // The entries, as the menu would list them.
+    const set = vi.fn()
+    const items = optionItems([size, { key: 'compact', kind: 'bool', default: false, portable: true, label: 'Compact', value: true }, { key: 'sort', kind: 'choice', default: 'time', choices: ['time', 'snr'], portable: true, label: 'Sort', value: 'snr' }], set)
+    expect(items.map((i) => [i.label, 'icon' in i ? i.icon : undefined, i.disabled === true])).toEqual([
+      ['Text size: larger', undefined, false],
+      ['Text size: smaller', undefined, false],
+      ['Text size: default', undefined, false],
+      ['Compact', '✓', false],
+      ['Sort: time', undefined, false],
+      ['Sort: snr', '✓', false],
+    ])
+    for (const i of items) if ('onSelect' in i) i.onSelect?.()
+    expect(set.mock.calls).toEqual([['textScale', 1.3], ['textScale', 1.1], ['textScale', null], ['compact', false], ['sort', 'time'], ['sort', 'snr']])
+    // At an end of its range a step is off, and says so to the keyboard too.
+    const top = optionItems([{ ...size, value: 1.6 }], set)
+    expect([top[0].disabled, top[1].disabled]).toEqual([true, false])
   })
 })
 
