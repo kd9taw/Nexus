@@ -889,9 +889,9 @@ describe('edit mode on the FT screen: the strip and the dock are as while operat
       expect(b.closest('[inert]'), `${b.textContent} is inert in edit mode`).toBeNull()
       expect((b as HTMLButtonElement).closest('.board-edit-cap'), b.textContent ?? '').toBeNull()
     }
-    // The radio line has no ✕.
-    expect(document.querySelector('.board-edit-cap[data-edit-item="radioLine"] button')).toBeNull()
-    expect(document.querySelector('.board-edit-cap[data-edit-item="bandActivity"] button')).not.toBeNull()
+    // The radio line has no ✕ (its ⚙ is its options: its form, full or compact).
+    expect(document.querySelector('.board-edit-cap[data-edit-item="radioLine"] button.be-x:not(.be-gear)')).toBeNull()
+    expect(document.querySelector('.board-edit-cap[data-edit-item="bandActivity"] button.be-x:not(.be-gear)')).not.toBeNull()
   })
 
   it('a transmission that begins during edit mode pauses it: no ✕ is offered, a key on a cap changes no board, the head’s divider is its box again, and the strip and dock are untouched', async () => {

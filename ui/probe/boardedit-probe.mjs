@@ -174,16 +174,16 @@ const HELPERS = (frame) => `(() => {
           if (vis.w <= 0 || vis.h <= 0) return false
           return !inside(b, box(c.parentElement)) || window.__be.paintsOver(vis) }).map((c) => c.dataset.editItem + (window.__BE_DEBUG ? ' ' + JSON.stringify({ cap: box(c), widget: box(c.parentElement), region: box(c.closest('.board-head, .board-canvas')), strip: s, dock: d, cs: getComputedStyle(c.parentElement).position + '/' + getComputedStyle(c.parentElement).display }) : '')),
         inChrome: [strip(), dock()].filter((el) => el?.querySelector('.board-edit-cap, [inert]') || el?.closest('[inert]')).length,
-        withX: caps.filter((c) => c.querySelector('button')).length,
-        radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button, .board-edit-cap[data-edit-item="radioHead"] button'),
+        withX: caps.filter((c) => c.querySelector('button.be-x:not(.be-gear)')).length,
+        radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button.be-x:not(.be-gear), .board-edit-cap[data-edit-item="radioHead"] button.be-x:not(.be-gear)'),
       }
     },
     // The keyboard on a canvas panel that can be removed (so not the radio line), by its key or the first one.
-    focusCanvasCap: (key) => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((x) => x.querySelector('button') && !x.closest('[hidden]')); const c = caps.find((x) => x.dataset.editItem === key) ?? caps[0]; c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
+    focusCanvasCap: (key) => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((x) => x.querySelector('button.be-x:not(.be-gear)') && !x.closest('[hidden]')); const c = caps.find((x) => x.dataset.editItem === key) ?? caps[0]; c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
     arrangement: () => fr().querySelector('.board-canvas').getAttribute('style') + '|' + [...fr().querySelectorAll('.board-canvas .board-widget')].map((w) => w.dataset.item + ':' + w.getAttribute('style')).join(','),
     // The keyboard on a cap, BY ITS KEY (data-edit-item), whether or not it offers a ✕ (on the air none does); with no
     // key, the first that can be removed. Answers the key only where that cap HAS the focus: every caller checks it.
-    focusCap: (key) => { const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((x) => !x.closest('[hidden]')); const c = key ? caps.find((x) => x.dataset.editItem === key) : caps.find((x) => x.querySelector('button')); c?.focus({ preventScroll: true }); return c && document.activeElement === c ? c.dataset.editItem : null },
+    focusCap: (key) => { const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((x) => !x.closest('[hidden]')); const c = key ? caps.find((x) => x.dataset.editItem === key) : caps.find((x) => x.querySelector('button.be-x:not(.be-gear)')); c?.focus({ preventScroll: true }); return c && document.activeElement === c ? c.dataset.editItem : null },
     focused: () => document.activeElement?.classList?.contains('board-edit-cap') ? document.activeElement.dataset.editItem : null,
     add: () => { const b = document.querySelector('.shell-edit .shell-edit-add'); return { box: box(b), ...seen(b) } },
     palette: () => { const d = fr().querySelector('.board-palette'); if (!d) return null; const b = box(d), c = box(fr().querySelector(':scope > .board-canvas')); return { box: b, inCanvas: inside(b, c), meets: window.__be.paintsOver(b), parent: d.parentElement.className.split(' ')[0], rows: d.querySelectorAll('[role="option"]').length } },
