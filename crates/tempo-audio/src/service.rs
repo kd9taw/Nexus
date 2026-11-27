@@ -52501,6 +52501,41 @@ mod tests {
                 14_030_000,
                 "ptt {ptt}: the rig is on the new dial"
             );
+            assert!(
+                s.traffic().iter().any(|l| l.starts_with("M ")),
+                "ptt {ptt}: and so does the retune's mode: {:?}",
+                s.traffic()
+            );
+        }
+    }
+
+    #[test]
+    fn a_split_change_mid_over_writes_nothing_to_the_keyed_rig_and_goes_out_after_the_unkey() {
+        // The split TX dial moved while the radio is keyed at its own mic: held, not dropped.
+        for ptt in [0, 2] {
+            let mut s = SplitScene::new(ptt);
+            s.key(true);
+            s.run(3);
+            assert!(
+                s.inferred_keyed(),
+                "ptt {ptt}: scene: the rig is taken as keyed"
+            );
+            s.engine.lock().unwrap().request_split(Some(14.029));
+            s.clear();
+            s.run(8);
+            assert!(
+                s.writes().is_empty(),
+                "ptt {ptt}: nothing is written to the keyed rig: {:?}",
+                s.traffic()
+            );
+            s.key(false);
+            s.run(8);
+            assert!(
+                s.traffic().iter().any(|l| l == "I 14029000"),
+                "ptt {ptt}: the new split TX dial goes out once it is receiving: {:?}",
+                s.traffic()
+            );
+            assert_eq!(s.split(), Some(14.029));
         }
     }
 
