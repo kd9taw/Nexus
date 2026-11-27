@@ -172,6 +172,24 @@ describe('a drag', () => {
     expect(applied()).toEqual([])
   })
 
+  it('the canvas changing size class under a drag drops it: its steps were measured for the arrangement that was on screen', () => {
+    const divide = vi.fn(() => true)
+    const edit = { divide } as unknown as BoardEditApi
+    const { container, rerender } = render(<DividerBar bar={bar} edit={edit} at={at} />)
+    const el = container.querySelector<HTMLElement>('.board-edit-bar')!
+    fireEvent.pointerDown(el, { button: 0, clientX: 400, clientY: 300, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 500, clientY: 300, pointerId: 1 })
+    expect(el.hasAttribute('data-dragging')).toBe(true)
+    // The same bar again changes nothing…
+    rerender(<DividerBar bar={bar} edit={edit} at={{ ...at }} />)
+    expect(el.hasAttribute('data-dragging')).toBe(true)
+    // …the window narrowed to another size class does.
+    rerender(<DividerBar bar={bar} edit={edit} at={{ ...at, tier: 'md' }} />)
+    expect([el.hasAttribute('data-dragging'), document.body.classList.contains('resizing')]).toEqual([false, false])
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(divide.mock.calls.filter((c: unknown[]) => c[3] !== true)).toEqual([])
+  })
+
   it('a bar is a pointer’s: no tab stop, not announced', () => {
     const { el } = setup()
     expect([el.getAttribute('aria-hidden'), el.tabIndex]).toEqual(['true', -1])

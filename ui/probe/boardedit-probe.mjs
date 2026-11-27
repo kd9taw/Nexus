@@ -91,10 +91,15 @@ const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
 // A mode's own stop or abort is counted and never answers: its screen would read a state out of the generic `{}`.
 const stopLike = (n) => /stop|abort|halt|cancel/i.test(n)
+// A digital mode's own send is counted and never answers either: its screen reads its engine's state out of the
+// answer, and the generic `{}` is none.
+const modeSend = (n) => /^(rtty|psk|jtty|js8|sstv|aprs)/i.test(n) && /send|transmit/i.test(n)
 const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` + names.filter((n) => !own.has(n)).map((n) => (stopLike(n)
   ? `export function ${n}(..._a: unknown[]): Promise<any> { __stops[${JSON.stringify(n)}] = (__stops[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
   // Everything else is counted too (what a key asks the radio for), and answers with the snapshot where the app reads
   // one back (a key or a transmit switch), else with the generic `{}`.
+  : modeSend(n)
+  ? `export function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
   : `export async function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return ${/ptt|^set|^key|tune/i.test(n) ? 'snapshot' : '{}'} }`)).join('\n')
 const swap = {
   name: 'boardedit-probe-api',
@@ -146,7 +151,12 @@ const HELPERS = (frame) => `(() => {
     // Whether a box of the board is PAINTED over the strip or the dock: where the two meet, what is topmost at the
     // middle of their overlap is the board's (inside the head or the canvas) and not the strip's or the dock's. A strip
     // or a dock parked over the canvas meets its panels by geometry and is on top of them: that is not this.
-    paintsOver: (b) => [strip(), dock()].some((el) => { const c = box(el); if (!meets(b, c)) return false; const x = (Math.max(b.x, c.x) + Math.min(b.x + b.w, c.x + c.w)) / 2, y = (Math.max(b.y, c.y) + Math.min(b.y + b.h, c.y + c.h)) / 2; const t = document.elementFromPoint(x, y); return !!t && !el.contains(t) && !!t.closest('.board-head, .board-canvas') }),
+    paintsOver: (b) => [strip(), dock()].some((el) => { const c = box(el); if (!meets(b, c)) return false
+      const x0 = Math.max(b.x, c.x), x1 = Math.min(b.x + b.w, c.x + c.w), y0 = Math.max(b.y, c.y), y1 = Math.min(b.y + b.h, c.y + c.h)
+      // Five points of the overlap (its middle and towards each corner): one point can fall on a gap of the surface.
+      return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([fx, fy]) => { const t = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy)
+        // A stop control's mirror in the stop layer is the strip's own, on top: not the board painting over it.
+        return !!t && !el.contains(t) && !t.closest('[data-stop-mirror]') && !!t.closest('.board-head, .board-canvas') }) }),
     stop: () => seen(stop()),
     menu: () => box(document.querySelector('.board-menu-btn')),
     item: () => box([...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))),
@@ -198,7 +208,13 @@ const HELPERS = (frame) => `(() => {
       return null },
     ghosts: () => { const all = [...document.querySelectorAll('.board-edit-ghost')]; return { n: all.length, outside: all.filter((g) => !g.parentElement.matches('.board-head, .board-canvas')).length, box: box(all[0]),
       // What can be seen of a ghost (its region clips it) meets neither the strip nor the dock.
-      meets: all.some((g) => { const b = box(g), r = box(g.parentElement); const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }; return vis.w > 0 && vis.h > 0 && window.__be.paintsOver(vis) }) } },
+      meets: all.some((g) => { const b = box(g), r = box(g.parentElement); const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }; if (vis.w <= 0 || vis.h <= 0) return false
+        // A ghost takes no pointer, so a hit test passes through it and cannot see it: it is made to take the pointer
+        // for the length of the sample, and is then what the hit test answers wherever it is painted on top.
+        g.style.pointerEvents = 'auto'
+        try { return [strip(), dock()].some((el) => { const c = box(el); if (!meets(vis, c)) return false
+          const x0 = Math.max(vis.x, c.x), x1 = Math.min(vis.x + vis.w, c.x + c.w), y0 = Math.max(vis.y, c.y), y1 = Math.min(vis.y + vis.h, c.y + c.h)
+          return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([fx, fy]) => { const t = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy); return t === g || g.contains(t) }) }) } finally { g.style.removeProperty('pointer-events') } }) } },
     centres: () => { const s = stop().getBoundingClientRect(), d = dock().getBoundingClientRect(); const ts = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2), td = document.elementFromPoint(d.left + d.width / 2, d.top + Math.min(d.height / 2, 20))
       return { stop: [s.left + s.width / 2, s.top + s.height / 2], dock: [d.left + d.width / 2, d.top + Math.min(d.height / 2, 20)], stopTop: !!ts && (ts === stop() || stop().contains(ts) || !!ts.closest('[data-stop-mirror]')), dockTop: !!td && (dock().contains(td) || !!td.closest('[data-stop-mirror]')) } },
     // A point on a parked surface (the strip's or the dock's own element is topmost there) with the canvas or a panel
@@ -208,9 +224,13 @@ const HELPERS = (frame) => `(() => {
       return null },
     scrollTop: () => { fr().scrollTop = 0; return fr().scrollHeight - fr().clientHeight },
     // The dock's first enabled button and its first text box, for the Enter check.
-    dockButton: () => { const b = [...dock().querySelectorAll('button')].find((x) => !x.disabled && x.getBoundingClientRect().width > 0); b?.focus({ preventScroll: true }); return !!b && document.activeElement === b ? (b.textContent || b.getAttribute('aria-label') || '').trim().slice(0, 24) : null },
-    dockInput: () => { const i = [...dock().querySelectorAll('input[type="text"], input:not([type]), textarea')].find((x) => !x.disabled && !x.readOnly && x.getBoundingClientRect().width > 0); i?.focus({ preventScroll: true }); return !!i && document.activeElement === i ? (i.getAttribute('placeholder') || i.getAttribute('aria-label') || 'text').slice(0, 24) : null },
+    // (A key that sends first, where the dock has one: Tx 1, Send, CQ, a macro key. Else its first button.)
+    dockButton: () => { const all = [...dock().querySelectorAll('button')].filter((x) => !x.disabled && x.getBoundingClientRect().width > 0); const name = (x) => (x.getAttribute('aria-label') || x.textContent || '').trim(); const b = all.find((x) => /^tx ?1\b|^send\b|\bcq\b|^f1\b/i.test(name(x))) ?? all[0]; b?.focus({ preventScroll: true }); return !!b && document.activeElement === b ? (b.textContent || b.getAttribute('aria-label') || '').trim().slice(0, 24) : null },
+    // (The box that sends first, where the dock has one: its placeholder says to type and send. Else its first box.)
+    dockInput: () => { const all = [...dock().querySelectorAll('input[type="text"], input:not([type]), textarea')].filter((x) => !x.disabled && !x.readOnly && x.getBoundingClientRect().width > 0); const i = all.find((x) => /send|type|message|free text/i.test(x.getAttribute('placeholder') || x.getAttribute('aria-label') || '')) ?? all[0]; i?.focus({ preventScroll: true }); return !!i && document.activeElement === i ? (i.getAttribute('placeholder') || i.getAttribute('aria-label') || 'text').slice(0, 24) : null },
     clearInput: () => { const i = document.activeElement; if (i && 'value' in i) { const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })) } return 1 },
+    // The frame scrolled to a part of its range (0 its top, 1 its end); answers the range.
+    scrollTo: (f) => { const r = fr().scrollHeight - fr().clientHeight; fr().scrollTop = Math.round(r * f); return r },
     selected: () => fr().querySelector('.board-edit-cap[data-selected]')?.dataset.editItem ?? null,
     bars: () => [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].map((b) => ({ id: b.dataset.divider, axis: b.dataset.axis, box: box(b) })),
     bar: (id) => { const b = [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].find((x) => x.dataset.divider === id); return b ? { box: box(b), limit: b.hasAttribute('data-limit'), words: b.textContent } : null },
@@ -290,9 +310,12 @@ async function enterEdit(p) {
 /** A list of calls ("name×n name×n") with the app's background reads taken out: what is left is what a key asked the
  *  radio for. A read is a call whose name says so (get…, read…, list…, fetch…, load…, poll…). */
 const BACKGROUND_READ = /^(get|read|list|fetch|load|poll)[A-Z]/
-const keyDriven = (calls) => calls.split(' ').filter((c) => c && !BACKGROUND_READ.test(c)).join(' ')
+/** A CALL THAT KEYS, ARMS, TUNES, SENDS OR STOPS IS NEVER LEFT OUT, whatever its name begins with and however often the
+ *  screen makes it by itself: a periodic call on the transmit path must not be able to hide one a key made. */
+const TX_PATH = /ptt|^setTx|halt|^send|^stop|^start|abort|tune|power|^key|cq/i
+const keyDriven = (calls) => calls.split(' ').filter((c) => c && (TX_PATH.test(c) || !BACKGROUND_READ.test(c))).join(' ')
 // ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does.
-const talkKeyControl = keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2'
+const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2'
 
 const reds = []
 let never = 0
@@ -304,6 +327,8 @@ let dividers = 0
 let carried = 0
 let parkedRows = 0
 let enterAsks = 0
+let enterTx = 0
+let scrolledRows = 0
 let drops = 0
 let dividerMoves = 0
 
@@ -323,7 +348,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     const quiet0 = await p.evaluate('globalThis.__calls()')
     await sleep(1600)
     const quiet1 = await p.evaluate('globalThis.__calls()')
-    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0)))
+    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0) && !TX_PATH.test(k)))
     const byKey = (calls) => keyDriven(calls).split(' ').filter((c) => c && !idle.has(c.replace(/×\d+$/, ''))).join(' ')
     const s0 = await stops()
     await p.key('Escape', 'Escape', 27)
@@ -336,13 +361,22 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     const space = async () => { const c0 = await asks(); await p.key(' ', 'Space', 32); await sleep(300); return byKey(delta(c0, await asks())) }
     const spacePlain = frame === 'phone' ? await space() : null
     // (o) What Enter asks for in the dock, outside edit mode: on its first button, and in its first text box.
+    // WITH TX ENABLED, so the dock's keys are live and ask the radio for what they send (with TX off most are inert and
+    // there would be nothing to compare); put back off afterwards.
     const enterOn = async () => {
       const out = {}
+      // (FT, Tempo, Phone and CW. The other digital screens read their engine's own state the moment TX is on, and this
+      // probe's stub has none to give them: they are compared with TX off, and the probe says so.)
+      const txOn = ['ft', 'tempo', 'phone', 'cw'].includes(frame)
+      if (txOn) await p.evaluate('globalThis.__push({ txEnabled: true })')
+      await sleep(250)
       const btn = await p.evaluate('window.__be.dockButton()')
       if (btn) { const c0 = await asks(); await p.key('Enter', 'Enter', 13); await sleep(250); out[`button "${btn}"`] = byKey(delta(c0, await asks())) }
       const box = await p.evaluate('window.__be.dockInput()')
       if (box) { await p.call('Input.insertText', { text: 'K' }); const c0 = await asks(); await p.key('Enter', 'Enter', 13); await sleep(450); out[`box "${box}"`] = byKey(delta(c0, await asks())); await p.evaluate('window.__be.clearInput()') }
       await p.evaluate('document.activeElement?.blur?.(); 1')
+      if (txOn) await p.evaluate('globalThis.__push({ txEnabled: false })')
+      await sleep(200)
       return out
     }
     // (Twice: the first press can change what the next one does, a call typed for the first time. The second is the one
@@ -358,6 +392,24 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], inEdit[part])) red(`${at}: entering edit mode moved the ${part}: ${fmt(before[part])} → ${fmt(inEdit[part])}`)
     const stop = await p.evaluate('window.__be.stop()')
     if (!stop.whole || !stop.top) red(`${at}: in edit mode Stop TX is ${!stop.whole ? 'not whole in the window' : 'covered'}`)
+    // …and wherever the frame is scrolled to, where it scrolls (the smallest window): a quarter, half, three quarters
+    // and the end of its range. The caps and the guide scroll under the parked strip; Stop TX stays whole and on top.
+    {
+      const range = await p.evaluate('window.__be.scrollTo(0)')
+      if (range > 4) {
+        for (const f of [0.25, 0.5, 0.75, 1]) {
+          await p.evaluate(`window.__be.scrollTo(${f})`)
+          await sleep(120)
+          const st = await p.evaluate('window.__be.stop()')
+          if (!st.whole || !st.top) red(`${at}: in edit mode with the frame scrolled ${Math.round(f * 100)} % of ${range} px, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+          const cp = await p.evaluate('window.__be.caps()')
+          if (cp.out.length) red(`${at}: with the frame scrolled ${Math.round(f * 100)} %, caps are painted over the strip or the dock: ${cp.out.join(', ')}`)
+        }
+        scrolledRows++
+        await p.evaluate('window.__be.scrollTo(0)')
+        await sleep(120)
+      }
+    }
     const caps = await p.evaluate('window.__be.caps()')
     if (caps.n === 0) red(`${at}: no cap was drawn`)
     if (caps.out.length) red(`${at}: caps outside their widget's box, or meeting the strip or the dock: ${caps.out.join(', ')}`)
@@ -423,7 +475,9 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       for (const k of Object.keys(enterPlain)) {
         if (enterEdit[k] !== enterPlain[k]) red(`${at}: with "${sel}" selected, Enter on the dock's ${k} asked for [${enterEdit[k]}], and before edit mode for [${enterPlain[k]}]`)
         if (enterPlain[k]) enterAsks++
+        if (enterPlain[k] && TX_PATH.test(enterPlain[k])) enterTx++
       }
+      console.log(`${at}: Enter in the dock, TX ${['ft', 'tempo', 'phone', 'cw'].includes(frame) ? 'enabled' : 'off (no engine state in this stub)'}: ${Object.keys(enterPlain).map((k) => `${k} [${enterPlain[k]}]`).join('; ') || 'no control'}`)
       if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Enter in the dock left edit mode`)
       if ((await p.evaluate('window.__be.selected()')) !== sel) red(`${at}: Enter in the dock changed the selection`)
     }
@@ -457,7 +511,8 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
         }
       }
       dividers += Math.min(6, bars.length)
-      if (bars.some((b) => b.id.startsWith('col')) && moved === 0) red(`${at}: the case is vacuous: no divider drag changed the board (${bars.map((b) => b.id).join(' ')})`)
+      // (On a window with no room to spare the engine takes no step either way: said, and held over the whole run below.)
+      if (bars.length && moved === 0) console.log(`${at}: note: no divider had room to move (${bars.map((b) => b.id).join(' ')})`)
       dividerMoves += moved
     }
     // (m) A panel carried across the strip and the dock with the real mouse.
@@ -719,9 +774,12 @@ console.log(`dividers: ${dividers} dragged to both limits, ${dividerMoves} drags
 if (rows > 0 && dividerMoves === 0) { reds.push('the case is vacuous: no divider was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
 if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
-console.log(`parked: a panel carried onto a strip or dock parked over the canvas on ${parkedRows} rows; Enter in the dock asked the radio for something on ${enterAsks} controls`)
+console.log(`parked: a panel carried onto a strip or dock parked over the canvas on ${parkedRows} rows; Enter in the dock asked the radio for something on ${enterAsks} controls (${enterTx} of them on the transmit path)`)
 const ALL = !process.env.BOARDEDIT_VIEWS
+console.log(`scrolled: Stop TX read in edit mode at four scroll positions on ${scrolledRows} rows`)
+if (ALL && RUN_SIZES.includes(BELOW_FLOOR) && rows > 0 && scrolledRows === 0) { reds.push('the case is vacuous: no frame scrolled at the smallest window'); console.log('RED ' + reds.at(-1)) }
 if (ALL && RUN_SIZES.includes(BELOW_FLOOR) && rows > 0 && parkedRows === 0) { reds.push('the case is vacuous: no strip or dock was found parked over the canvas at the smallest window'); console.log('RED ' + reds.at(-1)) }
+if (ALL && rows > 0 && enterTx === 0) { reds.push('the case is vacuous: with TX enabled, Enter in no dock asked the radio to send or key anything'); console.log('RED ' + reds.at(-1)) }
 if (ALL && rows > 0 && enterAsks === 0) { reds.push('the case is vacuous: Enter in a dock asked the radio for nothing on any screen'); console.log('RED ' + reds.at(-1)) }
 console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} sizes), ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
