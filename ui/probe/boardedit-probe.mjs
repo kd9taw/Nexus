@@ -244,6 +244,13 @@ async function enterEdit(p) {
   return p.evaluate('window.__be.editing()')
 }
 
+/** A list of calls ("name×n name×n") with the app's background reads taken out: what is left is what a key asked the
+ *  radio for. A read is a call whose name says so (get…, read…, list…, fetch…, load…, poll…). */
+const BACKGROUND_READ = /^(get|read|list|fetch|load|poll)[A-Z]/
+const keyDriven = (calls) => calls.split(' ').filter((c) => c && !BACKGROUND_READ.test(c)).join(' ')
+// ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does.
+const talkKeyControl = keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2'
+
 const reds = []
 let never = 0
 const red = (line) => { reds.push(line); console.log('RED ' + line) }
@@ -272,7 +279,9 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     const plainEsc = delta(s0, s1)
     // (g) Phone's talk key, held and released with the keyboard on the page, in the state that Esc left.
     const asks = async () => JSON.stringify(Object.entries(await p.evaluate('globalThis.__calls()')).sort())
-    const space = async () => { const c0 = await asks(); await p.key(' ', 'Space', 32); await sleep(300); return delta(c0, await asks()) }
+    // Only what the key asked for: the app's periodic reads (the rotor, a satellite's transponder, any get/read/list)
+    // land in the same window by chance and are not the key's.
+    const space = async () => { const c0 = await asks(); await p.key(' ', 'Space', 32); await sleep(300); return keyDriven(delta(c0, await asks())) }
     const spacePlain = frame === 'phone' ? await space() : null
     if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…`); continue }
     const inEdit = await p.evaluate('window.__be.boxes()')
@@ -609,8 +618,9 @@ console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} size
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
 if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
 if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu was opened on any screen'); console.log('RED ' + reds.at(-1)) }
+if (!talkKeyControl) console.log('CONTROL FAILED: the talk-key comparison either counts a background read or misses a call the key made')
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
-if (reds.length || moveControl !== true || coverControl !== true) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
+if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
 console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); every divider dragged to both limits; a panel carried across the strip and the dock; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)
