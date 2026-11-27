@@ -37,6 +37,8 @@ import { radioModeOf } from '../../features/bestTimes'
 import { ReachPane, reachAnswer } from '../prop/ReachPane'
 import { RatePane, rateAnswer } from '../prop/RatePane'
 import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
+import { SatTimelinePane } from '../prop/SatTimelinePane'
+import { SatNextPane } from '../prop/SatNextPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -984,6 +986,30 @@ export const PANES: PaneDef[] = [
     answer: availableAnswer,
     basis: 'measured',
     expert: (c) => (c.fieldDay && c.spotsFeed ? <AvailablePane ctx={c} /> : null),
+  },
+  {
+    // THE PASS TIME LINE — every pass of the next eight hours as a bar on one line of time, the next pass said
+    // first (SatTimelinePane). Self-fetching like Satellite Passes, so its one line is a static description,
+    // which the component draws itself when it has nothing. It holds no control.
+    id: 'satTimeline',
+    get title() {
+      return t('connect.pane.satTimeline.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.satTimeline.basic'),
+    expert: () => <SatTimelinePane />,
+  },
+  {
+    // THE NEXT PASS — the pass time line's first row: its countdown, how high it gets, where it rises and sets,
+    // and its track across the sky (SatNextPane). Self-fetching, so its one line is a static description the
+    // component draws itself when nothing is coming. It holds no control.
+    id: 'satNext',
+    get title() {
+      return t('connect.pane.satNext.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.satNext.basic'),
+    expert: () => <SatNextPane />,
   },
 ]
 

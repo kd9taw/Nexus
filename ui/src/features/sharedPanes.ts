@@ -106,6 +106,12 @@ export const SHARED_PANES = [
   // Available now: a small table and the stations that would add a multiplier, a list that grows and scrolls in
   // its box. Not on the hosted page until the contest status it reads is checked there.
   { id: 'contestMults', pane: 'contestMults', role: 'fill', weight: 1, remote: false },
+  // The pass time line: one row per pass, a list that grows and scrolls in its box. Not on the hosted page, like
+  // Satellite Passes: the satellite view is a question to the station.
+  { id: 'satTimeline', pane: 'satTimeline', role: 'fill', weight: 1, remote: false },
+  // The next pass: a sentence, a sky plot and four figures of fixed height. Not on the hosted page, like Satellite
+  // Passes: the satellite view is a question to the station.
+  { id: 'satNext', pane: 'satNext', role: 'content', remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))

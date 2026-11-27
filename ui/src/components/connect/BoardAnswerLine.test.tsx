@@ -22,6 +22,7 @@ import { boardAnswer, boardQuestion } from '../../features/conditions/boardAnswe
 import { CONDITIONS_BOARD_IDS, GALLERY_BOARD_IDS, stockIntent, type StockBoardId } from '../../features/conditions/conditionsBoards'
 import { destination } from '../../features/conditions/reach'
 import { getSatellites } from '../../api'
+import { forgetSatPlan } from '../../features/conditions/useSatPlan'
 
 const NOW = Date.UTC(2026, 10, 25, 15, 11, 0)
 const EN52 = { lat: 42.5, lon: -89 }
@@ -46,6 +47,7 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   sats.view = null
+  forgetSatPlan()
 })
 
 describe('each factory board asks one question', () => {

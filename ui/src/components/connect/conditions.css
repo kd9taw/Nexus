@@ -233,6 +233,155 @@
   color: var(--text-dim);
 }
 
+/* THE PASS TIME LINE (components/prop/SatTimelinePane): a name, a track of the next eight hours with the pass's bar
+   on it, and what the pass is. One hue for every bar (the pass colour of the Satellites section's sky plot, the
+   accent there too is "this pass"); how high the bird gets is the bar's strength, not a second colour. */
+.satline-next {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+}
+.satline-axis,
+.satline-row {
+  display: grid;
+  grid-template-columns: 5.5em minmax(4em, 1fr) minmax(0, max-content);
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.satline-ticks {
+  position: relative;
+  height: 1.3em;
+}
+.satline-tick {
+  position: absolute;
+  top: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.satline-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.satline-row {
+  min-height: 22px;
+}
+.satline-name {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.satline-track {
+  position: relative;
+  height: 12px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+.satline-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.satline-what {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.satline-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* THE NEXT PASS (components/prop/SatNextPane): the sentence, then the sky plot beside its figures. The plot is a
+   square of a fixed size (a chart, not a meter); its lines are neutral and the pass is the text colour. */
+.satnext-line {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+}
+.satnext-body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.satnext-sky {
+  flex: none;
+  width: 7.5em;
+  height: 7.5em;
+}
+.satnext-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 22%, transparent);
+  stroke-width: 0.6;
+}
+.satnext-compass {
+  fill: var(--text-dim);
+  font-size: 6px;
+  font-family: var(--font-mono, monospace);
+}
+.satnext-track {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.satnext-aos {
+  fill: var(--text);
+}
+.satnext-los {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.satnext-bird {
+  fill: var(--text);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+.satnext-figs {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 2px;
+}
+.satnext-fig {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: baseline;
+}
+.satnext-label {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.satnext-val {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;

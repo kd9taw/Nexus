@@ -37,6 +37,10 @@ export const PANE_IDS = [
   'contestRate',
   // Available now: what the spots would add to the running contest, band by band.
   'contestMults',
+  // The pass time line: every pass of the next eight hours as a bar on one line of time.
+  'satTimeline',
+  // The next pass: its countdown, its rise, peak and set, and its track across the sky.
+  'satNext',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 
