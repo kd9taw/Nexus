@@ -250,6 +250,10 @@ async function clickAt(p, x, y) {
 const opener = (p, id) => p.evaluate(`(() => { const f = ${FRAME}; if (!f) return null
   const b = [...f.querySelectorAll(${JSON.stringify(OPENERS[id])})].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().bottom <= innerHeight)
   if (!b) return null; const r = b.getBoundingClientRect()
+  // A button something parked stands over (a folded dock's keep row over a feed's head, below the designed sizes)
+  // cannot be pressed where it is: the screen has no such sheet to open at this scroll position.
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  if (!(top === b || b.contains(top))) return null
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, open: b.getAttribute('aria-expanded') === 'true' || b.classList.contains('on') } })()`)
 /** The stops asked for since the last read, by name. */
 const stops = (p) => p.evaluate('globalThis.__probeStops()')
@@ -450,6 +454,7 @@ const plantedRan = wantViews.includes('FT') && (!wantSizes || wantSizes.includes
 const uncaught = controls.filter((c) => !c.caught)
 if (plantedRan && controls.length < 4) console.log(`  CONTROLS: only ${controls.length} of 4 ran: the checks they stand for may not be able to fail`)
 for (const c of uncaught) console.log(`  CONTROL NOT CAUGHT: ${c.name}: its check cannot fail (${c.detail})`)
+if (checks === 0) { console.log('simplestop: nothing was read (the filters named no screen at any size): that is not a pass'); process.exit(2) }
 if (never > 0) process.exit(2)
 if (reds.length > 0 || uncaught.length > 0 || (plantedRan && controls.length < 4)) process.exit(1)
 console.log('simplestop: PASS')
