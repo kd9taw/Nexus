@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { COCKPIT_WIDGETS, type CockpitWidgetDef } from './cockpitWidgets'
-import { FORM_OPTION, FORM_OPTIONS, FORM_WIDGETS, boardFormOf, clampForm, formOf } from './formOption'
+import { boardFormOf, clampForm, formOf } from './formOption'
+import { FORM_OPTION, FORM_OPTIONS, FORM_WIDGETS } from './palette'
+import { WIDGETS, boardSpecOf } from './registry'
 import { factoryBoardsFor } from './factoryBoards'
 import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
 import { CW_BOARD, CW_SIMPLE_BOARD, PHONE_BOARD, PHONE_SIMPLE_BOARD } from './radio/radioBoards'
@@ -11,14 +12,16 @@ import { coerceBoard } from '../boards/boardSchema'
 
 describe('the declaration', () => {
   it('is one choice option, portable, defaulting to full', () => {
-    expect({ ...FORM_OPTION, label: undefined, choices: [...FORM_OPTION.choices] }).toEqual({ key: 'form', kind: 'choice', default: 'full', choices: ['full', 'compact'], portable: true, label: undefined })
+    expect({ ...FORM_OPTION, label: undefined }).toEqual({ key: 'form', kind: 'choice', default: 'full', choices: ['full', 'compact'], portable: true, label: undefined })
     expect(typeof FORM_OPTION.label?.()).toBe('string')
   })
 
   it('exactly the six panels declare it, each as the one constant', () => {
-    const declaring = (COCKPIT_WIDGETS as readonly CockpitWidgetDef[]).filter((w) => w.options != null)
+    const declaring = WIDGETS.filter((w) => w.options.some((o) => o.key === 'form'))
     expect(declaring.map((w) => w.id).sort()).toEqual([...FORM_WIDGETS].sort())
     for (const w of declaring) expect(w.options, w.id).toBe(FORM_OPTIONS)
+    // …and the board engine is handed it, so the gate clamps by it.
+    for (const w of declaring) expect(boardSpecOf(w).options, w.id).toEqual([{ key: 'form', kind: 'choice', default: 'full', choices: ['full', 'compact'], portable: true }])
   })
 
   it('no panel that declares it may start a transmission by its form: it is display only on every one (two of them are senders by their rows, never by this)', () => {
@@ -76,6 +79,13 @@ describe('the default is never stored', () => {
       expect(again.ok, b.id).toBe(true)
       if (again.ok) expect(again.board.settings, b.id).toEqual(b.settings)
     }
+  })
+
+  it('the gate drops a stored default, a value that is no choice, and a key the panel does not declare', () => {
+    const raw = { ...JSON.parse(JSON.stringify(FT_SIMPLE_BOARD)), settings: { radioLine: { form: 'full' }, waterfall: { form: 'tiny', other: 1 }, bandActivity: { form: 'compact' } } }
+    const got = coerceBoard(raw, WIDGET_CATALOG, { factory: true })
+    expect(got.ok).toBe(true)
+    if (got.ok) expect(got.board.settings).toEqual({ bandActivity: { form: 'compact' } })
   })
 
   it('in Simple each of the three homes lists its Simple board first, and Full lists the same boards with the stock one first', () => {
