@@ -55,6 +55,8 @@ export interface ConditionsMapProps {
   intent: MapIntent
   /** The view a record not yet written on this window opens on. */
   defaultMap?: MapChoice
+  /** The zoom the beam map opens on and Reset returns to, for a board about the region round the grid. */
+  homeZoom?: number
   myGrid: string
   theme: Theme
   stations: Station[]
@@ -93,6 +95,7 @@ export interface ConditionsMapProps {
 export function ConditionsMap({
   intent,
   defaultMap = 'globe',
+  homeZoom,
   myGrid,
   theme,
   stations,
@@ -283,6 +286,7 @@ export function ConditionsMap({
           needByCall={needByCall}
           intent={intent}
           projection={shownPick === '3d' ? 'globe' : shownPick}
+          homeZoom={homeZoom}
           streetPack={shownPick === 'street' ? (streetPack ?? undefined) : undefined}
           centreRef={mapCentreRef}
           onWorkSpot={onWorkSpot}

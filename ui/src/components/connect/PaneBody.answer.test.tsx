@@ -100,11 +100,11 @@ describe('a box says its answer first', () => {
     expect(body('activity').querySelector('.pane-basis')?.textContent).toBe('measured')
     // Each box that answers says one or the other, or neither where it mixes both: never a third word.
     for (const p of PANES) expect([undefined, 'measured', 'modelled']).toContain(p.basis)
-    expect(PANES.filter((p) => p.basis === 'modelled').map((p) => p.id)).toEqual(['bandHours', 'reach'])
+    expect(PANES.filter((p) => p.basis === 'modelled').map((p) => p.id)).toEqual(['bandHours', 'reach', 'coming'])
   })
 
   it('the boxes that answer, and the ones whose body already opens with its own sentence', () => {
-    expect(PANES.filter((p) => p.answer).map((p) => p.id)).toEqual(['bandAdvisor', 'bandTiles', 'outlook', 'openings', 'spacewx', 'bestband', 'activity', 'beacons', 'bandHours', 'esNowcast', 'measuredMuf', 'reach'])
+    expect(PANES.filter((p) => p.answer).map((p) => p.id)).toEqual(['bandAdvisor', 'bandTiles', 'outlook', 'openings', 'spacewx', 'bestband', 'activity', 'beacons', 'bandHours', 'esNowcast', 'measuredMuf', 'reach', 'contestRate', 'contestMults', 'coming', 'bandLadder', 'heardNear'])
     // Greyline opens with "Sunrise in …", Getting Out with who hears you, the advisory with its headline.
     for (const id of ['greyline', 'getout', 'advisory']) expect(PANES.find((p) => p.id === id)!.answer, id).toBeUndefined()
   })

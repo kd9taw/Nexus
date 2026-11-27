@@ -114,7 +114,7 @@ export function bandAdvisorLine(c: PaneContext): string {
 /** The bands a board's question is about, by the board's intent. A chase is for the award, and 60 m
  *  earns no DXCC credit; a contest is run on the contest bands (no WARC band, no 60 m); the 6 m/VHF
  *  board is about VHF. Every other board: any band. */
-function bandsOfIntent(intent: PaneContext['intent'] | undefined): (band: string) => boolean {
+export function bandsOfIntent(intent: PaneContext['intent'] | undefined): (band: string) => boolean {
   if (intent === 'dx') return (b) => b !== '60m'
   if (intent === 'contest') return (b) => !['60m', '30m', '17m', '12m'].includes(b)
   if (intent === 'vhf') return (b) => ['6m', '4m', '2m', '70cm', '33cm', '23cm'].includes(b)

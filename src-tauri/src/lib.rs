@@ -886,6 +886,18 @@ static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
 /// filter by region).
 const REGION_RADIUS_KM: f64 = 800.0;
 
+/// HEARD NEAR YOU (`propagation::heardnear`): how far from the operator a receiver may be
+/// and still count as near (500 km on HF; 400 km, 250 mi, on 6 m and up, where a sporadic-E
+/// patch is small), how old a report may be, and how many rows the snapshot carries for EACH
+/// of the two band groups, so a busy HF window never pushes a 6 m station out. The boxes
+/// print these two distances (ui HeardNearPane `NEAR_KM_HF`, `NEAR_KM_VHF`).
+const HEARD_NEAR_LIMITS: propagation::NearLimits = propagation::NearLimits {
+    hf_km: 500.0,
+    vhf_km: 400.0,
+    rows_per_group: 40,
+};
+const HEARD_NEAR_WINDOW_SECS: i64 = 900;
+
 /// Liveness of the background live feeds, updated from their daemon threads and
 /// read by `get_feed_health` for the Now-Bar connector pills. Timestamps are Unix
 /// secs of the last *successfully parsed* event; `0` = none yet this session.
@@ -11132,6 +11144,21 @@ async fn get_propagation(
     // roster. Capped so a busy RBN window can't flood the canvas.
     snap.spots = propagation::build_map_spots(now, &mycall, &wide, 400);
 
+    // Heard near you: the stations a receiver close to the operator is copying, from the same
+    // merged window, HF and 6 m and up each inside its own radius and cap. Nothing without a
+    // grid, since "near" has no meaning then.
+    snap.heard_near = match me_ll_for_gate {
+        Some(me) => propagation::heard_near(
+            now,
+            &mycall,
+            me,
+            &wide,
+            HEARD_NEAR_LIMITS,
+            HEARD_NEAR_WINDOW_SECS,
+        ),
+        None => Default::default(),
+    };
+
     // --- space-weather trend + trend-aware predictive insights (A2 + A3) ---
     // Push ONE sample per fresh SWPC fetch (rate-limited), then compute the rolling
     // trend and regenerate the insight feed with it (overwriting the engine layer's
@@ -17122,6 +17149,11 @@ struct SatDetailDto {
     element_age_days: Option<f64>,
     pass: Option<SatPassDto>,
     pass_track: Vec<(i64, f64, f64)>,
+    /// The range rate (km/s, positive while the bird recedes) at `pass`'s rise, its closest
+    /// approach and its set, each `(unix, km/s)`: what a planning table shifts the bird's
+    /// frequencies by (`propagation::sat::pass_rates`). Empty without a pass. For planning
+    /// only: the tracker reads the range rate itself on every tick.
+    pass_rates: Vec<(i64, f64)>,
 }
 
 #[tauri::command]
@@ -17190,7 +17222,7 @@ async fn satellite_detail_from_inputs(
             .unwrap_or_default();
         let transmitters_covered =
             norad.is_some_and(|n| snap.as_ref().is_some_and(|sn| sn.norads.contains(&n)));
-        let (pass, pass_track) = match (tle, obs) {
+        let (pass, pass_track, pass_rates) = match (tle, obs) {
             (Some(t), Some(o)) => {
                 // 6 h backscan: a mid-pass MEO bird keeps its true AOS (see
                 // get_sat_schedule); +6 h keeps the horizon 24 h forward.
@@ -17200,6 +17232,9 @@ async fn satellite_detail_from_inputs(
                 match next {
                     Some(p) => {
                         let track = sat::pass_track(t, o, p.aos_unix, p.los_unix, 30);
+                        let rates = sat::pass_rates(t, o, p.aos_unix, p.los_unix)
+                            .map(|r| r.to_vec())
+                            .unwrap_or_default();
                         (
                             Some(SatPassDto {
                                 // The REQUESTED name, like the whole DTO: the
@@ -17217,12 +17252,13 @@ async fn satellite_detail_from_inputs(
                                 aos_clamped: false, // detail pane renders its own clock
                             }),
                             track,
+                            rates,
                         )
                     }
-                    None => (None, Vec::new()),
+                    None => (None, Vec::new(), Vec::new()),
                 }
             }
-            _ => (None, Vec::new()),
+            _ => (None, Vec::new(), Vec::new()),
         };
         Ok(SatDetailDto {
             name,
@@ -17234,6 +17270,7 @@ async fn satellite_detail_from_inputs(
             element_age_days,
             pass,
             pass_track,
+            pass_rates,
         })
     })
     .await

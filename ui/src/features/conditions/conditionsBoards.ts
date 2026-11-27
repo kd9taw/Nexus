@@ -21,6 +21,7 @@ import type { BoardCell, BoardItem, BoardLayout, BoardTier } from '../boards/boa
 import type { Board, BoardSettings } from '../boards/boardSchema'
 import type { MapIntent } from '../../components/MapView'
 import type { MapChoice } from '../intentMapSettings'
+import { beamZoomFor, REGIONAL_EDGE_KM } from '../../mapGeo'
 import { t } from '../../i18n'
 
 /** The map's widget id and its key on every Conditions board. */
@@ -64,6 +65,8 @@ interface StockBoard {
 // On the xl boards that gave up a fourth column of boxes, the two box columns took its width: the map keeps
 // the share of the window it had (a little under half), so the freed width goes to the conditions boxes.
 
+// (Heard near you, the measured half of "open now", is one tab behind the region matrix on DX chase and behind
+// Getting out on POTA/SOTA; on 6m/VHF, where nothing but a near receiver counts, it stands on the board.)
 // DX CHASE — "Which band, which way, right now?" The beam map (bearings are straight lines on it) with the
 // reach of the bands; what is open by region now; the paths over the day; Best times to one station; the
 // greyline (a tab behind who hears you); and what the sun is doing to a path. The band tiles and advisor,
@@ -78,7 +81,7 @@ const DX: StockBoard = {
   title: () => t('conditions.board.dx.title'),
   settings: {
     [MAP_KEY]: { pins: ['daynight', 'reach', 'liveSpots', 'txPaths'] },
-    activityMatrix: tabs('activityMatrix', 'bandTiles', 'bandAdvisor', 'bestband'),
+    activityMatrix: tabs('activityMatrix', 'heardNear', 'bandTiles', 'bandAdvisor', 'bestband'),
     pathRegions: tabs('pathRegions', 'openings', 'openingsLog'),
     spacewx: tabs('spacewx', 'kpOutlook', 'rotor'),
     getout: tabs('getout', 'greyline'),
@@ -107,6 +110,7 @@ const POTA: StockBoard = {
     pota: tabs('pota', 'spotsBoard'),
     reach: tabs('reach', 'bandTiles', 'bandAdvisor'),
     clock: tabs('clock', 'spacewx', 'kpOutlook'),
+    getout: tabs('getout', 'heardNear'),
   },
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'reach', 'pota'], 1, 2), cell(0, 1, ['activation']), cell(1, 1, ['getout'])], [1.2, 1.2, 1.1], [2.4, 1]),
@@ -115,11 +119,12 @@ const POTA: StockBoard = {
   },
 }
 
-// CONTEST — "Which bands, and which way, this contest hour?" (the rate and the multipliers available are not
-// built yet, so the board does not promise them). The beam map with the reach of the bands; the
-// band plan over the next 24 hours; what is open by continent now; what the field does to the paths; the
-// low-band windows; the contest calendar; and the operators. The band tiles and the rotor are one tab away. The
-// spot table still stands on it: taking it off is a removal that waits for the maintainer.
+// CONTEST — "Where are my rate and my multipliers this hour?" The rate of the running contest; what the spots
+// would add, band by band (Available now), over the spot table they are counted from, which stands on the
+// board (the operator's ruling); the beam map with the reach of the bands as its rings; the band plan over the
+// next 24 hours; what is open by continent now; what the field does to the paths; the low-band windows; the
+// contest calendar; and the operators. Reach by band (the rings' own box), the band tiles and the rotor are one
+// tab away.
 const CONTEST: StockBoard = {
   id: 'contest',
   intent: 'contest',
@@ -128,20 +133,24 @@ const CONTEST: StockBoard = {
   settings: {
     [MAP_KEY]: { pins: ['liveSpots', 'reach', 'daynight', 'rings'] },
     activityMatrix: tabs('activityMatrix', 'bestband', 'bandTiles', 'openings'),
-    spacewx: tabs('spacewx', 'kpOutlook', 'rotor'),
+    spacewx: tabs('spacewx', 'reach', 'kpOutlook', 'rotor'),
   },
   layouts: {
-    // The 1366×768 laptop: Reach by band in the full-height column, as on DX chase; the 24-hour plan's ten bands
-    // set the height of the row under the map.
-    md: layout(4, [cell(0, 0, [MAP_KEY], 3), cell(3, 0, ['spacewx', 'reach', 'contests'], 1, 2), cell(0, 1, ['bandHours']), cell(1, 1, ['activityMatrix']), cell(2, 1, ['spotsBoard'])], [1, 1, 1, 1.25], [1.5, 1]),
-    lg: layout(3, [cell(0, 0, ['activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'reach', 'operators', 'contests'], 1, 2)], [1.1, 2.5, 1.1], [2.6, 1]),
-    xl: layout(3, [cell(0, 0, ['activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['spacewx', 'reach', 'operators', 'contests'], 1, 2)], [1.6, 2.8, 1.7], [2.6, 1]),
+    // The 1366×768 laptop: the rate leads the full-height column; the 24-hour plan's ten bands set the height of
+    // the row under the map. The beam map is round, so two of the three columns hold all of it, and the third is a
+    // full-height column for Available now over the spot table.
+    md: layout(4, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['contestMults', 'spotsBoard'], 1, 2), cell(3, 0, ['contestRate', 'spacewx', 'contests'], 1, 2), cell(0, 1, ['bandHours']), cell(1, 1, ['activityMatrix'])], [1.1, 1.1, 1, 1.2], [1.5, 1]),
+    lg: layout(3, [cell(0, 0, ['contestMults', 'activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['contestRate', 'spacewx', 'operators', 'contests'], 1, 2)], [1.1, 2.5, 1.1], [2.6, 1]),
+    xl: layout(3, [cell(0, 0, ['contestMults', 'activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['contestRate', 'spacewx', 'operators', 'contests'], 1, 2)], [1.6, 2.8, 1.7], [2.6, 1]),
   },
 }
 
-// SATELLITES — "What is the next pass I can work?" The globe with the birds and the tracked pass, the passes,
-// the clock and the rotor. Space weather, Getting out and the selection are one tab away. The insights box is
-// not on it: it printed HF band news on a board about passes (the operator's ruling), so the map takes the height.
+// SATELLITES — "What is the next pass I can work?" The globe with the birds and the tracked pass, over the passes
+// of the next eight hours on a line of time (a wide chart: it has the map's width); beside them the next pass
+// (its countdown and its track across the sky, with its frequencies with Doppler one tab behind it), the clock,
+// the rotor and the list of passes, whose stars choose the birds every box here plans with. Space weather,
+// Getting out and the selection are one tab away. The insights box is not on it: it printed HF band news on a
+// board about passes (the operator's ruling).
 const SATS: StockBoard = {
   id: 'sats',
   intent: 'sats',
@@ -150,14 +159,18 @@ const SATS: StockBoard = {
   settings: {
     [MAP_KEY]: { pins: ['sats', 'pass', 'daynight'] },
     clock: tabs('clock', 'spacewx', 'kpOutlook'),
+    satNext: tabs('satNext', 'satDoppler'),
     satPasses: tabs('satPasses', 'getout', 'selection'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2, 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2)], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, [MAP_KEY], 2, 2), cell(2, 0, ['clock', 'rotor', 'satPasses'], 1, 2)], [1.5, 1.5, 1.2], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(0, 1, ['satTimeline'], 2), cell(2, 0, ['satNext', 'clock', 'rotor', 'satPasses'], 1, 2)], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(0, 1, ['satTimeline'], 2), cell(2, 0, ['satNext', 'clock', 'rotor', 'satPasses'], 1, 2)], [1.5, 1.5, 1.2], [2.6, 1]),
   },
 }
 
+// BAND WATCH — "Where is it open, and who is on?" The flat map with who is on; the bands by region and the
+// activity; what changed (the openings log) and what the band model expects to change next (Coming up); the
+// plain-words insights and the beacons. The greyline is one tab behind Coming up.
 const BANDWATCH: StockBoard = {
   id: 'bandwatch',
   intent: 'casual',
@@ -167,11 +180,12 @@ const BANDWATCH: StockBoard = {
     [MAP_KEY]: { pins: ['heat', 'openings', 'daynight'] },
     activityMatrix: tabs('activityMatrix', 'bandHours'),
     openingsLog: tabs('openingsLog', 'openings'),
+    coming: tabs('coming', 'greyline'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['bestband', 'activityMatrix', 'openingsLog'], 1, 2), cell(0, 1, ['greyline']), cell(1, 1, ['insights'])], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, ['bestband', 'greyline', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(1, 1, ['beacons'])], [1.1, 2.4, 1.2], [2.6, 1]),
-    xl: layout(4, [cell(0, 0, ['bestband', 'greyline', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['beacons']), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(3, 0, ['advisory', 'esNowcast', 'pathRegions'], 1, 2)], [1.1, 2.6, 1.2, 1.1], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['bestband', 'activityMatrix', 'openingsLog'], 1, 2), cell(0, 1, ['coming']), cell(1, 1, ['insights'])], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, ['bestband', 'coming', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(1, 1, ['beacons'])], [1.1, 2.4, 1.2], [2.6, 1]),
+    xl: layout(4, [cell(0, 0, ['bestband', 'coming', 'insights'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['beacons']), cell(2, 0, ['activityMatrix', 'openingsLog'], 1, 2), cell(3, 0, ['advisory', 'esNowcast', 'pathRegions'], 1, 2)], [1.1, 2.6, 1.2, 1.1], [2.6, 1]),
   },
 }
 
@@ -199,7 +213,8 @@ const PROP: StockBoard = {
 /** 6m/VHF: the old intent of that name, as a board — band heat and openings over the map, Sporadic-E and
  *  the openings beside it. */
 // 6m/VHF — "Is the magic band open, and how?" The map with the band heat and the openings; the Sporadic-E
-// nowcast; what changed; who hears you; and the Kp outlook (the aurora's). No HF box stands on it at rest: the
+// nowcast; the band ladder (10 m to 70 cm against the five ways VHF opens); who is heard near you and who hears
+// you; what changed; and the Kp outlook (the aurora's). No HF box stands on it at rest: the
 // band tiles and the activity matrix are one tab away.
 const VHF: StockBoard = {
   id: 'vhf',
@@ -212,8 +227,8 @@ const VHF: StockBoard = {
     kpOutlook: tabs('kpOutlook', 'insights'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['esNowcast', 'kpOutlook', 'openingsLog'], 1, 2), cell(0, 1, ['getout'], 2)], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, ['esNowcast', 'getout'], 1, 2), cell(1, 0, [MAP_KEY], 1, 2), cell(2, 0, ['kpOutlook', 'openingsLog'], 1, 2)], [1, 2.6, 1.2], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['esNowcast', 'bandLadder', 'kpOutlook', 'openingsLog'], 1, 2), cell(0, 1, ['heardNear']), cell(1, 1, ['getout'])], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, ['esNowcast', 'bandLadder', 'getout'], 1, 2), cell(1, 0, [MAP_KEY], 1, 2), cell(2, 0, ['heardNear', 'kpOutlook', 'openingsLog'], 1, 2)], [1, 2.6, 1.2], [2.6, 1]),
   },
 }
 
@@ -258,6 +273,17 @@ export function stockIntent(id: StockBoardId): MapIntent {
 /** What a stock board is for, in a sentence (the picker's tooltip). */
 export function stockTitle(id: StockBoardId): string {
   return STOCK[id].title()
+}
+
+/** The boards whose question is about the region round the grid: one hop for a park hunter, a sporadic-E
+ *  cloud for a 6 m operator, a rover's own reach. */
+const REGIONAL: readonly StockBoardId[] = ['pota', 'vhf', 'rove']
+
+/** The zoom a board's BEAM map opens on and Reset returns to: the Regional preset (the grid at the centre,
+ *  `REGIONAL_EDGE_KM` to the map's short edge) on the regional boards; undefined (the whole Earth) on every
+ *  other board and on the operator's own. Where the map starts, never a limit. */
+export function boardBeamZoom(id: StockBoardId | null): number | undefined {
+  return id != null && REGIONAL.includes(id) ? beamZoomFor(REGIONAL_EDGE_KM) : undefined
 }
 
 /** The default board. */

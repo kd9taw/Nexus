@@ -61,12 +61,13 @@ describe('the factory boards', () => {
     dx: { has: ['activityMatrix', 'pathRegions', 'bestTimes', 'getout', 'spacewx', 'reach'], not: ['bandTiles', 'bandAdvisor', 'openings', 'neededBoard', 'rotor'] },
     // Which activators can I actually hear?
     pota: { has: ['pota', 'reach', 'getout', 'clock', 'activation'], not: ['spacewx', 'bandTiles', 'bandAdvisor', 'neededBoard'] },
-    // Which bands, and which way, this contest hour?
-    contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'reach'], not: ['bandTiles', 'neededBoard', 'rotor'] },
+    // Where are my rate and my multipliers this hour?
+    // (Reach by band is one tab behind Space Wx there: the map's rings carry the reach, and the rate leads the column.)
+    contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'contestRate', 'contestMults', 'spotsBoard'], not: ['bandTiles', 'neededBoard', 'rotor', 'reach'] },
     // What is the next pass I can work?
-    sats: { has: ['satPasses', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
+    sats: { has: ['satNext', 'satTimeline', 'satPasses', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
     // Is the magic band open, and how?
-    vhf: { has: ['esNowcast', 'openingsLog', 'getout', 'kpOutlook'], not: ['bandTiles', 'activityMatrix', 'bandAdvisor', 'bestband'] },
+    vhf: { has: ['esNowcast', 'bandLadder', 'heardNear', 'openingsLog', 'getout', 'kpOutlook'], not: ['bandTiles', 'activityMatrix', 'bandAdvisor', 'bestband'] },
   }
   for (const [id, want] of Object.entries(REST)) {
     it(`${id}: at rest it shows the boxes that answer its question, and none of the general ones`, () => {
@@ -82,7 +83,7 @@ describe('the factory boards', () => {
     const HAD: Record<string, string[]> = {
       dx: ['spacewx', 'kpOutlook', 'bandTiles', 'bandAdvisor', 'bestband', 'selection', 'bestTimes', 'openings', 'openingsLog', 'getout', 'greyline', 'rotor'],
       pota: ['clock', 'spacewx', 'kpOutlook', 'pota', 'spotsBoard', 'activation', 'bandTiles', 'bandAdvisor', 'getout'],
-      contest: ['spacewx', 'kpOutlook', 'bandTiles', 'openings', 'contests', 'activityMatrix', 'bestband', 'rotor', 'spotsBoard', 'bandHours', 'operators'],
+      contest: ['spacewx', 'kpOutlook', 'bandTiles', 'openings', 'contests', 'activityMatrix', 'bestband', 'rotor', 'spotsBoard', 'bandHours', 'operators', 'reach'],
       sats: ['clock', 'rotor', 'satPasses', 'spacewx', 'kpOutlook', 'getout', 'selection'],
       vhf: ['esNowcast', 'openings', 'bandTiles', 'openingsLog', 'activityMatrix', 'getout', 'insights'],
     }
@@ -96,7 +97,7 @@ describe('the factory boards', () => {
     for (const w of ['chase', 'chaseFeed']) expect([...shipped('dx')], `dx ships ${w}`).not.toContain(w)
     expect([...shipped('dx')]).toContain('selection')
     expect([...shipped('sats')]).not.toContain('insights')
-    // The Contest board keeps its spot table until it has the multipliers available.
+    // The Contest board keeps its spot table (the operator's ruling), under the multipliers counted from it.
     expect([...shipped('contest')]).toContain('spotsBoard')
   })
 

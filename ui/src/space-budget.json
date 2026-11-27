@@ -1132,9 +1132,9 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 46.1,
-          "unalloc": 48.7,
-          "top": 70,
+          "content": 51.8,
+          "unalloc": 43,
+          "top": 89,
           "bottom": 3,
           "strips": {
             ".shell-bar": 37
@@ -1143,9 +1143,9 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 56.2,
-          "unalloc": 39.4,
-          "top": 82,
+          "content": 56.5,
+          "unalloc": 39,
+          "top": 105,
           "bottom": 4,
           "strips": {
             ".shell-bar": 44
@@ -1154,9 +1154,9 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 62.9,
-          "unalloc": 33.7,
-          "top": 82,
+          "content": 61.5,
+          "unalloc": 35.1,
+          "top": 105,
           "bottom": 4,
           "strips": {
             ".shell-bar": 44
@@ -1165,9 +1165,9 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 62.9,
-          "unalloc": 33.7,
-          "top": 82,
+          "content": 61.8,
+          "unalloc": 34.9,
+          "top": 105,
           "bottom": 4,
           "strips": {
             ".shell-bar": 44
@@ -1176,9 +1176,9 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 63.3,
-          "unalloc": 33.7,
-          "top": 82,
+          "content": 62.2,
+          "unalloc": 34.8,
+          "top": 105,
           "bottom": 4,
           "strips": {
             ".shell-bar": 44
@@ -1187,9 +1187,9 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 64.3,
-          "unalloc": 33.5,
-          "top": 82,
+          "content": 63.2,
+          "unalloc": 34.6,
+          "top": 105,
           "bottom": 4,
           "strips": {
             ".shell-bar": 44
@@ -1198,9 +1198,9 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 64,
-          "unalloc": 33.7,
-          "top": 82,
+          "content": 63.3,
+          "unalloc": 34.5,
+          "top": 105,
           "bottom": 4,
           "strips": {
             ".shell-bar": 44
@@ -7920,6 +7920,142 @@
       "from": 87,
       "to": 86.6,
       "reason": "Band activity moved from its own pane onto the two VFOs' band displays (the operator's request, 2026-11-25), and the dials' panels grew by the marker lane and the line under the bar to carry it. BOTTOM: the earlier floor measured a pane's unclipped box, not chrome: with the Band activity pane in it a canvas column overflowed its cell and the box of its last pane reached under the dock, which read as less chrome under the content than there is. Without that pane the columns overflow less and the measure reads the dock that was always there; the dock's own strip floor is unchanged and nothing on screen moved down. TAILS: at this size the head is one row, and the band and mode buttons beside the taller dials end 24 px short of the row's foot; they are content-height strips and cannot use the surplus."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "top",
+      "from": 70,
+      "to": 89,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "1920×1080",
+      "field": "top",
+      "from": 82,
+      "to": 105,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 62.9,
+      "to": 61.5,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 33.7,
+      "to": 35.1,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×2160 @150 % maximised",
+      "field": "top",
+      "from": 82,
+      "to": 105,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 62.9,
+      "to": 61.8,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 33.7,
+      "to": 34.9,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3440×1440",
+      "field": "top",
+      "from": 82,
+      "to": 105,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 63.3,
+      "to": 62.2,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 33.7,
+      "to": 34.8,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×1600",
+      "field": "top",
+      "from": 82,
+      "to": 105,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 64.3,
+      "to": 63.2,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 33.5,
+      "to": 34.6,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "3840×2160",
+      "field": "top",
+      "from": 82,
+      "to": 105,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 64,
+      "to": 63.3,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 33.7,
+      "to": 34.5,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "5120×2160",
+      "field": "top",
+      "from": 82,
+      "to": 105,
+      "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
     }
   ]
 }

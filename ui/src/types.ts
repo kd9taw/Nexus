@@ -1016,6 +1016,11 @@ export interface SatDetail {
   pass: SatPass | null
   /** (unix, az°, el°) samples across `pass` for the polar plot; empty without a pass. */
   passTrack: [number, number, number][]
+  /** The range rate (km/s, positive while the bird recedes) at `pass`'s rise, its closest approach and its
+   *  set, each `[unix, km/s]`: what a planning table shifts the bird's frequencies by. Empty without a pass;
+   *  absent from a station that predates the field. For planning only: the tracker reads the range rate
+   *  itself on every tick. */
+  passRates?: [number, number][]
 }
 
 /** Live pass auto-track state (sat_track_status); null = not tracking. */
@@ -1319,6 +1324,42 @@ export interface PropagationSnapshot {
   bestToRegion?: RegionBest[]
   /** The operator-anchored (region, band) activity matrix. */
   regionBand?: RegionBandCell[]
+  /** The stations a receiver near the operator is copying right now (the last 15 minutes). Empty with no
+   *  grid set; absent from a station that predates the field. */
+  heardNear?: HeardNearList
+}
+
+/** Heard near you, as the station sends it (`propagation::heardnear`). Near is decided there, per band
+ *  group: 500 km on HF, 400 km on 6 m and up. `rows` is freshest first and holds at most 40 of each group,
+ *  so a busy HF window never pushes a 6 m station out; the totals count every station of each group. */
+export interface HeardNearList {
+  rows: HeardNear[]
+  hfTotal: number
+  vhfTotal: number
+}
+
+/** One station a receiver near the operator is copying (`propagation::heardnear`). A measurement: the
+ *  receiver has a known place (a PSK Reporter monitor's own grid, an RBN skimmer's from the published
+ *  table), and the operator's own decodes are not in it. */
+export interface HeardNear {
+  call: string
+  /** Band label ('20m'). */
+  band: string
+  /** The freshest report's mode, when its source named one. */
+  mode?: string | null
+  /** The freshest report's frequency (MHz), when its source carried one. */
+  freqMhz?: number | null
+  /** The station's own grid, when a report carried it. */
+  grid?: string | null
+  /** The NEAREST receiver copying it, and how far that receiver is from the operator (km). */
+  rxCall: string
+  rxKm: number
+  /** How many distinct receivers inside the band group's distance have it. */
+  receivers: number
+  /** The best signal report among them (dB), when any carried one. */
+  snr?: number | null
+  /** Seconds since the freshest report. */
+  ageSecs: number
 }
 
 /** One located spot for the map (placed by grid, or DXCC centroid if grid-less). */

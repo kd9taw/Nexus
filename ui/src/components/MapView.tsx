@@ -232,6 +232,10 @@ interface Props {
    *  own and never stores a pick — the host does. Omitted, the map owns its projection and puts the
    *  picker (without 3D) in its own toolbar — the dedicated POTA map pop-out. */
   projection?: Projection
+  /** The zoom the BEAM map opens on and Reset returns to (a host whose board is about the region round the
+   *  grid: mapGeo `beamZoomFor`). Absent, and on every other view, the map opens on the whole Earth. It is
+   *  where the map starts, not a limit: the operator zooms out and in from it as from any view. */
+  homeZoom?: number
   /** The installed street map to draw when `projection` is `street` (the host checks it can draw:
    *  a pack and WebGL2). Without one, a `street` projection draws the flat map. */
   streetPack?: StreetPack
@@ -785,6 +789,7 @@ export function MapView({
   dedicatedIntent = false,
   onFullChange,
   projection,
+  homeZoom,
   streetPack,
   centreRef,
   onWorkSpot,
@@ -984,14 +989,15 @@ export function MapView({
   // The APRS map opens on the LOCAL picture — see APRS_HOME_ZOOM for why a whole
   // planet is the wrong opening view for a 2 m packet section.
   const DEFAULT_VIEW: MapView3 = {
-    zoom: embedded?.aprs ? APRS_HOME_ZOOM : 1,
+    zoom: embedded?.aprs ? APRS_HOME_ZOOM : kind === 'aeqd' && homeZoom != null ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, homeZoom)) : 1,
     rotate: null,
     panX: 0,
     panY: 0,
   }
   const [view, setView] = useState<MapView3>(DEFAULT_VIEW)
   const dragRef = useRef<{ x: number; y: number; base: MapView3; moved: boolean } | null>(null)
-  useEffect(() => setView(DEFAULT_VIEW), [kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A new home (the host's board changed under the same view) is a new opening view, as a new projection is.
+  useEffect(() => setView(DEFAULT_VIEW), [kind, homeZoom]) // eslint-disable-line react-hooks/exhaustive-deps
   // THE STREET CAMERA (features/streetOverlay.ts). `streetView` is the camera the overlays are drawn
   // at: state, so a change redraws them. `liveViewRef` is where MapLibre is this instant and
   // `drawnViewRef` where the overlay canvases were last drawn. Two views of one Mercator differ only by
