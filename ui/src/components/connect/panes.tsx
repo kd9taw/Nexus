@@ -40,6 +40,7 @@ import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
 import { SatTimelinePane } from '../prop/SatTimelinePane'
 import { SatNextPane } from '../prop/SatNextPane'
 import { SatDopplerPane } from '../prop/SatDopplerPane'
+import { HeardNearPane, heardNearAnswer } from '../prop/HeardNearPane'
 import { ComingPane, comingAnswer } from '../prop/ComingPane'
 import { BandLadderPane, ladderAnswer } from '../prop/BandLadderPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
@@ -1052,6 +1053,20 @@ export const PANES: PaneDef[] = [
     category: 'activity',
     basic: () => t('connect.pane.satDoppler.basic'),
     expert: () => <SatDopplerPane />,
+  },
+  {
+    // HEARD NEAR YOU — the stations a receiver close to the grid is copying, each with who has it and how far
+    // that receiver is (HeardNearPane; the list is the station's, on the snapshot). A call selects that
+    // station; nothing on it tunes or works one. No live snapshot, no grid or no feed: its one line.
+    id: 'heardNear',
+    get title() {
+      return t('connect.pane.heardNear.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.heardNear.basic'),
+    answer: heardNearAnswer,
+    basis: 'measured',
+    expert: (c) => (heardNearAnswer(c) != null ? <HeardNearPane ctx={c} /> : null),
   },
 ]
 

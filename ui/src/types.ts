@@ -1320,6 +1320,34 @@ export interface PropagationSnapshot {
   bestToRegion?: RegionBest[]
   /** The operator-anchored (region, band) activity matrix. */
   regionBand?: RegionBandCell[]
+  /** The stations a receiver near the operator is copying right now, freshest first: within 800 km, the
+   *  last 15 minutes, 80 rows at most. A board narrows it by each row's `rxKm`. Empty with no grid set;
+   *  absent from a station that predates the field. */
+  heardNear?: HeardNear[]
+}
+
+/** One station a receiver near the operator is copying (`propagation::heardnear`). A measurement: the
+ *  receiver has a known place (a PSK Reporter monitor's own grid, an RBN skimmer's from the published
+ *  table), and the operator's own decodes are not in it. */
+export interface HeardNear {
+  call: string
+  /** Band label ('20m'). */
+  band: string
+  /** The freshest report's mode, when its source named one. */
+  mode?: string | null
+  /** The freshest report's frequency (MHz), when its source carried one. */
+  freqMhz?: number | null
+  /** The station's own grid, when a report carried it. */
+  grid?: string | null
+  /** The NEAREST receiver copying it, and how far that receiver is from the operator (km). */
+  rxCall: string
+  rxKm: number
+  /** How many distinct near receivers have it. */
+  receivers: number
+  /** The best signal report among them (dB), when any carried one. */
+  snr?: number | null
+  /** Seconds since the freshest report. */
+  ageSecs: number
 }
 
 /** One located spot for the map (placed by grid, or DXCC centroid if grid-less). */

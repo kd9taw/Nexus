@@ -120,6 +120,9 @@ export const SHARED_PANES = [
   // Frequencies with Doppler: a sentence and a table of a few fixed rows. Not on the hosted page, like Satellite
   // Passes: the bird's detail is a question to the station.
   { id: 'satDoppler', pane: 'satDoppler', role: 'content', remote: false },
+  // Heard near you: one row per station, a list that grows and scrolls in its box. Not on the hosted page until
+  // it is checked there.
+  { id: 'heardNear', pane: 'heardNear', role: 'fill', weight: 1, remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))

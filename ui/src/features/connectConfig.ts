@@ -47,6 +47,8 @@ export const PANE_IDS = [
   'bandLadder',
   // Frequencies with Doppler: where to listen and transmit at the next pass's rise, closest approach and set.
   'satDoppler',
+  // Heard near you: the stations a receiver close to the grid is copying.
+  'heardNear',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

@@ -68,7 +68,7 @@ describe('the factory boards', () => {
     // (The list of passes is one tab behind the time line that draws the same passes.)
     sats: { has: ['satNext', 'satTimeline', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
     // Is the magic band open, and how?
-    vhf: { has: ['esNowcast', 'bandLadder', 'openingsLog', 'getout', 'kpOutlook'], not: ['bandTiles', 'activityMatrix', 'bandAdvisor', 'bestband'] },
+    vhf: { has: ['esNowcast', 'bandLadder', 'heardNear', 'openingsLog', 'getout', 'kpOutlook'], not: ['bandTiles', 'activityMatrix', 'bandAdvisor', 'bestband'] },
   }
   for (const [id, want] of Object.entries(REST)) {
     it(`${id}: at rest it shows the boxes that answer its question, and none of the general ones`, () => {

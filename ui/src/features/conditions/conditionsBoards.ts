@@ -65,6 +65,8 @@ interface StockBoard {
 // On the xl boards that gave up a fourth column of boxes, the two box columns took its width: the map keeps
 // the share of the window it had (a little under half), so the freed width goes to the conditions boxes.
 
+// (Heard near you, the measured half of "open now", is one tab behind the region matrix on DX chase and behind
+// Getting out on POTA/SOTA; on 6m/VHF, where nothing but a near receiver counts, it stands on the board.)
 // DX CHASE — "Which band, which way, right now?" The beam map (bearings are straight lines on it) with the
 // reach of the bands; what is open by region now; the paths over the day; Best times to one station; the
 // greyline (a tab behind who hears you); and what the sun is doing to a path. The band tiles and advisor,
@@ -79,7 +81,7 @@ const DX: StockBoard = {
   title: () => t('conditions.board.dx.title'),
   settings: {
     [MAP_KEY]: { pins: ['daynight', 'reach', 'liveSpots', 'txPaths'] },
-    activityMatrix: tabs('activityMatrix', 'bandTiles', 'bandAdvisor', 'bestband'),
+    activityMatrix: tabs('activityMatrix', 'heardNear', 'bandTiles', 'bandAdvisor', 'bestband'),
     pathRegions: tabs('pathRegions', 'openings', 'openingsLog'),
     spacewx: tabs('spacewx', 'kpOutlook', 'rotor'),
     getout: tabs('getout', 'greyline'),
@@ -108,6 +110,7 @@ const POTA: StockBoard = {
     pota: tabs('pota', 'spotsBoard'),
     reach: tabs('reach', 'bandTiles', 'bandAdvisor'),
     clock: tabs('clock', 'spacewx', 'kpOutlook'),
+    getout: tabs('getout', 'heardNear'),
   },
   layouts: {
     md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['clock', 'reach', 'pota'], 1, 2), cell(0, 1, ['activation']), cell(1, 1, ['getout'])], [1.2, 1.2, 1.1], [2.4, 1]),
@@ -209,8 +212,8 @@ const PROP: StockBoard = {
 /** 6m/VHF: the old intent of that name, as a board — band heat and openings over the map, Sporadic-E and
  *  the openings beside it. */
 // 6m/VHF — "Is the magic band open, and how?" The map with the band heat and the openings; the Sporadic-E
-// nowcast; the band ladder (10 m to 70 cm against the five ways VHF opens); what changed; who hears you; and
-// the Kp outlook (the aurora's). No HF box stands on it at rest: the
+// nowcast; the band ladder (10 m to 70 cm against the five ways VHF opens); who is heard near you and who hears
+// you; what changed; and the Kp outlook (the aurora's). No HF box stands on it at rest: the
 // band tiles and the activity matrix are one tab away.
 const VHF: StockBoard = {
   id: 'vhf',
@@ -223,8 +226,8 @@ const VHF: StockBoard = {
     kpOutlook: tabs('kpOutlook', 'insights'),
   },
   layouts: {
-    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['esNowcast', 'bandLadder', 'kpOutlook', 'openingsLog'], 1, 2), cell(0, 1, ['getout'], 2)], [1.2, 1.2, 1.1], [2.4, 1]),
-    lg: layout(3, [cell(0, 0, ['esNowcast', 'bandLadder', 'getout'], 1, 2), cell(1, 0, [MAP_KEY], 1, 2), cell(2, 0, ['kpOutlook', 'openingsLog'], 1, 2)], [1, 2.6, 1.2], [2.6, 1]),
+    md: layout(3, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['esNowcast', 'bandLadder', 'kpOutlook', 'openingsLog'], 1, 2), cell(0, 1, ['heardNear']), cell(1, 1, ['getout'])], [1.2, 1.2, 1.1], [2.4, 1]),
+    lg: layout(3, [cell(0, 0, ['esNowcast', 'bandLadder', 'getout'], 1, 2), cell(1, 0, [MAP_KEY], 1, 2), cell(2, 0, ['heardNear', 'kpOutlook', 'openingsLog'], 1, 2)], [1, 2.6, 1.2], [2.6, 1]),
   },
 }
 
