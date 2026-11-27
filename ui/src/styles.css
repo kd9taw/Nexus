@@ -7971,6 +7971,15 @@ select optgroup {
    face and an outline 3:1 against what it sits on, and the outline goes to the accent on hover. A
    status indicator wears neither (`.op-btn.readonly`, the header chips). ButtonsVsIndicators
    .test.tsx computes both halves in every theme. */
+/* THE SIMPLE LAYOUT'S CONTROL FLOORS (features/layout): a transmit control is at least 36 px tall and any other
+   control 32, at the sizes Simple is designed for (the window's md class and wider; narrower, Simple draws Full's
+   strip and dock as they are). Set here and nowhere else, read by `.op-btn` and the TX cluster below (`.cq-txctl
+   .op-btn`) and by the Simple forms' own sheets. In Full neither is set: both rules compute what they always did
+   (styles-simple-token.test.ts computes the winners in both layouts). */
+:root[data-layout='simple']:not([data-viewport='xs']):not([data-viewport='sm']) {
+  --tx-ctl-min: 36px;
+  --ctl-min: 32px;
+}
 .op-btn {
   border: 1px solid var(--text-faint);
   background: color-mix(in srgb, var(--text) 6%, transparent);
@@ -7979,7 +7988,7 @@ select optgroup {
   font-weight: 700;
   padding: 6px var(--space-3);
   border-radius: 999px;
-  min-height: 32px;
+  min-height: var(--tx-ctl-min, 32px);
   transition: var(--transition);
 }
 .op-btn:hover {
@@ -21800,7 +21809,7 @@ button.cq-skiptx1.on {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 0;
+  min-height: var(--tx-ctl-min, 0);
   padding: 6px var(--space-4);
   font-size: inherit;
   line-height: normal;
@@ -22168,6 +22177,38 @@ button.cq-skiptx1.on {
 }
 .operate-decodes.compact .od-head h2 {
   font-size: 0.78rem;
+}
+/* THE PLACEMENT'S COMPACT FORM (`data-form='compact'`, OperateDecodes `oneLine`: a Simple board's feeds). ONE HEAD
+   LINE: the title, the heard count, then the head's own controls; the chip row and the search box are the Filters
+   fold under it. ROWS AT THE SIMPLE LAYOUT'S SIZE: 24 px tall, 14 px text, the fixed columns widened in step. */
+.operate-decodes[data-form='compact'] .od-head {
+  gap: var(--space-1);
+  padding-bottom: var(--space-1);
+}
+.operate-decodes[data-form='compact'] .od-titlerow {
+  min-height: 32px;
+}
+.operate-decodes[data-form='compact'] .od-head h2 {
+  font-size: 0.82rem;
+}
+.operate-decodes[data-form='compact'] .od-status-inline {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+}
+.operate-decodes[data-form='compact'] .od-head button,
+.operate-decodes[data-form='compact'] .od-head select,
+.operate-decodes[data-form='compact'] .od-search input {
+  min-height: 32px;
+}
+.operate-decodes[data-form='compact'] .decode-row {
+  grid-template-columns: auto 60px 38px 44px 48px minmax(0, 1fr) auto;
+  min-height: 24px;
+  font-size: calc(14px * var(--text-scale));
 }
 .cockpit-decodes {
   min-height: 0;

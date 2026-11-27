@@ -10,8 +10,8 @@
 //   · A HOME'S SIMPLE BOARD (features/layout) IS ONE OF ITS FACTORY BOARDS, in both layouts: the library is one, so
 //     it is listed and can be picked from Full too. What differs by layout is only WHICH IS THE STOCK ONE
 //     (`factoryBoardsFor`): in Simple the Simple board comes first, so a place that remembers nothing shows it and
-//     "Restore factory board" of a board with no base returns to it. A home with no Simple board yet (every home
-//     but FT, until Simple's own boards are drawn) shows its stock board in both layouts.
+//     "Restore factory board" of a board with no base returns to it. A home with no Simple board yet (the keyboard
+//     and image modes, until theirs are drawn) shows its stock board in both layouts. FT, Phone and CW have one.
 //   · THE SECTIONS' AND THE FREE LIBRARY'S FACTORY BOARDS ARE NOT HERE YET: a section's board is worked out from
 //     the frame's width (features/sections/sectionBoard) and Conditions' from its own record; each joins this
 //     list when its home starts drawing from the library.
@@ -21,13 +21,13 @@ import { homeFrame, type HomeId } from '../boards/homes'
 import { APRS_BOARD, JS8_BOARD, JTTY_BOARD, PSK_BOARD, RTTY_BOARD, SSTV_BOARD, TEMPO_BOARD } from './digital/digitalBoards'
 import { currentLayout, type Layout } from '../layout'
 import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
-import { CW_BOARD, PHONE_BOARD } from './radio/radioBoards'
+import { CW_BOARD, CW_SIMPLE_BOARD, PHONE_BOARD, PHONE_SIMPLE_BOARD } from './radio/radioBoards'
 
 const BY_HOME: Readonly<Partial<Record<HomeId, readonly Board[]>>> = {
   // Roster is FT's stock board; Classic is one click away.
   ft: [FT_ROSTER_BOARD, FT_CLASSIC_BOARD, FT_SIMPLE_BOARD],
-  phone: [PHONE_BOARD],
-  cw: [CW_BOARD],
+  phone: [PHONE_BOARD, PHONE_SIMPLE_BOARD],
+  cw: [CW_BOARD, CW_SIMPLE_BOARD],
   rtty: [RTTY_BOARD],
   psk: [PSK_BOARD],
   jtty: [JTTY_BOARD],
@@ -38,7 +38,7 @@ const BY_HOME: Readonly<Partial<Record<HomeId, readonly Board[]>>> = {
 }
 
 /** Each home's Simple board, where it has one (see the header). */
-const SIMPLE: Readonly<Partial<Record<HomeId, Board>>> = { ft: FT_SIMPLE_BOARD }
+const SIMPLE: Readonly<Partial<Record<HomeId, Board>>> = { ft: FT_SIMPLE_BOARD, phone: PHONE_SIMPLE_BOARD, cw: CW_SIMPLE_BOARD }
 
 /** A home's Simple board, or null where it has none yet. */
 export function simpleBoard(home: HomeId): Board | null {

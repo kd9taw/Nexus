@@ -288,3 +288,63 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* ── THE SIMPLE LAYOUT'S FORMS (`data-strip-form='simple' | 'simpleTwo'`, OperateQsoStrip) ──────────────────────────
+   Every rule below is under one of the two Simple forms (or is a class only they draw), so in Full none applies and
+   no rule above is changed. The same contract: one height per form, no cell's width by state.
+   · THE TRANSMIT FLOOR IS 36 px in these forms (the Simple layout's, styles.css `--tx-ctl-min`): the ARM cell's five
+     controls, and so the line.
+   · THE MESSAGE-AND-NOTE CELL IS THE LINE'S ONE ABSORBER: it takes what the line leaves over its floor (16ch, the
+     ruler's `msgSimple`, which is what the fit reads), so the gain of a wider window goes to the message.
+   · ⋯ (`.ftstrip-more`) is one fixed width (the ruler's `more`), the control floor square. */
+.cockpit-ftstrip[data-strip-form='simple'] .ftstrip-arm > .op-btn,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .ftstrip-arm > .op-btn {
+  min-height: 36px;
+}
+.cockpit-ftstrip[data-strip-form='simple'] .ftstrip-line,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .ftstrip-line {
+  min-height: 36px;
+}
+.cockpit-ftstrip[data-strip-form='simple'] .ftstrip-msgnote,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .ftstrip-msgnote,
+.cockpit-ftstrip[data-strip-form='simple'] .ftstrip-note.ftstrip-msgnote,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .ftstrip-note.ftstrip-msgnote {
+  flex: 1 1 0%;
+  width: auto;
+  min-width: 0;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='msgSimple'] {
+  width: 16ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='more'],
+.cockpit-ftstrip .ftstrip-more {
+  width: 36px;
+}
+.cockpit-ftstrip .ftstrip-more > .sheet-btn {
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  font-size: 1.1rem;
+}
+/* The sheet's cells keep Full's own inside (the free-text box, the period's stacked faces, Drive): here they only
+   wrap as a row of groups, each its own width. Where it stands and how tall it may be is cockpit-panes.css
+   `.frame-sheet`; its face is components/frameSheet.css. */
+.cockpit-ftstrip .ftstrip-sheet > .ftstrip-cell {
+  flex: 0 1 auto;
+}
+.cockpit-ftstrip .ftstrip-sheet > .ftstrip-free > input {
+  min-height: 32px;
+}
+.cockpit-ftstrip .ftstrip-sheet button {
+  min-height: 32px;
+}
+/* The role pair and Resend start or re-arm a transmission: the transmit floor in these forms too. */
+.cockpit-ftstrip[data-strip-form='simple'] .cq-role,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .cq-role,
+.cockpit-ftstrip[data-strip-form='simple'] .cq-resend,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .cq-resend {
+  min-height: 36px;
+}
+.cockpit-ftstrip[data-strip-form='simple'] .cq-resend,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .cq-resend {
+  min-width: 32px;
+}

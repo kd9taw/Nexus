@@ -27,7 +27,20 @@
 //     where the strip folds the dock (`data-fold`), the whole form in the flow. It is never remounted between them,
 //     so a half-typed contact survives every one. The open form is no taller than the room between the transmit strip and the dock,
 //     measured live, and with no measurement it has no height: it cannot reach Stop TX. Logging keys nothing.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+//   · IN THE SIMPLE LAYOUT CW'S DOCK IS THE SAME CHILDREN IN ANOTHER GRID (`RadioDock`, cockpit-panes.css
+//     `.radio-dock-cw-simple`): the macro keys with the keyer and profile pickers across the whole first row, the
+//     send line (still the keep row, still the dock's own child) and the log line sharing the second. Chosen in code
+//     from the layout and the frame's width class (features/boards/simpleForm), never from a board; the class and
+//     `data-dock-form` are absent in Full, whose dock is the same element it always was. Phone's dock has no Simple
+//     form, and neither screen's transmit strip has one.
+//   · A SCREEN'S SIMPLE BOARD IS DRAWN AS IT IS STORED (`useRadioBoardInUse` `fixed`), as FT's is: this window's
+//     panel record and arrangement take nothing off it and put nothing on it, the first ⊞ tick makes a board of the
+//     operator's own from it, and its head keeps its own height.
+//   · THE ONE-LINE RADIO HEAD (`RadioHeadLine`, the `radioHead` panel a Simple board holds) is the cockpit's own
+//     controls on one row (the band menu, the mode, the dial, the S meter, CW's speed) and ⋯ Radio, whose drawer at
+//     the top of the canvas holds the head panes the board does not (components/FrameSheet `CanvasDrawer`). Nothing
+//     in the line or the drawer keys or stops anything.
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import { useShellSlot } from '../shell/shellSlots'
@@ -46,6 +59,10 @@ import { useLicensedBandPick } from './BandPicker'
 import { BandButtons } from '../features/widgets/radio/BandButtons'
 import { useBandConditions } from '../bandConditions'
 import type { AppSnapshot } from '../types'
+import { isSimpleBoardId } from '../features/widgets/factoryBoards'
+import { useSimpleForm } from '../features/boards/simpleForm'
+import { useFrameSheets } from '../features/boards/frameSheets'
+import { CanvasDrawer, SheetButton, useSheetDomId, useSheetOwner } from './FrameSheet'
 import './radioScreen.css'
 
 /** A screen's stored arrangement (per window), and its setter. */
@@ -149,6 +166,13 @@ export function useRadioBoardInUse<P extends string>(opts: {
   const own = framed && inUse && !isFactoryBoardId(inUse.id) ? inUse : null
   const ownLive = useRef(own)
   ownLive.current = own
+  // THE SCREEN'S SIMPLE BOARD (features/widgets/factoryBoards) IS A FACTORY BOARD DRAWN AS IT IS: its ⊞ ticks read
+  // the board, as an own board's do, and it is never changed: the first tick makes the operator's own board from it.
+  const fixed = framed && inUse && isSimpleBoardId(screen, inUse.id) ? inUse : null
+  const fixedLive = useRef(fixed)
+  fixedLive.current = fixed
+  /** The board whose own widgets are what is on screen: the operator's own, or the Simple board. */
+  const asStored = own ?? fixed
   const [unlocked, setUnlocked] = useState(false)
   useEffect(() => {
     if (!opts.contestRunning) setUnlocked(false)
@@ -182,6 +206,13 @@ export function useRadioBoardInUse<P extends string>(opts: {
       const next = editOf(widget, on)(mine, boardEditContext(screen))
       return next.ok && !sameHead(next.board, mine)
     }
+    const simple = fixedLive.current
+    if (simple) {
+      const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
+      if (widget == null) return false
+      const next = editOf(widget, on)(simple, boardEditContext(screen))
+      return next.ok && !sameHead(next.board, simple)
+    }
     const next = factoryWith.current(flip, on)
     return next != null && drawn.current != null && !sameHead(next, drawn.current)
   }
@@ -200,6 +231,14 @@ export function useRadioBoardInUse<P extends string>(opts: {
       editOwn(editOf(widget, on))
       return true
     }
+    // The Simple board with one pane ticked: the edit engine's own add or remove on the board as stored, saved as a
+    // board of the operator's own named after it. A tick it refuses (nothing to add or take off) makes no copy.
+    const simple = fixedLive.current
+    if (simple) {
+      const next = editOf(widget, on)(simple, boardEditContext(screen))
+      if (next.ok && next.board !== simple) makeOwnBoard({ place: screen, home: screen, changed: next.board, from: t('layout.simple'), lock: () => placeLock(screen) })
+      return true
+    }
     const changed = factoryWith.current(flip, on)
     if (!changed) return false
     makeOwnBoard({ place: screen, home: screen, changed, from: opts.from, name: t('boards.name.blank'), lock: () => placeLock(screen) })
@@ -207,6 +246,8 @@ export function useRadioBoardInUse<P extends string>(opts: {
   }
   return {
     own,
+    /** The screen's Simple board, while it is the one on screen (drawn as stored): else null. */
+    fixed,
     lock,
     unlock: () => setUnlocked(true),
     factoryWith,
@@ -219,7 +260,7 @@ export function useRadioBoardInUse<P extends string>(opts: {
             ...api,
             stateOf: (id: P) => {
               const widget = paneOfTick[id]
-              return own && widget != null ? (boardHas(own, widget) ? 'docked' : 'removed') : api.stateOf(id)
+              return asStored && widget != null ? (boardHas(asStored, widget) ? 'docked' : 'removed') : api.stateOf(id)
             },
             setPanelState: (id: P, s: PanelState) => {
               if (!change({ tick: id }, s !== 'removed')) api.setPanelState(id, s)
@@ -230,7 +271,7 @@ export function useRadioBoardInUse<P extends string>(opts: {
     readoutItems: <I extends { id: string; state: PanelState }>(items: readonly I[]): I[] =>
       items.map((it) => {
         const w = readoutOf(it.id)
-        return own && w ? { ...it, state: boardHas(own, w) ? ('docked' as const) : ('removed' as const) } : it
+        return asStored && w ? { ...it, state: boardHas(asStored, w) ? ('docked' as const) : ('removed' as const) } : it
       }),
   }
 }
@@ -413,9 +454,12 @@ export function RadioDock({
 }) {
   const { tier } = useFrameInfo()
   const stack = tier === 'xs' || tier === 'sm'
+  // CW's dock in the Simple layout (see the header): the same children, the keys across the whole first row.
+  const simple = useSimpleForm() && form === 'cw' && !stack
   return (
     <div
-      className={`cockpit-txdock radio-dock${form === 'cw' ? ' radio-dock-cw' : ''}${stack ? ' radio-dock-stack' : ''}${className ? ` ${className}` : ''}`}
+      className={`cockpit-txdock radio-dock${form === 'cw' ? ' radio-dock-cw' : ''}${simple ? ' radio-dock-cw-simple' : ''}${stack ? ' radio-dock-stack' : ''}${className ? ` ${className}` : ''}`}
+      data-dock-form={simple ? 'simple' : undefined}
       ref={dockRef}
     >
       {children}
@@ -456,6 +500,43 @@ export function VoiceKeyerFold({ open, onToggle, children }: { open: boolean; on
         </button>
       )}
       {open && children}
+    </div>
+  )
+}
+
+/** ⋯ Radio's face before its word: an ellipsis. */
+const RADIO_MORE = '⋯'
+
+/** THE ONE-LINE RADIO HEAD of a Phone or CW Simple board (see the header): the cockpit's own controls, each handed
+ *  in as the element the cockpit built from its own state and handlers, in the screens' order (band first, then
+ *  mode), and ⋯ Radio at the right end. `drawer`: the head panes the board does not hold, by id, each the cockpit's
+ *  own element for that pane; an element is drawn in the drawer only, never twice. */
+export function RadioHeadLine({ band, mode, dial, meter, extra, drawer }: { band: ReactNode; mode: ReactNode; dial: ReactNode; meter?: ReactNode; extra?: ReactNode; drawer: ReadonlyArray<readonly [id: string, pane: ReactNode]> }) {
+  const sheets = useFrameSheets()
+  const drawerId = useSheetDomId()
+  useSheetOwner('radio')
+  const panes = drawer.filter(([, pane]) => pane != null && pane !== false)
+  return (
+    <div className="radio-head">
+      <div className="radio-head-band">{band}</div>
+      <div className="radio-head-mode">{mode}</div>
+      <div className="radio-head-dial">{dial}</div>
+      {meter != null && <div className="radio-head-meter">{meter}</div>}
+      {extra}
+      <span className="radio-head-spring" />
+      <SheetButton sheet="radio" controls={drawerId} className="radio-head-more" title={t('simple.radio.title')}>
+        <span aria-hidden="true">{RADIO_MORE}</span>
+        {t('simple.radio.label')}
+      </SheetButton>
+      {sheets.open === 'radio' && (
+        <CanvasDrawer id={drawerId} label={t('simple.radio.aria')} className="radio-drawer">
+          {panes.map(([id, pane]) => (
+            <div key={id} className="radio-drawer-pane" data-pane={id}>
+              <Fragment>{pane}</Fragment>
+            </div>
+          ))}
+        </CanvasDrawer>
+      )}
     </div>
   )
 }

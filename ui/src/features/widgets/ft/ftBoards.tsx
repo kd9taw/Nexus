@@ -1,9 +1,10 @@
-// FT'S FACTORY BOARDS AND HOW FT DRAWS A WIDGET — the two boards the FT screen ships with (Roster, the stock
-// one, and Classic), and the one way a widget is drawn in FT's board frame, shared by the cockpit and the
+// FT'S FACTORY BOARDS AND HOW FT DRAWS A WIDGET — the boards the FT screen ships with (Roster, the stock
+// one, Classic, and the Simple layout's), and the one way a widget is drawn in FT's board frame, shared by the cockpit and the
 // probe pages so neither draws a pane differently.
 //
 // WHAT IT GUARANTEES
-//   · BAND FIRST, THEN MODE, AT THE TOP LEFT. Both boards' heads are the same at every width class: the radio
+//   · BAND FIRST, THEN MODE, AT THE TOP LEFT. Every board's head is the same two rows at every width class (Roster's
+//     and Classic's the same height too; the Simple board's is shorter): the radio
 //     line alone on the first row, full width, so its first group (the band) and its second (the tier) are the
 //     first things at the head's top-left corner; then the waterfall, alone in its cell, so it leads its cell
 //     at every width class and a tier switch never remounts it.
@@ -81,24 +82,34 @@ export const FT_CLASSIC_BOARD: Board = {
   },
 }
 
-/** THE SIMPLE LAYOUT'S FT BOARD (features/layout), a placeholder until Simple's own boards are drawn: WSJT-X's
- *  two decode windows and nothing else, under the same head as the other two (so a switch to or from it moves
- *  nothing above the transmit strip). The roster, the card, Needed on this band and Stations are one ⊞ Panels
- *  tick away, and the first tick makes a board of the operator's own from it, as on any factory board. Unlike
- *  Roster and Classic it is drawn AS IT IS: this window's panel record (Full's ticks) takes nothing off it and
- *  puts nothing on it. Listed in both layouts; the stock board in Simple. */
+/** The Simple board's head height: the waterfall as a 96 px picture at md and lg (its title bar is behind its ⚙),
+ *  a little more from xl. Its own, never this window's stored head height (that was dragged for the other two). */
+const FT_SIMPLE_HEAD_FILL: Board['headFill'] = { md: 6.9, lg: 6.9, xl: 8, xxl: 8, xxxl: 8 }
+
+/** THE SIMPLE LAYOUT'S FT BOARD (features/layout): WSJT-X's two decode windows under a short head, every panel in
+ *  its compact form (features/widgets/formOption: the radio line one row with the rest behind ⋯ Radio, the
+ *  waterfall a picture with its tools behind ⚙, the feeds one head line each). The head is the same two rows as
+ *  the other two boards', the radio line then the waterfall alone in its cell, so the waterfall leads its cell at
+ *  every width class; it is SHORTER than theirs, so a switch to or from this board is a real board switch and is
+ *  never made on the air (it is not the live Classic | Roster pick). The roster, the card, Needed on this band and
+ *  Stations are one ⊞ Panels tick away, and the first tick makes a board of the operator's own from it, as on any
+ *  factory board. Unlike Roster and Classic it is drawn AS IT IS: this window's panel record (Full's ticks) takes
+ *  nothing off it and puts nothing on it. Listed in both layouts; the stock board in Simple. What it stores is the
+ *  panels' forms only: the transmit strip's and the dock's forms are the layout's, in code, and no board reaches
+ *  them (features/boards/simpleForm). */
 export const FT_SIMPLE_BOARD: Board = {
   v: 1,
   id: 'factory:ft-simple',
   name: '',
   frame: 'ft',
   head: FT_HEAD,
-  headFill: FT_HEAD_FILL,
+  headFill: FT_SIMPLE_HEAD_FILL,
   layouts: {
     xs: layout([cell(0, 0, [item('bandActivity'), item('rxfreq')], true)]),
     sm: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')])], [1.2, 1]),
     md: layout([cell(0, 0, [item('bandActivity')]), cell(1, 0, [item('rxfreq')])], [1.3, 1]),
   },
+  settings: { radioLine: { form: 'compact' }, waterfall: { form: 'compact' }, bandActivity: { form: 'compact' }, rxfreq: { form: 'compact' } },
 }
 
 /** The FT screen's two layouts, by the name the operator picks them by. */
@@ -211,7 +222,8 @@ export function renderFtWidget({ item, settings }: BoardItemContext, scope = 'ft
   // A box the operator kept on FT (ftMigrate): the shared widget, in the frame the box draws everywhere.
   if (entry.source === 'box') return <FtBoxWidget box={item.key} id={item.widget} instance={`${scope}.${item.key}`} settings={settings ?? {}} />
   const Widget = entry.component
-  const body = <Widget instance={`${scope}.${item.key}`} />
+  // What the board stores for this placement (its declared options: the panel's form) goes to the panel itself.
+  const body = <Widget instance={`${scope}.${item.key}`} settings={settings} />
   return entry.ownFrame ? (
     body
   ) : (

@@ -882,3 +882,164 @@ button.rw-band {
   --radio-dock-cellpad: 6px 8px;
   --radio-dock-sendwrap: wrap;
 }
+
+/* ── THE ONE-LINE RADIO HEAD (`RadioHeadLine`: the `radioHead` panel of a Simple board) ─────────────────────────────
+   One row: the band menu, the mode, the dial, the S meter as one bar, CW's speed, and ⋯ Radio at the right end.
+   56 px: its controls at the Simple layout's 32 px floor and the dial's own type. It never wraps and never grows by
+   state: a group that does not fit is cut at the row's end (`clip`), because Stop TX stands right under the head. */
+.radio-head {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: 56px;
+  box-sizing: border-box;
+  padding: 0 var(--space-3);
+  overflow-x: clip;
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+}
+.radio-head > * {
+  flex: none;
+}
+.radio-head .radio-head-spring {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.radio-head .radio-head-dial .readout-val {
+  font-family: var(--font-mono);
+  font-size: calc(26px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+.radio-head .radio-head-meter {
+  flex: 0 1 16em;
+  min-width: 8em;
+}
+.radio-head .radio-head-more,
+.radio-head button,
+.radio-head select {
+  min-height: 32px;
+}
+.radio-head .radio-head-speed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.radio-head .radio-head-speed > button {
+  min-width: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 700;
+}
+.radio-head .radio-head-speed-val {
+  min-width: 4.2em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* The S meter as one bar row (components/SMeter `SMeterRow`). */
+.smeter-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.smeter-row-label {
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.smeter-row-track {
+  flex: 1 1 0;
+  min-width: 3em;
+  height: 10px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.smeter-row-fill {
+  height: 100%;
+  background: var(--state-ok);
+}
+.smeter-row-fill[data-hot] {
+  background: var(--state-warn);
+}
+.smeter-row-value {
+  flex: none;
+  min-width: 4.5em;
+  font-size: var(--fs-label);
+}
+/* ⋯ RADIO'S DRAWER (`.radio-drawer`, in the canvas: cockpit-panes.css `.frame-drawer`): the head panes the board
+   does not hold, as columns that wrap; the tuning row takes a whole row. Each pane is its own height here. */
+.radio-drawer {
+  align-items: stretch;
+}
+.radio-drawer > .radio-drawer-pane {
+  flex: 1 1 13em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.radio-drawer > .radio-drawer-pane[data-pane='tuning'] {
+  flex: 1 1 100%;
+}
+/* Filter and DSP and Levels are feeds on a board (they share a column's height); here each is given the height it
+   needs to be read whole, and scrolls past it. The drawer itself is never taller than the canvas. */
+.radio-drawer > .radio-drawer-pane[data-pane='filterDsp'],
+.radio-drawer > .radio-drawer-pane[data-pane='levels'] {
+  height: 10.5em;
+}
+.radio-drawer > .radio-drawer-pane > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* A COMPACT SCOPE (`data-form='compact'`, the placement's form): the picture only, its tool rows behind the ⚙ at
+   its corner (components/FrameSheet `PanelTools`). The panel is the sheet's and the button's containing block. */
+.ph-scope-panel[data-form='compact'] {
+  position: relative;
+  padding: 0;
+}
+.ph-scope-panel[data-form='compact'] .panel-tools > * {
+  flex: 0 1 auto;
+}
+
+/* ── CW'S DOCK IN THE SIMPLE LAYOUT (`.radio-dock-cw-simple`; its grid is cockpit-panes.css's) ──────────────────────
+   The same elements. A control that keys is at least 36 px tall (the Simple layout's transmit floor): the macro keys
+   and Send; the boxes beside them 32. The log line is its fields and Log on one row: the line under them that says
+   what will be written is part of the whole form, one press on Form ▴ away, as the rest of the form is. */
+.radio-dock.radio-dock-cw-simple:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macro {
+  min-height: 36px;
+}
+.radio-dock.radio-dock-cw-simple .radio-dock-send .cw-send-btn {
+  min-height: 36px;
+}
+.radio-dock.radio-dock-cw-simple .radio-dock-send .cw-type,
+.radio-dock.radio-dock-cw-simple .radio-dock-send .cw-hiscall-input,
+.radio-dock.radio-dock-cw-simple .cw-dock-settings .cw-wpm > select {
+  min-height: 32px;
+}
+.radio-dock.radio-dock-cw-simple:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-commit > .le-hint {
+  display: none;
+}
+.radio-dock.radio-dock-cw-simple:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] {
+  padding-block: 0;
+}
+.radio-dock.radio-dock-cw-simple .radio-dock-log[data-form='line'] .radio-dock-formbtn {
+  align-self: center;
+}
+/* THE WHOLE LOG FORM, OPEN, STANDS ON THE DOCK'S TOP EDGE here too. In Full's grid the log cell is the dock's whole
+   height, so "the cell's top" is the dock's; in this grid the log line is the second row, and a form standing on the
+   cell would cover the first: the macro keys (measured: a key under the form). So the cell is not the form's
+   containing block here: the dock is (it is sticky), and the form keeps its own width at the dock's right end. */
+.radio-dock.radio-dock-cw-simple:not([data-fold='on'], .radio-dock-stack) .radio-dock-log {
+  position: static;
+}
+.radio-dock.radio-dock-cw-simple:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='open'] .radio-dock-form {
+  width: min(46em, calc(0.5 * var(--vw-eff, 100vw)));
+}

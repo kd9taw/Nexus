@@ -110,6 +110,8 @@ const MIGRATED = [
   'features/widgets/ft/RadioLine.tsx',
   // The cockpit widget list (features/widgets/cockpitWidgets): each widget's title, through the catalogue.
   'features/widgets/cockpitWidgets.ts',
+  // The panels' form option (full or compact): its name in a panel's ⚙.
+  'features/widgets/formOption.ts',
   // FT's factory boards (features/widgets/ft/ftBoards): born migrated, each board named by the layout picker's words.
   'features/widgets/ft/ftBoards.tsx',
   // Conditions on boards (step 4): the screen, its boards, the map moved out of ConnectView and the map's

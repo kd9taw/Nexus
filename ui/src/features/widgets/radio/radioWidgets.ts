@@ -21,6 +21,7 @@ import { WIDGET_DEFAULT_SETTINGS } from '../settings'
 import type { CockpitWidgetDef, WidgetLinks } from '../cockpitWidgets'
 import { BandPlanWidget, CompassWidget, FilterShapeWidget, MeterBarsWidget, MeterNeedleWidget } from './RadioWidgets'
 import { framePane } from './radioFrame'
+import { FORM_OPTIONS } from '../formOption'
 
 const SETTINGS = WIDGET_DEFAULT_SETTINGS
 const NO_LINKS: WidgetLinks = { reads: [], publishes: [] }
@@ -41,9 +42,9 @@ export const RADIO_WIDGETS = [
   { id: 'contact', title: () => t('radio.pane.contact.title'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 6, usefulWidthEm: 40, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('contact'), ownFrame: true },
   { id: 'lastContacts', title: () => t('recentQsos.pane.title'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 6, usefulWidthEm: 36, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('lastContacts'), ownFrame: true },
   { id: 'radioHead', title: () => t('radioWidgets.head.title'), role: 'content', minWidthEm: 28, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('radioHead'), ownFrame: true, head: true, permanent: true },
-  { id: 'radioScope', title: () => t('phone.panel.scope'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('radioScope'), ownFrame: true, leads: true },
+  { id: 'radioScope', title: () => t('phone.panel.scope'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('radioScope'), ownFrame: true, leads: true, options: FORM_OPTIONS },
   { id: 'bandSpots', title: () => t('phone.pane.bandActivity.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 48, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('bandSpots'), ownFrame: true },
-  { id: 'spots', title: () => t('phone.pane.spots.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 8, usefulWidthEm: 60, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('spots'), ownFrame: true },
+  { id: 'spots', title: () => t('phone.pane.spots.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 8, usefulWidthEm: 60, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('spots'), ownFrame: true, options: FORM_OPTIONS },
   { id: 'needed', title: () => t('phone.pane.needed.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 8, usefulWidthEm: 60, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('needed'), ownFrame: true },
   { id: 'rigscope', title: () => t('phone.pane.rigscope.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 40, frames: ['phone'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('rigscope'), ownFrame: true },
   { id: 'freedv', title: () => t('phone.pane.freedv.title'), role: 'fill', weight: 1, minWidthEm: 16, minHeightEm: 6, usefulWidthEm: 40, frames: ['phone'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('freedv'), ownFrame: true },

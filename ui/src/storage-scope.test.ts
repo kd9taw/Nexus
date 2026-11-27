@@ -192,6 +192,8 @@ export const PER_SURFACE = [
   'nexus.operate.railSide',
   // The callsign tags on Operate's waterfall: what THIS window's waterfall draws.
   'nexus.operate.waterfallCalls',
+  // …and on a waterfall placed compact (a Simple board's), its own answer: off until the operator turns them on.
+  'nexus.operate.waterfallCalls-compact',
   'nexus.operateLayout',
   'nexus.ota.bandFilter',
   // The continent and country filters: what THIS board shows, like the band and mode beside them.

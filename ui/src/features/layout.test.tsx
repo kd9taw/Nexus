@@ -16,7 +16,7 @@ import { __resetBoardHostForTests, changeBoardLibrary, showBoard, useBoardInUse 
 import { __resetPlaceLocksForTests, setRadioOnAir, usePlaceLock } from './widgets/boardLocks'
 import { copyOf } from './boards/boardLibrary'
 import { factoryBoards, factoryBoardsFor } from './widgets/factoryBoards'
-import { FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './widgets/ft/ftBoards'
+import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './widgets/ft/ftBoards'
 import { readSimpleLogColumns, writeSimpleLogColumns, SIMPLE_LOG_COLUMNS_KEY } from './simpleLogColumns'
 import { useScale } from '../useScale'
 
@@ -136,10 +136,16 @@ describe('each layout shows its own boards; the library is one', () => {
   it('the Simple board is one of FT’s factory boards in both layouts, and the stock one only in Simple', () => {
     expect(factoryBoardsFor('ft', 'full').map((b) => b.id)).toEqual(['factory:ft-roster', 'factory:ft-classic', 'factory:ft-simple'])
     expect(factoryBoardsFor('ft', 'simple').map((b) => b.id)).toEqual(['factory:ft-simple', 'factory:ft-roster', 'factory:ft-classic'])
-    // A home with no Simple board yet shows its stock board in both.
-    expect(factoryBoardsFor('cw', 'simple')).toEqual(factoryBoardsFor('cw', 'full'))
+    // CW and Phone have one too; a home with no Simple board yet (the keyboard modes) shows its stock board in both.
+    expect(factoryBoardsFor('cw', 'simple').map((b) => b.id)).toEqual(['factory:cw-simple', 'factory:cw'])
+    expect(factoryBoardsFor('phone', 'simple').map((b) => b.id)).toEqual(['factory:phone-simple', 'factory:phone'])
+    expect(factoryBoardsFor('rtty', 'simple')).toEqual(factoryBoardsFor('rtty', 'full'))
+    // Its head is the same two rows as Roster's and Classic's (the radio line, then the waterfall alone in its cell),
+    // and SHORTER than theirs: Roster and Classic stand under one head, the Simple board under its own, so a switch
+    // to or from it is a real board switch.
     expect(FT_SIMPLE_BOARD.head).toEqual(FT_ROSTER_BOARD.head)
-    expect(FT_SIMPLE_BOARD.headFill).toEqual(FT_ROSTER_BOARD.headFill)
+    expect(FT_CLASSIC_BOARD.headFill).toEqual(FT_ROSTER_BOARD.headFill)
+    expect(FT_SIMPLE_BOARD.headFill!.md!).toBeLessThan(FT_ROSTER_BOARD.headFill!.md!)
   })
 
   it('a board picked in one layout is that layout’s: the other still shows what it showed', () => {

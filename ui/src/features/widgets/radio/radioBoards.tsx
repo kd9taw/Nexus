@@ -174,6 +174,56 @@ export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', 
 /** CW's board with a radio scope's head height: the same board in every other respect. */
 export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FILL_RIG_SCOPE }
 
+// ── THE SIMPLE LAYOUT'S BOARDS (features/layout) ───────────────────────────────────────────────────────────────────
+// One board per screen, drawn AS IT IS STORED (components/radioScreen `useRadioBoardInUse` `fixed`): this window's
+// panel record, readouts and arrangement take nothing off it and put nothing on it, and the Auto | Console | Strip
+// pick is not its. THE HEAD is the one-line radio head (`radioHead`: the band menu first, then the mode, the dial,
+// the S meter, and ⋯ Radio, whose drawer holds the head panes the board leaves out) over the scope, alone in the
+// last row so it leads its cell at every width class; the scope and the Spots pane are placed compact
+// (features/widgets/formOption). Every other pane is one ⊞ Panels tick away, and the first tick makes a board of
+// the operator's own. A board names panels only: the transmit strip and the dock are the frame's, and in the Simple
+// layout CW's dock takes its Simple grid in code (features/boards/simpleForm), whatever board is on screen.
+const SIMPLE_HEAD: Tiers = { xs: layout(1, [cell(0, 0, ['radioHead']), cell(0, 1, ['radioScope'])]) }
+/** The scope as a 96 px picture at md and lg (its tool rows are behind its ⚙), a little more from xl. */
+const SIMPLE_HEAD_FILL: Board['headFill'] = { md: 6.9, lg: 6.9, xl: 8, xxl: 8, xxxl: 8 }
+const SIMPLE_SETTINGS: Board['settings'] = { radioScope: { form: 'compact' }, spots: { form: 'compact' } }
+
+/** CW in the Simple layout: the decode beside Spots and the Contact pane (tabs). Sent, the Copilot, Recent contacts,
+ *  the stats, the band strip, Needed, the TX meters and the needle are a tick away. */
+export const CW_SIMPLE_BOARD: Board = {
+  v: 1,
+  id: 'factory:cw-simple',
+  name: '',
+  frame: 'cw',
+  head: SIMPLE_HEAD,
+  headFill: SIMPLE_HEAD_FILL,
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['decode', 'spots', 'contact'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['decode']), cell(1, 0, ['spots', 'contact'], 1, 1, true)], [1.2, 1]),
+    md: layout(2, [cell(0, 0, ['decode']), cell(1, 0, ['spots', 'contact'], 1, 1, true)], [1.5, 1]),
+  },
+  settings: SIMPLE_SETTINGS,
+}
+
+/** Phone in the Simple layout: Spots and Recent contacts (tabs) beside the Contact pane. The band with its spotted
+ *  stations, FreeDV, the rig scope, Needed, the stats, the TX meters and the needle are a tick away. (The band
+ *  strip as built is its title, its note, its legend and its axis, about 150 px: a quarter of this board's canvas
+ *  at 1280×720. It has no compact form yet, and only a strip whose height is declared fixed may stand in the head.) */
+export const PHONE_SIMPLE_BOARD: Board = {
+  v: 1,
+  id: 'factory:phone-simple',
+  name: '',
+  frame: 'phone',
+  head: SIMPLE_HEAD,
+  headFill: SIMPLE_HEAD_FILL,
+  layouts: {
+    xs: layout(1, [cell(0, 0, ['spots', 'lastContacts', 'contact'], 1, 1, true)]),
+    sm: layout(2, [cell(0, 0, ['spots', 'lastContacts'], 1, 1, true), cell(1, 0, ['contact'])], [1.3, 1]),
+    md: layout(2, [cell(0, 0, ['spots', 'lastContacts'], 1, 1, true), cell(1, 0, ['contact'])], [1.6, 1]),
+  },
+  settings: SIMPLE_SETTINGS,
+}
+
 /** A screen's factory board in the arrangement the operator picked (`auto`: the board itself). The same widgets
  *  in each; only where they stand differs, so a pick loses nothing. */
 export function radioBoardArranged(base: Board, arrangement: RadioArrangement): Board {

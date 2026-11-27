@@ -214,3 +214,105 @@
   font-weight: 600;
   padding: 0 var(--space-1);
 }
+/* ── THE SIMPLE LAYOUT'S FORMS (`data-dock-form='simple' | 'simpleRows'`, FtDock) ───────────────────────────────────
+   Every rule below is under one of the two Simple forms, so in Full none applies and no rule above is changed.
+   `simple` (md, lg): ONE ROW: Tx ▴, the next message's readout, the meters, the log box as one line. `simpleRows`
+   (xl and wider): the keys and the six rows in the row itself, as `one`, with the meters. The same contract: the
+   dock's height is its form's (one fixed step taller where the meters have a temperature row), every text that does
+   not fit ends in an ellipsis, and a control that transmits is at least 36 px tall, the Simple layout's floor. */
+.ft-dock[data-dock-form='simple'].cockpit-txdock,
+.ft-dock[data-dock-form='simpleRows'].cockpit-txdock {
+  align-items: center;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-fire,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-fire,
+.ft-dock[data-dock-form='simple'] .ftdock-logbtn,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-logbtn {
+  min-height: 36px;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-rows,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-rows {
+  grid-auto-rows: 36px;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-keys .ftdock-key,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-keys .ftdock-key {
+  min-height: 32px;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-edit,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-edit {
+  height: 30px;
+}
+/* Tx ▴: the toggle of the six rows' sheet, at the transmit floor's height so the row is one height with or without
+   it; and the readout of the message armed to go next, words that take what the row leaves and end in an ellipsis. */
+.ft-dock[data-dock-form='simple'] .ftdock-txbtn {
+  min-height: 36px;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-next {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-next-label {
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-next-text {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The log box as one line, as `one` draws it; it takes the larger share of the row, the lookup line inside it what
+   the fields leave. */
+.ft-dock[data-dock-form='simple'] .ftdock-log,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-log {
+  flex: 2.2 1 0%;
+  width: auto;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+.ft-dock[data-dock-form='simpleRows'] .ftdock-log {
+  flex: 0 1 auto;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-log-line:first-child,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-log-line:first-child {
+  flex: none;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-log-line + .ftdock-log-line {
+  flex: 1 1 0%;
+}
+.ft-dock[data-dock-form='simple'] .ftdock-qrz,
+.ft-dock[data-dock-form='simple'] .ftdock-form,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-qrz,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-form {
+  flex: none;
+}
+.ft-dock[data-dock-form='simpleRows'] .ftdock-keys {
+  flex-direction: row;
+  align-items: center;
+}
+.ft-dock[data-dock-form='simpleRows'] .ftdock-rows {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-content: center;
+}
+/* THE SIX ROWS' SHEET (`.ftdock-sheet`, on the dock's top edge): the keys in a column beside the rows 3 × 2, as the
+   two-row form draws them. Where it stands and its cap are cockpit-panes.css `.frame-sheet`. */
+.ft-dock .ftdock-sheet {
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+/* The DX call and grid boxes at the control floor in these forms. */
+.ft-dock[data-dock-form='simple'] .ftdock-call,
+.ft-dock[data-dock-form='simple'] .ftdock-grid,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-call,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-grid {
+  height: 32px;
+}

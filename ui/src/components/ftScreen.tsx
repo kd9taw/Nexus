@@ -29,7 +29,8 @@ import { headFillValue, isFactoryBoardId, type Board } from '../features/boards/
 import { FT_SIMPLE_BOARD, type FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
-import { dockHasMeters } from './FtDock'
+import { dockDrawsMeters } from './FtDock'
+import { useSimpleForm } from '../features/boards/simpleForm'
 import { BoardControl, type BoardLock } from './BoardControl'
 import { AmpStrip } from './AmpStrip'
 import { CockpitPower } from './CockpitHeader'
@@ -38,7 +39,9 @@ import { isOnAir, type RadioStatus } from '../types'
 /** The cockpit's strip, given whether the dock draws the meters at the frame's width class. */
 export function FtFrameStrip({ render }: { render: (metersInDock: boolean) => ReactElement }) {
   const { tier } = useFrameInfo()
-  return render(dockHasMeters(tier))
+  // In the Simple layout's forms the dock draws the meters at every width (FtDock `dockDrawsMeters`).
+  const simple = useSimpleForm()
+  return render(dockDrawsMeters(tier, simple))
 }
 
 /** DRIVE AND THE AMPLIFIER, at the head of FT's meters cell (the strip's from md, the dock's below): the header's own
