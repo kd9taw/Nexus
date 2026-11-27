@@ -176,9 +176,12 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
   // registry has never heard of and must not be flagged.
   const repoRoot = resolve(src, '..', '..')
   // The tracked Rust sources only (git's own list): a recursive walk also read every build tree a
-  // worktree holds, and under a loaded suite that took past the test's budget.
+  // worktree holds, and under a loaded suite that took past the test's budget. Of those, only the
+  // ones holding a "▸" at all (git grep's list): a path is "Settings" then "▸", and no rewrite in
+  // `deadSteps` adds a "▸", so a file without one can name nothing. That is 70 of 1,250 files; the
+  // rewrites over all 49 MB were what still ran out the budget on a starved core.
   const rustFiles = (dir: string) =>
-    execFileSync('git', ['ls-files', '--', `${dir}/*.rs`], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 << 20 })
+    execFileSync('git', ['grep', '-l', '-F', '▸', '--', `${dir}/*.rs`], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 64 << 20 })
       .split('\n')
       .filter(Boolean)
       .map((rel) => ({ rel, text: readFileSync(resolve(repoRoot, rel), 'utf8') }))
@@ -231,10 +234,10 @@ describe('the backend\'s own "Settings ▸" sentences name no tab the registry d
 
   it('holds for every Rust source in crates/ and src-tauri/', () => {
     const files = [...rustFiles('crates'), ...rustFiles('src-tauri/src')]
-    expect(files.length).toBeGreaterThan(50)
+    expect(files.length).toBeGreaterThan(20)
     const dead = files.flatMap(({ rel, text }) => deadSteps(text).map((n) => `${rel}: Settings ▸ ${n}`))
     expect(dead).toEqual([])
-    // Reading every Rust source: well under a second on one core, far slower in a loaded suite.
+    // 17.5 MB of Rust through four regexes: 0.36 s on one core, 15-21 s on a 1/41 share of one.
   }, 30_000)
 })
 
