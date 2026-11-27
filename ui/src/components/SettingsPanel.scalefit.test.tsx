@@ -94,7 +94,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  setWidth(1024)
 })
+
+function setWidth(w: number) {
+  Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true })
+}
 
 const GROUP = EN['settings.workspace.scale.fit.aria']
 const CHIPS: [FitRule, string][] = [
@@ -195,13 +200,22 @@ describe('Settings ▸ Workspace ▸ UI scale: Shrink to fit', () => {
     expect(changed).toHaveBeenLastCalledWith(false)
   })
 
-  it('hides the scaled-display answer while it is off, and shows it once it is on', async () => {
+  it('hides the scaled-display answer while it is off in a window 1280 wide or more, and shows it once it is on', async () => {
+    setWidth(1366)
     const base = { scaleFitRule: 'scaled' as const, onScaleFitRuleChange: () => {}, onScaleShrinkChange: () => {} }
     const { unmount } = renderPanel({ ...base, scaleShrink: false })
     await screen.findByRole('group', { name: SHRINK }) // positive control
     expect(screen.queryByRole('group', { name: GROUP })).toBeNull()
     unmount()
     renderPanel({ ...base, scaleShrink: true })
+    await screen.findByRole('group', { name: GROUP })
+  })
+
+  it('shows the scaled-display answer with it off in a window under 1280 wide, where the rule is live', async () => {
+    // Under 1280 wide Auto shrinks with Shrink to fit off too, so the scaled rule and its one-time
+    // prompt run there: the answer must stay reachable (1200×800 at 125 % offers 80 against 85).
+    setWidth(1200)
+    renderPanel({ scaleShrink: false, scaleFitRule: 'scaled', onScaleFitRuleChange: () => {}, onScaleShrinkChange: () => {} })
     await screen.findByRole('group', { name: GROUP })
   })
 

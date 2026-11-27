@@ -326,7 +326,7 @@ import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvMode
 // picker's options and the derived default can never name different numbers.
 import { APRS_FREQS, BEACON_SYMBOLS, NORTH_AMERICA, aprsChannelForGrid } from '../aprsBeacon'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
-import { SCALE_STEPS, autoFloor, fitScale, scaleCeiling } from '../useScale'
+import { MAIN_HOLD_WIDTH, SCALE_STEPS, autoFloor, fitScale, scaleCeiling } from '../useScale'
 import type { Density } from '../useDensity'
 import type { TextSize } from '../useTextSize'
 import type { Theme, ThemeChoice } from '../useTheme'
@@ -1522,7 +1522,12 @@ export function SettingsPanel({
   const [windowFit, setWindowFit] = useState<Scale>(() =>
     fitScale(window.innerWidth, window.innerHeight, MAX_STEP),
   )
-  const autoCeil = autoFloor(windowFit, true, scaleShrink, window.innerWidth)
+  // The window's width as state, so crossing 1280 re-renders even when the fit stays: under 1280 wide
+  // Auto shrinks with Shrink to fit off too (useScale.ts `MAIN_HOLD_WIDTH`), and the scaled-display
+  // rule is live there.
+  const [winW, setWinW] = useState(() => window.innerWidth)
+  const narrow = winW < MAIN_HOLD_WIDTH
+  const autoCeil = autoFloor(windowFit, true, scaleShrink, winW)
   // The comfort-floor ceiling (useScale.ts `scaleCeiling`): no step above it is offered, Manual
   // or Auto cap, because it would leave the layout less than 1366×768 of room in this window.
   // useScale clamps a stored choice above it; this keeps the picker from offering one.
@@ -1532,6 +1537,7 @@ export function SettingsPanel({
   useEffect(() => {
     const onResize = () => {
       setWindowFit(fitScale(window.innerWidth, window.innerHeight, MAX_STEP))
+      setWinW(window.innerWidth)
       setFloorCeil(scaleCeiling(window.innerWidth, window.innerHeight))
     }
     window.addEventListener('resize', onResize)
@@ -5049,10 +5055,11 @@ export function SettingsPanel({
                     )}
                     {/* The answer to the scaled-display prompt (useScaleFitNotice.ts), which asks
                         once: here it is seen and changed afterwards, applied live by useScale.
-                        Under Auto with Shrink to fit on only, because a pinned scale is never
-                        touched by it and without the shrink both rules give 100 %. Its label
+                        Under Auto, while the rule is live: with Shrink to fit on, or in a window
+                        under 1280 wide, where Auto shrinks either way. A pinned scale is never
+                        touched by it, and from 1280 wide with the shrink off both rules give 100 %. Its label
                         is a hint, like the cap's, so the row keeps one settings-label. */}
-                    {scaleShrink && scaleFitRule && onScaleFitRuleChange && (
+                    {(scaleShrink || narrow) && scaleFitRule && onScaleFitRuleChange && (
                       <>
                         <span className="settings-hint">
                           {t('settings.workspace.scale.fit.label')}
