@@ -162,7 +162,8 @@ function optionsOf(s: BoardEditSession, key: string): OptionView[] {
   const widget = widgetOfKey(s, key)
   const entry = widget ? widgetById(widget) : undefined
   const stored = boardOf(s)?.settings?.[key] ?? {}
-  return (entry?.options ?? []).map(({ label, ...spec }) => ({ ...spec, label: label(), value: (clampOption(spec, stored[spec.key]) ?? spec.default) as never }))
+  // Only what a panel's ⚙ offers: an option with a name. (What a screen stores for itself has none.)
+  return (entry?.options ?? []).flatMap(({ label, ...spec }) => (label && spec.kind !== 'ids' && spec.kind !== 'id' ? [{ ...spec, label: label(), value: (clampOption(spec, stored[spec.key]) ?? spec.default) as never }] : []))
 }
 
 /** A refusal in the operator's words. */

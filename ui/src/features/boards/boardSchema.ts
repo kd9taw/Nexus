@@ -117,9 +117,17 @@ export type BoardOptionSpec =
   | { readonly key: string; readonly kind: 'int'; readonly default: number; readonly min: number; readonly max: number; readonly portable: boolean }
   | { readonly key: string; readonly kind: 'bool'; readonly default: boolean; readonly portable: boolean }
   | { readonly key: string; readonly kind: 'choice'; readonly default: string; readonly choices: readonly string[]; readonly portable: boolean }
+  /** A list of ids (a box's tabs, a map's pinned layers): each a short name, none twice, `max` at most. It has no
+   *  default to compare with: a list that is stored is kept, the empty one too (no pins is a choice). */
+  | { readonly key: string; readonly kind: 'ids'; readonly default: null; readonly max: number; readonly portable: boolean }
+  /** One id (the tab a box opens on). No default: stored where given. */
+  | { readonly key: string; readonly kind: 'id'; readonly default: null; readonly portable: boolean }
+
+/** A name a list or an id option may hold: a widget's, a layer's. Short, plain, no spaces. */
+const OPTION_ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/
 
 /** One option's value, clamped as its declaration says, or undefined for a value that is not of its kind. */
-export function clampOption(opt: BoardOptionSpec, v: unknown): number | boolean | string | undefined {
+export function clampOption(opt: BoardOptionSpec, v: unknown): number | boolean | string | string[] | undefined {
   switch (opt.kind) {
     case 'scale':
       return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(opt.max, Math.max(opt.min, v)) * 100) / 100 : undefined
@@ -129,6 +137,10 @@ export function clampOption(opt: BoardOptionSpec, v: unknown): number | boolean 
       return typeof v === 'boolean' ? v : undefined
     case 'choice':
       return typeof v === 'string' && opt.choices.includes(v) ? v : undefined
+    case 'ids':
+      return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && OPTION_ID.test(x)))].slice(0, opt.max) : undefined
+    case 'id':
+      return typeof v === 'string' && OPTION_ID.test(v) ? v : undefined
   }
 }
 

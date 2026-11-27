@@ -37,7 +37,7 @@ export interface PaletteEntry {
 }
 
 /** One option of a placement, as its ⚙ shows it: the declaration, its name, and the value the board holds now. */
-export type OptionView = BoardOptionSpec & { label: string; value: number | boolean | string }
+export type OptionView = Exclude<BoardOptionSpec, { kind: 'ids' | 'id' }> & { label: string; value: number | boolean | string }
 
 export interface BoardEditApi {
   /** The frame whose board is being edited. */

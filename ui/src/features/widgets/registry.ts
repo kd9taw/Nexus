@@ -80,7 +80,7 @@ import { paneById } from '../../components/connect/panes'
 import { paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { boardCatalog, specRefusal, type BoardCatalog, type BoardWidgetSpec } from '../boards/boardSchema'
 import type { FrameId } from '../boards/frames'
-import { BOX_OPTIONS, NO_OPTIONS, WIDGET_PALETTE, type WidgetGroup, type WidgetOption } from './palette'
+import { BOX_OPTIONS, NO_OPTIONS, OWN_OPTIONS, WIDGET_PALETTE, type WidgetGroup, type WidgetOption } from './palette'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
 import { COCKPIT_WIDGETS, type CockpitWidgetDef, type CockpitWidgetProps, type WidgetLinks } from './cockpitWidgets'
 import { PLACEABLE, manifestIndex, matchesManifest, type PlaceableEntry } from './placeable.manifest'
@@ -175,7 +175,7 @@ interface WidgetBase {
   readonly group: WidgetGroup
   readonly describe: string
   /** Its per-placement options (features/widgets/palette): the text size for a widget drawn in the shared box
-   *  frame, none for one that draws itself. */
+   *  frame (with what a Conditions box stores), none for one that draws itself unless it says so. */
   readonly options: readonly WidgetOption[]
 }
 
@@ -267,7 +267,7 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     ...paletteOf(d.id),
     // A cockpit entry with no element of its own behind it (a self-fed widget) is drawn in the shared box frame too,
     // but its words are its component's own: no option until it declares one.
-    options: NO_OPTIONS,
+    options: OWN_OPTIONS[d.id] ?? NO_OPTIONS,
     ...(d.ownFrame ? { ownFrame: true as const } : {}),
     ...(d.head ? { head: true as const } : {}),
     ...(d.homes ? { homes: d.homes } : {}),

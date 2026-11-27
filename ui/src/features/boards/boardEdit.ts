@@ -565,7 +565,7 @@ export function restoreBoard(board: Board, snapshot: Board, ctx: EditContext): E
  * (`BoardWidgetSpec.options`): a key it does not declare is refused (`unknown`), a value is brought into range, and
  * one back at its default is no longer stored. `null` puts an option back to its default.
  */
-export function setWidgetOptions(board: Board, key: string, patch: Readonly<Record<string, number | boolean | string | null>>, ctx: EditContext): EditResult {
+export function setWidgetOptions(board: Board, key: string, patch: Readonly<Record<string, number | boolean | string | readonly string[] | null>>, ctx: EditContext): EditResult {
   const item = allItems(board).find((i) => i.key === key)
   if (!item) return { ok: false, reason: 'missing' }
   const options = ctx.catalog.get(item.widget)?.options ?? []

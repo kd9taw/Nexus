@@ -15,6 +15,9 @@
 //   · THE TEXT SIZE IS THE BOXES' OWN (80 to 160 %, the A− / A+ of a Conditions box): offered on the widgets drawn in
 //     the shared box frame, which is what reads it (features/widgets/WidgetView). A cockpit's own pane draws its own
 //     words and declares no option until it has one that works.
+//   · WHAT A SCREEN ALREADY STORES ON ITS BOARDS IS DECLARED HERE TOO, or the gate would drop it: a Conditions box's
+//     tabs and the tab it opens on, the Conditions map's goal and pinned layers. Those have no name and are not in a
+//     panel's ⚙: their screen sets them.
 import { t } from '../../i18n'
 import type { BoardOptionSpec } from '../boards/boardSchema'
 
@@ -31,15 +34,32 @@ export const WIDGET_GROUP_LABEL: Record<WidgetGroup, () => string> = {
   station: () => t('palette.group.station'),
 }
 
-/** A per-placement option as the registry declares it: what the board engine clamps by, and its name. */
-export type WidgetOption = BoardOptionSpec & { readonly label: () => string }
+/** A per-placement option as the registry declares it: what the board engine clamps by, and, where a panel's ⚙ offers
+ *  it, its name. An option with no name is kept by the board and set by its screen's own controls (a Conditions box's
+ *  tabs, the map's goal and pins), not from the ⚙. */
+export type WidgetOption = BoardOptionSpec & { readonly label?: () => string }
 
 /** The text size of a placement drawn in the shared box frame. */
 export const TEXT_SIZE_OPTION: WidgetOption = Object.freeze({ key: 'textScale', kind: 'scale', default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true, label: () => t('palette.option.textSize') })
 
+/** A Conditions box's tabs (the widgets it holds, each a widget id) and the one it opens on: what a Conditions board
+ *  stores for a box (features/conditions/conditionsBoardState reads them). */
+const TABS_OPTION: WidgetOption = Object.freeze({ key: 'tabs', kind: 'ids', default: null, max: 16, portable: true })
+const SHOWN_OPTION: WidgetOption = Object.freeze({ key: 'shown', kind: 'id', default: null, portable: true })
+
 /** The options of a widget drawn in the shared box frame, and of one that draws itself. */
-export const BOX_OPTIONS: readonly WidgetOption[] = Object.freeze([TEXT_SIZE_OPTION])
+export const BOX_OPTIONS: readonly WidgetOption[] = Object.freeze([TEXT_SIZE_OPTION, TABS_OPTION, SHOWN_OPTION])
 export const NO_OPTIONS: readonly WidgetOption[] = Object.freeze([])
+
+/** The Conditions map's: the goal its map record is kept for, and the layers pinned to its bar (at most six, as the
+ *  bar reads them: features/conditions/mapLayers `pinsOf`; an empty list is no pin, not the default three). */
+export const MAP_OPTIONS: readonly WidgetOption[] = Object.freeze([
+  Object.freeze({ key: 'intent', kind: 'choice', default: 'dx', choices: ['dx', 'pota', 'casual', 'vhf', 'contest', 'sats', 'prop'], portable: true }),
+  Object.freeze({ key: 'pins', kind: 'ids', default: null, max: 6, portable: true }),
+] as const)
+
+/** The options of the cockpit-list entries that declare any, by id; every other one declares none. */
+export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS }
 
 export interface PaletteRow {
   readonly group: WidgetGroup

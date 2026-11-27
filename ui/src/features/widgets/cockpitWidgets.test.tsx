@@ -111,8 +111,9 @@ describe('the board catalogue is the registry’s', () => {
   it('has every widget, each as the board engine reads it', () => {
     expect(WIDGET_CATALOG.ids).toEqual(WIDGETS.map((w) => w.id))
     expect(WIDGET_CATALOG.get('callRoster')).toEqual({ id: 'callRoster', role: 'fill', frames: ['ft'], transmits: 'starts', minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, options: [] })
-    // A shared box declares the text size (features/widgets/palette); a cockpit's own pane declares no option.
-    expect(WIDGET_CATALOG.get('clock')).toEqual({ id: 'clock', role: 'content', frames: 'any', transmits: 'never', options: [{ key: 'textScale', kind: 'scale', default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true }] })
+    // A shared box declares the text size and what a Conditions board stores for it (features/widgets/palette); a
+    // cockpit's own pane declares no option.
+    expect(WIDGET_CATALOG.get('clock')).toEqual({ id: 'clock', role: 'content', frames: 'any', transmits: 'never', options: [{ key: 'textScale', kind: 'scale', default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true }, { key: 'tabs', kind: 'ids', default: null, max: 16, portable: true }, { key: 'shown', kind: 'id', default: null, portable: true }] })
   })
 
   it('stands a sender only in the operating frames it lists; a never-widget anywhere, a free board included', () => {

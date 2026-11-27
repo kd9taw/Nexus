@@ -56,12 +56,15 @@ describe('none is missing', () => {
     for (const w of WIDGETS) {
       expect(Array.isArray(w.options), w.id).toBe(true)
       expect(typeof w.remote, `${w.id}: remote`).toBe('boolean')
-      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : [])
-      for (const o of w.options) expect(o.label().length, `${w.id}.${o.key}`).toBeGreaterThan(2)
+      // A shared box: its text size, and what a Conditions board stores for it. The Conditions map: its goal and pins.
+      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : [])
+      // What a panel's ⚙ offers has a name; what its screen sets for itself has none.
+      expect(w.options.filter((o) => o.label).map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : [])
+      for (const o of w.options) if (o.label) expect(o.label().length, `${w.id}.${o.key}`).toBeGreaterThan(2)
       // The engine's copy is the same declaration without its name.
       expect(WIDGET_CATALOG.get(w.id)!.options, w.id).toEqual(w.options.map(({ label: _l, ...spec }) => spec))
     }
-    expect(BOX_OPTIONS).toEqual([TEXT_SIZE_OPTION])
+    expect(BOX_OPTIONS[0]).toBe(TEXT_SIZE_OPTION)
     expect(TEXT_SIZE_OPTION).toMatchObject({ key: 'textScale', kind: 'scale', min: 0.8, max: 1.6, default: 1, portable: true })
   })
 })
@@ -92,9 +95,10 @@ describe('a stored record is held to what the widget declares', () => {
   }
 
   it('the gate holds a board’s settings to the real catalogue: clamped on load, and what it keeps reads back unchanged', () => {
-    const b = read({ [box]: { textScale: 5, colour: 'red', tabs: ['a'] }, [own]: { textScale: 1.3, anything: true } })
-    // The text size clamped; a key the box does not declare gone; a widget that declares none keeps none.
-    expect(b.settings).toEqual({ [box]: { textScale: 1.6 } })
+    const b = read({ [box]: { textScale: 5, colour: 'red', tabs: ['a', 'a', 3, 'b c'], shown: 'a' }, [own]: { textScale: 1.3, anything: true } })
+    // The text size clamped; the box's tabs kept as a list of ids; a key the box does not declare gone; a widget that
+    // declares none keeps none.
+    expect(b.settings).toEqual({ [box]: { shown: 'a', tabs: ['a'], textScale: 1.6 } })
     expect(coerceBoard(JSON.parse(JSON.stringify(b)), WIDGET_CATALOG, { home: 'free' })).toMatchObject({ ok: true, board: b })
     expect(read({ [box]: { textScale: 1 } }).settings).toBeUndefined()
     expect(read({ [box]: { textScale: 0.1 } }).settings).toEqual({ [box]: { textScale: 0.8 } })
