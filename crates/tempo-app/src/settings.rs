@@ -8,6 +8,7 @@ use crate::dto::SourceKind;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub mod port_follow;
 pub mod station_profiles;
 pub mod writer;
 
@@ -567,6 +568,57 @@ pub fn rptr_offset_for_dial(mhz: f64) -> i64 {
 /// may carry "OmniRig".
 pub fn rig_conn_is_omnirig(rig_conn: &str) -> bool {
     rig_conn.eq_ignore_ascii_case("omnirig")
+}
+
+/// The lowest and highest CI-V address a radio can be set to (#528). `00` is the bus's broadcast
+/// address and `E0`–`FF` are the controllers' (`E0` is the one Nexus, Hamlib and every logger talk
+/// as), so neither end can be a radio's.
+pub const CIV_ADDR_MIN: u8 = 0x01;
+pub const CIV_ADDR_MAX: u8 = 0xDF;
+
+/// What [`parse_civ_addr`] refuses: text that is not a radio's CI-V address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotACivAddr;
+
+/// Read the operator's "CI-V address" text ([`RadioProfile::civ_addr`]): `Ok(None)` for blank,
+/// which is the model's own address; `Ok(Some(addr))` for one or two hex digits as the radio's
+/// menu shows them, with or without a `0x` in front or an `h` behind (`94`, `0x94`, `94h`);
+/// `Err(NotACivAddr)` for anything else, a decimal `148` included (three digits is not an address a
+/// radio's menu shows) and an address outside [`CIV_ADDR_MIN`]..=[`CIV_ADDR_MAX`].
+///
+/// ⚠️ MIRRORED in the UI as `parseCivAddr` (ui/src/rigFormChecks.ts), which refuses the Save on
+/// `Err`; the UI's test reads this file's table of cases (`CIV_ADDR_CASES`) and holds it to them.
+/// The text is trimmed as JavaScript's `trim()` trims it (a byte-order mark goes, U+0085 stays),
+/// so the two agree on pasted text too.
+pub fn parse_civ_addr(text: &str) -> Result<Option<u8>, NotACivAddr> {
+    let t = tempo_core::logbook::query::js_trim(text);
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let t = t
+        .strip_prefix("0x")
+        .or_else(|| t.strip_prefix("0X"))
+        .unwrap_or(t);
+    let t = t
+        .strip_suffix('h')
+        .or_else(|| t.strip_suffix('H'))
+        .unwrap_or(t);
+    if t.is_empty() || t.len() > 2 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(NotACivAddr);
+    }
+    let addr = u8::from_str_radix(t, 16).map_err(|_| NotACivAddr)?;
+    if (CIV_ADDR_MIN..=CIV_ADDR_MAX).contains(&addr) {
+        Ok(Some(addr))
+    } else {
+        Err(NotACivAddr)
+    }
+}
+
+/// The CI-V address to talk to this radio on in place of the model's own, or `None` for the
+/// model's own: blank, and also anything [`parse_civ_addr`] refuses. A value the UI would not
+/// have saved (a hand-edited settings file) talks on the default rather than on a guess.
+pub fn civ_addr_override(text: &str) -> Option<u8> {
+    parse_civ_addr(text).ok().flatten()
 }
 
 /// Could Nexus's OWN CI-V daemon ever serve a radio wired like this — i.e. is
@@ -1984,6 +2036,15 @@ pub struct Settings {
     /// services.
     #[serde(default)]
     pub dxkeeper_uploads: bool,
+    /// #529: TCP ADIF output, the way JTDX sends a logged contact to a logger
+    /// (`tempo_net::adif_tcp`): each logged contact goes, as one ADIF record, to the logger
+    /// listening on this host's TCP port. Empty host = off, the default: an upgrade never starts
+    /// sending contacts anywhere.
+    #[serde(default)]
+    pub adif_tcp_host: String,
+    /// Its TCP port. JTDX's default, 52001.
+    #[serde(default = "default_adif_tcp_port")]
+    pub adif_tcp_port: u16,
     /// N1MM+ contact broadcast: emit the native <contactinfo> XML datagram per
     /// FD QSO. Empty = off; "host:port" or "host" (default port 12060).
     #[serde(default)]
@@ -2163,6 +2224,21 @@ pub struct Settings {
     /// selected radio, so it isn't per-radio. `#[serde(default)]` so old files load.
     #[serde(default)]
     pub ptt_serial_port: String,
+    /// What each saved serial port was when Nexus last saw it, keyed by the port's name: its USB
+    /// VID, PID, serial number, product and interface ([`crate::serial_port::PortIdentity`]). One
+    /// map for every port setting (CAT, PTT, CW key, WinKeyer, FSK, rotator, amplifier, flat and
+    /// per radio), so a port two settings share has one identity. Written at launch and at a
+    /// Settings save ([`Settings::remember_present_ports`]), read at launch to follow a radio
+    /// Windows renumbered ([`Settings::follow_moved_ports`]). Absent from an older file, which
+    /// loads unchanged, and skipped when empty, so a station without USB ports writes the file it
+    /// always did. A damaged map never fails the file: its bad entries are dropped
+    /// ([`port_follow::tolerant_identities`]).
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        deserialize_with = "port_follow::tolerant_identities"
+    )]
+    pub port_identities: std::collections::BTreeMap<String, crate::serial_port::PortIdentity>,
     /// What the CAT port's RTS / DTR control lines are held at for the whole session:
     /// `"low"` (default), `"high"`, or `"untouched"`. Parsed by
     /// `tempo_audio::rigctld_proc::LineState::from_setting`, which treats anything
@@ -2185,9 +2261,9 @@ pub struct Settings {
     /// WSJT-X ("Force Control Lines: DTR/RTS = High | Low | blank") and fldigi both expose the
     /// same per-line three-way; they default to leave-alone, Nexus defaults to low.
     ///
-    /// ⚠️ Global, not per-radio, and that is a compromise rather than a finding: this is a
-    /// property of the CABLE on a given radio's CAT port, so a two-radio station with a
-    /// line-powered accessory on only one of them cannot express that yet.
+    /// Per radio (the active radio's, through [`RadioProfile::cat_rts_state`]): it is a property
+    /// of the CABLE on a given radio's CAT port, so a two-radio station can have a line-powered
+    /// accessory on only one of them.
     ///
     /// Neither value can key a line Hamlib is using: `rig_open` refuses `rts_state`/`dtr_state`
     /// on the keying line and on a hardware-handshake RTS, and Nexus asks the daemon which
@@ -2304,6 +2380,10 @@ pub struct Settings {
     /// [`RadioProfile::icom_data_mode`]). 1 is today's behaviour.
     #[serde(default = "one")]
     pub icom_data_mode: u8,
+    /// The active radio's CI-V address override (flat mirror — see [`RadioProfile::civ_addr`]).
+    /// Blank is today's behaviour.
+    #[serde(default)]
+    pub civ_addr: String,
     /// The active radio's waterfall source (flat mirror — see [`RadioProfile::native_scope`]).
     /// `"auto"` is today's behaviour.
     #[serde(default = "default_native_scope")]
@@ -2410,9 +2490,8 @@ pub struct Settings {
     pub cw_pitch_hz: f32,
     /// Operator CW sending speed in WPM. Persisted so it survives a restart — an operator
     /// who works at 15 shouldn't be reset to the 25 default every launch (SF ticket #2).
-    /// Global, not per-radio: WPM is a property of the OPERATOR's fist, and the two sibling
-    /// CW controls (`cw_keyer`, `cw_pitch_hz`) are already global, so scoping this one
-    /// per-radio would split a single toolbar across two persistence scopes.
+    /// Global, not per-radio: WPM is a property of the OPERATOR's fist, as the pitch
+    /// (`cw_pitch_hz`) is. The keyer (`cw_keyer`) is per radio: it is wired to a radio.
     #[serde(default = "default_cw_wpm")]
     pub cw_wpm: u32,
     /// Command the rig's REVERSE CW mode (Hamlib `CWR`) instead of plain `CW`, on every band.
@@ -2735,7 +2814,8 @@ pub struct Settings {
     /// panadapter as today (the default), or `"sdrconnect"`, an SDRplay receiver through SDRplay's
     /// SDRconnect program, fed from the rig's RX OUT or a protected splitter. Stored as a word and
     /// read by [`ScopeSource::from_setting`], so a word this build does not know is the radio's.
-    /// The station's, like the TCI server's: the SDR follows whichever radio is in use.
+    /// The radio in use's own ([`RadioProfile::scope_source`]): an SDR fed from one rig's RX OUT
+    /// is that rig's.
     #[serde(default = "default_scope_source")]
     pub scope_source: String,
     /// The computer SDRconnect runs on, for its WebSocket API: this one unless the operator says.
@@ -4597,6 +4677,12 @@ fn default_fd_power() -> u32 {
     2
 }
 
+fn default_adif_tcp_port() -> u16 {
+    // JTDX's default (DXKeeper's port). Mirrors tempo_net::adif_tcp::DEFAULT_PORT, which this
+    // crate cannot name from a serde default without the dependency going the other way.
+    52001
+}
+
 fn default_dxkeeper_base_port() -> u16 {
     // DXLab's documented default Base Port. Mirrors tempo_net::dxkeeper::DEFAULT_BASE_PORT,
     // duplicated because tempo-app does not depend on tempo-net (the push lives in the
@@ -5076,6 +5162,12 @@ const FILE_CHOICES: &[(&str, KnowsValue)] = &[
     ("splitMode", knows::<SplitMode>),
 ];
 
+/// The choices a radio profile in a settings file holds ([`FILE_CHOICES`], one radio at a time).
+const RADIO_CHOICES: &[(&str, KnowsValue)] = &[
+    ("cwKeyer", knows::<CwKeyerBackend>),
+    ("splitMode", knows::<SplitMode>),
+];
+
 /// Whether a choice reads a value as one of its own ([`knows`]).
 type KnowsValue = fn(&serde_json::Value) -> bool;
 
@@ -5115,6 +5207,18 @@ fn forget_unknown_choices(doc: &mut serde_json::Value) -> Forgotten {
         if file.get(*key).is_some_and(|v| unknown(v, *known)) {
             if let Some(serde_json::Value::String(v)) = file.remove(*key) {
                 forgot.choices.push((*key, v));
+            }
+        }
+    }
+    // The choices each radio keeps for itself (`RadioProfile`'s per-radio station fields).
+    if let Some(serde_json::Value::Array(radios)) = file.get_mut("radios") {
+        for radio in radios.iter_mut().filter_map(|r| r.as_object_mut()) {
+            for (key, known) in RADIO_CHOICES {
+                if radio.get(*key).is_some_and(|v| unknown(v, *known)) {
+                    if let Some(serde_json::Value::String(v)) = radio.remove(*key) {
+                        forgot.choices.push((*key, v));
+                    }
+                }
             }
         }
     }
@@ -5589,6 +5693,19 @@ pub struct RadioProfile {
     /// otherwise, and 2/3 want a real radio in front of someone before they are called working.
     #[serde(default = "one")]
     pub icom_data_mode: u8,
+    /// The radio's CI-V address, when the operator changed it on the radio (#528): hex as the
+    /// radio's menu shows it, `94`, `0x94` or `94h`. Blank (the default) talks on the model's
+    /// factory address (`IcomModel::default_civ_addr`, or Hamlib's own for the model), as every
+    /// release has. Read only through [`civ_addr_override`], which refuses anything that is not
+    /// a radio's address, so a bad value falls back to the default rather than to a guess.
+    ///
+    /// Used by Nexus's own CI-V daemon and handed to Hamlib's rigctld (`-c`) for an Icom-backend
+    /// model. Not by the Icom network connection: that session learns the radio's address from
+    /// the radio itself.
+    ///
+    /// ⚠️ NEEDS BENCH: a radio set to a non-default address has not been tried here.
+    #[serde(default)]
+    pub civ_addr: String,
     /// "Transmit audio source (CAT PTT)" (#381, WSJT-X's choice): which input the radio transmits
     /// when Nexus keys it over CAT. `"front"` (the default) keys `T 1` exactly as every release
     /// has. `"rear"` keys `T 3`, Hamlib's `RIG_PTT_ON_DATA`, which a mic/data driver sends as a
@@ -5819,6 +5936,59 @@ pub struct RadioProfile {
     pub tci_pan: bool,
     #[serde(default)]
     pub tci_spots: bool,
+    // --- this radio's cable, keyers, devices, split, scope, service ports and power caps ---
+    //
+    // PER-RADIO since the unified-config work: each was a flat-only `Settings` field, so a radio
+    // switch kept the previous radio's keying lines, keyer ports and power caps, and a merge of
+    // two radios' settings could hand one radio the other's cable. Each mirrors the flat field of
+    // the same name (`sync_flat_from_active` / `sync_active_from_flat`), and the flat field's doc
+    // says what it does. The flat field is still what every reader, the transmit gates included,
+    // reads: it is the active radio's.
+    //
+    // A profile written before these existed carries none of them (`per_radio_seeded` false):
+    // `ensure_radio_profiles` fills them, from the flat fields for the active radio and with
+    // [`Settings::fields_for_another_radio`] for any other, so one radio never takes another's
+    // keying lines or keyers and no radio's power caps come out higher than they were. (The
+    // services other programs reach stay the station's, by the operator's rulings: the TCI server,
+    // the CAT broker and the JS8 API, one each, whichever radio is in use.)
+    pub cat_rts_state: String,
+    pub cat_dtr_state: String,
+    pub cat_rts_keys_ptt: bool,
+    pub cat_serial_handshake: String,
+    pub cat_ptt_line_state: String,
+    pub cw_keyer: CwKeyerBackend,
+    pub winkeyer_port: String,
+    pub cw_key_port: String,
+    pub cw_key_line: String,
+    pub rtty_backend: String,
+    pub rtty_fsk_port: String,
+    pub rtty_fsk_line: String,
+    pub voice_mic_device: String,
+    pub monitor_enabled: bool,
+    pub monitor_device: String,
+    pub monitor_level: f32,
+    pub split_mode: SplitMode,
+    pub split_detect_enabled: bool,
+    pub scope_source: String,
+    pub sdrconnect_host: String,
+    pub sdrconnect_port: u16,
+    pub sdrconnect_follow: String,
+    /// ⛔ This radio's per-mode power caps, fractions of the radio's full power as the flat
+    /// `max_power_*` are, and its tune and SSTV percentages. Fractions, not watts, on purpose: a
+    /// cap kept in watts would be turned back into a fraction through `rated_watts`, so an
+    /// operator correcting the rating downwards would raise the real cap. A fraction cannot move
+    /// when the rating is edited.
+    pub max_power_phone: Option<f32>,
+    pub max_power_cw: Option<f32>,
+    pub max_power_digital: Option<f32>,
+    pub max_power_am: Option<f32>,
+    pub tune_power_pct: Option<u8>,
+    pub sstv_tx_power_pct: Option<u8>,
+    /// The fields above are this radio's own. `false` only in a profile read from a file (or a
+    /// payload) written before they were per radio, which has none of them: serde's own `false`
+    /// for a missing key, while [`RadioProfile::default`] says `true`. Never shown, never edited.
+    #[serde(default)]
+    pub per_radio_seeded: bool,
 }
 
 /// The editable CAT/audio/PTT/rotator/native subset of a [`RadioProfile`], sent from the Settings
@@ -5859,6 +6029,9 @@ pub struct RadioProfilePatch {
     /// written before the field existed still deserializes as today's behaviour.
     #[serde(default = "one")]
     pub icom_data_mode: u8,
+    /// See `RadioProfile::civ_addr`. No `#[serde(default)]`, for `rated_watts`'s reason: a UI
+    /// that forgot to send it would clear the operator's address on every Save, in silence.
+    pub civ_addr: String,
     /// See `RadioProfile::tx_audio_source` — "front" / "rear".
     ///
     /// ⚠️ NO `#[serde(default)]`, for `rated_watts`'s reason: a UI that forgot to send it would
@@ -6046,6 +6219,7 @@ impl RadioProfilePatch {
         p.rigctld_port = self.rigctld_port;
         p.icom_native_cat = self.icom_native_cat;
         p.icom_data_mode = self.icom_data_mode;
+        p.civ_addr = self.civ_addr;
         p.tx_audio_source = self.tx_audio_source;
         p.data_modes_plain_ssb = self.data_modes_plain_ssb || plain_ssb_by_model;
         p.sstv_hold_data_submode = self.sstv_hold_data_submode;
@@ -6182,6 +6356,75 @@ fn default_true() -> bool {
     true
 }
 
+/// Every field that became per radio with the unified configuration (see the block at the end
+/// of [`RadioProfile`]), named ONCE: `$each!(field, …)`. Both directions of the flat mirror copy
+/// through it ([`station_fields_to_flat`], [`station_fields_from_flat`]), so a field added here is
+/// carried both ways, and `the_flat_mirror_round_trips_every_per_radio_field_both_ways` checks the
+/// values arrive.
+macro_rules! per_radio_station_fields {
+    ($each:ident) => {
+        $each!(
+            cat_rts_state,
+            cat_dtr_state,
+            cat_rts_keys_ptt,
+            cat_serial_handshake,
+            cat_ptt_line_state,
+            cw_keyer,
+            winkeyer_port,
+            cw_key_port,
+            cw_key_line,
+            rtty_backend,
+            rtty_fsk_port,
+            rtty_fsk_line,
+            voice_mic_device,
+            monitor_enabled,
+            monitor_device,
+            monitor_level,
+            split_mode,
+            split_detect_enabled,
+            scope_source,
+            sdrconnect_host,
+            sdrconnect_port,
+            sdrconnect_follow,
+            max_power_phone,
+            max_power_cw,
+            max_power_digital,
+            max_power_am,
+            tune_power_pct,
+            sstv_tx_power_pct
+        )
+    };
+}
+
+/// The active radio's per-radio station fields into the flat mirror.
+#[allow(clippy::clone_on_copy)] // one list for Strings and Copy fields alike
+fn station_fields_to_flat(flat: &mut Settings, p: &RadioProfile) {
+    macro_rules! copy {
+        ($($f:ident),* $(,)?) => { $( flat.$f = p.$f.clone(); )* };
+    }
+    per_radio_station_fields!(copy);
+}
+
+/// The flat mirror's per-radio station fields into a radio's profile, which then has its own.
+#[allow(clippy::clone_on_copy)] // one list for Strings and Copy fields alike
+fn station_fields_from_flat(p: &mut RadioProfile, flat: &Settings) {
+    macro_rules! copy {
+        ($($f:ident),* $(,)?) => { $( p.$f = flat.$f.clone(); )* };
+    }
+    per_radio_station_fields!(copy);
+    p.per_radio_seeded = true;
+}
+
+/// Another profile's per-radio station fields into `p` ([`Settings::fields_for_another_radio`]).
+#[allow(clippy::clone_on_copy)] // one list for Strings and Copy fields alike
+fn station_fields_from_profile(p: &mut RadioProfile, from: &RadioProfile) {
+    macro_rules! copy {
+        ($($f:ident),* $(,)?) => { $( p.$f = from.$f.clone(); )* };
+    }
+    per_radio_station_fields!(copy);
+    p.per_radio_seeded = true;
+}
+
 impl Default for RadioProfile {
     fn default() -> Self {
         RadioProfile {
@@ -6206,6 +6449,7 @@ impl Default for RadioProfile {
             rigctld_port: 4534,
             icom_native_cat: false,
             icom_data_mode: 1,
+            civ_addr: String::new(),
             tx_audio_source: default_tx_audio_source(),
             data_modes_plain_ssb: false,
             sstv_hold_data_submode: false,
@@ -6250,6 +6494,36 @@ impl Default for RadioProfile {
             tci_audio: true,
             tci_pan: false,
             tci_spots: false,
+            // The flat fields' own defaults (`Settings::default`), every one.
+            cat_rts_state: "low".to_string(),
+            cat_dtr_state: "low".to_string(),
+            cat_rts_keys_ptt: false,
+            cat_serial_handshake: default_cat_auto(),
+            cat_ptt_line_state: default_cat_auto(),
+            cw_keyer: CwKeyerBackend::Cat,
+            winkeyer_port: String::new(),
+            cw_key_port: String::new(),
+            cw_key_line: default_cw_key_line(),
+            rtty_backend: default_rtty_backend(),
+            rtty_fsk_port: String::new(),
+            rtty_fsk_line: default_rtty_fsk_line(),
+            voice_mic_device: String::new(),
+            monitor_enabled: false,
+            monitor_device: String::new(),
+            monitor_level: default_monitor_level(),
+            split_mode: SplitMode::None,
+            split_detect_enabled: false,
+            scope_source: default_scope_source(),
+            sdrconnect_host: default_sdrconnect_host(),
+            sdrconnect_port: SDRCONNECT_DEFAULT_PORT,
+            sdrconnect_follow: default_sdrconnect_follow(),
+            max_power_phone: None,
+            max_power_cw: None,
+            max_power_digital: None,
+            max_power_am: default_max_power_am(),
+            tune_power_pct: None,
+            sstv_tx_power_pct: None,
+            per_radio_seeded: true,
         }
     }
 }
@@ -7029,7 +7303,9 @@ impl Default for Settings {
             mygrid: String::new(),
             dxkeeper_host: String::new(), // empty = off
             dxkeeper_base_port: default_dxkeeper_base_port(),
-            dxkeeper_uploads: false, // Nexus owns the upload connectors
+            dxkeeper_uploads: false,      // Nexus owns the upload connectors
+            adif_tcp_host: String::new(), // empty = off
+            adif_tcp_port: default_adif_tcp_port(),
             op_name: String::new(),
             op_state: String::new(),
             // ON by default — the operator's explicit sign-off (2026-08-09): with the broker
@@ -7194,6 +7470,7 @@ impl Default for Settings {
             rig_model_name: "None / VOX".to_string(),
             serial_port: String::new(),
             ptt_serial_port: String::new(),
+            port_identities: std::collections::BTreeMap::new(),
             // Held LOW by default — the 1.0.2 TX-safety fix. Struct-level `#[serde(default)]`
             // means a settings file written before 1.0.2 has no such key and therefore loads
             // THIS value, so the fix reaches existing stations without a migration.
@@ -7218,6 +7495,7 @@ impl Default for Settings {
             split_detect_enabled: false,
             yaesu_rf_scope: false,
             icom_data_mode: 1,
+            civ_addr: String::new(),
             native_scope: default_native_scope(),
             tx_audio_source: default_tx_audio_source(),
             data_modes_plain_ssb: false,
@@ -7718,7 +7996,7 @@ impl Settings {
     /// Build a RadioProfile mirroring the current flat rig/audio fields — the migration seed for a
     /// single-radio station's profile 0.
     fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
-        RadioProfile {
+        let mut p = RadioProfile {
             id,
             name: if self.rig_model_name.trim().is_empty() || self.rig_model_name == "None / VOX" {
                 format!("Radio {}", id + 1)
@@ -7739,6 +8017,7 @@ impl Settings {
             rigctld_port: self.rigctld_port,
             icom_native_cat: self.icom_native_cat,
             icom_data_mode: self.icom_data_mode,
+            civ_addr: self.civ_addr.clone(),
             tx_audio_source: self.tx_audio_source.clone(),
             data_modes_plain_ssb: self.data_modes_plain_ssb,
             sstv_hold_data_submode: self.sstv_hold_data_submode,
@@ -7792,7 +8071,46 @@ impl Settings {
             tci_audio: self.tci_audio,
             tci_pan: self.tci_pan,
             tci_spots: self.tci_spots,
+            ..RadioProfile::default()
+        };
+        station_fields_from_flat(&mut p, self);
+        p
+    }
+
+    /// The per-radio station fields a radio takes when it has none of its own and is NOT the one
+    /// the flat fields describe: a radio added to the roster, or one in a file written before
+    /// these fields were per radio. Until then one set applied to whichever radio was in use, so
+    /// it takes the station's as they are now (its power caps included: a fresh default would be
+    /// no cap at all, so no radio comes out able to transmit more than before), EXCEPT its cable:
+    ///
+    /// ⛔ the PTT keying lines (RTS/DTR states, "RTS keys PTT", the handshake, the keying line's
+    /// idle state) and the keyers (CW keyer and its WinKeyer or keyline port and line, the RTTY
+    /// backend and its FSK port and line) are as a fresh profile has them. Those describe the
+    /// other radio's wiring: a line held wrongly keys a transmitter, and a keyer port is the
+    /// other radio's KEY or FSK jack.
+    #[allow(clippy::clone_on_copy)] // one list for Strings and Copy fields alike
+    pub fn fields_for_another_radio(&self) -> RadioProfile {
+        let fresh = RadioProfile::default();
+        let mut p = RadioProfile::default();
+        station_fields_from_flat(&mut p, self);
+        macro_rules! fresh {
+            ($($f:ident),* $(,)?) => { $( p.$f = fresh.$f.clone(); )* };
         }
+        fresh!(
+            cat_rts_state,
+            cat_dtr_state,
+            cat_rts_keys_ptt,
+            cat_serial_handshake,
+            cat_ptt_line_state,
+            cw_keyer,
+            winkeyer_port,
+            cw_key_port,
+            cw_key_line,
+            rtty_backend,
+            rtty_fsk_port,
+            rtty_fsk_line,
+        );
+        p
     }
 
     /// Ensure at least one radio profile exists (migrate the flat fields to profile 0 for older
@@ -7805,6 +8123,25 @@ impl Settings {
         }
         if !self.radios.iter().any(|p| p.id == self.active_radio) {
             self.active_radio = self.radios[0].id;
+        }
+        // A profile with none of the per-radio station fields (a file from before they were per
+        // radio): the active radio's are the flat fields, which always described it; any other
+        // radio's are `fields_for_another_radio`, never the active radio's cable.
+        if self.radios.iter().any(|p| !p.per_radio_seeded) {
+            let active = self.active_radio;
+            let other = self.fields_for_another_radio();
+            for i in 0..self.radios.len() {
+                if self.radios[i].per_radio_seeded {
+                    continue;
+                }
+                let mut p = std::mem::take(&mut self.radios[i]);
+                if p.id == active {
+                    station_fields_from_flat(&mut p, self);
+                } else {
+                    station_fields_from_profile(&mut p, &other);
+                }
+                self.radios[i] = p;
+            }
         }
     }
 
@@ -8096,7 +8433,9 @@ impl Settings {
             name,
             rigctld_port,
             rotctld_port,
-            ..RadioProfile::default()
+            // Never the radio in use's cable; its power caps, which applied to every radio until
+            // they were per radio.
+            ..self.fields_for_another_radio()
         });
         next_id
     }
@@ -8232,6 +8571,7 @@ impl Settings {
         let Some(p) = self.active_profile().cloned() else {
             return;
         };
+        station_fields_to_flat(self, &p);
         self.ptt_method = p.ptt_method;
         self.rig_model = p.rig_model;
         self.rig_model_name = p.rig_model_name;
@@ -8252,6 +8592,7 @@ impl Settings {
         // mode selects which audio input the rig transmits from, so the wrong one is wrong
         // TX audio routing on the radio you just switched to.
         self.icom_data_mode = p.icom_data_mode;
+        self.civ_addr = p.civ_addr;
         self.native_scope = p.native_scope;
         self.tx_audio_source = p.tx_audio_source;
         self.yaesu_rf_scope = p.yaesu_rf_scope;
@@ -8315,6 +8656,7 @@ impl Settings {
             rigctld_port,
             icom_native_cat,
             icom_data_mode,
+            civ_addr,
             native_scope,
             tx_audio_source,
             yaesu_rf_scope,
@@ -8366,6 +8708,7 @@ impl Settings {
             self.rigctld_port,
             self.icom_native_cat,
             self.icom_data_mode,
+            self.civ_addr.clone(),
             self.native_scope.clone(),
             self.tx_audio_source.clone(),
             self.yaesu_rf_scope,
@@ -8418,6 +8761,7 @@ impl Settings {
             p.rigctld_port = rigctld_port;
             p.icom_native_cat = icom_native_cat;
             p.icom_data_mode = icom_data_mode;
+            p.civ_addr = civ_addr;
             p.native_scope = native_scope;
             p.tx_audio_source = tx_audio_source;
             p.yaesu_rf_scope = yaesu_rf_scope;
@@ -8455,6 +8799,11 @@ impl Settings {
             p.tci_audio = tci_audio;
             p.tci_pan = tci_pan;
             p.tci_spots = tci_spots;
+        }
+        if let Some(i) = self.radios.iter().position(|p| p.id == active) {
+            let mut p = std::mem::take(&mut self.radios[i]);
+            station_fields_from_flat(&mut p, self);
+            self.radios[i] = p;
         }
     }
 
@@ -9593,6 +9942,74 @@ mod tests {
     #![allow(clippy::field_reassign_with_default)]
     use super::*;
 
+    /// The CI-V address cases, shared with the UI's `parseCivAddr` test (rigFormChecks.test.ts
+    /// holds the same table): blank is the model's own address, a radio's menu value in any of
+    /// the three spellings is taken, and nothing else is.
+    pub(crate) const CIV_ADDR_CASES: &[(&str, Result<Option<u8>, NotACivAddr>)] = &[
+        ("", Ok(None)),
+        ("   ", Ok(None)),
+        ("94", Ok(Some(0x94))),
+        ("0x94", Ok(Some(0x94))),
+        ("0X94", Ok(Some(0x94))),
+        ("94h", Ok(Some(0x94))),
+        (" b6 ", Ok(Some(0xB6))),
+        // A byte-order mark pasted in front is trimmed as the UI's `trim()` trims it; U+0085 is
+        // not trimmed by either side, so it stays and refuses.
+        ("\u{FEFF}94", Ok(Some(0x94))),
+        ("\u{85}94", Err(NotACivAddr)),
+        ("1", Ok(Some(0x01))),
+        ("DF", Ok(Some(0xDF))),
+        ("00", Err(NotACivAddr)),
+        ("E0", Err(NotACivAddr)),
+        ("0xFF", Err(NotACivAddr)),
+        ("148", Err(NotACivAddr)),
+        ("0x", Err(NotACivAddr)),
+        ("h", Err(NotACivAddr)),
+        ("9G", Err(NotACivAddr)),
+        ("0x0094", Err(NotACivAddr)),
+        ("-1", Err(NotACivAddr)),
+    ];
+
+    #[test]
+    fn a_civ_address_is_read_as_the_radio_menu_shows_it_and_nothing_else_is_taken() {
+        for (text, want) in CIV_ADDR_CASES {
+            assert_eq!(parse_civ_addr(text), *want, "{text:?}");
+            assert_eq!(civ_addr_override(text), want.ok().flatten(), "{text:?}");
+        }
+    }
+
+    /// A radio's address set in Settings reaches its profile and back to the flat mirror, so the
+    /// radio switched to talks on its own address, and a blank one stays blank.
+    #[test]
+    fn the_civ_address_is_per_radio_and_survives_the_active_switch() {
+        let mut s = Settings::default();
+        s.ensure_radio_profiles();
+        let first = s.active_radio;
+        s.civ_addr = "0x96".into();
+        s.sync_active_from_flat();
+        let second = s.add_radio_profile();
+        s.active_radio = second;
+        s.sync_flat_from_active();
+        assert_eq!(
+            s.civ_addr, "",
+            "a new radio starts on its model's own address"
+        );
+        s.active_radio = first;
+        s.sync_flat_from_active();
+        assert_eq!(s.civ_addr, "0x96");
+        let mut patch = patch_of(s.radios.iter().find(|p| p.id == second).unwrap());
+        patch.civ_addr = "A2".into();
+        patch.apply_to(s.radios.iter_mut().find(|p| p.id == second).unwrap());
+        assert_eq!(
+            s.radios.iter().find(|p| p.id == second).unwrap().civ_addr,
+            "A2"
+        );
+        assert_eq!(
+            s.civ_addr, "0x96",
+            "editing another radio leaves the active one's alone"
+        );
+    }
+
     /// #165: when another program holds the sharing port, the broker moves, and it must not move
     /// onto a port this station's own daemons or the operator's NET rigctl address will want.
     #[test]
@@ -10091,6 +10508,7 @@ mod tests {
             rigctld_port: 4533,
             icom_native_cat: true,
             icom_data_mode: 2,
+            civ_addr: String::new(),
             tx_audio_source: "rear".into(),
             data_modes_plain_ssb: true,
             sstv_hold_data_submode: true,
@@ -10333,6 +10751,41 @@ mod tests {
         );
     }
 
+    /// The fields that became per radio with the unified configuration. The flat mirror's
+    /// round-trip must probe EVERY one both ways, never skip one as a probe its type refused (two
+    /// are enums, whose probe is another of their words, and several are `Option`s at `None`,
+    /// whose probe is a number); the radio Edit's patch carries none of them.
+    const PER_RADIO_STATION_FIELDS: [&str; 28] = [
+        "catRtsState",
+        "catDtrState",
+        "catRtsKeysPtt",
+        "catSerialHandshake",
+        "catPttLineState",
+        "cwKeyer",
+        "winkeyerPort",
+        "cwKeyPort",
+        "cwKeyLine",
+        "rttyBackend",
+        "rttyFskPort",
+        "rttyFskLine",
+        "voiceMicDevice",
+        "monitorEnabled",
+        "monitorDevice",
+        "monitorLevel",
+        "splitMode",
+        "splitDetectEnabled",
+        "scopeSource",
+        "sdrconnectHost",
+        "sdrconnectPort",
+        "sdrconnectFollow",
+        "maxPowerPhone",
+        "maxPowerCw",
+        "maxPowerDigital",
+        "maxPowerAm",
+        "tunePowerPct",
+        "sstvTxPowerPct",
+    ];
+
     /// ⛔ **THE FLAT MIRROR CARRIES EVERY FIELD IN BOTH DIRECTIONS.**
     ///
     /// The sibling of [`every_per_radio_field_is_reachable_through_the_patch`], for the OTHER
@@ -10412,21 +10865,40 @@ mod tests {
             mirrored.len()
         );
 
+        let probes = |key: &str, v: &serde_json::Value| -> Vec<serde_json::Value> {
+            match key {
+                "cwKeyer" => vec![serde_json::json!("winkeyer")],
+                "splitMode" => vec![serde_json::json!("fakeit")],
+                _ if v.is_null() => vec![
+                    serde_json::json!(0.5),
+                    serde_json::json!(37),
+                    serde_json::json!(true),
+                ],
+                _ => perturb(v).into_iter().collect(),
+            }
+        };
+        let mut probed: Vec<String> = Vec::new();
+
         let mut missing_outbound: Vec<String> = Vec::new();
         let mut missing_inbound: Vec<String> = Vec::new();
         for key in &mirrored {
             let base = serde_json::to_value(RadioProfile::default()).expect("profile");
-            let Some(probe) = perturb(&base[key.as_str()]) else {
-                continue;
+            // The first probe this field's type takes.
+            let Some((probe, p)) = probes(key, &base[key.as_str()])
+                .into_iter()
+                .find_map(|probe| {
+                    let mut obj = base.as_object().expect("an object").clone();
+                    obj.insert((*key).clone(), probe.clone());
+                    serde_json::from_value::<RadioProfile>(serde_json::Value::Object(obj))
+                        .ok()
+                        .map(|p| (probe, p))
+                })
+            else {
+                continue; // no probe is a legal value for this field's type
             };
+            probed.push((*key).clone());
 
             // ── profile → flat (`sync_flat_from_active`) ────────────────────────────────
-            let mut obj = base.as_object().expect("an object").clone();
-            obj.insert((*key).clone(), probe.clone());
-            let Ok(p) = serde_json::from_value::<RadioProfile>(serde_json::Value::Object(obj))
-            else {
-                continue; // the probe is not a legal value for this field's type
-            };
             let mut s = Settings {
                 radios: vec![RadioProfile { id: 0, ..p }],
                 active_radio: 0,
@@ -10463,6 +10935,17 @@ mod tests {
             let _ = &mut s;
         }
 
+        let unprobed: Vec<&str> = PER_RADIO_STATION_FIELDS
+            .iter()
+            .copied()
+            .filter(|k| !probed.iter().any(|p| p == k))
+            .collect();
+        assert!(
+            unprobed.is_empty(),
+            "these per-radio fields were never carried both ways (not in the profile, or no \
+             probe their type takes): {unprobed:?}"
+        );
+
         // ⚠️ ONE assertion covering BOTH directions, deliberately. Two asserts would report
         // only the first, and the second list would never be printed — which is how a
         // half-diagnosed seam gets "fixed" one direction at a time.
@@ -10487,7 +10970,7 @@ mod tests {
 
     #[test]
     fn every_per_radio_field_is_reachable_through_the_patch() {
-        const NOT_EDITABLE: [&str; 8] = [
+        const NOT_EDITABLE: [&str; 9] = [
             "id",
             "name",
             "enabled",
@@ -10499,7 +10982,17 @@ mod tests {
             // a form. The patch applies onto the stored profile, so an Edit leaves it as it is
             // (`a_radio_edit_keeps_the_ft_drive_memory`).
             "ftDrive",
+            // Never shown, never edited: says the per-radio station fields are the radio's own.
+            "perRadioSeeded",
         ];
+        // The per-radio station fields are edited through the radio in use's own form (the flat
+        // mirror), as they were before they were per radio. The patch applies onto the stored
+        // profile, so an Edit of another radio leaves them as they are.
+        let not_editable: Vec<&str> = NOT_EDITABLE
+            .iter()
+            .chain(PER_RADIO_STATION_FIELDS.iter())
+            .copied()
+            .collect();
         let profile = serde_json::to_value(RadioProfile::default()).expect("profile serializes");
         let patch = serde_json::to_value(RadioProfilePatch {
             ptt_method: String::new(),
@@ -10515,6 +11008,7 @@ mod tests {
             rigctld_port: 0,
             icom_native_cat: false,
             icom_data_mode: 3,
+            civ_addr: String::new(),
             tx_audio_source: "rear".into(),
             data_modes_plain_ssb: false,
             sstv_hold_data_submode: false,
@@ -10567,7 +11061,7 @@ mod tests {
             .expect("profile is an object")
             .keys()
             .map(String::as_str)
-            .filter(|k| !NOT_EDITABLE.contains(k) && !patch_keys.contains(k))
+            .filter(|k| !not_editable.contains(k) && !patch_keys.contains(k))
             .collect();
         assert!(
             unreachable.is_empty(),
@@ -10684,6 +11178,7 @@ mod tests {
             rigctld_port: 0,
             icom_native_cat: false,
             icom_data_mode: 1,
+            civ_addr: String::new(),
             tx_audio_source: "front".into(),
             data_modes_plain_ssb: false,
             sstv_hold_data_submode: false,
@@ -10782,7 +11277,7 @@ mod tests {
             "ratedWatts": 100,
             "rigConn": "serial", "rigAddr": "", "omnirigSlot": 0, "rigctldPort": 4533,
             "icomNativeCat": false, "dataModesPlainSsb": false, "sstvHoldDataSubmode": false,
-            "txAudioSource": "front",
+            "txAudioSource": "front", "civAddr": "",
             "audioIn": "USB Audio Device", "audioOut": "USB Audio Device",
             "txLevel": 0.9, "rxGain": 1.0,
             "rotatorModel": 0, "rotatorPort": "", "rotatorBaud": 9600, "rotatorHost": "",
@@ -11040,6 +11535,7 @@ mod tests {
             rigctld_port: p.rigctld_port,
             icom_native_cat: p.icom_native_cat,
             icom_data_mode: 1,
+            civ_addr: p.civ_addr.clone(),
             tx_audio_source: p.tx_audio_source.clone(),
             data_modes_plain_ssb: p.data_modes_plain_ssb,
             sstv_hold_data_submode: p.sstv_hold_data_submode,

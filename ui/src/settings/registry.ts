@@ -248,7 +248,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // switches on: an operator looking for it asks how to get CW or the tuner through the client.
       'flex cw', 'cwx', 'flex tune', 'flex atu',
       // #417: the waterfall source, under what the operator sees — a coarse Icom scope waterfall.
-      'waterfall source', 'audio waterfall', 'icom scope', 'scope resolution'],
+      'waterfall source', 'audio waterfall', 'icom scope', 'scope resolution',
+      // #528: the CI-V address, under the radio menu's own words and the symptom of a changed one.
+      'ci-v address', 'civ address', 'civaddr', 'transceiver address', 'icom address', '0x94'],
   },
   {
     id: 'audio',
@@ -569,6 +571,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'table', 'station card', 'callsign card', 'call card', 'hover', 'pointer'],
   },
   {
+    // How the cockpits' log line behaves: the QSY wipe (features/qsyWipe), N1MM's "QSYing wipes
+    // the call".
+    id: 'log-line',
+    label: 'Log line',
+    tab: 'logbook',
+    keywords: ['qsy', 'wipe', 'clear call', 'unlogged', 'log strip', 'move up the band', 'tune away',
+      'band change', 'set aside', 'n1mm', 'ctrl+w', 'alt+w'],
+  },
+  {
     // How long the log's history keeps a deleted contact for Recently deleted and Undo.
     id: 'logbook-history',
     label: 'Deleted contacts',
@@ -658,6 +669,12 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     label: 'DXKeeper (DXLab Suite)',
     tab: 'services',
     keywords: ['dxkeeper', 'dxlab', 'commander', 'logger'],
+  },
+  {
+    id: 'adif-tcp',
+    label: 'TCP ADIF output (JTDX-style)',
+    tab: 'services',
+    keywords: ['tcp', 'adif', 'jtdx', 'radioges', 'rg40', 'logger', 'log output', 'send to logger'],
   },
   {
     id: 'n3fjp',

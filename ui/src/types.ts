@@ -616,6 +616,8 @@ export interface BestTimesView {
   call: string
   entity?: string
   basis?: BestBasis
+  /** The operator's own grid the answer was worked out from (present with an answer). */
+  myGrid?: string
   km?: number
   bearing?: number
   answer?: BestTimes
@@ -815,7 +817,8 @@ export interface SatView {
     /** Ground track ±now ([unix, lat, lon] per minute): past = trail, future =
      * projection; the map interpolates along it for real-time motion. */
     track: [number, number, number][]
-    /** SatNOGS status ('alive' | 'dead' | 're-entered' | 'future') from the
+    /** SatNOGS status ('in orbit' | 're-entered' | 'launch failed' | 'future'; older
+     * catalogs say 'alive' | 'dead' — read it through isInOrbitStatus) from the
      * mirror's amateur catalog. Absent when the serving snapshot predates the
      * catalog or came from the Celestrak fallback leg — never guessed. */
     status?: string | null
@@ -994,7 +997,8 @@ export interface SatDetail {
   name: string
   /** NORAD catalog number parsed from the TLE; null if unparseable. */
   norad: number | null
-  /** SatNOGS operational status ("alive"/"dead"/"re-entered"/"future");
+  /** SatNOGS operational status ("in orbit"/"re-entered"/"launch failed"/"future";
+   * older data says "alive"/"dead" — read it through isInOrbitStatus);
    * null = no data yet (offline since install) — render nothing, never guess. */
   status: string | null
   transmitters: SatTransmitter[]
@@ -1984,6 +1988,11 @@ export interface RadioStatus {
   hrdLinkUp?: boolean | null
   /** QSOs queued for HRD because it was unreachable; 0 when caught up. */
   hrdQueued?: number
+  /** #529 TCP ADIF output's link: true = the logger took the last contact, false = no logger
+   *  there (contacts queued), null/absent = the output is off or nothing was sent yet. */
+  adifTcpLinkUp?: boolean | null
+  /** Contacts queued for the TCP ADIF output; 0 when caught up. */
+  adifTcpQueued?: number
   /** The amplifier on the ACTIVE radio's amp port. THREE STATES, and the absence carries
    * the first: undefined/null = no amplifier configured (render nothing at all);
    * `{linked:false}` = configured and not answering (stay on screen, every reading '—');
@@ -5711,6 +5720,9 @@ export interface Settings {
   icomNativeCat: boolean
   /** Which Icom DATA mode to select for digital (1|2|3). 1 = today's behaviour. */
   icomDataMode: number
+  /** The radio's CI-V address where it was changed on the radio (#528), hex as typed (`94`,
+   * `0x94`); '' = the model's own address (`parse_civ_addr` / `parseCivAddr`). */
+  civAddr: string
   /** This radio's waterfall source where Nexus streams an Icom's own scope: 'auto' (the default,
    * the radio's scope) or 'audio' (the sound card's audio waterfall; the scope stream stops and
    * CI-V keeps serving CAT). Per radio (flat mirror of `RadioProfile.nativeScope`); absent = 'auto'. */
@@ -6218,6 +6230,10 @@ export interface Settings {
   /** DXLab BASE port as shown in DXKeeper's own config panel; it listens on base + 1. */
   dxkeeperBasePort?: number
   dxkeeperUploads?: boolean
+  /** #529 TCP ADIF output, as JTDX sends it to a logger. Empty host = off. */
+  adifTcpHost?: string
+  /** Its TCP port; JTDX's default is 52001. */
+  adifTcpPort?: number
   /** Field Day push uses the contest-correct ENTER sequence (N3FJP scores it) vs ADDDIRECT. Default on. */
   n3fjpUseEnter?: boolean
   /** Report this position's band to N3FJP (no CAT) for the club Network Status Display board. Default off. */
@@ -6673,6 +6689,9 @@ export interface RadioProfile {
   icomNativeCat: boolean
   /** Which Icom DATA mode to select for digital (1|2|3). 1 = today's behaviour. */
   icomDataMode: number
+  /** The radio's CI-V address where it was changed on the radio (#528), hex as typed (`94`,
+   * `0x94`); '' = the model's own address (`parse_civ_addr` / `parseCivAddr`). */
+  civAddr: string
   /** "Transmit audio source (CAT PTT)" (#381): 'front' keys as every release has (`T 1`, the MIC
    * input on most radios), 'rear' keys the DATA input (`T 3`). Offered only for CAT PTT on a radio
    * whose Hamlib driver has mic/data PTT (`getPttMicDataRigModels`). Per radio; absent = 'front'. */

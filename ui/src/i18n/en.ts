@@ -5312,7 +5312,7 @@ export const EN = {
   'connect.pane.pathRegions.basic': 'When and which way round each DX region opens today, modelled from your grid.',
   'bestTimes.state.tooClose': '{{call}} is under 300 km away. That close, the model cannot tell the bands apart, so Nexus gives no answer.',
   'callCard.bestTimes.title': 'When and on which band to work {{call}}',
-  'bestTimes.basis.callbookBase': 'Worked out from grid {{grid}}, the callbook\'s address for {{base}}, the home call. They may be elsewhere.',
+  'bestTimes.basis.callbookBase': 'From your grid {{mine}} to their grid {{grid}}, the callbook\'s address for {{base}}, the home call. They may be elsewhere.',
   'bestTimes.basis.homeElsewhere': 'The callbook has only {{base}}\'s home address, in another country, so it is not used.',
   'bestTimes.next.noTxBand': 'Your licence has no band to transmit {{mode}} on, so there is nothing to suggest.',
   'callMenu.bestTimes': 'Best times',
@@ -5331,11 +5331,11 @@ export const EN = {
   'bestTimes.state.sameEntity': 'Nexus doesn\'t know where in {{entity}} they are, and from inside {{entity}} its centre is no guide. Look them up, or type their grid.',
   'bestTimes.state.maritime': 'Maritime or aeronautical mobile: location unknown. Type their grid if you know it.',
   'bestTimes.state.you': 'That\'s you.',
-  'bestTimes.basis.typed': 'Worked out from grid {{grid}}, the grid you typed.',
-  'bestTimes.basis.logForm': 'Worked out from grid {{grid}}, from your log entry.',
-  'bestTimes.basis.heard': 'Worked out from grid {{grid}}, sent on the air.',
-  'bestTimes.basis.callbook': 'Worked out from grid {{grid}}, from the callbook.',
-  'bestTimes.basis.logged': 'Worked out from grid {{grid}}, from your log. It may be old.',
+  'bestTimes.basis.typed': 'From your grid {{mine}} to their grid {{grid}}, the grid you typed.',
+  'bestTimes.basis.logForm': 'From your grid {{mine}} to their grid {{grid}}, from your log entry.',
+  'bestTimes.basis.heard': 'From your grid {{mine}} to their grid {{grid}}, sent on the air.',
+  'bestTimes.basis.callbook': 'From your grid {{mine}} to their grid {{grid}}, from the callbook.',
+  'bestTimes.basis.logged': 'From your grid {{mine}} to their grid {{grid}}, from your log. It may be old.',
   'bestTimes.basis.position': 'Worked out from the callbook\'s position for them.',
   'bestTimes.basis.entity': 'Worked out from the centre of {{entity}}. Rough.',
   'bestTimes.lookup': 'Look up',
@@ -6189,6 +6189,9 @@ export const EN = {
   'logEntry.bandCleared.noCall': 'Band changed: the log line was set aside. Restore puts it back, to log on {{band}}.',
   'logEntry.bandCleared.restore': 'Restore',
   'logEntry.bandCleared.contestBand': 'A contest contact logs on the band the radio is on: go back to {{band}} to restore it.',
+  'logEntry.qsyCleared': 'You moved off {{freq}} MHz: the log line for {{call}} was set aside. Restore puts it back, to log on {{freq}} MHz.',
+  'logEntry.qsyCleared.noCall': 'You moved off {{freq}} MHz: the log line was set aside. Restore puts it back, to log on {{freq}} MHz.',
+  'logEntry.qsyCleared.contest': 'You moved off {{freq}} MHz: the log line was set aside. Restore puts it back; a contest contact logs on the frequency the radio is on.',
   'fieldDay.log.remove': 'Remove',
   'fieldDay.log.remove.ask': 'Remove {{contact}}? Click Remove again.',
   'fieldDay.log.remove.title': 'Take this contact out of the contest log. It is kept under Removed and can be restored. Click twice: the first click asks.',
@@ -6943,6 +6946,9 @@ export const EN = {
   'sat.health.reentered.label': 're-entered',
   'sat.health.reentered.title':
     'SatNOGS reports this bird has re-entered — it is gone. Any pass shown is modelled from the last elements on file.',
+  'sat.health.launchFailed.label': 'launch failed',
+  'sat.health.launchFailed.title':
+    'SatNOGS reports this bird was lost at launch — it never reached orbit, so there is nothing to work.',
   'sat.health.preLaunch.label': 'pre-launch',
   'sat.health.preLaunch.title':
     'SatNOGS has this bird on record but not yet deployed — nothing to work until it launches.',
@@ -8311,7 +8317,7 @@ export const EN = {
   'radios.picker.aria': 'Choose radio',
   'radios.picker.title': 'Which radio?',
   'radios.picker.sub':
-    'You have two radios running at once. Pick the radio this window will operate — you can open a second window for the other. They share one logbook.',
+    'You run several radios at once. Pick the radio this window will operate — each of the others can open in a window of its own. They all share one logbook.',
   'radios.picker.inUse.title': '{{name}} is already open in another window',
   'radios.picker.inUse.tag': 'in use',
   'radios.picker.choose.title': 'Operate {{name}}',
@@ -8355,6 +8361,8 @@ export const EN = {
     'PTT is set to CAT but the rig model is None/VOX — pick your rig model, or choose a different PTT method.',
   'settings.radio.check.noCatPtt':
     "Hamlib can't key this radio over CAT, so PTT on CAT won't put it in transmit. Choose VOX if your interface keys the radio on audio, or Serial RTS or DTR if it keys on a serial line.",
+  'settings.radio.check.civAddr':
+    "The CI-V address must be one or two hex digits from 01 to DF, as the radio's menu shows it (such as 94 or 0x94), or blank for the model's default.",
 
   // ── Settings ▸ the panel shell (chrome, tab rail, Save) ─────────────────────────────
   // The frame every Settings tab renders inside. `{{id}}` is the build stamp — an identifier,
@@ -8677,9 +8685,9 @@ export const EN = {
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
   // sentence and a control's name is a name, and the two are free to differ in a language.
-  'settings.radios.simultaneous.aria': 'Run both radios at the same time',
+  'settings.radios.simultaneous.aria': 'Run all radios at the same time',
   'settings.radios.simultaneous.hint':
-    '<b>Run both radios at the same time</b> — launch Nexus and it asks which radio this window drives; open a second window for the other. Both share one logbook. Leave off if you only ever use one radio at a time (you can still switch between them from the top bar).',
+    '<b>Run all radios at the same time</b> — launch Nexus and it asks which radio this window drives; each radio gets a window of its own. They all share one logbook. Leave off if you only ever use one radio at a time (you can still switch between them from the top bar).',
 
   // Band + mode routing. `{{n}}` is a rule's position in the table, counted from 1.
   'settings.routing.intro':
@@ -9041,6 +9049,9 @@ export const EN = {
     "Set the radio's menu 077 FM PKT PORT SELECT to USB, or beacons go out silent. With this on, APRS puts this radio in DATA-FM instead of plain FM; repeater voice stays plain FM. Off, APRS uses plain FM, as it always has.",
   'settings.rigControl.aprsDataFm.hintIcom':
     "Set the radio's DATA MOD input to USB (SET ▸ Connectors ▸ MOD Input ▸ DATA MOD), or beacons go out silent. With this on, APRS puts this radio in FM-D (FM with DATA on) instead of plain FM; repeater voice stays plain FM. Off, APRS uses plain FM, as it always has.",
+  'settings.rigControl.civAddr.label': "CI-V address",
+  'settings.rigControl.civAddr.hint':
+    "Only if you changed the CI-V Address in the radio's menu (on an Icom: SET ▸ Connectors ▸ CI-V ▸ CI-V Address). Type the same address here, in hex as the radio shows it, such as 94 or 0x94. Leave blank for the model's default, which is right for almost every radio. Used by Native CI-V and by Hamlib. Save to apply.",
   'settings.rigControl.icomNative.label': 'Native Icom CI-V (early access)',
   'settings.rigControl.icomNative.hint':
     'Nexus drives this Icom\'s CI-V directly instead of launching rigctld — unlocking the rig\'s real spectrum scope in the waterfall ("CI-V RF") and instant dial tracking. The scope needs <b>115200 baud, set the same on BOTH the radio and Nexus</b>: (1) on the rig, Menu ▸ SET ▸ Connectors ▸ CI-V ▸ "CI-V USB Baud Rate" = <b>115200</b>; (2) on the rig, same menu, "CI-V USB Port" = "Unlink from [REMOTE]"; (3) the <b>Baud</b> field above = <b>115200</b> to match. Below that the rig refuses to stream the scope (CAT still works; the panadapter just stays off). Save to apply; turn off any time to return to the classic Hamlib path.',
@@ -9521,6 +9532,14 @@ export const EN = {
   'settings.stationProfiles.antenna': 'Antenna',
   'settings.stationProfiles.lotwLocation': 'TQSL Station Location',
   'settings.stationProfiles.lotwLocation.hint': 'The Station Location in TQSL that signs this profile\'s contacts for LoTW. Leave blank to use the one in Settings ▸ Services ▸ Confirmations.',
+  'settings.stationProfiles.qrzKey': 'QRZ Logbook API key',
+  'settings.stationProfiles.qrzKey.hint': 'This profile\'s own key, for the QRZ logbook of its call. Contacts logged under this profile\'s call go up to QRZ with this key, even when they are uploaded later from another profile. Kept in your system\'s keychain, never in the settings file or a backup.',
+  'settings.stationProfiles.qrzKey.own': 'This profile has its own key.',
+  'settings.stationProfiles.qrzKey.none': 'No key of its own: it uses the key in Settings ▸ Services ▸ Confirmations ▸ QRZ.',
+  'settings.stationProfiles.qrzKey.save': 'Save key',
+  'settings.stationProfiles.qrzKey.clear': 'Remove key',
+  'settings.stationProfiles.qrzKey.failed': 'Could not save the QRZ Logbook key',
+  'settings.stationProfiles.qrzKey.testFail': '✗ QRZ test failed: {{detail}}',
   'settings.station.experience.notSet': 'Not set',
   'settings.station.experience.hint': 'Picks which screens are on and how much of Settings opens at first. Changing it replaces the set in Settings ▸ App ▸ Features. Every setting stays reachable by search.',
   'settings.station.experience.failed': 'Could not save your experience',
@@ -10786,6 +10805,10 @@ export const EN = {
   // `settings.dataFolder.snapshots.*`, `settings.confirmations.qrz/hamqth/callbookCache.*`): an id
   // is an invariant token, and the rows only moved.
   'settings.logbookDisplay.legend': 'Logbook display',
+  'settings.logLine.legend': 'Log line',
+  'settings.logLine.qsyWipe.label': 'Wipe an unlogged call when I QSY',
+  'settings.logLine.qsyWipe.aria': 'Set an unlogged contact aside when the dial moves off its frequency',
+  'settings.logLine.qsyWipe.hint': 'On the Phone, CW, RTTY, PSK, JTTY and JS8 screens a band change always sets an unlogged contact in the log line aside, with Restore. On: moving the dial more than 3 kHz on phone, or more than 1 kHz on CW and the digital modes, does too, there and on the Contest screen and in the contest logger window. Never while you transmit. Alt+W or Ctrl+W wipes the line by hand.',
   'settings.logbookHistory.legend': 'Deleted contacts',
   'settings.callbook.legend': 'Callbook lookups',
 
@@ -10949,6 +10972,15 @@ export const EN = {
   'settings.dxkeeper.host.label': 'DXKeeper host',
   'settings.dxkeeper.host.placeholder': 'empty = off',
   'settings.dxkeeper.host.hint': 'Usually 127.0.0.1 — same PC. Leave blank to disable.',
+  'settings.adifTcp.legend': 'TCP ADIF output (JTDX-style)',
+  'settings.adifTcp.note': 'Sends each contact, as you log it, to a logger listening on a TCP port, the way JTDX does: one ADIF record per contact, with JTDX\'s Log command. Loggers made for JTDX\'s feed, such as RadioGes (RG40), take it. Off until a host is set.',
+  'settings.adifTcp.host.label': 'Logger host',
+  'settings.adifTcp.host.placeholder': 'empty = off',
+  'settings.adifTcp.host.hint': 'The computer the logger runs on: 127.0.0.1 for this one. Leave blank to turn the output off.',
+  'settings.adifTcp.port.label': 'Logger port',
+  'settings.adifTcp.port.hint': 'The port the logger listens on. JTDX\'s default is 52001.',
+  'settings.adifTcp.linkUp': '● Logger reachable — contacts are sent as you log them',
+  'settings.adifTcp.linkDown': '○ No logger answering — contacts waiting: {{queued}}. Nexus tries again every 30 seconds.',
   // `{{port}}` is base + 1, computed and interpolated invariantly.
   'settings.dxkeeper.basePort.hint':
     "The <em>Base Port</em> from DXKeeper's Network Service panel (default 52000). DXKeeper itself listens on <b>{{port}}</b> — Nexus adds the 1 for you.",
@@ -11272,6 +11304,7 @@ export const EN = {
   'settings.confirmations.clublog.apiKey.notSavedAtStation': 'None saved at the station',
   'settings.confirmations.clublog.apiKey.watched': 'Hidden while a stream is watching',
   'settings.stationOnly.hint': 'Set at the station',
+  'settings.thisRadio.hint': "This radio's own ({{name}}): each radio keeps its own setting here.",
   'settings.confirmations.clublog.apiKey.hint':
     "This is the <b>application</b> credential, not yours — official installer builds bundle one, and you only need email + app-password above. Building from source? Request a free key at clublog.org/requestapikey.php and paste it here (open-source can't ship one — ClubLog auto-revokes published keys).",
   'settings.confirmations.clublog.upload.label': 'Auto-upload QSOs to ClubLog',
@@ -15731,7 +15764,7 @@ export const EN = {
   // sound-card audio, or (CW) both stacked. And the hint shown while the radio's scope sweeps slowly.
   'scope.view.aria': 'What the scope shows',
   'scope.view.rf.label': 'RF',
-  'scope.view.rf.title': "The radio's own scope: the band around your dial",
+  'scope.view.rf.title': "The radio's own scope: the band around your dial. Once picked, if the radio's scope stops arriving, this view shows 'No scope data from the radio' rather than switching to the audio",
   'scope.view.audio.label': 'Audio',
   'scope.view.audio.title': "The sound-card audio: what came through the radio's filter, in fine detail",
   'scope.view.both.label': 'Both',

@@ -14,7 +14,7 @@ import { confirmDialog } from '../confirm'
 import { Js8FrequencySettings } from './Js8FrequencySettings'
 import { DraftNumberInput } from './DraftNumberInput'
 import { JtdxDecoderFields } from './JtdxDecoderFields'
-import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, type RigCheck } from '../rigFormChecks'
+import { checkRigForm, blocks, netRigctlSerialPort, dataModePickerShown, APRS_DATA_FM_MODELS, ICOM_LAN_MODELS, NATIVE_CIV_MODELS, NO_CAT_PTT_TRANSCEIVERS, nativeCivBlockedReason, civAddrFieldShown, parseCivAddr, type RigCheck } from '../rigFormChecks'
 import {
   confirmSatUplink,
   clearDataFolder,
@@ -337,6 +337,7 @@ import { FT_PALETTE_SCOPE, getWaterfallPalette, setWaterfallPalette } from '../w
 import { appearanceIn, withAppearance, type Appearance } from '../features/appearanceBackup'
 import { useLogbookGlobe } from '../features/logbookGlobe'
 import { useCallCardHover } from '../features/callCardHover'
+import { useQsyWipe } from '../features/qsyWipe'
 import type { FeaturesApi } from '../useFeatures'
 import { FEATURES, featureById, featureCategoryLabel, type FeatureCategory, type FeatureDef, type FeatureId } from '../features/registry'
 import { PROFILE_LIST } from '../features/profiles'
@@ -1084,6 +1085,8 @@ export function radioPatch(s: Partial<RadioProfilePatch>): RadioProfilePatch {
     // DATA1. `ampModel`/`ampPort` were absent and Rust does NOT default them, so Save failed
     // outright with `missing field ampModel`.
     icomDataMode: s.icomDataMode ?? 1,
+    // Per radio, and no serde default on the Rust patch: dropped here, the Save fails loudly.
+    civAddr: s.civAddr ?? '',
     // ⚠️ PER-RADIO, and Rust carries no serde default on the PATCH (only on the stored profile, so
     // an old file loads as Front/Mic). Dropping it here would fail the Save loudly rather than
     // quietly put a Rear/Data radio (#381) back on its microphone.
@@ -1406,6 +1409,7 @@ export function SettingsPanel({
   const [logbookGlobe, setLogbookGlobe] = useLogbookGlobe()
   // Browser-local like the globe: whether resting the pointer on a call opens its station card.
   const [callCardHover, setCallCardHover] = useCallCardHover()
+  const [qsyWipe, setQsyWipe] = useQsyWipe()
   // Browser-local too (txMeterStyle.ts): how the TX meters are drawn.
   const txMeterStyle = useTxMeterStyle()
   // APPEARANCE IN THE BACKUP (features/appearanceBackup.ts). The look on screen, as the backup
@@ -1464,6 +1468,15 @@ export function SettingsPanel({
     stationOnly(key) ? (
       <span className="settings-hint" data-set-at-station={key}>{t('settings.stationOnly.hint')}</span>
     ) : null
+  // The settings each radio keeps for itself (its PTT lines, keyers, devices, split, scope and
+  // power caps): with more than one radio, say whose they are. They edit the
+  // radio in use, as the Rig & CAT form does; a switch brings the other radio's own.
+  const thisRadio = () => {
+    const radios = form?.radios ?? []
+    if (radios.length < 2) return null
+    const name = radios.find((r) => r.id === form?.activeRadio)?.name ?? ''
+    return <span className="settings-hint" data-this-radio="">{t('settings.thisRadio.hint', { name })}</span>
+  }
   // #165: where sharing really is — the station's answer while it serves, else the setting.
   const sharePort = radio?.catSharePort ?? (form?.catBrokerPort || 4532)
   // #289 — the data + log folder. Read once when Settings opens; a change applies at the next
@@ -6695,6 +6708,7 @@ export function SettingsPanel({
                   />
                 </span>
                 {setAtStation('catRtsKeysPtt')}
+                {thisRadio()}
                 <span className="settings-hint">
                   <T k="settings.rigControl.catRts.hint" tags={{ b: <strong /> }} />
                 </span>
@@ -7413,6 +7427,7 @@ export function SettingsPanel({
                   </button>
                 </label>
                 <span className="settings-hint">{t('settings.rigControl.splitDetect.hint')}</span>
+                {thisRadio()}
               </div>
 
               <label className="settings-field">
@@ -7550,6 +7565,26 @@ export function SettingsPanel({
                     </span>
                   </label>
                 )}
+
+              {/* #528: the radio's CI-V address, for a radio whose address was changed on its menu
+                  (it answers on nothing else). Blank is the model's own. Offered where Nexus's
+                  CI-V daemon or rigctld opens the radio's CI-V (`civAddrFieldShown`); a value that
+                  is not an address refuses the Save (`checkRigForm`). */}
+              {civAddrFieldShown(form.rigModel, form.rigConn) && (
+                <label className="settings-field">
+                  <span className="settings-label">{t('settings.rigControl.civAddr.label')}</span>
+                  <input
+                    className="settings-input"
+                    type="text"
+                    value={form.civAddr ?? ''}
+                    onChange={(e) => update('civAddr', e.target.value)}
+                    aria-invalid={parseCivAddr(form.civAddr ?? '') === 'bad'}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <span className="settings-hint">{t('settings.rigControl.civAddr.hint')}</span>
+                </label>
+              )}
 
               {/* WHICH Icom data mode. Only for the radios that have more than one (see
                   dataModePickerShown), and only through Nexus's own CI-V engine (the native
@@ -7913,6 +7948,7 @@ export function SettingsPanel({
                   <option value="high">{t('settings.rigControl.pttLineState.high')}</option>
                 </select>
                 {setAtStation('catPttLineState')}
+                {thisRadio()}
                 <span className="settings-hint">
                   {t('settings.rigControl.pttLineState.hint')}
                 </span>
@@ -8304,6 +8340,7 @@ export function SettingsPanel({
                   <option value="sdrconnect">{t('settings.scopeSource.source.sdrconnect')}</option>
                 </select>
                 <span className="settings-hint">{t('settings.scopeSource.source.hint')}</span>
+                {thisRadio()}
               </label>
               {scopeFromSdrconnect && (
                 <>
@@ -9136,6 +9173,7 @@ export function SettingsPanel({
                 ))}
               </div>
               {setAtStation('maxPowerPhone')}
+              {thisRadio()}
               <span className="settings-hint">{t('settings.transmit.powerCaps.hint')}</span>
             </div>
 
@@ -10613,6 +10651,7 @@ export function SettingsPanel({
                   <option value="soundcard">{t('settings.cw.keyer.soundcard')}</option>
                 </select>
                 {setAtStation('cwKeyer')}
+                {thisRadio()}
                 <span className="settings-hint">
                   <T k="settings.cw.keyer.hint" tags={{ b: <strong /> }} />
                 </span>
@@ -10959,6 +10998,7 @@ export function SettingsPanel({
                   <option value="fsk">{t('settings.rtty.backend.fsk')}</option>
                 </select>
                 {setAtStation('rttyBackend')}
+                {thisRadio()}
                 <span className="settings-hint">
                   <T k="settings.rtty.backend.hint" tags={{ b: <strong /> }} />
                 </span>
@@ -12724,6 +12764,22 @@ export function SettingsPanel({
               </label>
             </div>
           </fieldset>
+          <fieldset className="settings-section" id="settings-log-line" {...fold('log-line')}>
+            <legend>{t('settings.logLine.legend')}</legend>
+            {/* The QSY wipe (features/qsyWipe): off by default, per operator, in every window. */}
+            <label className="settings-field">
+              <span className="settings-label">{t('settings.logLine.qsyWipe.label')}</span>
+              <span className="settings-input-row">
+                <input
+                  type="checkbox"
+                  checked={qsyWipe}
+                  onChange={(e) => setQsyWipe(e.target.checked)}
+                  aria-label={t('settings.logLine.qsyWipe.aria')}
+                />
+                <span className="settings-hint">{t('settings.logLine.qsyWipe.hint')}</span>
+              </span>
+            </label>
+          </fieldset>
           <fieldset className="settings-section" id="settings-logbook-history" {...fold('logbook-history')}>
             <legend>{t('settings.logbookHistory.legend')}</legend>
             {/* How long the Logbook's history keeps a deleted contact whole (Recently deleted, the Undo
@@ -13939,6 +13995,55 @@ export function SettingsPanel({
                 <span className="settings-hint">
                   <T k="settings.dxkeeper.uploads.hint" tags={{ em: <em /> }} />
                 </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset className="settings-section" id="settings-adif-tcp" {...fold('adif-tcp')}>
+            <legend>{t('settings.adifTcp.legend')}</legend>
+            <p className="settings-note">{t('settings.adifTcp.note')}</p>
+            <div className="settings-grid">
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.adifTcp.host.label')}</span>
+                <input
+                  className="settings-input"
+                  type="text"
+                  value={form.adifTcpHost ?? ''}
+                  placeholder={t('settings.adifTcp.host.placeholder')}
+                  onChange={(e) => update('adifTcpHost', e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <span className="settings-hint">{t('settings.adifTcp.host.hint')}</span>
+                {(form.adifTcpHost ?? '').trim() !== '' && radio?.adifTcpLinkUp != null && (
+                  <span
+                    className={`settings-hint ${radio.adifTcpLinkUp ? 'ok' : 'warn'}`}
+                    role="status"
+                    style={{ color: radio.adifTcpLinkUp ? 'var(--state-good)' : 'var(--state-weak)' }}
+                  >
+                    {radio.adifTcpLinkUp
+                      ? t('settings.adifTcp.linkUp')
+                      : t('settings.adifTcp.linkDown', { queued: radio.adifTcpQueued ?? 0 })}
+                  </span>
+                )}
+              </label>
+
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.adifTcp.port.label')}</span>
+                <input
+                  className="settings-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={65535}
+                  value={form.adifTcpPort ?? 52001}
+                  placeholder="52001"
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    updateNum('adifTcpPort', Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 52001)
+                  }}
+                />
+                <span className="settings-hint">{t('settings.adifTcp.port.hint')}</span>
               </label>
             </div>
           </fieldset>
@@ -16390,7 +16495,7 @@ export function SettingsPanel({
               <p className="settings-note">{t('settings.fdClub.host.note')}</p>
             )}
             <div className="settings-grid">
-              <div className="settings-field">
+              <label className="settings-field">
                 <span className="settings-label" id="settings-label-fdEventName">{t('settings.fdClub.eventName.label')}</span>
                 <input
                   aria-labelledby="settings-label-fdEventName"
@@ -16399,8 +16504,8 @@ export function SettingsPanel({
                   onChange={(e) => update('fdEventName', e.target.value)}
                 />
                 <span className="settings-hint">{t('settings.fdClub.eventName.hint')}</span>
-              </div>
-              <div className="settings-field">
+              </label>
+              <label className="settings-field">
                 <span className="settings-label" id="settings-label-fdHostPort">{t('settings.fdClub.hostPort.label')}</span>
                 <input
                   aria-labelledby="settings-label-fdHostPort"
@@ -16417,10 +16522,10 @@ export function SettingsPanel({
                   }}
                 />
                 <span className="settings-hint">{t('settings.fdClub.hostPort.hint')}</span>
-              </div>
+              </label>
             </div>
             <div className="settings-grid">
-              <div className="settings-field">
+              <label className="settings-field">
                 <span className="settings-label" id="settings-label-fdJoinAddr">{t('settings.fdClub.join.label')}</span>
                 <input data-setting="fdJoinAddr"
                   aria-labelledby="settings-label-fdJoinAddr"
@@ -16435,7 +16540,7 @@ export function SettingsPanel({
                     ? t('settings.fdClub.join.hostingHint')
                     : t('settings.fdClub.join.hint')}
                 </span>
-              </div>
+              </label>
             </div>
             <div className="settings-field">
               <button

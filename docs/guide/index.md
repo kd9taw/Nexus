@@ -15,7 +15,7 @@ Nexus left beta at 1.0.0. The habit the beta was written with does not close wit
 it: where a feature is opt-in, or a number comes from simulation rather than the
 air, these pages say so, and each page ends with what its section does **not** do.
 
-**This guide documents Nexus 1.25.0.** These pages ship inside the app, and the same files are
+**This guide documents Nexus 1.25.1.** These pages ship inside the app, and the same files are
 synced to the website and built into the PDF and EPUB at each release — so a copy matches the
 release it came out with. It cannot promise to match the build *you* are running. The website
 and the downloads track the latest release; your installed copy may be older, or newer than a
@@ -279,7 +279,7 @@ the cursor.
 | `Esc` | Phone — **fires while typing too** | Halt TX, as the header's **Stop TX** does. With the Voice keyer pane on screen and the cursor outside a text field, it stops playback as well. |
 | `Ctrl+D` | Any cockpit showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Remove your newest contest contact: the first press names it on the strip, a second within 5 seconds removes it. Held down, it is one press; with Alt, Shift or Cmd it does nothing. It never keys or stops TX. |
 | `Ctrl+Y` | Any cockpit showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Edit your newest contest contact, in place of the strip's boxes: Enter saves, Esc leaves it as it was. It keeps its time and serial. With Alt, Shift or Cmd it does nothing; at a club it is not offered yet. It never keys or stops TX. |
-| `Alt+W` (`⌥+W` on macOS) | Any cockpit showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Wipe the log line: the call and every exchange box. Pressed again right after, with no other key between, it puts the line back. It never keys or stops TX. |
+| `Alt+W` (`⌥+W` on macOS) or `Ctrl+W` | Every screen with a log line: Phone, CW, RTTY, PSK, JTTY, JS8 and Satellites, the Contest screen while a contest runs, and the logger window — `Alt+W` **fires while typing too**; `Ctrl+W` fires in the log line's own boxes and outside any text box, and is left to any other text box | Wipe the log line: the call and every box, exchange boxes included. `Alt+W` pressed again right after, with no other key between, puts the line back; `Ctrl+W` cannot be undone, as in N1MM Logger+. It never keys or stops TX. |
 | `Ctrl+O` | Any cockpit showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Put the cursor in the operator box: the Contest screen opens with it, or in the logger window its own. The mode and the radio stay as they are. |
 | `Esc` | RTTY / PSK / JS8 | Stop TX: drops the queue, drops the continuous-TX latch and unkeys. |
 | `Ctrl+Shift+F1`–`Ctrl+Shift+F8` | RTTY / PSK / CW — **fire while typing too** | Open that macro's editor, with the cursor in its message. It never sends; the editor's **Send once** does, through the key's own checks. |

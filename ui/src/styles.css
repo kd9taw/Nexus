@@ -21923,8 +21923,9 @@ button.cq-skiptx1.on {
    covers the scrollport's first rows, so anything scrolled to the START — `scrollIntoView`, a focus
    moving into the log form — would land under it (the hosted RTTY call field at 1024×768, 175 %).
    The strip writes its own height on its shell (`--cockpit-txstrip-h`); a shell without one pads
-   nothing. …and clear of a FOLDED dock's parked keep row, whose height the strip writes too
-   (`--cockpit-txdock-keep-h`, set only while folded): Tab through the macro keys stopped behind it, and
+   nothing. …and clear of what a dock parks at the foot — a FOLDED dock's keep row, or a whole sticky dock or SSTV's
+   bar — whose height the strip writes too (`--cockpit-txdock-keep-h`, with the shell's own padding; CockpitTxStrip
+   parkedEdges): Tab through the macro keys stopped behind it, and
    Enter sent a key the operator could not see (RTTY at 900×600 at 175 %: 15 of 18 controls, measured). FT has no dock:
    what parks at its foot is its QSO strip's first line (`--cockpit-ftstrip-park-h`, OperateQsoStrip), which Tab stopped
    behind the same way (36 controls at 900×600 at 175 %, measured). */
@@ -23652,6 +23653,9 @@ button.cq-skiptx1.on {
   border-radius: 999px;
   padding: 1px var(--space-2);
   font-weight: 800;
+  /* Three digits' room whatever the count, so 9 → 10 stations never re-wraps the bar (below). */
+  min-width: 3ch;
+  text-align: center;
 }
 .or-filter {
   display: inline-flex;
@@ -23664,12 +23668,22 @@ button.cq-skiptx1.on {
 /* Spot is a button among the checkbox labels, taking `.or-filter`'s ink, and nothing gave it a
    face: the browser's grey showed through, 2.21:1 under that ink in the dark theme even on a dark
    computer. The theme draws it now, in the box the browser's took; a disabled Spot (nothing
-   selected) dims as it did not before. */
+   selected) dims as it did not before.
+   ONE WIDTH WHATEVER IT SAYS. Its label names the selected station ("Spot" ↔ "Spot KM7CAB"), and the bar
+   wraps: a label that grew on a row's click pushed the bar onto another line, the grid below moved down a
+   row, and the second click of the double-click landed on the row that moved under the pointer and worked
+   that station (operator report, 1.25.0). So the box is the same width selected or not; a call too long for
+   it ends in an ellipsis, and the button's tooltip names it whole. */
 .or-spot {
   padding: 2px 7px;
   background: transparent;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  flex: none;
+  width: 10em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .or-spot:hover:not(:disabled) {
   border-color: var(--accent);
@@ -30419,10 +30433,22 @@ button.sat-chip:disabled {
   display: flex;
   gap: var(--space-2);
   container-type: size;
+  /* THE PICTURE'S FLOOR: the shared floor above, or the waterfall's header (its height measured onto the row,
+     RttyCockpit useWaterfallHeadHeight) and 40 px of picture under it, whichever is more. The row is a size container,
+     so the header's lines never sized it, and where they wrapped onto 2–6 lines the picture was 0 px (1920×1080 at the
+     OS's 175 % with the app at 175 %, measured). Where the header fits, the shared floor is the larger and nothing
+     moves. Over the scope's ceiling (`max-height`) where the two disagree: a floor wins. */
+  min-height: max(min(var(--rtty-strip-floor, 8em), calc(0.28 * var(--vh-eff, 100vh))), calc(var(--rtty-wf-head-h, 0px) + 40px));
 }
 .rtty-wf-row > .waterfall-wrap {
   flex: 1 1 0;
   min-width: 0;
+  /* ITS HEADER SCROLLS WITHIN THE ROW where it wraps past it. The row is a size container (the scope's square reads its
+     height), so the header's lines never size it, and on a window dragged below the matrix at 150–175 % the header
+     wrapped onto more lines than the row is tall: its last buttons were drawn under the TX strip at every scroll
+     position, and Tab focused them unseen (700×800 at 175 %, measured). Where the header fits, at every screen of the
+     matrix, nothing overflows and nothing changes. */
+  overflow-y: auto;
 }
 /* JS8's waterfall, SIZED BY ITS DIVIDER (layout L2): the operator drags or arrows its height,
    stored per surface (`nexus.split.js8.waterfall`) and clamped against the live box on load and
@@ -33277,10 +33303,17 @@ tr.sel .aprs-sym {
   grid-template-columns: minmax(260px, var(--aprs-rail-w, 420px)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-3);
-  /* flex:1 + min-height:0 only mean anything because the `.layout.single:has()` rule above
-     makes the parent a flex column. In the default block+scroll `.single` they are inert and
-     the map has no height to resolve against. */
-  min-height: 0;
+  /* flex:1 only means anything because the `.layout.single:has()` rule above makes the parent a
+     flex column. In the default block+scroll `.single` it is inert and the map has no height to
+     resolve against.
+     A FLOOR, 10em, a pane's (`--cockpit-fill-min` elsewhere). It was 0, and where the header and the
+     TX strip took the whole shell the body was crushed to 0 px: the map and the rail with the
+     beacon's fields were gone, clipped where the strip stands (900×600 at 175 %, and the matrix's
+     1366×768 / 1440×900 / 1536×864 at the OS's 150–175 % with Nexus at 150–175 %, measured). With
+     the floor the shell's deficit valve (`.layout.single.needed-panel.aprs-cockpit`) scrolls to it.
+     Where the body is taller, nothing moves. A definite floor, not content: the map's canvas still
+     resolves against the body's own height, so the growth loop stays closed. */
+  min-height: 10em;
   flex: 1;
   /* The containing block of the rail's width divider (`.aprs-railseam` below), and of nothing
      else: every other positioned box in the body has its own (`.aprs-map`, `.aprs-sym`). */

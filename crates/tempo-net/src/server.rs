@@ -5,7 +5,8 @@
 //! group also works for several consumers at once). It also polls the socket
 //! non-blocking for inbound control datagrams (Reply / HaltTx / FreeText).
 //!
-//! All datagrams carry the sender id `"Tempo"`.
+//! Every datagram carries the window's sender id ([`sender_id`]): `"Nexus"` for the station's
+//! one window, `"Nexus - <radio name>"` for each radio window.
 
 use crate::wsjtx::{self, Decode, Inbound, QsoLogged, Status};
 use std::io;
@@ -15,8 +16,52 @@ use std::net::{IpAddr, SocketAddr, UdpSocket};
 #[cfg(all(feature = "udp-source-sim", not(debug_assertions)))]
 compile_error!("`udp-source-sim` is test support: a release build must not turn it on");
 
-/// The sender id ("key") Tempo announces itself with.
-pub const APP_ID: &str = "Tempo";
+/// The sender id ("key") Nexus announces itself with: the whole id of the station's one window,
+/// and the start of every radio window's ([`sender_id`]).
+pub const APP_ID: &str = "Nexus";
+
+/// What separates [`APP_ID`] from a radio window's profile, as WSJT-X separates its name from its
+/// `--rig-name` (`main.cpp`: `applicationName () + " - " + rig_name`, the id its MessageClient
+/// sends). GridTracker splits an id on it and shows the part after it as the rig's name.
+const PROFILE_SEPARATOR: &str = " - ";
+
+/// The sender id of the window named `name`, its WSJT-X `--rig-name` (`None`: the station's one
+/// window). Each window of a station is its own WSJT-X client, as each `wsjtx --rig-name` instance
+/// is: under one id GridTracker and JTAlert took two windows' Status for one station flipping
+/// between two bands. `name` is a radio window's radio name, cleaned by [`rig_name`], or a
+/// hand-named profile's name. The caller keeps it for the whole run, as WSJT-X keeps its own: a
+/// logger keys its instance, and addresses a Reply, by the whole id.
+pub fn sender_id(name: Option<&str>) -> String {
+    match name {
+        Some(p) => format!("{APP_ID}{PROFILE_SEPARATOR}{p}"),
+        None => APP_ID.to_string(),
+    }
+}
+
+/// An operator's radio name made fit to be a window's rig name in [`sender_id`]: the characters
+/// WSJT-X refuses in `--rig-name` (`\`, `/` and `,`; `main.cpp` stops on them) dropped, every
+/// " - " made "-" so GridTracker, which shows what follows the last " - ", shows the whole name,
+/// and the ends trimmed. Empty when nothing is left.
+pub fn rig_name(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ','))
+        .collect();
+    while out.contains(PROFILE_SEPARATOR) {
+        out = out.replace(PROFILE_SEPARATOR, "-");
+    }
+    out.trim().to_string()
+}
+
+/// Whether `id` is one of this station's own windows ([`sender_id`] of any profile): a datagram
+/// under it is Nexus heard back, from this window or another, never another program.
+pub fn is_nexus_id(id: &str) -> bool {
+    id == APP_ID
+        || id
+            .strip_prefix(APP_ID)
+            .and_then(|rest| rest.strip_prefix(PROFILE_SEPARATOR))
+            .is_some_and(|p| !p.is_empty())
+}
 
 /// A bound UDP socket that speaks the WSJT-X protocol to a target address.
 pub struct WsjtxServer {
@@ -68,7 +113,47 @@ pub fn refused_from_other_computer(
     shapes_a_transmission && !accept_from_other_computers && !from.is_loopback()
 }
 
+/// Whether the window whose sender id is `own` acts on `inbound`. A request that acts on one
+/// station — Reply (works a station and arms TX), FreeText (sets what goes out), Location (moves
+/// the grid), HighlightCallsign and Clear (its panes) — names in its id the client it is for, as a
+/// WSJT-X server addresses one client. Each window of a station is its own client (`sender_id`),
+/// and they share a multicast group or a listener's broadcast, so a request for "Nexus - r2" is
+/// left to r2. The station's base window (`APP_ID`) also takes a request under an id that is no
+/// Nexus window's: WSJT-X itself acts on these whatever id they carry, and a single-window
+/// station's logger may never have learned the name.
+///
+/// ⛔ A HaltTx is obeyed whoever it names: stopping a window that was not asked is safe, missing
+/// a halt is not. Replay is answered by each window under its own id (more decodes than asked,
+/// never fewer), and the messages a companion program SENDS (Decode, QSO Logged, Logged ADIF)
+/// carry their sender's id, not a target.
+pub fn addressed_to(own: &str, inbound: &Inbound) -> bool {
+    let target = match inbound {
+        Inbound::Reply { id, .. }
+        | Inbound::FreeText { id, .. }
+        | Inbound::Location { id, .. }
+        | Inbound::HighlightCallsign { id, .. }
+        | Inbound::Clear { id, .. } => id,
+        Inbound::HaltTx { .. }
+        | Inbound::Replay { .. }
+        | Inbound::Decode { .. }
+        | Inbound::QsoLogged { .. }
+        | Inbound::LoggedAdif { .. }
+        | Inbound::Other { .. } => return true,
+    };
+    target == own || (own == APP_ID && !is_nexus_id(target))
+}
+
 impl WsjtxServer {
+    /// The sender id this window's datagrams carry ([`sender_id`]).
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Whether this window acts on `inbound` ([`addressed_to`]).
+    pub fn addressed_here(&self, inbound: &Inbound) -> bool {
+        addressed_to(&self.id, inbound)
+    }
+
     /// Bind a UDP socket at `bind` and send to `target`.
     ///
     /// - `bind` is typically `0.0.0.0:0` (ephemeral) for pure output, or a fixed
@@ -120,6 +205,12 @@ impl WsjtxServer {
     #[cfg(any(test, feature = "udp-source-sim"))]
     pub fn read_sources_as(&mut self, source: IpAddr) {
         self.sim_source = Some(source);
+    }
+
+    /// Send under `id` ([`sender_id`]) instead of [`APP_ID`].
+    pub fn with_id(mut self, id: String) -> Self {
+        self.id = id;
+        self
     }
 
     /// The local address the socket is bound to (useful in tests to learn the
@@ -185,7 +276,6 @@ impl WsjtxServer {
         self.send(&wsjtx::encode_logged_adif(&self.id, adif_record))
     }
 
-    /// Send a Close (Tempo is shutting down).
     /// **Clear (type 3)** — tell consumers (JTAlert/GridTracker) we erased a
     /// decode window so they clear theirs: 0 = Band Activity, 1 = Rx Frequency,
     /// 2 = both.
@@ -193,6 +283,9 @@ impl WsjtxServer {
         self.send(&wsjtx::encode_clear(&self.id, window))
     }
 
+    /// **Close (type 6)**: this client is going, under the id it sent everything with, as WSJT-X's
+    /// `MessageClient` says as it ends. A listener drops the instance on it; GridTracker otherwise
+    /// keeps a gone window in its list until it restarts.
     pub fn send_close(&self) -> io::Result<()> {
         self.send(&wsjtx::encode_close(&self.id))
     }
@@ -452,6 +545,157 @@ mod tests {
             }
             other => panic!("expected a LoggedAdif datagram, got: {other:?}"),
         }
+    }
+
+    /// Each window of a station is its own WSJT-X client: the station's one window is "Nexus",
+    /// a radio window "Nexus - <profile>", the shape WSJT-X gives `--rig-name` instances. Every
+    /// one of them reads as Nexus's own, and nothing else does.
+    #[test]
+    fn each_window_has_its_own_sender_id_and_all_are_nexus() {
+        assert_eq!(sender_id(None), "Nexus");
+        assert_eq!(sender_id(Some("r1")), "Nexus - r1");
+        assert_ne!(sender_id(Some("r1")), sender_id(Some("r2")));
+        for id in [
+            sender_id(None),
+            sender_id(Some("r1")),
+            sender_id(Some("hf_2")),
+        ] {
+            assert!(is_nexus_id(&id), "{id}");
+        }
+        for id in [
+            "WSJT-X",
+            "WSJT-X - r1",
+            "JTDX",
+            "Nexus - ",
+            "Nexus-r1",
+            "NexusX",
+            "",
+        ] {
+            assert!(!is_nexus_id(id), "{id:?}");
+        }
+    }
+
+    /// A radio's name becomes a rig name GridTracker shows whole and WSJT-X would accept.
+    #[test]
+    fn a_radio_name_is_cleaned_as_a_rig_name() {
+        for (name, cleaned) in [
+            ("IC-7300", "IC-7300"),
+            ("  FT-991A shack ", "FT-991A shack"),
+            ("IC-705 - portable", "IC-705-portable"),
+            ("a  -  b", "a-b"),
+            ("K3/P3, \\main", "K3P3 main"),
+            ("Ä 9700 ✓", "Ä 9700 ✓"),
+            (" / , ", ""),
+            ("", ""),
+        ] {
+            assert_eq!(rig_name(name), cleaned, "{name:?}");
+        }
+        let id = sender_id(Some(&rig_name("IC-705 - portable")));
+        assert_eq!(id, "Nexus - IC-705-portable");
+        assert!(is_nexus_id(&id));
+        assert_eq!(
+            id.rsplit(PROFILE_SEPARATOR).next(),
+            Some("IC-705-portable"),
+            "what GridTracker shows"
+        );
+    }
+
+    /// A Reply addressed to a window under its radio's name reaches that window and no other.
+    #[test]
+    fn a_reply_to_a_radio_name_reaches_that_window_only() {
+        let reply = |to: &str| Inbound::Reply {
+            id: to.into(),
+            time_ms: 0,
+            snr: -5,
+            delta_time: 0.1,
+            delta_freq: 1500,
+            mode: "~".into(),
+            message: "CQ W1AW FN31".into(),
+            low_confidence: false,
+            modifiers: 0,
+        };
+        let (base, ic7300, ic705) = (
+            sender_id(None),
+            sender_id(Some(&rig_name("IC-7300"))),
+            sender_id(Some(&rig_name("IC-705 - portable"))),
+        );
+        assert!(addressed_to(&ic7300, &reply("Nexus - IC-7300")));
+        assert!(!addressed_to(&ic705, &reply("Nexus - IC-7300")));
+        assert!(
+            !addressed_to(&base, &reply("Nexus - IC-7300")),
+            "a Nexus window's, so not the base window's"
+        );
+        assert!(addressed_to(&ic705, &reply("Nexus - IC-705-portable")));
+        assert!(
+            !addressed_to(&ic705, &reply("Nexus - ic-705-portable")),
+            "exact"
+        );
+    }
+
+    /// A request that acts on one station is taken only by the window it names; a halt by every
+    /// window. The base window also takes one under an id that is no Nexus window's.
+    #[test]
+    fn a_request_is_taken_by_the_window_it_names_and_a_halt_by_all() {
+        let reply = |to: &str| Inbound::Reply {
+            id: to.into(),
+            time_ms: 0,
+            snr: -5,
+            delta_time: 0.1,
+            delta_freq: 1500,
+            mode: "~".into(),
+            message: "CQ W1AW FN31".into(),
+            low_confidence: false,
+            modifiers: 0,
+        };
+        let halt = |to: &str| Inbound::HaltTx {
+            id: to.into(),
+            auto_only: false,
+        };
+        let (base, r1, r2) = (
+            sender_id(None),
+            sender_id(Some("r1")),
+            sender_id(Some("r2")),
+        );
+        assert!(addressed_to(&r1, &reply(&r1)));
+        assert!(!addressed_to(&r1, &reply(&r2)), "r2's Reply is left to r2");
+        assert!(!addressed_to(&r1, &reply(&base)), "the base window's too");
+        assert!(
+            !addressed_to(&r1, &reply("GridTracker")),
+            "a radio window: its own id only"
+        );
+        assert!(addressed_to(&base, &reply(&base)));
+        assert!(!addressed_to(&base, &reply(&r2)));
+        assert!(
+            addressed_to(&base, &reply("WSJT-X")),
+            "a single window, as WSJT-X"
+        );
+        for to in [&base, &r1, &r2, &"anything".to_string()] {
+            assert!(addressed_to(&r1, &halt(to)), "a halt for {to} stops r1");
+            assert!(
+                addressed_to(&base, &halt(to)),
+                "a halt for {to} stops the base window"
+            );
+        }
+    }
+
+    /// A server built with a window's id sends under it.
+    #[test]
+    fn a_server_sends_under_its_windows_id() {
+        let listener = UdpSocket::bind(loopback(0)).unwrap();
+        listener
+            .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+            .unwrap();
+        let server = WsjtxServer::new(loopback(0), listener.local_addr().unwrap())
+            .unwrap()
+            .with_id(sender_id(Some("r1")));
+        server.send_heartbeat(3, "1.0", "Nexus").unwrap();
+        let mut buf = [0u8; 512];
+        let (n, _) = listener.recv_from(&mut buf).unwrap();
+        let mut r = crate::qds::QdsReader::new(&buf[..n]);
+        r.read_u32().expect("magic");
+        r.read_u32().expect("schema");
+        assert_eq!(r.read_u32(), Some(0), "a Heartbeat");
+        assert_eq!(r.read_utf8(), Some(Some("Nexus - r1".to_string())));
     }
 
     #[test]

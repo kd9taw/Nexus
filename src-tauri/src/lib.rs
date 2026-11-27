@@ -2183,10 +2183,11 @@ mod pskr_client_id_tests {
     }
 }
 
-/// The hops from the process's `--profile r<id>` to the three places a radio window must carry
-/// its radio: the radio loop's config (its monitor then leaves the other radio's port and rigctld
-/// to that radio's window) and both PSK Reporter client ids. Each hop dropped alone brings back
-/// two windows fighting over one radio, or bumping each other off PSK Reporter.
+/// The hops from the process's `--profile r<id>` to the places a radio window must carry its
+/// radio: the radio loop's config (its monitor then leaves the other radio's port and rigctld to
+/// that radio's window, and its WSJT-X messages carry the window's own sender id) and both PSK
+/// Reporter client ids. Each hop dropped alone brings back two windows fighting over one radio,
+/// bumping each other off PSK Reporter, or showing in GridTracker as one station.
 ///
 /// The profile is read once per process from the arguments or `NEXUS_PROFILE`, so the bound half
 /// runs in a child: this same test binary, re-run for this one test with `NEXUS_PROFILE=r1`.
@@ -2196,22 +2197,43 @@ mod bound_radio_wiring_tests {
 
     const CHILD: &str = "NEXUS_BOUND_WIRING_CHILD";
 
-    /// What this process carries: `(radio loop's bound radio, own-spots id, near-region id)`.
-    fn carried() -> (Option<u32>, String, String) {
+    /// A two-radio roster: radio 0 "FTDX10", radio 1 named `second`.
+    fn roster(second: &str) -> tempo_app::settings::Settings {
+        let mut s = tempo_app::settings::Settings::default();
+        s.ensure_radio_profiles();
+        s.add_radio_profile();
+        s.radios[0].name = "FTDX10".into();
+        s.radios[1].name = second.into();
+        s
+    }
+
+    /// [`roster`] as the base config the picker lists, which a radio window names itself from.
+    fn base_roster(second: &str) {
+        let file = super::config_dir_for(None).join("settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        roster(second).save(&file).unwrap();
+    }
+
+    /// What this process carries: `(radio loop's bound radio, own-spots id, near-region id, the
+    /// radio loop's WSJT-X sender id)`.
+    fn carried() -> (Option<u32>, String, String, String) {
         #[cfg(feature = "radio")]
-        let bound = super::radio_config_for(
-            &tempo_app::settings::Settings::default(),
-            &tempo_app::engine::SpectrumFeed::default(),
-            &std::sync::Arc::new(tempo_audio::rxtap::RxTap::new()),
-            &tempo_app::engine::MeterFeed::default(),
-        )
-        .bound_radio;
+        let (bound, wsjtx_id) = {
+            let cfg = super::radio_config_for(
+                &tempo_app::settings::Settings::default(),
+                &tempo_app::engine::SpectrumFeed::default(),
+                &std::sync::Arc::new(tempo_audio::rxtap::RxTap::new()),
+                &tempo_app::engine::MeterFeed::default(),
+            );
+            (cfg.bound_radio, cfg.wsjtx_id)
+        };
         #[cfg(not(feature = "radio"))]
-        let bound = bound_radio_id();
+        let (bound, wsjtx_id) = (bound_radio_id(), super::wsjtx_sender_id());
         (
             bound,
             pskr_feed_client_id("", "W9XYZ"),
             pskr_feed_client_id("rgn-", "W9XYZ"),
+            wsjtx_id,
         )
     }
 
@@ -2223,14 +2245,22 @@ mod bound_radio_wiring_tests {
                 Some(1),
                 "control: the child is bound to r1"
             );
+            // GridTracker and JTAlert see the radio's name, as a WSJT-X started with
+            // `--rig-name` (#558); the feeds keep the stable key.
+            base_roster("IC-705 - portable");
             assert_eq!(
                 carried(),
                 (
                     Some(1),
                     "nx-W9XYZ-r1".to_string(),
-                    "nx-rgn-W9XYZ-r1".to_string()
+                    "nx-rgn-W9XYZ-r1".to_string(),
+                    "Nexus - IC-705-portable".to_string(),
                 )
             );
+            // ⛔ The id never changes mid-session: a rename applies when the window next opens,
+            // or a logger's Reply to the old id is dropped and its list splits.
+            base_roster("IC-9700");
+            assert_eq!(carried().3, "Nexus - IC-705-portable");
             return;
         }
         let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
@@ -2257,15 +2287,61 @@ mod bound_radio_wiring_tests {
 
         // The unbound half, in this process (no profile): the single window keeps every id it had.
         if bound_radio_id().is_none() {
+            base_roster("IC-705 - portable");
             assert_eq!(
                 carried(),
                 (
                     None,
                     "nexus-W9XYZ".to_string(),
-                    "nexus-rgn-W9XYZ".to_string()
+                    "nexus-rgn-W9XYZ".to_string(),
+                    "Nexus".to_string(),
                 )
             );
         }
+    }
+
+    /// A radio window's id is its radio's name, cleaned; r<id> when that name is empty or would
+    /// make two windows one station. The station's one window and a hand-named profile keep theirs.
+    #[test]
+    fn a_radio_window_s_wsjtx_id_is_its_radio_s_name() {
+        let id = |profile: Option<&str>, bound: Option<u32>, second: &str| {
+            let names: Vec<(u32, String)> = roster(second)
+                .radios
+                .into_iter()
+                .map(|r| (r.id, r.name))
+                .collect();
+            super::wsjtx_id_for(profile, bound, &names)
+        };
+        assert_eq!(id(Some("r1"), Some(1), "IC-7300"), "Nexus - IC-7300");
+        assert_eq!(id(Some("r0"), Some(0), "IC-7300"), "Nexus - FTDX10");
+        assert_eq!(
+            id(Some("r1"), Some(1), "IC-705 - portable"),
+            "Nexus - IC-705-portable"
+        );
+        assert_eq!(id(Some("r1"), Some(1), " / "), "Nexus - r1", "nothing left");
+        assert_eq!(
+            id(Some("r1"), Some(1), "ftdx10"),
+            "Nexus - r1",
+            "radio 0's name"
+        );
+        assert_eq!(
+            id(Some("r0"), Some(0), "ftdx10"),
+            "Nexus - r0",
+            "both fall back"
+        );
+        assert_eq!(
+            id(Some("r1"), Some(1), "R0"),
+            "Nexus - r1",
+            "radio 0's fallback"
+        );
+        assert_eq!(
+            id(Some("r5"), Some(5), "IC-7300"),
+            "Nexus - r5",
+            "not in the roster"
+        );
+        assert_eq!(id(Some("r1"), Some(1), "r5"), "Nexus - r1", "a radio key");
+        assert_eq!(id(None, None, "IC-7300"), "Nexus");
+        assert_eq!(id(Some("hf"), None, "IC-7300"), "Nexus - hf");
     }
 
     /// The call sites the test above cannot reach: each feed's client id is taken inside its own
@@ -2989,6 +3065,23 @@ fn radio_profile_key(radio_id: u32) -> String {
     format!("r{radio_id}")
 }
 
+/// The WSJT-X sink's lines in the Connections log ([`tempo_audio::service::WsjtxUdpNote`]): why
+/// it cannot send, standing until it can, and then the line that says it has stopped failing.
+#[cfg(feature = "radio")]
+fn note_wsjtx_udp(line: Result<String, String>) {
+    match line {
+        Err(why) => conn_log_standing(WSJTX_UDP, "error", why),
+        Ok(line) => {
+            conn_log_standing_ends(WSJTX_UDP);
+            conn_log(WSJTX_UDP, "ok", line);
+        }
+    }
+}
+
+/// The WSJT-X sink's name in the Connections log: the switch's own label.
+#[cfg(feature = "radio")]
+const WSJTX_UDP: &str = "WSJT-X UDP API";
+
 /// The radio loop's startup config, from the launch settings and the three shared feeds `run`
 /// builds. A function rather than a literal inside `run` so the one field `run` cannot take from
 /// settings, the radio this process is bound to, is reachable by a test.
@@ -3018,6 +3111,15 @@ fn radio_config_for(
             .find(|r| r.id == settings.active_radio)
             .map(|r| r.icom_data_mode)
             .unwrap_or(settings.icom_data_mode),
+        // …and its CI-V address (#528), from the same profile, so the startup transport talks on
+        // the address every tick after it derives from settings (a mismatch relaunches the daemon).
+        civ_addr: tempo_app::settings::civ_addr_override(
+            settings
+                .radios
+                .iter()
+                .find(|r| r.id == settings.active_radio)
+                .map_or(settings.civ_addr.as_str(), |r| r.civ_addr.as_str()),
+        ),
         // …and its transmit audio source for CAT PTT (#381), from the same profile, so the
         // startup transport keys as the one every tick after it derives from settings.
         tx_audio_source: settings
@@ -3073,6 +3175,12 @@ fn radio_config_for(
         mode: settings.rig_mode(), // DATA submode (PKTUSB/…) for FT8, not voice USB
         wsjtx_udp: settings.wsjtx_udp,
         wsjtx_addr: settings.wsjtx_udp_addr.clone(),
+        // Each window its own WSJT-X client: "Nexus", or "Nexus - <radio name>" for a radio
+        // window, kept for the whole run (`wsjtx_sender_id`).
+        wsjtx_id: wsjtx_sender_id(),
+        // A second window of a radio another window drives sends none (`wsjtx_udp_refusal`).
+        wsjtx_udp_refused: wsjtx_udp_refusal(*PROFILE_LOCK.get().unwrap_or(&ProfileLock::Held)),
+        on_wsjtx_udp: Some(std::sync::Arc::new(note_wsjtx_udp)),
         pskreporter: settings.pskreporter,
         // The package's version, known once the app is built: `finish_launch` sets it.
         app_version: String::new(),
@@ -3080,6 +3188,164 @@ fn radio_config_for(
         audio_out: settings.audio_out.clone(),
         tx_level: settings.tx_level,
         rx_gain: settings.rx_gain,
+    }
+}
+
+/// This window's WSJT-X sender id ([`wsjtx_id_for`]), worked out from the BASE roster the first
+/// time it is asked ([`claim_wsjtx_id`]) and the same for the rest of the run.
+///
+/// From base, not this window's roster: every window reads the one roster the picker lists, where
+/// each rename lands ([`persist_radio_identity_to_base`]), so two windows cannot both take a name
+/// that one of them only holds in an older copy. Two windows under one id are one station to
+/// GridTracker, and its Reply then goes to whichever spoke last: a transmission on the wrong rig.
+///
+/// Frozen, because a logger keys its instance on the whole id and addresses its Reply to it
+/// ([`tempo_net::server::addressed_to`] matches it exactly): an id that changed mid-session would
+/// split the logger's list and drop the Reply meant for this window. A rename takes effect the next
+/// time the window opens, as a WSJT-X `--rig-name` does. It names the radio the window was LAUNCHED
+/// for (`--profile r<id>`), as `r<id>` did before it, also when the window later operates another
+/// radio (one refused at launch because another window has it, then switched).
+fn wsjtx_sender_id() -> String {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(|| {
+        // A second window of one radio sends nothing (`wsjtx_udp_refusal`), and must not record
+        // an id over the one its radio's open window recorded.
+        match (PROFILE_LOCK.get(), bound_radio_id()) {
+            (Some(ProfileLock::HeldElsewhere), Some(id)) => {
+                tempo_net::sender_id(Some(&radio_profile_key(id)))
+            }
+            _ => claim_wsjtx_id(&config_dir_for(None), active_profile(), bound_radio_id()),
+        }
+    })
+    .clone()
+}
+
+/// This window's WSJT-X id, claimed: [`wsjtx_id_for`] from base's roster, unless a radio window
+/// that is OPEN still sends under it, and then `r<id>`. A window keeps the id it opened under while
+/// it runs, so after a rename its old name is not free until it closes: another radio given that
+/// name meanwhile must not open under the same id.
+///
+/// Each radio window records the id it claimed in `wsjtx-ids/r<id>` beside base's settings. A
+/// record counts while its window is open, which its held profile lock says ([`profile_open`]),
+/// so no record outlives a window that crashed, and none needs removing on quit; a record whose
+/// window is gone is removed here. The read of base, the check and the record happen under base's
+/// cross-process rewrite lock (`SettingsWriter::rewrite`, the one every rename's mirror takes), so
+/// two windows opening at once cannot both take one name. When the lock or the record fails, the
+/// id is `r<id>`, which no other window can send under (a name shaped like a radio key is refused).
+fn claim_wsjtx_id(base_dir: &Path, profile: Option<&str>, bound: Option<u32>) -> String {
+    let Some(id) = bound else {
+        return tempo_net::sender_id(profile);
+    };
+    let fallback = tempo_net::sender_id(Some(&radio_profile_key(id)));
+    let records = base_dir.join("wsjtx-ids");
+    let mut claimed = None;
+    let locked = SettingsWriter::of(&base_dir.join("settings.json")).rewrite(|base| {
+        let names: Vec<(u32, String)> =
+            base.radios.iter().map(|r| (r.id, r.name.clone())).collect();
+        let wanted = wsjtx_id_for(profile, bound, &names);
+        let open_elsewhere = wsjtx_ids_of_open_windows(&records, id, profile_open);
+        let mine = if open_elsewhere
+            .iter()
+            .any(|other| other.eq_ignore_ascii_case(&wanted))
+        {
+            fallback.clone()
+        } else {
+            wanted
+        };
+        let _ = std::fs::create_dir_all(&records);
+        if std::fs::write(records.join(radio_profile_key(id)), &mine).is_ok() {
+            claimed = Some(mine);
+        }
+        false // base itself is only read
+    });
+    match (locked, claimed) {
+        (Ok(()), Some(mine)) => mine,
+        _ => fallback,
+    }
+}
+
+/// The ids recorded in `records` by radio windows other than radio `own`'s that are open now, or
+/// that `is_open` cannot tell open or closed ([`profile_open`]): an unknown window may be sending,
+/// so its id is taken and its record kept. A record whose window is closed is removed.
+fn wsjtx_ids_of_open_windows(
+    records: &Path,
+    own: u32,
+    is_open: impl Fn(&str) -> Option<bool>,
+) -> Vec<String> {
+    let own = radio_profile_key(own);
+    let Ok(entries) = std::fs::read_dir(records) else {
+        return Vec::new();
+    };
+    let mut open = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_a_radio_key = name
+            .strip_prefix('r')
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if !is_a_radio_key || name == own {
+            continue;
+        }
+        match is_open(&name) {
+            // Open, or this computer cannot tell: taken, and kept.
+            Some(true) | None => {
+                if let Ok(id) = std::fs::read_to_string(entry.path()) {
+                    open.push(id);
+                }
+            }
+            Some(false) => {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    open
+}
+
+/// The `(id, name)` of each radio in the settings file at `file`, read without loading it: a load
+/// would set aside a file it could not read. Empty when there is no such file.
+fn roster_names(file: &Path) -> Vec<(u32, String)> {
+    #[derive(serde::Deserialize)]
+    struct Roster {
+        #[serde(default)]
+        radios: Vec<Named>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Named {
+        id: u32,
+        #[serde(default)]
+        name: String,
+    }
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Roster>(&text).ok())
+        .map(|r| r.radios.into_iter().map(|n| (n.id, n.name)).collect())
+        .unwrap_or_default()
+}
+
+/// The WSJT-X sender id of the window running `profile`, bound to radio `bound` of `radios`
+/// (`(id, name)`): what a WSJT-X started with `--rig-name <radio name>` would send,
+/// "Nexus - IC-7300", the name cleaned by [`tempo_net::rig_name`]. It is "Nexus - r<id>" when
+/// nothing is left of the name, when another radio has the same name, ignoring case, and when the
+/// name looks like a radio key itself ("r5", any case), which another radio's window may fall back
+/// to. The station's one window is "Nexus"; a hand-named profile (`--profile hf`) keeps "Nexus - hf".
+fn wsjtx_id_for(profile: Option<&str>, bound: Option<u32>, radios: &[(u32, String)]) -> String {
+    let Some(id) = bound else {
+        return tempo_net::sender_id(profile);
+    };
+    let name = radios
+        .iter()
+        .find(|(r, _)| *r == id)
+        .map(|(_, n)| tempo_net::rig_name(n))
+        .unwrap_or_default();
+    let looks_like_a_key = name
+        .strip_prefix(['r', 'R'])
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let taken = radios
+        .iter()
+        .any(|(r, n)| *r != id && tempo_net::rig_name(n).eq_ignore_ascii_case(&name));
+    if name.is_empty() || looks_like_a_key || taken {
+        tempo_net::sender_id(Some(&radio_profile_key(id)))
+    } else {
+        tempo_net::sender_id(Some(&name))
     }
 }
 
@@ -3099,43 +3365,86 @@ fn bound_radio_id() -> Option<u32> {
 /// already open. A missing dir / lock-unsupported filesystem reads as "free" (fail-open — the
 /// picker just won't grey it out; the real guard is the holder's exclusive lock).
 fn profile_in_use(profile: &str) -> bool {
+    profile_open(profile).unwrap_or(false) // unknown → fail-open, for the picker
+}
+
+/// Whether `profile`'s window is open: `Some(true)` when its lock is held, `Some(false)` when it is
+/// free or was never made, `None` when this computer cannot tell (the lock file cannot be opened,
+/// or its filesystem cannot lock). [`profile_in_use`] reads unknown as free; the WSJT-X id claim
+/// ([`wsjtx_ids_of_open_windows`]) reads it as open, the side that cannot share an id.
+fn profile_open(profile: &str) -> Option<bool> {
     use std::fs::File;
     let lock = config_dir_for(Some(profile)).join(".lock");
-    let Ok(f) = File::open(&lock) else {
-        return false; // no lock file yet → never launched → free
+    let f = match File::open(&lock) {
+        Ok(f) => f,
+        // No lock file yet → never launched → free.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
+        Err(_) => return None,
     };
     match f.try_lock() {
         Ok(()) => {
             let _ = f.unlock(); // we only peeked — release immediately
-            false
+            Some(false)
         }
-        Err(std::fs::TryLockError::WouldBlock) => true, // someone holds it → in use
-        Err(_) => false,                                // unsupported → fail-open
+        Err(std::fs::TryLockError::WouldBlock) => Some(true), // someone holds it → in use
+        Err(_) => None,                                       // unsupported → unknown
     }
 }
 
+/// What came of this window's profile lock ([`hold_profile_lock`]), kept for the run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProfileLock {
+    /// This window holds it, or needs none (the default profile).
+    Held,
+    /// Another window holds it: the SAME profile is already open.
+    HeldElsewhere,
+    /// This computer could not lock it (the file cannot be made, or its filesystem cannot lock):
+    /// the launch goes on, fail-open.
+    Unknown,
+}
+
+/// The outcome of this window's [`hold_profile_lock`], set once at launch. Unset (tests, or before
+/// the launch takes the lock) reads as held.
+static PROFILE_LOCK: OnceLock<ProfileLock> = OnceLock::new();
+
 /// Take THIS instance's advisory lock on its active profile's config dir and hold it for the
-/// whole process lifetime (the `File` is leaked so it never drops/unlocks early). Returns false
+/// whole process lifetime (the `File` is leaked so it never drops/unlocks early). `HeldElsewhere`
 /// if the SAME profile is already open in another window — the footgun guard: two instances of
 /// one profile would clobber each other's per-instance journals. The default profile is never
 /// locked (a lone single-radio instance needs no guard and must stay zero-overhead).
-fn hold_profile_lock() -> bool {
+fn hold_profile_lock() -> ProfileLock {
     use std::fs::File;
     let Some(_p) = active_profile() else {
-        return true; // default profile: no guard needed
+        return ProfileLock::Held; // default profile: no guard needed
     };
     let dir = config_dir();
     let _ = std::fs::create_dir_all(&dir);
     let Ok(f) = File::create(dir.join(".lock")) else {
-        return true; // can't make a lock → fail-open rather than refuse to launch
+        return ProfileLock::Unknown; // can't make a lock → fail-open rather than refuse to launch
     };
     match f.try_lock() {
         Ok(()) => {
             Box::leak(Box::new(f)); // hold for process lifetime
-            true
+            ProfileLock::Held
         }
-        Err(_) => false, // same profile already running
+        Err(std::fs::TryLockError::WouldBlock) => ProfileLock::HeldElsewhere,
+        Err(_) => ProfileLock::Unknown,
     }
+}
+
+/// Why a window with this profile lock must send no WSJT-X UDP, or `None`. A second window of one
+/// radio (the same radio opened twice, or two picks raced) would send under the id the first one
+/// sends under, and GridTracker, taking both for one station, would send its Reply to whichever
+/// spoke last: a transmission from a window the operator did not click in. It sends nothing
+/// instead, and says so in the Connections log. Refusing to open at all was the alternative; it
+/// was not taken, because a relaunch whose old window is still on its way out would then close on
+/// the operator with nothing on screen, where this window stays usable and says why.
+fn wsjtx_udp_refusal(lock: ProfileLock) -> Option<String> {
+    (lock == ProfileLock::HeldElsewhere).then(|| {
+        "not sending to GridTracker or JTAlert: this radio is already open in another Nexus \
+         window, which sends for it. Close this window and use the other one."
+            .to_string()
+    })
 }
 
 /// One selectable radio in the launch picker.
@@ -3457,14 +3766,21 @@ fn mirror_simultaneous(base: &Path, enabled: bool) {
 ///
 /// Deliberately mirrors only radios base does not already have, and only their identity + config as
 /// created — a radio's per-window CAT/audio edits are NOT pushed back, because each window owns its
-/// own radio's live config and base's copy may legitimately differ. `radio_pegged`/`active_radio` are
+/// own radio's live config and base's copy may legitimately differ. A rename or an enable/disable
+/// mirrors that one radio's identity ([`persist_radio_identity_to_base`]). `radio_pegged`/`active_radio` are
 /// per-window and never touched. Best-effort; a failure just leaves base as it was.
 fn persist_roster_to_base(radios: &[tempo_app::settings::RadioProfile]) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    let base = config_dir_for(None).join("settings.json");
-    let mirrored = SettingsWriter::of(&base).rewrite(|s| {
+    if let Err(e) = mirror_roster(&config_dir_for(None).join("settings.json"), radios) {
+        eprintln!("tempo: couldn't mirror the radio roster to the base config: {e}");
+    }
+}
+
+/// [`persist_roster_to_base`] for the base config at `base`.
+fn mirror_roster(base: &Path, radios: &[tempo_app::settings::RadioProfile]) -> std::io::Result<()> {
+    SettingsWriter::of(base).rewrite(|s| {
         let added: Vec<_> = radios
             .iter()
             .filter(|r| !s.radios.iter().any(|b| b.id == r.id))
@@ -3483,9 +3799,474 @@ fn persist_roster_to_base(radios: &[tempo_app::settings::RadioProfile]) {
         s.ensure_distinct_radio_ports();
         s.ensure_routing_targets();
         true
-    });
-    if let Err(e) = mirrored {
-        eprintln!("tempo: couldn't mirror the radio roster to the base config: {e}");
+    })
+}
+
+/// Mirror ONE radio's identity, its name and whether it is enabled, into the BASE profile's
+/// settings.json, after a rename or an enable/disable of that radio in a radio window. The launch
+/// picker lists base's roster, by name, enabled radios only: without this a radio named in its own
+/// window stayed "Radio 3" in the picker (#558).
+///
+/// Only the radio that changed: a window's names for the OTHER radios can be older than base's
+/// (another window renamed one since this window opened), and mirroring them would put an old name
+/// back over a newer one. Best-effort; a failure just leaves base as it was.
+fn persist_radio_identity_to_base(radio: &tempo_app::settings::RadioProfile) {
+    if bound_radio_id().is_none() {
+        return; // the base config itself, or an independent named profile — nothing to mirror
+    }
+    if let Err(e) = mirror_radio_identity(&config_dir_for(None).join("settings.json"), radio) {
+        eprintln!("tempo: couldn't mirror the radio's name to the base config: {e}");
+    }
+}
+
+/// [`persist_radio_identity_to_base`] for the base config at `base`. Base's operating radio stays
+/// enabled, the rule `Engine::set_radio_enabled` keeps in every window. A radio base does not have
+/// is left to [`mirror_roster`].
+fn mirror_radio_identity(
+    base: &Path,
+    radio: &tempo_app::settings::RadioProfile,
+) -> std::io::Result<()> {
+    SettingsWriter::of(base).rewrite(|s| {
+        let active = s.active_radio;
+        let Some(b) = s.radios.iter_mut().find(|b| b.id == radio.id) else {
+            return false;
+        };
+        let enabled = radio.enabled || b.id == active;
+        if b.name == radio.name && b.enabled == enabled {
+            return false;
+        }
+        b.name = radio.name.clone();
+        b.enabled = enabled;
+        true
+    })
+}
+
+/// Take base's name and enabled flag for every radio this window knows OTHER than `bound`, the one
+/// it drives: base holds the latest of each (every rename and enable mirrors there,
+/// [`persist_radio_identity_to_base`]), where this window's copy is as old as the last time it
+/// opened. Its own radio keeps this window's name, which this window owns. A radio this window
+/// operates stays enabled.
+fn adopt_base_identities(settings: &mut Settings, base: &Settings, bound: u32) {
+    let active = settings.active_radio;
+    for r in settings.radios.iter_mut().filter(|r| r.id != bound) {
+        if let Some(b) = base.radios.iter().find(|b| b.id == r.id) {
+            r.name = b.name.clone();
+            r.enabled = b.enabled || r.id == active;
+        }
+    }
+}
+
+#[cfg(test)]
+mod roster_mirror_tests {
+    use super::*;
+
+    /// A four-radio station as the reporter's base config holds it: the first two named before
+    /// their windows existed, the last two added from a radio window and still carrying the
+    /// names `add_radio_profile` gave them.
+    fn four_radios() -> Settings {
+        let mut s = Settings {
+            simultaneous_radios: true,
+            ..Settings::default()
+        };
+        s.ensure_radio_profiles();
+        for _ in 0..3 {
+            s.add_radio_profile();
+        }
+        for (r, name) in s
+            .radios
+            .iter_mut()
+            .zip(["FTDX10", "IC-7300", "Radio 3", "Radio 4"])
+        {
+            r.name = name.to_string();
+        }
+        s
+    }
+
+    /// A folder of this test's own, removed with its thread (`test_dirs`).
+    fn scratch(name: &str) -> PathBuf {
+        let dir = test_dirs::root().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn names(s: &Settings) -> Vec<(u32, String, bool)> {
+        s.radios
+            .iter()
+            .map(|r| (r.id, r.name.clone(), r.enabled))
+            .collect()
+    }
+
+    /// ⛔ #558: a radio renamed, disabled or enabled in a radio window reaches the base config the
+    /// launch picker lists, for a radio base already has. Its CAT config does not: each window
+    /// owns its own radio's.
+    #[test]
+    fn a_rename_or_enable_in_a_radio_window_reaches_the_picker() {
+        let dir = scratch("roster-mirror");
+        let base = dir.join("settings.json");
+        four_radios().save(&base).unwrap();
+
+        let mut window = four_radios();
+        window.radios[2].name = "IC-705".into();
+        window.radios[2].serial_port = "COM9".into();
+        window.radios[3].name = "IC-9700".into();
+        window.radios[1].enabled = false;
+        for changed in [1, 2, 3] {
+            mirror_radio_identity(&base, &window.radios[changed]).unwrap();
+        }
+
+        let after = Settings::load(&base);
+        assert_eq!(
+            names(&after),
+            vec![
+                (0, "FTDX10".to_string(), true),
+                (1, "IC-7300".to_string(), false),
+                (2, "IC-705".to_string(), true),
+                (3, "IC-9700".to_string(), true),
+            ]
+        );
+        assert_ne!(
+            after.radios[2].serial_port, "COM9",
+            "a window's CAT config stays in its window"
+        );
+
+        // Re-enabled in a window: the picker offers it again.
+        window.radios[1].enabled = true;
+        mirror_radio_identity(&base, &window.radios[1]).unwrap();
+        assert!(Settings::load(&base).radios[1].enabled);
+    }
+
+    /// ⛔ A rename made in one window survives a later change in another, whose roster still holds
+    /// the old name for that radio: a rename mirrors the one radio it changed, and an add or a
+    /// remove mirrors which radios exist, never their names.
+    #[test]
+    fn a_later_mirror_from_another_window_keeps_an_earlier_rename() {
+        let dir = scratch("roster-clobber");
+        let base = dir.join("settings.json");
+        four_radios().save(&base).unwrap();
+        let mut w3 = four_radios();
+        w3.radios[3].name = "IC-9700".into();
+        mirror_radio_identity(&base, &w3.radios[3]).unwrap();
+        assert_eq!(Settings::load(&base).radios[3].name, "IC-9700");
+
+        let mut w2 = four_radios(); // window r2: radio 3 is still "Radio 4" here
+        w2.radios[2].name = "IC-705".into();
+        mirror_radio_identity(&base, &w2.radios[2]).unwrap();
+        w2.radios[3].enabled = false;
+        w2.add_radio_profile();
+        mirror_roster(&base, &w2.radios).unwrap();
+        let after = Settings::load(&base);
+        assert_eq!(after.radios.len(), 5, "premise: the add reached base");
+        assert_eq!(after.radios[2].name, "IC-705");
+        assert_eq!(
+            after.radios[3].name, "IC-9700",
+            "window r3's rename survives"
+        );
+        assert!(after.radios[3].enabled, "and nobody disabled radio 3");
+    }
+
+    /// A radio window opening takes base's name and enabled flag for the radios other windows
+    /// drive, and keeps its own radio's, and a radio it operates stays enabled.
+    #[test]
+    fn a_radio_window_takes_the_other_radios_names_from_base() {
+        let mut base = four_radios();
+        base.radios[1].name = "IC-9700".into();
+        base.radios[2].name = "Base name for 2".into();
+        base.radios[3].enabled = false;
+        base.radios[0].enabled = false;
+        let mut window = four_radios();
+        window.radios[2].name = "IC-705".into();
+        window.active_radio = 0;
+        adopt_base_identities(&mut window, &base, 2);
+        assert_eq!(
+            names(&window),
+            vec![
+                (0, "FTDX10".to_string(), true),
+                (1, "IC-9700".to_string(), true),
+                (2, "IC-705".to_string(), true),
+                (3, "Radio 4".to_string(), false),
+            ]
+        );
+        // …which the launch does for a radio window, with base as it loaded it.
+        let src = include_str!("lib.rs");
+        let run = &src[src.find("\npub fn run() {").expect("run")..];
+        assert!(run.contains("adopt_base_identities(&mut settings, &base, bound);"));
+    }
+
+    /// ⛔ TX: a window that is still open keeps the name it opened under, so a name it gave up by
+    /// a rename stays taken until it closes. Otherwise a second window could open under the same
+    /// WSJT-X id, and GridTracker's Reply would go to whichever spoke last.
+    #[test]
+    fn a_name_an_open_window_still_sends_under_is_not_taken_again() {
+        let base_dir = config_dir_for(None);
+        let base = base_dir.join("settings.json");
+        let mut station = four_radios();
+        station.radios[0].name = "X".into();
+        station.save(&base).unwrap();
+
+        // Window r0 opens as "Nexus - X" and stays open (it holds its profile's lock).
+        assert_eq!(claim_wsjtx_id(&base_dir, Some("r0"), Some(0)), "Nexus - X");
+        let r0_dir = config_dir_for(Some("r0"));
+        std::fs::create_dir_all(&r0_dir).unwrap();
+        let r0_open = std::fs::File::create(r0_dir.join(".lock")).unwrap();
+        r0_open.try_lock().unwrap();
+        assert!(profile_in_use("r0"), "premise: r0's window is open");
+
+        // Radio 0 renamed while its window still sends "Nexus - X"; radio 1 then takes "X".
+        let mut renamed = four_radios();
+        renamed.radios[0].name = "Y".into();
+        renamed.radios[1].name = "X".into();
+        mirror_radio_identity(&base, &renamed.radios[0]).unwrap();
+        mirror_radio_identity(&base, &renamed.radios[1]).unwrap();
+        assert_eq!(
+            claim_wsjtx_id(&base_dir, Some("r1"), Some(1)),
+            "Nexus - r1",
+            "r0's window still sends as X"
+        );
+
+        // Once r0's window has closed, the name is free.
+        drop(r0_open);
+        assert_eq!(claim_wsjtx_id(&base_dir, Some("r1"), Some(1)), "Nexus - X");
+        assert!(
+            !base_dir.join("wsjtx-ids").join("r0").exists(),
+            "the closed window's record is removed"
+        );
+        assert_eq!(
+            std::fs::read_to_string(base_dir.join("wsjtx-ids").join("r1")).unwrap(),
+            "Nexus - X",
+            "r1's own, for the next window to see"
+        );
+    }
+
+    /// ⛔ TX: a recorded id whose window this computer cannot tell open or closed (its filesystem
+    /// cannot lock) is taken, and kept: sharing an id is the side that cannot be undone, falling
+    /// back to `r<id>` the side that can.
+    #[test]
+    fn a_record_whose_window_cannot_be_told_open_is_taken() {
+        let records = scratch("wsjtx-ids");
+        std::fs::write(records.join("r0"), "Nexus - X").unwrap();
+        std::fs::write(records.join("r2"), "Nexus - Z").unwrap();
+        let open = |p: &str| match p {
+            "r0" => None,
+            _ => Some(false),
+        };
+        assert_eq!(wsjtx_ids_of_open_windows(&records, 1, open), ["Nexus - X"]);
+        assert!(records.join("r0").exists(), "kept");
+        assert!(
+            !records.join("r2").exists(),
+            "a closed window's record goes"
+        );
+    }
+
+    /// ⛔ TX: a second window of a radio another window drives sends no WSJT-X UDP, and says why;
+    /// a window that holds its lock, or cannot tell, sends.
+    #[test]
+    fn a_second_window_of_one_radio_sends_no_wsjtx_udp() {
+        assert!(wsjtx_udp_refusal(ProfileLock::HeldElsewhere).is_some());
+        assert_eq!(wsjtx_udp_refusal(ProfileLock::Held), None);
+        assert_eq!(wsjtx_udp_refusal(ProfileLock::Unknown), None);
+        // The launch keeps what its lock said, before the radio loop's config reads it.
+        let src = include_str!("lib.rs");
+        let run = &src[src.find("\npub fn run() {").expect("run")..];
+        let kept = run
+            .find("let _ = PROFILE_LOCK.set(profile_lock);")
+            .expect("run keeps the lock's outcome");
+        let config = run
+            .find("radio_config_for(&settings,")
+            .expect("run builds the radio loop's config");
+        assert!(kept < config);
+        // …and every radio loop config carries the refusal.
+        let body = &src[src
+            .find("\nfn radio_config_for(")
+            .expect("radio_config_for")..];
+        assert!(body.contains("wsjtx_udp_refused: wsjtx_udp_refusal("));
+    }
+
+    /// ⛔ TX: two windows never send under one WSJT-X id, though each one's roster holds an old
+    /// name for the other's radio. GridTracker takes two windows under one id for one station and
+    /// sends its Reply to whichever spoke last, arming the wrong rig. Each window names itself
+    /// from base, read when it opens, after every rename so far has landed there.
+    #[test]
+    fn two_windows_never_share_a_wsjtx_id() {
+        let dir = scratch("roster-ids");
+        let base = dir.join("settings.json");
+        four_radios().save(&base).unwrap();
+        let id_of = |radio: u32| {
+            wsjtx_id_for(
+                Some(&radio_profile_key(radio)),
+                Some(radio),
+                &roster_names(&base),
+            )
+        };
+        // Both renamed in their own windows (each roster still holds the other's old name).
+        let mut w0 = four_radios();
+        w0.radios[0].name = "IC-905".into();
+        mirror_radio_identity(&base, &w0.radios[0]).unwrap();
+        let first = id_of(0); // window r0 opens now
+        assert_eq!(first, "Nexus - IC-905");
+        let mut w1 = four_radios();
+        w1.radios[1].name = "IC-905".into();
+        mirror_radio_identity(&base, &w1.radios[1]).unwrap();
+        let second = id_of(1); // window r1 opens after its rename
+        assert_ne!(first, second);
+        assert_eq!(second, "Nexus - r1");
+        // Both windows reopened: neither takes the shared name.
+        assert_eq!(
+            (id_of(0), id_of(1)),
+            ("Nexus - r0".into(), "Nexus - r1".into())
+        );
+    }
+
+    /// Base's own operating radio is never switched off by a mirror, the rule
+    /// `Engine::set_radio_enabled` keeps in every window.
+    #[test]
+    fn a_mirror_never_disables_base_s_operating_radio() {
+        let dir = scratch("roster-mirror-active");
+        let base = dir.join("settings.json");
+        four_radios().save(&base).unwrap();
+        let mut window = four_radios();
+        window.active_radio = 2;
+        window.radios[0].enabled = false;
+        mirror_radio_identity(&base, &window.radios[0]).unwrap();
+        let after = Settings::load(&base);
+        assert_eq!(after.active_radio, 0, "premise");
+        assert!(after.radios[0].enabled);
+    }
+
+    /// The two commands that change a radio's identity mirror it, as add and remove do. Source
+    /// scanned: they take Tauri state, and what is pinned is the call.
+    #[test]
+    fn rename_and_enable_mirror_to_base() {
+        let src = include_str!("lib.rs");
+        for sig in ["fn rename_radio(", "fn set_radio_enabled("] {
+            let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
+            let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
+            assert!(
+                body.contains("persist_radio_identity_to_base(radio);")
+                    && !body.contains("persist_roster_to_base("),
+                "{sig} must mirror the radio it changed, and only that one"
+            );
+        }
+    }
+
+    /// ⛔ #558, the stations already hit: a name set in a radio's own window, before renames were
+    /// mirrored, is taken into base once, so the operator does not rename again. Only over a name
+    /// base still holds as `add_radio_profile` gave it, so a name chosen in base is never undone.
+    #[test]
+    fn names_already_set_in_each_radio_s_window_heal_base_once() {
+        let mut base = four_radios();
+        base.radios[0].name = "Old name".into();
+        let own = |id: u32| match id {
+            0 => Some("Not this one".to_string()),
+            1 => Some("IC-7300".to_string()),
+            2 => Some(" IC-705 ".to_string()),
+            3 => Some("IC-9700".to_string()),
+            _ => None,
+        };
+        assert!(heal_radio_names(&mut base, own));
+        assert_eq!(
+            names(&base)
+                .into_iter()
+                .map(|(_, n, _)| n)
+                .collect::<Vec<_>>(),
+            ["Old name", "IC-7300", "IC-705", "IC-9700"]
+        );
+        assert!(!heal_radio_names(&mut base, own), "nothing left to heal");
+        // No window folder, or an empty name there: base keeps its own.
+        let mut base = four_radios();
+        assert!(!heal_radio_names(&mut base, |id| (id == 2).then(String::new)));
+        assert_eq!(base.radios[2].name, "Radio 3");
+    }
+
+    /// The heal reads each radio's own `tempo-r<id>/settings.json`, runs once (a marker in base's
+    /// folder), and saves base only when it changed something.
+    #[test]
+    fn the_heal_reads_each_radio_window_s_file_and_runs_once() {
+        let r2 = config_dir_for(Some("r2"));
+        std::fs::create_dir_all(&r2).unwrap();
+        let mut window = four_radios();
+        window.radios[2].name = "IC-705".into();
+        window.save(&r2.join("settings.json")).unwrap();
+
+        let base_dir = scratch("roster-heal");
+        let mut base = four_radios();
+        let mut saves = 0;
+        heal_radio_names_once(&mut base, &base_dir, |_| {
+            saves += 1;
+            Ok(())
+        });
+        assert_eq!(base.radios[2].name, "IC-705");
+        assert_eq!(base.radios[3].name, "Radio 4", "no r3 folder: unchanged");
+        assert_eq!(saves, 1);
+
+        // Once: a later launch leaves base alone, even with a default name left.
+        let mut again = four_radios();
+        heal_radio_names_once(&mut again, &base_dir, |_| {
+            saves += 1;
+            Ok(())
+        });
+        assert_eq!(again.radios[2].name, "Radio 3");
+        assert_eq!(saves, 1);
+    }
+}
+
+/// Take into base `s` the names already set in each radio's own window (`own(id)`), for a radio
+/// whose base name is still the one `add_radio_profile` gave it ("Radio 3"), so a name chosen in
+/// base is never undone. Before renames were mirrored ([`persist_roster_to_base`]), a radio named
+/// in its window kept that default in base, which the launch picker lists (#558). True when a name
+/// changed.
+fn heal_radio_names(s: &mut Settings, own: impl Fn(u32) -> Option<String>) -> bool {
+    let mut healed = false;
+    for r in s.radios.iter_mut() {
+        let default_name = r
+            .name
+            .strip_prefix("Radio ")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if !default_name {
+            continue;
+        }
+        if let Some(name) = own(r.id).map(|n| n.trim().to_string()) {
+            if !name.is_empty() && name != r.name {
+                r.name = name;
+                healed = true;
+            }
+        }
+    }
+    healed
+}
+
+/// The name radio `id`'s own window (`tempo-r<id>/settings.json`) gives it, read without loading
+/// that window's settings: a load would set aside a file it could not read, in another window's
+/// folder. `None` when the window has no file or does not name the radio.
+fn radio_window_name(id: u32) -> Option<String> {
+    roster_names(&config_dir_for(Some(&radio_profile_key(id))).join("settings.json"))
+        .into_iter()
+        .find(|(r, _)| *r == id)
+        .map(|(_, name)| name)
+}
+
+/// [`heal_radio_names`] from each radio window's file, once per install: a marker beside base's
+/// settings says it has run. After it, renames reach base as they are made. `save` writes the
+/// heal to base's file (at launch, through the writer's read-modify-write, so a radio window's
+/// concurrent mirror is kept); a failed save leaves the marker unwritten, so the next launch tries
+/// again.
+fn heal_radio_names_once(
+    s: &mut Settings,
+    base_dir: &Path,
+    save: impl FnOnce(&Settings) -> std::io::Result<()>,
+) {
+    let marker = base_dir.join("radio-names-healed");
+    if marker.exists() {
+        return;
+    }
+    if heal_radio_names(s, radio_window_name) {
+        if let Err(e) = save(s) {
+            eprintln!("tempo: couldn't save the radio names from their windows: {e}");
+            return;
+        }
+    }
+    let _ = std::fs::create_dir_all(base_dir);
+    if let Err(e) = std::fs::write(&marker, "") {
+        eprintln!("tempo: couldn't note the radio names as taken: {e}");
     }
 }
 
@@ -3852,6 +4633,41 @@ mod picker_radio_hold_tests {
         assert!(!gate.quit());
         gate.hold_or_start(|| false, 8, |i| started.lock().unwrap().push(i));
         assert_eq!(*started.lock().unwrap(), vec![8]);
+    }
+
+    /// The radio loop's WSJT-X sink reports to the Connections log: a failure stands as one line
+    /// until it ends, and the end is said.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn the_wsjtx_sink_reports_to_the_connections_log() {
+        let note = radio_config_for(
+            &tempo_app::settings::Settings::default(),
+            &tempo_app::engine::SpectrumFeed::default(),
+            &std::sync::Arc::new(tempo_audio::rxtap::RxTap::new()),
+            &tempo_app::engine::MeterFeed::default(),
+        )
+        .on_wsjtx_udp
+        .expect("the radio loop is told where to report");
+        let says = |message: &str| {
+            get_connection_log()
+                .iter()
+                .any(|e| e.connector == WSJTX_UDP && e.message == message)
+        };
+        let standing = || {
+            CONN_LOG
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| e.standing && e.connector == WSJTX_UDP)
+                .count()
+        };
+        note(Err("cannot send: first".into()));
+        note(Err("cannot send: second".into()));
+        assert!(says("cannot send: second"));
+        assert_eq!(standing(), 1, "one standing line, the latest");
+        note(Ok("sending to 127.0.0.1:2237 again".into()));
+        assert_eq!(standing(), 0, "the failure no longer stands");
+        assert!(says("sending to 127.0.0.1:2237 again"));
     }
 
     /// A window refused its launch radio (another window runs it) waits; switching it to a free
@@ -5027,6 +5843,177 @@ mod lotw_batch_tests {
                  and both uploaded contacts still in the log are marked"
             );
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// ★ ONE SIGNER ACROSS EVERY WINDOW. Two windows share one log, and each runs its own
+    /// automatic upload: here window B's timer fires while window A's TQSL is still signing.
+    /// Without a lock both batches read the same owed contacts and LoTW received each twice. B is
+    /// refused without starting TQSL, A's batch signs and stamps, and once A is done the lock is
+    /// free again for the next batch.
+    #[test]
+    fn a_second_window_skips_its_lotw_batch_while_another_signs() {
+        let (dir, a, _) = station("lotw-one-signer-a", 2);
+        let (dir_b, b, _) = station("lotw-one-signer-b", 2);
+        let shared = dir.join("shared-data");
+        std::fs::create_dir_all(&shared).unwrap();
+        let mut b_answer = None;
+        let report = lotw_upload_batch_one_signer(&a, LotwPick::Unsent, true, &shared, |_, _| {
+            b_answer = Some(lotw_upload_batch_one_signer(
+                &b,
+                LotwPick::Unsent,
+                true,
+                &shared,
+                |_, _| panic!("window B ran TQSL while window A was signing"),
+            ));
+            Ok((0, String::new()))
+        })
+        .expect("window A's upload ran");
+        assert_eq!((report.dispatched, report.outcome.as_str()), (2, "pending"));
+        assert_eq!(
+            b_answer
+                .expect("window B tried while A signed")
+                .unwrap_err(),
+            LOTW_ANOTHER_WINDOW,
+            "window B skips"
+        );
+        let mut ran = false;
+        let report = lotw_upload_batch_one_signer(&b, LotwPick::Unsent, true, &shared, |_, _| {
+            ran = true;
+            Ok((0, String::new()))
+        })
+        .expect("window B's upload ran once A was done");
+        assert!(
+            ran && report.dispatched == 2,
+            "the lock is released when a batch ends"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(dir_b);
+    }
+
+    /// ★ THE NEXT WINDOW FINDS THE CONTACTS STAMPED THE MOMENT THE FIRST LETS GO. Two windows on
+    /// ONE log, as a station's windows are: window A's automatic upload signs, and its stamps reach
+    /// the store's writer just as the disk stalls. Window B's timer takes the lock the instant A's
+    /// batch ends. A batch that gave the lock up with its stamps still queued let B read the same
+    /// contacts as owed and sign them a second time; A's waits for its stamps to land first.
+    #[test]
+    fn the_next_window_finds_the_contacts_stamped_when_the_first_lets_go() {
+        let (dir, a, _) = station("lotw-one-log", 2);
+        let b = {
+            let opened = tempo_app::logstore::open(
+                &dir.join("log.adi"),
+                std::sync::Arc::new(|_| tempo_core::logbook::sqlite::Resolved::default()),
+                None,
+            )
+            .expect("window B opens the same log");
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.attach_log_store(opened);
+            let mut s = e.settings().clone();
+            s.lotw_station_location = "Home".into();
+            e.apply_settings(s);
+            std::sync::Arc::new(std::sync::Mutex::new(e))
+        };
+        let shared = dir.join("shared-data");
+        std::fs::create_dir_all(&shared).unwrap();
+        let db = tempo_core::logbook::migrate::database_path(&dir.join("log.adi"));
+        let report = lotw_upload_batch_one_signer(&a, LotwPick::Unsent, false, &shared, |_, _| {
+            // The disk stalls as TQSL finishes: the stamps wait at the writer for a moment.
+            let hold = tempo_core::logbook::sqlite::WriteHold::take(&db).expect("stall the store");
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                drop(hold);
+            });
+            Ok((0, String::new()))
+        })
+        .expect("window A's automatic upload ran");
+        assert_eq!((report.dispatched, report.outcome.as_str()), (2, "pending"));
+        let report = lotw_upload_batch_one_signer(&b, LotwPick::Unsent, false, &shared, |_, _| {
+            panic!("window B signed the contacts window A had just signed")
+        })
+        .expect("window B's automatic upload ran");
+        assert_eq!(
+            (report.dispatched, report.outcome.as_str()),
+            (0, "none"),
+            "nothing is owed: A's stamps were on disk before B could read"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The button pressed while this window's own automatic upload signs is refused as already
+    /// running, not as another window's.
+    #[test]
+    fn the_button_during_this_windows_own_upload_says_one_is_already_running() {
+        let (dir, a, _) = station("lotw-own-window", 1);
+        let shared = dir.join("shared-data");
+        std::fs::create_dir_all(&shared).unwrap();
+        let mut pressed = None;
+        lotw_upload_batch_one_signer(&a, LotwPick::Unsent, false, &shared, |_, _| {
+            pressed = Some(lotw_upload_batch_one_signer(
+                &a,
+                LotwPick::Unsent,
+                true,
+                &shared,
+                |_, _| panic!("a second batch ran in the same window"),
+            ));
+            Ok((0, String::new()))
+        })
+        .expect("the automatic upload ran");
+        assert_eq!(
+            pressed.expect("pressed while it signed").unwrap_err(),
+            LOTW_ALREADY_RUNNING
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    const SIGNER_CHILD: &str = "NEXUS_LOTW_SIGNER_CHILD";
+
+    /// ★ A WINDOW THAT DIES MID-BATCH DOES NOT LOCK LOTW OUT. The lock is the operating system's,
+    /// held by the process: another process cannot take it while the holder lives, and the holder
+    /// killed outright — no destructor, no cleanup, as a crash — leaves it free at once. A lock
+    /// FILE that meant "busy" by existing would refuse every later upload, forever.
+    ///
+    /// The holder is this same test binary re-run as a child, which takes the lock and waits.
+    #[test]
+    fn a_crashed_signer_does_not_hold_the_lotw_lock() {
+        if let Some(dir) = std::env::var_os(SIGNER_CHILD) {
+            let dir = PathBuf::from(dir);
+            let held = lotw_signer(&dir).expect("the child takes the lock");
+            assert!(held.is_some(), "control: this filesystem locks");
+            std::fs::write(dir.join("child-holds"), b"").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(120));
+            panic!("the child was not killed");
+        }
+        let dir = test_dirs::root().join("lotw-signer-crash");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "lotw_batch_tests::a_crashed_signer_does_not_hold_the_lotw_lock",
+                "--nocapture",
+            ])
+            .env(SIGNER_CHILD, &dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("re-run this test binary");
+        let start = std::time::Instant::now();
+        while !dir.join("child-holds").exists() {
+            if start.elapsed() > std::time::Duration::from_secs(60) {
+                let _ = child.kill();
+                panic!("the child never took the lock");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            lotw_signer(&dir).is_none(),
+            "another process's batch holds it: this window skips"
+        );
+        child.kill().expect("kill the holder, as a crash");
+        child.wait().expect("reap the holder");
+        assert!(
+            matches!(lotw_signer(&dir), Some(Some(_))),
+            "the dead holder's lock is gone with it"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -18645,7 +19632,10 @@ async fn get_settings(
 /// settings blob only. The logbook is not reachable from here — `log.adi` lives in
 /// `shared_data_dir()`, outside the settings entirely. Credentials live in the OS keychain and are
 /// NOT cleared; `clear_*_password` are the verbs for those, so forgetting them stays a separate,
-/// deliberate act rather than a surprise buried in a reset.
+/// deliberate act rather than a surprise buried in a reset. The one exception: the QRZ Logbook
+/// keys of the station profiles the reset removes go with them
+/// ([`forget_qrz_profile_keys_left_behind`]), or a profile made later under the same id would
+/// upload with a key typed for another call's book.
 #[tauri::command(async)]
 fn reset_settings(
     state: State<'_, SharedEngine>,
@@ -18656,10 +19646,12 @@ fn reset_settings(
     cache: State<'_, PropCache>,
 ) -> Result<AppSnapshot, String> {
     let fresh = factory_settings();
+    let before = engine_lock(&state).settings().clone();
     // The ordinary save path in full — its persistence, its feed handling and the process-global
     // state it resets — but with the ROSTER CONTRACT of a restore. Routing a reset through a form
     // save keeps the engine's live roster, so every radio the dialog promised to erase survives it.
-    apply_and_persist(
+    let engine = state.inner().clone();
+    let snap = apply_and_persist(
         state,
         spots,
         live_paths,
@@ -18668,7 +19660,11 @@ fn reset_settings(
         cache,
         fresh,
         true,
-    )
+    )?;
+    // #503: the reset removes every station profile, so the QRZ keys saved for them go too.
+    let after = engine_lock(&engine).settings().clone();
+    forget_qrz_profile_keys_left_behind(&before, &after, change_keychain);
+    Ok(snap)
 }
 /// The settings a factory reset puts in place ([`reset_settings`]).
 fn factory_settings() -> Settings {
@@ -18725,6 +19721,12 @@ fn set_settings(
     );
     // ...and the stored keys the form carries, read without them or not.
     command_dispatch::keep_the_shacks_secret_settings_while_watched(&shack, &mut settings, watched);
+    // The port identities are never the form's: the shack's, plus whatever the ports this save
+    // names are now, read from this computer's enumeration (nothing is opened), so a port picked
+    // today is followed after tomorrow's renumbering (`Settings::remember_present_ports`).
+    settings.port_identities = shack.port_identities.clone();
+    #[cfg(feature = "radio")]
+    settings.remember_present_ports(&tempo_audio::ports::present_ports());
     let engine = state.inner().clone();
     // A form save: the ENGINE's roster wins, so a stale panel cannot revert a rig just added.
     let snap = apply_and_persist(
@@ -19575,6 +20577,143 @@ mod contest_session_tests {
                 "{key}: the restored profile carries none"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A two-radio station on the store: radio A (0) capped at 30 % digital, radio B (1) at
+    /// `b_digital`, A in use.
+    fn two_capped_radios(engine: &SharedEngine, b_digital: Option<f32>) {
+        let b = engine_lock(engine).add_radio();
+        assert_eq!(b, 1, "premise: radio B is id 1");
+        let mut s = engine_lock(engine).settings().clone();
+        s.active_radio = 0;
+        s.max_power_digital = Some(0.3);
+        s.radios[0].max_power_digital = Some(0.3);
+        s.radios[1].max_power_digital = b_digital;
+        engine_lock(engine).apply_restored_settings(s);
+    }
+
+    /// Each radio's digital cap, by id, and the flat (in force) one.
+    fn digital_caps(engine: &SharedEngine) -> (Vec<(u32, Option<f32>)>, Option<f32>) {
+        let e = engine_lock(engine);
+        let s = e.settings();
+        (
+            s.radios
+                .iter()
+                .map(|r| (r.id, r.max_power_digital))
+                .collect(),
+            s.max_power_digital,
+        )
+    }
+
+    /// ⛔ A BACKUP NEVER RAISES A RADIO'S POWER CAP. The caps are each radio's own, inside the
+    /// bundle's radio list: a file that lifts radio B's digital cap to 100 % restores everything
+    /// else and keeps B's cap (and A's) as the station has them.
+    #[test]
+    fn a_restore_never_raises_a_radios_own_power_cap() {
+        let (dir, engine) = super::durable_command_tests::engine_on_store("restore-radio-caps", 0);
+        let station_ui = with_station_paths_set(&engine, "C:\\Shack");
+        two_capped_radios(&engine, Some(0.2));
+        let text = settings_bundle(&engine, station_ui.clone(), None).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["settings"]["mycall"] = serde_json::json!("W9NEW");
+        for r in v["settings"]["radios"].as_array_mut().unwrap() {
+            r["maxPowerDigital"] = serde_json::json!(1.0);
+            r["maxPowerPhone"] = serde_json::json!(1.0);
+        }
+        restore_settings_bundle(
+            &engine,
+            v.to_string(),
+            || station_ui.clone(),
+            |_| true,
+            no_key_change,
+        )
+        .unwrap();
+        assert_eq!(
+            engine_lock(&engine).settings().mycall,
+            "W9NEW",
+            "the rest lands"
+        );
+        assert_eq!(
+            digital_caps(&engine),
+            (vec![(0, Some(0.3)), (1, Some(0.2))], Some(0.3)),
+            "each radio keeps its own cap, and A's is in force"
+        );
+        assert_eq!(
+            engine_lock(&engine).settings().radios[1].max_power_phone,
+            None,
+            "B's phone cap stays as the station has it (none), not the file's"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ A RADIO THE STATION DOES NOT HAVE TAKES THE STRICTER CAP: the backup's own, or the one in
+    /// force at the station now, whichever is lower (no cap counts as none). A file radio at 10 %
+    /// lands at 10 % where 20 % is in force, and one at 50 % at the 20 % in force.
+    #[test]
+    fn a_restored_radio_the_station_lacks_takes_the_stricter_cap() {
+        let (dir, engine) =
+            super::durable_command_tests::engine_on_store("restore-new-radio-caps", 0);
+        let station_ui = with_station_paths_set(&engine, "C:\\Shack");
+        two_capped_radios(&engine, Some(0.2));
+        engine_lock(&engine).set_active_radio(1);
+        assert_eq!(digital_caps(&engine).1, Some(0.2), "premise: 20 % in force");
+        let text = settings_bundle(&engine, station_ui.clone(), None).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let template = v["settings"]["radios"][1].clone();
+        for (id, cap, port) in [(7, 0.1, 4597), (8, 0.5, 4598)] {
+            let mut r = template.clone();
+            r["id"] = serde_json::json!(id);
+            r["name"] = serde_json::json!(format!("Radio {id}"));
+            r["rigctldPort"] = serde_json::json!(port);
+            r["maxPowerDigital"] = serde_json::json!(cap);
+            v["settings"]["radios"].as_array_mut().unwrap().push(r);
+        }
+        restore_settings_bundle(
+            &engine,
+            v.to_string(),
+            || station_ui.clone(),
+            |_| true,
+            no_key_change,
+        )
+        .unwrap();
+        let caps = digital_caps(&engine).0;
+        assert_eq!(
+            caps.iter()
+                .filter(|(id, _)| *id >= 7)
+                .copied()
+                .collect::<Vec<_>>(),
+            vec![(7, Some(0.1)), (8, Some(0.2))],
+            "the stricter of the file's cap and the one in force"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ A BACKUP TAKEN ON ONE RADIO, RESTORED WHILE ANOTHER IS IN USE, KEEPS EACH RADIO'S CAP. The
+    /// backup was taken on radio A (30 %); the station has since switched to radio B (no cap). The
+    /// restore lands on the backup's radio, A: A keeps 30 %, never B's "no cap", and B keeps none.
+    #[test]
+    fn a_restore_while_another_radio_is_in_use_keeps_each_radios_cap() {
+        let (dir, engine) =
+            super::durable_command_tests::engine_on_store("restore-switched-caps", 0);
+        let station_ui = with_station_paths_set(&engine, "C:\\Shack");
+        two_capped_radios(&engine, None);
+        let text = settings_bundle(&engine, station_ui.clone(), None).unwrap();
+        engine_lock(&engine).set_active_radio(1);
+        assert_eq!(digital_caps(&engine).1, None, "premise: on B, uncapped");
+        restore_settings_bundle(
+            &engine,
+            text,
+            || station_ui.clone(),
+            |_| true,
+            no_key_change,
+        )
+        .unwrap();
+        assert_eq!(
+            digital_caps(&engine),
+            (vec![(0, Some(0.3)), (1, None)], Some(0.3)),
+            "A keeps its 30 %, in force on A; B keeps none"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -23260,6 +24399,81 @@ fn settings_from_bundle(
     Ok(settings)
 }
 
+/// ⛔ A restore never sets a power cap ([`STATION_TX_SAFETY`]), and the caps are each radio's own,
+/// inside the bundle's radio list as well as on its flat fields. So each radio the bundle brings
+/// takes the station's caps for the radio with its id (the live radio's from the station's flat
+/// fields, which an unsaved edit may have lowered), a radio the station does not have takes the
+/// stricter of its own caps and those in force now (most restrictive wins), and the bundle's flat
+/// caps are its own radio's: `apply_restored_settings`
+/// folds the flat fields into the bundle's radio, which need not be the station's live one.
+fn keep_the_stations_power_caps(
+    settings: &mut tempo_app::settings::Settings,
+    own: &tempo_app::settings::Settings,
+) {
+    // A radio from an older file has no fields of its own yet: give it them first, so the caps
+    // set here are not filled over from the bundle's flat fields afterwards.
+    settings.ensure_radio_profiles();
+    let flat = |s: &tempo_app::settings::Settings| {
+        (
+            s.max_power_phone,
+            s.max_power_cw,
+            s.max_power_digital,
+            s.max_power_am,
+        )
+    };
+    // The lower of two caps; no cap is none at all, so the other wins.
+    let stricter = |a: Option<f32>, b: Option<f32>| match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, None) => a,
+        (None, b) => b,
+    };
+    for r in settings.radios.iter_mut() {
+        let caps = match own.radios.iter().find(|p| p.id == r.id) {
+            Some(_) if r.id == own.active_radio => flat(own),
+            Some(p) => (
+                p.max_power_phone,
+                p.max_power_cw,
+                p.max_power_digital,
+                p.max_power_am,
+            ),
+            // A radio the station does not have: the most restrictive of the backup's own cap and
+            // the one in force at the station now.
+            None => {
+                let now = flat(own);
+                (
+                    stricter(r.max_power_phone, now.0),
+                    stricter(r.max_power_cw, now.1),
+                    stricter(r.max_power_digital, now.2),
+                    stricter(r.max_power_am, now.3),
+                )
+            }
+        };
+        (
+            r.max_power_phone,
+            r.max_power_cw,
+            r.max_power_digital,
+            r.max_power_am,
+        ) = caps;
+    }
+    if let Some(r) = settings
+        .radios
+        .iter()
+        .find(|r| r.id == settings.active_radio)
+    {
+        (
+            settings.max_power_phone,
+            settings.max_power_cw,
+            settings.max_power_digital,
+            settings.max_power_am,
+        ) = (
+            r.max_power_phone,
+            r.max_power_cw,
+            r.max_power_digital,
+            r.max_power_am,
+        );
+    }
+}
+
 /// Restore a bundle written by [`export_settings_bundle`] (#28 item 4).
 ///
 /// Refuses anything that is not one of ours, by name and by schema, rather than trying its best
@@ -23405,7 +24619,9 @@ fn keep_the_stations_profile_keys(
 /// change to the keychain ([`change_keychain`]): a restore that points Cloudlog or an
 /// Icom network radio at another address than the station's, or drops an Icom network radio,
 /// removes the key kept for it, in the hold that lands the restore ([`forget_moved_keys`]);
-/// whether it holds a key is asked before that hold. A restore while the radio is keyed is
+/// whether it holds a key is asked before that hold. The QRZ Logbook key of a station profile
+/// the restore drops or gives another call goes in the same hold
+/// ([`forget_qrz_profile_keys_left_behind`]). A restore while the radio is keyed is
 /// refused ([`tempo_app::engine::RESTORE_ON_AIR`]), and nothing changes.
 fn restore_settings_bundle(
     engine: &SharedEngine,
@@ -23439,6 +24655,7 @@ fn restore_settings_bundle(
     keep_the_stations_paths(&mut v, &station, || station_ui.clone());
     keep_the_stations_profile_keys(&mut v, &station_ui);
     let mut settings = settings_from_bundle(v.get("settings").cloned().unwrap_or_default())?;
+    keep_the_stations_power_caps(&mut settings, &own);
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as
     // it is. A backup an earlier build of that change wrote may carry one in its settings: it
     // fills a service that has none beside the log, once the restore has gone through.
@@ -23530,6 +24747,8 @@ fn restore_settings_bundle(
             // In the keychain now: nothing left waiting to move there.
             eng.forget_pending_cloudlog_key();
         }
+        // #503: the QRZ keys of the station profiles the restore removes, or gives another call.
+        forget_qrz_profile_keys_left_behind(&own, eng.settings(), &mut keychain);
         // What waits for the operator now: what waited before, less every key removed or
         // replaced here, and each saved key for an address this station had none for (asked
         // before the hold, above).
@@ -30563,6 +31782,10 @@ fn rename_radio(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: rename_radio save failed: {e}")
     });
+    // …and into the base config, or the launch picker keeps the old name.
+    if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
+        persist_radio_identity_to_base(radio);
+    }
     Ok(eng.snapshot())
 }
 
@@ -30585,6 +31808,10 @@ fn set_radio_enabled(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_radio_enabled save failed: {e}")
     });
+    // …and into the base config, or the launch picker offers a disabled radio, or hides one.
+    if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
+        persist_radio_identity_to_base(radio);
+    }
     Ok(eng.snapshot())
 }
 
@@ -30756,17 +31983,103 @@ fn save_station_profile_on(
 
 /// Remove one "My station" profile. Home and the profile the station is on stay. Returns the
 /// snapshot.
+///
+/// #503: the profile's own QRZ Logbook key goes from the keychain with it, so a profile made
+/// later with the same id never uploads into this one's book.
 #[tauri::command(async)]
 fn remove_station_profile(
     state: State<'_, SharedEngine>,
     id: String,
 ) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    eng.remove_station_profile(&id)?;
+    let forgot = remove_station_profile_on(&state, &id, &|id| {
+        clear_keychain_entry(&qrz_logbook_profile_keychain(id)?)
+    })?;
+    let eng = engine_lock(&state);
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: remove_station_profile save failed: {e}")
     });
+    forgot.map_err(|e| format!("The profile is removed, but not its QRZ Logbook key: {e}"))?;
     Ok(eng.snapshot())
+}
+
+/// [`remove_station_profile`]'s body, with the profile's own keychain entries removed by `forget`
+/// (handed the profile id) once the profile is gone. A removal that is refused forgets nothing.
+/// `Ok` carries whether the forgetting worked: the profile is gone either way, and is saved.
+fn remove_station_profile_on(
+    engine: &SharedEngine,
+    id: &str,
+    forget: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Result<(), String>, String> {
+    engine_lock(engine).remove_station_profile(id)?;
+    let forgot = forget(id);
+    forget_qrz_book_owner();
+    Ok(forgot)
+}
+
+/// #503: store (or, if empty, clear) station profile `id`'s own QRZ Logbook API key in the OS
+/// keychain. Write-only, like the station-wide key ([`set_qrz_logbook_key`]); never in the
+/// settings file. While the station is on that profile its contacts go up with this key; a
+/// profile with none uses the station-wide key. Unlike the station-wide key, saving one does not
+/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Services.
+#[tauri::command(async)]
+fn set_station_profile_qrz_key(
+    state: State<'_, SharedEngine>,
+    id: String,
+    key: String,
+) -> Result<(), String> {
+    set_station_profile_qrz_key_on(&state, &id, &key, &|id, key| {
+        let entry = qrz_logbook_profile_keychain(id)?;
+        match key {
+            Some(key) => entry
+                .set_password(key)
+                .map_err(|e| format!("couldn't save to the system keychain: {e}")),
+            None => clear_keychain_entry(&entry),
+        }
+    })
+}
+
+/// Writes a station profile's QRZ Logbook key (the profile id, and the key or `None` to clear it).
+type ProfileKeyWrite<'a> = dyn Fn(&str, Option<&str>) -> Result<(), String> + 'a;
+
+/// [`set_station_profile_qrz_key`]'s body, with the keychain reached through `write` (the
+/// profile id, and the key or `None` to clear it). Refused, with nothing written, for an id that
+/// names no profile.
+fn set_station_profile_qrz_key_on(
+    engine: &SharedEngine,
+    id: &str,
+    key: &str,
+    write: &ProfileKeyWrite<'_>,
+) -> Result<(), String> {
+    if !engine_lock(engine)
+        .settings()
+        .station_profiles
+        .iter()
+        .any(|p| p.id == id)
+    {
+        return Err("No such station profile.".into());
+    }
+    let key = entered_credential(key); // #224
+    write(id, Some(key).filter(|k| !k.is_empty()))?;
+    // #291: a different key can unlock a different book.
+    forget_qrz_book_owner();
+    conn_log(
+        "QRZ Logbook",
+        "info",
+        if key.is_empty() {
+            "a station profile's API key cleared from the OS keychain"
+        } else {
+            "a station profile's API key saved to the OS keychain"
+        },
+    );
+    Ok(())
+}
+
+/// #503: whether station profile `id` has its own QRZ Logbook key stored. Says yes or no, never
+/// anything of the key.
+#[tauri::command(async)]
+fn station_profile_qrz_key_stored(id: String) -> Result<bool, String> {
+    login_stored(&qrz_logbook_profile_keychain(&id)?)
+        .map_err(|e| format!("couldn't read the system keychain: {e}"))
 }
 
 /// The first-run wizard's experience answer (also Settings ▸ Station ▸ Your experience), and the
@@ -31034,8 +32347,14 @@ fn atu_bypass(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
 }
 
 /// Stop transmitting now: drop any queued frames and clear the TX indicator.
+///
+/// ⛔ COUNTED BEFORE THE ENGINE'S LOCK IS ASKED FOR: the radio loop holds it through an over's
+/// key-time CAT (Split Operation's writes, seconds on a slow radio), and reads the count between
+/// those writes and just before the key, so the stop keys nothing instead of landing after the
+/// key (`tempo_app::engine::StopTx`). The halt itself follows under the lock.
 #[tauri::command(async)]
 fn halt_tx(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+    tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
     Ok(eng.snapshot())
@@ -31161,6 +32480,22 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
             };
             return Ok(cat_test_timeout(detail, audio_error));
         };
+        // A CAT port that is not on this computer is the answer: said first, with the ports that
+        // are here, and with nothing to sweep (`port_follow::cat_port_not_here`). Asked only of a
+        // failed test; the enumeration opens no port.
+        let port_gone = if ok == Some(false) {
+            let s = engine_lock(&state).settings().clone();
+            tempo_app::settings::port_follow::cat_port_not_here(
+                &s,
+                &tempo_audio::ports::present_ports(),
+                |p| cfg!(unix) && p.starts_with('/') && std::path::Path::new(p).exists(),
+            )
+        } else {
+            None
+        };
+        if let Some(words) = &port_gone {
+            detail = format!("{words} {detail}");
+        }
         let ladder = {
             let eng = engine_lock(&state);
             let s = eng.settings();
@@ -31195,6 +32530,9 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
                         .unwrap_or("The rig")
                         .to_string(),
                     s.icom_native_cat,
+                    // The operator's CI-V address for this radio (#528): the address the daemon
+                    // talks on, so it is the one the sweep asks at.
+                    tempo_app::settings::civ_addr_override(&s.civ_addr),
                 )
             });
             ladder
@@ -31203,15 +32541,18 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
         // transmitter) is not a fault to sweep: the refusal is the answer, and a sweep would
         // open the very port the refusal kept shut, then replace the sentence with a verdict.
         // `refused` is the radio loop's typed flag, never a match on the words.
-        if ok == Some(false) && !refused {
+        if ok == Some(false) && !refused && port_gone.is_none() {
             // A sweep whose rungs could not hold RTS unkeyed on an RTS-keyed port is not run:
             // the probe's own failure stands, with the reason. Asked before the port is taken.
-            let sweep_refused = ladder.as_ref().and_then(|(_, _, rig_model, gate, _, _)| {
-                tempo_audio::baud_ladder::sweep_refusal(*rig_model, *gate)
-            });
+            let sweep_refused = ladder
+                .as_ref()
+                .and_then(|(_, _, rig_model, gate, _, _, _)| {
+                    tempo_audio::baud_ladder::sweep_refusal(*rig_model, *gate)
+                });
             if let Some(why) = sweep_refused {
                 detail = format!("{detail} {why}");
-            } else if let Some((port, baud, rig_model, gate, model_name, native)) = ladder {
+            } else if let Some((port, baud, rig_model, gate, model_name, native, civ_set)) = ladder
+            {
                 // Ask the loop to release the serial port (our own daemon holds it even
                 // when the rig is mute), wait for the ack, then probe. Always release —
                 // the loop rebuilds CAT at the configured settings either way, and the
@@ -31246,17 +32587,20 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
                     let report = tauri::async_runtime::spawn_blocking(move || {
                         use tempo_audio::baud_ladder::{self as bl, LadderKind};
                         match bl::ladder_kind(rig_model) {
-                            LadderKind::Civ { addr } => bl::compose_ladder_message(
-                                &bl::run(&port, baud, addr, gate),
-                                &model_name,
-                                addr,
-                                native,
-                                bl::dual_com_ports(rig_model),
-                                // Platform as data (the rigctld_launch_failed_for
-                                // discipline): the no-answer walkthroughs talk Device
-                                // Manager on Windows and /dev/cu.* on a Mac.
-                                cfg!(target_os = "macos"),
-                            ),
+                            LadderKind::Civ { addr } => {
+                                let addr = civ_set.unwrap_or(addr);
+                                bl::compose_ladder_message(
+                                    &bl::run(&port, baud, addr, gate),
+                                    &model_name,
+                                    addr,
+                                    native,
+                                    bl::dual_com_ports(rig_model),
+                                    // Platform as data (the rigctld_launch_failed_for
+                                    // discipline): the no-answer walkthroughs talk Device
+                                    // Manager on Windows and /dev/cu.* on a Mac.
+                                    cfg!(target_os = "macos"),
+                                )
+                            }
                             LadderKind::Hamlib { caps } => bl::compose_hamlib_ladder_message(
                                 &bl::run_hamlib(&port, baud, rig_model, gate, &caps),
                                 &model_name,
@@ -35794,13 +37138,13 @@ struct QrzAccess {
 /// ([`sync_qrz_since`]), and the Settings call.
 fn qrz_access(engine: &SharedEngine) -> Result<QrzAccess, String> {
     let owncall = engine_lock(engine).settings().mycall.trim().to_string();
-    let key = qrz_logbook_keychain()?.get_password().map_err(|_| {
+    let key = qrz_logbook_key(engine)?.ok_or_else(|| {
         "No QRZ Logbook API key stored — this is the per-logbook key from logbook.qrz.com \
          (Settings ▸ Services ▸ Confirmations ▸ QRZ), not your QRZ password."
             .to_string()
     })?;
     Ok(QrzAccess {
-        key,
+        key: key.key,
         owncall: Some(owncall).filter(|c| !c.is_empty()),
     })
 }
@@ -38847,7 +40191,17 @@ fn credentials_status(
     // revision (`log_folds::upload_health_kept`): the panel polls every 5 s, and an unchanged
     // log is not read again.
     #[allow(clippy::type_complexity)]
-    let (lotw_user, eqsl_user, qrz_user, clublog_email, mycall, clublog_key, cloudlog_url, toggles) = {
+    let (
+        lotw_user,
+        eqsl_user,
+        qrz_user,
+        clublog_email,
+        mycall,
+        clublog_key,
+        cloudlog_url,
+        toggles,
+        profile,
+    ) = {
         let eng = engine_lock(engine);
         let st = eng.settings();
         (
@@ -38873,6 +40227,8 @@ fn credentials_status(
                 st.wrl_upload,
                 st.cloudlog_upload && !st.cloudlog_url.trim().is_empty(),
             ),
+            // #503: the profile the station is on, whose own QRZ Logbook key goes first.
+            st.active_station_profile().map(|p| p.id.clone()),
         )
     };
     let health = log_folds::upload_health_kept(engine, tallies)?;
@@ -38938,7 +40294,11 @@ fn credentials_status(
         CredStatus {
             id: "qrz-logbook".into(),
             connector: "QRZ Logbook".into(),
-            stored: has(QRZ_LOGBOOK_KEYCHAIN_USER),
+            // The key uploads use now: the profile's own, or the station-wide one (#503).
+            stored: profile
+                .as_deref()
+                .is_some_and(|id| has(&qrz_logbook_profile_user(id)))
+                || has(QRZ_LOGBOOK_KEYCHAIN_USER),
             identity: qrz_user,
             uploads: true,
             enabled: qrz_book_on,
@@ -39100,6 +40460,166 @@ fn qrz_keychain() -> Result<keyring::Entry, String> {
 fn qrz_logbook_keychain() -> Result<keyring::Entry, String> {
     keyring::Entry::new(LOTW_KEYCHAIN_SERVICE, QRZ_LOGBOOK_KEYCHAIN_USER)
         .map_err(|e| format!("couldn't open the system keychain: {e}"))
+}
+
+/// #503: the keychain user a station profile's own QRZ Logbook API key is kept under, beside the
+/// station-wide one ([`QRZ_LOGBOOK_KEYCHAIN_USER`]). Keyed by the profile's id, which stays the
+/// same while the profile exists; removing the profile removes the entry
+/// ([`remove_station_profile`]). The key itself is never in the settings file, the profile or a
+/// backup: only in the keychain.
+fn qrz_logbook_profile_user(profile_id: &str) -> String {
+    format!("{QRZ_LOGBOOK_KEYCHAIN_USER}.{profile_id}")
+}
+
+fn qrz_logbook_profile_keychain(profile_id: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(LOTW_KEYCHAIN_SERVICE, &qrz_logbook_profile_user(profile_id))
+        .map_err(|e| format!("couldn't open the system keychain: {e}"))
+}
+
+/// The QRZ Logbook API key the station uses now, and the keychain user it is kept under (the
+/// book owner learned for it is kept against that user, [`QRZ_BOOK_OWNER`]).
+///
+/// ⛔ `key` is a secret: it goes into a request body and to nothing else — never to `conn_log`,
+/// never into an error, never into a stamp.
+struct QrzBookKey {
+    user: String,
+    key: String,
+}
+
+/// #503: which QRZ Logbook key, in order: the own key of the first of `profiles` that has one,
+/// else the station-wide key, so a station that never set a profile key goes on exactly as before. `read` answers a keychain user's key, `Ok(None)` for the
+/// keychain's genuine "no entry"; `Ok(None)` here means no key at all.
+///
+/// ⛔ A profile entry that cannot be read (a locked keychain, a value that is not text) is an
+/// error, never a fall back to the station-wide key: that key may open another call's book, and
+/// sending the profile's contacts there is the bug this exists to end.
+fn pick_qrz_logbook_key(
+    profiles: &[String],
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Result<Option<QrzBookKey>, String> {
+    for user in profiles
+        .iter()
+        .map(|id| qrz_logbook_profile_user(id))
+        .chain([QRZ_LOGBOOK_KEYCHAIN_USER.to_string()])
+    {
+        if let Some(key) = read(&user)? {
+            return Ok(Some(QrzBookKey { user, key }));
+        }
+    }
+    Ok(None)
+}
+
+/// One keychain user's secret: `Ok(None)` only for the keychain's genuine "no entry".
+fn read_keychain_secret(user: &str) -> Result<Option<String>, String> {
+    let entry = keyring::Entry::new(LOTW_KEYCHAIN_SERVICE, user)
+        .map_err(|e| format!("couldn't open the system keychain: {e}"))?;
+    match entry.get_password() {
+        Ok(key) => Ok(Some(key)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("couldn't read the system keychain: {e}")),
+    }
+}
+
+/// The station profile the station is on, when it has profiles: whose QRZ key is used.
+fn active_station_profile_id(engine: &SharedEngine) -> Option<String> {
+    engine_lock(engine)
+        .settings()
+        .active_station_profile()
+        .map(|p| p.id.clone())
+}
+
+/// [`pick_qrz_logbook_key`] for the profile the station is on, from the OS keychain. `Ok(None)`
+/// when there is no key; each caller says so in its own words.
+fn qrz_logbook_key(engine: &SharedEngine) -> Result<Option<QrzBookKey>, String> {
+    pick_qrz_logbook_key(
+        active_station_profile_id(engine).as_slice(),
+        &read_keychain_secret,
+    )
+}
+
+/// #503: the call a station profile logs under now: the station's own call (`mycall`) for the
+/// profile the station is on, whose stored copy may not have caught up with it, else its own.
+fn station_profile_call<'a>(
+    settings: &'a Settings,
+    profile: &'a tempo_app::settings::StationProfile,
+) -> &'a str {
+    if profile.id == settings.active_station_profile {
+        settings.mycall.trim()
+    } else {
+        profile.call.trim()
+    }
+}
+
+/// #503: the call contact `record` goes up to QRZ under (its STATION_CALLSIGN, else the station's
+/// call now) and the station profiles whose QRZ key it goes up with, for [`pick_qrz_logbook_key`]:
+/// the profiles it was LOGGED under, those with that call, never simply the one the station is on
+/// when the upload runs, or a retry, the catch-up sweep or a resend after a switch would put it
+/// into another call's book. A contact with no STATION_CALLSIGN went up under the station's call,
+/// so the profile the station is on. Two profiles with the same call: the one the station is on
+/// first, then the others in the order they are listed (the first with a key of its own is
+/// used). A call no profile has: none, so the station-wide key.
+fn qrz_push_call_and_profiles(settings: &Settings, record: &LoggedQso) -> (String, Vec<String>) {
+    let station_call = record
+        .station_callsign
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| settings.mycall.trim().to_string());
+    let mut logged_under: Vec<&tempo_app::settings::StationProfile> = settings
+        .station_profiles
+        .iter()
+        .filter(|p| station_profile_call(settings, p).eq_ignore_ascii_case(&station_call))
+        .collect();
+    // Stable: the profile the station is on first, the rest as listed.
+    logged_under.sort_by_key(|p| p.id != settings.active_station_profile);
+    let profiles = logged_under.into_iter().map(|p| p.id.clone()).collect();
+    (station_call, profiles)
+}
+
+/// #503: the station profiles whose QRZ Logbook key a change of the whole settings from `before`
+/// to `after` (a reset, a restored backup) leaves without the profile it was saved for: the
+/// profile is gone, or the profile of that id now logs under another call. A profile made later
+/// takes the first free id (`next_station_profile_id`), which can be one of these, and must never
+/// inherit a key typed for another call's book.
+fn qrz_profile_keys_left_behind(before: &Settings, after: &Settings) -> Vec<String> {
+    before
+        .station_profiles
+        .iter()
+        .filter(|old| {
+            after
+                .station_profiles
+                .iter()
+                .find(|p| p.id == old.id)
+                .is_none_or(|new| {
+                    !station_profile_call(after, new)
+                        .eq_ignore_ascii_case(station_profile_call(before, old))
+                })
+        })
+        .map(|p| p.id.clone())
+        .collect()
+}
+
+/// Remove the keys [`qrz_profile_keys_left_behind`] names through `keychain`
+/// ([`change_keychain`]); a key that cannot be removed is said in the Connections log.
+fn forget_qrz_profile_keys_left_behind(
+    before: &Settings,
+    after: &Settings,
+    mut keychain: impl FnMut(KeychainChange) -> Result<bool, String>,
+) {
+    for id in qrz_profile_keys_left_behind(before, after) {
+        if let Err(e) = keychain(KeychainChange::Forget(&qrz_logbook_profile_user(&id))) {
+            conn_log(
+                "QRZ Logbook",
+                "error",
+                format!(
+                    "The QRZ Logbook key of a station profile that is gone could not be removed \
+                     from the system keychain ({e}). A profile made later could take it over: \
+                     check the key of each new profile."
+                ),
+            );
+        }
+    }
 }
 
 fn hamqth_keychain() -> Result<keyring::Entry, String> {
@@ -39956,8 +41476,7 @@ fn set_qrz_logbook_key(
     let entry = qrz_logbook_keychain()?;
     // #291: a different key can unlock a different book, so the owner learned for the old one
     // (and whether this session already asked) no longer applies.
-    *QRZ_BOOK_OWNER.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    QRZ_BOOK_OWNER_ASKED.store(false, std::sync::atomic::Ordering::Relaxed);
+    forget_qrz_book_owner();
     if key.is_empty() {
         clear_keychain_entry(&entry)?;
         conn_log(
@@ -40771,12 +42290,85 @@ impl LotwPick {
 /// runs the SAME code the button does rather than a parallel copy that drifts from it.
 /// Plain sync: nothing in here awaits — the command above was only ever `async` for the
 /// `State` lifetime.
+///
+/// One signer at a time across every Nexus window: the batch runs only while this process holds
+/// the LoTW signer lock beside the shared log ([`lotw_signer`]), and is refused with
+/// [`LOTW_ANOTHER_WINDOW`] while another window's batch runs.
 fn lotw_upload_batch(
     state: &SharedEngine,
     pick: LotwPick,
     wait: bool,
 ) -> Result<UploadReportDto, String> {
-    lotw_upload_batch_with(state, pick, wait, run_tqsl)
+    lotw_upload_batch_one_signer(state, pick, wait, &shared_data_dir(), run_tqsl)
+}
+
+/// [`lotw_upload_batch_with`] under the signer lock in `data_dir`, the folder that holds the one
+/// logbook every window shares.
+///
+/// Every window of a station runs its own automatic-upload timer over that ONE log, and the
+/// Logbook's button can start a batch in any of them. Two batches at once read the same owed
+/// contacts, so TQSL signed and LoTW received each of them twice. The lock is taken before the
+/// owed contacts are read and held until their stamps are in the database on disk (each run
+/// waits for them, [`lotw_sign_run`]), so a second batch, started while the first runs, is
+/// refused, and one started after it finds them stamped.
+///
+/// Refused with [`LOTW_ALREADY_RUNNING`] when the batch holding the lock is this window's own
+/// (its timer's, while the button is pressed), and [`LOTW_ANOTHER_WINDOW`] otherwise.
+fn lotw_upload_batch_one_signer(
+    state: &SharedEngine,
+    pick: LotwPick,
+    wait: bool,
+    data_dir: &Path,
+    tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
+) -> Result<UploadReportDto, String> {
+    let Some(_signer) = lotw_signer(data_dir) else {
+        return Err(if engine_lock(state).lotw_batch_running() {
+            LOTW_ALREADY_RUNNING
+        } else {
+            LOTW_ANOTHER_WINDOW
+        }
+        .into());
+    };
+    lotw_upload_batch_with(state, pick, wait, tqsl)
+}
+
+/// The lock file beside the shared log that one LoTW batch at a time holds.
+const LOTW_SIGNER_LOCK: &str = ".lotw-upload.lock";
+
+/// Why a LoTW upload does not start: this window is uploading to LoTW already (its automatic
+/// upload, when the button is pressed).
+const LOTW_ALREADY_RUNNING: &str = "An upload to LoTW is already running. Try again when it \
+     finishes.";
+
+/// Why a LoTW upload does not start: another Nexus window is uploading the same log now.
+const LOTW_ANOTHER_WINDOW: &str = "Another Nexus window is uploading this log to LoTW right now. \
+     Try again when it finishes.";
+
+/// Take the LoTW signer lock in `data_dir`: `None` while another batch holds it, in this window
+/// or another; otherwise `Some` of the held lock (`Some(None)` where there is no lock to hold —
+/// see fail-open below). The lock is the operating system's advisory lock on [`LOTW_SIGNER_LOCK`], held by
+/// the returned `File` and released when it drops — and by the operating system when the process
+/// ends, a crash included, so a window that dies mid-batch never leaves the next one locked out.
+/// The file itself stays; it is only ever the thing locked.
+///
+/// Fail-open, as the profile lock is ([`hold_profile_lock`]): a folder where the file cannot be
+/// made, or a filesystem with no locking, lets the batch run as it did before this lock existed,
+/// rather than stopping every upload.
+fn lotw_signer(data_dir: &Path) -> Option<Option<std::fs::File>> {
+    let file = match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data_dir.join(LOTW_SIGNER_LOCK))
+    {
+        Ok(f) => f,
+        Err(_) => return Some(None),
+    };
+    match file.try_lock() {
+        Ok(()) => Some(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => None,
+        Err(std::fs::TryLockError::Error(_)) => Some(None),
+    }
 }
 
 /// [`lotw_upload_batch`], with TQSL named: `tqsl` runs it once over a batch file, to
@@ -41183,14 +42775,15 @@ fn lotw_sign_run(
                     ),
                 );
             }
-            // The Logbook button waits for the stamps to reach the disk; the six-hourly
-            // automatic batch does not (a stamp it loses is re-derived by the next echo).
-            // TQSL has answered by now (signed and sent, or refused), whatever the wait answers.
-            let unconfirmed = if wait {
-                durable.wait(tempo_app::logstore::DURABLE_WAIT).err()
-            } else {
-                None
-            };
+            // Both wait for the stamps to reach the database, bounded, before the batch ends and
+            // gives up the signer lock (`lotw_upload_batch_one_signer`): `stamp` only hands them
+            // to the store's writer, and another window that took the lock before they landed
+            // read these contacts as still owed and signed them again. Only the Logbook button
+            // reports a stamp that did not land; the automatic batch leaves it to its next
+            // round, which finds the contact still owed. TQSL has answered by now (signed and
+            // sent, or refused), whatever the wait answers.
+            let landed = durable.wait(tempo_app::logstore::DURABLE_WAIT);
+            let unconfirmed = if wait { landed.err() } else { None };
             // ⛔ THE LINE THAT MAKES THE STAMP'S OWN SENTENCE TRUE.
             //
             // `UploadDetail`'s sentences tell the operator the service's own wording "was in
@@ -41785,13 +43378,12 @@ fn sync_qrz_since(
     since_unix: Option<u64>,
     wait: bool,
 ) -> Result<LotwSyncResult, QrzSyncFailure> {
-    let key = qrz_logbook_keychain()
+    let key = qrz_logbook_key(engine)
         .map_err(|message| QrzSyncFailure {
             detail: QRZ_SYNC_NO_KEY,
             message: ScreenReason::new(message),
         })?
-        .get_password()
-        .map_err(|_| QrzSyncFailure {
+        .ok_or_else(|| QrzSyncFailure {
             detail: QRZ_SYNC_NO_KEY,
             message: ScreenReason::new(
                 "No QRZ Logbook API key stored — this is the per-logbook key from \
@@ -41799,7 +43391,8 @@ fn sync_qrz_since(
                  QRZ password."
                     .to_string(),
             ),
-        })?;
+        })?
+        .key;
     // The body carries the key; the transport never logs it.
     let post = |body: String| {
         propagation::live::qrz::post_form(
@@ -43148,18 +44741,49 @@ fn n3fjp_test_reason(e: &tempo_net::n3fjp::TestError) -> String {
 /// Test the QRZ Logbook connection: a real STATUS round-trip that validates
 /// the API key (and shows which logbook it unlocks) WITHOUT inserting anything.
 /// This is the verification the operator runs after entering credentials.
+///
+/// #503: `profile` tests the key that station profile uploads with (its own, else the
+/// station-wide one) against its call; absent, the key the station uses now. Only the latter
+/// marks the Connections row, which is about the key in use.
 #[tauri::command]
-async fn qrz_test_connection(state: State<'_, SharedEngine>) -> Result<String, String> {
-    // The operator's station callsign, to warn on a book/callsign mismatch (F4MQS).
-    let mycall = {
+async fn qrz_test_connection(
+    state: State<'_, SharedEngine>,
+    profile: Option<String>,
+) -> Result<String, String> {
+    // The station callsign the key is for, to warn on a book/callsign mismatch (F4MQS), and the
+    // profile whose key is tested.
+    let (key_profile, mycall) = {
         let eng = engine_lock(&state);
-        eng.settings().mycall.trim().to_string()
+        let st = eng.settings();
+        match profile.as_deref() {
+            None => (
+                st.active_station_profile().map(|p| p.id.clone()),
+                st.mycall.trim().to_string(),
+            ),
+            Some(id) => {
+                let p = st
+                    .station_profiles
+                    .iter()
+                    .find(|p| p.id == id)
+                    .ok_or("No such station profile.")?;
+                // The profile the station is on has the station's call (see the profiles' module).
+                let call = if p.id == st.active_station_profile {
+                    st.mycall.trim().to_string()
+                } else {
+                    p.call.clone()
+                };
+                (Some(p.id.clone()), call)
+            }
+        }
     };
     let res = conn_logged(
         "QRZ Logbook",
         |s: &String| format!("connection test OK — {s}"),
-        qrz_test_connection_impl(&mycall).await,
+        qrz_test_connection_impl(key_profile.as_deref(), &mycall).await,
     );
+    if profile.is_some() {
+        return res;
+    }
     // #245, defect 2. `conn_logged` only appends to the rolling connection log, which the
     // panel's DOT does not read — so before this the operator could press Test, watch it
     // report the right book owner and QSO count, and still see amber. A real STATUS round
@@ -43265,13 +44889,57 @@ static UPLOAD_ACCOUNT_WARNED: std::sync::Mutex<std::collections::BTreeSet<String
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 /// #291: the QRZ logbook's owner call, learned from a STATUS round trip — by Test Connection,
-/// or once per session at upload time (see [`qrz_upload_account_warning_from`]). Cleared when
-/// the Logbook API key is saved or cleared, since a new key can unlock a different book.
-static QRZ_BOOK_OWNER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-/// Whether this session already asked QRZ for the owner at upload time, so a STATUS that fails
-/// (QRZ down) is not repeated for every contact. Cleared with [`QRZ_BOOK_OWNER`].
-static QRZ_BOOK_OWNER_ASKED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// or once per session at upload time (see [`qrz_upload_account_warning_from`]) — and whether
+/// this session already asked QRZ for it at upload time, so a STATUS that fails (QRZ down) is
+/// not repeated for every contact. Both are for the key kept under `user` (#503: each station
+/// profile may have its own key, so its own book): another key reads as nothing learned yet
+/// ([`qrz_book_owner_for`]). Forgotten when a key is saved or cleared, since a new key can
+/// unlock a different book.
+struct QrzBookOwner {
+    user: String,
+    owner: Option<String>,
+    asked: bool,
+}
+
+/// Nothing learned, for no key.
+const QRZ_BOOK_OWNER_NONE: QrzBookOwner = QrzBookOwner {
+    user: String::new(),
+    owner: None,
+    asked: false,
+};
+
+static QRZ_BOOK_OWNER: std::sync::Mutex<QrzBookOwner> = std::sync::Mutex::new(QRZ_BOOK_OWNER_NONE);
+
+/// The owner learned for the key kept under `user`, and whether this session asked for it.
+fn qrz_book_owner_for(user: &str) -> (Option<String>, bool) {
+    let held = QRZ_BOOK_OWNER.lock().unwrap_or_else(|e| e.into_inner());
+    if held.user == user {
+        (held.owner.clone(), held.asked)
+    } else {
+        (None, false)
+    }
+}
+
+/// Keep what was learned for the key kept under `user`: an `owner` when QRZ named one (else the
+/// one already held for that key stays), and that this session `asked`.
+fn note_qrz_book_owner(user: &str, owner: Option<String>, asked: bool) {
+    let mut held = QRZ_BOOK_OWNER.lock().unwrap_or_else(|e| e.into_inner());
+    if held.user != user {
+        *held = QrzBookOwner {
+            user: user.to_string(),
+            ..QRZ_BOOK_OWNER_NONE
+        };
+    }
+    if owner.is_some() {
+        held.owner = owner;
+    }
+    held.asked |= asked;
+}
+
+/// Forget the owner learned for any key: a key was saved or cleared.
+fn forget_qrz_book_owner() {
+    *QRZ_BOOK_OWNER.lock().unwrap_or_else(|e| e.into_inner()) = QRZ_BOOK_OWNER_NONE;
+}
 
 /// #291: QRZ's upload-time account warning — the Test button's owner check, run when a
 /// contact actually goes up. Returns `(warning, owner_to_cache)`: the warning is `Some` the
@@ -43316,10 +44984,10 @@ fn first_upload_account_warning(
     ))
 }
 
-async fn qrz_test_connection_impl(mycall: &str) -> Result<String, String> {
-    let key = qrz_logbook_keychain()?
-        .get_password()
-        .map_err(|_| {
+async fn qrz_test_connection_impl(profile: Option<&str>, mycall: &str) -> Result<String, String> {
+    let QrzBookKey { user, key } =
+        pick_qrz_logbook_key(profile.map(String::from).as_slice(), &read_keychain_secret)?
+        .ok_or_else(|| {
             "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Logbook ▸ API), NOT your QRZ password."
                 .to_string()
         })?;
@@ -43334,18 +45002,18 @@ async fn qrz_test_connection_impl(mycall: &str) -> Result<String, String> {
     })
     .await
     .map_err(|e| e.to_string())??;
-    qrz_status_reply(&resp, &key, mycall)
+    qrz_status_reply(&resp, &key, &user, mycall)
 }
 
-/// What a QRZ Logbook Test answers, from QRZ's STATUS reply `resp` to a request made with `key`.
-fn qrz_status_reply(resp: &str, key: &str, mycall: &str) -> Result<String, String> {
+/// What a QRZ Logbook Test answers, from QRZ's STATUS reply `resp` to a request made with `key`,
+/// the one kept under the keychain user `user`.
+fn qrz_status_reply(resp: &str, key: &str, user: &str, mycall: &str) -> Result<String, String> {
     let st = tempo_core::qrz::parse_status_response(resp);
     if st.ok {
         let owner_raw = st.owner.clone().unwrap_or_default();
         // #291: the upload path reuses this owner instead of spending its own STATUS call.
         if !owner_raw.trim().is_empty() {
-            *QRZ_BOOK_OWNER.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(owner_raw.trim().to_string());
+            note_qrz_book_owner(user, Some(owner_raw.trim().to_string()), false);
         }
         let owner = st.owner.unwrap_or_else(|| "your account".into());
         let book = st.book.map(|b| format!(" ({b})")).unwrap_or_default();
@@ -44271,6 +45939,59 @@ mod upload_record_tests {
             assert_eq!(crate::engine_lock(&engine).snapshot().radio.hrd_queued, 0);
         }
 
+        /// ⛔ #529: THE TCP ADIF OUTPUT'S LOGGER CLOSED WITH SEVERAL CONTACTS QUEUED. The drain stops
+        /// at the first contact nobody takes, and waits before it tries again; once a logger
+        /// listens, every contact reaches it, framed as JTDX frames it, in order, each once.
+        #[test]
+        fn tcp_adif_logger_closed_loses_none_and_sends_none_twice() {
+            let _one = one_at_a_time();
+            let port = free_port();
+            let engine = engine(free_port());
+            {
+                let mut e = crate::engine_lock(&engine);
+                let mut s = e.settings().clone();
+                s.adif_tcp_host = "127.0.0.1".into();
+                s.adif_tcp_port = port;
+                e.apply_settings(s);
+            }
+            for call in ["K1TCP", "K2TCP", "K3TCP"] {
+                log(&engine, call);
+            }
+            let queued = || crate::engine_lock(&engine).snapshot().radio.adif_tcp_queued;
+            crate::drain_adif_tcp(&engine, 1_000);
+            assert_eq!(queued(), 3, "all three still queued");
+            assert_eq!(
+                crate::engine_lock(&engine)
+                    .snapshot()
+                    .radio
+                    .adif_tcp_link_up,
+                Some(false)
+            );
+            let logger = listen(port);
+            crate::drain_adif_tcp(&engine, 1_001);
+            assert!(arrived(&logger).is_empty(), "the next try waits");
+            crate::drain_adif_tcp(&engine, 1_000 + tempo_app::engine::ADIF_TCP_RETRY_SECS);
+            let got = arrived(&logger);
+            assert_eq!(
+                calls(&got),
+                ["K1TCP", "K2TCP", "K3TCP"],
+                "each once, in order"
+            );
+            assert!(
+                got.iter()
+                    .all(|d| d.starts_with("<command:3>Log <parameters:") && d.ends_with("<EOR> ")),
+                "{got:?}"
+            );
+            assert_eq!(queued(), 0);
+            assert_eq!(
+                crate::engine_lock(&engine)
+                    .snapshot()
+                    .radio
+                    .adif_tcp_link_up,
+                Some(true)
+            );
+        }
+
         /// ⛔ BOTH AT ONCE: a purge, then HRD Logbook closed, then open. What the purge took never
         /// goes; every contact logged after it survives the failed sends and arrives once, in order.
         #[test]
@@ -44705,24 +46426,15 @@ fn qrz_push_qso_impl(
     engine: &SharedEngine,
     wait: bool,
 ) -> Result<tempo_app::dto::QrzPushResultDto, String> {
-    let key = qrz_logbook_keychain()?
-        .get_password()
-        .map_err(|_| "No QRZ Logbook API key stored — set it in Settings.".to_string())?;
     // #291: the Test button's owner check, run where a portable call is actually rejected —
     // on the upload. The call the contact goes up under is its STATION_CALLSIGN, else today's.
-    let station_call = record
-        .station_callsign
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| engine_lock(engine).settings().mycall.trim().to_string());
+    // The engine lock is let go before the keychain is read: a keychain can wait on an unlock.
+    let (station_call, profiles) =
+        qrz_push_call_and_profiles(engine_lock(engine).settings(), &record);
+    let QrzBookKey { user, key } = pick_qrz_logbook_key(&profiles, &read_keychain_secret)?
+        .ok_or_else(|| "No QRZ Logbook API key stored — set it in Settings.".to_string())?;
     {
-        let cached = QRZ_BOOK_OWNER
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let asked = QRZ_BOOK_OWNER_ASKED.load(std::sync::atomic::Ordering::Relaxed);
+        let (cached, asked) = qrz_book_owner_for(&user);
         // A snapshot, so the warned-set lock is never held across the STATUS round trip; the
         // real set is consulted again below before anything is said.
         let mut snapshot = UPLOAD_ACCOUNT_WARNED
@@ -44734,7 +46446,7 @@ fn qrz_push_qso_impl(
             cached,
             asked,
             || {
-                QRZ_BOOK_OWNER_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
+                note_qrz_book_owner(&user, None, true);
                 // The same STATUS request Test Connection sends. Only the owner is kept; the
                 // response is never logged (it is QRZ's, and the request carried the key).
                 let body = tempo_core::qrz::build_status_body(&key);
@@ -44753,14 +46465,10 @@ fn qrz_push_qso_impl(
             &mut snapshot,
         );
         if let Some(owner) = fetched {
-            *QRZ_BOOK_OWNER.lock().unwrap_or_else(|e| e.into_inner()) = Some(owner);
+            note_qrz_book_owner(&user, Some(owner), true);
         }
         if let Some(warning) = warning {
-            let owner = QRZ_BOOK_OWNER
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone()
-                .unwrap_or_default();
+            let owner = qrz_book_owner_for(&user).0.unwrap_or_default();
             let first = first_upload_account_warning(
                 &mut UPLOAD_ACCOUNT_WARNED
                     .lock()
@@ -44843,31 +46551,59 @@ fn qrz_push_qso_impl(
 /// QRZ answered `RESULT=OK` — and the only way out is the operator pressing the recovery button
 /// for that specific duplicate. It is deliberately not persisted: a delete authority that
 /// outlives the session it was earned in is a delete nobody is watching.
-static QRZ_CORRECT_MISS: std::sync::Mutex<Option<tempo_core::qrz::QrzMissRecovery>> =
+///
+/// It is held with the keychain user of the key the replace was sent with: the duplicate is in
+/// that key's book, so the delete goes there too, whatever profile the station is on by then.
+/// Only the keychain user is held, never the key: the key is read again at the delete. If that
+/// profile's key was changed in between, the delete goes with the new key, to the book that key
+/// opens, and still names only the one record QRZ reported adding. If the key was cleared, the
+/// delete is refused before anything is sent, never sent with the station-wide key, and the
+/// authority stays for another go.
+static QRZ_CORRECT_MISS: std::sync::Mutex<Option<(tempo_core::qrz::QrzMissRecovery, String)>> =
     std::sync::Mutex::new(None);
 
-/// The per-logbook API key, or the same sentence the push path uses when there is none.
+/// No key for the correction, in the same sentence the push path uses.
+const QRZ_CORRECT_NO_KEY: &str =
+    "No QRZ Logbook API key stored — set it in Settings ▸ Services ▸ Confirmations ▸ QRZ.";
+
+/// The per-logbook API key a correction of `record` is made with: the one its upload took
+/// ([`qrz_push_call_and_profiles`]), the key of the profile it was LOGGED under, else the
+/// station-wide key. Never simply the profile the station is on now: that key opens another
+/// call's book, where the contact is not, or worse, where a contact like it is.
 ///
-/// ⛔ The return value is a secret. It goes to `tempo_core::qrz_correct` and to the transport,
-/// and to nothing else — never to `conn_log`, never into an error, never into a stamp.
-fn qrz_correct_key() -> Result<String, String> {
-    qrz_logbook_keychain()?.get_password().map_err(|_| {
-        "No QRZ Logbook API key stored — set it in Settings ▸ Services ▸ \
-         Confirmations ▸ QRZ."
-            .to_string()
-    })
+/// ⛔ The key is a secret. It goes to `tempo_core::qrz_correct` and to the transport, and to
+/// nothing else — never to `conn_log`, never into an error, never into a stamp.
+fn qrz_correct_key(
+    engine: &SharedEngine,
+    record: &LoggedQso,
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Result<QrzBookKey, String> {
+    // The engine lock is let go before the keychain is read: a keychain can wait on an unlock.
+    let (_, profiles) = qrz_push_call_and_profiles(engine_lock(engine).settings(), record);
+    pick_qrz_logbook_key(&profiles, read)?.ok_or_else(|| QRZ_CORRECT_NO_KEY.to_string())
+}
+
+/// The key kept under keychain user `user`, the one the replace that made a duplicate was sent
+/// with, for the delete that removes it ([`QRZ_CORRECT_MISS`]).
+fn qrz_correct_undo_key(
+    user: &str,
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Result<String, String> {
+    read(user)?.ok_or_else(|| QRZ_CORRECT_NO_KEY.to_string())
 }
 
 /// Preview the correction of ONE contact: read QRZ's own copy, run every refusal, and give back
 /// the text the operator is asked to approve. Nothing is written at QRZ by this command.
 #[tauri::command]
 async fn qrz_correct_preview(
+    state: State<'_, SharedEngine>,
     record: LoggedQso,
     selected: usize,
 ) -> Result<tempo_app::dto::QrzCorrectPreviewDto, String> {
+    let engine = state.inner().clone();
     // Blocking HTTP off the async executor (see qrz_push_qso).
     tauri::async_runtime::spawn_blocking(move || {
-        let key = qrz_correct_key()?;
+        let key = qrz_correct_key(&engine, &record, &read_keychain_secret)?.key;
         let rec: tempo_core::logbook::QsoRecord = record.into();
         let plan = tempo_core::qrz_correct::preview(
             &propagation::live::qrz::LogbookApi {
@@ -44893,41 +46629,56 @@ async fn qrz_correct_preview(
 /// the operator read the dialog.
 #[tauri::command]
 async fn qrz_correct_apply(
+    state: State<'_, SharedEngine>,
     record: LoggedQso,
     selected: usize,
 ) -> Result<tempo_app::dto::QrzCorrectResultDto, String> {
+    let engine = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let key = qrz_correct_key()?;
-        let rec: tempo_core::logbook::QsoRecord = record.into();
-        let outcome = tempo_core::qrz_correct::apply(
+        qrz_correct_apply_with(
+            &engine,
+            record,
+            selected,
+            &read_keychain_secret,
             &propagation::live::qrz::LogbookApi {
                 app_version: env!("CARGO_PKG_VERSION"),
             },
-            &key,
-            &rec,
-            selected,
-        );
-        let message = outcome.sentence();
-        let mut can_recover = false;
-        if let tempo_core::qrz_correct::Outcome::MissedAndDuplicated { recovery, .. } = &outcome {
-            can_recover = recovery.is_some();
-            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = recovery.clone();
-        }
-        // The sentence has already been through `scrub_key`, so it is safe to keep.
-        let level = if outcome.is_success() {
-            "info"
-        } else {
-            "error"
-        };
-        conn_log("QRZ Logbook", level, message.clone());
-        Ok(tempo_app::dto::QrzCorrectResultDto {
-            ok: outcome.is_success(),
-            message,
-            can_recover,
-        })
+        )
     })
     .await
     .map_err(|e| format!("QRZ correction task failed: {e}"))?
+}
+
+/// [`qrz_correct_apply`]'s body, with the keychain reached through `read` and QRZ through `qrz`.
+fn qrz_correct_apply_with(
+    engine: &SharedEngine,
+    record: LoggedQso,
+    selected: usize,
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+    qrz: &dyn tempo_core::qrz_correct::QrzLogbook,
+) -> Result<tempo_app::dto::QrzCorrectResultDto, String> {
+    let QrzBookKey { user, key } = qrz_correct_key(engine, &record, read)?;
+    let rec: tempo_core::logbook::QsoRecord = record.into();
+    let outcome = tempo_core::qrz_correct::apply(qrz, &key, &rec, selected);
+    let message = outcome.sentence();
+    let mut can_recover = false;
+    if let tempo_core::qrz_correct::Outcome::MissedAndDuplicated { recovery, .. } = &outcome {
+        can_recover = recovery.is_some();
+        *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) =
+            recovery.clone().map(|r| (r, user));
+    }
+    // The sentence has already been through `scrub_key`, so it is safe to keep.
+    let level = if outcome.is_success() {
+        "info"
+    } else {
+        "error"
+    };
+    conn_log("QRZ Logbook", level, message.clone());
+    Ok(tempo_app::dto::QrzCorrectResultDto {
+        ok: outcome.is_success(),
+        message,
+        can_recover,
+    })
 }
 
 /// Delete the duplicate a missed replace created — **the only delete this application can send
@@ -44938,40 +46689,55 @@ async fn qrz_correct_apply(
 #[tauri::command]
 async fn qrz_correct_undo_miss() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let recovery = QRZ_CORRECT_MISS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-            .ok_or_else(|| {
-                "There is no duplicate for Nexus to remove. Nexus can only delete a record QRZ \
-                 reported adding during this session; anything else has to be removed in the QRZ \
-                 logbook."
-                    .to_string()
-            })?;
-        let key = qrz_correct_key()?;
-        let said = tempo_core::qrz_correct::recover_from_miss(
+        qrz_correct_undo_miss_with(
+            &read_keychain_secret,
             &propagation::live::qrz::LogbookApi {
                 app_version: env!("CARGO_PKG_VERSION"),
             },
-            &key,
-            &recovery,
-        );
-        match said {
-            Ok(msg) => {
-                conn_log("QRZ Logbook", "info", msg.clone());
-                Ok(msg)
-            }
-            Err(msg) => {
-                // The delete did not happen, so put the authority back — the duplicate is still
-                // there and the operator will want another go.
-                *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some(recovery);
-                conn_log("QRZ Logbook", "error", msg.clone());
-                Err(msg)
-            }
-        }
+        )
     })
     .await
     .map_err(|e| format!("QRZ correction task failed: {e}"))?
+}
+
+/// [`qrz_correct_undo_miss`]'s body, with the keychain reached through `read` and QRZ through
+/// `qrz`.
+fn qrz_correct_undo_miss_with(
+    read: &dyn Fn(&str) -> Result<Option<String>, String>,
+    qrz: &dyn tempo_core::qrz_correct::QrzLogbook,
+) -> Result<String, String> {
+    let (recovery, user) = QRZ_CORRECT_MISS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .ok_or_else(|| {
+            "There is no duplicate for Nexus to remove. Nexus can only delete a record QRZ \
+             reported adding during this session; anything else has to be removed in the QRZ \
+             logbook."
+                .to_string()
+        })?;
+    let key = match qrz_correct_undo_key(&user, read) {
+        Ok(key) => key,
+        Err(e) => {
+            // Nothing was sent: the duplicate is still there, so keep the authority.
+            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some((recovery, user));
+            return Err(e);
+        }
+    };
+    let said = tempo_core::qrz_correct::recover_from_miss(qrz, &key, &recovery);
+    match said {
+        Ok(msg) => {
+            conn_log("QRZ Logbook", "info", msg.clone());
+            Ok(msg)
+        }
+        Err(msg) => {
+            // The delete did not happen, so put the authority back — the duplicate is still
+            // there and the operator will want another go.
+            *QRZ_CORRECT_MISS.lock().unwrap_or_else(|e| e.into_inner()) = Some((recovery, user));
+            conn_log("QRZ Logbook", "error", msg.clone());
+            Err(msg)
+        }
+    }
 }
 
 // ----- ClubLog realtime QSO push --------------------------------------------
@@ -46457,6 +48223,63 @@ fn drain_hrd(engine: &SharedEngine) {
         }
         eng.note_hrd_result(rec, true);
         conn_log("HRD", "ok", "QSO forwarded to HRD Logbook");
+    }
+}
+
+/// #529 TCP ADIF output drain: each queued contact goes to the logger as JTDX sends it
+/// (`tempo_net::adif_tcp`), off the lock, on the upload worker's tick beside HRD's. A logger that
+/// is not there stops the drain: the contacts go back, in order, and the next try waits
+/// (`Engine::adif_tcp_unreachable`), so a dead host costs one connect timeout per wait and never
+/// holds up logging. A logger that refuses a contact (`NAK`), or a send that broke after the
+/// connection was made, is said in the Connections log and not tried again: the logger may
+/// already have it.
+fn drain_adif_tcp(engine: &SharedEngine, now: u64) {
+    let (pending, target) = {
+        let mut eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
+        (eng.take_adif_tcp_pending(now), eng.adif_tcp_target())
+    };
+    // Turned off with contacts queued: nothing is owed to a logger no longer named.
+    let Some((host, port)) = target else {
+        return;
+    };
+    let mut pending = pending.into_iter();
+    while let Some(rec) = pending.next() {
+        let record = {
+            let eng = engine_lock_result(engine).unwrap_or_else(|e| e.into_inner());
+            if eng.adif_tcp_cancelled(&rec) {
+                continue;
+            }
+            eng.adif_tcp_record(&rec)
+        };
+        match tempo_net::adif_tcp::send_qso(&host, port, &record) {
+            Err(tempo_net::adif_tcp::SendError::NotConnected(e)) => {
+                engine_lock_result(engine)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .adif_tcp_unreachable(std::iter::once(rec).chain(pending).collect(), now);
+                conn_log("TCP ADIF", "error", format!("{e} — contacts queued"));
+                break;
+            }
+            Err(e) => {
+                engine_lock_result(engine)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .note_adif_tcp_sent();
+                conn_log(
+                    "TCP ADIF",
+                    "error",
+                    format!("{} {}: {e}", rec.call, rec.band),
+                );
+            }
+            Ok(()) => {
+                engine_lock_result(engine)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .note_adif_tcp_sent();
+                conn_log(
+                    "TCP ADIF",
+                    "ok",
+                    format!("{} sent to {host}:{port}", rec.call),
+                );
+            }
+        }
     }
 }
 
@@ -52726,9 +54549,12 @@ pub fn run() {
     // Take this profile's advisory lock (named profiles only — the default single-instance is a
     // no-op). Lets the launch picker grey out a radio already open in another window, and marks
     // the same-profile double-launch. Non-fatal: a failure just means the picker can't grey it.
-    if !hold_profile_lock() {
+    let profile_lock = hold_profile_lock();
+    let _ = PROFILE_LOCK.set(profile_lock);
+    if profile_lock == ProfileLock::HeldElsewhere {
         eprintln!(
-            "tempo: profile {:?} is already open in another window — its journals may collide",
+            "tempo: profile {:?} is already open in another window — its journals may collide, \
+             and this window sends no WSJT-X UDP",
             active_profile()
         );
     }
@@ -52759,6 +54585,15 @@ pub fn run() {
     // precondition (`tempo_app::settings::writer`). A refused save leaves this run as it was.
     if let Err(e) = settings.move_prop_engine_once(|settings| settings.save(&settings_path())) {
         eprintln!("tempo: couldn't save the move to P.533, trying again next launch: {e}");
+    }
+    // The base window, whose file the launch picker lists: radio names set in their own windows
+    // before renames were mirrored, taken in once. Not a bare save: a radio window may be
+    // mirroring its roster into this same file right now, so the heal is applied to the file as
+    // read under the writer's cross-process lock (`SettingsWriter::rewrite`), as the mirrors do.
+    if active_profile().is_none() {
+        heal_radio_names_once(&mut settings, &config_dir_for(None), |_| {
+            SettingsWriter::of(&settings_path()).rewrite(|s| heal_radio_names(s, radio_window_name))
+        });
     }
     // The DEBUG tier, as early as the settings are known — a diagnostic session must capture
     // the startup it was turned on for, not just what came after.
@@ -52835,6 +54670,10 @@ pub fn run() {
             );
             settings.radios.extend(missing);
             settings.ensure_distinct_radio_ports();
+        }
+        // …and base's name and enabled flag for the radios other windows drive.
+        if let Some(bound) = bound_radio {
+            adopt_base_identities(&mut settings, &base, bound);
         }
         // Routing is station-wide, so base is authoritative for it (a per-window table would make
         // "which rig does 2 m FM" depend on which window you asked).
@@ -52981,6 +54820,32 @@ pub fn run() {
         }
     }
 
+    // A saved serial port Windows renumbered (another USB socket, a hub, a driver reinstall, an
+    // update's restart): found again by its USB identity, only when exactly one port here is that
+    // device and only while the saved name is NOT here (`Settings::follow_moved_ports`). Runs
+    // before the engine, the radio loop and every keyer exist, so a keying line is renamed before
+    // anything opens it and never during an over; nothing is opened to look. The identities of
+    // the ports that are here are remembered for next time. A bare save, like the heal above.
+    #[cfg(feature = "radio")]
+    let launch_port_notes = {
+        let present = tempo_audio::ports::present_ports();
+        let found = settings.follow_moved_ports(&present, |p| {
+            cfg!(unix) && p.starts_with('/') && std::path::Path::new(p).exists()
+        });
+        for line in &found.followed {
+            tempo_core::applog::info("ports", line);
+        }
+        for line in found.missing.iter().chain(&found.replaced) {
+            tempo_core::applog::warn("ports", line);
+        }
+        if found.changed {
+            if let Err(e) = settings.save(&settings_path()) {
+                eprintln!("tempo: couldn't save the followed serial ports: {e}");
+            }
+        }
+        found
+    };
+
     // The waterfall's publish seam, shared by the rx-dsp producer, the native scope workers and
     // the UI reader. Created here (not on the Engine) because no part of it is engine state —
     // that separation is the point: the row must not be reachable only through the engine mutex,
@@ -53046,6 +54911,14 @@ pub fn run() {
             return;
         }
     };
+    #[cfg(feature = "radio")]
+    let launched = {
+        let mut launched = launched;
+        launched.set_launch_port_notes(launch_port_notes);
+        launched
+    };
+    // Stop TX counted without the engine's lock reaches this engine (`StopTx`).
+    tempo_app::engine::register_station_stop_tx(launched.stop_tx_handle());
     let engine: SharedEngine = Arc::new(Mutex::new(launched));
     #[cfg(feature = "radio")]
     {
@@ -53843,6 +55716,10 @@ fn start_on_the_logbook(
                         _ => {}
                     }
                 }
+                // Another batch is signing this log now (another window's, or this one's own
+                // from the button): this round is skipped, quietly. Its
+                // batch stamps what it sends, so the next round finds only what is still owed.
+                Err(e) if e == LOTW_ANOTHER_WINDOW || e == LOTW_ALREADY_RUNNING => {}
                 Err(e) => eprintln!("[lotw-auto] failed: {e}"),
             }
         });
@@ -54092,6 +55969,7 @@ fn start_on_the_logbook(
             }
             dxkeeper_wait_tick(&push_engine, dxk.as_ref(), &mut dxk_wait, now_unix);
             drain_hrd(&push_engine);
+            drain_adif_tcp(&push_engine, u64::try_from(now_unix).unwrap_or(0));
         });
     }
 
@@ -55422,6 +57300,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         switch_station_profile,
         save_station_profile,
         remove_station_profile,
+        set_station_profile_qrz_key,
+        station_profile_qrz_key_stored,
         set_experience_level,
         mark_setup_wizard_seen,
         dismiss_prop_engine_note,
@@ -65998,9 +67878,16 @@ mod tests {
         let reply = pst.local_addr().expect("its port").port() + 1;
         let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log = heard.clone();
+        // The link sends from its reply socket, the port above the fake's: only that is the link.
+        // The fake's port is an ephemeral one any process on this machine may still be sending
+        // to, and a stray datagram recorded as the link's fails a test of what the link sent.
+        let link_at = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, reply));
         std::thread::spawn(move || {
             let mut buf = [0u8; 256];
-            while let Ok((n, _)) = pst.recv_from(&mut buf) {
+            while let Ok((n, from)) = pst.recv_from(&mut buf) {
+                if from != link_at {
+                    continue;
+                }
                 let d = String::from_utf8_lossy(&buf[..n]).to_string();
                 let answer: Option<&[u8]> = match d.as_str() {
                     "<PST>AZ?</PST>" => Some(b"AZ:100.0\r"),
@@ -76390,6 +78277,7 @@ mod remote_credential_reply_tests {
         let ok = qrz_status_reply(
             "RESULT=OK&OWNER=W9TST&BOOK_NAME=Main&COUNT=12",
             QRZ_BOOK_KEY,
+            QRZ_LOGBOOK_KEYCHAIN_USER,
             "W9TST",
         );
         assert_eq!(
@@ -76397,7 +78285,12 @@ mod remote_credential_reply_tests {
             Ok("W9TST (Main) — 12 QSOs in the online logbook".to_string())
         );
         assert_eq!(
-            qrz_status_reply("RESULT=AUTH&REASON=invalid api key", QRZ_BOOK_KEY, "W9TST"),
+            qrz_status_reply(
+                "RESULT=AUTH&REASON=invalid api key",
+                QRZ_BOOK_KEY,
+                QRZ_LOGBOOK_KEYCHAIN_USER,
+                "W9TST"
+            ),
             Err("invalid api key".to_string()),
             "a reason with no key in it reaches the operator as QRZ wrote it"
         );
@@ -76405,6 +78298,7 @@ mod remote_credential_reply_tests {
             qrz_status_reply(
                 "RESULT=FAIL&REASON=invalid api key A1B2-C3D4-E5F6-0789",
                 QRZ_BOOK_KEY,
+                QRZ_LOGBOOK_KEYCHAIN_USER,
                 "W9TST"
             ),
             Err("invalid api key «api key»".to_string()),
@@ -76414,6 +78308,7 @@ mod remote_credential_reply_tests {
             qrz_status_reply(
                 "RESULT=AUTH&REASON=bad key a1b2-c3d4-e5f6-0789",
                 QRZ_BOOK_KEY,
+                QRZ_LOGBOOK_KEYCHAIN_USER,
                 "W9TST"
             ),
             Err(QRZ_WORDS_WITHHELD.to_string()),
@@ -76426,7 +78321,7 @@ mod remote_credential_reply_tests {
             "RESULT=AUTH&REASON=bad key a1b2-c3d4-e5f6-0789",
             "RESULT=AUTH&REASON=bad key A1B2C3D4E5F60789",
         ] {
-            let answer = qrz_status_reply(echo, QRZ_BOOK_KEY, "W9TST");
+            let answer = qrz_status_reply(echo, QRZ_BOOK_KEY, QRZ_LOGBOOK_KEYCHAIN_USER, "W9TST");
             let error = answer.expect_err("a refused key is an error");
             assert!(!error.is_empty(), "{echo}");
             assert_eq!(
@@ -77859,6 +79754,726 @@ mod fetch_cap_tests {
         assert!(
             checked >= 5,
             "only {checked} HTTP files were found; is the scan looking?"
+        );
+    }
+}
+
+/// #503: a station profile may have its own QRZ Logbook API key, kept in the OS keychain only. A
+/// made-up keychain throughout, never the OS one.
+#[cfg(test)]
+mod qrz_profile_key_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::{BTreeMap, BTreeSet};
+    use tempo_app::settings::HOME_STATION_PROFILE;
+
+    /// Made-up keys, in the shape QRZ issues.
+    const STATION_KEY: &str = "A1B2-C3D4-E5F6-0789";
+    const PARK_KEY: &str = "9F8E-7D6C-5B4A-3210";
+
+    /// A keychain holding `entries` (user, key).
+    fn keychain(entries: &[(&str, &str)]) -> impl Fn(&str) -> Result<Option<String>, String> {
+        let held: BTreeMap<String, String> = entries
+            .iter()
+            .map(|(u, k)| (u.to_string(), k.to_string()))
+            .collect();
+        move |user: &str| Ok(held.get(user).cloned())
+    }
+
+    /// The (keychain user, key) chosen for `profile`.
+    fn pick(
+        profile: Option<&str>,
+        read: &dyn Fn(&str) -> Result<Option<String>, String>,
+    ) -> Option<(String, String)> {
+        pick_qrz_logbook_key(profile.map(String::from).as_slice(), read)
+            .expect("the made-up keychain reads")
+            .map(|k| (k.user, k.key))
+    }
+
+    /// A station with Home (KD9TAW) and a park profile (KD9TAW/P), on Home.
+    fn station_with_a_park_profile() -> (SharedEngine, String) {
+        let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::new("KD9TAW", "EN52", 0),
+        ));
+        let id = engine_lock(&engine)
+            .save_station_profile(tempo_app::settings::StationProfile {
+                name: "Park".into(),
+                call: "KD9TAW/P".into(),
+                grid: "EN43".into(),
+                ..Default::default()
+            })
+            .expect("saved");
+        (engine, id)
+    }
+
+    /// ⭐ The profile the station is on uploads with its own key; a profile with none, and a
+    /// station with no profiles, with the station-wide key, so nobody has to set anything again.
+    #[test]
+    fn a_profiles_own_key_goes_first_and_the_station_key_is_the_fallback() {
+        let station = Some((
+            QRZ_LOGBOOK_KEYCHAIN_USER.to_string(),
+            STATION_KEY.to_string(),
+        ));
+        let park = Some(("qrz-logbook-key.p1".to_string(), PARK_KEY.to_string()));
+        let both = keychain(&[
+            (QRZ_LOGBOOK_KEYCHAIN_USER, STATION_KEY),
+            ("qrz-logbook-key.p1", PARK_KEY),
+        ]);
+        assert_eq!(pick(Some("p1"), &both), park);
+        assert_eq!(pick(Some("p2"), &both), station, "no key of its own");
+        assert_eq!(pick(Some(HOME_STATION_PROFILE), &both), station);
+        assert_eq!(pick(None, &both), station, "a station with no profiles");
+        let park_only = keychain(&[("qrz-logbook-key.p1", PARK_KEY)]);
+        assert_eq!(pick(Some("p1"), &park_only), park);
+        assert_eq!(
+            pick(Some("p2"), &park_only),
+            None,
+            "never another profile's key"
+        );
+        assert_eq!(pick(None, &park_only), None);
+        assert_eq!(pick(Some("p1"), &keychain(&[])), None);
+    }
+
+    /// ⛔ A profile key the keychain cannot read is an error: falling back to the station-wide
+    /// key would send the profile's contacts into another call's book.
+    #[test]
+    fn an_unreadable_profile_key_is_an_error_never_the_station_key() {
+        let locked = |user: &str| -> Result<Option<String>, String> {
+            if user == QRZ_LOGBOOK_KEYCHAIN_USER {
+                Ok(Some(STATION_KEY.to_string()))
+            } else {
+                Err("couldn't read the system keychain: locked".into())
+            }
+        };
+        assert!(pick_qrz_logbook_key(&["p1".into()], &locked).is_err());
+        assert!(
+            pick_qrz_logbook_key(&[], &locked).is_ok_and(|k| k.is_some()),
+            "CONTROL: the station key itself reads"
+        );
+    }
+
+    /// Each profile's key has its own keychain user, beside the station-wide one, which stays
+    /// where every existing install keeps it.
+    #[test]
+    fn each_profile_has_its_own_keychain_user_beside_the_station_key() {
+        assert_eq!(QRZ_LOGBOOK_KEYCHAIN_USER, "qrz-logbook-key");
+        assert_eq!(qrz_logbook_profile_user("p1"), "qrz-logbook-key.p1");
+        assert_eq!(
+            qrz_logbook_profile_user(HOME_STATION_PROFILE),
+            "qrz-logbook-key.home"
+        );
+        let users: BTreeSet<String> = [HOME_STATION_PROFILE, "p1", "p2", "p10"]
+            .into_iter()
+            .map(qrz_logbook_profile_user)
+            .chain([QRZ_LOGBOOK_KEYCHAIN_USER.to_string()])
+            .collect();
+        assert_eq!(users.len(), 5);
+    }
+
+    /// The owner learned for one key's book is not taken for another's.
+    #[test]
+    fn the_book_owner_is_kept_per_key() {
+        forget_qrz_book_owner();
+        note_qrz_book_owner("qrz-logbook-key.p1", Some("KD9TAW/P".into()), true);
+        assert_eq!(
+            qrz_book_owner_for("qrz-logbook-key.p1"),
+            (Some("KD9TAW/P".into()), true)
+        );
+        assert_eq!(qrz_book_owner_for(QRZ_LOGBOOK_KEYCHAIN_USER), (None, false));
+        forget_qrz_book_owner();
+        assert_eq!(qrz_book_owner_for("qrz-logbook-key.p1"), (None, false));
+    }
+
+    /// ⭐ Removing a profile removes its key from the keychain; a removal that is refused removes
+    /// nothing.
+    #[test]
+    fn removing_a_profile_removes_its_key_and_a_refused_removal_removes_nothing() {
+        let (engine, park) = station_with_a_park_profile();
+        let forgot = RefCell::new(Vec::<String>::new());
+        let forget = |id: &str| -> Result<(), String> {
+            forgot.borrow_mut().push(qrz_logbook_profile_user(id));
+            Ok(())
+        };
+        assert!(remove_station_profile_on(&engine, HOME_STATION_PROFILE, &forget).is_err());
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        assert!(
+            remove_station_profile_on(&engine, &park, &forget).is_err(),
+            "the profile the station is on stays"
+        );
+        assert!(
+            forgot.borrow().is_empty(),
+            "nothing forgotten for a refused removal"
+        );
+        engine_lock(&engine)
+            .switch_station_profile(HOME_STATION_PROFILE)
+            .unwrap();
+        assert_eq!(
+            remove_station_profile_on(&engine, &park, &forget),
+            Ok(Ok(()))
+        );
+        assert_eq!(*forgot.borrow(), vec![qrz_logbook_profile_user(&park)]);
+        assert!(!engine_lock(&engine)
+            .settings()
+            .station_profiles
+            .iter()
+            .any(|p| p.id == park));
+    }
+
+    /// A key that cannot be cleared is said, and the profile is gone anyway.
+    #[test]
+    fn a_key_that_cannot_be_cleared_is_said_after_the_profile_is_gone() {
+        let (engine, park) = station_with_a_park_profile();
+        let r = remove_station_profile_on(&engine, &park, &|_| Err("locked".into()));
+        assert_eq!(r, Ok(Err("locked".to_string())));
+        assert_eq!(engine_lock(&engine).settings().station_profiles.len(), 1);
+    }
+
+    /// ⛔ The key goes to the keychain under the profile's own user and nowhere else: not into the
+    /// settings, the profile, the settings file or a backup. A profile handed in carrying a key
+    /// field (an old form, a hand-edited file) keeps none of it.
+    #[test]
+    fn a_profile_key_is_never_in_the_settings_a_profile_or_a_backup() {
+        let (engine, park) = station_with_a_park_profile();
+        let written = RefCell::new(Vec::<(String, Option<String>)>::new());
+        let write = |id: &str, key: Option<&str>| -> Result<(), String> {
+            written
+                .borrow_mut()
+                .push((qrz_logbook_profile_user(id), key.map(str::to_string)));
+            Ok(())
+        };
+        set_station_profile_qrz_key_on(&engine, &park, &format!(" {PARK_KEY}\n"), &write)
+            .expect("saved");
+        assert_eq!(
+            *written.borrow(),
+            vec![(qrz_logbook_profile_user(&park), Some(PARK_KEY.to_string()))],
+            "trimmed, under the profile's own user"
+        );
+        let mut profile =
+            serde_json::to_value(&engine_lock(&engine).settings().station_profiles[1])
+                .expect("a profile serialises");
+        profile["qrzLogbookKey"] = PARK_KEY.into();
+        let taken: tempo_app::settings::StationProfile =
+            serde_json::from_value(profile).expect("a profile with a stray field reads");
+        engine_lock(&engine)
+            .save_station_profile(taken)
+            .expect("saved");
+        let settings = engine_lock(&engine).settings().clone();
+        for (what, text) in [
+            ("settings", serde_json::to_string(&settings).unwrap()),
+            (
+                "settings file",
+                serde_json::to_string(&settings.for_storage()).unwrap(),
+            ),
+            (
+                "backup",
+                settings_bundle(&engine, Default::default(), None).expect("a bundle"),
+            ),
+        ] {
+            assert!(!text.contains(PARK_KEY), "{what} holds the key");
+            assert!(
+                text.contains("KD9TAW/P"),
+                "CONTROL: {what} holds the profile"
+            );
+        }
+        // Empty clears; an id that names no profile is refused with nothing written.
+        set_station_profile_qrz_key_on(&engine, &park, "  ", &write).expect("cleared");
+        assert_eq!(
+            written.borrow().last(),
+            Some(&(qrz_logbook_profile_user(&park), None))
+        );
+        assert!(set_station_profile_qrz_key_on(&engine, "p9", PARK_KEY, &write).is_err());
+        assert_eq!(written.borrow().len(), 2);
+    }
+
+    /// Made-up key for Home's own book.
+    const HOME_KEY: &str = "1111-2222-3333-4444";
+
+    /// A contact as the log keeps it, logged under `station_call` (`None`: no STATION_CALLSIGN).
+    fn logged_under(station_call: Option<&str>) -> tempo_core::logbook::QsoRecord {
+        let sc = station_call
+            .map(|c| format!("<STATION_CALLSIGN:{}>{c}", c.len()))
+            .unwrap_or_default();
+        let mut log = tempo_core::logbook::Logbook::new();
+        log.import_adif(&format!(
+            "<CALL:5>K9NEW<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20260925<TIME_ON:6>120000{sc}<EOR>"
+        ));
+        tempo_core::logbook::QsoRecord::clone(&log.records()[0])
+    }
+
+    /// The (keychain user, key) an upload of `record` takes on `engine` now, as `qrz_push_qso_impl`
+    /// picks it.
+    fn push_key(
+        engine: &SharedEngine,
+        record: &LoggedQso,
+        read: &dyn Fn(&str) -> Result<Option<String>, String>,
+    ) -> Option<(String, String)> {
+        let (_, profiles) = qrz_push_call_and_profiles(engine_lock(engine).settings(), record);
+        pick_qrz_logbook_key(&profiles, read)
+            .expect("the made-up keychain reads")
+            .map(|k| (k.user, k.key))
+    }
+
+    /// The station key, Home's and the park profile's.
+    fn every_key(park: &str) -> impl Fn(&str) -> Result<Option<String>, String> {
+        let home = qrz_logbook_profile_user(HOME_STATION_PROFILE);
+        let park = qrz_logbook_profile_user(park);
+        keychain(&[
+            (QRZ_LOGBOOK_KEYCHAIN_USER, STATION_KEY),
+            (&home, HOME_KEY),
+            (&park, PARK_KEY),
+        ])
+    }
+
+    fn key_of(id: &str, key: &str) -> Option<(String, String)> {
+        Some((qrz_logbook_profile_user(id), key.to_string()))
+    }
+
+    /// ⭐ A contact goes up with the key of the profile it was LOGGED under, whatever profile the
+    /// station is on when the upload runs: a retry after a switch goes into the same book.
+    #[test]
+    fn a_retry_after_a_profile_switch_uses_the_key_of_the_profile_it_was_logged_under() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        let at_the_park = LoggedQso::from(logged_under(Some("KD9TAW/P")));
+        assert_eq!(
+            push_key(&engine, &at_the_park, &keys),
+            key_of(&park, PARK_KEY)
+        );
+        engine_lock(&engine)
+            .switch_station_profile(HOME_STATION_PROFILE)
+            .unwrap();
+        assert_eq!(
+            push_key(&engine, &at_the_park, &keys),
+            key_of(&park, PARK_KEY),
+            "back on Home, the park contact still goes into the park call's book"
+        );
+        let at_home = LoggedQso::from(logged_under(Some("KD9TAW")));
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        assert_eq!(
+            push_key(&engine, &at_home, &keys),
+            key_of(HOME_STATION_PROFILE, HOME_KEY),
+            "on the park profile, a Home contact goes into Home's book"
+        );
+    }
+
+    /// ⭐ The catch-up sweep uploads the row the log holds (`LoggedQso::from` the record): its
+    /// STATION_CALLSIGN picks the key, in any case of letters.
+    #[test]
+    fn the_catch_up_sweep_uses_the_key_of_the_profile_the_row_was_logged_under() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        for call in ["KD9TAW/P", "kd9taw/p", " KD9TAW/P "] {
+            let row = logged_under(Some(call));
+            assert_eq!(
+                push_key(&engine, &LoggedQso::from(row), &keys),
+                key_of(&park, PARK_KEY),
+                "{call:?}"
+            );
+        }
+    }
+
+    /// ⭐ A manual resend sends the contact as the Logbook screen holds it, which carries its
+    /// STATION_CALLSIGN: it goes into the same book after a switch.
+    #[test]
+    fn a_manual_resend_uses_the_key_of_the_profile_it_was_logged_under() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        let shown = serde_json::to_value(LoggedQso::from(logged_under(Some("KD9TAW/P"))))
+            .expect("a contact serialises");
+        assert_eq!(shown["stationCallsign"], "KD9TAW/P");
+        let resent: LoggedQso = serde_json::from_value(shown).expect("the screen's copy reads");
+        assert_eq!(push_key(&engine, &resent, &keys), key_of(&park, PARK_KEY));
+    }
+
+    /// A contact with no STATION_CALLSIGN goes up under the station's call now, so with the key of
+    /// the profile the station is on; a station with no profiles uses the station key.
+    #[test]
+    fn a_contact_with_no_station_callsign_uses_the_profile_the_station_is_on() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        let bare = LoggedQso::from(logged_under(None));
+        assert_eq!(
+            push_key(&engine, &bare, &keys),
+            key_of(HOME_STATION_PROFILE, HOME_KEY)
+        );
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        assert_eq!(push_key(&engine, &bare, &keys), key_of(&park, PARK_KEY));
+        let (call, _) = qrz_push_call_and_profiles(engine_lock(&engine).settings(), &bare);
+        assert_eq!(call, "KD9TAW/P", "the call it goes up under");
+        let plain: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::new("KD9TAW", "EN52", 0),
+        ));
+        assert_eq!(
+            push_key(&plain, &bare, &keys),
+            Some((QRZ_LOGBOOK_KEYCHAIN_USER.into(), STATION_KEY.into())),
+            "no profiles: the station key, as before"
+        );
+    }
+
+    /// ⛔ A contact logged under a call no profile has goes up with the station key, never with
+    /// the key of the profile the station happens to be on: that is another call's book.
+    #[test]
+    fn a_call_no_profile_has_uses_the_station_key_never_the_active_profiles() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        let club = LoggedQso::from(logged_under(Some("W9CLB")));
+        assert_eq!(
+            push_key(&engine, &club, &keys),
+            Some((QRZ_LOGBOOK_KEYCHAIN_USER.into(), STATION_KEY.into()))
+        );
+    }
+
+    /// The (keychain user, key) "Correct at QRZ" takes for `record` on `engine` now.
+    fn correct_key(
+        engine: &SharedEngine,
+        record: &LoggedQso,
+        read: &dyn Fn(&str) -> Result<Option<String>, String>,
+    ) -> Option<(String, String)> {
+        qrz_correct_key(engine, record, read)
+            .ok()
+            .map(|k| (k.user, k.key))
+    }
+
+    /// ⭐ "Correct at QRZ" reads and replaces a contact in the book it was uploaded to: the key of
+    /// the profile it was LOGGED under, whatever profile the station is on when the operator
+    /// presses it, and the same key its upload takes.
+    #[test]
+    fn correct_at_qrz_uses_the_key_of_the_profile_the_contact_was_logged_under() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        let at_the_park = LoggedQso::from(logged_under(Some("KD9TAW/P")));
+        let at_home = LoggedQso::from(logged_under(Some("KD9TAW")));
+        let club = LoggedQso::from(logged_under(Some("W9CLB")));
+        for on in [HOME_STATION_PROFILE.to_string(), park.clone()] {
+            engine_lock(&engine).switch_station_profile(&on).unwrap();
+            assert_eq!(
+                correct_key(&engine, &at_the_park, &keys),
+                key_of(&park, PARK_KEY),
+                "on {on}: the park contact is corrected in the park call's book"
+            );
+            assert_eq!(
+                correct_key(&engine, &at_home, &keys),
+                key_of(HOME_STATION_PROFILE, HOME_KEY),
+                "on {on}: the Home contact is corrected in Home's book"
+            );
+            assert_eq!(
+                correct_key(&engine, &club, &keys),
+                Some((QRZ_LOGBOOK_KEYCHAIN_USER.into(), STATION_KEY.into())),
+                "on {on}: a call no profile has is corrected with the station key"
+            );
+            for record in [&at_the_park, &at_home, &club] {
+                assert_eq!(
+                    correct_key(&engine, record, &keys),
+                    push_key(&engine, record, &keys),
+                    "on {on}: the correction and the upload agree on the book"
+                );
+            }
+        }
+    }
+
+    /// A profile with no key of its own corrects with the station key, as it uploads; with no key
+    /// at all the correction is refused in words, and a profile key that cannot be read is an
+    /// error, never a fall back to the station key.
+    #[test]
+    fn correct_at_qrz_falls_back_like_the_upload_and_never_past_an_unreadable_key() {
+        let (engine, park) = station_with_a_park_profile();
+        let at_the_park = LoggedQso::from(logged_under(Some("KD9TAW/P")));
+        let station_only = keychain(&[(QRZ_LOGBOOK_KEYCHAIN_USER, STATION_KEY)]);
+        assert_eq!(
+            correct_key(&engine, &at_the_park, &station_only),
+            Some((QRZ_LOGBOOK_KEYCHAIN_USER.into(), STATION_KEY.into()))
+        );
+        let none = keychain(&[]);
+        let refused = qrz_correct_key(&engine, &at_the_park, &none)
+            .err()
+            .expect("no key, no correction");
+        assert!(refused.contains("No QRZ Logbook API key"), "{refused}");
+        let park_user = qrz_logbook_profile_user(&park);
+        let locked = move |user: &str| {
+            if user == park_user {
+                Err("locked".to_string())
+            } else {
+                Ok(Some(STATION_KEY.to_string()))
+            }
+        };
+        assert!(qrz_correct_key(&engine, &at_the_park, &locked).is_err());
+    }
+
+    /// ⭐ The delete that removes a duplicate a missed replace made goes to the book the replace
+    /// went to: the key kept under the keychain user the replace was sent with, never the profile
+    /// the station has switched to since.
+    #[test]
+    fn the_duplicate_is_removed_with_the_key_the_replace_was_sent_with() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        let at_the_park = LoggedQso::from(logged_under(Some("KD9TAW/P")));
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        let sent_with = qrz_correct_key(&engine, &at_the_park, &keys).expect("a key");
+        engine_lock(&engine)
+            .switch_station_profile(HOME_STATION_PROFILE)
+            .unwrap();
+        assert_eq!(
+            qrz_correct_undo_key(&sent_with.user, &keys).as_deref(),
+            Ok(PARK_KEY)
+        );
+        assert!(qrz_correct_undo_key(&sent_with.user, &keychain(&[])).is_err());
+    }
+
+    /// A made-up QRZ: answers a fetch with `fetch` and a replace with `insert`, and keeps the key
+    /// each request was made with.
+    struct RecordingQrz {
+        fetch: String,
+        insert: String,
+        sent: RefCell<Vec<(&'static str, String)>>,
+    }
+
+    impl RecordingQrz {
+        /// The keys the requests named `what` were made with, in order.
+        fn keys(&self, what: &str) -> Vec<String> {
+            self.sent
+                .borrow()
+                .iter()
+                .filter(|(w, _)| *w == what)
+                .map(|(_, k)| k.clone())
+                .collect()
+        }
+    }
+
+    impl tempo_core::qrz_correct::QrzLogbook for RecordingQrz {
+        fn status(&self, _key: &str) -> Result<String, String> {
+            Ok("RESULT=OK&COUNT=5&START_DATE=2000-01-01&END_DATE=2030-12-31".into())
+        }
+        fn fetch_callsign(&self, key: &str, _call: &str) -> Result<String, String> {
+            self.sent.borrow_mut().push(("fetch", key.to_string()));
+            Ok(self.fetch.clone())
+        }
+        fn replace(&self, key: &str, _adif: &str) -> Result<String, String> {
+            self.sent.borrow_mut().push(("replace", key.to_string()));
+            Ok(self.insert.clone())
+        }
+        fn delete_missed_replace(
+            &self,
+            key: &str,
+            _recovery: &tempo_core::qrz::QrzMissRecovery,
+        ) -> Result<String, String> {
+            self.sent.borrow_mut().push(("delete", key.to_string()));
+            Ok("RESULT=OK&COUNT=1".into())
+        }
+    }
+
+    /// ⭐ End to end through the commands' bodies: a replace on the park profile that QRZ answers
+    /// with a new record (the miss), then a switch to Home, then the removal. With no key it is
+    /// refused, nothing is sent and the duplicate can still be removed; with only the station
+    /// key it is refused the same way, never sent with that key; with the keys back the delete
+    /// goes with the key the replace went with; and a second press is refused.
+    #[test]
+    fn the_removal_of_a_missed_replace_goes_to_the_replaces_book_after_a_switch() {
+        let (engine, park) = station_with_a_park_profile();
+        let keys = every_key(&park);
+        let mut rec = logged_under(Some("KD9TAW/P"));
+        rec.call = "W1AW".into();
+        rec.mode = "USB".into();
+        rec.freq_mhz = 14.250;
+        let copy = "<CALL:4>W1AW<BAND:3>20m<MODE:3>SSB<QSO_DATE:8>20260925<TIME_ON:6>120000\
+                    <STATION_CALLSIGN:8>KD9TAW/P<EOR>\n";
+        let qrz = RecordingQrz {
+            fetch: format!(
+                "RESULT=OK&COUNT=1&ADIF={}",
+                copy.replace('<', "&lt;").replace('>', "&gt;")
+            ),
+            insert: "RESULT=OK&COUNT=1&LOGID=130877825".into(),
+            sent: RefCell::new(Vec::new()),
+        };
+        engine_lock(&engine).switch_station_profile(&park).unwrap();
+        let replaced = qrz_correct_apply_with(&engine, LoggedQso::from(rec), 1, &keys, &qrz)
+            .expect("the replace runs");
+        assert!(replaced.can_recover, "{}", replaced.message);
+        engine_lock(&engine)
+            .switch_station_profile(HOME_STATION_PROFILE)
+            .unwrap();
+
+        assert!(qrz_correct_undo_miss_with(&keychain(&[]), &qrz).is_err());
+        assert!(qrz.keys("delete").is_empty(), "no key: nothing is sent");
+        let station_only = keychain(&[(QRZ_LOGBOOK_KEYCHAIN_USER, STATION_KEY)]);
+        assert!(qrz_correct_undo_miss_with(&station_only, &qrz).is_err());
+        assert!(
+            qrz.keys("delete").is_empty(),
+            "the park key gone: never sent with the station key"
+        );
+
+        qrz_correct_undo_miss_with(&keys, &qrz).expect("the authority was kept");
+        assert_eq!(qrz.keys("replace"), vec![PARK_KEY.to_string()]);
+        assert_eq!(
+            qrz.keys("delete"),
+            vec![PARK_KEY.to_string()],
+            "on Home, the delete still goes into the park call's book"
+        );
+        assert!(
+            qrz_correct_undo_miss_with(&keys, &qrz).is_err(),
+            "the authority is used up"
+        );
+        assert_eq!(qrz.keys("delete").len(), 1);
+    }
+
+    /// Two profiles with the same call: the one the station is on goes first when it has that
+    /// call, then the others in the order they are listed, and the first with a key of its own
+    /// is used. The same answer every time.
+    #[test]
+    fn two_profiles_with_one_call_choose_deterministically() {
+        let (engine, park) = station_with_a_park_profile();
+        let second = engine_lock(&engine)
+            .save_station_profile(tempo_app::settings::StationProfile {
+                name: "Park 2".into(),
+                call: "KD9TAW/P".into(),
+                grid: "EN44".into(),
+                ..Default::default()
+            })
+            .expect("saved");
+        const SECOND_KEY: &str = "5555-6666-7777-8888";
+        let (park_user, second_user) = (
+            qrz_logbook_profile_user(&park),
+            qrz_logbook_profile_user(&second),
+        );
+        let both = keychain(&[(&park_user, PARK_KEY), (&second_user, SECOND_KEY)]);
+        let only_second = keychain(&[(&second_user, SECOND_KEY)]);
+        let contact = LoggedQso::from(logged_under(Some("KD9TAW/P")));
+        assert_eq!(
+            push_key(&engine, &contact, &both),
+            key_of(&park, PARK_KEY),
+            "on Home: the first listed"
+        );
+        assert_eq!(
+            push_key(&engine, &contact, &only_second),
+            key_of(&second, SECOND_KEY),
+            "the first listed with a key"
+        );
+        engine_lock(&engine)
+            .switch_station_profile(&second)
+            .unwrap();
+        assert_eq!(
+            push_key(&engine, &contact, &both),
+            key_of(&second, SECOND_KEY),
+            "on the second: it goes first"
+        );
+    }
+
+    /// ⭐ A reset removes every station profile, so the QRZ key of each goes: a profile made after
+    /// it takes `p1` again and must not upload with the old park call's key. The station key stays.
+    #[test]
+    fn a_reset_removes_the_keys_of_the_profiles_it_removes() {
+        let (engine, park) = station_with_a_park_profile();
+        let before = engine_lock(&engine).settings().clone();
+        let after = factory_settings();
+        assert_eq!(
+            qrz_profile_keys_left_behind(&before, &after),
+            vec![HOME_STATION_PROFILE.to_string(), park.clone()]
+        );
+        let forgot = RefCell::new(Vec::<String>::new());
+        forget_qrz_profile_keys_left_behind(&before, &after, |change| {
+            if let KeychainChange::Forget(account) = change {
+                forgot.borrow_mut().push(account.to_string());
+            }
+            Ok(true)
+        });
+        assert_eq!(
+            *forgot.borrow(),
+            vec![
+                qrz_logbook_profile_user(HOME_STATION_PROFILE),
+                qrz_logbook_profile_user(&park)
+            ]
+        );
+        assert!(!forgot
+            .borrow()
+            .iter()
+            .any(|a| a == QRZ_LOGBOOK_KEYCHAIN_USER));
+        assert_eq!(
+            after.next_station_profile_id(),
+            park,
+            "premise: the next profile made takes the id again"
+        );
+        assert!(
+            qrz_profile_keys_left_behind(&before, &before).is_empty(),
+            "CONTROL: nothing changed, nothing removed"
+        );
+    }
+
+    /// ⭐ A restored backup that drops a profile, or gives its id another call, removes that
+    /// profile's QRZ key in the restore; the profiles it keeps as they were keep theirs.
+    #[test]
+    fn a_restore_removes_the_key_of_a_profile_it_drops_or_gives_another_call() {
+        let restore = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let (dir, engine) =
+                crate::durable_command_tests::engine_on_store("restore-qrz-profile-key", 0);
+            let park = engine_lock(&engine)
+                .save_station_profile(tempo_app::settings::StationProfile {
+                    name: "Park".into(),
+                    call: "KD9TAW/P".into(),
+                    grid: "EN43".into(),
+                    ..Default::default()
+                })
+                .expect("saved");
+            let mut v: serde_json::Value = serde_json::from_str(
+                &settings_bundle(&engine, Default::default(), None).expect("a bundle"),
+            )
+            .unwrap();
+            edit(&mut v);
+            let forgot = RefCell::new(Vec::<String>::new());
+            restore_settings_bundle(
+                &engine,
+                v.to_string(),
+                Default::default,
+                |_| true,
+                |change| {
+                    match change {
+                        KeychainChange::Forget(account) => {
+                            forgot.borrow_mut().push(account.to_string());
+                        }
+                        KeychainChange::Holds(_) => return Ok(false),
+                        KeychainChange::Store { .. } => {}
+                    }
+                    Ok(true)
+                },
+            )
+            .expect("restored");
+            let _ = std::fs::remove_dir_all(&dir);
+            (park, forgot.into_inner())
+        };
+        let profiles = |v: &mut serde_json::Value| -> Vec<serde_json::Value> {
+            v["settings"]["stationProfiles"]
+                .as_array()
+                .expect("the bundle holds the profiles")
+                .clone()
+        };
+        let (park, forgot) = restore(&|v| {
+            let kept: Vec<_> = profiles(v)
+                .into_iter()
+                .filter(|p| p["id"] == HOME_STATION_PROFILE)
+                .collect();
+            v["settings"]["stationProfiles"] = kept.into();
+        });
+        assert_eq!(forgot, vec![qrz_logbook_profile_user(&park)], "dropped");
+        let (park, forgot) = restore(&|v| {
+            let mut list = profiles(v);
+            for p in &mut list {
+                if p["id"] != HOME_STATION_PROFILE {
+                    p["call"] = "W9CLB".into();
+                }
+            }
+            v["settings"]["stationProfiles"] = list.into();
+        });
+        assert_eq!(
+            forgot,
+            vec![qrz_logbook_profile_user(&park)],
+            "another call"
+        );
+        let (_, forgot) = restore(&|_| {});
+        assert!(
+            !forgot
+                .iter()
+                .any(|a| a.starts_with(QRZ_LOGBOOK_KEYCHAIN_USER)),
+            "CONTROL: the profiles as they were keep their keys: {forgot:?}"
         );
     }
 }
