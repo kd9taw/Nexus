@@ -262,7 +262,10 @@ async function openPage(route, frame, size, css = null) {
 }
 
 /** Open the Boards menu and press "Edit this board…", as an operator does. False where edit mode did not begin. */
+/** What stood over the menu's item where a click on it did not begin edit mode, or null. */
+let coveredItem = null
 async function enterEdit(p) {
+  coveredItem = null
   const menu = await p.evaluate('window.__be.menu()')
   if (!menu) return false
   await p.click(menu)
@@ -274,6 +277,8 @@ async function enterEdit(p) {
   // On the smallest window Stop TX can stand where the item is, and Stop TX is on top of every menu (the stop layer):
   // the click is then Stop TX's, by design. The item is still the keyboard's: Enter on it.
   if (!(await p.evaluate('window.__be.editing()')) && (await p.evaluate('window.__be.item()'))) {
+    // Said, with what took the click: it must be a stop control's own (its mirror in the stop layer), or it is a red.
+    coveredItem = await p.evaluate(`(() => { const b = window.__be.item(); const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); const m = t?.closest?.('[data-stop-mirror]'); return { mirror: !!m, text: (m ?? t)?.textContent?.trim().slice(0, 24) ?? null, cls: String((m ?? t)?.className ?? '').slice(0, 60) } })()`)
     await p.evaluate(`(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((x) => /Edit this board/.test(x.textContent ?? '')); i?.focus(); return 1 })()`)
     await p.key('Enter', 'Enter', 13)
   }
@@ -345,6 +350,10 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     await enterOn()
     const enterPlain = await enterOn()
     if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…` + (process.env.BOARDEDIT_DEBUG === '1' ? ' ' + JSON.stringify(await p.evaluate(`({ menu: window.__be.menu(), item: window.__be.item(), off: window.__be.itemOff(), items: [...document.querySelectorAll('[role="menuitem"]')].length, top: (() => { const b = window.__be.menu(); if (!b) return null; const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return t?.className })(), vw: innerWidth, vh: innerHeight })`)) : '')); continue }
+    if (coveredItem) {
+      if (!coveredItem.mirror) red(`${at}: a click on "Edit this board…" did not begin edit mode, and what stood over it is no stop control: ${JSON.stringify(coveredItem)}`)
+      else console.log(`${at}: note: "Edit this board…" stands under ${coveredItem.text}'s place in the stop layer (a stop control is on top of every menu); edit mode was begun from the keyboard`)
+    }
     const inEdit = await p.evaluate('window.__be.boxes()')
     for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], inEdit[part])) red(`${at}: entering edit mode moved the ${part}: ${fmt(before[part])} → ${fmt(inEdit[part])}`)
     const stop = await p.evaluate('window.__be.stop()')
