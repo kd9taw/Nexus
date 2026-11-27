@@ -52,6 +52,7 @@ import { BoardAnswerLine } from './connect/BoardAnswerLine'
 import { paneById } from './connect/panes'
 import { resolveSelection, usePaneContext } from './connect/usePaneContext'
 import {
+  boardBeamZoom,
   boardDefaultMap,
   CONDITIONS_BOARD_IDS,
   conditionsFactoryBoard,
@@ -278,6 +279,7 @@ export function ConditionsScreen(props: Props) {
             <ConditionsMap
               intent={intent}
               defaultMap={boardDefaultMap(intent)}
+              homeZoom={boardBeamZoom(stockIdOf(active.id))}
               myGrid={myGrid}
               theme={theme}
               stations={stations}

@@ -21,6 +21,7 @@ import type { BoardCell, BoardItem, BoardLayout, BoardTier } from '../boards/boa
 import type { Board, BoardSettings } from '../boards/boardSchema'
 import type { MapIntent } from '../../components/MapView'
 import type { MapChoice } from '../intentMapSettings'
+import { beamZoomFor, REGIONAL_EDGE_KM } from '../../mapGeo'
 import { t } from '../../i18n'
 
 /** The map's widget id and its key on every Conditions board. */
@@ -260,6 +261,17 @@ export function stockIntent(id: StockBoardId): MapIntent {
 /** What a stock board is for, in a sentence (the picker's tooltip). */
 export function stockTitle(id: StockBoardId): string {
   return STOCK[id].title()
+}
+
+/** The boards whose question is about the region round the grid: one hop for a park hunter, a sporadic-E
+ *  cloud for a 6 m operator, a rover's own reach. */
+const REGIONAL: readonly StockBoardId[] = ['pota', 'vhf', 'rove']
+
+/** The zoom a board's BEAM map opens on and Reset returns to: the Regional preset (the grid at the centre,
+ *  `REGIONAL_EDGE_KM` to the map's short edge) on the regional boards; undefined (the whole Earth) on every
+ *  other board and on the operator's own. Where the map starts, never a limit. */
+export function boardBeamZoom(id: StockBoardId | null): number | undefined {
+  return id != null && REGIONAL.includes(id) ? beamZoomFor(REGIONAL_EDGE_KM) : undefined
 }
 
 /** The default board. */
