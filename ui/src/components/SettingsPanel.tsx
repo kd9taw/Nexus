@@ -326,7 +326,7 @@ import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvMode
 // picker's options and the derived default can never name different numbers.
 import { APRS_FREQS, BEACON_SYMBOLS, NORTH_AMERICA, aprsChannelForGrid } from '../aprsBeacon'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
-import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
+import { MAIN_HOLD_WIDTH, SCALE_STEPS, autoFloor, fitScale, scaleCeiling } from '../useScale'
 import type { Density } from '../useDensity'
 import type { TextSize } from '../useTextSize'
 import type { Theme, ThemeChoice } from '../useTheme'
@@ -430,6 +430,11 @@ interface Props {
    *  where the rule cannot apply (a pop-out, a browser), and with no setter, no row. */
   scaleFitRule?: FitRule
   onScaleFitRuleChange?: (r: FitRule) => void
+  /** Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): off holds Auto at 100 % or more from 1280 px wide;
+   *  on lets it shrink the UI to fit at any width, as it used to. With no setter, no row (and the
+   *  floor applies). */
+  scaleShrink?: boolean
+  onScaleShrinkChange?: (on: boolean) => void
   density: Density
   onDensityChange: (d: Density) => void
   /** #215: text size, Normal / Large / Larger (`useTextSize`). Optional so hosts/tests that do
@@ -1301,6 +1306,8 @@ export function SettingsPanel({
   onScaleCapChange,
   scaleFitRule,
   onScaleFitRuleChange,
+  scaleShrink = false,
+  onScaleShrinkChange,
   density,
   onDensityChange,
   textSize,
@@ -1520,13 +1527,20 @@ export function SettingsPanel({
   // loaded settings; "unsaved" only relative to its own Apply.
   const [blockedText, setBlockedText] = useState<string | null>(null)
   // Highest scale the CURRENT window can auto-fit (Auto never upscales past what
-  // fits). Cap chips above this are dead — they all yield this same scale — so we
-  // disable them and say why (operator report: "150 isn't bigger than 175"). Tracks
-  // live: a bigger window / monitor re-enables the higher chips.
+  // fits, and without Shrink to fit never goes below 100). Cap chips above this are
+  // dead — they all yield this same scale — so we disable them and say why (operator
+  // report: "150 isn't bigger than 175"). Tracks live: a bigger window / monitor
+  // re-enables the higher chips.
   const MAX_STEP = SCALE_STEPS[SCALE_STEPS.length - 1]
-  const [autoCeil, setAutoCeil] = useState<Scale>(() =>
+  const [windowFit, setWindowFit] = useState<Scale>(() =>
     fitScale(window.innerWidth, window.innerHeight, MAX_STEP),
   )
+  // The window's width as state, so crossing 1280 re-renders even when the fit stays: under 1280 wide
+  // Auto shrinks with Shrink to fit off too (useScale.ts `MAIN_HOLD_WIDTH`), and the scaled-display
+  // rule is live there.
+  const [winW, setWinW] = useState(() => window.innerWidth)
+  const narrow = winW < MAIN_HOLD_WIDTH
+  const autoCeil = autoFloor(windowFit, true, scaleShrink, winW)
   // The comfort-floor ceiling (useScale.ts `scaleCeiling`): no step above it is offered, Manual
   // or Auto cap, because it would leave the layout less than 1366×768 of room in this window.
   // useScale clamps a stored choice above it; this keeps the picker from offering one.
@@ -1535,7 +1549,8 @@ export function SettingsPanel({
   )
   useEffect(() => {
     const onResize = () => {
-      setAutoCeil(fitScale(window.innerWidth, window.innerHeight, MAX_STEP))
+      setWindowFit(fitScale(window.innerWidth, window.innerHeight, MAX_STEP))
+      setWinW(window.innerWidth)
       setFloorCeil(scaleCeiling(window.innerWidth, window.innerHeight))
     }
     window.addEventListener('resize', onResize)
@@ -4996,27 +5011,68 @@ export function SettingsPanel({
                         )
                       })}
                     </div>
-                    {/* Three WHOLE messages, not one opening plus a tail: the second sentence
+                    {/* WHOLE messages, not one opening plus a tail: the second sentence
                         is a different answer in each case, and a sentence assembled from two
-                        keys cannot be reordered by a translator who needs to. */}
+                        keys cannot be reordered by a translator who needs to. Shrink to fit off
+                        has its own message, because Auto then never shrinks to fit. */}
                     <span className="settings-hint">
-                      {autoCeil < 100
-                        ? t('settings.workspace.scale.auto.hint.tooSmall', {
-                            scale,
-                            fits: autoCeil,
-                          })
-                        : autoCeil < MAX_STEP
-                          ? t('settings.workspace.scale.auto.hint.limited', {
+                      {!scaleShrink
+                        ? t('settings.workspace.scale.auto.hint.noShrink', { scale, fits: autoCeil })
+                        : autoCeil < 100
+                          ? t('settings.workspace.scale.auto.hint.tooSmall', {
                               scale,
                               fits: autoCeil,
                             })
-                          : t('settings.workspace.scale.auto.hint.full', { scale })}
+                          : autoCeil < MAX_STEP
+                            ? t('settings.workspace.scale.auto.hint.limited', {
+                                scale,
+                                fits: autoCeil,
+                              })
+                            : t('settings.workspace.scale.auto.hint.full', { scale })}
                     </span>
+                    {/* Shrink to fit: off (the default) holds Auto at 100 % or more from 1280 px
+                        wide and lays the window out for its own size; on brings back the old fit,
+                        which shrinks the whole UI to fit at any width. A hint label, like the cap's, so the row keeps
+                        one settings-label. */}
+                    {onScaleShrinkChange && (
+                      <>
+                        <span className="settings-hint">
+                          {t('settings.workspace.scale.shrink.label')}
+                        </span>
+                        <div
+                          className="theme-switcher"
+                          role="group"
+                          aria-label={t('settings.workspace.scale.shrink.label')}
+                        >
+                          {(
+                            [
+                              [false, t('settings.workspace.scale.shrink.off')],
+                              [true, t('settings.workspace.scale.shrink.on')],
+                            ] as const
+                          ).map(([on, label]) => (
+                            <button
+                              key={String(on)}
+                              type="button"
+                              className={`theme-chip${scaleShrink === on ? ' active' : ''}`}
+                              aria-pressed={scaleShrink === on}
+                              onClick={() => onScaleShrinkChange(on)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="settings-hint">
+                          {t('settings.workspace.scale.shrink.hint')}
+                        </span>
+                      </>
+                    )}
                     {/* The answer to the scaled-display prompt (useScaleFitNotice.ts), which asks
                         once: here it is seen and changed afterwards, applied live by useScale.
-                        Under Auto only, because a pinned scale is never touched by it. Its label
+                        Under Auto, while the rule is live: with Shrink to fit on, or in a window
+                        under 1280 wide, where Auto shrinks either way. A pinned scale is never
+                        touched by it, and from 1280 wide with the shrink off both rules give 100 %. Its label
                         is a hint, like the cap's, so the row keeps one settings-label. */}
-                    {scaleFitRule && onScaleFitRuleChange && (
+                    {(scaleShrink || narrow) && scaleFitRule && onScaleFitRuleChange && (
                       <>
                         <span className="settings-hint">
                           {t('settings.workspace.scale.fit.label')}
