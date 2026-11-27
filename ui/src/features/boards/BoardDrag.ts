@@ -10,18 +10,19 @@
 //   · THE GHOST IS INSIDE THE HEAD OR THE CANVAS. It is a child of the region the pointer is over, out of flow, taking
 //     no pointer; both regions clip what they hold and stand under the transmit strip and the dock in the frame's
 //     stacking, so a drag carried across the strip or the dock draws nothing over them. THE STRIP AND THE DOCK ARE NO
-//     TARGET: a target is a panel's cap or the canvas's own edge, and neither the strip nor the dock has one. A release
-//     over them drops nothing.
+//     TARGET, PARKED OVER THE CANVAS OR NOT: a place is read from the one element that is topmost under the pointer,
+//     and only where that element is inside the head or the canvas (`placeAt`). A release over them drops nothing.
 //   · A PLACE THE ENGINE WOULD REFUSE IS SHOWN AS REFUSED AND DROPS NOTHING: every place is asked of the owner first,
 //     as a dry run of the very edit (a panel that may not stand above the transmit strip has no place in the head; a
 //     column the window has no room for is refused), and the ghost says so in words as well as by its look.
-//   · ESC CANCELS AND STILL HALTS (the key is read, never prevented or stopped). A drag ends if edit mode ends or
-//     pauses under it (a transmission began): the release then asks for nothing.
+//   · ESC CANCELS AND STILL HALTS (the key is read, never prevented or stopped). A drag ends the moment edit mode ends
+//     or pauses (a transmission began), when the window loses the keyboard, and when the pointer is found with no
+//     button held: nothing is left armed, and the release then asks for nothing.
 //   · A PRESS THAT DOES NOT MOVE IS A CLICK: the drag begins only past a few pixels, so a palette row's click and Enter
 //     still add, and a cap still takes the focus.
 import { t } from '../../i18n'
 import type { MoveTarget } from './boardEdit'
-import { currentBoardEdit, type BoardEditAt, type DragSource } from './boardEditMode'
+import { currentBoardEdit, subscribeBoardEdit, type BoardEditAt, type DragSource } from './boardEditMode'
 import type { BoardTier } from './boardGrid'
 
 /** How far the pointer goes before a press is a drag, in px. */
@@ -84,20 +85,26 @@ function atOf(region: HTMLElement): BoardEditAt | null {
 /** The place under a point of the frame: a zone of a panel, or an edge of the canvas; null over anything else (the
  *  transmit strip, the dock, the page). `own`: the dragged panel's key, which is no place for itself. */
 export function placeAt(frame: HTMLElement, x: number, y: number, own: string | null): Place | null {
-  const under = document.elementsFromPoint?.(x, y) ?? []
-  const canvas = frame.querySelector<HTMLElement>(':scope > .board-canvas')
-  // The canvas's own edge first: it is a few pixels of a panel's box too, and means the edge.
-  if (canvas && under.includes(canvas)) {
-    const edge = edgeOf(canvas.getBoundingClientRect(), x, y)
-    const at = edge ? atOf(canvas) : null
-    if (edge && at) return { region: canvas, target: { to: 'edge', side: edge.side }, at, box: edge.box }
-  }
-  const cap = under.find((el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('board-edit-cap') && frame.contains(el))
-  const region = cap?.closest<HTMLElement>('.board-head, .board-canvas')
-  const anchor = cap?.dataset.editItem
-  if (!cap || !region || !anchor || anchor === own) return null
+  // ONLY WHAT IS TOPMOST AT THE POINT COUNTS. Where the frame scrolls, the transmit strip and the dock park OVER the
+  // canvas, and the canvas and its panels lie on under them: a point on the strip or the dock is then also a point
+  // "over" a panel, and must be no place. So the place is read from the one element the pointer is actually on, and
+  // it is a place only where that element is inside the head or the canvas.
+  const top = document.elementFromPoint?.(x, y) ?? null
+  const region = top instanceof Element ? top.closest<HTMLElement>('.board-head, .board-canvas') : null
+  if (!region || !frame.contains(region)) return null
   const at = atOf(region)
   if (!at) return null
+  // The canvas's own edge first: it is a few pixels of a panel's box too, and means the edge.
+  if (region.classList.contains('board-canvas')) {
+    const edge = edgeOf(region.getBoundingClientRect(), x, y)
+    if (edge) return { region, target: { to: 'edge', side: edge.side }, at, box: edge.box }
+  }
+  // The panel the pointer is on: its cap, or (the pointer on a divider's bar or the guide) the cap under it there.
+  const cap =
+    top!.closest<HTMLElement>('.board-edit-cap') ??
+    (document.elementsFromPoint?.(x, y) ?? []).find((el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('board-edit-cap') && region.contains(el))
+  const anchor = cap?.dataset.editItem
+  if (!cap || !anchor || anchor === own) return null
   const { zone, box } = zoneOf(cap.getBoundingClientRect(), x, y)
   return { region, target: targetOf(zone, anchor), at, box }
 }
@@ -180,9 +187,10 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
     window.removeEventListener('pointerup', up)
     window.removeEventListener('pointercancel', cancel)
     window.removeEventListener('keydown', esc)
+    window.removeEventListener('blur', cancel)
+    unsubscribe()
     clear()
     if (dragging) {
-      document.body.classList.remove('resizing')
       frame.removeAttribute('data-board-dragging')
       // The drawer comes back where it was tucked away for the drag.
       palette?.style.removeProperty('visibility')
@@ -192,10 +200,13 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
     const api = currentBoardEdit()
     // Edit mode ended or paused under the drag: it is over, and the release asks for nothing.
     if (!api || api.paused) return cancel()
+    // The button is no longer held (it was let go outside the window, or the window lost the pointer): the drag is
+    // over, and nothing is dropped.
+    if (ev.buttons === 0) return cancel()
     if (!dragging) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START_PX) return
       dragging = true
-      document.body.classList.add('resizing')
+      // (The frame says a panel is being carried: its cursor is the sheet's, boardEdit.css.)
       frame.setAttribute('data-board-dragging', '')
       // The whole canvas is a target while a panel is carried: the drawer tucks away and comes back on the drop.
       palette?.style.setProperty('visibility', 'hidden')
@@ -221,5 +232,13 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
   window.addEventListener('pointerup', up)
   window.addEventListener('pointercancel', cancel)
   window.addEventListener('keydown', esc)
+  // The window losing the keyboard (alt-tab) ends a drag: it must not stay armed for a release that never comes.
+  window.addEventListener('blur', cancel)
+  // EDIT MODE PAUSING OR ENDING ENDS THE DRAG AT ONCE (a transmission began): the ghost, the frame's mark and the
+  // tucked-away drawer do not stay up on the air waiting for the pointer to move.
+  const unsubscribe = subscribeBoardEdit(() => {
+    const api = currentBoardEdit()
+    if (!api || api.paused) cancel()
+  })
   return () => dragging
 }

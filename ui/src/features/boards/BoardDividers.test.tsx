@@ -157,6 +157,21 @@ describe('a drag', () => {
     expect(document.body.classList.contains('resizing')).toBe(false)
   })
 
+  it('the window losing the keyboard, and the pointer taken away with no release, end the drag: nothing is applied', () => {
+    const { el, applied } = setup()
+    fireEvent.pointerDown(el, { button: 0, clientX: 400, clientY: 300, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 500, clientY: 300, pointerId: 1 })
+    fireEvent.blur(window)
+    expect(el.hasAttribute('data-dragging')).toBe(false)
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    fireEvent.pointerDown(el, { button: 0, clientX: 400, clientY: 300, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 500, clientY: 300, pointerId: 1 })
+    fireEvent(el, new Event('lostpointercapture'))
+    expect([el.hasAttribute('data-dragging'), document.body.classList.contains('resizing')]).toEqual([false, false])
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(applied()).toEqual([])
+  })
+
   it('a bar is a pointer’s: no tab stop, not announced', () => {
     const { el } = setup()
     expect([el.getAttribute('aria-hidden'), el.tabIndex]).toEqual(['true', -1])

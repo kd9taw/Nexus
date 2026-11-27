@@ -40,7 +40,7 @@ describe('the zones of a panel', () => {
 })
 
 /** A frame as the board draws one in edit mode: a head and a canvas with a cap each, a strip and a dock between and after. */
-function frame() {
+function frame(parked = false) {
   document.body.innerHTML = `
     <main class="board-frame">
       <div class="board-head" data-edit-tier="lg"><div class="board-widget"><div class="board-edit-cap" data-edit-item="headItem"></div></div></div>
@@ -60,16 +60,20 @@ function frame() {
   rect(q('.board-head'), 0, 0, 1000, 100)
   rect(q('[data-edit-item="headItem"]'), 0, 0, 1000, 100)
   rect(q('.cockpit-txstrip'), 0, 100, 1000, 60)
-  rect(q('.board-canvas'), 0, 160, 1000, 400)
-  rect(q('[data-edit-item="a"]'), 20, 180, 460, 360)
-  rect(q('[data-edit-item="b"]'), 520, 180, 460, 360)
+  // `parked`: a short frame that scrolls, its dock parked at the foot OVER the canvas (the canvas and its panels run
+  // on under it), and its strip parked over the canvas's top.
+  rect(q('.board-canvas'), 0, parked ? 110 : 160, 1000, parked ? 530 : 400)
+  rect(q('[data-edit-item="a"]'), 20, parked ? 120 : 180, 460, parked ? 500 : 360)
+  rect(q('[data-edit-item="b"]'), 520, parked ? 120 : 180, 460, parked ? 500 : 360)
   rect(q('.cockpit-txdock'), 0, 560, 1000, 80)
   // What is under a point: innermost first, as the browser answers.
   const inside = (el: HTMLElement, x: number, y: number) => {
     const r = el.getBoundingClientRect()
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
   }
-  document.elementsFromPoint = (x: number, y: number) => ['[data-edit-item="headItem"]', '.board-head', '[data-edit-item="a"]', '[data-edit-item="b"]', '.board-canvas', '.cockpit-txstrip', '.cockpit-txdock'].map(q).filter((el) => inside(el, x, y))
+  // The strip and the dock are above the canvas in the frame's stacking: where they park over it, they are on top.
+  document.elementsFromPoint = (x: number, y: number) => ['.cockpit-txstrip', '.cockpit-txdock', '[data-edit-item="headItem"]', '.board-head', '[data-edit-item="a"]', '[data-edit-item="b"]', '.board-canvas'].map(q).filter((el) => inside(el, x, y))
+  document.elementFromPoint = (x: number, y: number) => document.elementsFromPoint(x, y)[0] ?? null
   return { main, q }
 }
 
@@ -84,6 +88,36 @@ describe('the place under the pointer', () => {
     expect(placeAt(main, 500, 600, null), 'the dock is a place').toBeNull()
     expect(placeAt(main, 250, 360, 'a'), 'a panel is a place for itself').toBeNull()
     expect(placeAt(main, 2000, 2000, null)).toBeNull()
+  })
+})
+
+describe('a strip or a dock parked over the canvas', () => {
+  it('is no place, though the canvas and a panel lie under it: only what is TOPMOST at the point counts', () => {
+    const { main } = frame(true)
+    // On the dock, with panel "a" and the canvas beneath it.
+    expect(document.elementsFromPoint(250, 600).length, 'the case is vacuous: nothing lies under the dock here').toBeGreaterThan(1)
+    expect(placeAt(main, 250, 600, null), 'a point on the parked dock is a place').toBeNull()
+    // On the strip, parked over the canvas's top edge and the panel under it.
+    expect(placeAt(main, 250, 130, null), 'a point on the parked strip is a place').toBeNull()
+    // The canvas's own edge under the dock is no edge either.
+    expect(placeAt(main, 5, 600, null)).toBeNull()
+    // Clear of both, the same panel is a place.
+    expect(placeAt(main, 250, 360, null)?.target).toEqual({ to: 'tab', anchor: 'a' })
+  })
+
+  it('a panel carried onto the parked dock and let go there drops nothing and draws no ghost', () => {
+    const move = vi.fn(() => true)
+    setBoardEditApi({ frame: 'ft', paused: false, move } as unknown as BoardEditApi)
+    const { main } = frame(true)
+    const pointer = (type: string, x: number, y: number) => window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1 }))
+    watchBoardDrag({ button: 0, clientX: 750, clientY: 130 + 60, currentTarget: null }, { kind: 'panel', key: 'b' }, main)
+    pointer('pointermove', 250, 360)
+    expect(main.querySelector('.board-edit-ghost'), 'the case is vacuous: no ghost over a panel clear of the dock').not.toBeNull()
+    pointer('pointermove', 250, 600)
+    expect(main.querySelector('.board-edit-ghost')).toBeNull()
+    pointer('pointerup', 250, 600)
+    expect(move.mock.calls.filter((c: unknown[]) => c[3] !== true)).toEqual([])
+    setBoardEditApi(null)
   })
 })
 
@@ -171,11 +205,40 @@ describe('a drag, from press to release', () => {
     expect(main.querySelector('.board-edit-ghost')).toBeNull()
     pointer('pointerup', 750, 360)
     expect(applied()).toEqual([])
-    // Paused under the drag (on the air): the next move ends it.
+  })
+
+  it('edit mode pausing (a transmission began) ends the drag AT ONCE, with no move: the ghost, the frame’s mark and the tucked-away drawer are gone, and the release asks for nothing', () => {
+    const { main, q } = frame()
     press(main)
     pointer('pointermove', 750, 360)
+    expect([main.querySelector('.board-edit-ghost') != null, main.hasAttribute('data-board-dragging'), q('.board-palette').style.visibility]).toEqual([true, true, 'hidden'])
     setBoardEditApi(api({ paused: true }))
+    expect([main.querySelector('.board-edit-ghost'), main.hasAttribute('data-board-dragging'), q('.board-palette').style.visibility]).toEqual([null, false, ''])
+    pointer('pointerup', 750, 360)
+    expect(applied()).toEqual([])
+    // …and so does edit mode ending under it.
+    setBoardEditApi(api())
+    press(main)
+    pointer('pointermove', 750, 360)
+    setBoardEditApi(null)
+    expect(main.querySelector('.board-edit-ghost')).toBeNull()
+    pointer('pointerup', 750, 360)
+    expect(applied()).toEqual([])
+  })
+
+  it('a drag does not stay armed: the window losing the keyboard, and a move with no button held, end it and drop nothing', () => {
+    const { main } = frame()
+    press(main)
+    pointer('pointermove', 750, 360)
+    window.dispatchEvent(new Event('blur'))
+    expect([main.querySelector('.board-edit-ghost'), main.hasAttribute('data-board-dragging')]).toEqual([null, false])
     pointer('pointermove', 760, 360)
+    pointer('pointerup', 760, 360)
+    expect(applied()).toEqual([])
+    press(main)
+    pointer('pointermove', 750, 360)
+    expect(main.querySelector('.board-edit-ghost')).not.toBeNull()
+    window.dispatchEvent(Object.assign(new Event('pointermove'), { clientX: 760, clientY: 360, pointerId: 1, buttons: 0 }))
     expect(main.querySelector('.board-edit-ghost')).toBeNull()
     pointer('pointerup', 760, 360)
     expect(applied()).toEqual([])

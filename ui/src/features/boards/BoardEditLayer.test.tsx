@@ -326,6 +326,80 @@ describe('the keyboard’s pick-up', () => {
   })
 })
 
+describe('what a pause takes away, and what the editor never takes', () => {
+  /** jsdom lays nothing out: every box is given a size, so the canvas has cells to stand bars between. */
+  const sized = () => {
+    const was = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON: () => ({}) }
+    }
+    return () => void (HTMLElement.prototype.getBoundingClientRect = was)
+  }
+
+  it('the dividers are drawn while a board is edited, and not while editing is paused (on the air) or over', () => {
+    const restore = sized()
+    try {
+      document.documentElement.dataset.viewport = 'lg'
+      const { container } = render(frame())
+      const bars = () => container.querySelectorAll('.board-canvas > .board-edit-bar').length
+      expect(bars()).toBe(0)
+      act(() => setBoardEditApi(editApi(calls())))
+      expect(bars(), 'the case is vacuous: no divider is drawn in edit mode').toBeGreaterThan(0)
+      act(() => setBoardEditApi(editApi(calls(), { paused: true })))
+      expect(bars(), 'a divider is drawn while editing is paused').toBe(0)
+      act(() => setBoardEditApi(editApi(calls())))
+      expect(bars()).toBeGreaterThan(0)
+      act(() => setBoardEditApi(null))
+      expect(bars()).toBe(0)
+      expect(container.querySelector('.cockpit-txstrip .board-edit-bar, .cockpit-txdock .board-edit-bar')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it('a pick-up does not outlive a pause: the panel is put back, its ghost is gone, and Enter then drops nothing', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const move = vi.fn(() => true)
+    const { container } = render(frame())
+    act(() => setBoardEditApi(editApi(calls(), { move })))
+    const c = cap(container, F3)
+    fireEvent.keyDown(c, { key: 'Enter' })
+    expect([c.hasAttribute('data-picked'), container.querySelector('.board-edit-ghost') != null]).toEqual([true, true])
+    act(() => setBoardEditApi(editApi(calls(), { move, paused: true })))
+    expect([c.hasAttribute('data-picked'), container.querySelector('.board-edit-ghost')]).toEqual([false, null])
+    fireEvent.keyDown(c, { key: 'Enter' })
+    fireEvent.keyDown(c, { key: 'ArrowRight' })
+    expect(move.mock.calls.filter((x: unknown[]) => x[3] !== true)).toEqual([])
+  })
+
+  it('Enter belongs to whatever has the keyboard: with a panel selected, Enter on a key of the dock, on Stop TX and on the page is not prevented, reaches the control first and asks the editor for nothing', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const fns = calls()
+    const move = vi.fn(() => true)
+    const { container, getByTestId } = render(frame())
+    act(() => setBoardEditApi(editApi(fns, { move, selected: F3 })))
+    expect(cap(container, F3).hasAttribute('data-selected')).toBe(true)
+    for (const target of [getByTestId('dock').querySelector('button')!, getByTestId('strip').querySelectorAll('button')[1], document.body]) {
+      const order: string[] = []
+      const own = () => order.push('control')
+      const win = (e: Event) => order.push(`window:${e.defaultPrevented}`)
+      target.addEventListener('keydown', own)
+      window.addEventListener('keydown', win)
+      try {
+        expect(fireEvent.keyDown(target, { key: 'Enter' }), 'Enter was prevented away from the control').toBe(true)
+      } finally {
+        target.removeEventListener('keydown', own)
+        window.removeEventListener('keydown', win)
+      }
+      // The control hears it before the window does (nothing took it on the way down), and nobody prevented it.
+      expect(order).toEqual(['control', 'window:false'])
+    }
+    expect(move).not.toHaveBeenCalled()
+    for (const [name, f] of Object.entries(fns)) if (name !== 'arranging') expect(f.mock.calls, `${name} was asked for`).toEqual([])
+    expect(container.querySelector('[data-picked]')).toBeNull()
+  })
+})
+
 describe('the palette and a panel’s options', () => {
   const entries = [
     { id: 'a', name: 'Alpha', describe: 'The first one', group: 'radio', groupLabel: 'Radio and scope', role: 'fill' as const, on: false, minWidthEm: 24 },

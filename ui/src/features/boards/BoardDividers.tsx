@@ -12,7 +12,8 @@
 //     canvas's measured size): the bar goes no further than the last step the engine takes, so no panel is dragged
 //     under its minimum on this window, and the words on the bar say when it is at its limit. Not by colour alone.
 //   · ESC CANCELS A DRAG AND STILL HALTS (the key is read, not prevented or stopped); a transmission that begins
-//     cancels it too, and no bar is drawn while edits are paused.
+//     cancels it too, and no bar is drawn while edits are paused. So do the window losing the keyboard, the pointer
+//     being taken away with no release, and the canvas changing size class under the drag.
 //   · THE KEYBOARD NEEDS NONE OF THEM: a panel's cap resizes with Shift and the arrows (BoardEditLayer). The bars are
 //     a pointer's, so they are no tab stop and are not announced.
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
@@ -129,6 +130,8 @@ export function DividerBar({ bar, edit, at }: { bar: Bar; edit: BoardEditApi; at
   // A drag still in flight when the bar goes (its board changed, edit mode ended, a transmission began) is cancelled.
   const inFlight = useRef<(() => void) | null>(null)
   useLayoutEffect(() => () => inFlight.current?.(), [])
+  // …and so is one whose size class changed under it: its steps were measured for the arrangement that was on screen.
+  useLayoutEffect(() => () => inFlight.current?.(), [at.tier, at.region])
   const x = bar.axis === 'x'
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -158,6 +161,8 @@ export function DividerBar({ bar, edit, at }: { bar: Bar; edit: BoardEditApi; at
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', esc)
+      window.removeEventListener('blur', cancel)
+      el.removeEventListener('lostpointercapture', lost)
       document.body.classList.remove('resizing')
       inFlight.current = null
       setSteps(null)
@@ -178,7 +183,11 @@ export function DividerBar({ bar, edit, at }: { bar: Bar; edit: BoardEditApi; at
     const esc = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') cancel()
     }
+    // The pointer taken away (another window, the system) with no release: the drag is over, nothing is applied.
+    const lost = () => inFlight.current && cancel()
     document.body.classList.add('resizing')
+    window.addEventListener('blur', cancel)
+    el.addEventListener('lostpointercapture', lost)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)

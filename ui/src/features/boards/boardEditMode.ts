@@ -115,6 +115,11 @@ function subscribe(l: () => void): () => void {
   }
 }
 
+/** Told whenever edit mode changes (begins, ends, pauses, any change of it): for what must end with it at once. */
+export function subscribeBoardEdit(l: () => void): () => void {
+  return subscribe(l)
+}
+
 /** Edit mode as it is at this moment, for what acts later than it was drawn (a drag in flight). */
 export function currentBoardEdit(): BoardEditApi | null {
   return api

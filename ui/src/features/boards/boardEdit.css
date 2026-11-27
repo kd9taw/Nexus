@@ -195,3 +195,9 @@
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
 }
+/* A panel being carried (features/boards/BoardDrag): the hand that holds it, and no text selected on the way. */
+[data-board-dragging],
+[data-board-dragging] * {
+  cursor: grabbing;
+  user-select: none;
+}

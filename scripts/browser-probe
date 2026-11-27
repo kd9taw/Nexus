@@ -323,7 +323,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         leaves the dock one height, there and at every other screen-matrix entry. The keyer below the PTT row, the strip
                         not parked and a box over the dock must each be caught (controls)
                         (ui/probe/radioframe-probe.mjs; it builds nothing)
-  --desktop boardedit   edit mode on every operating screen in the real app, at 1366×768, 1920×1080 and 3440×1440:
+  --desktop boardedit   edit mode on every operating screen in the real app, at 1366×768, 1920×1080, 3440×1440 and
+                        the smallest window (1366×768 at 175 %, where the strip and the dock park over the canvas:
+                        a panel carried onto them there draws no ghost and drops nothing; Enter in the dock asks
+                        for what it asks for outside edit mode):
                         entering and leaving it moves no box of Stop TX, the transmit strip, the dock or the
                         shell's second row; in it Stop TX is whole and topmost, off the air and on it; every cap
                         is inside its widget's box and meets neither the strip nor the dock; Done is always
