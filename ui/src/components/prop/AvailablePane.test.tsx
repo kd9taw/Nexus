@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import type { FieldDayStatus, SpotRow } from '../../types'
 import type { PaneContext } from '../connect/paneContext'
-import { AvailablePane, availableAnswer } from './AvailablePane'
+import { AvailablePane, MAX_LISTED, availableAnswer } from './AvailablePane'
 import { paneById } from '../connect/panes'
 
 const spot = (call: string, band: string, over: Partial<SpotRow> = {}): SpotRow =>
@@ -63,6 +63,14 @@ describe('Available now', () => {
     const again = render(<AvailablePane ctx={ctx({ toggleFocusBand })} />)
     fireEvent.click([...again.container.querySelectorAll('.avail-band')].find((b) => b.textContent === '20m')!)
     expect(toggleFocusBand).toHaveBeenCalledWith('20m')
+  })
+
+  it('names eight stations at most, the freshest, while the counts stay those of every spot', () => {
+    const many = Array.from({ length: 12 }, (_, i) => spot(`K${i}MM`, '20m', { ageSecs: 10 + i, contestMults: [{ id: 'zone', value: String(i + 1) }] }))
+    const { container } = render(<AvailablePane ctx={ctx({ spotsFeed: { rows: many, board: {} } } as never)} />)
+    expect(MAX_LISTED).toBe(8)
+    expect([...container.querySelectorAll('.avail-list li')].map((li) => li.querySelector('.avail-call')!.textContent)).toEqual(many.slice(0, 8).map((s) => s.call))
+    expect([...container.querySelectorAll('.avail-mults td')].map((c) => c.textContent)).toEqual(['12'])
   })
 
   it('a contest with no multipliers shows the stations row alone', () => {

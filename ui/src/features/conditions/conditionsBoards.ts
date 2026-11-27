@@ -139,7 +139,7 @@ const CONTEST: StockBoard = {
     // The 1366×768 laptop: the rate leads the full-height column; the 24-hour plan's ten bands set the height of
     // the row under the map. The beam map is round, so two of the three columns hold all of it, and the third is a
     // full-height column for Available now over the spot table.
-    md: layout(4, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['contestMults', 'spotsBoard'], 1, 2), cell(3, 0, ['contestRate', 'spacewx', 'contests'], 1, 2), cell(0, 1, ['bandHours']), cell(1, 1, ['activityMatrix'])], [1, 1, 1, 1.25], [1.5, 1]),
+    md: layout(4, [cell(0, 0, [MAP_KEY], 2), cell(2, 0, ['contestMults', 'spotsBoard'], 1, 2), cell(3, 0, ['contestRate', 'spacewx', 'contests'], 1, 2), cell(0, 1, ['bandHours']), cell(1, 1, ['activityMatrix'])], [1.1, 1.1, 1, 1.2], [1.5, 1]),
     lg: layout(3, [cell(0, 0, ['contestMults', 'activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['contestRate', 'spacewx', 'operators', 'contests'], 1, 2)], [1.1, 2.5, 1.1], [2.6, 1]),
     xl: layout(3, [cell(0, 0, ['contestMults', 'activityMatrix', 'greyline', 'spotsBoard'], 1, 2), cell(1, 0, [MAP_KEY]), cell(1, 1, ['bandHours']), cell(2, 0, ['contestRate', 'spacewx', 'operators', 'contests'], 1, 2)], [1.6, 2.8, 1.7], [2.6, 1]),
   },

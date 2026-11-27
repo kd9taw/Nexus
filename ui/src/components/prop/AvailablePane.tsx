@@ -8,6 +8,8 @@
 //   · A PREDICTION IS SAID APART. A multiplier only the call history predicts is tagged MULT?, as on the
 //     Spots board, and is not in the multiplier row.
 //   · A CONTEST WITH NO MULTIPLIERS (both Field Days) shows the stations row alone.
+//   · THE LIST IS SHORT: the eight freshest stations that would add a multiplier. The counts above it are of
+//     every spot, and every spot is in the spot table.
 //   · IT TUNES AND SENDS NOTHING. A band's name focuses that band on the board, as a band tile does; a
 //     station is worked from the Spots board, which has the board's own Work.
 //   · With no contest running, or in a window with no spot list to lend, the registry draws its one line.
@@ -22,6 +24,10 @@ import { t } from '../../i18n'
 
 /** Between one station's multipliers. A separator, not prose. */
 const SEP = ' · '
+
+/** How many stations the list names: the freshest that would add a multiplier. The box is its own height, and
+ *  every spot is in the spot table. */
+export const MAX_LISTED = 8
 
 /** What the spots would add, or null with no contest or no spot list. */
 function availableOf(c: Pick<PaneContext, 'fieldDay' | 'spotsFeed'>): Available | null {
@@ -95,7 +101,7 @@ export function AvailablePane({ ctx }: { ctx: PaneContext }) {
       )}
       {mults && a.list.length > 0 && (
         <ul className="avail-list">
-          {a.list.map((s) => (
+          {a.list.slice(0, MAX_LISTED).map((s) => (
             <li key={`${s.call} ${s.band}`}>
               <span className="avail-call">{s.call}</span>
               <span className="avail-chip">{s.band}</span>
