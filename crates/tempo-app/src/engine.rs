@@ -4943,6 +4943,15 @@ pub struct Engine {
     /// next reading of the split's TX frequency is a knob turned onto it, not a keyed rig. Spent
     /// by the next dial reading, whatever it says ([`Engine::rig_freq_read`]).
     split_tx_read_unkeyed: bool,
+    /// The TX frequency, read again after that "not transmitting", waiting for ONE more PTT read
+    /// before it is taken as the knob: off makes it the knob, on makes it the over it was
+    /// ([`Engine::observe_rig_ptt_read`]). Ended by any other reading.
+    split_knob_pending: Option<u64>,
+    /// `(receive dial, transmit frequency)` as they stood when `split_inferred_keyed` was set.
+    /// While the belief stands, a reading of either is judged against these, not against the
+    /// dial and split of the moment: an app retune or a split change made mid-over moves those,
+    /// while the keyed rig is still on the old pair.
+    split_keyed_legs: (u64, u64),
     /// The operator took the MODE back during a pass (they picked a sideband by
     /// hand). While set, [`Engine::sat_tx_mode`] says nothing at all: we never
     /// re-assert a sideband over the top of a choice the operator just made.
@@ -8174,6 +8183,8 @@ impl Engine {
             sat_inferred_keyed: false,
             split_inferred_keyed: false,
             split_tx_read_unkeyed: false,
+            split_knob_pending: None,
+            split_keyed_legs: (0, 0),
             sat_mode_released: false,
             split_tx_mhz: None,
             tx_split_confirmed_hz: None,
@@ -10795,7 +10806,7 @@ impl Engine {
     /// mirrors the knob. Updates the band from the frequency; leaves the operating mode +
     /// sideband to the rig-mode policy (the radio loop still owns what it commands).
     pub fn observe_rig_freq(&mut self, hz: u64) {
-        self.observe_rig_freq_as(hz, false);
+        self.observe_rig_freq_as(hz, false, true);
     }
 
     /// [`Self::observe_rig_freq`] for the first dial read after the radio loop selected VFO A or
@@ -10812,10 +10823,12 @@ impl Engine {
         let vfo_a_hz = (self.settings.dial_mhz * 1e6).round() as u64;
         self.split_tx_on_vfo_a_hz =
             (tx_stays_on_vfo_a && self.tx_split_confirmed_hz.is_some()).then_some(vfo_a_hz);
-        self.observe_rig_freq_as(hz, true);
+        self.observe_rig_freq_as(hz, true, true);
     }
 
-    fn observe_rig_freq_as(&mut self, hz: u64, vfo_select: bool) {
+    /// `split_may_hold`: false only for the reading a PTT read has just confirmed as a knob
+    /// turned onto the split's TX frequency ([`Self::observe_rig_ptt_read`]).
+    fn observe_rig_freq_as(&mut self, hz: u64, vfo_select: bool, split_may_hold: bool) {
         let mhz = hz as f64 / 1_000_000.0;
         // Is this the first thing the CAT link has ever said? Then it is not a knob move at
         // all: it is the link reporting where the rig ALREADY was, which is the boot seed's
@@ -10827,8 +10840,10 @@ impl Engine {
         let link_opened = !self.rig_dial_seen;
         self.rig_dial_seen = true;
         // Every reading replaces the split's keyed belief (the arm below the satellite one).
+        let split_tx_now = self.split_tx_read(hz);
         let split_was_keyed = std::mem::take(&mut self.split_inferred_keyed);
         let split_tx_unkeyed = std::mem::take(&mut self.split_tx_read_unkeyed);
+        let split_knob_pending = self.split_knob_pending.take().is_some();
         // Where the dial was, for a contact a band change below ends (`on_band_change`).
         let made_on = self.made_on_now();
         // A knob move DURING A PASS, inside the transponder, is not a QSY — it
@@ -10874,17 +10889,31 @@ impl Engine {
         // ([`Self::split_inferred_keyed`]). The receive dial coming back while that belief stands
         // (the unkey) is no QSY either.
         //
+        // Both are judged against the pair as it stood when the belief was set
+        // (`split_keyed_legs`), so an app retune made mid-over is not undone by the old receive
+        // VFO coming back.
+        //
         // Two readings stay knob moves: any other frequency, a nudge of a few hertz included, and
-        // the TX frequency read after a fresh PTT read said the rig is not transmitting
-        // ([`Self::observe_rig_ptt_read`]): that is a knob turned onto it. A VFO select is its own
-        // arm and is left exactly as it was.
-        if !vfo_select {
-            if self.split_tx_reading(hz) && !split_tx_unkeyed {
+        // a knob turned onto the TX frequency. That one is told from a keyed rig by the PTT
+        // reads around it, "not transmitting" before it and again after it
+        // ([`Self::observe_rig_ptt_read`]); one read before it is not enough, as the rig can key
+        // again between that read and the dial read. Until the second read it is held like any
+        // TX reading. A VFO select is its own arm and is left exactly as it was.
+        if !vfo_select && split_may_hold {
+            if split_tx_now {
+                if !split_was_keyed {
+                    let dial_hz = (self.settings.dial_mhz * 1e6).round() as u64;
+                    self.split_keyed_legs = (dial_hz, hz);
+                }
+                if split_tx_unkeyed || split_knob_pending {
+                    self.split_knob_pending = Some(hz);
+                }
                 self.split_inferred_keyed = true;
                 return;
             }
-            let dial_hz = (self.settings.dial_mhz * 1e6).round() as u64;
-            if split_was_keyed && dial_hz.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ {
+            if split_was_keyed
+                && self.split_keyed_legs.0.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ
+            {
                 return;
             }
         }
@@ -12960,6 +12989,7 @@ impl Engine {
             // No split, so no split TX frequency for a keyed rig to report.
             self.split_inferred_keyed = false;
             self.split_tx_read_unkeyed = false;
+            self.split_knob_pending = None;
         }
         self.split_tx_mhz = tx_mhz;
         self.split_dirty = true;
@@ -25771,8 +25801,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // A fresh "not transmitting" speaks only for the reading right after it: a reading of
         // anything but the split's TX frequency spends it here, whether or not the loop goes on
         // to hand it to `observe_rig_freq` (an unchanged dial never reaches it).
-        if !self.split_tx_reading(hz) {
+        if !self.split_tx_read(hz) {
             self.split_tx_read_unkeyed = false;
+            self.split_knob_pending = None;
         }
     }
 
@@ -26446,6 +26477,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.sat_inferred_keyed = false;
         self.split_inferred_keyed = false;
         self.split_tx_read_unkeyed = false;
+        self.split_knob_pending = None;
+    }
+
+    /// [`Self::split_tx_reading`], or, while the keyed belief stands, the TX frequency it was
+    /// set on (`split_keyed_legs`): the rig is still keyed on that pair.
+    fn split_tx_read(&self, hz: u64) -> bool {
+        let near = |f: u64| f.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ;
+        let (rx, tx) = self.split_keyed_legs;
+        self.split_tx_reading(hz) || (self.split_inferred_keyed && near(tx) && !near(rx))
     }
 
     /// Is `hz` the TX frequency of the split standing now, as a keyed rig reports it, and not
@@ -26478,14 +26518,33 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// honestly retire an inferred key. A poll that says off while the frequency
     /// still says uplink is a rig that has stopped transmitting and not yet been
     /// re-read; the next read settles it either way.
-    pub fn observe_rig_ptt_read(&mut self, on: bool) {
+    ///
+    /// For a terrestrial split it returns the dial it just adopted as a knob, if any: the TX
+    /// frequency read between two "not transmitting" reads ([`Self::observe_rig_freq`]). The
+    /// radio loop then knows the rig's dial is there.
+    pub fn observe_rig_ptt_read(&mut self, on: bool) -> Option<u64> {
         if !on {
             self.sat_inferred_keyed = false;
-            // A split TX reading this read says was not a keyed rig: the next one is a knob.
+            if let Some(hz) = self.split_knob_pending.take() {
+                // Not transmitting before the TX reading and not after it: the knob.
+                self.split_inferred_keyed = false;
+                self.split_tx_read_unkeyed = false;
+                self.observe_rig_freq_as(hz, false, false);
+                return Some(hz);
+            }
+            // A split TX reading this read says was not a keyed rig: the next one may be a knob.
             self.split_tx_read_unkeyed = std::mem::take(&mut self.split_inferred_keyed);
         } else {
             self.split_tx_read_unkeyed = false;
+            self.split_knob_pending = None;
         }
+        None
+    }
+
+    /// A TX reading is waiting for the PTT read that decides it ([`Self::observe_rig_ptt_read`]).
+    /// The radio loop asks for that read at once.
+    pub fn split_knob_pending(&self) -> bool {
+        self.split_knob_pending.is_some()
     }
 
     /// Is the tracked pass UP? The radio loop mirrors this per tick — see
@@ -46481,15 +46540,64 @@ mod tests {
     }
 
     #[test]
-    fn the_armed_split_tx_reading_is_the_knob() {
-        // The control for the three above: armed and unspent, the TX reading is a knob QSY.
+    fn the_armed_split_tx_reading_is_the_knob_once_a_second_ptt_read_says_off() {
+        // The control for the three above: armed and unspent, the TX reading is a knob turned
+        // onto the TX frequency, once one more PTT read says the rig is not transmitting.
         let mut e = acked_split_engine();
         e.observe_rig_freq(14_027_000);
         e.observe_rig_ptt_read(false);
         e.rig_freq_read(14_027_000);
         e.observe_rig_freq(14_027_000);
+        assert_eq!(
+            e.split_tx_mhz(),
+            Some(14.027),
+            "one PTT read before the TX reading is not enough: the rig may have keyed again"
+        );
+        assert!(
+            e.split_knob_pending(),
+            "the reading waits for the next PTT read"
+        );
+        assert_eq!(e.observe_rig_ptt_read(false), Some(14_027_000));
         assert_eq!(e.split_tx_mhz(), None, "a knob QSY clears the split");
         assert_eq!(e.settings().dial_mhz, 14.027);
+    }
+
+    #[test]
+    fn a_ptt_on_read_after_the_second_tx_reading_makes_it_the_over() {
+        // Not transmitting, then the TX frequency, then transmitting: the rig keyed again
+        // between the first PTT read and the dial read. The reading was the over.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(false);
+        e.rig_freq_read(14_027_000);
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(e.observe_rig_ptt_read(true), None);
+        assert!(!e.split_knob_pending());
+        assert_eq!(e.split_tx_mhz(), Some(14.027), "the split stands");
+        assert!(e.split_inferred_keyed(), "and the rig is taken as keyed");
+        assert_eq!(e.settings().dial_mhz, 14.025);
+    }
+
+    #[test]
+    fn the_unkey_after_an_app_retune_mid_over_is_not_a_knob_back() {
+        // Keyed on the pair (14.025, 14.027), the operator clicks 14.030. The rig, still keyed,
+        // reads 14.027, then unkeys onto its old receive VFO: neither undoes the retune.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.set_frequency(14.030, "20m", "USB");
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(
+            e.settings().dial_mhz,
+            14.030,
+            "the keyed TX reading is still the over"
+        );
+        e.observe_rig_freq(14_025_000);
+        assert_eq!(
+            e.settings().dial_mhz,
+            14.030,
+            "and the unkey is not a knob back"
+        );
+        assert!(!e.split_inferred_keyed());
     }
 
     #[test]
