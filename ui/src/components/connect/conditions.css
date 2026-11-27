@@ -83,6 +83,65 @@
   color: var(--text-dim);
 }
 
+/* THE RATE BOX (components/prop/RatePane): the contest strip's score line, the scoreboard's figures as plain tiles,
+   and twelve bars for the last two hours. Plain figures and bars: no dial and no needle on a board. */
+.rate-reading {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rate-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.rate-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rate-val {
+  font-family: var(--font-mono, monospace);
+  font-size: calc(20px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+}
+.rate-label {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.rate-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 40px;
+  margin-top: var(--space-2);
+  border-bottom: var(--hairline, 1px) solid var(--border);
+}
+.rate-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.rate-bar {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--text-dim);
+}
+.rate-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;

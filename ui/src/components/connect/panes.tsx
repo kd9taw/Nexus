@@ -35,6 +35,7 @@ import { PathDayPane, PathRegionsPane } from '../prop/PathDayStrip'
 import { BestTimesPane } from '../prop/BestTimesPane'
 import { radioModeOf } from '../../features/bestTimes'
 import { ReachPane, reachAnswer } from '../prop/ReachPane'
+import { RatePane, rateAnswer } from '../prop/RatePane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -953,6 +954,20 @@ export const PANES: PaneDef[] = [
     answer: reachAnswer,
     basis: 'modelled',
     expert: (c) => <ReachPane ctx={c} />,
+  },
+  {
+    // THE RATE BOX — the running contest's rate: is it holding, the contest strip's own score line, the
+    // scoreboard's readings and the last two hours in ten-minute bars (RatePane). With no contest running, or
+    // in a window with none to lend, it returns no panel and the frame draws its one line.
+    id: 'contestRate',
+    get title() {
+      return t('connect.pane.contestRate.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.contestRate.basic'),
+    answer: (c) => rateAnswer(c),
+    basis: 'measured',
+    expert: (c) => (c.fieldDay ? <RatePane fieldDay={c.fieldDay} /> : null),
   },
 ]
 

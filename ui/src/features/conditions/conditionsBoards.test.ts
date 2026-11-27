@@ -62,7 +62,8 @@ describe('the factory boards', () => {
     // Which activators can I actually hear?
     pota: { has: ['pota', 'reach', 'getout', 'clock', 'activation'], not: ['spacewx', 'bandTiles', 'bandAdvisor', 'neededBoard'] },
     // Which bands, and which way, this contest hour?
-    contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'reach'], not: ['bandTiles', 'neededBoard', 'rotor'] },
+    // (Reach by band is one tab behind Space Wx there: the map's rings carry the reach, and the rate leads the column.)
+    contest: { has: ['bandHours', 'activityMatrix', 'spacewx', 'greyline', 'contests', 'operators', 'contestRate'], not: ['bandTiles', 'neededBoard', 'rotor', 'reach'] },
     // What is the next pass I can work?
     sats: { has: ['satPasses', 'clock', 'rotor'], not: ['selection', 'chaseFeed', 'getout', 'spacewx', 'bandTiles', 'activityMatrix'] },
     // Is the magic band open, and how?
@@ -82,7 +83,7 @@ describe('the factory boards', () => {
     const HAD: Record<string, string[]> = {
       dx: ['spacewx', 'kpOutlook', 'bandTiles', 'bandAdvisor', 'bestband', 'selection', 'bestTimes', 'openings', 'openingsLog', 'getout', 'greyline', 'rotor'],
       pota: ['clock', 'spacewx', 'kpOutlook', 'pota', 'spotsBoard', 'activation', 'bandTiles', 'bandAdvisor', 'getout'],
-      contest: ['spacewx', 'kpOutlook', 'bandTiles', 'openings', 'contests', 'activityMatrix', 'bestband', 'rotor', 'spotsBoard', 'bandHours', 'operators'],
+      contest: ['spacewx', 'kpOutlook', 'bandTiles', 'openings', 'contests', 'activityMatrix', 'bestband', 'rotor', 'spotsBoard', 'bandHours', 'operators', 'reach'],
       sats: ['clock', 'rotor', 'satPasses', 'spacewx', 'kpOutlook', 'getout', 'selection'],
       vhf: ['esNowcast', 'openings', 'bandTiles', 'openingsLog', 'activityMatrix', 'getout', 'insights'],
     }

@@ -100,6 +100,9 @@ export const SHARED_PANES = [
   { id: 'bestTimes', pane: 'bestTimes', role: 'fill', weight: 1, remote: false },
   // Reach by band: ten bars of fixed rows, from the ionosondes the hosted page's Conditions feeds carry.
   { id: 'reach', pane: 'reach', role: 'content', remote: true },
+  // The running contest's rate: a sentence, three figures and twelve bars of fixed height. Not on the hosted
+  // page until the contest status it reads is checked there.
+  { id: 'contestRate', pane: 'contestRate', role: 'content', remote: false },
 ] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))

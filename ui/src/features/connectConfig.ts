@@ -33,6 +33,8 @@ export const PANE_IDS = [
   'bestTimes',
   // Reach by band: where the first hop lands on each band, with its skip zone, appended for the same reason.
   'reach',
+  // The contest's rate: is it holding, and its last two hours, off the running contest's log.
+  'contestRate',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 
