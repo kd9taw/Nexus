@@ -716,6 +716,14 @@ function revealInParked(parked: HTMLElement, el: HTMLElement): void {
   }
 }
 
+/** Where everything that scrolls round `el` stands, up to and with the shell: a reveal deferred past a press runs only
+ *  where this is unchanged, so an operator's scroll in the gap stands. */
+function scrollsRound(el: HTMLElement, shell: HTMLElement): string {
+  const at: number[] = []
+  for (let p = el.parentElement; p; p = p === shell ? null : p.parentElement) at.push(p.scrollTop)
+  return at.join(',')
+}
+
 /** The same, for something opened rather than focused (JS8's heartbeat menu): where it scrolls with a folded dock's
  *  rows, its centre is not left behind the keep row or the strip. */
 export function keepInSight(el: HTMLElement): void {
@@ -828,8 +836,13 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Tab') tabAt = e.timeStamp
     }
-    // When a pointer last pressed in this shell: a focus that press gave is the press's own (see the hold below).
+    // When a pointer last pressed ANYWHERE in the window (the frame, the top bar, a portaled dialog): a focus that follows
+    // a press waits out a double click's second press before it is revealed (below).
     let pressedAt = -Infinity
+    let revealLater = 0
+    const onAnyPress = () => {
+      pressedAt = performance.now()
+    }
     const onFocus = (e: FocusEvent) => {
       const el = e.target
       if (!(el instanceof HTMLElement)) return
@@ -837,13 +850,26 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
         requestAnimationFrame(() => {
           if (document.activeElement === el) centreIfBehind(scroller, strip, dock, el)
         })
-      } else if (scroller.classList.contains('board-frame') && performance.now() - pressedAt >= DOUBLE_CLICK_MS) {
+      } else if (scroller.classList.contains('board-frame')) {
         // A focus given in code (or by the keyboard other than Tab) inside what parks at a frame's foot (revealInParked).
-        requestAnimationFrame(() => {
+        const reveal = () => {
           const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
           const parked = keep ?? (dock && getComputedStyle(dock).position === 'sticky' ? dock : undefined)
           if (document.activeElement === el && parked?.contains(el)) revealInParked(parked, el)
-        })
+        }
+        const since = performance.now() - pressedAt
+        if (since >= DOUBLE_CLICK_MS) {
+          requestAnimationFrame(reveal)
+          return
+        }
+        // Just after a press (Log clicked, and the screen focusing the call field again) it is DEFERRED, not dropped, as
+        // `revealAfterPress` defers: a second press of a double click would otherwise land on whatever the reveal moved
+        // under the pointer. If the operator scrolled anything round the control in that gap, their scroll stands.
+        const at = scrollsRound(el, scroller)
+        clearTimeout(revealLater)
+        revealLater = window.setTimeout(() => {
+          if (el.isConnected && scrollsRound(el, scroller) === at) reveal()
+        }, DOUBLE_CLICK_MS - since)
       }
     }
     // A PRESS MOVES NOTHING WHILE THE DOCK IS FOLDED. Chrome reveals a field or a <select> on a mouse press, honouring the
@@ -861,7 +887,6 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     }
     const onPress = (e: PointerEvent) => {
       lastPressAt = performance.now()
-      pressedAt = lastPressAt
       const t = e.target
       if (dock?.getAttribute('data-fold') !== 'on' || !(t instanceof Element) || t === shell || !t.closest(PRESS_HOLDS)) return
       pinnedAt = shell.scrollTop
@@ -879,6 +904,7 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
       else unpin()
     }
     window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onAnyPress, true)
     shell.addEventListener('focusin', onFocus)
     shell.addEventListener('pointerdown', onPress, true)
     shell.addEventListener('scroll', hold)
@@ -888,6 +914,8 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
       observer?.disconnect()
       unpin()
       window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onAnyPress, true)
+      clearTimeout(revealLater)
       shell.removeEventListener('focusin', onFocus)
       shell.removeEventListener('pointerdown', onPress, true)
       shell.removeEventListener('scroll', hold)
