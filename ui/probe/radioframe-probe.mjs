@@ -33,7 +33,11 @@
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
 //   · CW at 514×342 with the strip not parked (`position: static`) must lose Stop TX somewhere in the scroll (a);
 //   · CW at 514×342 with a box planted over the whole dock must leave Send covered and dock controls unreachable (a, b);
-//   · CW at 514×342 with the frame's scroll padding taken away must leave a Tab stop under a parked surface (d).
+//   · CW at 514×342 with the frame's scroll padding taken away AND the strip's Tab reveal cut off (a focusin stopped
+//     before it reaches the frame) must leave a Tab stop under a parked surface (d). The padding alone no longer does:
+//     the strip's reveal (CockpitTxStrip `centreIfBehind`) centres a Tab stop behind the strip or the keep row by itself,
+//     so the padding is a second guard, and taking one of the two away hides nothing (measured: no Tab stop's centre
+//     under a parked surface, 76 stops). That case is still run and printed, and fails nothing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -399,12 +403,15 @@ try {
     console.log(`radioframe: CONTROL — CW at 514×342 with ${what}: ${hit ? 'caught' : 'NOT caught'} (${s.reds.length} problems)`)
     await p.close()
   }
-  // …and the frame's scroll padding taken away: a Tab stop must end under a parked surface.
-  {
+  // …and the frame's two guards of a Tab stop taken away, the scroll padding and the strip's reveal: a Tab stop must end
+  // under a parked surface. The reveal listens for focusin on the frame, so a focusin stopped at the window never
+  // reaches it. The padding alone is the documented case (see the header): printed, not counted.
+  for (const [what, cutReveal] of [["the frame's scroll padding and the strip's Tab reveal taken away", true], ["the frame's scroll padding alone taken away (the reveal stands in; not counted)", false]]) {
     const p = await openPage('cw', '.cw-send-btn', SIZES[0], '.board-frame { scroll-padding: 0 !important }')
+    if (p.ok && cutReveal) await p.evaluate(`(() => { window.addEventListener('focusin', (e) => e.stopPropagation(), true); return 1 })()`)
     const hidden = p.ok ? await tabWalk(p) : []
-    caught.push(hidden.length > 0)
-    console.log(`radioframe: CONTROL — CW at 514×342 with the frame's scroll padding taken away: ${hidden.length ? `${hidden.length} Tab stops under a parked surface (caught)` : 'NOT caught'}`)
+    if (cutReveal) caught.push(hidden.length > 0)
+    console.log(`radioframe: CONTROL — CW at 514×342 with ${what}: ${hidden.length ? `${hidden.length} Tab stops under a parked surface${cutReveal ? ' (caught)' : ''}` : cutReveal ? 'NOT caught' : 'none (the reveal holds them)'}`)
     await p.close()
   }
   reachControl = caught.every(Boolean)
