@@ -224,7 +224,9 @@ describe('the handlers are the frame’s, and nothing comes and goes with the ra
 
 describe('a control the row clips is out of the keyboard’s reach while it is clipped', () => {
   // jsdom has no layout: the row is `width` px wide and its controls stand 40 px apart, 30 px each, in document
-  // order, so the ones past the row's right end are the ones its clip (contract 1) cuts.
+  // order, so the ones past the row's right end are the ones its clip (contract 1) cuts. At 300 px the eighth
+  // (280-310) is PARTLY cut: most of it is on screen and the pointer still reaches that part, so it stays reachable;
+  // only a control WHOLLY past the edge leaves the keyboard.
   const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
   let width = 300
   let observers: ResizeObserverCallback[] = []
@@ -250,16 +252,22 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
   afterEach(() => vi.restoreAllMocks())
 
   const controls = () => [...lineEl().querySelectorAll<HTMLElement>(`.rl-row :is(${FOCUSABLE})`)]
-  const clipped = (el: HTMLElement) => el.getBoundingClientRect().right > (el.closest('.rl-row') as HTMLElement).getBoundingClientRect().right
+  const rowRight = (el: HTMLElement) => (el.closest('.rl-row') as HTMLElement).getBoundingClientRect().right
+  /** Wholly past the row's end: nothing of it on screen. */
+  const clipped = (el: HTMLElement) => el.getBoundingClientRect().left >= rowRight(el)
+  const partly = (el: HTMLElement) => !clipped(el) && el.getBoundingClientRect().right > rowRight(el)
   const reachable = (el: HTMLElement) => el.closest('[inert]') == null
+  /** More ▾ is the overflow's own home: never taken from the keyboard while it holds anything. */
+  const isMore = (el: HTMLElement) => el.classList.contains('rl-more')
 
   for (const tier of ['md', 'sm'] as const) {
-    it(`at ${tier}: every clipped control is inert, every one in view is not; a wider row gives them back`, () => {
+    it(`at ${tier}: every wholly clipped control is inert, every one wholly or partly in view is not; a wider row gives them back`, () => {
       line(tier)
       const all = controls()
       expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
+      expect(all.some(partly), 'the fixture cuts nothing partly').toBe(true)
       expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
-      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el) || isMore(el))
       // The window widens (or the zoom drops): the row's resize gives every control back.
       width = 10_000
       act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
@@ -279,6 +287,7 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
       )
       const all = controls()
       expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
+      expect(all.some(partly), 'the fixture cuts nothing partly').toBe(true)
       expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
       for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
       width = 10_000
@@ -286,6 +295,31 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
       for (const el of controls()) expect(reachable(el), el.outerHTML.slice(0, 80)).toBe(true)
     })
   }
+
+  it('More ▾ is never taken from the keyboard while it holds a tool group, even past the row’s end', () => {
+    // At md with no shell slot the station tools fold into More ▾, which stands at the row's end, after the spring.
+    line('md')
+    const more = lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
+    expect(more, 'no More ▾ in the line').not.toBeNull()
+    expect(clipped(more), 'the fixture does not put More ▾ past the edge').toBe(true)
+    expect(reachable(more)).toBe(true)
+  })
+
+  it('a focused control the row comes to cut hands the keyboard to the row’s last control in view, not to the page', () => {
+    width = 10_000
+    line('md')
+    const all = controls().filter((el) => !isMore(el))
+    const target = all[all.length - 2]
+    act(() => target.focus())
+    expect(document.activeElement).toBe(target)
+    // The window narrows: the focused control is now wholly past the row's end.
+    width = 300
+    act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+    expect(reachable(target)).toBe(false)
+    const inView = controls().filter((el) => !clipped(el) && !isMore(el) && !(el as HTMLButtonElement).disabled)
+    expect(document.activeElement).toBe(inView[inView.length - 1])
+    expect(reachable(document.activeElement as HTMLElement)).toBe(true)
+  })
 
   it('SPLIT keeps its handlers: in view, − and + still move the offset', () => {
     width = 10_000

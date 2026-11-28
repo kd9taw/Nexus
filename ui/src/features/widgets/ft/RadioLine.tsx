@@ -15,11 +15,15 @@
 //     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged.
 //   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
 //   · WHAT A ROW CLIPS, THE KEYBOARD CANNOT REACH (useClippedInert): a row that cannot hold its groups cuts
-//     them at its right end (radioLine.css, contract 1), and a control the cut reaches, wholly or in part, is
-//     `inert` while it is cut — out of the Tab order and out of the pointer's reach alike, so no stop lands
-//     on a control the operator cannot see. Measured from the row's own box on every resize (window, zoom,
-//     text size, a group's words) and every change of what the row holds; nothing measurable (a hidden
-//     frame, jsdom) leaves every control as it is. The controls are the same ones with the same handlers.
+//     them at its right end (radioLine.css, contract 1), and a control WHOLLY past the cut is `inert` while
+//     it is — out of the Tab order, so no stop lands on a control the operator cannot see. A control partly
+//     on screen stays as it is: the clip already keeps the pointer off its hidden part, and its visible part
+//     is the operator's to use. More ▾ is never made inert while it is drawn (it is drawn only with tools in
+//     it): it is the overflow's own home. A focused control about to go inert hands the keyboard to the
+//     row's last control in view first, so focus never drops to the page. Measured from the row's own box on
+//     every resize (window, zoom, text size, a group's words) and every change of what the row holds;
+//     nothing measurable (a hidden frame, jsdom) leaves every control as it is. The controls are the same
+//     ones with the same handlers.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
@@ -448,10 +452,12 @@ function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radi
 
 /** What the keyboard can stop on in a row. */
 const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
-/** Sub-pixel slack, so a control drawn flush to the row's end is not read as cut. */
+/** Sub-pixel slack: a control showing less than this of itself counts as wholly cut. */
 const CLIP_SLACK_PX = 0.5
+/** The overflow's own home in the line (MoreMenu's trigger): never taken from the keyboard. */
+const OVERFLOW_HOME = '.rl-more'
 
-/** Makes each control a row of the line clips `inert` while it is clipped (see the header). Only the
+/** Makes each control a row of the line clips wholly `inert` while it is clipped (see the header). Only the
  *  controls this hook marked are ever unmarked. The digital screens' line (components/digitalScreen) is the
  *  same row with the same clip and takes it too. */
 export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
@@ -465,9 +471,22 @@ export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boole
         const box = row.getBoundingClientRect()
         // A row with no box (a hidden frame's first observation, jsdom) tells nothing: leave it as it is.
         if (box.width <= 0) continue
-        for (const el of row.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+        const els = [...row.querySelectorAll<HTMLElement>(FOCUSABLE)]
+        // Wholly past either end of the row: nothing of it is on screen.
+        const gone = els.map((el) => {
           const r = el.getBoundingClientRect()
-          const cut = r.width > 0 && (r.right > box.right + CLIP_SLACK_PX || r.left < box.left - CLIP_SLACK_PX)
+          return r.width > 0 && (r.left > box.right - CLIP_SLACK_PX || r.right < box.left + CLIP_SLACK_PX)
+        })
+        const cuts = els.map((el, i) => gone[i] && !el.matches(OVERFLOW_HOME))
+        // The keyboard is on a control about to go inert (the browser would drop it to the page): hand it to the
+        // row's last control in view first, without scrolling anything.
+        const active = document.activeElement
+        if (active && els.some((el, i) => cuts[i] && !el.hasAttribute('inert') && el.contains(active))) {
+          const to = els.filter((el, i) => !gone[i] && !(el as HTMLButtonElement).disabled && el.closest('[inert]') == null).pop()
+          to?.focus({ preventScroll: true })
+        }
+        for (const [i, el] of els.entries()) {
+          const cut = cuts[i]
           if (cut && !el.hasAttribute('inert')) {
             el.setAttribute('inert', '')
             marked.add(el)
@@ -488,9 +507,10 @@ export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boole
         for (const child of row.children) ro?.observe(child)
       }
     }
-    // What the row holds changing (a tool group arriving with a width class, a control redrawn): look again.
-    const mo = new MutationObserver(() => {
-      observe()
+    // What the row holds changing (a tool group arriving with a width class, a control redrawn): look again, and
+    // observe the groups afresh only when a row or a row's own groups changed.
+    const mo = new MutationObserver((records) => {
+      if (records.some((m) => m.target === root || (m.target instanceof Element && m.target.parentElement === root))) observe()
       measure()
     })
     mo.observe(root, { childList: true, subtree: true })
