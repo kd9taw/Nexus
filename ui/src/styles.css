@@ -16,6 +16,10 @@
      size, clear of the 24 px WCAG 2.2 minimum. Comfortable keeps the 44 px it always had, Touch 48
      (the density blocks below). Set per density by the operator, 2026-11-01. */
   --touch: 30px;
+  /* The floor of a control that ends a transmission and lives outside the strip's Stop TX: the voice
+     keyer's ■ Stop. 36 px at every density (operator, 2026-11-27: "Raise it to 36 px everywhere").
+     VoiceKeyer.stopFloor.test.tsx computes it on every form of the keyer's host. */
+  --tx-hit: 36px;
   /* The Logbook row's vertical padding before `--density-scale` (`.log-row`): 4 px, 10 at Comfortable. */
   --log-row-pad-y: 4px;
   --gap: 12px;
@@ -14043,6 +14047,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   flex: 1;
 }
 .vk-stop {
+  /* It ends an over: the transmit-control floor, in the keyer pane and in every form of Phone's dock. */
+  min-height: var(--tx-hit);
   padding: 3px 10px;
   font-size: calc(11px * var(--text-scale));
   font-weight: 700;
