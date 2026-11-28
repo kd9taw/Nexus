@@ -4531,17 +4531,18 @@ fn retune_held_on_the_ptt_read(radio_hz: u64) -> String {
 }
 
 /// The PTT line while a split write waits for the dial read after it (`RadioLoop::
-/// split_written_unread`) longer than a healthy link takes to answer one
-/// ([`SPLIT_UNREAD_LINE_MS`]): Nexus will not transmit until it knows where the radio's dial is.
+/// split_written_unread`) and that read was asked and failed (`RadioLoop::split_unread_missed`):
+/// Nexus will not transmit until it knows where the radio's dial is.
+///
+/// ⛔ NEVER FOR A READ THAT WAS NOT ASKED. While a key holds the radio (Nexus's own over or PTT, or
+/// the radio's), no dial is read, and on a satellite pass the uplink's Doppler steps are split
+/// writes: timed from the write, this line said "Nexus will not transmit" over Nexus's own
+/// transmission, and blamed a healthy CAT link.
 const SPLIT_WRITTEN_UNREAD: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
     "Waiting for the radio to answer a frequency read after a split change: Nexus will not \
      transmit until it knows which frequency the radio is on. Check the CAT link to the radio.",
 );
-
-/// How long the dial read after a split write may take before [`SPLIT_WRITTEN_UNREAD`] is said:
-/// past the slowest link's deadline, so a read that is merely slow says nothing.
-const SPLIT_UNREAD_LINE_MS: f64 = 3_000.0;
 
 /// The PTT line for an over dropped because Nexus's own daemon had no answer to its key
 /// ([`DAEMON_NO_ANSWER`]): not confirmed, and nothing was sent.
@@ -5641,6 +5642,8 @@ struct RadioLoop {
     /// starts without it (`reset_for_handoff`, the rebuild), or it held every key for good on a
     /// radio left with no dial read at all.
     split_written_unread: Option<f64>,
+    /// A dial read was asked since that split write and failed ([`SPLIT_WRITTEN_UNREAD`]).
+    split_unread_missed: bool,
     /// When (loop ms) the radio first left its PTT read unanswered since its last answer
     /// (`RIG_PTT_UNANSWERED_MS`).
     ptt_unanswered_since: Option<f64>,
@@ -6253,6 +6256,7 @@ impl RadioLoop {
             retune_held: false,
             hold_line: None,
             split_written_unread: None,
+            split_unread_missed: false,
             ptt_unanswered_since: None,
             #[cfg(test)]
             test_sat_inferred_keyed: false,
@@ -10825,9 +10829,8 @@ impl RadioLoop {
             // Said in words that fit the evidence: the knob is a way out only where dials are
             // still read, which they are not while the radio's PTT read says keyed.
             let hold_line = if !retune_held {
-                self.split_written_unread
-                    .filter(|at| now - at >= SPLIT_UNREAD_LINE_MS)
-                    .map(|_| SPLIT_WRITTEN_UNREAD.1.to_string())
+                (self.split_written_unread.is_some() && self.split_unread_missed)
+                    .then(|| SPLIT_WRITTEN_UNREAD.1.to_string())
             } else if self.rig_keyed {
                 Some(retune_held_on_the_ptt_read(self.last_dial))
             } else {
@@ -12741,6 +12744,7 @@ impl RadioLoop {
                 }
                 let remote_read = self.remote_read(engine);
                 let read = rig.read_freq();
+                self.split_unread_missed |= read.is_err() && self.split_written_unread.is_some();
                 // A dial read has come back: the one a CW word owes ([`cw_dial_read`]) with it.
                 // Belt and braces: in a CW message this poll runs only where the fast reader cannot
                 // (above), and that reader then drops the owed read itself (`dial_readable`); here
@@ -14073,6 +14077,7 @@ impl RadioLoop {
                 let remote_read = self.remote_read(engine);
                 let asked = Instant::now();
                 let read = rig.read_freq_within(dial_read.and_then(|r| r.deadline_ms));
+                self.split_unread_missed |= read.is_err() && self.split_written_unread.is_some();
                 self.dial_read_ms = asked.elapsed().as_secs_f64() * 1000.0;
                 // The owed read has come back, with a dial or without one: a link that answers no
                 // dial keys the next word as it always did, and the gate judges the dial it has.
@@ -14227,6 +14232,7 @@ impl RadioLoop {
                 if let Some(req) = split_req {
                     // Whatever comes of it, the radio's dial is to be read again before a key.
                     self.split_written_unread = Some(now);
+                    self.split_unread_missed = false;
                     self.last_freq_poll = 0.0;
                     match req {
                         Some(tx_mhz) => {
@@ -17635,9 +17641,11 @@ impl RadioLoop {
                             eng.observe_rig_ptt(on);
                             self.log_foreign_ptt(on, now, "the radio reports its PTT off");
                             // ⚠️ SOMEONE ELSE HAS THE TRANSMITTER, AND NEXUS IS ARMED. Said
-                            // ONCE, on the rising edge, and it does NOT gate anything — see the
-                            // long note on `may_key` for why this signal is not fit to refuse a
-                            // key on. A Flex is where this is likeliest (the SmartSDR GUI,
+                            // ONCE, on the rising edge. This read alone refuses no key: it is up
+                            // to a poll old, and a radio whose answer sticks at "keyed" would
+                            // refuse every key for good. It refuses one only while a change is
+                            // held from the radio on its strength (`retune_held`), where a key
+                            // would go out where the licence gate never looked. A Flex is where this is likeliest (the SmartSDR GUI,
                             // Maestro or N1MM on SmartSDR CAT's own ports are a second client
                             // Nexus's broker arbiter cannot see), but every CAT rig whose `t`
                             // answers can produce it. 2026-08-17 Flex audit, wave-2 #18.
@@ -53443,7 +53451,7 @@ mod tests {
     #[test]
     fn a_split_write_left_unread_says_why_nexus_will_not_transmit() {
         // The same write on a link whose dial read goes on failing: Nexus will not key, and the
-        // PTT line says why once the read is overdue. Control: the read answering ends both.
+        // PTT line says why once the read has failed. Control: the read answering ends both.
         let mut s = SplitScene::new(0);
         s.radio
             .f_dead
@@ -53454,12 +53462,6 @@ mod tests {
             !s.state.may_key(),
             "scene: the write waits for its dial read"
         );
-        assert!(
-            !ptt_line(&s).contains("frequency read"),
-            "nothing is said while the read is merely slow: {:?}",
-            ptt_line(&s)
-        );
-        s.run_every(150, 20.0);
         assert!(!s.state.may_key());
         assert!(
             ptt_line(&s).contains("answer a frequency read after a split change"),
@@ -53476,6 +53478,50 @@ mod tests {
             "and the line: {:?}",
             ptt_line(&s)
         );
+    }
+
+    #[test]
+    fn a_split_write_under_nexuss_own_ptt_says_nothing_of_an_unread_dial() {
+        // Nexus's own PTT held, and the split's TX dial moved under it every four seconds: on a
+        // satellite pass, every Doppler step of the uplink; terrestrially, a split change made
+        // mid-over. No dial is read while Nexus holds the key, so no read can have failed: the
+        // line about an unanswered read, "Nexus will not transmit", would be false over Nexus's
+        // own transmission.
+        for pass in [false, true] {
+            let mut s = SplitScene::new(0);
+            {
+                let mut e = s.engine.lock().unwrap();
+                e.set_sat_pass_engaged(pass);
+                e.set_tx_enabled(true);
+                e.set_ptt(true);
+            }
+            s.run_every(5, 20.0);
+            assert!(
+                s.state.manual_ptt_applied,
+                "pass {pass}: scene: Nexus keyed"
+            );
+            s.clear();
+            let mut lines = Vec::new();
+            for step in 0..3u32 {
+                s.engine
+                    .lock()
+                    .unwrap()
+                    .request_split(Some(14.027 + f64::from(step + 1) * 1e-5));
+                for _ in 0..20 {
+                    s.run_every(10, 20.0);
+                    lines.push(ptt_line(&s));
+                }
+            }
+            assert!(
+                s.traffic().iter().any(|l| l.starts_with("I ")),
+                "pass {pass}: scene: the split's TX dial went out: {:?}",
+                s.traffic()
+            );
+            assert!(
+                lines.iter().all(|l| !l.contains("frequency read")),
+                "pass {pass}: a read never asked is said to be unanswered: {lines:?}"
+            );
+        }
     }
 
     #[test]
