@@ -31,11 +31,12 @@ import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
 import { isRxOnly, type AppSnapshot, type Settings, type SourceKind, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
-import { redecode, setDecodeDepth, setMsk144Period, startQsoRecording, stopQsoRecording } from '../../../api'
+import { redecode, setDecodeDepth, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
 import { FrequencyControl } from '../../../components/FrequencyControl'
-import { TuningStrip } from '../../../components/TuningStrip'
+import { RIT, TuningStrip, XIT, fmtOffset } from '../../../components/TuningStrip'
+import { showWhenDriving } from '../../drivingRefusal'
 import { SplitControl } from '../../../components/SplitControl'
 import { DfField, DF_RX, DF_TX } from '../../../components/DfField'
 import { Menu } from '../../../components/ui/Menu'
@@ -431,6 +432,37 @@ function DecodeMenuItems() {
   )
 }
 
+/** THE CLARIFIERS AS ROWS OF THE LINE'S MENU (at md, toolHomes): per clarifier its value, which clears it, then − and +,
+ *  10 Hz each. The same calls, the same CAT gate and the same no-XIT rule as the tuning strip's own buttons; every row
+ *  leaves the menu open, so a clarifier walks in steps as it does in the strip. */
+function ClarifierMenuItems() {
+  const radio = useFtRadio()
+  const frame = useFtFrame()
+  if (!radio) return null
+  const catOk = radio.catOk === true
+  const apply = (p: Promise<AppSnapshot>) => void p.then((s) => s && frame.onSnap?.(s)).catch(showWhenDriving)
+  const clarifier = (name: string, hz: number, set: (hz: number) => Promise<AppSnapshot>, words: { title: string; down: string; up: string }) => [
+    <RM.Item key={`${name}-clear`} className="ui-menu-item rl-menu-item" disabled={!catOk} onSelect={(e) => { e.preventDefault(); apply(set(0)) }} title={words.title}>
+      <span className="rl-menu-tick" aria-hidden="true" />
+      {name} <span className="mono">{fmtOffset(hz)}</span>
+    </RM.Item>,
+    <RM.Item key={`${name}-down`} className="ui-menu-item rl-menu-item" disabled={!catOk} onSelect={(e) => { e.preventDefault(); apply(set(hz - 10)) }}>
+      <span className="rl-menu-tick" aria-hidden="true">−</span>
+      {words.down}
+    </RM.Item>,
+    <RM.Item key={`${name}-up`} className="ui-menu-item rl-menu-item" disabled={!catOk} onSelect={(e) => { e.preventDefault(); apply(set(hz + 10)) }}>
+      <span className="rl-menu-tick" aria-hidden="true">+</span>
+      {words.up}
+    </RM.Item>,
+  ]
+  return (
+    <div className="rl-menu-group" role="group" aria-label={t('cockpit.tuning.aria')}>
+      {clarifier(RIT, radio.ritHz ?? 0, setRit, { title: t('cockpit.tuning.rit.title'), down: t('cockpit.tuning.rit.down.aria'), up: t('cockpit.tuning.rit.up.aria') })}
+      {!radio.xitUnsupported && clarifier(XIT, radio.xitHz ?? 0, setXit, { title: t('cockpit.tuning.xit.title'), down: t('cockpit.tuning.xit.down.aria'), up: t('cockpit.tuning.xit.up.aria') })}
+    </div>
+  )
+}
+
 /** More ▾: the tool groups whose home is the line's menu at this width (the app's non-modal menu). */
 function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radioLine.more.title') }: { children: ReactNode; label?: string; title?: string }) {
   return (
@@ -543,7 +575,11 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
   const rows = radioLineRows(info.tier)
-  const more = [homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null, homes.station === 'more' ? <StationMenuItems key="s" /> : null].filter(Boolean)
+  const more = [
+    homes.clarifiers === 'more' ? <ClarifierMenuItems key="c" /> : null,
+    homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null,
+    homes.station === 'more' ? <StationMenuItems key="s" /> : null,
+  ].filter(Boolean)
   const band = (
     <div className="rl-band">
       <FrequencyControl
@@ -564,7 +600,7 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
       <CockpitDial radio={radio} onSnap={frame.onSnap} onCommitDial={commitDial} digitTune wheelSensitivity={line.wheelSensitivity} />
     </div>
   )
-  const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} />
+  const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} clarifiers={homes.clarifiers === 'line'} />
   const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
   const moreMenu = more.length > 0 ? <MoreMenu>{more}</MoreMenu> : null
   return (

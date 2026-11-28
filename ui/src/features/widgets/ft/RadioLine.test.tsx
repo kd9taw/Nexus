@@ -112,6 +112,66 @@ describe('one home per tool group', () => {
   })
 })
 
+describe('the clarifiers’ one home', () => {
+  const RADIO = (over: Record<string, unknown> = {}) =>
+    act(() => publishFtSlices({ ...FULL_FT, radio: { ...FULL_FT.radio, catOk: true, ritHz: 20, xitHz: -30, ...over } as typeof FULL_FT.radio }))
+  const stripClar = () => [...lineEl().querySelectorAll('.tuning-strip .tuning-clar')]
+  const openMore = async () => {
+    fireEvent.pointerDown(within(lineEl()).getByRole('button', { name: t('radioLine.more.label') }), { button: 0, ctrlKey: false })
+    return screen.findByRole('menu')
+  }
+
+  it('at md they stand in More ▾ only, and each row makes the strip’s own call: the value clears, − and + step 10 Hz', async () => {
+    const api = await import('../../../api')
+    const after = { radio: { ritHz: 0 } } as never
+    vi.mocked(api.setRit).mockResolvedValue(after)
+    vi.mocked(api.setXit).mockResolvedValue(after)
+    const onSnap = vi.fn()
+    line('md', { onSnap }, ON_BOARD, true)
+    RADIO()
+    expect(stripClar().length, 'not in the strip at md').toBe(0)
+    const menu = await openMore()
+    const item = (name: string | RegExp) => within(menu).getByRole('menuitem', { name })
+    fireEvent.click(item(/^RIT \+20/))
+    fireEvent.click(item(t('cockpit.tuning.rit.down.aria')))
+    fireEvent.click(item(t('cockpit.tuning.rit.up.aria')))
+    fireEvent.click(item(/^XIT -30/))
+    fireEvent.click(item(t('cockpit.tuning.xit.down.aria')))
+    fireEvent.click(item(t('cockpit.tuning.xit.up.aria')))
+    expect(vi.mocked(api.setRit).mock.calls).toEqual([[0], [10], [30]])
+    expect(vi.mocked(api.setXit).mock.calls).toEqual([[0], [-40], [-20]])
+    await act(async () => {})
+    expect(onSnap).toHaveBeenCalledTimes(6)
+    expect(onSnap).toHaveBeenCalledWith(after)
+    // Every row leaves the menu open, so a clarifier walks in steps.
+    expect(screen.getByRole('menu')).toBe(menu)
+  })
+
+  it('at md, CAT down greys every row and a radio with no XIT has no XIT rows, as in the strip', async () => {
+    line('md', {}, ON_BOARD, true)
+    RADIO({ catOk: false, xitUnsupported: true })
+    const menu = await openMore()
+    const rows = within(menu).getAllByRole('menuitem').filter((r) => /RIT|XIT/.test(r.textContent ?? ''))
+    expect(rows.map((r) => r.textContent)).toEqual(['RIT +20', t('cockpit.tuning.rit.down.aria').replace(/^/, '−'), t('cockpit.tuning.rit.up.aria').replace(/^/, '+')])
+    for (const r of rows) expect(r.getAttribute('aria-disabled'), r.textContent ?? '').toBe('true')
+  })
+
+  it('at every other width class they stand in the strip, and More ▾ has none', async () => {
+    for (const tier of BOARD_TIERS.filter((x) => x !== 'md')) {
+      line(tier, {}, new Set(['radioLine']), false)
+      RADIO()
+      expect(stripClar().length, tier).toBe(2)
+      const more = within(lineEl()).queryByRole('button', { name: t('radioLine.more.label') })
+      if (more) {
+        fireEvent.pointerDown(more, { button: 0, ctrlKey: false })
+        const menu = await screen.findByRole('menu')
+        expect(within(menu).queryByRole('menuitem', { name: /^RIT / }), tier).toBeNull()
+      }
+      cleanup()
+    }
+  })
+})
+
 describe('the shell’s slot', () => {
   it('draws nothing until a line holds it, and goes when the line goes', () => {
     const { container, unmount } = render(<ShellSlotHost name="modeTools" className="shell-group mode-tools" />)
