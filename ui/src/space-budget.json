@@ -922,13 +922,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 65.6,
+          "content": 62.5,
           "unalloc": 8.6,
           "top": 84,
           "bottom": 74,
           "strips": {
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -936,13 +936,13 @@
           "tailPx": 16
         },
         "1920×1080": {
-          "content": 76.9,
+          "content": 74.7,
           "unalloc": 4.7,
           "top": 84,
           "bottom": 54,
           "strips": {
             ".cockpit-txstrip": 40,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -950,13 +950,13 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 81.9,
+          "content": 80.2,
           "unalloc": 3.2,
           "top": 84,
-          "bottom": 76,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -964,13 +964,13 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 83,
+          "content": 81.4,
           "unalloc": 2.6,
           "top": 84,
-          "bottom": 76,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -978,13 +978,13 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 84.7,
+          "content": 83.2,
           "unalloc": 2.3,
           "top": 84,
-          "bottom": 76,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -992,13 +992,13 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 88.6,
+          "content": 87.5,
           "unalloc": 1.8,
           "top": 84,
-          "bottom": 76,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -1006,13 +1006,13 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 88.7,
+          "content": 87.6,
           "unalloc": 1.7,
           "top": 84,
-          "bottom": 76,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 44,
-            ".cockpit-txdock": 64,
+            ".cockpit-txdock": 84,
             ".shell-bar": 44,
             ".shell-row": 34
           },
@@ -9368,6 +9368,214 @@
       "from": 0,
       "to": 16,
       "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920 (better than the last floor, still above an earlier one)"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 55,
+      "to": 84,
+      "reason": "Two causes. With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down (the dock 64 px, the content share 65.6 %); and the voice keyer's Stop meets the 36 px floor (operator: taller dock): the dock's row is 6em, 84 px, so the content share falls to 62.5 %."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "content",
+      "from": 71,
+      "to": 62.5,
+      "reason": "Two causes. With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down (the dock 64 px, the content share 65.6 %); and the voice keyer's Stop meets the 36 px floor (operator: taller dock): the dock's row is 6em, 84 px, so the content share falls to 62.5 %."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 6.1,
+      "to": 8.6,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 59,
+      "to": 74,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "strips..cockpit-txdock",
+      "from": 64,
+      "to": 84,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 76.9,
+      "to": 74.7,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160 @150 % maximised",
+      "field": "strips..cockpit-txdock",
+      "from": 64,
+      "to": 84,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 81.9,
+      "to": 80.2,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160 @150 % maximised",
+      "field": "bottom",
+      "from": 76,
+      "to": 96,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3440×1440",
+      "field": "strips..cockpit-txdock",
+      "from": 64,
+      "to": 84,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 83,
+      "to": 81.4,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3440×1440",
+      "field": "bottom",
+      "from": 76,
+      "to": 96,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×1600",
+      "field": "strips..cockpit-txdock",
+      "from": 64,
+      "to": 84,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 84.7,
+      "to": 83.2,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×1600",
+      "field": "bottom",
+      "from": 76,
+      "to": 96,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 64,
+      "to": 84,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 88.6,
+      "to": 87.5,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "3840×2160",
+      "field": "bottom",
+      "from": 76,
+      "to": 96,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "5120×2160",
+      "field": "strips..cockpit-txdock",
+      "from": 64,
+      "to": 84,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 88.7,
+      "to": 87.6,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "5120×2160",
+      "field": "bottom",
+      "from": 76,
+      "to": 96,
+      "reason": "the voice keyer's Stop meets the 36 px floor (operator: taller dock)"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "tailPx",
+      "from": 0,
+      "to": 16,
+      "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
     }
   ]
 }
