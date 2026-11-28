@@ -74,7 +74,7 @@
   width: 1.2em;
   text-align: center;
 }
-/* A clarifier that is on, on the More ▾ trigger that holds it (md): a lit dot in the accent, its name and offset in
+/* A clarifier that is on, on the More ▾ trigger that holds it (md and lg): a lit dot in the accent, its name and offset in
    the trigger's name and title; a dot, so the line still holds every control at 1280 and 1366. The dot's place is
    kept while it is dark, so the row never moves sideways when one comes on. */
 .rl-more-clar {
@@ -91,7 +91,7 @@
 .rl-more-clar[data-on='false'] > .rl-more-clar-dot {
   visibility: hidden;
 }
-/* The dial's caption at md (RadioLine `dialCaption`): inside the display well, under the number, one reserved line
+/* The dial's caption at md and lg (RadioLine `dialCaption`): inside the display well, under the number, one reserved line
    that reads the clarifiers that are on, in the well's own ink (`.well` redefines --text light on its dark face in
    every theme). The line is always there, empty or not, so the number never moves when one comes on. The number's
    line box is its own font size, so the number and the line together stand inside the row's height at every text

@@ -284,7 +284,7 @@ export function CockpitDial({
   digitTune?: boolean
   wheelStepHz?: number
   wheelSensitivity?: number
-  /** A line drawn inside the well, under the number (FT's radio line at md: the clarifiers that are on), in the
+  /** A line drawn inside the well, under the number (FT's radio line at md and lg: the clarifiers that are on), in the
    *  well's own light-on-dark ink, as a rig's display shows its RIT. */
   caption?: ReactNode
 }) {

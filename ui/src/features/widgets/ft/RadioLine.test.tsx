@@ -210,31 +210,38 @@ describe('the clarifiers’ one home', () => {
     expect(words()).toEqual(['RIT +30'])
   })
 
-  it('from lg the dial has no caption: the clarifiers read in the strip', () => {
-    line('lg', {}, new Set(['radioLine']), false)
+  it('at lg (1920) too they stand in More ▾ only, lit on its trigger and read by the dial’s caption', async () => {
+    // The shell's slot and a waterfall on the board, as on the main screen: More ▾ holds the clarifiers alone.
+    line('lg', {}, ON_BOARD, true)
     RADIO({ ritHz: 120, xitHz: -50 })
-    expect(lineEl().querySelector('.rl-dial-clar')).toBeNull()
+    expect(stripClar().length, 'not in the strip at lg').toBe(0)
+    const more = lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
+    expect(more.querySelector('.rl-more-clar')?.getAttribute('data-on')).toBe('true')
+    expect(more.title).toContain('RIT +120')
+    expect([...lineEl().querySelectorAll('.rl-dial .ch-readout.well > .rl-dial-clar .rl-dial-clar-item')].map((e) => e.textContent)).toEqual(['RIT +120', 'XIT -50'])
+    const menu = await openMore()
+    expect(within(menu).getByRole('menuitem', { name: /^RIT \+120/ })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: /^XIT -50/ })).toBeTruthy()
   })
 
-  it('from lg, where the clarifiers stand in the strip, no trigger carries their state', () => {
-    line('lg', {}, new Set(['radioLine']), false)
+  it('from xl the dial has no caption and no trigger carries their state: the clarifiers read in the strip', () => {
+    line('xl', {}, new Set(['radioLine']), false)
     RADIO({ ritHz: 120, xitHz: -50 })
+    expect(lineEl().querySelector('.rl-dial-clar')).toBeNull()
     expect(lineEl().querySelector('.rl-more-clar')).toBeNull()
   })
 
-  it('at md More ▾ is the one-row line’s first control, so a row narrower than its groups cuts something else, never the clarifiers’ only home', () => {
-    line('md', {}, ON_BOARD, true)
-    const row = lineEl().querySelector(':scope > .rl-row')!
-    expect(row.firstElementChild?.querySelector('.rl-more') ?? (row.firstElementChild?.matches('.rl-more') ? row.firstElementChild : null), 'More ▾ first').not.toBeNull()
-    cleanup()
-    // Control: from lg the line keeps its order, More ▾ (where it is drawn: no shell slot, no waterfall) last.
-    line('lg', {}, new Set(['radioLine']), false)
-    const lg = lineEl().querySelector(':scope > .rl-row')!
-    expect(lg.lastElementChild?.matches('.rl-more') || lg.lastElementChild?.querySelector('.rl-more') != null, 'More ▾ last from lg').toBe(true)
+  it('on one row (md and lg) More ▾ is the line’s first control, so a row narrower than its groups cuts something else, never the clarifiers’ only home', () => {
+    for (const tier of ['md', 'lg'] as const) {
+      line(tier, {}, ON_BOARD, true)
+      const row = lineEl().querySelector(':scope > .rl-row')!
+      expect(row.firstElementChild?.querySelector('.rl-more') ?? (row.firstElementChild?.matches('.rl-more') ? row.firstElementChild : null), `More ▾ first at ${tier}`).not.toBeNull()
+      cleanup()
+    }
   })
 
   it('at every other width class they stand in the strip, and More ▾ has none', async () => {
-    for (const tier of BOARD_TIERS.filter((x) => x !== 'md')) {
+    for (const tier of BOARD_TIERS.filter((x) => x !== 'md' && x !== 'lg')) {
       line(tier, {}, new Set(['radioLine']), false)
       RADIO()
       expect(stripClar().length, tier).toBe(2)
@@ -446,12 +453,13 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
   }
 
   it('More ▾ past the row’s end leaves the keyboard like any control, and comes back with the room', () => {
-    // At lg with no shell slot and no waterfall (a pop-out) the tools fold into More ▾, which stands at the row's
-    // end, after the spring. (At md More ▾ stands first, where no cut reaches it.) A More ▾ left live past the end
-    // would be a Tab stop no one can see (the very bug); that its items are not stranded is the fit's job, not this hook's.
+    // On one row More ▾ stands first, where a cut reaches it only on a row narrower than its own centre (here 10 px,
+    // its centre at 15). Even there a More ▾ left live past the end would be a Tab stop no one can see (the very bug);
+    // that its items are not stranded is the fit's job, not this hook's.
     line('lg', {}, new Set(['radioLine']), false)
     const more = lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
     expect(more, 'no More ▾ in the line').not.toBeNull()
+    holds(10)
     expect(clipped(more), 'the fixture does not put More ▾ past the edge').toBe(true)
     expect(reachable(more)).toBe(false)
     holds(10_000)
