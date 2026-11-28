@@ -145,7 +145,10 @@ describe('FT: the box follows the QSO its Log QSO would log, not the roster sele
     const after = callCounts()
     // Waiting for the point lets the screen's own polls tick, and the point reads whether a
     // tracker is steering, so reads are set aside: every other command is held to "nothing else".
-    const reads = (k: string) => /^(get|read)/.test(k)
+    // Two of the screen's polls are reads not named get/read: the box's own bearing to its call
+    // (every 2 s; it never talks to the rotator) and the saved-keys notice's (every 5 s). A loaded
+    // run takes longer than either between the click and the point.
+    const reads = (k: string) => /^(get|read)/.test(k) || k === 'rotatorBearingToCall' || k === 'keysToConfirm'
     expect(Object.keys(after).filter((k) => after[k] !== before[k] && !reads(k))).toEqual([
       'pointRotatorAtCall',
     ])
