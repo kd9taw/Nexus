@@ -37,7 +37,8 @@ import { FtStopControl } from './FtStopControl'
 //     under the strip and over the canvas: the free text and Send, the period, Skip Tx1, the countdown, Drive and
 //     the amplifier's controls: Full's own cells, the same elements with the same handlers. The TX meters are the
 //     dock's in these forms. They are decided the way Full's are, from fixed widths (`fitSimpleForm`), and where
-//     neither fits the strip is Full's `four` or `five`. FULL'S FORMS, `stripLines` AND `fitForm` ARE NOT TOUCHED BY
+//     neither fits the strip is Full's `four` or `five`, with Drive and the amplifier's controls on a last line of
+//     their own (the dock keeps the meters there, and there is no ⋯ to hold them). FULL'S FORMS, `stripLines` AND `fitForm` ARE NOT TOUCHED BY
 //     ANY OF THIS: in the Full layout the strip takes the branches it always took and draws the same tree.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
@@ -1203,6 +1204,17 @@ export function OperateQsoStrip({
           {line.map((c) => (c === 'more' ? moreCell : cells[c]()))}
         </div>
       ))}
+      {/* WHERE NEITHER SIMPLE FORM FITS, the strip is Full's four or five lines and has no ⋯; the dock still draws the
+          meters there (it is still in its Simple form), so Full's meters cell, where Drive and the amplifier's
+          controls stand, is not on a line. They are given a last line of their own: the same element the sheet
+          draws, so Drive is never drawn nowhere. By the layout and the fit alone, as every line is. */}
+      {simpleFit === 'none' && power != null && (
+        <div className="ftstrip-line">
+          <div data-cell="power" className="ftstrip-cell ftstrip-power">
+            {power}
+          </div>
+        </div>
+      )}
       {/* THE SIMPLE FORMS' SHEET, while ⋯ is pressed open: Full's own free-text, period and power cells, the same
           elements with the same handlers, out of the flow under the strip and over the canvas, capped at the room
           the dock leaves (components/FrameSheet). Opening or closing it sends nothing and moves nothing. */}

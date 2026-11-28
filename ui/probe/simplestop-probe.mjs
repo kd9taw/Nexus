@@ -97,7 +97,10 @@ const OPENERS = {
 const ALWAYS = {
   FT: [['TX On/Off', '.cockpit-ftstrip .op-btn.monitor'], ['Tune', '.cockpit-ftstrip .op-btn.tune'], ['ATU', '.cockpit-ftstrip .op-btn.atu'], ['Stop TX', '.cockpit-ftstrip .op-btn.stop'],
     ['Hold Tx', '.cockpit-ftstrip .op-btn.hold'], ['Call CQ', '.cockpit-ftstrip .cq-call'], ['S&P', '.cockpit-ftstrip .cq-role:not(.cq-call)'], ['Log QSO', '.ftdock-logbtn']],
-  Phone: [['the latch', '.cockpit-txstrip .monitor'], ['Tune', '.cockpit-txstrip .op-btn.tune'], ['Stop TX', '.cockpit-txstrip .op-btn.stop'], ['PTT', '.ph-ptt'], ['Lock', '.ph-lock'], ['Log', '.le-log-btn']],
+  Phone: [['the latch', '.cockpit-txstrip .monitor'], ['Tune', '.cockpit-txstrip .op-btn.tune'], ['Stop TX', '.cockpit-txstrip .op-btn.stop'], ['PTT', '.ph-ptt'], ['Lock', '.ph-lock'], ['Log', '.le-log-btn'],
+    // The voice keyer's own ■ Stop (it ends a voice message), while the keyer is unfolded: the screen's default, and
+    // how the probe opens it. Folded, the keyer and its message are gone with it (the fold stops the message).
+    ['the voice keyer’s Stop', '.vk-stop']],
   CW: [['the latch', '.cockpit-txstrip .monitor'], ['Tune', '.cockpit-txstrip .op-btn.tune'], ['Stop TX', '.cockpit-txstrip .op-btn.stop'], ['a macro key', '.cw-macro', true], ['Send', '.cw-send-btn'], ['Log', '.le-log-btn']],
 }
 

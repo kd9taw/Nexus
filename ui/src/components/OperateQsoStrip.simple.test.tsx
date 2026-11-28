@@ -308,6 +308,55 @@ describe('the form never depends on state', () => {
   })
 })
 
+describe('where neither Simple form fits (a window too narrow for line 1): Full’s last resorts, and Drive is still drawn', () => {
+  /** A layout in which line 1 cannot hold the ARM cell: every box reports a width, the ARM cell more than the line. */
+  function tooNarrow() {
+    const rect = (w: number) => ({ x: 0, y: 0, left: 0, top: 0, right: w, bottom: 20, width: w, height: 20, toJSON: () => ({}) }) as DOMRect
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('ftstrip-line')) return rect(300)
+      if (this.getAttribute('data-cell') === 'arm') return rect(462)
+      return rect(60)
+    })
+    const off = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300)
+    return () => {
+      box.mockRestore()
+      off.mockRestore()
+    }
+  }
+
+  it('the strip is Full’s four or five lines, with no ⋯ and no sheet; the dock still draws the meters, so Drive and the amplifier’s controls stand on a line of the strip', () => {
+    const restore = tooNarrow()
+    try {
+      const v = draw('simple', 'md')
+      expect(['four', 'five']).toContain(v.form())
+      expect(v.more()).toBeNull()
+      // Line 1 still opens with the ARM cell, Stop TX in it.
+      expect(cellsOf(v.strip)[0][0]).toBe('arm')
+      // Drive: on a line of the strip, once, with no press.
+      const drive = [...v.strip.querySelectorAll(':scope > .ftstrip-line button')].filter((b) => b.textContent === 'Drive')
+      expect(drive, 'Drive is drawn nowhere in the fallback').toHaveLength(1)
+      expect(drive[0].closest('[data-cell]')!.getAttribute('data-cell')).toBe('power')
+      // The free text, the period and Skip Tx1 are Full's own cells on their lines.
+      expect(v.strip.querySelector(':scope > .ftstrip-line > [data-cell="free"]')).not.toBeNull()
+      expect(v.strip.querySelector(':scope > .ftstrip-line > [data-cell="period"]')).not.toBeNull()
+      // The meters themselves are the dock's still: not drawn twice.
+      expect(v.strip.querySelector('[data-cell="meters"]')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it('in Full the same narrow window draws no such line: Full’s strip is what it was', () => {
+    const restore = tooNarrow()
+    try {
+      const v = draw('full', 'md', { metersInDock: true })
+      expect(v.strip.querySelector('[data-cell="power"]')).toBeNull()
+    } finally {
+      restore()
+    }
+  })
+})
+
 describe('where Simple draws Full’s strip', () => {
   it('below md, and on a frame that folds its dock: Full’s form, no ⋯, no sheet', () => {
     for (const [tier, fold] of [['sm', false], ['xs', false], ['md', true]] as const) {

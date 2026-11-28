@@ -21,7 +21,8 @@
 //     window of the computer follows it (the browser's `storage` event), and it is not in the backup.
 //   · THE SWITCH IS REFUSED ON THE AIR AND UNDER A CONTEST'S LOCK (`switchLayout`), with the reason, exactly as a
 //     switch of boards is (features/widgets/boardLocks): a layout shows other boards, and the board under a
-//     transmission never changes. The lock is read when the control is pressed, never when it was drawn.
+//     transmission never changes. The lock is read when the control is pressed, never when it was drawn. A switch
+//     made in ANOTHER window is followed only once this window's own lock is clear (`onStorage`).
 //   · NOTHING HERE DRAWS, KEYS OR NAMES A TRANSMIT CONTROL. The transmit strip and the dock are the frame's, from
 //     code, in both layouts.
 //   · NO SIZE IS STORED IN THE KEY. Which layout a NEW install is offered is worked out from the screen it is
@@ -29,7 +30,7 @@
 //
 // index.html's preseed carries the first-paint copy of `readLayout` and of `layoutKey` (index-preseed.test.ts).
 import { useSyncExternalStore } from 'react'
-import { anyBoardLock, type BoardLock } from './widgets/boardLocks'
+import { anyBoardLock, subscribePlaceLocks, type BoardLock } from './widgets/boardLocks'
 
 export type Layout = 'full' | 'simple'
 export const LAYOUTS: readonly Layout[] = ['full', 'simple']
@@ -78,10 +79,27 @@ function adopt(next: Layout): void {
   for (const l of [...listeners]) l()
 }
 
-/** Another window of this computer switched: follow it. */
+/** Stops waiting for this window's lock to lift, while a follow is held back (see `onStorage`). */
+let heldFollow: (() => void) | null = null
+
+/** Another window of this computer switched: follow it, BUT NEVER UNDER A TRANSMISSION OR A CONTEST'S LOCK IN THIS
+ *  WINDOW. The other window read its own lock when it was pressed; this one may be on the air on its own screen (a
+ *  pop-out, a second window on another radio's screen), and a layout shows other boards. So a follow that arrives
+ *  while this window is locked is held, and lands when the lock lifts, as whatever the stored word is THEN (a switch
+ *  taken back meanwhile changes nothing here). */
 function onStorage(e: StorageEvent): void {
   if (e.key !== null && e.key !== LAYOUT_KEY) return
-  adopt(readLayout())
+  if (!layoutLock()) {
+    adopt(readLayout())
+    return
+  }
+  if (heldFollow) return
+  heldFollow = subscribePlaceLocks(() => {
+    if (layoutLock()) return
+    heldFollow?.()
+    heldFollow = null
+    adopt(readLayout())
+  })
 }
 
 /** Told when the layout changes (a per-layout record reads its own copy again). */
@@ -149,6 +167,8 @@ export function screenWorkArea(): { w: number; h: number } {
 /** Tests: forget what is in memory, so the next read is the disk's. */
 export function __resetLayoutForTests(): void {
   layout = null
+  heldFollow?.()
+  heldFollow = null
   try {
     document.documentElement.removeAttribute('data-layout')
   } catch {

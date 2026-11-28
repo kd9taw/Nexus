@@ -106,6 +106,8 @@ const PHONE: Promise_[] = [
   ['PTT', 'dock', '.ph-ptt'],
   ['Lock', 'dock', '.ph-lock'],
   ['the voice keyer’s fold', 'dock', '.ph-keyer-fold'],
+  // The keyer's own ■ Stop (it ends a voice message): drawn while the keyer is unfolded, as it is here and by default.
+  ['the voice keyer’s Stop', 'dock', '.vk-stop'],
   ['the log', 'dock', '.radio-dock-log'],
 ]
 function missing(v: Awaited<ReturnType<typeof draw>>, promised: Promise_[]): string[] {

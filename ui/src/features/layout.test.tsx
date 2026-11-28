@@ -68,6 +68,30 @@ describe('the key and the attribute', () => {
     expect(result.current).toBe('simple')
   })
 
+  it('ANOTHER WINDOW’S SWITCH IS NOT FOLLOWED WHILE THIS WINDOW IS ON THE AIR: it lands when the transmission ends', () => {
+    const { result } = renderHook(() => useLayout())
+    expect(result.current).toBe('full')
+    setRadioOnAir(true)
+    localStorage.setItem(LAYOUT_KEY, 'simple')
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: LAYOUT_KEY })))
+    expect(result.current, 'the screen under a transmission changed layout').toBe('full')
+    expect(document.documentElement.getAttribute('data-layout')).not.toBe('simple')
+    act(() => setRadioOnAir(false))
+    expect(result.current).toBe('simple')
+    expect(document.documentElement.getAttribute('data-layout')).toBe('simple')
+  })
+
+  it('…and a switch taken back before the lock lifts leaves this window as it was', () => {
+    const { result } = renderHook(() => useLayout())
+    setRadioOnAir(true)
+    localStorage.setItem(LAYOUT_KEY, 'simple')
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: LAYOUT_KEY })))
+    localStorage.removeItem(LAYOUT_KEY)
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: LAYOUT_KEY })))
+    act(() => setRadioOnAir(false))
+    expect(result.current).toBe('full')
+  })
+
   it('Full’s copy of a per-layout record is the key as it always was; Simple’s is its own', () => {
     expect(layoutKey('nexus-ui-scale-mode', 'full')).toBe('nexus-ui-scale-mode')
     expect(layoutKey('nexus-ui-scale-mode', 'simple')).toBe('nexus-ui-scale-mode-simple')
