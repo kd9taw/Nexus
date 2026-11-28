@@ -58492,4 +58492,50 @@ mod tests {
             "a word keyed after Stop: {words:?}"
         );
     }
+
+    #[test]
+    fn on_a_satellite_pass_a_split_write_under_the_ptt_read_reads_no_dial_while_keyed() {
+        // A split write while the radio's PTT read says keyed is owed a dial read, and the radio
+        // reading as keyed by that read alone gets it. Not on a satellite pass: there a keyed
+        // radio's reading is the uplink, and read as the knob it tore the pass down mid-over.
+        let mut s = SplitScene::new(0);
+        s.engine.lock().unwrap().request_split(None);
+        s.run(4);
+        assert_eq!(s.split(), None, "scene: simplex");
+        s.key(true);
+        s.run(4);
+        assert!(s.state.rig_keyed, "scene: the PTT read says keyed");
+        assert!(!s.inferred_keyed(), "scene: by the PTT read alone");
+        s.engine.lock().unwrap().set_sat_pass_engaged(true);
+        s.run(2);
+        s.clear();
+        s.engine.lock().unwrap().request_split(Some(14.029));
+        s.run(6);
+        assert!(
+            s.traffic()
+                .iter()
+                .any(|l| l.starts_with("S 1") || l.starts_with("I ")),
+            "scene: the split write went: {:?}",
+            s.traffic()
+        );
+        assert!(
+            !s.traffic().iter().any(|l| l == "f"),
+            "a dial was read from a keyed radio on a pass: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn a_radio_switch_does_not_carry_the_old_radios_unread_split_write() {
+        // The write describes the radio it went to: the next radio starts without it, or a
+        // switch from a radio that never answered that read refused every key on the next.
+        let mut state = loop_state();
+        state.split_written_unread = Some(1.0);
+        assert!(!state.may_key(), "scene: the write waits for its dial read");
+        state.reset_for_handoff();
+        assert!(
+            state.may_key(),
+            "the next radio is refused for the last one's write"
+        );
+    }
 }
