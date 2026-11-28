@@ -8,6 +8,7 @@
 //   · the cap's keys ask for the edits of the keyboard model and bind nothing that operates the radio: no key is
 //     stopped, and Space, Enter, Esc, the F-keys, PgUp and PgDn are not even prevented;
 //   · what is part of the screen has no ✕ and Delete does nothing on it; paused, no cap offers a ✕.
+import { PALETTE_BESIDE } from './BoardCanvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
@@ -478,6 +479,51 @@ describe('what a pause takes away, and what the editor never takes', () => {
     expect(move).not.toHaveBeenCalled()
     for (const [name, f] of Object.entries(fns)) if (name !== 'arranging') expect(f.mock.calls, `${name} was asked for`).toEqual([])
     expect(container.querySelector('[data-picked]')).toBeNull()
+  })
+})
+
+describe('the palette on a screen with a table of its own stands beside the board, never over it', () => {
+  const entries = [{ id: 'a', name: 'Alpha', describe: 'The first one', group: 'radio', groupLabel: 'Radio and scope', role: 'fill' as const, on: false, minWidthEm: 24 }]
+  const palette = (open: boolean) => ({ open, entries, close: () => {}, add: () => {}, find: () => {} })
+  const cat = boardCatalog([...SHARED_SPECS, { id: 'table', role: 'fill', frames: ['free'], transmits: 'never', fixed: true }])
+  const drawn = (cells: unknown[]) => {
+    document.documentElement.dataset.viewport = 'lg'
+    const res = coerceBoard({ v: 1, id: 'sect', name: 'S', frame: 'free', layouts: { lg: { cols: 2, cells } } }, cat, { home: 'free' })
+    if (!res.ok) throw new Error(res.reason)
+    return render(<BoardFrame frame="free" nested place="section-sats" board={res.board} catalog={cat} renderWidget={({ item }) => <Counted id={item.key} />} />)
+  }
+  const cols = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-canvas')!.style.getPropertyValue('--board-cols')
+  const width = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-canvas')!.style.getPropertyValue('--board-palette-width')
+
+  it('the board keeps its columns and gives the open palette a column of its own at the right, as wide as the palette; shut, the board has its room back', () => {
+    const { container } = drawn([{ x: 0, y: 0, items: [{ widget: 'table' }] }, { x: 1, y: 0, items: one(F1, F2) }])
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(false) })))
+    const shut = cols(container)
+    expect(shut.trim().split(/\s+(?=minmax)/).length, 'control: two column tracks').toBe(2)
+    expect(width(container)).toBe('')
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(true) })))
+    expect(container.querySelector('.board-palette')).not.toBeNull()
+    // The same two tracks, then the palette's: the same width the palette is told to be, and never more than half.
+    expect(cols(container)).toBe(`${shut} ${PALETTE_BESIDE}`)
+    expect(width(container)).toBe(PALETTE_BESIDE)
+    expect(PALETTE_BESIDE).toMatch(/^min\(.+, 50%\)$/)
+    // No cell is placed in that track: each still names its own column by number.
+    expect([...container.querySelectorAll<HTMLElement>('.board-cell')].map((c) => c.style.getPropertyValue('--board-cell-col'))).toEqual(['1 / span 1', '2 / span 1'])
+    // The guide's 24 units are the board's own width, which the columns no longer are: it is not drawn meanwhile.
+    expect(container.querySelector('.board-edit-guide')).toBeNull()
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(false) })))
+    expect([cols(container), width(container)]).toEqual([shut, ''])
+    expect(container.querySelector('.board-edit-guide')).not.toBeNull()
+  })
+
+  it('a board with no table of its screen’s own keeps the drawer over its right edge: nothing gives way', () => {
+    const { container } = drawn([{ x: 0, y: 0, items: one(F1) }, { x: 1, y: 0, items: one(F2) }])
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(false) })))
+    const shut = cols(container)
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats', palette: palette(true) })))
+    expect(container.querySelector('.board-palette')).not.toBeNull()
+    expect([cols(container), width(container)]).toEqual([shut, ''])
+    expect(container.querySelector('.board-edit-guide')).not.toBeNull()
   })
 })
 

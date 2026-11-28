@@ -109,4 +109,31 @@ describe('every Satellites board holds the section’s own table', () => {
     expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board')).toBe('whole')
     expect(container.querySelectorAll('.section-board .sats-track-stop').length).toBe(1)
   })
+
+  it('a stored board with the table behind a tab, or sharing its cell, is not drawn: the table stands alone, so its stop is never a hidden tab', () => {
+    const { container } = render(<Screen />)
+    const items = (...widgets: string[]) => widgets.map((widget) => ({ key: widget, widget }))
+    const board = (id: string, cell: Record<string, unknown>) => ({ v: 1, id, name: id, frame: 'free', layouts: { xl: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, ...cell }] } } }) as unknown as Board
+    for (const [id, cell] of [
+      ['tabbed', { items: items('clock', LEAD), tabs: true }],
+      ['tabbedfirst', { items: items(LEAD, 'clock'), tabs: true }],
+      ['stacked', { items: items('clock', LEAD) }],
+    ] as const) {
+      store(board(id, cell))
+      expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board'), id).not.toBe(id)
+      const stop = container.querySelector<HTMLElement>('.section-board .sats-track-stop')
+      expect(stop, id).not.toBeNull()
+      expect(stop!.closest('[hidden]'), `${id}: the stop is in a hidden tab`).toBeNull()
+    }
+  })
+
+  it('a stored board that is not drawn is not the board the screen says it shows: the Boards menu offers nothing to do to it', () => {
+    render(<Screen />)
+    const blank = createBlank(boardLibraryState().library, PLACE, 'Bare')
+    if (!blank.ok) throw new Error(blank.reason)
+    store(blank.board)
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    const items = screen.getAllByRole('menuitem').map((i) => i.textContent ?? '')
+    expect(items.filter((n) => /Rename|Delete this board/.test(n) && !screen.getByRole('menuitem', { name: n }).hasAttribute('aria-disabled'))).toEqual([])
+  })
 })

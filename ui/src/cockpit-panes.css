@@ -1895,14 +1895,16 @@
   pointer-events: none;
 }/* THE PALETTE (`.board-palette`, features/boards/BoardPalette) is the drawer a panel is added from: a child of the
    canvas, out of flow against its right edge and never wider than the canvas, a column that scrolls its own list. It
-   is inside the canvas's box and its stacking context, so it cannot reach the transmit strip or the dock. */
+   is inside the canvas's box and its stacking context, so it cannot reach the transmit strip or the dock. Its width
+   is the canvas's to narrow (`--board-palette-width`): on a screen with a table of its own the canvas gives the
+   palette a column of exactly that width, so the drawer stands beside the board and never under the table. */
 .board-palette {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   z-index: 3;
-  width: min(22em, 100%);
+  width: var(--board-palette-width, min(22em, 100%));
   display: flex;
   flex-direction: column;
   min-width: 0;

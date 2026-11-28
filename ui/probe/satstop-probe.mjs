@@ -17,7 +17,8 @@
 // while it reads (a notice that lets clicks through still covers what it hides).
 //
 // WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
-// edit mode, with ＋ Add panel's drawer open, and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
+// edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
+// click and its ✕ is reached the same way), and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -85,6 +86,15 @@ const app = await startApp('satstop', { stub: STUB })
 let failed = 0
 let editRows = 0
 let paletteRows = 0
+let addRows = 0
+/** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
+ *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
+async function realClick(p, expr) {
+  const at = await p.evaluate(`(() => { const el = ${expr}; if (!el) return { why: 'not on the page' }; const q = el.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2; if (q.width < 1 || q.height < 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return { why: 'off screen at ' + Math.round(x) + ',' + Math.round(y) }; const top = document.elementFromPoint(x, y); return top && (top === el || el.contains(top)) ? { x, y } : { why: 'covered by ' + (top ? top.tagName.toLowerCase() + '.' + String(top.className).split(' ')[0] : 'nothing') } })()`)
+  if (at.why) return at.why
+  for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
+  return true
+}
 let drew = true
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
@@ -131,8 +141,26 @@ try {
             await p.evaluate(`document.querySelector('.shell-edit-add')?.click(); 1`)
             await sleep(400)
             if (!(await p.evaluate(`!!document.querySelector('.section-board .board-palette')`))) { failed++; lines.push(`RED  ${size.name} ${loc}  ＋ Add panel did not open the palette on the Satellites board`) }
-            else { await check('palette open'); paletteRows++ }
-            await p.evaluate(`document.querySelector('.section-board .board-palette .be-palette-head button')?.click(); 1`)
+            else {
+              await check('palette open')
+              paletteRows++
+              // THE PALETTE CAN BE USED THERE: it stands beside the table, not under it. A row is added by a REAL click
+              // (the pointer lands on whatever is topmost at the row's centre, which must be the row), the ■ stop is read
+              // again with the panel on the board, and the palette's own ✕ is reached the same way.
+              const before = await p.evaluate(`[...document.querySelectorAll('.section-board .board-widget')].map((w) => w.dataset.widget)`)
+              const row = await p.evaluate(`(() => { const r = document.querySelector('.section-board .board-palette [role="option"]:not([data-on])'); if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return r.dataset.widget })()`)
+              const hit = row && (await realClick(p, `document.querySelector('.section-board .board-palette [role="option"][data-widget="${row}"]')`))
+              await sleep(500)
+              const after = await p.evaluate(`[...document.querySelectorAll('.section-board .board-widget')].map((w) => w.dataset.widget)`)
+              if (!row) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette offers no panel to add`) }
+              else if (hit !== true) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette's row for "${row}" cannot be clicked: ${hit}`) }
+              else if (after.length !== before.length + 1 || !after.includes(row)) { failed++; lines.push(`RED  ${size.name} ${loc}  a click on the palette's row for "${row}" added nothing (${before.length} panels, then ${after.length})`) }
+              else { await check('panel added'); addRows++ }
+              if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) {
+                const shut = await realClick(p, `document.querySelector('.section-board .board-palette .be-palette-head button')`)
+                if (shut !== true) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette's ✕ cannot be clicked: ${shut}`) }
+              }
+            }
             await sleep(300)
             if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette did not close`) }
             if (editing.caps > 0) {
@@ -167,6 +195,8 @@ try {
 } finally { await app.stop() }
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
+console.log(`palette: a panel added by a real click on ${addRows} sizes`)
+if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }
 if (paletteRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with the palette open') }
 if (editRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never pressed with the board in edit mode') }
 console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case')

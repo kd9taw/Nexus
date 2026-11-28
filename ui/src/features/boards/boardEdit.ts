@@ -157,6 +157,9 @@ function pinnedTracks(layout: BoardLayout, canvas: { widthPx: number; fontPx: nu
 }
 
 /** The edited board through the gate: what an edit answers (see the header). */
+/** How many times the gate's answer is tidied and read again before giving up (see `gated`). */
+const TIDY_PASSES = 3
+
 function gated(board: Board, ctx: EditContext, before: Board): EditResult {
   const led = new Set<string>()
   const tidy = (r: Partial<Record<BoardTier, BoardLayout>> | undefined, grow: boolean) => {
@@ -182,9 +185,15 @@ function gated(board: Board, ctx: EditContext, before: Board): EditResult {
   // (a size first arranged from another size's canvas may hold a panel the head already holds at that size, and a
   // panel stands once at a size). What stood under it rises, and the room under THAT is a feed's to take. So the
   // gate's answer is tidied and read again until it comes back as it went in: a fixed point of both.
-  for (let pass = 0; res.ok && pass < 3; pass++) {
+  for (let pass = 0; res.ok; pass++) {
     const again = tidyBoard(res.board)
     if (JSON.stringify(again) === JSON.stringify(res.board)) break
+    if (pass === TIDY_PASSES) {
+      // Never seen: each pass only closes room the gate opened, and the gate only ever takes out. Said aloud if it
+      // happens, because the board answered may then have a hole under a feed.
+      console.warn(`boardEdit: the board was still changing after ${TIDY_PASSES} passes of the gate and the tidy`)
+      break
+    }
     res = coerceBoard(again, ctx.catalog, { home: ctx.home, factoryIds: ctx.factoryIds })
   }
   // The gate keeps a stored id, and an edit of a factory board is its copy's to make (boardLibrary `copyOf`).

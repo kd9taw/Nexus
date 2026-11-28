@@ -3362,11 +3362,13 @@ function App() {
   // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
   useRadioOnAir(txNow)
   // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
-  // boards' windows to keep and forgets the rest. Not while driving another station (the records are this computer's,
-  // the library read here would be that station's), and not in a browser.
+  // boards' windows to keep and forgets the rest. The board library and the window records are both this computer's
+  // (the library is not one of the keys a driven station holds), so this is the same whether or not this computer
+  // drives another station. Not in a browser, which has no window records, and not where the library was not read
+  // whole (no names are answered then).
   useEffect(() => {
     const keep = boardWindowNamesNow()
-    if (keep == null || !isTauri() || drivesAnotherStation()) return
+    if (keep == null || !isTauri()) return
     void forgetBoardWindows(keep).catch(() => {})
   }, [])
   useEffect(() => {

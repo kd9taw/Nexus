@@ -173,7 +173,7 @@ describe('load and save: one library for the station’s windows', () => {
   const one = (): BoardLibrary => ({ v: BOARD_STORE_VERSION, homes: { ft: { boards: [valid(board('b1'))] } } })
 
   it('nothing stored is no boards', () => {
-    expect(loadBoardLibrary(CATALOG)).toEqual({ library: emptyBoardLibrary(), newer: false, lost: {} })
+    expect(loadBoardLibrary(CATALOG)).toEqual({ library: emptyBoardLibrary(), newer: false, unreadable: false, lost: {} })
   })
 
   it('what is saved is what loads', () => {
@@ -220,9 +220,19 @@ describe('load and save: one library for the station’s windows', () => {
   it('a record written by a newer build is not read and is never overwritten', () => {
     const future = JSON.stringify({ v: 3, homes: { ft: { boards: [{ shape: 'unknown' }] } }, extra: true })
     window.localStorage.setItem(KEY, future)
-    expect(loadBoardLibrary(CATALOG)).toEqual({ library: emptyBoardLibrary(), newer: true, lost: {} })
+    expect(loadBoardLibrary(CATALOG)).toEqual({ library: emptyBoardLibrary(), newer: true, unreadable: false, lost: {} })
     expect(saveBoardLibrary(one())).toBe(false)
     expect(window.localStorage.getItem(KEY)).toBe(future)
+  })
+
+  it('says so when something is stored that it cannot read as a library, and not when nothing is stored', () => {
+    expect(loadBoardLibrary(CATALOG).unreadable, 'nothing stored').toBe(false)
+    for (const text of ['{"v":2,"homes":{"free":{"boa', '[]', '7', JSON.stringify({ v: 0, homes: {} }), JSON.stringify({ v: 2, homes: [] })]) {
+      window.localStorage.setItem(KEY, text)
+      expect(loadBoardLibrary(CATALOG), text).toEqual({ library: emptyBoardLibrary(), newer: false, unreadable: true, lost: {} })
+    }
+    window.localStorage.setItem(KEY, JSON.stringify(emptyBoardLibrary()))
+    expect(loadBoardLibrary(CATALOG).unreadable, 'an empty library is a library').toBe(false)
   })
 })
 

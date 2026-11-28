@@ -144,7 +144,7 @@ describe('the edit layer: six classes, one rule each, none of them in flow', () 
   })
 
   it('the palette is a drawer inside the canvas: out of flow against its right edge, top to bottom, never wider than the canvas, and it scrolls what it cannot show', () => {
-    const drawer = (css = SHEET) => of('board-palette', 'position', css) === 'absolute' && ['top', 'right', 'bottom'].every((side) => of('board-palette', side, css) === '0') && /^min\(.+, 100%\)$/.test(of('board-palette', 'width', css) ?? '')
+    const drawer = (css = SHEET) => of('board-palette', 'position', css) === 'absolute' && ['top', 'right', 'bottom'].every((side) => of('board-palette', side, css) === '0') && /^var\(--board-palette-width, min\(.+, 100%\)\)$/.test(of('board-palette', 'width', css) ?? '')
     expect(drawer()).toBe(true)
     expect(of('board-palette', 'overflow-y')).toBe('auto')
     expect(of('board-palette', 'min-height')).toBe('0')
@@ -152,7 +152,7 @@ describe('the edit layer: six classes, one rule each, none of them in flow', () 
     expect(Number(of('board-palette', 'z-index'))).toBeLessThan(4)
     // The guard bites: a drawer fixed to the window, or one wider than the canvas, is caught.
     expect(drawer(broken('board-palette', 'position: absolute', 'position: fixed'))).toBe(false)
-    expect(drawer(broken('board-palette', 'width: min(22em, 100%)', 'width: 22em'))).toBe(false)
+    expect(drawer(broken('board-palette', 'width: var(--board-palette-width, min(22em, 100%))', 'width: 22em'))).toBe(false)
   })
 
   it('a divider is out of flow in the canvas, placed by data alone, and takes the touch itself', () => {

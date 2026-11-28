@@ -757,11 +757,13 @@ export function fixedItemsOf(board: Pick<Board, 'layouts'>, catalog: BoardCatalo
   return [...out.values()]
 }
 
-/** Whether a board holds `widget` at EVERY size it has a layout for (and has one at all): a screen whose own table is
- *  that widget draws no board of which this is false. */
-export function holdsAtEverySize(board: Pick<Board, 'layouts'>, widget: string): boolean {
+/** Whether a board holds `widget`, ALONE IN ITS CELL, at EVERY size it has a layout for (and has one at all): a screen
+ *  whose own table is that widget draws no board of which this is false. Alone, because a cell it shared could be
+ *  tabbed with it behind another tab, and what is in the table (a stop) must never be a hidden tab away; the editor
+ *  never stacks or tabs anything with it either (`fixed`). */
+export function standsAloneAtEverySize(board: Pick<Board, 'layouts'>, widget: string): boolean {
   const layouts = BOARD_TIERS.map((tier) => board.layouts[tier]).filter((l) => l != null)
-  return layouts.length > 0 && layouts.every((l) => l.cells.some((c) => c.items.some((i) => i.widget === widget)))
+  return layouts.length > 0 && layouts.every((l) => l.cells.some((c) => c.items.length === 1 && c.items[0].widget === widget))
 }
 
 /**

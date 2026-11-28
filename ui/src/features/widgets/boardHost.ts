@@ -42,6 +42,8 @@ interface LibraryState {
   library: BoardLibrary
   /** The library on disk is a newer build's: nothing is read from it and nothing is written over it. */
   newer: boolean
+  /** Something is stored and it could not be read as a library (boardStore `loadBoardLibrary`). */
+  unreadable: boolean
   /** What the last read did not keep, per home; still on disk until the next save. */
   lost: BoardLibraryLoss
 }
@@ -110,12 +112,14 @@ export function showBoard(place: string, id: string): void {
   tell()
 }
 
-/** The window name of every board that can have a window of its own (the free home's boards), or null where the
- *  library on disk is a newer build's and so was not read: what the shell is told to keep when it forgets the window
- *  places of boards that are gone (api `forgetBoardWindows`). Never an empty list for a library that was not read. */
+/** The window name of every board that can have a window of its own (the free home's boards): what the shell is told
+ *  to keep when it forgets the window places of boards that are gone (api `forgetBoardWindows`). NULL WHERE THE LIST
+ *  WOULD NOT BE EVERY BOARD ON DISK, so nothing is forgotten on its word: the library is a newer build's (not read),
+ *  it could not be read at all, or the read left a board of the free home out (it is still on disk until the next
+ *  save, and may be read again by a later build). */
 export function boardWindowNamesNow(): string[] | null {
   const s = current()
-  if (s.newer) return null
+  if (s.newer || s.unreadable || (s.lost[FREE_HOME_ID]?.boards ?? 0) > 0) return null
   return (s.library.homes[FREE_HOME_ID]?.boards ?? []).flatMap((b) => boardWindowPanel(b.id) ?? [])
 }
 

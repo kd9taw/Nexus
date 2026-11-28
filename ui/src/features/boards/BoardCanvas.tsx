@@ -158,6 +158,13 @@ function CellStack({
  *  test holds it above the sheet's highest layer (boardSheet.test). */
 export const ABOVE_THE_EDITOR = 4
 
+/** THE PALETTE BESIDE THE BOARD, on a screen with a table of its own. The table stands above the palette's drawer
+ *  (above), so a drawer over the board would lie UNDER the table wherever the two met, out of reach. There the board
+ *  gives way instead: while the palette is open the canvas has one more column track at its right, this wide, that no
+ *  cell stands in, and the palette is told to be exactly as wide (`--board-palette-width`, cockpit-panes.css). Never
+ *  more than half the canvas, so the table keeps at least the other half. */
+export const PALETTE_BESIDE = 'min(22em, 50%)'
+
 /** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */
 function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode; edit?: RegionEdit | null }) {
   return (
@@ -266,10 +273,14 @@ export function BoardCanvas({
     arranging?.(resolved.tier)
   }, [arranging, resolved.tier])
   const region = useRegionEdit(edit, 'canvas', resolved, win, catalog)
+  // The open palette stands beside a board that holds its screen's own table, never over it (PALETTE_BESIDE).
+  const beside = edit?.palette.open === true && region != null && resolved.cells.some((c) => c.items.some((i) => region.fixed(i.widget)))
+  const style = beside ? ({ ...gridStyle(resolved), '--board-cols': `${resolved.colTemplate} ${PALETTE_BESIDE}`, '--board-palette-width': PALETTE_BESIDE } as CSSProperties) : gridStyle(resolved)
   return (
-    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={gridStyle(resolved)}>
+    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
       <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
-      {region ? <BoardEditGuide /> : null}
+      {/* The guide's 24 units are the canvas's whole width, which the columns are not while the palette stands beside them. */}
+      {region && !beside ? <BoardEditGuide /> : null}
       {region && edit && !edit.paused ? <BoardDividers canvas={ref} edit={edit} at={region.at} resolved={resolved} sizing={sizing} /> : null}
       {edit?.palette.open ? <BoardPalette palette={edit.palette} unitEm={win.width != null && win.fontPx > 0 ? win.width / 24 / win.fontPx : null} /> : null}
     </div>

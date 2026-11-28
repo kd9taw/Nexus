@@ -11,7 +11,9 @@ import { resetBoards } from './ownBoard.testkit'
 import { copyOf, removeBoard } from '../features/boards/boardLibrary'
 import type { Board } from '../features/boards/boardSchema'
 import { windowPlace } from '../features/boards/boardStore'
-import { boardLibraryState, boardWindowNamesNow, changeBoardLibrary } from '../features/widgets/boardHost'
+import { __resetBoardHostForTests, boardLibraryState, boardWindowNamesNow, changeBoardLibrary } from '../features/widgets/boardHost'
+import { BOARD_LIBRARY_KEY, BOARD_STORE_VERSION } from '../features/boards/boardStore'
+import { __resetDurableForTest } from '../features/durableStore'
 import { boardWindowPanel } from '../features/boards/boardWindowName'
 import { __resetPlaceLocksForTests, setRadioOnAir } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
@@ -94,6 +96,32 @@ describe('a free board in its own window', () => {
         }),
     )
     expect(boardWindowNamesNow()).toEqual([boardWindowPanel(b)])
+  })
+
+  it('no names are answered, so nothing is swept, for a library that was not read whole: a newer build’s, an unreadable one, or one with boards the read left out', () => {
+    const a = made('free', STOCK, 'One')
+    expect(boardWindowNamesNow()).toEqual([boardWindowPanel(a)])
+    const stored = localStorage.getItem(BOARD_LIBRARY_KEY)!
+    const reread = (text: string) => {
+      localStorage.setItem(BOARD_LIBRARY_KEY, text)
+      __resetDurableForTest()
+      __resetBoardHostForTests()
+      return boardWindowNamesNow()
+    }
+    expect(reread(stored), 'control: the same library read again').toEqual([boardWindowPanel(a)])
+    // A newer build's library.
+    expect(reread(JSON.stringify({ ...JSON.parse(stored), v: BOARD_STORE_VERSION + 1 }))).toBeNull()
+    // Not a library at all: cut short, not an object, or of no version this build knows.
+    for (const text of [stored.slice(0, 40), '[]', '"x"', JSON.stringify({ v: 0, homes: {} }), JSON.stringify({ v: BOARD_STORE_VERSION, homes: 7 })]) expect(reread(text), text).toBeNull()
+    // A board of the free home the read did not keep is still on disk, and its window's place with it.
+    const withBad = JSON.parse(stored)
+    withBad.homes.free.boards.push({ v: 1, id: 'bad', name: 'Bad', frame: 'ft', layouts: {} })
+    expect(reread(JSON.stringify(withBad))).toBeNull()
+    // Nothing stored at all (a new profile) is a library read whole, with no board in it.
+    localStorage.removeItem(BOARD_LIBRARY_KEY)
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    expect(boardWindowNamesNow()).toEqual([])
   })
 
   it('is edited at its own place, with the edit bar in the window’s head; not on the air', () => {

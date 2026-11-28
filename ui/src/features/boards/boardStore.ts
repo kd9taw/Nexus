@@ -150,18 +150,28 @@ function parse(text: string | null): unknown {
 }
 
 /** The library as stored: the durable record, or, where there is none, the record before it (see the header). */
-function readLibraryRaw(): { raw: unknown; legacy: boolean } {
+function readLibraryRaw(): { raw: unknown; legacy: boolean; stored: boolean } {
   const text = durableGet(BOARD_LIBRARY_KEY)
-  if (text != null) return { raw: parse(text), legacy: false }
-  return { raw: parse(surfaceGet(LEGACY_KEY)), legacy: true }
+  if (text != null) return { raw: parse(text), legacy: false, stored: true }
+  const before = surfaceGet(LEGACY_KEY)
+  return { raw: parse(before), legacy: true, stored: before != null }
+}
+
+/** Whether what is stored reads as a library of a version this build knows: an object with its homes. */
+function isLibraryRecord(raw: unknown): boolean {
+  return isObject(raw) && (raw.v === BOARD_STORE_VERSION ? isObject(raw.homes) : raw.v === 1 && isObject(raw.frames))
 }
 
 /** The library. `newer`: the record on disk is a newer build's, so nothing is read from it and
  *  `saveBoardLibrary` will not replace it. `lost`: what the read did not keep, per home; the record on disk
  *  still has it until the next `saveBoardLibrary`. */
-export function loadBoardLibrary(catalog: BoardCatalog, factoryIds?: FactoryIds): { library: BoardLibrary; newer: boolean; lost: BoardLibraryLoss } {
-  const { raw } = readLibraryRaw()
-  return { ...coerceBoardLibrary(raw, catalog, factoryIds), newer: isNewer(raw) }
+export function loadBoardLibrary(catalog: BoardCatalog, factoryIds?: FactoryIds): { library: BoardLibrary; newer: boolean; unreadable: boolean; lost: BoardLibraryLoss } {
+  const { raw, stored } = readLibraryRaw()
+  const newer = isNewer(raw)
+  // `unreadable`: something IS stored and it is not a library this build can read (cut short, not a library, an
+  // unknown version). The library answered is then empty because nothing was read, not because there are no boards:
+  // a caller that acts on "these are all the boards there are" must not act on it.
+  return { ...coerceBoardLibrary(raw, catalog, factoryIds), newer, unreadable: stored && !newer && !isLibraryRecord(raw) }
 }
 
 /** Write the library. Returns false, having written nothing, where the record on disk is a newer build's. */
