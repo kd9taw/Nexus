@@ -747,6 +747,23 @@ export function widgetsOf(board: Pick<Board, 'layouts' | 'head'>): string[] {
   return [...out]
 }
 
+/** The items of a board that are their screen's own table (`BoardWidgetSpec.fixed`), each once, as they stand at the
+ *  widest size that has them: what a blank board of the same screen must still hold. */
+export function fixedItemsOf(board: Pick<Board, 'layouts'>, catalog: BoardCatalog): BoardItem[] {
+  const out = new Map<string, BoardItem>()
+  for (const tier of [...BOARD_TIERS].reverse()) {
+    for (const c of board.layouts[tier]?.cells ?? []) for (const i of c.items) if (catalog.get(i.widget)?.fixed === true && !out.has(i.widget)) out.set(i.widget, i)
+  }
+  return [...out.values()]
+}
+
+/** Whether a board holds `widget` at EVERY size it has a layout for (and has one at all): a screen whose own table is
+ *  that widget draws no board of which this is false. */
+export function holdsAtEverySize(board: Pick<Board, 'layouts'>, widget: string): boolean {
+  const layouts = BOARD_TIERS.map((tier) => board.layouts[tier]).filter((l) => l != null)
+  return layouts.length > 0 && layouts.every((l) => l.cells.some((c) => c.items.some((i) => i.widget === widget)))
+}
+
 /**
  * A board from a file's text. The same gate as storage (`coerceBoard`, with the caller's home and factory
  * boards), so an import can hold nothing a stored board cannot. The answer names everything that was not

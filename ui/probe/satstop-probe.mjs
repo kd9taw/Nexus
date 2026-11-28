@@ -17,7 +17,7 @@
 // while it reads (a notice that lets clicks through still covers what it hides).
 //
 // WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
-// edit mode and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
+// edit mode, with ＋ Add panel's drawer open, and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -84,6 +84,7 @@ const MEASURE = `(() => {
 const app = await startApp('satstop', { stub: STUB })
 let failed = 0
 let editRows = 0
+let paletteRows = 0
 let drew = true
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
@@ -126,6 +127,14 @@ try {
           else {
             if (editing.leadCap) { failed++; lines.push(`RED  ${size.name} ${loc}  the section's own table has an edit cap`) }
             await check('editing')
+            // ＋ Add panel open: the drawer stands over the board's right edge, and the ■ stop must still be on top.
+            await p.evaluate(`document.querySelector('.shell-edit-add')?.click(); 1`)
+            await sleep(400)
+            if (!(await p.evaluate(`!!document.querySelector('.section-board .board-palette')`))) { failed++; lines.push(`RED  ${size.name} ${loc}  ＋ Add panel did not open the palette on the Satellites board`) }
+            else { await check('palette open'); paletteRows++ }
+            await p.evaluate(`document.querySelector('.section-board .board-palette .be-palette-head button')?.click(); 1`)
+            await sleep(300)
+            if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette did not close`) }
             if (editing.caps > 0) {
               await p.evaluate(`document.querySelector('.section-board .board-edit-cap button.be-x:last-of-type')?.click(); 1`)
               await sleep(500)
@@ -158,6 +167,7 @@ try {
 } finally { await app.stop() }
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
+if (paletteRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with the palette open') }
 if (editRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never pressed with the board in edit mode') }
 console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case')
 process.exit(failed ? 1 : 0)

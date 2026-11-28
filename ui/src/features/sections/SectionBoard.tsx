@@ -41,6 +41,7 @@ import { sectionBoard, type SectionBoardSpec } from './sectionBoard'
 import { createPortal } from 'react-dom'
 import { t } from '../../i18n'
 import { isHomeId } from '../boards/homes'
+import { holdsAtEverySize } from '../boards/boardSchema'
 import { useOwnBoardAt } from '../widgets/boardHost'
 import { usePlaceLockOf } from '../widgets/boardLocks'
 import { useShellSlot } from '../../shell/shellSlots'
@@ -101,7 +102,10 @@ export function SectionBoard({
   const home = `section-${spec.section}`
   const place = editable && isHomeId(home) ? home : null
   const own = useOwnBoardAt(place ?? '')
-  const board = place && own ? own : stock
+  // …and only a board that holds the section's table at every size it has. The view, with every control in it (on
+  // Satellites the stop of a running track), is drawn where the table stands, so a stored board without it (a
+  // hand-edited library, an older one) is never drawn: the stock board is.
+  const board = place && own && holdsAtEverySize(own, spec.lead) ? own : stock
   const lock = usePlaceLockOf(place ?? '')
   const slot = useShellSlot('boardTools', place != null)
   const { station, band } = useWidgetSelection()

@@ -196,6 +196,8 @@ import {
   type RadioLaunchInfo,
   type IotaOfferData,
   focusWindow,
+  forgetBoardWindows,
+  isTauri,
 } from './api'
 import {
   hotkeyRecallTarget,
@@ -236,6 +238,7 @@ import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
+import { boardWindowNamesNow } from './features/widgets/boardHost'
 import { audioErrorLane } from './features/audioError'
 import { askAgainWhileSaving } from './features/notAnswered'
 import { useTciSpots } from './features/tciSpots'
@@ -3358,6 +3361,14 @@ function App() {
   const txNow = snap ? isOnAir(snap.radio) : false
   // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
   useRadioOnAir(txNow)
+  // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
+  // boards' windows to keep and forgets the rest. Not while driving another station (the records are this computer's,
+  // the library read here would be that station's), and not in a browser.
+  useEffect(() => {
+    const keep = boardWindowNamesNow()
+    if (keep == null || !isTauri() || drivesAnotherStation()) return
+    void forgetBoardWindows(keep).catch(() => {})
+  }, [])
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {

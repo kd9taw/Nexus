@@ -40,7 +40,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'exportSettingsBundle', 'fdClubAllowBack', 'fdClubExport', 'fdClubGivePosition', 'fdClubImport', 'fdClubLogNewest',
   'fdClubRemovePosition', 'fdDiscoverEvents', 'fdLogManual', 'fdMergeToGeneral', 'fdScoreboardStatus', 'fdSetUpload',
   'fetchCty', 'fetchFccStates', 'fetchFdRules', 'fetchLotwUsers', 'fetchTlesNow', 'fillLogGrids',
-  'findLogDuplicates', 'findLogGridOffers', 'focusWindow', 'freqMarkerQsy', 'geocodeCity', 'getActivation',
+  'findLogDuplicates', 'findLogGridOffers', 'focusWindow', 'forgetBoardWindows', 'freqMarkerQsy', 'geocodeCity', 'getActivation',
   'getAllRigModels', 'getAllSpots', 'getAprsHealth', 'getAprsHeard', 'getAprsIsStatus', 'getAprsStations',
   'getAprsTxNotice', 'getArrivalOutlook', 'getAssistanceJournal', 'getAudioDevices', 'getAudioScopeFrame',
   'getAurora', 'getAwardStatus', 'getAwards', 'getBandOutlook', 'getBandPlan', 'getBestTimes', 'getCallHistory',

@@ -38,11 +38,19 @@ vi.mock('./api', async (importOriginal) => {
     getNeedAlerts: vi.fn(async () => []),
     getWindowBehind: vi.fn(async () => ({ supported: false, on: false })),
     haltTx: vi.fn(async () => null),
+    getSettings: vi.fn(async () => ({ rotatorModel: 1 })),
+    pointRotatorAtCall: vi.fn(async () => null),
   }
 })
+vi.mock('./toast', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  pushToast: vi.fn(),
+}))
 
 import { DetachedPanel } from './DetachedPanel'
 import * as api from './api'
+import { pushToast } from './toast'
+import { appLentWidgetData } from './features/widgets/appLent'
 import { __resetBoardEditForTests, boardEditPlace } from './components/boardEditSession'
 import { resetBoards } from './components/ownBoard.testkit'
 import { copyOf } from './features/boards/boardLibrary'
@@ -123,6 +131,25 @@ describe('a free board’s own window, from the window’s root', () => {
     push({ rigKeyed: false })
     expect(container.querySelector('.board-window-head .shell-edit')?.hasAttribute('data-paused')).toBe(false)
     expect(container.querySelectorAll('.board-edit-cap .be-x:not(.be-gear)').length).toBe(DISPLAYS.length)
+  })
+
+  it('a Point from a panel in the window that fails says so, as the main window does: the station’s words, or the app’s', async () => {
+    const id = made()
+    const { container } = render(<DetachedPanel panel={boardWindowPanel(id)!} />)
+    await waitFor(() => expect(container.querySelector('.board-window .board-frame')).not.toBeNull())
+    await waitFor(() => expect(appLentWidgetData()?.onPoint, 'the window lends Point once a rotator is set up').toBeTypeOf('function'))
+    vi.mocked(pushToast).mockClear()
+    vi.mocked(api.pointRotatorAtCall).mockRejectedValueOnce('The rotator did not answer')
+    await act(async () => void appLentWidgetData()!.onPoint!('K1ABC'))
+    await waitFor(() => expect(vi.mocked(pushToast).mock.calls).toEqual([['The rotator did not answer', 'error', 4000]]))
+    vi.mocked(pushToast).mockClear()
+    vi.mocked(api.pointRotatorAtCall).mockRejectedValueOnce(new Error('ipc'))
+    await act(async () => void appLentWidgetData()!.onPoint!('K1ABC'))
+    await waitFor(() => expect(vi.mocked(pushToast).mock.calls).toEqual([["Couldn't point the antenna at K1ABC", 'error', 4000]]))
+    // One that works says nothing here: the rotator's own box shows where it went.
+    vi.mocked(pushToast).mockClear()
+    await act(async () => void appLentWidgetData()!.onPoint!('K1ABC'))
+    expect(vi.mocked(pushToast)).not.toHaveBeenCalled()
   })
 
   it('Esc typed in the window stops the transmitter, once a press, in edit mode and out of it, wherever the keyboard is', async () => {

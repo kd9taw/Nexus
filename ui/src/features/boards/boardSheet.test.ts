@@ -1,3 +1,4 @@
+import { ABOVE_THE_EDITOR } from './BoardCanvas'
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -130,6 +131,16 @@ describe('the edit layer: six classes, one rule each, none of them in flow', () 
     expect(overItsBox('board-edit-cap', broken('board-edit-cap', 'position: absolute', 'position: static'))).toBe(false)
     expect(overItsBox('board-edit-cap', broken('board-edit-cap', 'inset: 0', 'inset: -40px 0 0 0'))).toBe(false)
     expect(overItsBox('board-edit-guide', broken('board-edit-guide', 'position: absolute', 'position: fixed'))).toBe(false)
+  })
+
+  it('no layer of the editor stands as high in the canvas as the screen’s own table does while its board is edited', () => {
+    // The table holds live controls (on Satellites the stop of a running track) and has no cap: nothing the editor
+    // draws may lie over it. Each layer's order is the sheet's; the table's is the canvas's own constant.
+    const orders = EDIT.map((cls) => Number(of(cls, 'z-index') ?? 0))
+    expect(Math.max(...orders)).toBeLessThan(ABOVE_THE_EDITOR)
+    expect(Number(of('board-palette', 'z-index')), 'control: the palette is ordered at all').toBeGreaterThan(0)
+    // The guard bites: a palette raised to the table's order is caught.
+    expect(Number(of('board-palette', 'z-index', broken('board-palette', 'z-index: 3', `z-index: ${ABOVE_THE_EDITOR}`)))).not.toBeLessThan(ABOVE_THE_EDITOR)
   })
 
   it('the palette is a drawer inside the canvas: out of flow against its right edge, top to bottom, never wider than the canvas, and it scrolls what it cannot show', () => {

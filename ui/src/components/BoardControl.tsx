@@ -33,7 +33,8 @@ import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { pushToast } from '../toast'
 import { copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
-import { BOARD_NAME_MAX, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import { BOARD_NAME_MAX, fixedItemsOf, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
 import type { BoardLibrary } from '../features/boards/boardStore'
 import { FREE_HOME_ID, type HomeId } from '../features/boards/homes'
 import { boardWindowPanel } from '../features/boards/boardWindowName'
@@ -164,7 +165,9 @@ export function BoardControl({
     return made
   }
   const newBlank = () => {
-    const b = apply((l) => createBlank(l, home, t('boards.name.blank'), factoryBoards(home)))
+    // Blank but for the screen's own table, where the screen has one (Satellites): everything on that screen, the stop
+    // of a running track included, is drawn in it, so no board of the screen is made without it.
+    const b = apply((l) => createBlank(l, home, t('boards.name.blank'), factoryBoards(home), fixedItemsOf(current, WIDGET_CATALOG)))
     if (b) show(b.id)
   }
   const duplicate = () => {

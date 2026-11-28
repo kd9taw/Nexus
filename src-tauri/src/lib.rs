@@ -55434,6 +55434,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         window_state::get_window_on_top,
         window_state::set_window_on_top,
         window_state::focus_window,
+        window_state::forget_board_windows,
         window_state::request_window_attention,
         remote_window::open_lan_stations_window,
         street_map::street_map_packs,

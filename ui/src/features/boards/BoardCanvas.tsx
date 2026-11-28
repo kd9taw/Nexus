@@ -152,6 +152,12 @@ function CellStack({
   )
 }
 
+/** Where the screen's own table stands in the canvas's stacking order while the board is edited: above every layer the
+ *  editor draws there (cockpit-panes.css, THE EDIT LAYER: the guide, the dividers, the ghost, the palette). The canvas
+ *  is a stacking context of its own, so this lifts the table over the editor and over nothing outside the canvas. A
+ *  test holds it above the sheet's highest layer (boardSheet.test). */
+export const ABOVE_THE_EDITOR = 4
+
 /** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */
 function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode; edit?: RegionEdit | null }) {
   return (
@@ -167,9 +173,10 @@ function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: Ret
             // A tab not shown stays mounted, hidden from assistive technology and out of the layout. The
             // `display` is inline because the sheet's one `.board-widget` rule (a flex box) outranks the
             // browser's own `[hidden]`, and the sheet has no state variants (cockpit-panes.css, THE BOARD GRID).
-            // The screen's own table, while the board is edited, stands above the guide's lines: it has no cap, what is
-            // in it stays live, and nothing the editor draws may lie over it (inline for the same reason as `display`).
-            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: 2 } : itemStyle(item)}
+            // The screen's own table, while the board is edited, stands above everything the editor draws over the
+            // canvas (the guide's lines, the dividers, a drag's ghost and the palette's drawer, the highest of them): it
+            // has no cap, what is in it stays live, and nothing may lie over it (inline for the same reason as `display`).
+            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : itemStyle(item)}
             {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
           >
             {renderWidget({ item, cell, settings: safe?.settings?.[item.key] })}

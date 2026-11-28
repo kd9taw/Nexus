@@ -18,6 +18,7 @@
 //   · THE CAP HOLDS (boardStore `MAX_BOARDS_PER_HOME`): the 25th board of a home is refused, never dropped later
 //     by a load.
 import { BOARD_ID, BOARD_NAME_MAX, BOARD_SCHEMA_VERSION, cleanName, cleanTags, isFactoryBoardId, type Board, type BoardTag } from './boardSchema'
+import type { BoardItem } from './boardGrid'
 import { MAX_BOARDS_PER_HOME, type BoardLibrary } from './boardStore'
 import { homeFrame, type HomeId } from './homes'
 
@@ -90,9 +91,12 @@ const idsTaken = (library: BoardLibrary, home: HomeId, factory: readonly Board[]
 const namesTaken = (library: BoardLibrary, home: HomeId, but?: string) => boardsOf(library, home).filter((b) => b.id !== but).map((b) => b.name)
 
 /** A blank board in a home: no panel, the home's frame. */
-export function createBlank(library: BoardLibrary, home: HomeId, name: string, factory: readonly Board[] = []): LibraryResult {
+export function createBlank(library: BoardLibrary, home: HomeId, name: string, factory: readonly Board[] = [], keep: readonly BoardItem[] = []): LibraryResult {
   const clean = uniqueName(name, namesTaken(library, home))
-  return add(library, home, { v: BOARD_SCHEMA_VERSION, id: freshId(clean, idsTaken(library, home, factory)), name: clean, frame: homeFrame(home), layouts: { xl: { cols: 1, cells: [] } } })
+  // What a blank board of this screen still holds (`keep`: the screen's own table, which no board of it may lack)
+  // stands alone in its one cell.
+  const cells = keep.length ? [{ x: 0, y: 0, w: 1, h: 1, items: keep.map((i) => ({ ...i })) }] : []
+  return add(library, home, { v: BOARD_SCHEMA_VERSION, id: freshId(clean, idsTaken(library, home, factory)), name: clean, frame: homeFrame(home), layouts: { xl: { cols: 1, cells } } })
 }
 
 /**

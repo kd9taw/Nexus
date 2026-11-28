@@ -17,7 +17,8 @@
 //   · NOTHING HERE DRAWS OR TRANSMITS. A board names widgets; the frame's strip and dock come from code.
 //
 // The codebase's store pattern (module state + listeners + useSyncExternalStore): one per window.
-import { homeFrame } from '../boards/homes'
+import { FREE_HOME_ID, homeFrame } from '../boards/homes'
+import { boardWindowPanel } from '../boards/boardWindowName'
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Board } from '../boards/boardSchema'
 import {
@@ -107,6 +108,15 @@ export function showBoard(place: string, id: string): void {
   places = next
   saveBoardPlaces(next)
   tell()
+}
+
+/** The window name of every board that can have a window of its own (the free home's boards), or null where the
+ *  library on disk is a newer build's and so was not read: what the shell is told to keep when it forgets the window
+ *  places of boards that are gone (api `forgetBoardWindows`). Never an empty list for a library that was not read. */
+export function boardWindowNamesNow(): string[] | null {
+  const s = current()
+  if (s.newer) return null
+  return (s.library.homes[FREE_HOME_ID]?.boards ?? []).flatMap((b) => boardWindowPanel(b.id) ?? [])
 }
 
 /** The library, in a component. */

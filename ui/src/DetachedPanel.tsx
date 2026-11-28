@@ -529,7 +529,11 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   const workSpotLive = useRef(onWorkSpot)
   workSpotLive.current = onWorkSpot
   const lentWorkSpot = useCallback((spot: SpotTarget) => void workSpotLive.current(spot), [])
-  const lentPoint = useCallback((call: string) => void pointRotatorAtCall(call).catch(() => {}), [])
+  // A Point that fails says so, in the station's own words where it gave any, as the main window's does.
+  const lentPoint = useCallback(
+    (call: string) => void pointRotatorAtCall(call).catch((e) => pushToast(typeof e === 'string' ? e : t('shell.rotator.failed', { call }), 'error', 4000)),
+    [],
+  )
   // THIS WINDOW'S BOARD PATHS, named so the boards and the Connect boxes share them. The Needed
   // board's work (below, its arm) and the POTA/SOTA board's hunt: the atomic workSpot, whose
   // snapshot nav-hint (workTick) makes the MAIN window follow to the matching cockpit — this

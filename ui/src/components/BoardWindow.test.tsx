@@ -11,7 +11,8 @@ import { resetBoards } from './ownBoard.testkit'
 import { copyOf, removeBoard } from '../features/boards/boardLibrary'
 import type { Board } from '../features/boards/boardSchema'
 import { windowPlace } from '../features/boards/boardStore'
-import { boardLibraryState, changeBoardLibrary } from '../features/widgets/boardHost'
+import { boardLibraryState, boardWindowNamesNow, changeBoardLibrary } from '../features/widgets/boardHost'
+import { boardWindowPanel } from '../features/boards/boardWindowName'
 import { __resetPlaceLocksForTests, setRadioOnAir } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 
@@ -77,6 +78,22 @@ describe('a free board in its own window', () => {
     )
     expect(container.querySelector('.board-frame')).toBeNull()
     expect(container.textContent).toContain('This board was deleted')
+  })
+
+  it('the window names the shell is told to keep are the free boards’, and a board that is deleted drops out', () => {
+    expect(boardWindowNamesNow()).toEqual([])
+    const a = made('free', STOCK, 'One')
+    const b = made('free', STOCK, 'Two')
+    made('ft', factoryBoards('ft')[0], 'My FT')
+    expect(boardWindowNamesNow()).toEqual([boardWindowPanel(a), boardWindowPanel(b)])
+    act(
+      () =>
+        void changeBoardLibrary((l) => {
+          const res = removeBoard(l, 'free', a)
+          return res.ok ? res.library : null
+        }),
+    )
+    expect(boardWindowNamesNow()).toEqual([boardWindowPanel(b)])
   })
 
   it('is edited at its own place, with the edit bar in the window’s head; not on the air', () => {

@@ -1685,6 +1685,12 @@ export async function focusWindow(): Promise<void> {
   return invoke<void>('focus_window')
 }
 
+/** Remove the remembered window place of every board window whose board is gone: `keep` is the window name of every
+ *  board the library holds now. Answers how many records went. Desktop only; a browser has no window records. */
+export async function forgetBoardWindows(keep: string[]): Promise<number> {
+  return invoke<number>('forget_board_windows', { keep })
+}
+
 /** Flash the calling window's taskbar button (a dock bounce on macOS) until the operator looks,
  *  without taking focus. Rejects where there is no window to flash (a browser). */
 export async function requestWindowAttention(): Promise<void> {

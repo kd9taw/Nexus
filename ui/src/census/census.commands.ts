@@ -246,6 +246,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   fetchTlesNow: 'outward',
   fillLogGrids: 'outward',
   focusWindow: 'outward',
+  forgetBoardWindows: 'outward',
   hrdlogPushQso: 'outward',
   importAdif: 'outward',
   importCallHistory: 'outward',
