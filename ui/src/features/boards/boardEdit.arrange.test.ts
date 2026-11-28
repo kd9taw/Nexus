@@ -410,6 +410,33 @@ describe('the undo history', () => {
   })
 })
 
+describe('a size first arranged from another size’s arrangement is tiled too', () => {
+  it('where the head already holds, at that size, a panel the copied canvas holds: the room it leaves goes to the feed above it', () => {
+    // The canvas is arranged at lg only, with the radio line in it; at md the HEAD holds the radio line. A move at md
+    // copies the lg canvas to md, and the gate takes the line out of that copy (a panel stands once at a size). What
+    // was under the line rises, and the room under THAT is a feed's to take: no hole is left under a feed.
+    const cell = (x: number, y: number, w: number, h: number, ...widgets: string[]) => ({ x, y, w, h, items: widgets.map((widget) => ({ key: widget, widget })) })
+    const b0 = valid({
+      v: 1,
+      id: 'mine',
+      name: 'Mine',
+      frame: 'ft',
+      head: { md: { cols: 1, cells: [cell(0, 0, 1, 1, 'line')] } },
+      layouts: {
+        lg: {
+          cols: 4,
+          cells: [cell(0, 0, 1, 1, 'kpOutlook'), cell(1, 0, 2, 1, 'line'), cell(3, 0, 1, 1, 'operators'), cell(1, 1, 1, 1, 'pathRegions'), cell(2, 1, 2, 1, 'heavy', 'bandTiles', 'bestband'), cell(1, 2, 3, 1, 'contests', 'chase')],
+        },
+      },
+    })
+    expect(gaps(b0.layouts.lg!), 'control: the board is tiled before the move').toEqual([])
+    const b1 = ok(moveWidget(b0, 'bestband', { to: 'edge', side: 'top' }, ctx, 'md'))
+    expect(stacks(b1.layouts.md).flat(), 'the line is the head’s at md').not.toContain('line')
+    expect(stacks(b1.head?.md)).toEqual([['line']])
+    expect(b1.layouts.lg).toEqual(b0.layouts.lg)
+  })
+})
+
 describe('any sequence of edits leaves a valid, tiled board, and touches only the size it was made at (generated)', () => {
   it('holds over seeded sequences of every operation, on an operating board and a free one, with and without a window in hand', () => {
     const next = rng(31337)

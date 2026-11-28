@@ -172,9 +172,21 @@ function gated(board: Board, ctx: EditContext, before: Board): EditResult {
     }
     return out
   }
-  const tidied: Board = { ...board, layouts: tidy(board.layouts, true)! }
-  if (board.head) tidied.head = tidy(board.head, false)
-  const res = coerceBoard(tidied, ctx.catalog, { home: ctx.home, factoryIds: ctx.factoryIds })
+  const tidyBoard = (from: Board): Board => {
+    const out: Board = { ...from, layouts: tidy(from.layouts, true)! }
+    if (from.head) out.head = tidy(from.head, false)
+    return out
+  }
+  let res = coerceBoard(tidyBoard(board), ctx.catalog, { home: ctx.home, factoryIds: ctx.factoryIds })
+  // WHAT THE GATE TOOK OUT LEAVES ROOM TOO. The gate can take a panel out of a size's canvas after the tidy above
+  // (a size first arranged from another size's canvas may hold a panel the head already holds at that size, and a
+  // panel stands once at a size). What stood under it rises, and the room under THAT is a feed's to take. So the
+  // gate's answer is tidied and read again until it comes back as it went in: a fixed point of both.
+  for (let pass = 0; res.ok && pass < 3; pass++) {
+    const again = tidyBoard(res.board)
+    if (JSON.stringify(again) === JSON.stringify(res.board)) break
+    res = coerceBoard(again, ctx.catalog, { home: ctx.home, factoryIds: ctx.factoryIds })
+  }
   // The gate keeps a stored id, and an edit of a factory board is its copy's to make (boardLibrary `copyOf`).
   if (!res.ok) return { ok: false, reason: 'unknown' }
   const next = { ...res.board, id: before.id }
