@@ -26,16 +26,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 64.6,
-          "unalloc": 0,
-          "top": 120,
-          "bottom": 76,
+          "content": 57.4,
+          "unalloc": 2.2,
+          "top": 141,
+          "bottom": 89,
           "strips": {
-            ".cockpit-qso": 69,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44,
-            ".cockpit-txdock": 66
+            ".cockpit-qso": 81,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 77
           },
           "tails": 0,
           "tailPx": 0
@@ -138,16 +138,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 67.7,
-          "unalloc": 0,
-          "top": 117,
-          "bottom": 84,
+          "content": 63.2,
+          "unalloc": 0.5,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44,
-            ".cockpit-txdock": 77
+            ".cockpit-txstrip": 40,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".cockpit-txdock": 91
           },
           "tails": 0,
           "tailPx": 0
@@ -250,16 +250,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 67.7,
-          "unalloc": 0,
-          "top": 117,
-          "bottom": 85,
+          "content": 63.2,
+          "unalloc": 0.5,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 79,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 91,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -362,16 +362,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 67.7,
-          "unalloc": 0,
-          "top": 117,
-          "bottom": 85,
+          "content": 63.2,
+          "unalloc": 0.5,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 79,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 91,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -474,16 +474,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 67.7,
-          "unalloc": 0,
-          "top": 117,
-          "bottom": 85,
+          "content": 63.2,
+          "unalloc": 0.5,
+          "top": 137,
+          "bottom": 99,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 79,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 91,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -586,16 +586,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 68.8,
-          "unalloc": 0,
-          "top": 117,
-          "bottom": 83,
+          "content": 62.1,
+          "unalloc": 0.5,
+          "top": 137,
+          "bottom": 102,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 76,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 94,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51
           },
           "tails": 0,
           "tailPx": 0
@@ -698,16 +698,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 72.9,
-          "unalloc": 0,
-          "top": 117,
-          "bottom": 49,
+          "content": 68.3,
+          "unalloc": 0.5,
+          "top": 137,
+          "bottom": 55,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 44,
-            ".sstv-tx-bar": 42
+            ".cockpit-txstrip": 40,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 51,
+            ".sstv-tx-bar": 47
           },
           "tails": 0,
           "tailPx": 0
@@ -810,16 +810,16 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 74.1,
-          "unalloc": 0.9,
-          "top": 147,
-          "bottom": 51,
+          "content": 68.5,
+          "unalloc": 1.4,
+          "top": 171,
+          "bottom": 62,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".shell-bar": 37,
-            ".shell-row": 29,
-            ".radio-line": 35,
-            ".cockpit-txdock": 44
+            ".cockpit-txstrip": 40,
+            ".shell-bar": 44,
+            ".shell-row": 34,
+            ".radio-line": 41,
+            ".cockpit-txdock": 54
           },
           "tails": 0,
           "tailPx": 0
@@ -922,18 +922,18 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 71,
-          "unalloc": 6.1,
-          "top": 71,
-          "bottom": 59,
+          "content": 65.6,
+          "unalloc": 8.6,
+          "top": 84,
+          "bottom": 74,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 55,
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 64,
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 1,
-          "tailPx": 24
+          "tailPx": 16
         },
         "1920×1080": {
           "content": 76.9,
@@ -1027,18 +1027,18 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 64.8,
-          "unalloc": 11.4,
-          "top": 71,
-          "bottom": 31,
+          "content": 60.4,
+          "unalloc": 12.8,
+          "top": 84,
+          "bottom": 23,
           "strips": {
-            ".cockpit-txstrip": 35,
-            ".cockpit-txdock": 59,
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".cockpit-txstrip": 40,
+            ".cockpit-txdock": 70,
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 1,
-          "tailPx": 24
+          "tailPx": 16
         },
         "1920×1080": {
           "content": 73.4,
@@ -1216,13 +1216,13 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 71,
-          "bottom": 5,
+          "content": 89.1,
+          "unalloc": 0.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1307,13 +1307,13 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 71,
-          "bottom": 5,
+          "content": 89.1,
+          "unalloc": 0.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1398,13 +1398,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 90.6,
+          "content": 89.6,
           "unalloc": 0,
-          "top": 66,
+          "top": 78,
           "bottom": 0,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1489,13 +1489,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 89.1,
-          "unalloc": 1.6,
-          "top": 76,
-          "bottom": 10,
+          "content": 87,
+          "unalloc": 2.6,
+          "top": 90,
+          "bottom": 12,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1580,13 +1580,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 90.6,
+          "content": 89.6,
           "unalloc": 0,
-          "top": 66,
+          "top": 78,
           "bottom": 0,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1671,13 +1671,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 90.1,
+          "content": 89.1,
           "unalloc": 0.5,
-          "top": 71,
-          "bottom": 5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1762,13 +1762,13 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 71,
-          "bottom": 5,
+          "content": 89.1,
+          "unalloc": 0.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1853,13 +1853,13 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.1,
+          "content": 89.1,
           "unalloc": 0.5,
-          "top": 71,
-          "bottom": 5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -1944,13 +1944,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 89.1,
-          "unalloc": 1.6,
-          "top": 76,
-          "bottom": 10,
+          "content": 87,
+          "unalloc": 2.6,
+          "top": 90,
+          "bottom": 12,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -2035,13 +2035,13 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 89.1,
-          "unalloc": 1.6,
-          "top": 76,
-          "bottom": 10,
+          "content": 87,
+          "unalloc": 2.6,
+          "top": 90,
+          "bottom": 12,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -2127,12 +2127,12 @@
       "floors": {
         "1366×768": {
           "content": 88,
-          "unalloc": 2.6,
-          "top": 71,
-          "bottom": 5,
+          "unalloc": 1.6,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -2217,13 +2217,13 @@
       "enforce": true,
       "floors": {
         "1366×768": {
-          "content": 90.6,
-          "unalloc": 0,
-          "top": 71,
-          "bottom": 5,
+          "content": 89.1,
+          "unalloc": 0.5,
+          "top": 84,
+          "bottom": 6,
           "strips": {
-            ".shell-bar": 37,
-            ".shell-row": 29
+            ".shell-bar": 44,
+            ".shell-row": 34
           },
           "tails": 0,
           "tailPx": 0
@@ -8096,6 +8096,1278 @@
       "from": 3,
       "to": 4,
       "reason": "With S0 merged, a 1366×768 window draws Conditions at 100 % instead of scaled down, so its chrome stands at the full size it has at 1920×1080 and up: the global bar is 44 px (37 before), the line under the board picker that prints each board's question and answer is at its full height, the chrome above the boards is 105 px as at every other size (89 before, recorded while the window was still scaled down) and below 4 px (3), and the content and unallocated shares follow (content 51.8 to 50.4 %, unallocated 43 to 43.3 %)."
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..cockpit-qso",
+      "from": 69,
+      "to": 81,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 66,
+      "to": 77,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "content",
+      "from": 64.6,
+      "to": 57.4,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 2.2,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "top",
+      "from": 120,
+      "to": 141,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 76,
+      "to": 89,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 77,
+      "to": 91,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "content",
+      "from": 67.7,
+      "to": 63.2,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "top",
+      "from": 117,
+      "to": 137,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "chat",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 84,
+      "to": 99,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 79,
+      "to": 91,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "content",
+      "from": 67.7,
+      "to": 63.2,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "top",
+      "from": 117,
+      "to": 137,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "rtty",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 85,
+      "to": 99,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 79,
+      "to": 91,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "content",
+      "from": 67.7,
+      "to": 63.2,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "top",
+      "from": 117,
+      "to": 137,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "psk",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 85,
+      "to": 99,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 79,
+      "to": 91,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "content",
+      "from": 67.7,
+      "to": 63.2,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "top",
+      "from": 117,
+      "to": 137,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "jtty",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 85,
+      "to": 99,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 76,
+      "to": 94,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "content",
+      "from": 68.8,
+      "to": 62.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "top",
+      "from": 117,
+      "to": 137,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "js8",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 83,
+      "to": 102,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 44,
+      "to": 51,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "strips..sstv-tx-bar",
+      "from": 42,
+      "to": 47,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "content",
+      "from": 72.9,
+      "to": 68.3,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "top",
+      "from": 117,
+      "to": 137,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sstv",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 49,
+      "to": 55,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..radio-line",
+      "from": 35,
+      "to": 41,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 44,
+      "to": 54,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "content",
+      "from": 74.1,
+      "to": 68.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0.9,
+      "to": 1.4,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "top",
+      "from": 147,
+      "to": 171,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "aprs",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 51,
+      "to": 62,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 55,
+      "to": 64,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "content",
+      "from": 71,
+      "to": 65.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 6.1,
+      "to": 8.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 59,
+      "to": 74,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "strips..cockpit-txstrip",
+      "from": 35,
+      "to": 40,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "strips..cockpit-txdock",
+      "from": 59,
+      "to": 70,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "content",
+      "from": 64.8,
+      "to": 60.4,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 11.4,
+      "to": 12.8,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "content",
+      "from": 51.8,
+      "to": 50.4,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 43,
+      "to": 43.3,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "top",
+      "from": 89,
+      "to": 105,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 3,
+      "to": 4,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 89.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "needed",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 89.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "spots",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "dxped",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "dxped",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "dxped",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 89.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "dxped",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 78,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "logbook",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "logbook",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "logbook",
+      "size": "1366×768",
+      "field": "content",
+      "from": 89.1,
+      "to": 87,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "logbook",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 1.6,
+      "to": 2.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "logbook",
+      "size": "1366×768",
+      "field": "top",
+      "from": 76,
+      "to": 90,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "logbook",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 10,
+      "to": 12,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "stats",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "stats",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "stats",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 89.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "stats",
+      "size": "1366×768",
+      "field": "top",
+      "from": 66,
+      "to": 78,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "fieldDay",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "fieldDay",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "fieldDay",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.1,
+      "to": 89.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "fieldDay",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "fieldDay",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "pota",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "pota",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "pota",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 89.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "pota",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "pota",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "pota",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.1,
+      "to": 89.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "memories",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "program",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "program",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "program",
+      "size": "1366×768",
+      "field": "content",
+      "from": 89.1,
+      "to": 87,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "program",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 1.6,
+      "to": 2.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "program",
+      "size": "1366×768",
+      "field": "top",
+      "from": 76,
+      "to": 90,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "program",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 10,
+      "to": 12,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "content",
+      "from": 90.6,
+      "to": 89.1,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 0,
+      "to": 0.5,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "sats",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "awards",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "awards",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "awards",
+      "size": "1366×768",
+      "field": "top",
+      "from": 71,
+      "to": 84,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "awards",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 5,
+      "to": 6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "settings",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "settings",
+      "size": "1366×768",
+      "field": "strips..shell-row",
+      "from": 29,
+      "to": 34,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "settings",
+      "size": "1366×768",
+      "field": "content",
+      "from": 89.1,
+      "to": 87,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "settings",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 1.6,
+      "to": 2.6,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "settings",
+      "size": "1366×768",
+      "field": "top",
+      "from": 76,
+      "to": 90,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "settings",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 10,
+      "to": 12,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "tailPx",
+      "from": 0,
+      "to": 16,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920 (better than the last floor, still above an earlier one)"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 18,
+      "to": 23,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920 (better than the last floor, still above an earlier one)"
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "tailPx",
+      "from": 0,
+      "to": 16,
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920 (better than the last floor, still above an earlier one)"
     }
   ]
 }

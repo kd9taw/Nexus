@@ -48,6 +48,11 @@
 .radio-line[data-rows='2'] .rl-dial .readout-val {
   font-size: calc(22px * var(--text-scale));
 }
+/* The 1366-class frame (1280 and 1366 at 100 %): the two-row size on its one row, so the line holds its groups
+   (Tempo's needed 15 px more at 1280, measured; FT's clarifiers also move to its More ▾ there, toolHomes). */
+.radio-line[data-frame-tier='md'] .rl-dial .readout-val {
+  font-size: calc(22px * var(--text-scale));
+}
 /* MSK144's period keeps its place in the tier group on every tier, so the dial never moves. */
 .rl-period-slot {
   display: inline-flex;
@@ -68,4 +73,17 @@
   display: inline-block;
   width: 1.2em;
   text-align: center;
+}
+/* A clarifier that is on, on the More ▾ trigger that holds it (md): a lit dot in the accent, its name and offset in
+   the trigger's name and title; a dot, so the line still holds every control at 1280 and 1366. */
+.rl-more-clar {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+}
+.rl-more-clar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
 }

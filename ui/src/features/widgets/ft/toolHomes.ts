@@ -9,15 +9,21 @@
 //     at md and lg, in the shell's second row when this frame is the window's main screen (the shell has its
 //     slot to offer); else in the radio line's More ▾. Measured on the real screen at 1920×1080 (lg) in
 //     English: the line's band, tiers, dial, step and Split with the decode tools leave no room for them.
+//   · CLARIFIERS (RIT and XIT, the tuning strip's last two groups): in the line, except at md, where they stand
+//     in the line's More ▾. Measured on the real screen at 1280×720 and 1366×768 at 100 % in English: the band,
+//     tiers, dial, step and Split need 1436 px on a 1248 / 1334 px row, and SPLIT's − and + were cut at its end;
+//     the clarifiers' ~256 px are what brings the row inside. FT works split, not on the clarifiers.
 // A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
 import type { BoardTier } from '../../boards/boardGrid'
 
 export type DecodeToolsHome = 'line' | 'waterfall' | 'more'
 export type StationToolsHome = 'line' | 'shell' | 'more'
+export type ClarifiersHome = 'line' | 'more'
 
 export interface ToolHomes {
   decode: DecodeToolsHome
   station: StationToolsHome
+  clarifiers: ClarifiersHome
 }
 
 const WIDE: ReadonlySet<BoardTier> = new Set<BoardTier>(['lg', 'xl', 'xxl', 'xxxl'])
@@ -33,5 +39,6 @@ export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlyS
   return {
     decode: wide ? 'line' : widgetsOnBoard.has('waterfall') ? 'waterfall' : 'more',
     station: frameTier != null && WIDEST.has(frameTier) ? 'line' : frameTier != null && SHELL_TIERS.has(frameTier) && hasShellSlot ? 'shell' : 'more',
+    clarifiers: frameTier === 'md' ? 'more' : 'line',
   }
 }

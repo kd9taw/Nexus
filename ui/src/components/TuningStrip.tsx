@@ -16,13 +16,16 @@ import { showWhenDriving } from '../features/drivingRefusal'
 
 /** The rig's own vocabulary on these buttons: the two clarifiers and the two VFOs. Named so
  *  the catalog guard reads them as the deliberate tokens they are. */
-const RIT = 'RIT'
-const XIT = 'XIT'
+export const RIT = 'RIT'
+export const XIT = 'XIT'
 const VFO_A = 'A'
 const VFO_B = 'B'
 /** The swap arrows, the same mark the rigs put on the A⇄B key. A SYMBOL, not prose — its
  *  name is `cockpit.tuning.vfo.swap.aria`, like the clarifiers' − and + beside it. */
 const VFO_SWAP = '⇄'
+
+/** A clarifier's offset as the strip shows it: signed, in Hz. */
+export const fmtOffset = (hz: number) => (hz > 0 ? `+${hz}` : `${hz}`)
 
 /** Tuning steps (Hz). The `×10` buttons jump ten of the selected step. The labels are
  *  measurements, so they stay written here. */
@@ -46,6 +49,7 @@ export function TuningStrip({
   onStep,
   sensitivity,
   showReadout = true,
+  clarifiers = true,
 }: {
   snap: Pick<AppSnapshot, 'radio'>
   onSnap?: (s: AppSnapshot) => void
@@ -57,6 +61,9 @@ export function TuningStrip({
   /** Render the big frequency readout in the strip (default). Set false when a parent (the shared
    * CockpitHeader) already owns the readout and this strip only supplies nudges/step/VFO/RIT/XIT. */
   showReadout?: boolean
+  /** Draw RIT and XIT in the strip (default). False where the host gives the clarifiers another home (FT's radio
+   *  line at md, under its More ▾: toolHomes), so each has one home at a time. */
+  clarifiers?: boolean
 }) {
   const dial = snap.radio.dialMhz
   const catOk = snap.radio.catOk === true
@@ -67,7 +74,6 @@ export function TuningStrip({
   const xit = snap.radio.xitHz ?? 0
   const vfo = snap.radio.activeVfo || 'A'
   const apply = (p: Promise<AppSnapshot>) => void p.then((s) => s && onSnap?.(s)).catch(showWhenDriving)
-  const fmtOffset = (hz: number) => (hz > 0 ? `+${hz}` : `${hz}`)
 
   const tuneTo = async (mhz: number) => {
     // A dial has to BE one. The band lookup used to double as this check (it answers '' for a
@@ -214,21 +220,23 @@ export function TuningStrip({
           {VFO_SWAP}
         </button>
       </span>
-      <span className={`tuning-clar${rit !== 0 ? ' on' : ''}`}>
-        <button type="button" disabled={!catOk} onClick={() => apply(setRit(0))} title={t('cockpit.tuning.rit.title')}>
-          {RIT}
-        </button>
-        <button type="button" disabled={!catOk} onClick={() => apply(setRit(rit - 10))} aria-label={t('cockpit.tuning.rit.down.aria')}>
-          −
-        </button>
-        <span className="tuning-clar-val mono">{fmtOffset(rit)}</span>
-        <button type="button" disabled={!catOk} onClick={() => apply(setRit(rit + 10))} aria-label={t('cockpit.tuning.rit.up.aria')}>
-          +
-        </button>
-      </span>
+      {clarifiers && (
+        <span className={`tuning-clar${rit !== 0 ? ' on' : ''}`}>
+          <button type="button" disabled={!catOk} onClick={() => apply(setRit(0))} title={t('cockpit.tuning.rit.title')}>
+            {RIT}
+          </button>
+          <button type="button" disabled={!catOk} onClick={() => apply(setRit(rit - 10))} aria-label={t('cockpit.tuning.rit.down.aria')}>
+            −
+          </button>
+          <span className="tuning-clar-val mono">{fmtOffset(rit)}</span>
+          <button type="button" disabled={!catOk} onClick={() => apply(setRit(rit + 10))} aria-label={t('cockpit.tuning.rit.up.aria')}>
+            +
+          </button>
+        </span>
+      )}
       {/* Not drawn at all on a radio with no XIT (the IC-9700), which the engine states on the
           snapshot. Absent on an older station means offered, as it always was. */}
-      {!snap.radio.xitUnsupported && (
+      {clarifiers && !snap.radio.xitUnsupported && (
         <span className={`tuning-clar${xit !== 0 ? ' on' : ''}`}>
           <button type="button" disabled={!catOk} onClick={() => apply(setXit(0))} title={t('cockpit.tuning.xit.title')}>
             {XIT}
