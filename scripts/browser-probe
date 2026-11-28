@@ -346,8 +346,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         JS8) from 700×800 at 175 % and 1366×768 at 175 % up to 4K, plain, with CAT lost, under transmitter
                         alarms and a critical status message, on the air, and all of them at once with SSTV's
                         dropped-picture sentence and JTTY's refusal: with nothing scrolled, a Stop TX is wholly
-                        inside the window and the topmost thing over its whole face. A box planted over FT's
-                        Stop TX must be caught. STOPVIS_FULL=1 runs every size, scale and language
+                        inside the window and the topmost thing over its whole face. Real Tab through every
+                        operating frame, and a one-jump reveal of what parks in it, leave no control behind a
+                        parked surface or outside the window, Stop TX whole and the frame the one scroller.
+                        A box planted over FT's Stop TX, and a fault for each Tab and reveal check, must be
+                        caught. STOPVIS_FULL=1 runs every size, scale and language
                         (ui/probe/stopvisible-probe.mjs; it builds nothing)
   --desktop satstop     the Satellites section in the real app with a track running, at every matrix size, with each
                         tab of the schedule pane shown and with a bird open, in English (German and Russian at the
