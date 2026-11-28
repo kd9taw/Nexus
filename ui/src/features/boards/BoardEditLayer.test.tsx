@@ -42,7 +42,7 @@ function board(): Board {
 }
 
 const calls = () => ({ select: vi.fn(), remove: vi.fn(), widen: vi.fn(), heighten: vi.fn(), headFill: vi.fn(), undo: vi.fn(), redo: vi.fn(), arranging: vi.fn() })
-const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...fns, ...over })
+const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', place: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...fns, ...over })
 
 let mounts = 0
 const Counted = ({ id }: { id: string }) => {
@@ -132,6 +132,49 @@ describe('entering and leaving edit mode', () => {
     expect(cap(container, F2).hasAttribute('data-selected')).toBe(true)
     expect(cap(container, F2).querySelector('.be-size')?.textContent).toBe('6 of 24')
     expect(roster.hasAttribute('data-selected') || roster.querySelector('.be-size') != null).toBe(false)
+  })
+})
+
+describe('a free board is edited at its place, and only there', () => {
+  const free = (): Board => {
+    const res = coerceBoard({ v: 1, id: 'mine-free', name: 'Free', frame: 'free', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, items: one(F1) }, { x: 1, y: 0, items: one(F2) }] } } }, CATALOG, { home: 'free' })
+    if (!res.ok) throw new Error(res.reason)
+    return res.board
+  }
+  const draw = ({ item }: { item: { key: string } }) => <Counted id={item.key} />
+
+  it('two free frames on screen: the one at the place being edited gets its caps, the other (another place, or none) is untouched', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(
+      <>
+        <div data-testid="conditions">
+          <BoardFrame frame="free" nested place="conditions" board={free()} catalog={CATALOG} renderWidget={draw} />
+        </div>
+        <div data-testid="stage">
+          <BoardFrame frame="free" nested place="stage" board={free()} catalog={CATALOG} renderWidget={draw} />
+        </div>
+        <div data-testid="section">
+          <BoardFrame frame="free" nested board={free()} catalog={CATALOG} renderWidget={draw} />
+        </div>
+      </>,
+    )
+    const caps = (id: string) => container.querySelectorAll(`[data-testid="${id}"] .board-edit-cap`).length
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'conditions' })))
+    expect([caps('conditions'), caps('stage'), caps('section')]).toEqual([2, 0, 0])
+    expect(container.querySelector('[data-testid="conditions"] .board-frame')!.hasAttribute('data-board-editing')).toBe(true)
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'stage' })))
+    expect([caps('conditions'), caps('stage'), caps('section')]).toEqual([0, 2, 0])
+    // An operating screen being edited is no free place's business.
+    act(() => setBoardEditApi(editApi(calls())))
+    expect([caps('conditions'), caps('stage'), caps('section')]).toEqual([0, 0, 0])
+  })
+
+  it('a free frame has no head, no strip and no dock in edit mode either: its children are its canvas alone', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(<BoardFrame frame="free" nested place="conditions" board={free()} catalog={CATALOG} renderWidget={draw} />)
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'conditions' })))
+    expect([...container.querySelector('.board-frame')!.children].map((k) => k.className.split(' ')[0])).toEqual(['board-canvas'])
+    expect(container.querySelector('.cockpit-txstrip, .cockpit-txdock, .board-head, .board-head-seam')).toBeNull()
   })
 })
 

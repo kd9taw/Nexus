@@ -1,0 +1,207 @@
+// The operator's own free boards on the Conditions screen, in real Chrome: `scripts/browser-probe --desktop freeboard`.
+//
+// A free board is one of the board library's free home: listed on Conditions after the screen's stock boards, drawn
+// there where it was picked, and edited in place. It has no transmit strip and no dock, and can hold nothing that
+// transmits. This probe opens the REAL app on Conditions at the laptop floor and full HD and asserts, as an operator
+// would go:
+//   (a) Boards ▸ New blank board makes a board of the operator's own and shows it: the frame is a free frame with a
+//       canvas and nothing else (no transmit strip, no dock, no head), and no transmit control is drawn in it;
+//   (b) Boards ▸ Edit this board… begins edit mode there: the edit bar stands in Conditions' own bar, with Done whole
+//       in the window and topmost;
+//   (c) ＋ Add panel lists more than twenty panels and none that transmits (no sender of any mode is offered), and no
+//       panel a cockpit hands over;
+//   (d) a row clicked adds its panel to the board; Done leaves edit mode and the board keeps it;
+//   (e) Esc with the palette open halts exactly once, as everywhere, and closes the palette;
+//   (f) the screen's own stock board is one click away again, and the board made is still in the list.
+//
+// THE CONTROL, run every time: a sender's row planted into the palette's list must be caught by (c).
+//
+// exit: 0 every check held · 1 a red, or the control not caught · 2 the screen never drew
+import { createServer } from 'vite'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, UWQHD, metrics } from './sizes.mjs'
+
+const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
+const REAL_API = join(UI, 'src', 'api.ts')
+const STUB_API = join(UI, 'probe', '__freeboard-api.ts')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+/** Every mode's screen on: a fresh profile hides some. */
+const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
+
+const realSrc = await readFile(REAL_API, 'utf8')
+let stubSrc = (await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')).replace(
+  'export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }',
+  `const __subs: any[] = []
+;(globalThis as any).__push = (radio: any, top: any) => { snapshot.radio = { ...snapshot.radio, ...(radio || {}) }; Object.assign(snapshot, top || {}); const s = { ...snapshot, radio: { ...snapshot.radio } }; __subs.forEach((f) => f(s)); return 1 }
+export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`,
+)
+// The APRS map probe's answers, for the APRS screen (lists its screen reads; the generic `{}` is no list).
+stubSrc += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
+if (!stubSrc.includes('__push')) throw new Error('freeboard: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
+// Every stop the app asks for, counted by name (the Esc check); lists a screen reads on mount.
+stubSrc += "\nconst __stops: Record<string, number> = {}\nconst __calls: Record<string, number> = {}\n;(globalThis as any).__stops = () => ({ ...__stops })\n;(globalThis as any).__calls = () => ({ ...__calls })\nexport async function haltTx(): Promise<any> { __stops.haltTx = (__stops.haltTx ?? 0) + 1; return snapshot }\nexport async function getVoiceMessages(): Promise<any> { return [] }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
+const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
+const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
+// A mode's own stop or abort is counted and never answers: its screen would read a state out of the generic `{}`.
+const stopLike = (n) => /stop|abort|halt|cancel/i.test(n)
+// A digital mode's own send is counted and never answers either: its screen reads its engine's state out of the
+// answer, and the generic `{}` is none.
+const modeSend = (n) => /^(rtty|psk|jtty|js8|sstv|aprs)/i.test(n) && /send|transmit/i.test(n)
+const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` + names.filter((n) => !own.has(n)).map((n) => (stopLike(n)
+  ? `export function ${n}(..._a: unknown[]): Promise<any> { __stops[${JSON.stringify(n)}] = (__stops[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
+  // Everything else is counted too (what a key asks the radio for), and answers with the snapshot where the app reads
+  // one back (a key or a transmit switch), else with the generic `{}`.
+  : modeSend(n)
+  ? `export function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
+  : `export async function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return ${/ptt|^set|^key|tune/i.test(n) ? 'snapshot' : '{}'} }`)).join('\n')
+const swap = {
+  name: 'freeboard-probe-api',
+  enforce: 'pre',
+  async resolveId(source, importer, opts) {
+    if (opts?.scan) return null
+    if (source === STUB_API) return STUB_API
+    if (!importer || importer === STUB_API || !/api(\.ts)?$/.test(source)) return null
+    const r = await this.resolve(source, importer, { ...opts, skipSelf: true })
+    return r && r.id.split('?')[0] === REAL_API ? STUB_API : null
+  },
+  load(id) {
+    return id === STUB_API ? stubCode : null
+  },
+}
+await writeFile(STUB_API, '// generated by probe/freeboard-probe.mjs; deleted on exit\n')
+const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-freeboard-'))
+const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap], server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
+await server.listen()
+const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+const browser = await chrome()
+
+const SIZES = [FLOOR, FHD]
+/** Every widget that starts a transmission, and every one only a cockpit hands over: read from the registry's own
+ *  lists in the page, so the probe has no list of its own to go stale. */
+const FORBIDDEN = `(async () => { const r = await import('/src/features/widgets/registry.ts'); return r.WIDGETS.filter((w) => w.transmits !== 'never' || !(w.frames === 'any' || w.frames.includes('free'))).map((w) => w.id) })()`
+const sleep2 = sleep
+const box = `((el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })`
+const reds = []
+const red = (line) => { reds.push(line); console.log('RED ' + line) }
+let never = 0
+let control = null
+
+async function openPage(size) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (m, p) => browser.call(m, p, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
+  await call('Page.navigate', { url: `${origin}/probe-blank` })
+  await sleep(300)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('nexus.features.v1', ${JSON.stringify(FEATURES)}); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); 1`)
+  await call('Page.navigate', { url: `${origin}/#connect` })
+  let ok = false
+  for (let i = 0; i < 160 && !ok; i++) { await sleep(250); ok = await evaluate(`!!document.querySelector('.conditions-screen .board-frame .board-widget') && !!document.querySelector('.conditions-boardbar .board-menu-btn')`).catch(() => false) }
+  if (ok) await sleep(1500)
+  const click = async (b) => { const [x, y] = [b.x + b.w / 2, b.y + b.h / 2]; for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(300) }
+  const key = async (k, code, vk) => { for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk }); await sleep(150) }
+  const menuItem = async (text) => {
+    const btn = await evaluate(`${box}(document.querySelector('.conditions-boardbar .board-menu-btn'))`)
+    if (!btn) return false
+    await click(btn)
+    let item = null
+    for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await evaluate(`${box}([...document.querySelectorAll('[role="menuitem"]')].find((i) => (i.textContent ?? '').includes(${JSON.stringify(text)}) && i.getAttribute('aria-disabled') !== 'true'))`) }
+    if (!item) { await key('Escape', 'Escape', 27); return false }
+    await click(item)
+    await sleep(500)
+    return true
+  }
+  return { ok, evaluate, call, click, key, menuItem, close: () => browser.call('Target.closeTarget', { targetId }) }
+}
+
+const FRAME = `document.querySelector('.conditions-screen .board-frame')`
+const t0 = Date.now()
+let rows = 0
+for (const size of SIZES) {
+  const at = `Conditions ${size.name ?? `${size.w}×${size.h}`}`
+  const p = await openPage(size)
+  try {
+    if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+    rows++
+    const forbidden = await p.evaluate(FORBIDDEN)
+    if (forbidden.length < 20) red(`${at}: the case is vacuous: the registry names ${forbidden.length} panels a free board may not hold`)
+    const stockBoard = await p.evaluate(`${FRAME}.querySelector('.board-canvas').getAttribute('data-board')`)
+    // (a)
+    if (!(await p.menuItem('New blank board'))) { red(`${at}: Boards ▸ New blank board is not offered`); continue }
+    const made = await p.evaluate(`(() => { const f = ${FRAME}; return { board: f.querySelector('.board-canvas')?.getAttribute('data-board'), kind: f.getAttribute('data-frame-kind'), kids: [...f.children].map((k) => k.className.split(' ')[0]), tx: f.querySelectorAll('.cockpit-txstrip, .cockpit-txdock, .op-btn, .board-head').length } })()`)
+    if (!made.board || made.board === stockBoard || made.board.startsWith('factory:')) red(`${at}: the new board is not on screen (canvas shows "${made.board}")`)
+    if (made.kind !== 'free' || made.kids.join() !== 'board-canvas' || made.tx) red(`${at}: the operator's free board is drawn in a frame that is not a bare free frame: ${JSON.stringify(made)}`)
+    // (b)
+    if (!(await p.menuItem('Edit this board'))) { red(`${at}: Boards ▸ Edit this board… is not offered for the operator's own free board`); continue }
+    const bar = await p.evaluate(`(() => { const b = document.querySelector('.conditions-boardbar .shell-edit'); const d = b?.querySelector('.shell-edit-done'); if (!d) return null; const r = d.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { whole: r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, top: !!t && (t === d || d.contains(t)), editing: ${FRAME}.hasAttribute('data-board-editing') } })()`)
+    if (!bar) { red(`${at}: the edit bar is not in Conditions' bar`); continue }
+    if (!bar.whole || !bar.top) red(`${at}: Done is ${!bar.whole ? 'not whole in the window' : 'covered'}`)
+    if (!bar.editing) red(`${at}: the frame is not in edit mode`)
+    // (c)
+    await p.click(await p.evaluate(`${box}(document.querySelector('.conditions-boardbar .shell-edit-add'))`))
+    const listed = await p.evaluate(`[...${FRAME}.querySelectorAll('.board-palette [role="option"]')].map((o) => o.dataset.widget)`)
+    if (listed.length <= 20) red(`${at}: the palette lists ${listed.length} panels`)
+    const bad = listed.filter((id) => forbidden.includes(id))
+    if (bad.length) red(`${at}: the palette of a free board offers what it may not hold: ${bad.join(', ')}`)
+    // Its control: a sender's row planted in the list is caught by the same reading.
+    if (control == null) {
+      const planted = await p.evaluate(`(() => { const list = ${FRAME}.querySelector('.board-palette [role="option"]'); const c = list.cloneNode(true); c.dataset.widget = ${JSON.stringify(forbidden[0])}; list.parentElement.appendChild(c); const ids = [...${FRAME}.querySelectorAll('.board-palette [role="option"]')].map((o) => o.dataset.widget); c.remove(); return ids })()`)
+      control = planted.some((id) => forbidden.includes(id))
+      console.log(`CONTROL — a row for "${forbidden[0]}" planted in the palette: ${control ? 'caught' : 'NOT caught'}`)
+    }
+    // (e) Esc in the palette: one halt, the palette shut, still editing.
+    const h0 = (await p.evaluate('globalThis.__stops()')).haltTx ?? 0
+    await p.evaluate(`${FRAME}.querySelector('.board-palette input[type="search"]').focus(); 1`)
+    await p.key('Escape', 'Escape', 27)
+    const afterEsc = await p.evaluate(`({ halts: (globalThis.__stops().haltTx ?? 0) - ${h0}, palette: !!${FRAME}.querySelector('.board-palette'), editing: ${FRAME}.hasAttribute('data-board-editing') })`)
+    if (afterEsc.halts !== 1) red(`${at}: Esc in the palette halted ${afterEsc.halts} times`)
+    if (afterEsc.palette || !afterEsc.editing) red(`${at}: after Esc the palette is ${afterEsc.palette ? 'open' : 'shut'} and edit mode ${afterEsc.editing ? 'on' : 'off'}`)
+    // (d)
+    await p.click(await p.evaluate(`${box}(document.querySelector('.conditions-boardbar .shell-edit-add'))`))
+    const row = await p.evaluate(`(() => { const r = ${FRAME}.querySelector('.board-palette [role="option"]:not([data-on])'); r.scrollIntoView({ block: 'nearest' }); const q = r.getBoundingClientRect(); return { widget: r.dataset.widget, box: { x: q.left, y: q.top, w: q.width, h: q.height } } })()`)
+    await p.click(row.box)
+    await sleep(500)
+    const has = () => p.evaluate(`[...${FRAME}.querySelectorAll('.board-widget')].map((w) => w.dataset.widget)`)
+    if (!(await has()).includes(row.widget)) red(`${at}: a click on the palette's row for "${row.widget}" did not add it`)
+    if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `freeboard-edit-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
+    await p.key('Escape', 'Escape', 27)
+    await p.click(await p.evaluate(`${box}(document.querySelector('.conditions-boardbar .shell-edit-done'))`))
+    const done = await p.evaluate(`({ editing: ${FRAME}.hasAttribute('data-board-editing'), bar: !!document.querySelector('.conditions-boardbar .shell-edit'), caps: ${FRAME}.querySelectorAll('.board-edit-cap').length })`)
+    if (done.editing || done.bar || done.caps) red(`${at}: Done did not leave edit mode: ${JSON.stringify(done)}`)
+    if (!(await has()).includes(row.widget)) red(`${at}: the panel added is gone after Done`)
+    // (f) The screen's own stock board again, and the board made still listed.
+    await p.click(await p.evaluate(`${box}(document.querySelector('.conditions-boards .conditions-board'))`))
+    await sleep(500)
+    const back = await p.evaluate(`${FRAME}.querySelector('.board-canvas').getAttribute('data-board')`)
+    if (!back || !back.startsWith('factory:')) red(`${at}: a click on a stock board did not show it (canvas shows "${back}")`)
+    const btn = await p.evaluate(`${box}(document.querySelector('.conditions-boardbar .board-menu-btn'))`)
+    await p.click(btn)
+    const names = await p.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? '')`)
+    if (!names.some((n) => /New board|Blank|board/i.test(n) && n.includes('Your board'))) red(`${at}: the board made is not in the Boards list: ${names.join(' | ').slice(0, 200)}`)
+    await p.key('Escape', 'Escape', 27)
+    console.log(`${at}: own free board made, edited (${listed.length} panels offered, none forbidden), "${row.widget}" added, stock board back`)
+  } finally {
+    await p.close()
+  }
+}
+
+await browser.stop?.()
+await server.close()
+await rm(cacheDir, { recursive: true, force: true })
+await rm(STUB_API, { force: true })
+void sleep2
+console.log(`\n${rows} rows, ${Math.round((Date.now() - t0) / 1000)} s`)
+if (never) { console.log(`freeboard: ${never} screens never drew`); process.exit(2) }
+if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
+if (reds.length || control !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
+console.log('freeboard: PASS — a free board of the operator’s own is made, shown in a bare free frame, edited in Conditions’ own bar, offered no sender and no cockpit’s panel, keeps what is added, and Esc still halts')
+process.exit(0)

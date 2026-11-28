@@ -109,6 +109,7 @@ function publish(): void {
   const api: BoardEditApi | null = s
     ? {
         frame: s.frame,
+        place: s.place,
         paused: s.lock != null,
         selected: s.selected,
         reveal: s.reveal,
@@ -478,7 +479,9 @@ export function boardEditPlace(): string | null {
  */
 export function enterBoardEdit(place: string, from?: HTMLElement | null): boolean {
   const host = hosts.get(place)
-  if (!host || bars === 0 || !isOperatingFrame(host.current.frame)) return false
+  // An operating screen's board, factory or the operator's own; on a free place only a board of the operator's own
+  // (a free place's stock boards are its screen's, with rules of their own).
+  if (!host || bars === 0 || (!isOperatingFrame(host.current.frame) && isFactoryBoardId(host.current.id))) return false
   const lock = placeLock(place)
   if (lock) {
     refuseLocked(lock)

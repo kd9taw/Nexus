@@ -16,10 +16,15 @@
 //   · ANNOUNCEMENTS ARE POLITE: one live region, never assertive, so nothing talks over a transmit alarm.
 import { useLayoutEffect, useRef } from 'react'
 import { t } from '../i18n'
+import { isOperatingFrame } from '../features/boards/frames'
 import { leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
 
-export function BoardEditBar() {
-  const s = useBoardEditSession()
+/** `inline`: drawn in the flow of a bar of its own (Conditions' board bar, the side stage's head), not over the shell's
+ *  section tabs: a free place has no transmit strip under it whose place the bar could move. `place`: drawn only while
+ *  it is this place's board that is edited. */
+export function BoardEditBar({ inline = false, place }: { inline?: boolean; place?: string } = {}) {
+  const session = useBoardEditSession()
+  const s = session && (place == null ? isOperatingFrame(session.frame) : session.place === place) ? session : null
   // THE KEYBOARD GOES BACK TO ＋ Add panel WHEN THE PALETTE CLOSES (Esc, its ✕, a lock): the drawer is gone, and what
   // had the focus in it with it. Only where the focus was in the drawer or has been dropped to the page: a panel just
   // added keeps the keyboard it was given.
@@ -41,7 +46,7 @@ export function BoardEditBar() {
   const changed = canUndo && JSON.stringify(s.history.present) !== JSON.stringify(s.history.entry)
   const off = (disabled: boolean) => ({ 'aria-disabled': disabled || paused || undefined, title: why })
   return (
-    <div className="shell-edit" role="toolbar" aria-label={t('boardEdit.bar.aria')} data-paused={paused ? '' : undefined}>
+    <div className={inline ? 'shell-edit shell-edit-inline' : 'shell-edit'} role="toolbar" aria-label={t('boardEdit.bar.aria')} data-paused={paused ? '' : undefined}>
       <div className="shell-edit-words">
         <span className="shell-edit-badge">{t('boardEdit.bar.badge')}</span>
         <span className="shell-edit-name" title={s.name}>

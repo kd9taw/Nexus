@@ -108,7 +108,7 @@ export function BoardControl({
   const lockHint = locked === 'air' ? t('boards.lock.air') : locked === 'contest' ? t('boards.lock.contest') : undefined
   const labelOf = (id: string) => factory.find((f) => f.id === id)?.label ?? id
   // What this place shows, for edit mode (see the header): told on every render, taken away when the control goes.
-  const canEdit = useCanEditBoards() && isOperatingFrame(current.frame)
+  const editable = useCanEditBoards()
   const editing = useBoardEditSession()?.place === place
   const menuBtn = useRef<HTMLButtonElement>(null)
   const host = useRef<BoardEditHost | null>(null)
@@ -228,7 +228,8 @@ export function BoardControl({
     { label: t('boards.menu.newBlank'), onSelect: newBlank, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true },
     { label: t('boards.menu.rename'), onSelect: () => ownOnScreen && setRenaming(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: whyNot, focusableWhenDisabled: true },
     { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
-    ...(canEdit
+    // (On a free place only a board of the operator's own is edited here: its stock boards are its screen's.)
+    ...(editable && (isOperatingFrame(current.frame) || ownOnScreen != null)
       ? [
           {
             label: t('boards.menu.edit'),

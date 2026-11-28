@@ -94,6 +94,9 @@ export type BoardFrameProps =
       /** Drawn inside another landmark (the side stage beside a cockpit): a plain box, since the page's
        *  `<main>` is the screen's. */
       nested?: boolean
+      /** The place this free frame shows a board of (Conditions, the side stage, a board's window): what lets the
+       *  board be edited here. Absent: this frame's board is not edited (a section's own board, a fixed view). */
+      place?: string
     })
 
 /** What a widget may know of the frame it stands in: the frame's own width class, its width (layout px,
@@ -163,9 +166,9 @@ export function BoardFrame(props: BoardFrameProps) {
     return () => ro.disconnect()
   }, [ref, operating, tier])
   const board = props.board
-  // Edit mode, where it is this frame's board that is edited. A free frame is not edited here.
-  const editing = useBoardEdit(props.frame)
-  const edit = operating ? editing : null
+  // Edit mode, where it is the board at this frame's place that is edited: an operating frame's place is its own id,
+  // a free frame's the place it was given (none: never edited).
+  const edit = useBoardEdit(props.frame === 'free' ? (props.place ?? null) : props.frame)
   const info = useMemo<FrameInfo>(() => {
     const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
     return { tier, width: win.width, widgets: new Set(ids), fold }
@@ -173,7 +176,7 @@ export function BoardFrame(props: BoardFrameProps) {
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel, windowTier: props.windowTier === true }
   const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} />
   if (props.frame === 'free') {
-    const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined, 'data-highlight': props.highlight }
+    const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined, 'data-highlight': props.highlight, 'data-board-editing': edit ? '' : undefined }
     const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>
     return props.nested ? (
       <div ref={ref as RefObject<HTMLDivElement>} {...attrs}>

@@ -12,7 +12,7 @@
 //     draws. The window's root says when the radio is (`useRadioOnAir`: App and a pop-out's own window, from the
 //     snapshot each already holds). Off the air, a place no screen of this window draws has no lock of its own
 //     (a contest's lock is the screen's own reading, and its Unlock is on that screen).
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 
 /** Why boards cannot be switched or changed now, or null. */
 export type BoardLock = 'air' | 'contest' | null
@@ -62,6 +62,12 @@ export function usePlaceLock(place: string, lock: BoardLock): void {
     write(place, lock)
   }, [place, lock])
   useLayoutEffect(() => () => write(place, null), [place])
+}
+
+/** A place's lock, in a component: for a place whose screen keeps no lock of its own (a free place is locked by the
+ *  radio being on the air and by nothing else). */
+export function usePlaceLockOf(place: string): BoardLock {
+  return useSyncExternalStore(subscribePlaceLocks, () => placeLock(place), () => null)
 }
 
 export function __resetPlaceLocksForTests(): void {

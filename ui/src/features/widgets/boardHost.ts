@@ -17,6 +17,7 @@
 //   · NOTHING HERE DRAWS OR TRANSMITS. A board names widgets; the frame's strip and dock come from code.
 //
 // The codebase's store pattern (module state + listeners + useSyncExternalStore): one per window.
+import { homeFrame } from '../boards/homes'
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Board } from '../boards/boardSchema'
 import {
@@ -121,6 +122,19 @@ export function useBoardInUse(place: string): Board | null {
   return useMemo(() => {
     const home = placeHome(place)
     return home == null ? null : boardInUse(library, here, place, factoryBoards(home))
+  }, [library, here, place])
+}
+
+/** The board of the operator's own a place shows, where the board it remembers IS one of its home's own boards; null
+ *  where it remembers a stock board, nothing, or a board that is gone. For a place whose stock boards are its screen's
+ *  own (Conditions, the side stage): the library's board is drawn only where one was picked. */
+export function useOwnBoardAt(place: string): Board | null {
+  const library = useBoardLibrary()
+  const here = useSyncExternalStore(subscribe, currentPlaces)
+  return useMemo(() => {
+    const home = placeHome(place)
+    const want = Object.prototype.hasOwnProperty.call(here.places, place) ? here.places[place] : undefined
+    return home == null || want == null ? null : ((library.homes[home]?.boards ?? []).find((b) => b.id === want && b.frame === homeFrame(home)) ?? null)
   }, [library, here, place])
 }
 

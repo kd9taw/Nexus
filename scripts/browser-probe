@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|boardedit
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|boardedit|freeboard
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -342,6 +342,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         the head's divider is not one, and Delete changes no board. Caps
                         put in the flow, and a cap let out over the window, must each be caught (controls)
                         (ui/probe/boardedit-probe.mjs; it builds nothing)
+  --desktop freeboard   the operator's own free boards on Conditions in the real app, at 1366×768 and 1920×1080:
+                        a new blank board is shown in a bare free frame (no transmit strip, no dock, no head, no
+                        transmit control); it is edited in Conditions' own bar; its palette offers no sender and
+                        no cockpit's own panel (read against the registry); a panel added stays after Done; Esc
+                        in the palette halts once; the screen's stock board is one click away again. A sender
+                        planted in the palette must be caught (control)
+                        (ui/probe/freeboard-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -494,13 +501,13 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings` and `boardedit` are APPENDED, so no probe before them changed shard; fold them into the next
+# `satblur`, `settings`, `boardedit` and `freeboard` are APPENDED, so no probe before them changed shard; fold them into the next
 # re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings boardedit)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings boardedit freeboard)
 
 SCENARIO='stream'
 SHARD=''
@@ -616,6 +623,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
   [ "$DESKTOP" = radioframe ] && exec node "$ROOT/ui/probe/radioframe-probe.mjs"
   [ "$DESKTOP" = boardedit ] && exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

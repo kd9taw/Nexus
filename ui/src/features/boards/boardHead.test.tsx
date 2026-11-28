@@ -30,7 +30,7 @@ const windowClass = (tier: string) => {
 }
 
 /** Edit mode as a frame sees it, with nothing behind it. */
-const editApi = (over: Partial<BoardEditApi>): BoardEditApi => ({ frame: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...over })
+const editApi = (over: Partial<BoardEditApi>): BoardEditApi => ({ frame: 'ft', place: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...over })
 
 afterEach(() => {
   setBoardEditApi(null)
@@ -207,7 +207,7 @@ describe('the frame draws its head above the strip', () => {
     expect(kids(container)).toEqual(['board-head', 'pane-splitter', 'strip', 'board-canvas', 'dock'])
     expect(headFill).toHaveBeenCalledTimes(2)
     // Another frame's board being edited is not this frame's.
-    act(() => setBoardEditApi(editApi({ headFill, frame: 'cw' })))
+    act(() => setBoardEditApi(editApi({ headFill, frame: 'cw', place: 'cw' })))
     expect(screen.queryByRole('separator')).toBeNull()
   })
 

@@ -32,14 +32,15 @@ import {
 } from './boardEditSession'
 import { resetBoards } from './ownBoard.testkit'
 import { useBoardEdit, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
+import { copyOf } from '../features/boards/boardLibrary'
 import { addWidget } from '../features/boards/boardEdit'
 import { isFactoryBoardId, mayStandInHead, widgetAllowed, widgetsOf, type Board } from '../features/boards/boardSchema'
 import { OPERATING_FRAME_IDS, type FrameId } from '../features/boards/frames'
 import { WIDGET_GROUPS } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
-import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useOwnBoardAt } from '../features/widgets/boardHost'
 import { replaceBoard } from '../features/boards/boardLibrary'
-import { __resetPlaceLocksForTests, placeLock, setRadioOnAir, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
+import { __resetPlaceLocksForTests, placeLock, setRadioOnAir, usePlaceLock, usePlaceLockOf, type BoardLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
 
@@ -569,6 +570,73 @@ describe('a divider dragged', () => {
     act(() => void (done = api!.divide({ kind: 'col', index: 0 }, 1, AT)))
     expect([done, library()]).toEqual([false, before])
     expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+  })
+})
+
+describe('a free board, edited where it is shown', () => {
+  /** A free place as Conditions is one: no lock of its own, the board control as host. */
+  function FreeScreen() {
+    const lock = usePlaceLockOf('conditions')
+    const mine = useOwnBoardAt('conditions')
+    current = mine ?? FREE_STOCK
+    api = useBoardEdit('conditions')
+    session = useBoardEditSession()
+    return <BoardControl place="conditions" home="free" factory={[]} factorySegments={false} current={current} locked={lock} />
+  }
+  const FREE_STOCK: Board = { v: 1, id: 'factory:conditions-dx', name: 'DX', frame: 'free', layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'clock', widget: 'clock' }] }] } } }
+  const mine = (): Board[] => boardLibraryState().library.homes.free?.boards ?? []
+  const makeOwn = () => {
+    act(
+      () =>
+        void changeBoardLibrary((l) => {
+          const res = copyOf(l, 'free', FREE_STOCK, 'My DX')
+          return res.ok ? res.library : null
+        }),
+    )
+    act(() => showBoard('conditions', mine()[0].id))
+  }
+
+  it('a stock board of the free place is not edited here; a board of the operator’s own is, at that place and no other', () => {
+    render(<FreeScreen />)
+    let began = true
+    act(() => void (began = enterBoardEdit('conditions')))
+    expect([began, session]).toEqual([false, null])
+    makeOwn()
+    act(() => void (began = enterBoardEdit('conditions')))
+    expect(began).toBe(true)
+    expect([session!.place, session!.frame, session!.home, api?.place]).toEqual(['conditions', 'free', 'free', 'conditions'])
+  })
+
+  it('its palette lists nothing that transmits and no cockpit’s own panel; a panel is added to the library’s board; the head has no place; on the air nothing changes', () => {
+    render(<FreeScreen />)
+    makeOwn()
+    act(() => void enterBoardEdit('conditions'))
+    act(() => setBoardPalette(true))
+    const listed = api!.palette.entries.map((e) => e.id)
+    expect(listed.length).toBeGreaterThan(20)
+    for (const id of listed) {
+      const w = WIDGETS.find((x) => x.id === id)!
+      expect(w.transmits, `"${id}" transmits and is offered on a free board`).toBe('never')
+      expect(w.frames === 'any' || w.frames.includes('free'), `"${id}" is a cockpit’s own`).toBe(true)
+    }
+    for (const sender of ['callRoster', 'bandActivity', 'decode', 'js8Rx']) expect(listed).not.toContain(sender)
+    const id = api!.palette.entries.find((e) => !e.on && e.id !== 'clock')!.id
+    act(() => api!.palette.add(id))
+    expect(widgetsOf(mine()[0])).toContain(id)
+    // A sender asked for by hand is refused by the engine, and the board is untouched.
+    const before = library()
+    expect(api!.move({ kind: 'new', widget: 'callRoster' }, { to: 'edge', side: 'left' }, AT, true)).toBe(false)
+    act(() => void api!.move({ kind: 'new', widget: 'callRoster' }, { to: 'edge', side: 'left' }, AT))
+    act(() => api!.headFill('lg', 12))
+    expect(api!.move({ kind: 'panel', key: id }, { to: 'edge', side: 'top' }, { region: 'head', tier: 'lg' }, true)).toBe(false)
+    expect(library()).toBe(before)
+    expect(mine()[0].head).toBeUndefined()
+    // The radio on the air locks a free place too.
+    act(() => setRadioOnAir(true))
+    expect(api!.paused).toBe(true)
+    act(() => api!.remove(id))
+    expect(library()).toBe(before)
+    act(() => setRadioOnAir(false))
   })
 })
 

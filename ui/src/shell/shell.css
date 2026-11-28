@@ -568,6 +568,11 @@
   overflow-y: visible;
   background: var(--bg);
 }
+.shell-edit-inline {
+  position: static;
+  flex: 1 1 auto;
+  min-height: 28px;
+}
 .shell-edit-words {
   flex: 1 1 0;
   min-width: 0;

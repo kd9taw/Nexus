@@ -80,6 +80,14 @@ import {
 import { migrate, MINE_ID, readOldConditions } from '../features/conditions/conditionsMigrate'
 import { pinsOf } from '../features/conditions/mapLayers'
 import { t } from '../i18n'
+import { CONDITIONS_PLACE, STAGE_PLACE } from '../features/boards/boardStore'
+import { FREE_HOME_ID } from '../features/boards/homes'
+import { showBoard, useOwnBoardAt } from '../features/widgets/boardHost'
+import { usePlaceLockOf } from '../features/widgets/boardLocks'
+import { renderBoardWidget } from '../features/widgets/renderBoardWidget'
+import { BoardControl, type FactoryChoice } from './BoardControl'
+import { BoardEditBar } from './BoardEditBar'
+import { clearBoardEditHost, mountBoardEditBar, setBoardEditHost, useBoardEditSession, type BoardEditHost } from './boardEditSession'
 import { useLocale } from '../i18n/useLocale'
 import { useBarFit } from '../shell/useBarFit'
 import './connect/conditions.css'
@@ -90,6 +98,12 @@ import './connect/conditions.css'
  *  spacing is tightened. Past that the bar wraps: it is never cut. Nothing is removed from the screen at any
  *  level: every view, style and layer stays one click away. */
 export const BAR_FIT = { noLeads: 1, noPins: 2, noStyle: 3, tight: 4 } as const
+
+/** What a place remembers while it shows one of this screen's stock boards: a factory-form id that is no board, so the
+ *  library's boards are not drawn (features/widgets/boardHost `useOwnBoardAt`). */
+const STOCK_PLACE_ID = 'factory:conditions-screen'
+/** This screen's stock boards are its own buttons: the board control lists none. */
+const NO_FACTORY: readonly FactoryChoice[] = []
 
 const INTENTS: readonly MapIntent[] = ['dx', 'pota', 'casual', 'vhf', 'contest', 'sats', 'prop']
 
@@ -194,7 +208,35 @@ export function ConditionsScreen(props: Props) {
   const keys = boxKeys(active)
   const shownBoard = useMemo(() => withoutKeys(active, edits.hidden), [active, edits.hidden])
   const setBoxes = (next: Record<string, BoxState>, hidden = edits.hidden) => commit(withEdits(rec, active.id, { boxes: next, hidden }))
+  // THE OPERATOR'S OWN FREE BOARDS (the board library's free home, shared by every window) are listed after this
+  // screen's stock boards, and one is drawn here only where it was picked for this place. Picking a stock board says
+  // so to the place too, with an id that is no board of the library.
+  const place = stage ? STAGE_PLACE : CONDITIONS_PLACE
+  const own = useOwnBoardAt(place)
+  const lock = usePlaceLockOf(place)
+  const editing = useBoardEditSession()?.place === place
+  // This screen has a bar the edit bar can stand in: a board can be edited here.
+  useEffect(() => mountBoardEditBar(), [])
+  // THE SCREEN ITSELF IS EDIT MODE'S HOST FOR ITS PLACE while one of the operator's own boards is shown: the board
+  // control stands in the bar the edit bar replaces, so it cannot be what keeps edit mode alive. (Set after the
+  // control's own, on every render; taken away when the screen goes or shows a stock board again.)
+  const hostRef = useRef<BoardEditHost | null>(null)
+  useEffect(() => {
+    if (!own) return
+    const host: BoardEditHost = { place, home: FREE_HOME_ID, current: own, from: own.name }
+    hostRef.current = host
+    setBoardEditHost(host)
+  })
+  const ownId = own?.id ?? null
+  useEffect(
+    () => () => {
+      if (hostRef.current) clearBoardEditHost(place, hostRef.current)
+      hostRef.current = null
+    },
+    [place, ownId == null],
+  )
   const pickBoard = (id: string) => {
+    if (own) showBoard(place, STOCK_PLACE_ID)
     if (id !== active.id) commit(withActive(rec, id), false)
   }
 
@@ -339,8 +381,8 @@ export function ConditionsScreen(props: Props) {
     <button
       key={b.id}
       type="button"
-      className={`conditions-board${active.id === b.id ? ' active' : ''}`}
-      aria-pressed={active.id === b.id}
+      className={`conditions-board${!own && active.id === b.id ? ' active' : ''}`}
+      aria-pressed={!own && active.id === b.id}
       title={title}
       onClick={() => pickBoard(b.id)}
     >
@@ -348,7 +390,7 @@ export function ConditionsScreen(props: Props) {
     </button>
   )
   const mine = boards.find((b) => b.id === MINE_ID)
-  const galleryActive = GALLERY_BOARD_IDS.some((g) => stock(g) === active.id)
+  const galleryActive = !own && GALLERY_BOARD_IDS.some((g) => stock(g) === active.id)
   const panelItems = keys.map((k) => ({
     id: k,
     label: paneById(boxes[k]?.shown ?? ('clock' as PaneId))?.title ?? k,
@@ -357,7 +399,14 @@ export function ConditionsScreen(props: Props) {
 
   return (
     <div className="conditions-screen" data-map-full={full ? '' : undefined}>
-      {!full && (
+      {!full && editing && (
+        // While a board of the operator's own is edited here, the bar is the edit bar (no transmit strip stands under
+        // a free board, so nothing has to keep its place).
+        <div className="conditions-boardbar" data-editing="">
+          <BoardEditBar inline place={place} />
+        </div>
+      )}
+      {!full && !editing && (
         <div className="conditions-boardbar" ref={barRef} data-fit={fit}>
           <span className="conditions-boardbar-lead">{t('conditions.boards.lead')}</span>
           <div className="conditions-boards" role="group" aria-label={t('conditions.boards.aria')}>
@@ -375,7 +424,19 @@ export function ConditionsScreen(props: Props) {
           {/* The map's views, style and layers (connect/ConditionsMap draws them here). */}
           <div className="conditions-mapbar" ref={setMapSlot} />
           <div className="conditions-boardbar-end">
-            <PanelsMenu
+            {/* The operator's own free boards: the list, a new one (blank, or a copy of the board on screen), rename,
+                delete, and Edit for one of their own. A free board has no transmit strip and no dock, and can hold
+                nothing that transmits (features/boards/boardSchema). */}
+            <BoardControl
+              place={place}
+              home={FREE_HOME_ID}
+              factory={NO_FACTORY}
+              factorySegments={false}
+              copyName={t('boards.name.my', { name: active.name || t('conditions.board.mine') })}
+              current={own ?? drawn}
+              locked={lock}
+            />
+            {!own && <PanelsMenu
               items={panelItems}
               onToggle={(id, show) => {
                 const hidden = show ? edits.hidden.filter((k) => k !== id) : [...edits.hidden, id]
@@ -389,7 +450,7 @@ export function ConditionsScreen(props: Props) {
               }}
               canUndo={before != null}
               onReset={() => commit(withEdits(rec, active.id, null))}
-            />
+            />}
             {props.onPopOut && (
               <button type="button" className="connect-popout" onClick={props.onPopOut} title={t('connect.popOut.title')}>
                 {t('connect.popOut.label')}
@@ -398,7 +459,13 @@ export function ConditionsScreen(props: Props) {
           </div>
         </div>
       )}
-      <BoardFrame frame="free" nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      {own ? (
+        // One of the operator's own: every widget in its shared form, as on any free board (features/widgets/
+        // renderBoardWidget), and editable at this place.
+        <BoardFrame frame="free" nested={stage} place={place} board={own} catalog={WIDGET_CATALOG} renderWidget={(ctx) => renderBoardWidget('free', ctx, place)} />
+      ) : (
+        <BoardFrame frame="free" nested={stage} board={drawn} factory={stockIdOf(active.id) != null} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      )}
     </div>
   )
 }
