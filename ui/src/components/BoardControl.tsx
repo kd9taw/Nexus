@@ -365,7 +365,7 @@ export function BoardControl({
       <input
         ref={fileInput}
         type="file"
-        accept=".json,application/json"
+        accept=".json"
         hidden
         tabIndex={-1}
         aria-hidden="true"

@@ -50,6 +50,9 @@ export async function getSatDetail(name: string): Promise<any> {
 export async function getSatTransponder(): Promise<any> { return null }
 // The ■ stop's own command, counted (the edit-mode row presses it once).
 export async function stopSatTrack(): Promise<any> { (globalThis as any).__satStops = ((globalThis as any).__satStops ?? 0) + 1; return null }
+// The station's halt, counted too: a press of the ■ stop stops the TRACK and must never ask for this as well (it would
+// cut a transmission the operator did not mean to end).
+export async function haltTx(): Promise<any> { (globalThis as any).__halts = ((globalThis as any).__halts ?? 0) + 1; return null }
 // A grid square, so the schedule pane and its tabs draw (the stub's settings have none).
 export async function getSettings(): Promise<any> { return { ...settingsFixture, mygrid: 'EN52' } }
 `
@@ -93,6 +96,7 @@ let addRows = 0
 let topRows = 0
 let toastRows = 0
 let dialogRows = 0
+let haltRows = 0
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
  *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
 async function realClick(p, expr) {
@@ -201,6 +205,7 @@ try {
             // dialog, one REAL click where the ■ stop is drawn stops the track exactly once, and the dialog stays open:
             // a dialog locks the page under it, so without the stop layer's mirror that click reaches nothing.
             const stopsNow = () => p.evaluate('globalThis.__satStops ?? 0')
+            const haltsNow = () => p.evaluate('globalThis.__halts ?? 0')
             const stopBack = async () => { for (let i = 0; i < 40; i++) { if (await p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); return !!b && b.getBoundingClientRect().width > 0 })()`)) return true; await sleep(250) } return false }
             const clickStop = async () => { const at = await p.evaluate(`(() => { const q = document.querySelector('.sats-track-stop').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`); for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 }); await sleep(400) }
             const dialogUp = () => p.evaluate(`!!document.querySelector('[role="dialog"]')`)
@@ -210,8 +215,11 @@ try {
               await sleep(500)
               if (!(await dialogUp())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} dialog did not open`); return }
               const n0 = await stopsNow()
+              const h0 = await haltsNow()
               await clickStop()
               const got = (await stopsNow()) - n0
+              const halted = (await haltsNow()) - h0
+              if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, the click on the ■ stop asked for the station's halt ${halted} times: it stops the track and nothing else`) }
               const still = await dialogUp()
               if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, one real click on the ■ stop stopped the track ${got} times`) }
               else if (!still) { failed++; lines.push(`RED  ${size.name} ${loc}  the click on the ■ stop closed the ${name} dialog`) }
@@ -235,9 +243,12 @@ try {
             )
             if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after the dialogs`) }
             const before = await p.evaluate('globalThis.__satStops ?? 0')
+            const haltsBefore = await haltsNow()
             await p.evaluate(`document.querySelector('.sats-track-stop').click(); 1`)
             await sleep(300)
             const after = await p.evaluate('globalThis.__satStops ?? 0')
+            const haltsAfter = await haltsNow()
+            if (haltsAfter !== haltsBefore) { failed++; lines.push(`RED  ${size.name} ${loc}  a press of the ■ stop asked for the station's halt ${haltsAfter - haltsBefore} times: it stops the track and nothing else`) } else haltRows++
             if (after - before !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  in edit mode one press of the ■ stop stopped the track ${after - before} times`) }
             else editRows++
           }
@@ -263,6 +274,7 @@ if (!drew) { console.log('satstop: the Satellites screen never drew'); process.e
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
 console.log(`dialogs: the ■ stop clicked through a dialog ${dialogRows} times`)
+if (haltRows === 0) { failed++; console.log('RED the case is vacuous: no press of the ■ stop was checked for a halt') }
 if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a dialog open') }
 if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }
 if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel was sent to the top edge of the Satellites board') }
