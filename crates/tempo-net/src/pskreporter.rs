@@ -744,7 +744,12 @@ mod tests {
             }
             got
         };
-        let first = receive(r.send_spots("KD9TAW", "EN52", "Nexus", &spots).unwrap());
+        let mut first = receive(r.send_spots("KD9TAW", "EN52", "Nexus", &spots).unwrap());
+        // UDP promises no order, and loopback breaks it under load: each datagram waits on the
+        // queue of the CPU that sent it, so a sender moved to another CPU mid-flush can land a
+        // later datagram first. What is under test is that each is whole, describes itself and is
+        // numbered by the spots sent before it, so they are read in the order of those numbers.
+        first.sort_by_key(|d| read_u32(d, 8));
         let (mut heard, mut faults) = (Vec::new(), Vec::new());
         for (k, d) in first.iter().enumerate() {
             if read_u16(d, 0) != IPFIX_VERSION || read_u16(d, 2) as usize != d.len() {
