@@ -19,7 +19,7 @@
 // WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
 // edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
 // click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
-// table, and the stop is read without scrolling), and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
+// table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -89,6 +89,7 @@ let editRows = 0
 let paletteRows = 0
 let addRows = 0
 let topRows = 0
+let toastRows = 0
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
  *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
 async function realClick(p, expr) {
@@ -183,6 +184,14 @@ try {
               await sleep(500)
               await check('edited')
             }
+            // POP-UPS KEEP OFF IT. A satellite's pass alert is a pop-up that stays half a minute, and a few of them
+            // stack up the side of the window the ■ stop stands on. Four are raised here, as that alert raises them,
+            // and the stop is read with them up: none may lie over it.
+            const up = await p.evaluate(`import('/src/toast.ts').then((m) => { for (let i = 0; i < 4; i++) m.pushToast('AO-91 rises in 2 min, a pass worth working: 61° over the north-west, 12 min long (' + i + ')', 'success', 30000, { prominent: true }); return 1 })`)
+            await sleep(900)
+            const toasts = await p.evaluate(`[...document.querySelectorAll('.ui-toast')].filter((x) => x.getBoundingClientRect().height > 0).length`)
+            if (!up || toasts < 1) { failed++; lines.push(`RED  ${size.name} ${loc}  no pop-up was raised (${toasts} on screen)`) }
+            else { await check('pop-ups up'); toastRows++ }
             const before = await p.evaluate('globalThis.__satStops ?? 0')
             await p.evaluate(`document.querySelector('.sats-track-stop').click(); 1`)
             await sleep(300)
@@ -211,6 +220,7 @@ try {
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
+if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }
 if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel was sent to the top edge of the Satellites board') }
 if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }
 if (paletteRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with the palette open') }

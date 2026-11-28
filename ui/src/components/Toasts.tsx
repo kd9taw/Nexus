@@ -24,8 +24,12 @@ const SWIPE: Record<PopupCorner, 'left' | 'right'> = {
 }
 
 /** What the column keeps off (features/toastRoom.ts): every transmit surface the call card keeps
- *  off, and the update banner, which stands in the bottom-right corner above everything. */
-const TOAST_AVOID = `${TX_AVOID}, .update-banner`
+ *  off, the update banner, which stands in the bottom-right corner above everything, and THE SATELLITE
+ *  TRACK'S STOP (`.sats-track-stop`, the Satellites toolbar's ■). That one keys nothing, so it is not on
+ *  the transmit surfaces' list; but it is the only stop a running track has, it stands on the side of the
+ *  window the column grows up, and the pop-ups that stay longest (a pass alert, half a minute) are raised
+ *  on that very screen. A stack of them stood over it on a short window. */
+export const TOAST_AVOID = `${TX_AVOID}, .update-banner, .sats-track-stop`
 /** What the operator is using right now, which the column keeps off too where there is room and steps aside for where
  *  there is not (features/toastRoom.ts `toastPlace`): an open ⊞ Panels menu or any open menu, and the notice parked on
  *  a folded dock's keep row (JTTY's refusal, which stands above the row's own box). The focused control is the third,
