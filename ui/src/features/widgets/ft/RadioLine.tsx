@@ -14,7 +14,18 @@
 //     Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
 //     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged.
 //   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
-import { useEffect, useState, type ReactNode } from 'react'
+//   · WHAT A ROW CLIPS, THE KEYBOARD CANNOT REACH (useClippedInert): a row that cannot hold its groups cuts
+//     them at its right end (radioLine.css, contract 1), and a control whose CENTRE is past the cut (more
+//     than half of it hidden) is `inert` while it is — out of the Tab order, so no stop lands on a control
+//     the operator cannot see or only sees a sliver of. One with its centre on screen stays as it is: most of
+//     it shows, the clip already keeps the pointer off its hidden part, and the rest is the operator's to use.
+//     More ▾ follows the same rule: one left live past the edge would be the very stop no one can see, and
+//     that it is never cut at the laptop widths is the md fit's to guarantee. A focused control about to go
+//     inert hands the keyboard to the row's last control in view first, so focus never drops to the page.
+//     Measured from the row's own box on every resize (window, zoom, text size, a group's words) and every
+//     change of what the row holds; nothing measurable (a hidden frame, jsdom) leaves every control as it
+//     is. The controls are the same ones with the same handlers.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
@@ -440,6 +451,77 @@ function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radi
   )
 }
 
+/** What the keyboard can stop on in a row. */
+const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
+
+/** Makes each control a row of the line clips past its centre `inert` while it is (see the header). Only the
+ *  controls this hook marked are ever unmarked. The digital screens' line (components/digitalScreen) is the
+ *  same row with the same clip and takes it too. */
+export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const marked = new Set<HTMLElement>()
+    const measure = () => {
+      for (const el of marked) if (!el.isConnected) marked.delete(el)
+      for (const row of root.querySelectorAll<HTMLElement>(':scope > .rl-row')) {
+        const box = row.getBoundingClientRect()
+        // A row with no box (a hidden frame's first observation, jsdom) tells nothing: leave it as it is.
+        if (box.width <= 0) continue
+        const els = [...row.querySelectorAll<HTMLElement>(FOCUSABLE)]
+        // Its centre past either end of the row: more than half of it hidden. A centre is one point, so a control is
+        // never both kept and dropped, and a sliver at the edge (the 3 px of a step button) counts as hidden.
+        const cuts = els.map((el) => {
+          const r = el.getBoundingClientRect()
+          const mid = (r.left + r.right) / 2
+          return r.width > 0 && (mid >= box.right || mid <= box.left)
+        })
+        // The keyboard is on a control about to go inert (the browser would drop it to the page): hand it to the
+        // row's last control in view first, without scrolling anything.
+        const active = document.activeElement
+        if (active && els.some((el, i) => cuts[i] && !el.hasAttribute('inert') && el.contains(active))) {
+          const to = els.filter((el, i) => !cuts[i] && !(el as HTMLButtonElement).disabled && el.closest('[inert]') == null).pop()
+          to?.focus({ preventScroll: true })
+        }
+        for (const [i, el] of els.entries()) {
+          const cut = cuts[i]
+          if (cut && !el.hasAttribute('inert')) {
+            el.setAttribute('inert', '')
+            marked.add(el)
+          } else if (!cut && marked.has(el)) {
+            el.removeAttribute('inert')
+            marked.delete(el)
+          }
+        }
+      }
+    }
+    // A host with no ResizeObserver (a test page) still has the row's first reading and its content changes.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    // The rows and each group in them: a row's width, or a group's (its words, the text size), moves the cut.
+    const observe = () => {
+      ro?.disconnect()
+      for (const row of root.querySelectorAll<HTMLElement>(':scope > .rl-row')) {
+        ro?.observe(row)
+        for (const child of row.children) ro?.observe(child)
+      }
+    }
+    // What the row holds changing (a tool group arriving with a width class, a control redrawn): look again, and
+    // observe the groups afresh only when a row or a row's own groups changed.
+    const mo = new MutationObserver((records) => {
+      if (records.some((m) => m.target === root || (m.target instanceof Element && m.target.parentElement === root))) observe()
+      measure()
+    })
+    mo.observe(root, { childList: true, subtree: true })
+    observe()
+    measure()
+    return () => {
+      mo.disconnect()
+      ro?.disconnect()
+      for (const el of marked) el.removeAttribute('inert')
+    }
+  }, [ref, drawn])
+}
+
 /** The radio line widget (see the header). */
 export function RadioLineWidget(_: CockpitWidgetProps) {
   const radio = useFtRadio()
@@ -449,6 +531,9 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   const info = useFrameInfo()
   const decodes = useFtDecodes()
   const [tuneStep, setTuneStep] = useTuneStep()
+  const lineRef = useRef<HTMLDivElement>(null)
+  // Taken again when the line is drawn: it is not, until the FT slices have arrived.
+  useClippedInert(lineRef, radio != null && wf != null && line != null)
   // The shell's slot is held only at md and lg, the width classes whose station tools stand there, and only while
   // the frame is the screen on screen: a hidden FT never draws into another screen's row.
   const slot = useShellSlot('modeTools', info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
@@ -481,7 +566,7 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
   const moreMenu = more.length > 0 ? <MoreMenu>{more}</MoreMenu> : null
   return (
-    <div className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
+    <div ref={lineRef} className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
       {rows === 1 ? (
         <div className="rl-row">
           {band}
