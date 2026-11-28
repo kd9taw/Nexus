@@ -166,30 +166,20 @@ describe('the room the Dashboard switch keeps', () => {
 })
 
 describe('the layout switch, the bar’s last thing', () => {
-  it('is rigid at every size class, 28 px from md, and its icon form is a 28 px wide cell', () => {
+  it('is rigid and 28 px wherever it is drawn, and its icon form is a square cell', () => {
+    // Its rule names no width class: below md the bar does not draw it at all (ShellBars.layout.test.tsx), so no
+    // rule here makes it smaller there.
     for (const vp of VIEWPORT_TIERS) {
       const { q, bar } = mount(vp, 3)
       const sw = q('.shell-layout')
-      const narrow = vp === 'xs' || vp === 'sm'
       expect(bar.lastElementChild, vp).toBe(sw)
       expect(['none', '0 0 auto'], vp).toContain(css(sw, 'flex'))
-      expect(pxOf(sw, 'min-height'), vp).toBe(narrow ? 0 : 28)
+      expect(pxOf(sw, 'min-height'), vp).toBe(28)
+      expect(css(sw, 'height'), vp).toBeNull()
       expect(css(sw, 'order'), 'never reordered').toBeNull()
-      expect(css(sw, 'display'), vp).not.toBe('none')
       sw.className += ' shell-layout-compact'
       expect(pxOf(sw, 'min-width'), vp).toBe(28)
     }
-  })
-
-  it('on a narrow window (xs, sm) it is the clock line’s height, so the bar’s wrapped line is no taller for it', () => {
-    // The bar wraps there and its second line is the clock's: a 28 px switch on it made the bar 12 px taller in both
-    // layouts, and every operating screen under it scrolled 12 px more (the rttyfit probe holds the px).
-    for (const vp of ['xs', 'sm']) {
-      const sw = mount(vp, 3).q('.shell-layout')
-      expect([pxOf(sw, 'height'), pxOf(sw, 'min-height'), pxOf(sw, 'padding-top'), pxOf(sw, 'padding-bottom')], vp).toEqual([16, 0, 0, 0])
-    }
-    // From md it has no fixed height: the 28 px floor stands.
-    for (const vp of ['md', 'lg', 'xl']) expect(css(mount(vp, 3).q('.shell-layout'), 'height'), vp).toBeNull()
   })
 
   it('while the layout cannot switch it reads as unavailable and still takes the press that says why', () => {

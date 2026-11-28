@@ -50,6 +50,27 @@ describe('the layout switch in the global bar', () => {
     expect(b.classList.contains('shell-layout-compact')).toBe(level >= 2)
   })
 
+  it('BELOW THE LAPTOP WIDTH CLASS (xs, sm) IT IS NOT IN THE BAR AT ALL, at any fit level; from md it is', () => {
+    // The operator's ruling: on a narrow window the bar wraps, and a switch on its second line made the bar taller in
+    // both layouts. It stays in Settings ▸ Appearance ▸ Workspace and in the first-run wizard.
+    const html = document.documentElement
+    try {
+      for (const [vp, drawn] of [['xs', 0], ['sm', 0], ['md', 1], ['lg', 1], ['xl', 1], ['xxl', 1], ['xxxl', 1]] as const) {
+        for (const level of LEVELS) {
+          html.setAttribute('data-viewport', vp)
+          fit.level = level
+          const { header, sw } = bar()
+          expect(sw(), `${vp} fit ${level}`).toHaveLength(drawn)
+          // Nothing stands in for it: the bar's last child is the clock again, as before there was a switch.
+          if (!drawn) expect(header.lastElementChild?.classList.contains('utc-clock'), `${vp} fit ${level}: the bar's last child`).toBe(true)
+          cleanup()
+        }
+      }
+    } finally {
+      html.removeAttribute('data-viewport')
+    }
+  })
+
   it.each(['cw', 'operate', 'logbook', 'settings'] as const)('on the %s screen too: it is the bar’s, not a cockpit’s', (view) => {
     expect(bar(view).sw()).toHaveLength(1)
   })
