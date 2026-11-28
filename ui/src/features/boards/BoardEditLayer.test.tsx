@@ -178,6 +178,44 @@ describe('a free board is edited at its place, and only there', () => {
   })
 })
 
+describe('the screen’s own table gets no cap', () => {
+  it('a fixed widget has no cap and is never inert in edit mode: what is in it (a section’s own stop) stays live; the panels beside it are edited as usual', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const cat = boardCatalog([...SHARED_SPECS, { id: 'table', role: 'fill', frames: ['free'], transmits: 'never', fixed: true }])
+    const res = coerceBoard({ v: 1, id: 'sect', name: 'S', frame: 'free', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, items: [{ widget: 'table' }] }, { x: 1, y: 0, items: one(F1, F2) }] } } }, cat, { home: 'free' })
+    if (!res.ok) throw new Error(res.reason)
+    const stop = vi.fn()
+    const { container } = render(
+      <BoardFrame
+        frame="free"
+        nested
+        place="section-sats"
+        board={res.board}
+        catalog={cat}
+        renderWidget={({ item }) =>
+          item.widget === 'table' ? (
+            <div data-content="table">
+              <button type="button" onClick={stop}>
+                ■ Stop tracking
+              </button>
+            </div>
+          ) : (
+            <Counted id={item.key} />
+          )
+        }
+      />,
+    )
+    act(() => setBoardEditApi(editApi(calls(), { frame: 'free', place: 'section-sats' })))
+    const table = container.querySelector<HTMLElement>('.board-widget[data-widget="table"]')!
+    expect(table.querySelector('.board-edit-cap')).toBeNull()
+    expect(table.querySelector('[inert]')).toBeNull()
+    fireEvent.click(table.querySelector('button')!)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect([...container.querySelectorAll<HTMLElement>('.board-edit-cap')].map((c) => c.dataset.editItem)).toEqual([F1, F2])
+    expect(container.querySelector<HTMLElement>(`[data-content="${F1}"]`)!.hasAttribute('inert')).toBe(true)
+  })
+})
+
 describe('the cap’s keys', () => {
   const setup = (over: Partial<BoardEditApi> = {}) => {
     document.documentElement.dataset.viewport = 'lg'

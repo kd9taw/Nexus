@@ -4188,6 +4188,7 @@ function App() {
         <SectionBoard
           spec={SATS_BOARD}
           name={t('sat.head.title')}
+          editable
           source={boxSource}
           selected={sectionSelection}
           renderLead={() => (

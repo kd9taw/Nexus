@@ -16,6 +16,10 @@
 // point of a 5 × 3 grid across its face the topmost element is the button, every element lifted into hit-testing
 // while it reads (a notice that lets clicks through still covers what it hides).
 //
+// WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
+// edit mode and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
+// inert; one press of the ■ stop stops the track exactly once.
+//
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
 // words), a bird's detail, no transponder held, and settings with a grid square (so the schedule and its tabs draw). Nothing is clicked that arms, picks or moves anything: the probe
 // presses tabs and a bird's name only.
@@ -40,6 +44,8 @@ export async function getSatDetail(name: string): Promise<any> {
   return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [] }
 }
 export async function getSatTransponder(): Promise<any> { return null }
+// The ■ stop's own command, counted (the edit-mode row presses it once).
+export async function stopSatTrack(): Promise<any> { (globalThis as any).__satStops = ((globalThis as any).__satStops ?? 0) + 1; return null }
 // A grid square, so the schedule pane and its tabs draw (the stub's settings have none).
 export async function getSettings(): Promise<any> { return { ...settingsFixture, mygrid: 'EN52' } }
 `
@@ -69,11 +75,15 @@ const MEASURE = `(() => {
   }
   lift.remove()
   const inToolbar = b.closest('.sats-toolbar') != null, inTab = b.closest('[role="tabpanel"]') != null
-  return { n: 1, tabs, box: [q.left, q.top, q.width, q.height].map(Math.round), inside, covered, by, inToolbar, inTab, ok: inside && covered === 0 && inToolbar && !inTab }
+  // …and live: not inside anything made inert (the board editor makes a panel's content inert under its cap; the
+  // section's own table has no cap, so the ■ stop must never be).
+  const inert = b.closest('[inert]') != null || b.disabled
+  return { n: 1, tabs, box: [q.left, q.top, q.width, q.height].map(Math.round), inside, covered, by, inToolbar, inTab, inert, ok: inside && covered === 0 && inToolbar && !inTab && !inert }
 })()`
 
 const app = await startApp('satstop', { stub: STUB })
 let failed = 0
+let editRows = 0
 let drew = true
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
@@ -105,6 +115,30 @@ try {
         const opened = await p.evaluate(`(() => { const b = document.querySelector('.sat-pick'); if (!b) return false; b.click(); return true })()`)
         if (opened) await check('bird open')
         else { failed++; lines.push(`RED  ${size.name} ${loc}  no bird to open (the bird list is missing)`) }
+        // THE BOARD BEING EDITED (the row's Boards ▸ Edit this board…, begun here as that entry begins it): the ■ stop is
+        // still whole, topmost, in the toolbar and LIVE, before and after a panel is taken off the board; one press of
+        // it stops the track.
+        if (loc === 'en') {
+          const began = await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => m.enterBoardEdit('section-sats'))`)
+          await sleep(400)
+          const editing = await p.evaluate(`({ frame: !!document.querySelector('.section-board .board-frame[data-board-editing]'), caps: document.querySelectorAll('.section-board .board-edit-cap').length, leadCap: !!document.querySelector('.section-board .board-widget[data-widget="satSchedule"] .board-edit-cap') })`)
+          if (!began || !editing.frame) { failed++; lines.push(`RED  ${size.name} ${loc}  edit mode did not begin on the Satellites board ${JSON.stringify({ began, ...editing })}`) }
+          else {
+            if (editing.leadCap) { failed++; lines.push(`RED  ${size.name} ${loc}  the section's own table has an edit cap`) }
+            await check('editing')
+            if (editing.caps > 0) {
+              await p.evaluate(`document.querySelector('.section-board .board-edit-cap button.be-x:last-of-type')?.click(); 1`)
+              await sleep(500)
+              await check('edited')
+            }
+            const before = await p.evaluate('globalThis.__satStops ?? 0')
+            await p.evaluate(`document.querySelector('.sats-track-stop').click(); 1`)
+            await sleep(300)
+            const after = await p.evaluate('globalThis.__satStops ?? 0')
+            if (after - before !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  in edit mode one press of the ■ stop stopped the track ${after - before} times`) }
+            else editRows++
+          }
+        }
       } finally { await p.close() }
       return lines
     })
@@ -123,5 +157,7 @@ try {
   } finally { await p.close() }
 } finally { await app.stop() }
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
+console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
+if (editRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never pressed with the board in edit mode') }
 console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case')
 process.exit(failed ? 1 : 0)

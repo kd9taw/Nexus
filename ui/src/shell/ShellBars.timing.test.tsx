@@ -138,7 +138,8 @@ describe('the slot timing on the screens with no cockpit', () => {
     document.documentElement.dataset.viewport = 'md'
     // A cockpit's and an FT screen's row has no timing to fold. Where it carries a board control it has one fold of its
     // own, the last: the control's factory segments into its menu, so the row over the transmit strip never wraps.
-    for (const [view, levels] of [['operate', 1], ['chat', 1], ['cw', 1], ['sats', 0]] as Array<[View, number]>) {
+    // (Satellites carries a board control too, since its board can be edited: the same one fold.)
+    for (const [view, levels] of [['operate', 1], ['chat', 1], ['cw', 1], ['sats', 1]] as Array<[View, number]>) {
       bars(view)
       expect(fit.asked[fit.asked.length - 1], view).toBe(levels)
       cleanup()
@@ -298,6 +299,21 @@ describe('the edit bar stands over the section tabs’ own box', () => {
     expect(row.querySelector('.shell-sections')!.hasAttribute('data-editing')).toBe(false)
     for (const tab of row.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section')) expect([tab.style.visibility, tab.disabled, tab.getAttribute('aria-hidden')], tab.textContent ?? '').toEqual(['', false, null])
     expect(shape(row)).toEqual(before)
+  })
+
+  it('a section’s board (Satellites) is edited from this row: its bar stands over the section tabs on that section’s screen, and on no other', () => {
+    const host = { place: 'section-sats', home: 'section-sats' as const, current: { v: 1 as const, id: 'factory:section-sats', name: 'Satellites', frame: 'free' as const, layouts: {} }, from: 'Satellites', factoryEditable: true }
+    const there = bars('sats')
+    setBoardEditHost(host)
+    let began = false
+    act(() => void (began = enterBoardEdit('section-sats')))
+    expect(began, 'the case is vacuous: edit mode did not begin for the section').toBe(true)
+    expect(there.row.querySelector('.shell-sections > .shell-edit'), 'the section’s edit bar is not in its row').not.toBeNull()
+    cleanup()
+    const elsewhere = bars('logbook')
+    setBoardEditHost(host)
+    act(() => void enterBoardEdit('section-sats'))
+    expect(elsewhere.row.querySelector('.shell-edit')).toBeNull()
   })
 
   it('edit mode ends when its screen’s board control goes', async () => {

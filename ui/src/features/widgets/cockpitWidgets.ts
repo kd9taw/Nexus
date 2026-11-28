@@ -106,6 +106,8 @@ interface CockpitWidgetBase {
   readonly leads?: true
   /** Never taken off a board (boardSchema `BoardWidgetSpec.permanent`). */
   readonly permanent?: true
+  /** The screen's own table (boardSchema `BoardWidgetSpec.fixed`). */
+  readonly fixed?: true
 }
 
 /** One entry of the list (see the header). */
@@ -165,7 +167,7 @@ export const COCKPIT_WIDGETS = [
   { id: 'otaActivate', title: () => t('connect.pane.activation.title'), role: 'content', minWidthEm: 16, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: OtaActivateWidget, ownFrame: true, homes: POTA_HOME },
   // The Satellites section: its view as the lead (the tracking ■ stop in its toolbar), and the places it draws its
   // other parts into. Work this pass, Lock on, the rig binding and the chooser are the view's own controls; nothing keys.
-  { id: 'satSchedule', title: () => t('sat.head.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 60, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatScheduleWidget, ownFrame: true, homes: SATS_HOME },
+  { id: 'satSchedule', title: () => t('sat.head.title'), role: 'fill', weight: 3, minWidthEm: 30, minHeightEm: 12, usefulWidthEm: 60, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatScheduleWidget, ownFrame: true, homes: SATS_HOME, fixed: true },
   { id: 'satPass', title: () => t('sat.pane.pass'), role: 'fill', weight: 2, minWidthEm: 24, minHeightEm: 10, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatPassWidget, ownFrame: true, homes: SATS_HOME },
   { id: 'satRadio', title: () => `${t('sat.radio.frequencies.head')} · ${t('sat.transponder.head')}`, role: 'content', minWidthEm: 24, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatRadioWidget, ownFrame: true, homes: SATS_HOME },
   { id: 'satLog', title: () => t('logEntry.title'), role: 'content', minWidthEm: 24, frames: ['free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: SatLogWidget, ownFrame: true, homes: SATS_HOME },

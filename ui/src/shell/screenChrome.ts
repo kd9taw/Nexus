@@ -74,6 +74,7 @@ export function chromeFor(view: View): ScreenChrome {
     dialControl: !cockpit && view !== 'sats' && view !== 'connect',
     txCluster,
     alarmCell: ALARM_CELL_VIEWS.has(view),
-    boardTools: ft || view === 'phone' || view === 'cw' || DIGITAL_FRAMED.has(view),
+    // (Satellites too: its board is edited from the row, features/sections/SectionBoard.)
+    boardTools: ft || view === 'phone' || view === 'cw' || DIGITAL_FRAMED.has(view) || view === 'sats',
   }
 }

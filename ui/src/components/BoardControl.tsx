@@ -73,6 +73,7 @@ export function BoardControl({
   locked,
   onUnlock,
   onShow,
+  editFactory = false,
 }: {
   /** The place whose board this picks (features/boards/boardStore `placeHome`). */
   place: string
@@ -92,6 +93,9 @@ export function BoardControl({
   locked: BoardLock
   /** Unlock the boards for the contest that is running. Absent: no way offered here. */
   onUnlock?: () => void
+  /** On a free place: the stock board on screen may be edited (its first change makes the operator's copy). A
+   *  section's own board; not Conditions' or the stage's. */
+  editFactory?: boolean
   /** A board was picked: the host's own follow-up (FT keeps its layout pick in step with a factory board). */
   onShow?: (id: string) => void
 }) {
@@ -120,7 +124,7 @@ export function BoardControl({
   const menuBtn = useRef<HTMLButtonElement>(null)
   const host = useRef<BoardEditHost | null>(null)
   useEffect(() => {
-    const next: BoardEditHost = { place, home, current, from: isFactoryBoardId(current.id) ? labelOf(current.id) : current.name, copyName, onShow }
+    const next: BoardEditHost = { place, home, current, from: isFactoryBoardId(current.id) ? labelOf(current.id) : current.name, copyName, onShow, factoryEditable: editFactory }
     host.current = next
     setBoardEditHost(next)
   })
@@ -239,7 +243,7 @@ export function BoardControl({
     { label: t('boards.menu.rename'), onSelect: () => ownOnScreen && setRenaming(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: whyNot, focusableWhenDisabled: true },
     { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
     // (On a free place only a board of the operator's own is edited here: its stock boards are its screen's.)
-    ...(editable && (isOperatingFrame(current.frame) || ownOnScreen != null)
+    ...(editable && (isOperatingFrame(current.frame) || ownOnScreen != null || editFactory)
       ? [
           {
             label: t('boards.menu.edit'),

@@ -167,11 +167,14 @@ function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: Ret
             // A tab not shown stays mounted, hidden from assistive technology and out of the layout. The
             // `display` is inline because the sheet's one `.board-widget` rule (a flex box) outranks the
             // browser's own `[hidden]`, and the sheet has no state variants (cockpit-panes.css, THE BOARD GRID).
-            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : itemStyle(item)}
+            // The screen's own table, while the board is edited, stands above the guide's lines: it has no cap, what is
+            // in it stays live, and nothing the editor draws may lie over it (inline for the same reason as `display`).
+            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: 2 } : itemStyle(item)}
             {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
           >
             {renderWidget({ item, cell, settings: safe?.settings?.[item.key] })}
-            {edit ? <BoardEditCap item={item} cell={cell} edit={edit} /> : null}
+            {/* The screen's own table gets no cap: it does not move, and what is in it stays live (boardSchema `fixed`). */}
+            {edit && !edit.fixed(item.widget) ? <BoardEditCap item={item} cell={cell} edit={edit} /> : null}
           </div>
         )
         return (
@@ -201,7 +204,7 @@ function useRegionEdit(edit: BoardEditApi | null | undefined, region: 'head' | '
   return useMemo(() => {
     if (!edit || !resolved.tier) return null
     const canvas = region === 'canvas' && win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
-    return { api: edit, at: { region, tier: resolved.tier, canvas }, resolved, permanent: (w: string) => catalog.get(w)?.permanent === true }
+    return { api: edit, at: { region, tier: resolved.tier, canvas }, resolved, permanent: (w: string) => catalog.get(w)?.permanent === true, fixed: (w: string) => catalog.get(w)?.fixed === true }
   }, [edit, region, resolved, win.width, win.fontPx, catalog])
 }
 

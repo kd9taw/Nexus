@@ -40,6 +40,8 @@ export interface RegionEdit {
   resolved: ResolvedLayout
   /** Whether a widget is part of the screen (never removed). */
   permanent: (widget: string) => boolean
+  /** Whether a widget is the screen's own table (boardSchema `fixed`): it gets no cap and stays live. */
+  fixed: (widget: string) => boolean
 }
 
 type Dir = 'left' | 'right' | 'up' | 'down'

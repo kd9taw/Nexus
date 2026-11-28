@@ -16,7 +16,10 @@
 //     row without a second click and without a second QSY. Nothing is published on the widgets' window-wide bus,
 //     so a row here never moves a cockpit's own callsign card. Without `selected` the boxes read that bus. Without `source` (a host that lends nothing) a companion draws nothing. The band
 //     map (features/widgets/sections/BandMapWidget) is self-fed and stands either way.
-//   · FIXED UNTIL THE BOARD EDITOR: no box picker, no ✕, no Panels menu. The board is the section's factory board.
+//   · FIXED UNLESS ITS HOST SAYS IT IS EDITABLE (Satellites): no box picker, no ✕, no Panels menu, the section's
+//     factory board. Editable, the row's board control offers Edit; the first change makes the operator's own board of
+//     this section, and the section's table is never moved, taken off or put under an edit cap (boardSchema `fixed`),
+//     so every control in it stays live while the board is edited.
 //   · ITS WIDTH IS ITS OWN: the frame's width is measured here and decides the arrangement; the window's width class
 //     decides nothing (a pop-out window draws the arrangement its own width holds).
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -35,6 +38,13 @@ import type { PaneId } from '../connectConfig'
 import { MAP_WIDGET } from '../conditions/conditionsBoards'
 import type { CockpitWidgetProps } from '../widgets/cockpitWidgets'
 import { sectionBoard, type SectionBoardSpec } from './sectionBoard'
+import { createPortal } from 'react-dom'
+import { t } from '../../i18n'
+import { isHomeId } from '../boards/homes'
+import { useOwnBoardAt } from '../widgets/boardHost'
+import { usePlaceLockOf } from '../widgets/boardLocks'
+import { useShellSlot } from '../../shell/shellSlots'
+import { BoardControl } from '../../components/BoardControl'
 
 /** The Satellites board's places (features/sections/satsBoard), by widget id. */
 const SAT_PLACES: Readonly<Record<string, (p: CockpitWidgetProps) => ReactNode>> = {
@@ -68,6 +78,7 @@ export function SectionBoard({
   renderLead,
   source,
   selected,
+  editable = false,
 }: {
   spec: SectionBoardSpec
   /** The board's name (the section's title). */
@@ -78,9 +89,21 @@ export function SectionBoard({
   source?: BoxSource
   /** The station the table's rows select, and its setter: the window's selection. */
   selected?: { call: string | null; onSelect: (call: string | null) => void }
+  /** The board can be edited (Satellites): the row's board control, and a board of the operator's own in place of
+   *  the stock one once anything is changed. The section's table stays where it is, live (boardSchema `fixed`). */
+  editable?: boolean
 }) {
   const [ref, width] = useWidth()
-  const board = useMemo(() => sectionBoard(spec, width, name), [spec, width, name])
+  const stock = useMemo(() => sectionBoard(spec, width, name), [spec, width, name])
+  // THE OPERATOR'S OWN BOARD FOR THIS SECTION, once one is made (the first change in edit mode copies the stock board as
+  // it stands at this width): drawn in place of the stock one, with the same parts in the same hands (the table is
+  // still the section's, the Satellites places still the view's).
+  const home = `section-${spec.section}`
+  const place = editable && isHomeId(home) ? home : null
+  const own = useOwnBoardAt(place ?? '')
+  const board = place && own ? own : stock
+  const lock = usePlaceLockOf(place ?? '')
+  const slot = useShellSlot('boardTools', place != null)
   const { station, band } = useWidgetSelection()
   const call = selected ? selected.call : station
   const onSelectCall = selected ? selected.onSelect : selectStation
@@ -115,7 +138,15 @@ export function SectionBoard({
   }
   return (
     <div className="section-board" ref={ref} data-section={spec.section}>
-      <BoardFrame frame="free" board={board} factory catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      <BoardFrame frame="free" place={place ?? undefined} board={board} factory={board === stock} catalog={WIDGET_CATALOG} renderWidget={renderWidget} />
+      {/* The board control, in the shell's tools row (the section has no bar of its own). A window with no row (a
+          pop-out) has no slot: the board is drawn there and not edited. */}
+      {place && isHomeId(home) && slot.el
+        ? createPortal(
+            <BoardControl place={place} home={home} factory={[{ id: stock.id, label: name }]} current={board} locked={lock} copyName={t('boards.name.my', { name })} editFactory />,
+            slot.el,
+          )
+        : null}
     </div>
   )
 }

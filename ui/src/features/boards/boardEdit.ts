@@ -190,13 +190,19 @@ function gated(board: Board, ctx: EditContext, before: Board): EditResult {
   return led.size > 0 ? { ok: true, board: next, led: [...led].sort() } : { ok: true, board: next }
 }
 
-/** A widget's default place in a layout (see the header): the layout with the item added. */
-function placed(layout: BoardLayout | undefined, item: BoardItem, strip: boolean): BoardLayout {
+/** A widget's default place in a layout (see the header): the layout with the item added. `fixed`: whether a cell
+ *  holds the screen's own table, into whose cell nothing is put: the widget then takes a column of its own at the
+ *  right. */
+function placed(layout: BoardLayout | undefined, item: BoardItem, strip: boolean, fixed: (c: BoardCell) => boolean = () => false): BoardLayout {
   if (!layout || layout.cells.length === 0) return { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [item] }] }
   const lastX = Math.max(...layout.cells.map((c) => c.x + c.w - 1))
   const column = layout.cells.filter((c) => c.x + c.w - 1 === lastX)
   // A strip joins the column's top cell, at its head; a feed the column's lowest cell, at its foot.
   const target = column.reduce((a, c) => (strip ? (c.y < a.y ? c : a) : c.y >= a.y ? c : a))
+  if (fixed(target) && layout.cols < MAX_COLS) {
+    const weights = Array.from({ length: layout.cols }, (_, i) => layout.colWeights?.[i] ?? 1)
+    return { ...layout, cols: layout.cols + 1, colWeights: [...weights, 1], cells: [...layout.cells, { x: layout.cols, y: 0, w: 1, h: Math.min(MAX_SPAN, Math.max(1, rowCount(layout))), items: [item] }] }
+  }
   const cells: BoardCell[] = layout.cells.map((c) => (c === target ? { ...c, items: strip && !c.tabs ? [item, ...c.items] : [...c.items, item] } : c))
   return { ...layout, cells }
 }
@@ -222,7 +228,8 @@ export function addWidget(board: Board, widget: string, ctx: EditContext, region
   const at: BoardTier[] = tiers.length > 0 ? tiers : [region === 'head' ? 'xs' : 'xl']
   if (at.some((t) => (src[t]?.cells ?? []).reduce((n, c) => n + c.items.length, 0) >= MAX_ITEMS)) return { ok: false, reason: 'full' }
   const next: Partial<Record<BoardTier, BoardLayout>> = { ...src }
-  for (const t of at) next[t] = placed(src[t], { key, widget }, spec.role === 'content')
+  const holdsFixed = (c: BoardCell) => c.items.some((i) => ctx.catalog.get(i.widget)?.fixed)
+  for (const t of at) next[t] = placed(src[t], { key, widget }, spec.role === 'content', holdsFixed)
   return gated(region === 'head' ? { ...board, head: next } : { ...board, layouts: next }, ctx, board)
 }
 
@@ -231,7 +238,7 @@ export function addWidget(board: Board, widget: string, ctx: EditContext, region
 export function removeWidget(board: Board, key: string, ctx: EditContext): EditResult {
   const item = allItems(board).find((i) => i.key === key)
   if (!item) return { ok: false, reason: 'missing' }
-  if (ctx.catalog.get(item.widget)?.permanent) return { ok: false, reason: 'permanent' }
+  if (ctx.catalog.get(item.widget)?.permanent || ctx.catalog.get(item.widget)?.fixed) return { ok: false, reason: 'permanent' }
   const without = (r: Partial<Record<BoardTier, BoardLayout>>) => {
     const out: Partial<Record<BoardTier, BoardLayout>> = {}
     for (const t of BOARD_TIERS) {
@@ -265,7 +272,7 @@ export function replaceWidget(board: Board, key: string, widget: string, ctx: Ed
   const was = on.find((i) => i.key === key)
   if (!was) return { ok: false, reason: 'missing' }
   if (was.widget === widget) return { ok: false, reason: 'unchanged' }
-  if (ctx.catalog.get(was.widget)?.permanent) return { ok: false, reason: 'permanent' }
+  if (ctx.catalog.get(was.widget)?.permanent || ctx.catalog.get(was.widget)?.fixed) return { ok: false, reason: 'permanent' }
   const spec = ctx.catalog.get(widget)
   if (!spec) return { ok: false, reason: 'unknown' }
   if (!widgetAllowed(spec, board.frame)) return { ok: false, reason: !isOperatingFrame(board.frame) && spec.transmits !== 'never' ? 'transmits' : 'frame' }
@@ -367,6 +374,13 @@ export function moveWidget(board: Board, key: string, target: MoveTarget, ctx: E
   if (!spec) return { ok: false, reason: 'unknown' }
   if (region === 'head' && (!isOperatingFrame(board.frame) || !mayStandInHead(spec))) return { ok: false, reason: 'head' }
   if ('anchor' in target && target.anchor === key) return { ok: false, reason: 'unchanged' }
+  // The screen's own table stays where it is, and nothing is stacked into its cell or tabbed with it (see `fixed`):
+  // a panel beside it takes a column of its own.
+  if (spec.fixed) return { ok: false, reason: 'permanent' }
+  if ('anchor' in target && target.to !== 'split') {
+    const anchored = allItems(board).find((i) => i.key === target.anchor)
+    if (anchored && ctx.catalog.get(anchored.widget)?.fixed) return { ok: false, reason: 'permanent' }
+  }
   // Out of where it stands, at this size.
   let next = withArrangement(board, from, tier, without(arrangementAt(board, from, tier)!, key))
   const base = arrangementAt(next, region, tier) ?? { cols: 1, cells: [] }

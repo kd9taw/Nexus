@@ -927,7 +927,8 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // (An operating screen's board: a free board's edit bar stands in its own place's bar, the side stage's or
   // Conditions', and this row is then the cockpit's as always.)
   const editSession = useBoardEditSession()
-  const editing = editSession != null && isOperatingFrame(editSession.frame)
+  // …or the board of the section this row belongs to (Satellites), which has no bar of its own.
+  const editing = editSession != null && (isOperatingFrame(editSession.frame) || (c != null && editSession.place === `section-${c.view}`))
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c

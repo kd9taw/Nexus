@@ -71,6 +71,10 @@ export interface BoardEditHost {
   /** The copy's name, where "My <from>" would not read. */
   copyName?: string
   onShow?: (id: string) => void
+  /** A free place whose stock board the editor may start from (a section's own board: the first change makes the
+   *  operator's copy). Absent on a free place: only a board of the operator's own is edited there (Conditions and
+   *  the stage keep their stock boards to themselves). An operating screen's is always editable. */
+  factoryEditable?: boolean
 }
 
 export interface BoardEditSession {
@@ -481,7 +485,7 @@ export function enterBoardEdit(place: string, from?: HTMLElement | null): boolea
   const host = hosts.get(place)
   // An operating screen's board, factory or the operator's own; on a free place only a board of the operator's own
   // (a free place's stock boards are its screen's, with rules of their own).
-  if (!host || bars === 0 || (!isOperatingFrame(host.current.frame) && isFactoryBoardId(host.current.id))) return false
+  if (!host || bars === 0 || (!isOperatingFrame(host.current.frame) && isFactoryBoardId(host.current.id) && !host.factoryEditable)) return false
   const lock = placeLock(place)
   if (lock) {
     refuseLocked(lock)

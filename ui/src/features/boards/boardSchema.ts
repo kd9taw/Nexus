@@ -103,6 +103,10 @@ export interface BoardWidgetSpec {
   /** Part of the screen it stands on (the radio line, Phone's and CW's radio head): it can be moved and resized,
    *  never taken off a board. The edit engine's remove and replace refuse it (features/boards/boardEdit). */
   readonly permanent?: boolean
+  /** The screen's own table, which its board is laid round (a section's lead): it is never taken off, moved, put
+   *  behind a tab or stacked under another panel, and it gets no edit cap, so everything in it stays live while the
+   *  board is edited (a section's table carries controls of its own, the Satellites tracking stop among them). */
+  readonly fixed?: boolean
   /** The per-placement options it declares. Where it declares a list (even an empty one), what a board stores for a
    *  placement of it is held to that list wherever the board is read: a key not on it is dropped, a value is brought
    *  into its range, and a value at its default is not stored. Absent (a catalogue that says nothing): the stored

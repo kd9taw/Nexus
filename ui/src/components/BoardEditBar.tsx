@@ -24,7 +24,8 @@ import { leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoB
  *  it is this place's board that is edited. */
 export function BoardEditBar({ inline = false, place }: { inline?: boolean; place?: string } = {}) {
   const session = useBoardEditSession()
-  const s = session && (place == null ? isOperatingFrame(session.frame) : session.place === place) ? session : null
+  // (With no place named it is the shell row's bar: an operating screen's board, or a section's.)
+  const s = session && (place == null ? isOperatingFrame(session.frame) || session.place.startsWith('section-') : session.place === place) ? session : null
   // THE KEYBOARD GOES BACK TO ＋ Add panel WHEN THE PALETTE CLOSES (Esc, its ✕, a lock): the drawer is gone, and what
   // had the focus in it with it. Only where the focus was in the drawer or has been dropped to the page: a panel just
   // added keeps the keyboard it was given.

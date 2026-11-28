@@ -286,6 +286,42 @@ describe('what is part of the screen stays on its board', () => {
   })
 })
 
+describe('the screen’s own table (`fixed`) stays where it is', () => {
+  const FIXED = boardCatalog([...SHARED_SPECS, { id: 'table', role: 'fill', frames: ['free'], transmits: 'never', fixed: true }])
+  const fctx: EditContext = { catalog: FIXED, home: 'free' }
+  const sect = (cells: unknown[], cols: number): Board => {
+    const res = coerceBoard({ v: 1, id: 's', name: 'S', frame: 'free', layouts: { xs: { cols, cells } } }, FIXED, { home: 'free' })
+    if (!res.ok) throw new Error(res.reason)
+    return res.board
+  }
+  const two = () => sect([{ x: 0, y: 0, items: [{ widget: 'table' }] }, { x: 1, y: 0, items: [{ widget: F1 }, { widget: F2 }] }], 2)
+
+  it('it is never removed, replaced or moved; nothing is tabbed with it or stacked into its cell; a panel may take a column beside it', () => {
+    expect(removeWidget(two(), 'table', fctx)).toEqual({ ok: false, reason: 'permanent' })
+    expect(replaceWidget(two(), 'table', F3, fctx)).toEqual({ ok: false, reason: 'permanent' })
+    expect(moveWidget(two(), 'table', { to: 'edge', side: 'right' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    expect(moveWidget(two(), 'table', { to: 'tab', anchor: F1 }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    for (const target of [{ to: 'tab', anchor: 'table' }, { to: 'stack', anchor: 'table', where: 'before' }, { to: 'stack', anchor: 'table', where: 'after' }] as const) {
+      expect(moveWidget(two(), F2, target, fctx, 'xs'), JSON.stringify(target)).toEqual({ ok: false, reason: 'permanent' })
+    }
+    const beside = moveWidget(two(), F2, { to: 'split', anchor: 'table', side: 'right' }, fctx, 'xs')
+    if (!beside.ok) throw new Error(beside.reason)
+    const cell = beside.board.layouts.xs!.cells.find((c) => c.items.some((i) => i.widget === 'table'))!
+    expect(cell.items.map((i) => i.widget)).toEqual(['table'])
+  })
+
+  it('a panel added where the table’s cell would have taken it gets a column of its own: the table stays alone and first in its cell', () => {
+    const alone = sect([{ x: 0, y: 0, items: [{ widget: 'table' }] }], 1)
+    for (const id of [F1, STRIP_IDS[0]]) {
+      const res = addWidget(alone, id, fctx)
+      if (!res.ok) throw new Error(res.reason)
+      const l = res.board.layouts.xs!
+      expect(l.cols, id).toBe(2)
+      expect(l.cells.map((c) => c.items.map((i) => i.widget))).toEqual([['table'], [id]])
+    }
+  })
+})
+
 describe('the keyboard’s width step', () => {
   it('a column trades one unit with the column on its right; the last column with the one on its left', () => {
     expect(columnUnits(ok(resizeColumnOf(board(), 'callRoster', 1, ctx, 'lg')).layouts.lg!)).toEqual([10, 8, 6])
