@@ -2190,7 +2190,9 @@
   padding: 0;
   border-top: 0;
   background: var(--bg);
-  --radio-dock-row: 4.6em;
+  /* 6em: the keyer's keys over its hint line, whose ■ Stop is the transmit-control floor tall (`--tx-hit`), in the
+     keyer cell's padding; never under that sum in px, at a Text size that shrinks the em (operator, 2026-11-28). */
+  --radio-dock-row: max(6em, calc(var(--tx-hit) + 48px));
   --radio-dock-keys: 16em;
   --radio-dock-cell: 1 1 0;
   --radio-dock-logcell: 1.15 1 0;
