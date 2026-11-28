@@ -484,6 +484,41 @@ fn on_wfviews_port_a_radio_that_never_answers_the_unkey_halts_tx_at_the_end_and_
     }
 }
 
+/// ⛔ …AND THE SELF-HEAL GOES ON FOR AS LONG AS THE RADIO STAYS KEYED. Behind that daemon's tries the
+/// radio's PTT read goes unanswered too, and a radio that stopped answering while Nexus's unkey is
+/// unconfirmed is the one still transmitting for Nexus: its last "keyed" stands. The unkey goes out
+/// again in every five seconds of a 30 s watch, and the loop never takes the radio as unkeyed.
+#[test]
+fn on_wfviews_port_a_silent_radio_is_still_being_unkeyed_thirty_seconds_on() {
+    let mut s = Station::new(Unkey::SilentAfterTwoTries);
+    let end = s.key_the_over();
+    s.run_to(end + 20.0);
+    assert!(s.rig.keyed && s.on_air(), "premise: the radio stayed keyed");
+    let mut t = end + 20.0;
+    let watch = Instant::now();
+    let mut sent = s.unkeys();
+    let mut per_window = Vec::new();
+    while watch.elapsed() < Duration::from_secs(30) {
+        let window = Instant::now();
+        while window.elapsed() < Duration::from_secs(5) {
+            t += 20.0;
+            s.run_to(t);
+        }
+        per_window.push(s.unkeys() - sent);
+        sent = s.unkeys();
+        assert!(
+            s.rig.keyed,
+            "the loop forgot the radio is keyed {:?} in: unkeys per 5 s {per_window:?}",
+            watch.elapsed()
+        );
+    }
+    assert!(
+        per_window.iter().all(|&n| n >= 1),
+        "the unkey stopped going out: unkeys per 5 s {per_window:?}"
+    );
+    assert!(s.on_air(), "premise: the radio never took it");
+}
+
 /// The same at the two other ends that decide a slot over's halt: an FT2 over's own end, which has
 /// no WSJT-X window and ends on the loop's deadline unkey, and a logger's HaltTx mid-over. Each
 /// waits for the daemon's two tries, hears its `RPRT -5`, and halts.

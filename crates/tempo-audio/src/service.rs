@@ -1926,11 +1926,20 @@ const NO_RF_NOTE: &str = "the radio is keyed but reporting ZERO forward power �
 /// class-wide serial change — verified on real rigs before release.
 const RIG_PTT_POLL_MS: f64 = 1_000.0;
 
-/// PTT reads in a row the radio may leave unanswered before Nexus stops taking it as keyed on
-/// the strength of the last answer (`RadioLoop::ptt_unanswered`): about five seconds at the
-/// idle cadence. A radio whose PTT read died while it was keyed otherwise stayed "keyed" for
-/// good, and every dial, mode and split write, and every key of Nexus's own, waited for it.
-const RIG_PTT_UNANSWERED_POLLS: u32 = 5;
+/// How long the radio may leave its PTT read unanswered before Nexus stops taking it as keyed on
+/// the strength of its last answer (`RadioLoop::ptt_unanswered_since`): five seconds from the
+/// first read it left unanswered, whatever the poll's cadence (once a second idle, five times a
+/// second on a satellite pass), so five to six seconds after its last answer. A radio whose PTT
+/// read died while it was keyed otherwise stayed "keyed" for good, and every dial write, and
+/// every key of Nexus's own while a change waited for it, waited with it.
+///
+/// ⛔ NEVER WHILE A KEY OF NEXUS'S OWN IS UNCONFIRMED: an unkey the radio has not taken
+/// (`Rig::keyed`), or the watch for a key that may still reach it (`KEY_WATCH`). A radio that
+/// stopped answering is then most likely the one still transmitting for Nexus, and its last
+/// "keyed" is the truth. Released then, it let a CAT rebuild that waits for an unkeyed radio
+/// replace the link, and the replacement's unkey, answered by no radio, ended the idle self-heal
+/// that goes on unkeying a radio stuck transmitting.
+const RIG_PTT_UNANSWERED_MS: f64 = 5_000.0;
 /// How long the radio loop watches the radio's own PTT after a key it gave up on, or a key left
 /// owed on a dropped connection (`Rig::take_key_watch`), and how often it asks meanwhile. Such a
 /// key can still reach the radio after its release, on a rigctld that does not serve its
@@ -4484,16 +4493,55 @@ const PTT_UNCONFIRMED: (AudioErrorKind, &str) = (
 const DAEMON_NO_ANSWER: &str = "the radio didn't confirm PTT";
 
 /// The PTT line while a new frequency, mode or split waits for a radio Nexus takes as keyed at
-/// its own mic (`RadioLoop::retune_held`): Nexus keys nothing until the radio has taken it. The
-/// evidence can be the radio's own PTT read or a dial reading of the split's TX frequency, which
-/// a knob parked there gives too, so the line says what Nexus believes and how to go on.
+/// its own mic (`RadioLoop::retune_held`): Nexus keys nothing until the radio has taken it. This
+/// one is for a dial reading of the split's TX frequency, which a knob parked there gives too, so
+/// the line says what Nexus believes and how to go on; the dial is still read then, so the knob
+/// ends it. The radio's own PTT read as the evidence has its own words
+/// ([`retune_held_on_the_ptt_read`]).
 const RETUNE_HELD: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
     "Waiting for the radio to take the new frequency. Nexus takes the radio as transmitting \
-     from its own microphone or key (it said so, or its dial reads your split transmit \
-     frequency), and will not transmit until the radio has taken it. If the radio is not \
-     transmitting, turn its knob.",
+     from its own microphone or key (its dial reads your split transmit frequency), and will \
+     not transmit until the radio has taken it. If the radio is not transmitting, turn its knob.",
 );
+
+/// [`RETUNE_HELD`] when the evidence is the radio's own PTT read (`RadioLoop::rig_keyed`). No dial
+/// is read while that read says keyed, so the knob is no way out here: the change goes once the
+/// radio says it has stopped, or the operator goes back to the frequency it is on (`radio_hz`, the
+/// last one it took), which leaves nothing held. A read stuck at "transmitting" is otherwise a
+/// wait for good.
+fn retune_held_on_the_ptt_read(radio_hz: u64) -> String {
+    let way_out = if radio_hz == 0 {
+        String::new()
+    } else {
+        // To the hertz, as it must be picked again: no wider than it needs to be, and never
+        // fewer than the three decimals a dial shows.
+        let mut mhz = format!("{:.6}", radio_hz as f64 / 1e6);
+        while mhz.ends_with('0') && mhz.len() > mhz.find('.').map_or(0, |dot| dot + 4) {
+            mhz.pop();
+        }
+        format!(" To transmit meanwhile, go back to {mhz} MHz, the frequency the radio is on.")
+    };
+    format!(
+        "Waiting for the radio to take the new frequency. The radio reports it is transmitting \
+         (from its own microphone or key, or another program), and Nexus will not transmit until \
+         the radio says it has stopped and has taken it. If the radio is not transmitting, it is \
+         answering wrongly: check its CAT setup.{way_out}"
+    )
+}
+
+/// The PTT line while a split write waits for the dial read after it (`RadioLoop::
+/// split_written_unread`) longer than a healthy link takes to answer one
+/// ([`SPLIT_UNREAD_LINE_MS`]): Nexus will not transmit until it knows where the radio's dial is.
+const SPLIT_WRITTEN_UNREAD: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Waiting for the radio to answer a frequency read after a split change: Nexus will not \
+     transmit until it knows which frequency the radio is on. Check the CAT link to the radio.",
+);
+
+/// How long the dial read after a split write may take before [`SPLIT_WRITTEN_UNREAD`] is said:
+/// past the slowest link's deadline, so a read that is merely slow says nothing.
+const SPLIT_UNREAD_LINE_MS: f64 = 3_000.0;
 
 /// The PTT line for an over dropped because Nexus's own daemon had no answer to its key
 /// ([`DAEMON_NO_ANSWER`]): not confirmed, and nothing was sent.
@@ -5582,13 +5630,20 @@ struct RadioLoop {
     /// (`radio_keyed_at_the_radio`), so the radio is not where the engine (and the licence
     /// gate) believe it is: `may_key` refuses every key of Nexus's own until it has taken them.
     retune_held: bool,
-    /// ⛔ A split write went to the radio this loop has not read the dial back since: what the
-    /// radio's dial now reads (the receive VFO, or a keyed radio's transmit one) is not known,
-    /// so `may_key` refuses until the next dial read, which is taken at once. Sent to a radio
-    /// keyed at its own mic, `S 0` made it simplex on a frequency the engine had not read yet.
-    split_written_unread: bool,
-    /// PTT reads in a row the radio has not answered (`RIG_PTT_UNANSWERED_POLLS`).
-    ptt_unanswered: u32,
+    /// The PTT line this loop put up for `retune_held` or `split_written_unread`, if any: said
+    /// again only when its words change.
+    hold_line: Option<String>,
+    /// ⛔ When (loop ms) a split write went to the radio this loop has not read the dial back
+    /// since: what the radio's dial now reads (the receive VFO, or a keyed radio's transmit one)
+    /// is not known, so `may_key` refuses until the next dial read, which is taken at once. Sent
+    /// to a radio keyed at its own mic, `S 0` made it simplex on a frequency the engine had not
+    /// read yet. It describes the link the write went down: a rebuilt link or another radio
+    /// starts without it (`reset_for_handoff`, the rebuild), or it held every key for good on a
+    /// radio left with no dial read at all.
+    split_written_unread: Option<f64>,
+    /// When (loop ms) the radio first left its PTT read unanswered since its last answer
+    /// (`RIG_PTT_UNANSWERED_MS`).
+    ptt_unanswered_since: Option<f64>,
     /// Tests only: hold the satellite inference on, as a split pass's keyed uplink read sets it in
     /// the engine, without building a whole pass.
     #[cfg(test)]
@@ -6196,8 +6251,9 @@ impl RadioLoop {
             split_inferred_keyed: false,
             split_write_pending: false,
             retune_held: false,
-            split_written_unread: false,
-            ptt_unanswered: 0,
+            hold_line: None,
+            split_written_unread: None,
+            ptt_unanswered_since: None,
             #[cfg(test)]
             test_sat_inferred_keyed: false,
             sat_pass_engaged: false,
@@ -8810,7 +8866,7 @@ impl RadioLoop {
             && !self.cat_hold_active
             && !self.switch_unhanded
             && !self.retune_held
-            && !self.split_written_unread
+            && self.split_written_unread.is_none()
     }
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
@@ -10084,6 +10140,8 @@ impl RadioLoop {
         // Another radio: what was put on, or owed to, the old one's VFO B is not this one's.
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
+        // …nor is a split write the old one's dial was never read back after.
+        self.split_written_unread = None;
         // Another connection: judged afresh (`judge_data_word`), by the next tick's engine lock,
         // before it works out the mode word.
         self.link_judgement_stale = true;
@@ -10763,9 +10821,26 @@ impl RadioLoop {
                 && (self.split_write_pending
                     || (dial != 0 && dial != self.last_dial)
                     || (!md.trim().is_empty() && md != self.last_mode));
-            if retune_held != self.retune_held {
-                self.retune_held = retune_held;
-                self.report_ptt_as(engine, retune_held.then_some(RETUNE_HELD));
+            self.retune_held = retune_held;
+            // Said in words that fit the evidence: the knob is a way out only where dials are
+            // still read, which they are not while the radio's PTT read says keyed.
+            let hold_line = if !retune_held {
+                self.split_written_unread
+                    .filter(|at| now - at >= SPLIT_UNREAD_LINE_MS)
+                    .map(|_| SPLIT_WRITTEN_UNREAD.1.to_string())
+            } else if self.rig_keyed {
+                Some(retune_held_on_the_ptt_read(self.last_dial))
+            } else {
+                Some(RETUNE_HELD.1.to_string())
+            };
+            if hold_line != self.hold_line {
+                self.report_ptt_as(
+                    engine,
+                    hold_line
+                        .as_deref()
+                        .map(|words| (AudioErrorKind::Ptt, words)),
+                );
+                self.hold_line = hold_line;
             }
             // The DATA-word judgement's held re-set and verdict, only outside the key guard (D2).
             if can_retune && !link_down {
@@ -11143,6 +11218,15 @@ impl RadioLoop {
                 // …and nothing known or owed about its VFO B's mode.
                 self.operator_split_mode = None;
                 self.operator_split_mode_owed = None;
+                // …and a split write the old link's dial was never read back after stands only on
+                // a link that can read the dial, which is asked for at once. On a rig with no CAT
+                // read at all (VOX, no rig model) nothing could ever end it, and every key was
+                // refused for good with nothing said.
+                if !rig.has_control() {
+                    self.split_written_unread = None;
+                } else if self.split_written_unread.is_some() {
+                    self.last_freq_poll = 0.0;
+                }
                 // Carry the keyed belief onto the fresh rig so the idle self-heal stays armed if the
                 // unkey below cannot land (reopened link still dead). The unconditional unkey clears
                 // it when it succeeds; when it fails, the self-heal keeps retrying — restoring the
@@ -12730,7 +12814,7 @@ impl RadioLoop {
                         {
                             let mut eng = engine_lock(engine);
                             eng.rig_freq_read(hz);
-                            self.split_written_unread = false;
+                            self.split_written_unread = None;
                             if let (true, Some(tx_on_a)) = (adopt, after_select) {
                                 eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
                             } else if adopt {
@@ -13959,7 +14043,20 @@ impl RadioLoop {
                 // observation that sees the RECEIVE leg come back and retires the belief,
                 // and the only one a radio with no PTT read-back can ever produce. Gating
                 // both readers would gate away the way out.
-                && !self.operator_keyed()
+                //
+                // …save the one read a split write owes (`split_written_unread`) when the
+                // radio's own PTT read is all that says keyed: no dial is otherwise read until
+                // that read says "not transmitting", so a read stuck at "transmitting" refused
+                // every key of Nexus's for good. With no split left in the radio (the write was
+                // its `S 0`, or a split the radio still holds is a TX reading the engine takes
+                // as keyed), the reading is where the radio would transmit. Never on a satellite
+                // pass, where a keyed radio's reading is the uplink (the report above).
+                && (!self.operator_keyed()
+                    || (self.split_written_unread.is_some()
+                        && self.rig_keyed
+                        && !self.sat_inferred_keyed
+                        && !self.split_inferred_keyed
+                        && !self.sat_pass_engaged))
                 && self.cat_ok != Some(false)
                 && self.freq_misses == 0
             // a heavy-poll miss pauses fast reads until it recovers
@@ -14002,7 +14099,7 @@ impl RadioLoop {
                     {
                         let mut eng = engine_lock(engine);
                         eng.rig_freq_read(hz);
-                        self.split_written_unread = false;
+                        self.split_written_unread = None;
                         if let (true, Some(tx_on_a)) = (adopt, after_select) {
                             eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
                         } else if adopt {
@@ -14079,13 +14176,15 @@ impl RadioLoop {
             if let Some(cmd) = { engine_lock(engine).take_voice_mem() } {
                 let r = match cmd {
                     tempo_app::engine::VoiceMemCmd::Play(_) if !self.may_key() => {
-                        crate::civ::diag::note(if self.retune_held || self.split_written_unread {
-                            "voice memory NOT played: the radio has not taken a new frequency, \
+                        crate::civ::diag::note(
+                            if self.retune_held || self.split_written_unread.is_some() {
+                                "voice memory NOT played: the radio has not taken a new frequency, \
                              mode or split yet, and a PLAY is never held to key on the old one"
-                        } else {
-                            "voice memory NOT played: a radio switch or a Test CAT hold owns the \
+                            } else {
+                                "voice memory NOT played: a radio switch or a Test CAT hold owns the \
                              rig this tick, and a PLAY is never held to key the next radio"
-                        });
+                            },
+                        );
                         Ok(())
                     }
                     tempo_app::engine::VoiceMemCmd::Play(ch) => rig.send_voice_mem(ch),
@@ -14127,7 +14226,7 @@ impl RadioLoop {
             if can_retune {
                 if let Some(req) = split_req {
                     // Whatever comes of it, the radio's dial is to be read again before a key.
-                    self.split_written_unread = true;
+                    self.split_written_unread = Some(now);
                     self.last_freq_poll = 0.0;
                     match req {
                         Some(tx_mhz) => {
@@ -17556,15 +17655,16 @@ impl RadioLoop {
                         self.sat_inferred_keyed = eng.sat_inferred_keyed();
                         self.split_inferred_keyed = eng.split_inferred_keyed();
                         drop(eng);
-                        self.ptt_unanswered = 0;
+                        self.ptt_unanswered_since = None;
                     } else {
                         // ⛔ A RADIO THAT STOPPED ANSWERING ITS PTT READ is no longer taken as
-                        // keyed on its last answer after `RIG_PTT_UNANSWERED_POLLS`: it reads as
-                        // a radio with no PTT read, which is how one that never answered always
-                        // read. Without this a read that died mid-over held every write and every
-                        // key of Nexus's for good.
-                        self.ptt_unanswered = self.ptt_unanswered.saturating_add(1);
-                        if self.ptt_unanswered == RIG_PTT_UNANSWERED_POLLS {
+                        // keyed on its last answer after `RIG_PTT_UNANSWERED_MS`: it reads as a
+                        // radio with no PTT read, which is how one that never answered always
+                        // read. Without this a read that died mid-over held every dial write, and
+                        // every key of Nexus's while a change waited, for good. Never while a key
+                        // of Nexus's own is unconfirmed (see the constant): its unkey must go on.
+                        let since = *self.ptt_unanswered_since.get_or_insert(now);
+                        if now - since >= RIG_PTT_UNANSWERED_MS && !rig.keyed && !watching {
                             engine_lock(engine).forget_ptt_read();
                             if self.rig_keyed {
                                 self.rig_keyed = false;
@@ -52499,7 +52599,7 @@ mod tests {
     /// (as an Icom does); `F` moves whichever of those `f` would answer, `I` moves the transmit
     /// VFO, `S 1`/`S 0` turn split on and off. The test keys the radio at its own mic
     /// ([`Self::key`]), turns its knob ([`Self::knob`]), and picks how `t` answers: 0 honestly
-    /// (the keyed state), 2 not at all.
+    /// (the keyed state), 1 always "transmitting", 2 not at all.
     struct SplitScene {
         engine: Arc<Mutex<Engine>>,
         state: RadioLoop,
@@ -52517,6 +52617,8 @@ mod tests {
         split: std::sync::atomic::AtomicBool,
         keyed: std::sync::atomic::AtomicBool,
         ptt: std::sync::atomic::AtomicU64,
+        /// The dial read (`f`) refused, as a radio that stopped answering it.
+        f_dead: std::sync::atomic::AtomicBool,
     }
 
     impl SplitRadio {
@@ -52547,10 +52649,14 @@ mod tests {
                 let at = format!("keyed on {}", on.load(SeqCst));
                 self.log.lock().unwrap().push(at);
             }
-            if l == "f" {
+            if l == "f" && self.f_dead.load(SeqCst) {
+                "RPRT -1\n".to_string()
+            } else if l == "f" {
                 format!("{}\n", vfo.load(SeqCst))
             } else if l == "t" && self.ptt.load(SeqCst) == 0 {
                 format!("{}\n", u8::from(self.keyed.load(SeqCst)))
+            } else if l == "t" && self.ptt.load(SeqCst) == 1 {
+                "1\n".to_string()
             } else {
                 "RPRT 0\n".to_string()
             }
@@ -52570,6 +52676,7 @@ mod tests {
                 split: AtomicBool::new(false),
                 keyed: AtomicBool::new(false),
                 ptt: AtomicU64::new(ptt),
+                f_dead: AtomicBool::new(false),
             });
             let radio2 = Arc::clone(&radio);
             std::thread::spawn(move || {
@@ -53157,6 +53264,217 @@ mod tests {
             s.rx_on_rig(),
             "and the display shows where the radio is: {:?}",
             s.traffic()
+        );
+    }
+
+    /// The PTT line the loop shows now, if any.
+    fn ptt_line(s: &SplitScene) -> String {
+        s.engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .audio_error
+            .clone()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_dead_ptt_reads_last_keyed_answer_stands_five_seconds_at_any_cadence() {
+        // The radio said it is transmitting, then stopped answering its PTT read. Its last answer
+        // stands for five seconds of silence, however often it is asked: once a second idle, five
+        // times a second on a satellite pass. Counted in reads, the pass let it go after one.
+        for pass in [false, true] {
+            let mut s = SplitScene::new(0);
+            s.engine.lock().unwrap().set_sat_pass_engaged(pass);
+            s.key(true);
+            s.run_every(100, 20.0);
+            assert!(
+                s.state.rig_keyed,
+                "pass {pass}: scene: the PTT read says keyed"
+            );
+            s.rig_ptt(2);
+            s.run_every(225, 20.0);
+            assert!(
+                s.state.rig_keyed,
+                "pass {pass}: let go of 4.5 s after the read died"
+            );
+            s.run_every(100, 20.0);
+            assert!(
+                !s.state.rig_keyed,
+                "pass {pass}: still held 6.5 s after the read died"
+            );
+        }
+    }
+
+    #[cfg(feature = "device")]
+    #[test]
+    fn a_dead_ptt_reads_last_keyed_answer_stands_while_the_late_key_watch_runs() {
+        // Inside the watch for a key of Nexus's that may still reach the radio, a radio that
+        // stopped answering is likeliest the one transmitting for Nexus: its "keyed" stands until
+        // the watch is over, however long it has been silent.
+        let mut s = SplitScene::new(0);
+        s.key(true);
+        s.run_every(100, 20.0);
+        assert!(s.state.rig_keyed, "scene: the PTT read says keyed");
+        s.rig.arm_key_watch_for_test();
+        s.rig_ptt(2);
+        s.run_every(400, 20.0);
+        assert!(
+            s.state.key_watch_until.is_some_and(|u| Instant::now() < u),
+            "scene: the watch still runs"
+        );
+        assert!(s.state.rig_keyed, "let go of inside the watch");
+        while s.state.key_watch_until.is_some_and(|u| Instant::now() < u) {
+            s.run_every(5, 20.0);
+        }
+        s.run_every(100, 20.0);
+        assert!(
+            !s.state.rig_keyed,
+            "control: let go of once the watch is over"
+        );
+    }
+
+    #[test]
+    fn a_ptt_read_stuck_at_keyed_says_so_and_going_back_lets_nexus_key() {
+        // A radio whose PTT read always answers "transmitting", in simplex and in split. A pick
+        // waits for it, and Nexus will not transmit. No dial is read while it says keyed, so the
+        // knob is no way out: the line says what the radio reports, and going back to the
+        // frequency the radio is on, as the line says, leaves nothing held. Nexus then keys
+        // there.
+        for split in [false, true] {
+            let mut s = SplitScene::new(0);
+            if !split {
+                s.engine.lock().unwrap().request_split(None);
+                s.run(4);
+                assert_eq!(s.split(), None, "scene: simplex");
+            }
+            s.rig_ptt(1);
+            s.run(4);
+            assert!(
+                s.state.rig_keyed,
+                "split {split}: scene: the read says keyed"
+            );
+            {
+                let mut e = s.engine.lock().unwrap();
+                e.set_tx_enabled(true);
+                e.set_frequency(14.030, "20m", "USB");
+            }
+            s.run(4);
+            assert!(!s.state.may_key(), "split {split}: scene: the pick is held");
+            let line = ptt_line(&s);
+            assert!(
+                line.contains("reports it is transmitting")
+                    && !line.contains("knob")
+                    && line.contains("go back to 14.025 MHz"),
+                "split {split}: the line says what the radio reports and a way out that works: \
+                 {line:?}"
+            );
+            s.engine.lock().unwrap().set_frequency(14.025, "20m", "USB");
+            s.run(4);
+            assert!(
+                s.state.may_key(),
+                "split {split}: going back leaves nothing held: {:?} line {:?}",
+                s.traffic(),
+                ptt_line(&s)
+            );
+            assert!(
+                !ptt_line(&s).contains("Waiting for the radio"),
+                "split {split}: and the line goes: {:?}",
+                ptt_line(&s)
+            );
+            s.clear();
+            s.engine.lock().unwrap().set_ptt(true);
+            s.run(3);
+            let judged = {
+                let e = s.engine.lock().unwrap();
+                e.split_tx_mhz()
+                    .map_or(e.settings().dial_hz(), |m| (m * 1e6).round() as u64)
+            };
+            let keyed: Vec<String> = s
+                .traffic()
+                .into_iter()
+                .filter(|l| l.starts_with("keyed on "))
+                .collect();
+            assert!(
+                !keyed.is_empty() && keyed.iter().all(|k| *k == format!("keyed on {judged}")),
+                "split {split}: Nexus keys where the licence gate looks ({judged}): {keyed:?} {:?}",
+                s.traffic()
+            );
+        }
+    }
+
+    #[test]
+    fn a_split_write_left_unread_does_not_outlive_a_resave_onto_a_radio_with_no_cat() {
+        // A split write, the dial read after it unanswered, then Settings saved onto VOX with no
+        // rig model: a rig with no dial read at all. The write described the old link; left
+        // standing it refused every key for good, with nothing said.
+        let mut s = SplitScene::new(0);
+        s.radio
+            .f_dead
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        s.engine.lock().unwrap().request_split(Some(14.029));
+        s.run_every(1, 20.0);
+        assert!(
+            !s.state.may_key(),
+            "scene: the write waits for its dial read"
+        );
+        {
+            let mut e = s.engine.lock().unwrap();
+            // The loop's link is a CAT one, as it is in the field (the scene's is the default).
+            let mut cat = e.settings().clone();
+            cat.ptt_method = "cat".to_string();
+            cat.rig_model = 3073;
+            s.state.applied = Transport::from_settings(&cat);
+            let mut st = e.settings().clone();
+            st.ptt_method = "vox".to_string();
+            st.rig_model = 0;
+            e.apply_settings(st);
+        }
+        s.run(10);
+        assert!(!s.rig.has_control(), "scene: a rig with no CAT");
+        assert!(
+            s.state.may_key(),
+            "a key is refused for good on a radio that can read no dial: line {:?}",
+            ptt_line(&s)
+        );
+    }
+
+    #[test]
+    fn a_split_write_left_unread_says_why_nexus_will_not_transmit() {
+        // The same write on a link whose dial read goes on failing: Nexus will not key, and the
+        // PTT line says why once the read is overdue. Control: the read answering ends both.
+        let mut s = SplitScene::new(0);
+        s.radio
+            .f_dead
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        s.engine.lock().unwrap().request_split(Some(14.029));
+        s.run_every(25, 20.0);
+        assert!(
+            !s.state.may_key(),
+            "scene: the write waits for its dial read"
+        );
+        assert!(
+            !ptt_line(&s).contains("frequency read"),
+            "nothing is said while the read is merely slow: {:?}",
+            ptt_line(&s)
+        );
+        s.run_every(150, 20.0);
+        assert!(!s.state.may_key());
+        assert!(
+            ptt_line(&s).contains("answer a frequency read after a split change"),
+            "the PTT line says why: {:?}",
+            ptt_line(&s)
+        );
+        s.radio
+            .f_dead
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        s.run(10);
+        assert!(s.state.may_key(), "control: the read ends it");
+        assert!(
+            !ptt_line(&s).contains("frequency read"),
+            "and the line: {:?}",
+            ptt_line(&s)
         );
     }
 
