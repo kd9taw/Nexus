@@ -87,3 +87,26 @@
   border-radius: 50%;
   background: var(--accent);
 }
+/* The dial's caption at md (RadioLine `dial`): the readout over one reserved 11 px line that reads the clarifiers that
+   are on. The line is always there, empty or not, so the readout never moves when one comes on; the readout and the
+   line together stay inside the row's own height. */
+.radio-line[data-frame-tier='md'] .rl-dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.rl-dial-clar {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  height: calc(11px * var(--text-scale));
+  font-size: calc(9px * var(--text-scale));
+  line-height: calc(11px * var(--text-scale));
+  white-space: nowrap;
+  color: var(--text);
+}
+.rl-dial-clar-item + .rl-dial-clar-item::before {
+  content: '·';
+  margin-right: 4px;
+  color: var(--text-dim);
+}
