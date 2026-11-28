@@ -224,9 +224,10 @@ describe('the handlers are the frame’s, and nothing comes and goes with the ra
 
 describe('a control the row clips is out of the keyboard’s reach while it is clipped', () => {
   // jsdom has no layout: the row is `width` px wide and its controls stand 40 px apart, 30 px each, in document
-  // order, so the ones past the row's right end are the ones its clip (contract 1) cuts. At 300 px the eighth
-  // (280-310) is PARTLY cut: most of it is on screen and the pointer still reaches that part, so it stays reachable;
-  // only a control WHOLLY past the edge leaves the keyboard.
+  // order, so the ones past the row's right end are the ones its clip (contract 1) cuts. A control leaves the
+  // keyboard when its CENTRE is past the edge (more than half of it hidden). At 300 px the eighth (280-310, centre
+  // 295) is partly cut with most of it on screen, so it stays reachable; at 288 px the same control shows 8 of its
+  // 30 px, centre past the edge, and leaves the keyboard.
   const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
   let width = 300
   let observers: ResizeObserverCallback[] = []
@@ -253,21 +254,32 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
 
   const controls = () => [...lineEl().querySelectorAll<HTMLElement>(`.rl-row :is(${FOCUSABLE})`)]
   const rowRight = (el: HTMLElement) => (el.closest('.rl-row') as HTMLElement).getBoundingClientRect().right
-  /** Wholly past the row's end: nothing of it on screen. */
-  const clipped = (el: HTMLElement) => el.getBoundingClientRect().left >= rowRight(el)
+  const centre = (el: HTMLElement) => (el.getBoundingClientRect().left + el.getBoundingClientRect().right) / 2
+  /** Its centre past the row's end: more than half of it hidden. */
+  const clipped = (el: HTMLElement) => centre(el) >= rowRight(el)
+  /** Cut, but most of it on screen. */
   const partly = (el: HTMLElement) => !clipped(el) && el.getBoundingClientRect().right > rowRight(el)
+  /** Clipped, but a sliver of it on screen. */
+  const mostly = (el: HTMLElement) => clipped(el) && el.getBoundingClientRect().left < rowRight(el)
   const reachable = (el: HTMLElement) => el.closest('[inert]') == null
-  /** More ▾ is the overflow's own home: never taken from the keyboard while it holds anything. */
-  const isMore = (el: HTMLElement) => el.classList.contains('rl-more')
+  /** At `px`, every control clipped is inert and every other is not. */
+  const holds = (px: number) => {
+    width = px
+    act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+    for (const el of controls()) expect(reachable(el), `${px} px: ${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+  }
 
   for (const tier of ['md', 'sm'] as const) {
-    it(`at ${tier}: every wholly clipped control is inert, every one wholly or partly in view is not; a wider row gives them back`, () => {
+    it(`at ${tier}: every control clipped past its centre is inert, every one with its centre in view is not; a wider row gives them back`, () => {
       line(tier)
       const all = controls()
       expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
       expect(all.some(partly), 'the fixture cuts nothing partly').toBe(true)
       expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
-      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el) || isMore(el))
+      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+      // A sliver on screen (8 of 30 px) is not a control the operator can see: it leaves the keyboard too.
+      holds(288)
+      expect(controls().some(mostly), 'the fixture leaves no sliver on screen').toBe(true)
       // The window widens (or the zoom drops): the row's resize gives every control back.
       width = 10_000
       act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
@@ -296,19 +308,23 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
     })
   }
 
-  it('More ▾ is never taken from the keyboard while it holds a tool group, even past the row’s end', () => {
+  it('More ▾ past the row’s end leaves the keyboard like any control, and comes back with the room', () => {
     // At md with no shell slot the station tools fold into More ▾, which stands at the row's end, after the spring.
+    // A More ▾ left live there would be a Tab stop no one can see (the very bug); that its items are not stranded is
+    // the md fit's job (More ▾ is never cut at the laptop widths), not this hook's.
     line('md')
     const more = lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
     expect(more, 'no More ▾ in the line').not.toBeNull()
     expect(clipped(more), 'the fixture does not put More ▾ past the edge').toBe(true)
+    expect(reachable(more)).toBe(false)
+    holds(10_000)
     expect(reachable(more)).toBe(true)
   })
 
   it('a focused control the row comes to cut hands the keyboard to the row’s last control in view, not to the page', () => {
     width = 10_000
     line('md')
-    const all = controls().filter((el) => !isMore(el))
+    const all = controls()
     const target = all[all.length - 2]
     act(() => target.focus())
     expect(document.activeElement).toBe(target)
@@ -316,7 +332,25 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
     width = 300
     act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
     expect(reachable(target)).toBe(false)
-    const inView = controls().filter((el) => !clipped(el) && !isMore(el) && !(el as HTMLButtonElement).disabled)
+    const inView = controls().filter((el) => !clipped(el) && !(el as HTMLButtonElement).disabled)
+    expect(document.activeElement).toBe(inView[inView.length - 1])
+    expect(reachable(document.activeElement as HTMLElement)).toBe(true)
+  })
+
+  it('the digital screens’ line hands the keyboard on the same way', () => {
+    width = 10_000
+    const buttons = (n: number, name: string) => [...Array(n)].map((_, i) => <button key={i} type="button">{`${name} ${i}`}</button>)
+    render(
+      <FrameInfoProvider value={{ tier: 'md', widgets: new Set(['radioLine']) }}>
+        <DigitalLine screen="tempo" band={buttons(2, 'band')} mode={buttons(2, 'mode')} dial={<input aria-label="dial" />} fields={buttons(4, 'XIT')} tools={buttons(3, 'tool')} />
+      </FrameInfoProvider>,
+    )
+    const target = screen.getByRole('button', { name: 'tool 1' })
+    act(() => target.focus())
+    width = 300
+    act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+    expect(reachable(target)).toBe(false)
+    const inView = controls().filter((el) => !clipped(el))
     expect(document.activeElement).toBe(inView[inView.length - 1])
     expect(reachable(document.activeElement as HTMLElement)).toBe(true)
   })
