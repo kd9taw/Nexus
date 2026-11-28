@@ -756,6 +756,13 @@ function cleanAppVersion(v: unknown): string | undefined {
  *  that loaded, the widgets it holds (each once, in reading order), for the import's check list. */
 export type ImportedBoard = CoercedBoard & { app?: string; placed?: string[] }
 
+/** A panel's own settings on a board, by its key, or undefined. Its OWN: a key that is also a word every object
+ *  answers to (`constructor`, `toString`: both are well-formed keys) reads as no settings, never as that member. */
+export function settingsOf(board: Pick<Board, 'settings'> | null | undefined, key: string): BoardSettings | undefined {
+  const all = board?.settings
+  return all && Object.prototype.hasOwnProperty.call(all, key) ? all[key] : undefined
+}
+
 /** Every widget on a board, each once: the head's, then the canvas's, widest size first. */
 export function widgetsOf(board: Pick<Board, 'layouts' | 'head'>): string[] {
   const out = new Set<string>()

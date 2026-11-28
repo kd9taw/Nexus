@@ -38,7 +38,7 @@
 //     radio head). It moves and resizes like any widget; remove and replace refuse it (`permanent`).
 //   · THE BOARD HANDED IN IS NEVER CHANGED, and an edit that changes nothing answers `unchanged`.
 import { BOARD_GAP_PX, BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, TRACK_WEIGHT_MIN, cellRole, layoutFits, layoutForTier, normalizeLayout, rowCount, rowKinds, trackWidthsPx, type BoardCell, type BoardItem, type BoardLayout, type BoardTier } from './boardGrid'
-import { clampOption, clampOptions, coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions } from './boardSchema'
+import { clampOption, clampOptions, coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions, settingsOf } from './boardSchema'
 import { isOperatingFrame } from './frames'
 
 /** The two parts of a frame a board arranges. Never the strip, never the dock. */
@@ -612,7 +612,7 @@ export function setWidgetOptions(board: Board, key: string, patch: Readonly<Reco
   const item = allItems(board).find((i) => i.key === key)
   if (!item) return { ok: false, reason: 'missing' }
   const options = ctx.catalog.get(item.widget)?.options ?? []
-  const now: Record<string, unknown> = { ...(board.settings?.[key] ?? {}) }
+  const now: Record<string, unknown> = { ...(settingsOf(board, key) ?? {}) }
   for (const [k, v] of Object.entries(patch)) {
     const opt = options.find((o) => o.key === k)
     if (!opt) return { ok: false, reason: 'unknown' }

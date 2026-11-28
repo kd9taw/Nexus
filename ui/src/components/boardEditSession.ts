@@ -51,7 +51,7 @@ import {
 } from '../features/boards/boardEdit'
 import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type DividerRef, type DragSource, type OptionView, type PaletteEntry } from '../features/boards/boardEditMode'
 import { CELL_MIN_EM, type BoardTier } from '../features/boards/boardGrid'
-import { clampOption, isFactoryBoardId, widgetAllowed, type Board } from '../features/boards/boardSchema'
+import { clampOption, isFactoryBoardId, widgetAllowed, type Board, settingsOf } from '../features/boards/boardSchema'
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
 import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState } from '../features/widgets/boardHost'
@@ -177,7 +177,7 @@ const paletteEntries = (s: BoardEditSession): PaletteEntry[] => (s.palette ? pal
 function optionsOf(s: BoardEditSession, key: string): OptionView[] {
   const widget = widgetOfKey(s, key)
   const entry = widget ? widgetById(widget) : undefined
-  const stored = boardOf(s)?.settings?.[key] ?? {}
+  const stored = settingsOf(boardOf(s), key) ?? {}
   // Only what a panel's ⚙ offers: an option with a name. (What a screen stores for itself has none.)
   return (entry?.options ?? []).flatMap(({ label, ...spec }) => (label && spec.kind !== 'ids' && spec.kind !== 'id' ? [{ ...spec, label: label(), value: (clampOption(spec, stored[spec.key]) ?? spec.default) as never }] : []))
 }

@@ -21,7 +21,7 @@
 //     its first change, the rule every board record follows until the board library is shared.
 import { isPaneId, PANE_IDS, ROTATE_CHOICES, type PaneId } from '../connectConfig'
 import { BOX_SCALE_MAX, BOX_SCALE_MIN } from '../panelState'
-import { coerceBoard, type Board } from '../boards/boardSchema'
+import { coerceBoard, type Board, settingsOf } from '../boards/boardSchema'
 import { WIDGET_CATALOG, widgetById } from '../widgets/registry'
 import { surfaceGet, surfaceSet } from '../windowScope'
 import { conditionsFactoryBoard, CONDITIONS_BOARD_IDS, DEFAULT_CONDITIONS_BOARD, GALLERY_BOARD_IDS, MAP_WIDGET, stockIdOf } from './conditionsBoards'
@@ -162,10 +162,10 @@ function factoryBox(board: Board, key: string): BoxState | null {
   const widget = Object.values(board.layouts).flatMap((l) => l?.cells ?? []).flatMap((c) => c.items).find((i) => i.key === key)?.widget
   const shown = widget ? paneOfWidget(widget) : null
   if (!shown) return null
-  const raw = board.settings?.[key]?.tabs
+  const raw = settingsOf(board, key)?.tabs
   const tabs = Array.isArray(raw) ? raw.map((w) => (typeof w === 'string' ? paneOfWidget(w) : null)).filter((p): p is PaneId => p != null) : []
   // A board may open a box on another of its tabs than the widget its cell is sized for (settings `shown`).
-  const first = board.settings?.[key]?.shown
+  const first = settingsOf(board, key)?.shown
   const opens = typeof first === 'string' ? paneOfWidget(first) : null
   return coerceBox({ shown: opens && tabs.includes(opens) ? opens : shown, tabs })
 }

@@ -35,7 +35,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type K
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
-import { HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
+import { HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings, settingsOf } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
@@ -189,7 +189,7 @@ function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: Ret
             style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : itemStyle(item)}
             {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
           >
-            {renderWidget({ item, cell, settings: safe?.settings?.[item.key] })}
+            {renderWidget({ item, cell, settings: settingsOf(safe, item.key) })}
             {/* The screen's own table gets no cap: it does not move, and what is in it stays live (boardSchema `fixed`). */}
             {edit && !edit.fixed(item.widget) ? <BoardEditCap item={item} cell={cell} edit={edit} /> : null}
           </div>

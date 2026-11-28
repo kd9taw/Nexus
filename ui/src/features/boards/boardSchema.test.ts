@@ -19,6 +19,7 @@ import {
   cleanTags,
   type Board,
   type CoercedBoard,
+  settingsOf,
 } from './boardSchema'
 import { FRAME_IDS, FRAME_SENDERS, FRAME_TX_WORDS, OPERATING_FRAME_IDS, isFrameSender } from './frames'
 import { CATALOG, FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS, rng, stacked } from './boards.testkit'
@@ -766,6 +767,32 @@ describe('a file says which Nexus wrote it, and an import says what it holds', (
 })
 
 describe('whatever a file holds, the gate answers and the answer is a board of the catalogue (fuzz)', () => {
+  it('a prototype key in a panel’s settings is never kept: the settings a board holds are plain records of their own keys', () => {
+    // From a file's TEXT, where `__proto__` is an own key of what was parsed. Kept, it would be ASSIGNED, and the
+    // settings record would then inherit whatever the file put there.
+    const text = `{"v":1,"id":"b","name":"B","frame":"ft","layouts":{"lg":{"cols":1,"cells":[{"x":0,"y":0,"items":[{"key":"k","widget":"${F1}"}]}]}},"settings":{"k":{"kept":2,"__proto__":{"polluted":1},"constructor":"x","prototype":3,"deep":{"__proto__":{"polluted":1},"fine":true}}}}`
+    const res = coerceBoard(JSON.parse(text), CATALOG)
+    if (!res.ok) throw new Error(res.reason)
+    const held = res.board.settings!.k as Record<string, unknown>
+    expect(Object.keys(held).sort()).toEqual(['deep', 'kept'])
+    expect(Object.getPrototypeOf(held)).toBe(Object.prototype)
+    expect((held as { polluted?: unknown }).polluted).toBeUndefined()
+    const deep = held.deep as Record<string, unknown>
+    expect(Object.keys(deep)).toEqual(['fine'])
+    expect(Object.getPrototypeOf(deep)).toBe(Object.prototype)
+    expect((deep as { polluted?: unknown }).polluted).toBeUndefined()
+    expect(({} as { polluted?: unknown }).polluted, 'nothing reached Object.prototype').toBeUndefined()
+  })
+
+  it('a panel whose key is a word every object answers to has no settings unless the board holds some for it', () => {
+    const res = coerceBoard(raw({ layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, items: [{ key: 'constructor', widget: F1 }] }, { x: 1, y: 0, items: [{ key: 'toString', widget: F2 }] }] } } }), CATALOG)
+    if (!res.ok) throw new Error(res.reason)
+    const keys = res.board.layouts.lg!.cells.flatMap((c) => c.items.map((i) => i.key))
+    for (const key of [...keys, 'constructor', 'toString', 'hasOwnProperty', '__proto__']) expect(settingsOf(res.board, key), key).toBeUndefined()
+    expect(settingsOf({ settings: { toString: { textScale: 1.2 } } }, 'toString')).toEqual({ textScale: 1.2 })
+    expect(settingsOf(null, 'x')).toBeUndefined()
+  })
+
   it('random JSON, deep nesting, huge counts, prototype keys and stop words in every position: never a throw, never an id outside the catalogue, always a fixed point', () => {
     const next = rng(20261125)
     const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(next() * xs.length)]
