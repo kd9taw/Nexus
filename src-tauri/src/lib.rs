@@ -46092,6 +46092,20 @@ mod upload_record_tests {
             got
         }
 
+        /// What the next connection brought, waited for up to 5 s, so a test that sends several
+        /// reads each before the next goes: connections made back to back can be accepted out of
+        /// the order they were made (loopback queues each on the CPU that sent it, and a loaded box
+        /// lets one CPU's queue wait), and the order under test is the one Nexus sends in.
+        fn arrived_next(l: &TcpListener) -> Vec<String> {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let got = arrived(l);
+                if !got.is_empty() || std::time::Instant::now() > until {
+                    return got;
+                }
+            }
+        }
+
         /// The calls in what `arrived` read, connection checks left out.
         fn calls(got: &[String]) -> Vec<String> {
             got.iter()
@@ -46267,8 +46281,8 @@ mod upload_record_tests {
             for _ in 0..5 {
                 now += 2;
                 tick(&engine, port, &mut wait, now);
+                got.extend(arrived_next(&dxkeeper));
             }
-            got.extend(arrived(&dxkeeper));
             assert_eq!(calls(&got), names(0, 5));
             close(dxkeeper);
 
@@ -47015,11 +47029,12 @@ mod upload_record_tests {
             let dxkeeper = listen(port);
             let mut now = NOW + 60;
             let mut got = Vec::new();
+            // One connection a tick, the check and then a contact each, read as it comes.
             for _ in 0..4 {
                 tick(&engine, port, &mut wait, now);
+                got.extend(arrived_next(&dxkeeper));
                 now += 2;
             }
-            got.extend(arrived(&dxkeeper));
             assert_eq!(calls(&got), names(0, 3));
             drop(engine);
 
