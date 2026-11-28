@@ -12,10 +12,10 @@
 //   · the frame publishes its OWN width class, and folds its dock by size alone.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { BoardPane, headFillRange, headRoom, type BoardItemContext } from './BoardCanvas'
+import { BoardPane, headFillCap, headFillRange, headRoom, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame, FOLD_SLACK_EM, dockFolds } from './BoardFrame'
 import { HEAD_FILL_ROW, resolveLayout } from './boardGrid'
-import { HEAD_FILL_FACTORY_EM, HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board } from './boardSchema'
+import { HEAD_FILL_FACTORY_EM, HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, headFillValue, sizingOf, type Board } from './boardSchema'
 import { CATALOG, FILL_IDS, STRIP_IDS, cell } from './boards.testkit'
 
 /** The window's size class, as useViewport publishes it on <html>: what an unmeasured head reads. */
@@ -231,6 +231,20 @@ describe('Tempo’s head may be dragged tall, and yields to the canvas’s floor
     expect(headFillRange({ em: 11, fontPx: font, cap: 0.65, vh: 1080, room: 900 })).toEqual({ min: 80, max: 702, value: 176 })
     // No room at all: the 5 em floor wins, as the sheet's clamp lets it.
     expect(headFillRange({ em: 11, fontPx: font, cap: 0.65, vh: 1080, room: 40 })).toEqual({ min: 80, max: 80, value: 80 })
+  })
+
+  it('the stored range reaches Tempo’s 65 % on the tallest windows, and the divider never announces past it', () => {
+    // 65 % of a 4K window at 100 % (2160 px) in the head's 14 px is 100.29 em; of a 5K one (2880 px), 133.71 em. The
+    // gate keeps either whole, so the waterfall reaches the cap there instead of stopping at a fixed em.
+    const cap = headFillCap('xl', 'tempo')
+    for (const vh of [1440, 2160, 2880]) {
+      const em = Math.round(((cap * vh) / 14) * 100) / 100
+      expect(headFillValue(em), `${vh} px`).toBe(em)
+    }
+    // The divider's ceiling is never past the gate's: what it paints on a drag is what the release can store.
+    const tiny = headFillRange({ em: 999, fontPx: 8, cap, vh: 2160, room: null })
+    expect(tiny.max).toBe(Math.min(cap * 2160, HEAD_FILL_MAX_EM * 8))
+    expect(tiny.value).toBe(tiny.max)
   })
 
   it('the room: the row as drawn, plus the canvas’s spare above its floor, less what the frame overflows by', () => {

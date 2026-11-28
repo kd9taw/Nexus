@@ -16,7 +16,7 @@
 //      and the frame does not scroll (the whole frame, strip and dock included, fits the window).
 //   3. THE TX DOCK AND STOP TX DO NOT SHRINK, and stand inside the window; Stop TX is the topmost element at its
 //      centre.
-//   4. A STORED HEIGHT LARGER THAN THE WINDOW CLAMPS ON LOAD: a head fill height of 60 em stored for every width
+//   4. A STORED HEIGHT LARGER THAN THE WINDOW CLAMPS ON LOAD: a head fill height of 200 em stored for every width
 //      class, read on this window, draws the same as the drag's end (checks 1-3 hold).
 // exit: 0 held everywhere · 1 a red · 2 the screen never drew its divider
 import { createServer } from 'vite'
@@ -25,13 +25,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, LAPTOP, metrics } from './sizes.mjs'
+import { FHD, LAPTOP, QHD, UHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_API = join(UI, 'probe', '__tempotall-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const SIZES = [LAPTOP, FHD]
+/** The floor and 1080p, and the tall windows, where the head's own ceilings (the cap, the schema's em bound) bind first. */
+const SIZES = [LAPTOP, FHD, QHD, UHD]
 /** The share of the window the waterfall must reach where the canvas's floor leaves room (the three-pane's 65 %). */
 const TARGET = 0.65
 const LABEL = 'Waterfall and scope height'
@@ -106,7 +107,10 @@ async function drawn(p) {
 /** Everything the checks read, in CSS px. */
 const MEASURE = `(() => {
   const frame = [...document.querySelectorAll('main.board-frame[data-frame="tempo"]')].find((f) => f.closest('[hidden]') == null)
-  const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, h: b.height, w: b.width, cx: b.left + b.width / 2, cy: b.top + b.height / 2 } }
+  // Rects are the window's px (zoomed: where a box stands on the window); h and w are the element's own CSS px (the
+  // rect over its zoom), the unit its min-height, --vh-eff and the divider's values are in.
+  const zoom = (e) => { const z = e.currentCSSZoom; return typeof z === 'number' && z > 0 ? z : 1 }
+  const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); const z = zoom(e); return { top: b.top, bottom: b.bottom, h: b.height / z, w: b.width / z, cx: b.left + b.width / 2, cy: b.top + b.height / 2 } }
   const vh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vh-eff')) || innerHeight
   const canvas = frame.querySelector(':scope > .board-canvas')
   const stop = [...frame.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].find((b) => b.getBoundingClientRect().width > 0)
@@ -203,11 +207,11 @@ try {
       await p.close()
     }
     // Check 4: a stored height too tall for this window, read on load.
-    const tall = JSON.stringify({ xs: 60, sm: 60, md: 60, lg: 60, xl: 60, xxl: 60, xxxl: 60 })
+    const tall = JSON.stringify({ xs: 200, sm: 200, md: 200, lg: 200, xl: 200, xxl: 200, xxxl: 200 })
     const q = await openPage(size, { 'nexus.tempo.headFill': tall, 'nexus.tempo.headFillFromThreePane': '1' })
     try {
       if (!(await drawn(q))) {
-        console.error(`tempotall-probe: ${where} stored 60 em: the waterfall divider never drew`)
+        console.error(`tempotall-probe: ${where} stored 200 em: the waterfall divider never drew`)
         code = Math.max(code, 2)
         continue
       }
@@ -215,7 +219,7 @@ try {
       const loaded = await q.ev(MEASURE)
       await q.shot(`${where}-3-stored-60em.png`)
       const reds = MEASURE_ONLY ? [] : judge(loaded, stock)
-      console.log(`tempotall-probe: ${reds.length ? 'RED' : 'ok '} ${where} stored 60 em, on load: ${fmt(loaded)}${reds.length ? ` — ${reds.join('; ')}` : ''}`)
+      console.log(`tempotall-probe: ${reds.length ? 'RED' : 'ok '} ${where} stored 200 em, on load: ${fmt(loaded)}${reds.length ? ` — ${reds.join('; ')}` : ''}`)
       if (reds.length) code = Math.max(code, 1)
     } finally {
       await q.close()

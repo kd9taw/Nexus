@@ -28,7 +28,7 @@ import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
-import { HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
+import { HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
@@ -253,12 +253,13 @@ export function headRoom({ drawn, spare, overflow, fills }: { drawn: number; spa
 }
 
 /** The head divider's range and where it stands, in CSS px: at least the 5em floor; at most the cap's share of the
- *  window and, for a head that yields, the ROOM the layout honours (`room`, `headRoom`; null where nothing is
+ *  window (and the gate's own em bound, so a drag never paints what its release cannot store) and, for a head that
+ *  yields, the ROOM the layout honours (`room`, `headRoom`; null where nothing is
  *  measured), so the divider stops where the canvas's floor does and a
  *  stored height past that is announced where it is drawn. The floor wins a disagreement, as the sheet's clamp does. */
 export function headFillRange({ em, fontPx, cap, vh, room }: { em: number; fontPx: number; cap: number; vh: number; room: number | null }): { min: number; max: number; value: number } {
   const min = HEAD_FILL_MIN_EM * fontPx
-  const max = Math.max(min, Math.min(cap * vh, room ?? Infinity))
+  const max = Math.max(min, Math.min(cap * vh, room ?? Infinity, HEAD_FILL_MAX_EM * fontPx))
   return { min, max, value: Math.min(max, Math.max(min, em * fontPx)) }
 }
 

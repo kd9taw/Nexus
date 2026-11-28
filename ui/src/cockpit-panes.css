@@ -1764,6 +1764,12 @@
    most a share of the window's effective height (`--board-head-fill-cap`, 0.30, or 0.22 on a narrow
    frame, inline), so a stored size can never push the strip off a smaller window; the 5em floor wins
    on a window too short for both. It does not scroll: what it does not fit goes to the frame's valve.
+   A TALL HEAD (Tempo's, BoardCanvas `headYields`) has a cap of 0.65 at every width class, and YIELDS
+   to the canvas's floor: its host writes `--board-head-fill` no taller than the room the frame leaves
+   its fill row (BoardCanvas `headRoom`: the row as drawn, plus the canvas above its floor, less any
+   overflow of the frame), measured on every resize, and its divider stops at that room. So its
+   waterfall grows only into room the canvas does not need, and a stored height too tall for the
+   window is drawn at the room on load and is never written back.
    It clips sideways only (`clip`, which makes no scroller), as the canvas does, and it is the same
    stacking context at level 0, under the strip.
 

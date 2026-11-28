@@ -295,11 +295,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         whose second click lands a row lower (the grid moved between them) works the row
                         the first click landed on. Spot let back to its label's width must be caught
                         (control) (ui/probe/rosterdbl-probe.mjs; it builds nothing)
-  --desktop tempotall   Tempo's waterfall made tall in the real app, at 1366×768 and 1920×1080: a real drag of
+  --desktop tempotall   Tempo's waterfall made tall in the real app, at 1366×768, 1920×1080, 2560×1440 and 4K: a drag of
                         the divider under the head to the window's foot leaves the waterfall at 65 % of the
                         window or stopped by the canvas's floor, the canvas at or above its floor, the frame
                         unscrolled, Stop TX and the dock their stock size, on the window and topmost; a stored
-                        head height of 60 em reads back the same on load (ui/probe/tempotall-probe.mjs; it
+                        head height of 200 em reads back the same on load (ui/probe/tempotall-probe.mjs; it
                         builds nothing; TEMPOTALL_SHOTS=<dir> saves screenshots)
   --desktop overflow    what the old header's ⋯ group held (memories, split, REC) on Phone and CW in
                         their board frames in the real app, Dashboard rail off and on, at 1920×1080,
