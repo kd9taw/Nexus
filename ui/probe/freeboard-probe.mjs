@@ -274,7 +274,10 @@ for (const size of SIZES) {
       for (let i = 0; i < 120 && !drew; i++) { await sleep(250); drew = await p.evaluate(`!!document.querySelector('.board-window .board-frame .board-widget')`).catch(() => false) }
       if (!drew) red(`${at}: the display board's own window (?panel=${name}) never drew the board`)
       else {
-        await sleep(2500)
+        // A pop-out window has no snapshot until the station sends one (it subscribes, it does not ask): send two, as
+        // the station does every poll.
+        for (let i = 0; i < 2; i++) { await p.evaluate('globalThis.__push({}, {})'); await sleep(1200) }
+        await sleep(1500)
         const inWindow = await p.evaluate(MEASURE_PANELS('.board-window'))
         for (const id of DISPLAY_PANELS) {
           const m = inMain[id], w = inWindow[id]
