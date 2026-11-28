@@ -15,11 +15,15 @@
 //
 // A STOP CONTROL is an element carrying `data-stop-control`: Stop TX wherever it is drawn (the top bar, the TX strip,
 // FT's strip), and the docks' stop keys (RTTY's, PSK's and JTTY's Esc Stop, RTTY's sequencer Abort, SSTV's Stop).
-// Its value names the stop: `stop-tx`, `esc-stop`, `sequencer-abort`, `sstv-stop`. StopLayer.test.tsx pins the eight
+// Its value names the stop: `stop-tx`, `esc-stop`, `sequencer-abort`, `sstv-stop`. StopLayer.test.tsx pins the
 // places the app writes it, exactly, and stop-line.test.tsx holds every Stop TX and dock stop of every cockpit to
 // carrying it. Tune, PTT and the TX latch are
 // not on it: the ruling is Stop TX and the docks' stops, and the latch's other click turns transmit ON. Roam's Stop
 // stops roaming, not a transmission, and is not on it either.
+// ONE MORE, BY ITS OWN RULING (the operator, 2026-11-28: "mirror it like Stop TX"): the Satellites toolbar's ■
+// (`sat-track-stop`), which stops a running satellite track (the rotor and the Doppler steering). It keys nothing, but
+// it is the only stop that track has, and a dialog over Satellites covered it. Like every control here, its press only
+// stops.
 //
 // WHAT A PRESS ON A MIRROR DOES, AND DOES NOT:
 //   · It stops: the original's click handler runs once.

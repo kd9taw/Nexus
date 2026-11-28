@@ -181,7 +181,7 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
 
   // THE SATELLITE TRACK'S STOP is no transmit surface (it keys nothing), but it is the only stop a running track has,
   // it stands at the right of the Satellites toolbar, and a stack of half-minute pass alerts grew up over it on a short
-  // window (1366×768 at 175 %, scripts/browser-probe --desktop satstop). The column keeps off it like a stop control.
+  // window (1366×768 at 175 %, scripts/browser-probe --desktop satstop). The column keeps off it: it is a stop control.
   it('keeps off the satellite track’s stop: the column takes the stretch under it and is no taller than that', () => {
     const rects = new Map<string, Box>([
       ['sats-track-stop', { left: 643, top: 101, right: 704, bottom: 125 }],
@@ -198,6 +198,8 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
     try {
       const stop = document.createElement('button')
       stop.className = 'sats-track-stop'
+      // It is kept clear as a stop control, by its marker (SatellitesView writes it; StopLayer.test pins that).
+      stop.setAttribute('data-stop-control', 'sat-track-stop')
       document.body.appendChild(stop)
       const { viewport } = mount('bottom-right')
       expect(viewport.style.getPropertyValue('--toast-inset')).toBe('16px')

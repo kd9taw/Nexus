@@ -19,7 +19,9 @@
 // WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
 // edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
 // click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
-// table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up; the section's own table has no edit cap and nothing in it is
+// table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
+// and with the import dialog and the rename dialog open one real click on it stops the track once and leaves the
+// dialog open (it is a stop control: the stop layer mirrors it above a dialog); the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -90,6 +92,7 @@ let paletteRows = 0
 let addRows = 0
 let topRows = 0
 let toastRows = 0
+let dialogRows = 0
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
  *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
 async function realClick(p, expr) {
@@ -194,6 +197,43 @@ try {
             const toasts = await p.evaluate(`[...document.querySelectorAll('.ui-toast')].filter((x) => x.getBoundingClientRect().height > 0).length`)
             if (!up || toasts < 1) { failed++; lines.push(`RED  ${size.name} ${loc}  no pop-up was raised (${toasts} on screen)`) }
             else { await check('pop-ups up'); toastRows++ }
+            // ABOVE A DIALOG, LIKE STOP TX (the operator's ruling). With the import dialog open, and then the rename
+            // dialog, one REAL click where the ■ stop is drawn stops the track exactly once, and the dialog stays open:
+            // a dialog locks the page under it, so without the stop layer's mirror that click reaches nothing.
+            const stopsNow = () => p.evaluate('globalThis.__satStops ?? 0')
+            const stopBack = async () => { for (let i = 0; i < 40; i++) { if (await p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); return !!b && b.getBoundingClientRect().width > 0 })()`)) return true; await sleep(250) } return false }
+            const clickStop = async () => { const at = await p.evaluate(`(() => { const q = document.querySelector('.sats-track-stop').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`); for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 }); await sleep(400) }
+            const dialogUp = () => p.evaluate(`!!document.querySelector('[role="dialog"]')`)
+            const underDialog = async (name, open, shut) => {
+              if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen before the ${name} dialog`); return }
+              await open()
+              await sleep(500)
+              if (!(await dialogUp())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} dialog did not open`); return }
+              const n0 = await stopsNow()
+              await clickStop()
+              const got = (await stopsNow()) - n0
+              const still = await dialogUp()
+              if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, one real click on the ■ stop stopped the track ${got} times`) }
+              else if (!still) { failed++; lines.push(`RED  ${size.name} ${loc}  the click on the ■ stop closed the ${name} dialog`) }
+              else dialogRows++
+              await shut()
+              await sleep(300)
+            }
+            await underDialog(
+              'import',
+              () => p.evaluate(`(() => { const i = document.querySelector('input[data-board-import]'); const dt = new DataTransfer(); dt.items.add(new File(['not a board'], 'x.json', { type: 'application/json' })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1 })()`),
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Close|Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            await underDialog(
+              'rename',
+              async () => {
+                await realClick(p, `document.querySelector('.board-menu-btn')`)
+                await sleep(400)
+                await realClick(p, `[...document.querySelectorAll('[role="menuitem"]')].find((i) => /^Rename/.test(i.textContent))`)
+              },
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after the dialogs`) }
             const before = await p.evaluate('globalThis.__satStops ?? 0')
             await p.evaluate(`document.querySelector('.sats-track-stop').click(); 1`)
             await sleep(300)
@@ -222,6 +262,8 @@ try {
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
+console.log(`dialogs: the ■ stop clicked through a dialog ${dialogRows} times`)
+if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a dialog open') }
 if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }
 if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel was sent to the top edge of the Satellites board') }
 if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }

@@ -3544,6 +3544,11 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         <button
           // `sats-track-stop`: the section toolbar's and the probes' handle on the ■ stop (no look of its own off the board).
           className="sats-track-stop"
+          // A STOP CONTROL (the operator's ruling, 2026-11-28: "mirror it like Stop TX"): it is the only stop a running
+          // track has, so the stop layer mirrors it above any dialog or menu that covers it, and everything drawn over
+          // the screen keeps off it (components/StopLayer, features/txSurfaces). Its press stops the track and does
+          // nothing else: it keys nothing and starts nothing.
+          data-stop-control="sat-track-stop"
           onClick={disarmTrack}
           title={
             track.mode === 'rotor+doppler' || track.mode === 'rotor-only'
