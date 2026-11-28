@@ -1,7 +1,9 @@
 // FT'S RADIO LINE — the widget at the top of FT's head: BAND · TIER · DIAL · step ◀ ▶ · SPLIT · [spring] ·
 // DECODE TOOLS (depth, Rx Hz, Tx Hz, Decode) · STATION TOOLS (● Rec, Hound, the receive source, Spot). The
 // FT cockpit header's own controls, the same components with the same handlers, laid out as one line from
-// md and two below (cockpit-panes.css has no rule for it: it is a content widget, its own height).
+// md and two below (cockpit-panes.css has no rule for it: it is a content widget, its own height). At md More ▾
+// stands FIRST on the one row (it holds RIT and XIT there, toolHomes, and a row cut short must never take it), lit
+// with a dot while a clarifier it holds is on, and the dial carries a caption line that reads them.
 //
 // WHAT IT GUARANTEES
 //   · ITS HEIGHT DEPENDS ON THE FRAME'S WIDTH CLASS ALONE. Stop TX stands right under the head, so nothing
@@ -594,11 +596,6 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
     </div>
   )
   const tiers = <FtTierGroup tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
-  const dial = (
-    <div className="rl-dial">
-      <CockpitDial radio={radio} onSnap={frame.onSnap} onCommitDial={commitDial} digitTune wheelSensitivity={line.wheelSensitivity} />
-    </div>
-  )
   const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} clarifiers={homes.clarifiers === 'line'} />
   const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
   // A clarifier that is on, where its home is More ▾, lights a marker on the trigger, and the trigger's name and title
@@ -615,6 +612,19 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
       {clarWords.map((w) => <span key={w} className="sr-only">{w}</span>)}
     </span>
   ) : undefined
+  // Where the clarifiers live in More ▾ (md), the dial carries a caption line under its readout that reads the ones
+  // that are on ("RIT +120 · XIT -50"): drawn always, empty when both are off, so nothing moves when one comes on,
+  // and inside the row's height (the readout and the 11 px line stand in the 42 px row, measured).
+  const dial = (
+    <div className="rl-dial">
+      <CockpitDial radio={radio} onSnap={frame.onSnap} onCommitDial={commitDial} digitTune wheelSensitivity={line.wheelSensitivity} />
+      {homes.clarifiers === 'more' && (
+        <span className="rl-dial-clar mono">
+          {clarWords.map((w) => <span key={w} className="rl-dial-clar-item">{w}</span>)}
+        </span>
+      )}
+    </div>
+  )
   const moreMenu = more.length > 0 ? <MoreMenu badge={clarBadge} title={clarOn.length > 0 ? `${t('radioLine.more.title')} (${clarWords.join(', ')})` : undefined}>{more}</MoreMenu> : null
   return (
     <div ref={lineRef} className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
