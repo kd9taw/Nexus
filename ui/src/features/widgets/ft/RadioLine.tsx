@@ -452,8 +452,9 @@ const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
 const CLIP_SLACK_PX = 0.5
 
 /** Makes each control a row of the line clips `inert` while it is clipped (see the header). Only the
- *  controls this hook marked are ever unmarked. */
-function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
+ *  controls this hook marked are ever unmarked. The digital screens' line (components/digitalScreen) is the
+ *  same row with the same clip and takes it too. */
+export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
   useLayoutEffect(() => {
     const root = ref.current
     if (!root) return
@@ -477,13 +478,14 @@ function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
         }
       }
     }
-    const ro = new ResizeObserver(measure)
+    // A host with no ResizeObserver (a test page) still has the row's first reading and its content changes.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
     // The rows and each group in them: a row's width, or a group's (its words, the text size), moves the cut.
     const observe = () => {
-      ro.disconnect()
+      ro?.disconnect()
       for (const row of root.querySelectorAll<HTMLElement>(':scope > .rl-row')) {
-        ro.observe(row)
-        for (const child of row.children) ro.observe(child)
+        ro?.observe(row)
+        for (const child of row.children) ro?.observe(child)
       }
     }
     // What the row holds changing (a tool group arriving with a width class, a control redrawn): look again.
@@ -496,7 +498,7 @@ function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
     measure()
     return () => {
       mo.disconnect()
-      ro.disconnect()
+      ro?.disconnect()
       for (const el of marked) el.removeAttribute('inert')
     }
   }, [ref, drawn])

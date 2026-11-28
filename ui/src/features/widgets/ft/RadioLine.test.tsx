@@ -18,6 +18,7 @@ import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.te
 import { publishFtSlices } from '../../selfFed/ft'
 import { BOARD_TIERS, type BoardTier } from '../../boards/boardGrid'
 import { t } from '../../../i18n'
+import { DigitalLine } from '../../../components/digitalScreen'
 
 beforeEach(() => {
   localStorage.clear()
@@ -260,6 +261,26 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
       expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
       for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
       // The window widens (or the zoom drops): the row's resize gives every control back.
+      width = 10_000
+      act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+      for (const el of controls()) expect(reachable(el), el.outerHTML.slice(0, 80)).toBe(true)
+    })
+  }
+
+  // The digital screens' line (Tempo, RTTY, PSK, JTTY, SSTV, JS8, APRS) is the same row with the same clip: Tempo's
+  // XIT steps stood past a 780 px window's edge and Tab still reached them.
+  for (const tier of ['md', 'sm'] as const) {
+    it(`the digital screens' line (Tempo's) at ${tier}: the same, clipped controls inert and given back`, () => {
+      const buttons = (n: number, name: string) => [...Array(n)].map((_, i) => <button key={i} type="button">{`${name} ${i}`}</button>)
+      render(
+        <FrameInfoProvider value={{ tier, widgets: new Set(['radioLine']) }}>
+          <DigitalLine screen="tempo" band={buttons(2, 'band')} mode={buttons(2, 'mode')} dial={<input aria-label="dial" />} fields={buttons(4, 'XIT')} tools={buttons(3, 'tool')} />
+        </FrameInfoProvider>,
+      )
+      const all = controls()
+      expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
+      expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
+      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
       width = 10_000
       act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
       for (const el of controls()) expect(reachable(el), el.outerHTML.slice(0, 80)).toBe(true)
