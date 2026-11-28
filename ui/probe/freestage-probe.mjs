@@ -227,7 +227,10 @@ for (const screen of ['operate', 'rtty']) {
     if (!s.stageCaps || s.cockpitCaps) red(`${at}: stage edit layer wrong after an add ${JSON.stringify(s)}`)
     const tabs = await p.evaluate(`(() => { const n = document.querySelector('nav.shell-sections'); const b = [...(n?.querySelectorAll('.shell-section') ?? [])]; return { editingAttr: n?.hasAttribute('data-editing'), tabs: b.length, hidden: b.filter((x) => getComputedStyle(x).visibility === 'hidden').length, disabled: b.filter((x) => x.disabled).length, overBar: !!n?.parentElement?.querySelector('.shell-edit') } })()`)
     info(`${at}: section tabs while the STAGE is edited: ${JSON.stringify(tabs)}`)
-    if (tabs.hidden && !tabs.overBar) red(`${at}: section tabs hidden with nothing over them while the stage is edited ${JSON.stringify(tabs)}`)
+    // (No tab found is no pass: the row must have its tabs for this to say anything; and a tab hidden or disabled is a
+    // red whether or not a bar stands over it: a free board's bar is the stage's, never this row's.)
+    if (!tabs.tabs) red(`${at}: the case is vacuous: no section tab was found in the row ${JSON.stringify(tabs)}`)
+    if (tabs.hidden || tabs.disabled || tabs.overBar || tabs.editingAttr) red(`${at}: the cockpit's section tabs are hidden, disabled or under a bar while the stage is edited ${JSON.stringify(tabs)}`)
     const r = await p.menuItem('', 'Edit this board', '.shell-row .board-menu-btn')
     const which = 'cockpit'
     s = await st(); info(`${at}: after the ${which} Edit (${r}): ${JSON.stringify(s)}`)
@@ -289,6 +292,7 @@ for (const size of [BELOW_FLOOR, FLOOR]) {
     const mid2 = await lib()
     await p.push(KEYED)
     const undo2 = await p.evaluate(`${box}([...document.querySelectorAll('button')].find((b) => /^Undo/i.test(b.textContent.trim())))`)
+    if (!undo2) red(`${at}: the case is vacuous: no Undo on the delete's line to press on the air`)
     await p.click(undo2); await sleep(400)
     if ((await lib()) !== mid2) red(`${at}: a delete's Undo applied on the air`)
     await p.push(UNKEYED)

@@ -461,6 +461,7 @@ const MIGRATED = [
   // arrows and the ✕ are glyphs, each with its name in the catalogue.
   'components/boardEditSession.ts',
   'components/BoardEditBar.tsx',
+  'components/BoardWindow.tsx',
   'features/boards/BoardEditLayer.tsx',
   'features/boards/BoardPalette.tsx',
   'features/boards/BoardDividers.tsx',

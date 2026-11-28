@@ -4,6 +4,7 @@
 // above the transmit strip out of a head, and drops a widget bound to another home (features/boards/boardSchema).
 // Both rules read what the registry's entries declare (`head`, `homes`), and the boards an operator's own boards
 // are copied from are code: a factory board that the gate would rearrange is a build error, to be seen here.
+import { widgetAllowed } from '../boards/boardSchema'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../api', async (importOriginal) =>
@@ -78,6 +79,17 @@ describe('what the registry declares for the two rules', () => {
     }
     // Every widget of every factory head may stand there by the gate's own rule.
     for (const id of inHeads) expect(mayStandInHead(WIDGET_CATALOG.get(id)!), id).toBe(true)
+  })
+
+  it('four displays may stand on a free board (the waterfall, the RF scope, the large TX meters, the bar meters); the needle meter and the radio line may not', () => {
+    const free = (id: string) => widgetAllowed(WIDGET_CATALOG.get(id)!, 'free')
+    expect(['waterfall', 'rfScope', 'txMetersPane', 'meterBars'].map(free)).toEqual([true, true, true, true])
+    // Each reads and shows; none starts a transmission (and the sweep of every widget drawn alone, with no cockpit
+    // behind it, finds no transmit control in any of them: registry.test.tsx).
+    for (const id of ['waterfall', 'rfScope', 'txMetersPane', 'meterBars']) expect(WIDGET_CATALOG.get(id)!.transmits, id).toBe('never')
+    // The needle is Phone's and CW's alone (a free board can stand beside a digital cockpit); the radio line is its
+    // screen's.
+    expect(['meterNeedle', 'radioLine', 'radioHead', 'callRoster'].map(free)).toEqual([false, false, false, false])
   })
 
   it('`leads` is declared by the heavy widgets (the waterfall, the scopes, the Conditions map), and each already leads its stack on every factory board at every size', () => {

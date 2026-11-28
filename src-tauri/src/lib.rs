@@ -33263,6 +33263,10 @@ async fn open_panel_window(
         "sstvviewer" => "Nexus — SSTV picture".to_string(),
         "bandmapPhone" => "Nexus — Band map (Phone)".to_string(),
         "bandmapCw" => "Nexus — Band map (CW)".to_string(),
+        // A free board in a window of its own: its panel name is `board` and the board's id written
+        // in letters and digits (ui/src/features/boards/boardWindowName.ts). The board's own name
+        // is in the window's head; the title bar says what kind of window it is.
+        board if board.starts_with("board") => "Nexus — Board".to_string(),
         other => format!("Nexus — {other}"),
     };
     let is_bandmap = slug == "bandmapPhone" || slug == "bandmapCw";

@@ -35,7 +35,9 @@ import { pushToast } from '../toast'
 import { copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
 import { BOARD_NAME_MAX, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLibrary } from '../features/boards/boardStore'
-import type { HomeId } from '../features/boards/homes'
+import { FREE_HOME_ID, type HomeId } from '../features/boards/homes'
+import { boardWindowPanel } from '../features/boards/boardWindowName'
+import { openPanelWindow } from '../api'
 import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useBoardLibrary, useLastOwnBoard } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { placeLock, type BoardLock } from '../features/widgets/boardLocks'
@@ -248,6 +250,11 @@ export function BoardControl({
             separatorBefore: true,
           } satisfies MenuEntry,
         ]
+      : []),
+    // A free board of the operator's own opens in a window of its own (features/boards/boardWindowName): a window
+    // with no transmit strip and no dock, whose place and size the shell keeps.
+    ...(home === FREE_HOME_ID && ownOnScreen && boardWindowPanel(ownOnScreen.id) != null
+      ? [{ label: t('boards.menu.openWindow'), hint: t('boards.menu.openWindow.hint'), onSelect: () => void openPanelWindow(boardWindowPanel(ownOnScreen.id)!).catch(() => pushToast(t('boards.toast.windowFailed'), 'error')) } satisfies MenuEntry]
       : []),
     {
       label: t('boards.menu.restore'),

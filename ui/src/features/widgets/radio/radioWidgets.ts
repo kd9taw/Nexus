@@ -28,7 +28,7 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
 
 export const RADIO_WIDGETS = [
   { id: 'meterNeedle', title: () => t('radioWidgets.needle.title'), role: 'content', minWidthEm: 25, usefulWidthEm: 32, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: MeterNeedleWidget, head: true },
-  { id: 'meterBars', title: () => t('radioWidgets.meters.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 40, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: MeterBarsWidget, head: true },
+  { id: 'meterBars', title: () => t('radioWidgets.meters.title'), role: 'content', minWidthEm: 16, usefulWidthEm: 40, frames: ['phone', 'cw', 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: MeterBarsWidget, head: true },
   { id: 'filterShape', title: () => t('radioWidgets.filter.title'), role: 'content', minWidthEm: 12, usefulWidthEm: 20, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: FilterShapeWidget },
   { id: 'bandPlan', title: () => t('radioWidgets.plan.title'), role: 'content', minWidthEm: 20, usefulWidthEm: 48, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: BandPlanWidget },
   { id: 'bandGrid', title: () => t('radioWidgets.bands.title'), role: 'content', minWidthEm: 12, usefulWidthEm: 20, frames: ['phone', 'cw'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: framePane('bandGrid'), ownFrame: true, head: true },

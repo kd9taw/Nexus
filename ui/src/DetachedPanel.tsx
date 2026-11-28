@@ -119,6 +119,8 @@ import { OPERATE_PANELS, usePanelLayout } from './features/panelState'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
+import { boardOfWindowPanel } from './features/boards/boardWindowName'
+import { BoardWindow } from './components/BoardWindow'
 import { stageAppWidgetData } from './features/widgets/appLent'
 import { ShellSlotHost } from './shell/shellSlots'
 import { surfaceGet, surfaceSet } from './features/windowScope'
@@ -861,6 +863,16 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     )
   }
 
+  // A FREE BOARD'S OWN WINDOW (components/BoardWindow): the board named by the window, from the library's free home,
+  // over what this window lends the shared panels (above). No transmit strip, no dock.
+  const windowBoard = boardOfWindowPanel(panel)
+  if (windowBoard != null) {
+    return (
+      <DetachedShell className="board-window-app">
+        <BoardWindow boardId={windowBoard} />
+      </DetachedShell>
+    )
+  }
   if (panel === 'connect') {
     // THE DASHBOARD WINDOW: the clock and space-weather bar across the top, the
     // station from the shared snapshot and the indices from this window's own propagation poll

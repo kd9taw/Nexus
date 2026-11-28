@@ -13,7 +13,10 @@
 //       panel a cockpit hands over;
 //   (d) a row clicked adds its panel to the board; Done leaves edit mode and the board keeps it;
 //   (e) Esc with the palette open halts exactly once, as everywhere, and closes the palette;
-//   (f) the screen's own stock board is one click away again, and the board made is still in the list.
+//   (f) the screen's own stock board is one click away again, and the board made is still in the list;
+//   (g) IN A WINDOW OF ITS OWN (the window's address, the same library) the board is drawn in a bare free frame, the
+//       window holds no transmit control at all, Edit begins edit mode in the window's head, Esc on a panel there asks
+//       for exactly what Esc asks for in that window outside edit mode, and on the air the editor is paused.
 //
 // THE CONTROL, run every time: a sender's row planted into the palette's list must be caught by (c).
 //
@@ -91,6 +94,7 @@ const red = (line) => { reds.push(line); console.log('RED ' + line) }
 let never = 0
 let control = null
 let contentRows = 0
+let windowRows = 0
 
 async function openPage(size) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
@@ -210,6 +214,41 @@ for (const size of SIZES) {
     const names = await p.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? '')`)
     if (!names.some((n) => /New board|Blank|board/i.test(n) && n.includes('Your board'))) red(`${at}: the board made is not in the Boards list: ${names.join(' | ').slice(0, 200)}`)
     await p.key('Escape', 'Escape', 27)
+    // (g) THE BOARD IN A WINDOW OF ITS OWN: the same page taken to the window's address (the library is the same one).
+    {
+      const id = await p.evaluate(`import('/src/features/widgets/boardHost.ts').then((m) => (m.boardLibraryState().library.homes.free?.boards ?? []).find((b) => JSON.stringify(b).includes(${JSON.stringify(row.widget)}))?.id ?? null)`)
+      const name = id ? await p.evaluate(`import('/src/features/boards/boardWindowName.ts').then((m) => m.boardWindowPanel(${JSON.stringify(id)}))`) : null
+      if (!name) red(`${at}: the board made has no window name (id "${id}")`)
+      else {
+        await p.call('Page.navigate', { url: `${origin}/?panel=${name}` })
+        let drew = false
+        for (let i = 0; i < 120 && !drew; i++) { await sleep(250); drew = await p.evaluate(`!!document.querySelector('.board-window .board-frame .board-widget')`).catch(() => false) }
+        if (!drew) red(`${at}: the board's own window (?panel=${name}) never drew the board`)
+        else {
+          await sleep(1200)
+          const w = await p.evaluate(`(() => { const f = document.querySelector('.board-window .board-frame'); return { kind: f.getAttribute('data-frame-kind'), kids: [...f.children].map((k) => k.className.split(' ')[0]), widgets: [...f.querySelectorAll('.board-widget')].map((x) => x.dataset.widget), tx: document.querySelectorAll('.cockpit-txstrip, .cockpit-txdock, .op-btn, .board-head, [data-stop-control]').length, buttons: [...document.querySelectorAll('.board-window-head button')].map((b) => b.textContent.trim()) } })()`)
+          if (w.kind !== 'free' || w.kids.join() !== 'board-canvas' || !w.widgets.includes(row.widget)) red(`${at}: the board's window does not draw the board in a bare free frame: ${JSON.stringify(w)}`)
+          if (w.tx) red(`${at}: the board's window holds ${w.tx} transmit controls or frame parts`)
+          // Esc in the window: what it asks for before edit mode, and with the keyboard on a panel in edit mode.
+          const escAsks = async () => { const a = await p.evaluate('globalThis.__stops()'); await p.key('Escape', 'Escape', 27); const b = await p.evaluate('globalThis.__stops()'); return JSON.stringify(Object.keys({ ...a, ...b }).map((k) => [k, (b[k] ?? 0) - (a[k] ?? 0)]).filter(([, v]) => v)) }
+          const plain = await escAsks()
+          await p.click(await p.evaluate(`${box}(document.querySelector('.board-window-head button'))`))
+          const ed = await p.evaluate(`({ caps: document.querySelectorAll('.board-window .board-edit-cap').length, bar: !!document.querySelector('.board-window-head .shell-edit') })`)
+          if (!ed.caps || !ed.bar) red(`${at}: Edit in the board's window did not begin edit mode: ${JSON.stringify(ed)}`)
+          await p.evaluate(`document.querySelector('.board-window .board-edit-cap')?.focus(); 1`)
+          const inEdit = await escAsks()
+          if (inEdit !== plain) red(`${at}: in the board's window Esc on a panel asked for ${inEdit}, and before edit mode for ${plain}`)
+          // On the air: the editor pauses, nothing is offered.
+          await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
+          await sleep(500)
+          const air = await p.evaluate(`({ paused: document.querySelector('.board-window-head .shell-edit')?.hasAttribute('data-paused'), x: document.querySelectorAll('.board-window .board-edit-cap button').length })`)
+          if (!air.paused || air.x) red(`${at}: on the air the board window's editor is not paused: ${JSON.stringify(air)}`)
+          await p.evaluate('globalThis.__push({ transmitting: false, txEnabled: false })')
+          windowRows++
+          if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `boardwindow-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
+        }
+      }
+    }
     console.log(`${at}: own free board made, edited (${listed.length} panels offered, ${bad.length ? `${bad.length} FORBIDDEN` : 'none forbidden'}), "${row.widget}" added, stock board back`)
   } finally {
     await p.close()
@@ -224,6 +263,7 @@ void sleep2
 console.log(`\n${rows} rows, ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`freeboard: ${never} screens never drew`); process.exit(2) }
 if (rows > 0 && contentRows === 0) { reds.push('the case is vacuous: no board with panels on it was checked for transmit controls'); console.log('RED ' + reds.at(-1)) }
+if (rows > 0 && windowRows === 0) { reds.push('the case is vacuous: no board was drawn in a window of its own'); console.log('RED ' + reds.at(-1)) }
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
 if (reds.length || control !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
 console.log('freeboard: PASS — a free board of the operator’s own is made, shown in a bare free frame, edited in Conditions’ own bar, offered no sender and no cockpit’s panel, keeps what is added, and Esc still halts')
