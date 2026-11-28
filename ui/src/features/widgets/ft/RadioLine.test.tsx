@@ -220,3 +220,62 @@ describe('the handlers are the frame’s, and nothing comes and goes with the ra
     fireEvent.click(within(lineEl()).getByRole('button', { name: 'FT4' }))
   })
 })
+
+describe('a control the row clips is out of the keyboard’s reach while it is clipped', () => {
+  // jsdom has no layout: the row is `width` px wide and its controls stand 40 px apart, 30 px each, in document
+  // order, so the ones past the row's right end are the ones its clip (contract 1) cuts.
+  const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
+  let width = 300
+  let observers: ResizeObserverCallback[] = []
+  beforeEach(() => {
+    width = 300
+    observers = []
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push(cb)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rect = (left: number, right: number) => ({ left, right, width: right - left, top: 0, bottom: 30, height: 30, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
+      if (this.classList.contains('rl-row')) return rect(0, width)
+      const row = this.closest('.rl-row')
+      const i = row ? [...row.querySelectorAll(FOCUSABLE)].indexOf(this) : -1
+      return i < 0 ? rect(0, 0) : rect(i * 40, i * 40 + 30)
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const controls = () => [...lineEl().querySelectorAll<HTMLElement>(`.rl-row :is(${FOCUSABLE})`)]
+  const clipped = (el: HTMLElement) => el.getBoundingClientRect().right > (el.closest('.rl-row') as HTMLElement).getBoundingClientRect().right
+  const reachable = (el: HTMLElement) => el.closest('[inert]') == null
+
+  for (const tier of ['md', 'sm'] as const) {
+    it(`at ${tier}: every clipped control is inert, every one in view is not; a wider row gives them back`, () => {
+      line(tier)
+      const all = controls()
+      expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
+      expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
+      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+      // The window widens (or the zoom drops): the row's resize gives every control back.
+      width = 10_000
+      act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+      for (const el of controls()) expect(reachable(el), el.outerHTML.slice(0, 80)).toBe(true)
+    })
+  }
+
+  it('SPLIT keeps its handlers: in view, − and + still move the offset', () => {
+    width = 10_000
+    line('md')
+    const minus = within(lineEl()).getAllByRole('button', { name: '−' }).find((b) => b.classList.contains('ph-split-step'))!
+    expect(reachable(minus)).toBe(true)
+    const amt = lineEl().querySelector('.ph-split-amt')!
+    const before = amt.textContent
+    act(() => {
+      fireEvent.click(minus)
+    })
+    expect(amt.textContent).not.toBe(before)
+  })
+})
