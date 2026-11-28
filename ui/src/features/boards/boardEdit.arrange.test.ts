@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BOARD_TIERS, MAX_COLS, cellRole, layoutFits, rowCount, type BoardLayout, type BoardTier } from './boardGrid'
+import { BOARD_TIERS, MAX_COLS, cellRole, layoutFits, resolveLayout, rowCount, type BoardLayout, type BoardTier } from './boardGrid'
 import { boardCatalog, coerceBoard, sizingOf, widgetsOf, type Board } from './boardSchema'
 import {
   GUIDE_UNITS,
@@ -315,11 +315,17 @@ describe('the screen’s own table (`fixed`) stays where it is', () => {
     // of a running track) below the fold of a short window.
     expect(moveWidget(two(), F2, { to: 'edge', side: 'top' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
     expect(moveWidget(two(), F1, { to: 'edge', side: 'top' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
-    // Every other edge is a place: the table is still in the top row after each.
-    for (const side of ['left', 'right', 'bottom'] as const) {
+    // NOR TO ITS LEFT. A narrow window draws a board's columns merged, the left column's panels first: a panel to the
+    // table's left in the top row is ABOVE it there. So the left edge and the left half of the table's column are
+    // refused like the top.
+    expect(moveWidget(two(), F2, { to: 'edge', side: 'left' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    expect(moveWidget(two(), F2, { to: 'split', anchor: 'table', side: 'left' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    // The right and the foot are places: the table is still first, top-left, after each.
+    for (const side of ['right', 'bottom'] as const) {
       const res = moveWidget(two(), F2, { to: 'edge', side }, fctx, 'xs')
       if (!res.ok) throw new Error(`${side}: ${res.reason}`)
-      expect(res.board.layouts.xs!.cells.find((c) => c.items.some((i) => i.widget === 'table'))!.y, side).toBe(0)
+      const at = res.board.layouts.xs!.cells.find((c) => c.items.some((i) => i.widget === 'table'))!
+      expect([at.x, at.y], side).toEqual([0, 0])
     }
     // …and a board that already has something above it (stored before this rule) is not made worse or kept that way
     // by an edit: any edit of it that leaves the table low is refused.
@@ -330,6 +336,24 @@ describe('the screen’s own table (`fixed`) stays where it is', () => {
     const mended = removeWidget(low, F1, fctx)
     if (!mended.ok) throw new Error(mended.reason)
     expect(mended.board.layouts.xs!.cells.find((c) => c.items.some((i) => i.widget === 'table'))!.y).toBe(0)
+  })
+
+  it('AS DRAWN, at any width: a board the editor made has the table first, top-left, however its columns are merged', () => {
+    // Three panels beside the table and one under it, then every edit the editor accepts that adds a place.
+    let b = sect([{ x: 0, y: 0, items: [{ widget: 'table' }] }, { x: 1, y: 0, items: [{ widget: F1 }] }, { x: 2, y: 0, items: [{ widget: F2 }] }], 3)
+    for (const [key, target] of [[F2, { to: 'edge', side: 'bottom' }], [F1, { to: 'edge', side: 'right' }], [F2, { to: 'split', anchor: 'table', side: 'right' }]] as const) {
+      const res = moveWidget(b, key, target, fctx, 'xs')
+      if (res.ok) b = res.board
+    }
+    const sizing = sizingOf(FIXED)
+    for (const tier of BOARD_TIERS) {
+      for (const widthPx of [240, 320, 420, 600, 780, 1100, 1500, 2400]) {
+        const drawn = resolveLayout(b.layouts, { tier, width: widthPx, fontPx: 13 }, sizing)
+        const at = drawn.cells.find((c) => c.items.some((i) => i.widget === 'table'))!
+        expect([at.x, at.y], `${tier} at ${widthPx} px`).toEqual([0, 0])
+        expect(at.items.map((i) => i.widget), `${tier} at ${widthPx} px`).toEqual(['table'])
+      }
+    }
   })
 
   it('a panel added where the table’s cell would have taken it gets a column of its own: the table stays alone and first in its cell', () => {

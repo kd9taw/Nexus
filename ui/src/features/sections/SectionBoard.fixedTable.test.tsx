@@ -134,7 +134,14 @@ describe('every Satellites board holds the section’s own table', () => {
     store(low)
     expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board')).not.toBe('low')
     expect(container.querySelectorAll('.section-board .sats-track-stop').length).toBe(1)
-    // Beside it and under it is fine.
+    // …nor one with a panel to the table's LEFT in the top row: a narrow window merges the columns, the left one's
+    // panels first, and that panel is then above the table. The whole reviewer's case: four columns, the table last.
+    for (const [id, cols] of [['left', ['clock', LEAD]], ['four', ['clock', 'contests', 'bandTiles', LEAD]]] as const) {
+      store({ v: 1, id, name: id, frame: 'free', layouts: { xl: { cols: cols.length, cells: cols.map((w, x) => cell(x, 0, w)) } } } as unknown as Board)
+      expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board'), id).not.toBe(id)
+      expect(container.querySelector('.section-board .board-widget')?.getAttribute('data-widget'), `${id}: the table is not the first panel drawn`).toBe(LEAD)
+    }
+    // To its right and under it is fine.
     const fine = { v: 1, id: 'fine', name: 'Fine', frame: 'free', layouts: { xl: { cols: 2, cells: [cell(0, 0, LEAD), cell(1, 0, 'clock'), cell(0, 1, 'contests')] } } } as unknown as Board
     store(fine)
     expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board')).toBe('fine')

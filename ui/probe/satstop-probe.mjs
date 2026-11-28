@@ -166,16 +166,18 @@ try {
             }
             await sleep(300)
             if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette did not close`) }
-            // NOTHING GOES ABOVE THE TABLE. Two panels are sent to the board's top edge, as a drop on that edge sends
-            // them (the editor's own move, at the size on screen). Whatever the editor answers, no panel may stand above
-            // the table afterwards, and the ■ stop is read as it is, WITHOUT scrolling: every row above the table would
-            // push its toolbar down, below the fold of a short window.
-            const tops = await p.evaluate(`import('/src/features/boards/boardEditMode.ts').then((m) => { const api = m.currentBoardEdit(); const tier = document.querySelector('.section-board .board-canvas')?.getAttribute('data-edit-tier'); const keys = [...document.querySelectorAll('.section-board .board-edit-cap[data-edit-item]')].map((c) => c.getAttribute('data-edit-item')).slice(0, 2); if (!api || !tier) return null; return { keys, moved: keys.map((key) => api.move({ kind: 'panel', key }, { to: 'edge', side: 'top' }, { region: 'canvas', tier })) } })`)
+            // NOTHING GOES ABOVE THE TABLE, OR TO ITS LEFT. Two panels are each sent to the board's top edge, to its left
+            // edge and to the left half of the table's own column, as a drop there sends them (the editor's own move, at
+            // the size on screen). Whatever the editor answers, no panel may stand above the table afterwards AS DRAWN (a
+            // narrow window merges columns, the left one's panels first, so a panel to its left is above it there), and
+            // the ■ stop is read as it is, WITHOUT scrolling: every row above the table would push its toolbar down,
+            // below the fold of a short window.
+            const tops = await p.evaluate(`import('/src/features/boards/boardEditMode.ts').then((m) => { const api = m.currentBoardEdit(); const tier = document.querySelector('.section-board .board-canvas')?.getAttribute('data-edit-tier'); const keys = [...document.querySelectorAll('.section-board .board-edit-cap[data-edit-item]')].map((c) => c.getAttribute('data-edit-item')).slice(0, 2); if (!api || !tier) return null; const table = document.querySelector('.section-board .board-widget[data-widget="satSchedule"]')?.getAttribute('data-item'); const at = { region: 'canvas', tier }; return { keys, moved: keys.flatMap((key) => [{ to: 'edge', side: 'top' }, { to: 'edge', side: 'left' }, { to: 'split', anchor: table, side: 'left' }].map((target) => api.move({ kind: 'panel', key }, target, at))) } })`)
             await sleep(500)
             if (!tops || tops.keys.length === 0) { failed++; lines.push(`RED  ${size.name} ${loc}  no panel to send to the top edge ${JSON.stringify(tops)}`) }
             else {
               const above = await p.evaluate(`(() => { const t = document.querySelector('.section-board .board-widget[data-widget="satSchedule"]')?.getBoundingClientRect(); if (!t) return ['no table']; return [...document.querySelectorAll('.section-board .board-widget')].filter((w) => w.dataset.widget !== 'satSchedule' && w.getBoundingClientRect().height > 0 && w.getBoundingClientRect().bottom <= t.top + 1).map((w) => w.dataset.widget) })()`)
-              if (above.length) { failed++; lines.push(`RED  ${size.name} ${loc}  after two drops on the top edge these stand above the Satellites table: ${above.join(', ')} (the editor answered ${JSON.stringify(tops.moved)})`) }
+              if (above.length) { failed++; lines.push(`RED  ${size.name} ${loc}  after drops on the top edge, the left edge and the table's left half these stand above the Satellites table: ${above.join(', ')} (the editor answered ${JSON.stringify(tops.moved)})`) }
               await check('top-edge drops')
               topRows++
             }

@@ -200,11 +200,13 @@ function gated(board: Board, ctx: EditContext, before: Board): EditResult {
   if (!res.ok) return { ok: false, reason: 'unknown' }
   const next = { ...res.board, id: before.id }
   if (JSON.stringify(next) === JSON.stringify(before)) return { ok: false, reason: 'unchanged' }
-  // THE SCREEN'S OWN TABLE STAYS IN THE TOP ROW (`fixed`). Whatever the edit was (a row across the top is the plain
-  // case), an answer that leaves anything above the table is refused: the table's toolbar holds live controls, and
-  // every row above it pushes them down, below the fold of a short window.
+  // THE SCREEN'S OWN TABLE STAYS FIRST, TOP-LEFT (`fixed`). Whatever the edit was (a row across the top, a column at
+  // the left, half of the table's own column), an answer that leaves anything above the table or to its left is
+  // refused. The table's toolbar holds live controls: a row above it pushes them down, below the fold of a short
+  // window, and so does a column to its left wherever the canvas is too narrow for the board's columns and draws
+  // them merged, the left one's panels first (boardSchema `standsAloneAtEverySize`, the rule the screen draws by).
   for (const t of BOARD_TIERS) {
-    if ((next.layouts[t]?.cells ?? []).some((c) => c.y > 0 && c.items.some((i) => ctx.catalog.get(i.widget)?.fixed === true))) return { ok: false, reason: 'permanent' }
+    if ((next.layouts[t]?.cells ?? []).some((c) => (c.y > 0 || c.x > 0) && c.items.some((i) => ctx.catalog.get(i.widget)?.fixed === true))) return { ok: false, reason: 'permanent' }
   }
   // The window in hand: no panel under its minimum that was not under it before (see the header).
   if (ctx.canvas) {
