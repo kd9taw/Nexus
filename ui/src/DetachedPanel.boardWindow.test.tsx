@@ -37,10 +37,12 @@ vi.mock('./api', async (importOriginal) => {
     getBandPlan: vi.fn(async () => []),
     getNeedAlerts: vi.fn(async () => []),
     getWindowBehind: vi.fn(async () => ({ supported: false, on: false })),
+    haltTx: vi.fn(async () => null),
   }
 })
 
 import { DetachedPanel } from './DetachedPanel'
+import * as api from './api'
 import { __resetBoardEditForTests, boardEditPlace } from './components/boardEditSession'
 import { resetBoards } from './components/ownBoard.testkit'
 import { copyOf } from './features/boards/boardLibrary'
@@ -121,5 +123,34 @@ describe('a free board’s own window, from the window’s root', () => {
     push({ rigKeyed: false })
     expect(container.querySelector('.board-window-head .shell-edit')?.hasAttribute('data-paused')).toBe(false)
     expect(container.querySelectorAll('.board-edit-cap .be-x:not(.be-gear)').length).toBe(DISPLAYS.length)
+  })
+
+  it('Esc typed in the window stops the transmitter, once a press, in edit mode and out of it, wherever the keyboard is', async () => {
+    const id = made()
+    const { container } = render(<DetachedPanel panel={boardWindowPanel(id)!} />)
+    await waitFor(() => expect(container.querySelector('.board-window .board-frame')).not.toBeNull())
+    const halts = () => vi.mocked(api.haltTx).mock.calls.length
+    const esc = (on: Element) => act(() => void fireEvent.keyDown(on, { key: 'Escape' }))
+    vi.mocked(api.haltTx).mockClear()
+    // Keyed, not editing: on the page and on the window's own button.
+    push({ transmitting: true })
+    esc(document.body)
+    expect(halts(), 'Esc on the page, keyed').toBe(1)
+    esc(screen.getByRole('button', { name: 'Edit board' }))
+    expect(halts(), 'Esc on the Edit button, keyed').toBe(2)
+    // In edit mode, on a panel's cap and on the edit bar; then keyed again with the editor paused.
+    push({ transmitting: false })
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Edit board' })))
+    expect(boardEditPlace()).toBe(windowPlace(id))
+    esc(container.querySelector('.board-edit-cap')!)
+    expect(halts(), 'Esc on a panel being edited').toBe(3)
+    esc(container.querySelector('.board-window-head .shell-edit')!)
+    expect(halts(), 'Esc on the edit bar').toBe(4)
+    push({ transmitting: true })
+    esc(container.querySelector('.board-edit-cap')!)
+    expect(halts(), 'Esc on a panel, keyed, the editor paused').toBe(5)
+    // Any other key stops nothing.
+    act(() => void fireEvent.keyDown(document.body, { key: 'Enter' }))
+    expect(halts()).toBe(5)
   })
 })

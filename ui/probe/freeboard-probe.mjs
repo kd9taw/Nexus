@@ -16,7 +16,8 @@
 //   (f) the screen's own stock board is one click away again, and the board made is still in the list;
 //   (g) IN A WINDOW OF ITS OWN (the window's address, the same library) the board is drawn in a bare free frame, the
 //       window holds no transmit control at all, Edit begins edit mode in the window's head, Esc on a panel there asks
-//       for exactly what Esc asks for in that window outside edit mode, and on the air the editor is paused.
+//       for exactly what Esc asks for in that window outside edit mode, which is the station's halt, once a press
+//       (keyed too, on a panel and on the page), and on the air the editor is paused.
 //   (h) IN ITS WINDOW EVERY PANEL DRAWS WHAT IT DRAWS ON CONDITIONS: a board of the four display panels and the clock
 //       is measured panel by panel (elements and canvases) in both places; none is an empty box in the window.
 //
@@ -99,6 +100,7 @@ let contentRows = 0
 let windowRows = 0
 // (h)'s board: the four display panels a free board may hold and the clock, one tier's layout at every size.
 let drawnRows = 0
+let escRows = 0
 const DISPLAY_PANELS = ['waterfall', 'meterBars', 'txMetersPane', 'rfScope', 'clock']
 const DISPLAY_LAYOUT = { cols: 2, cells: DISPLAY_PANELS.map((w, i) => ({ x: i % 2, y: Math.floor(i / 2), w: 1, h: 1, items: [{ key: w, widget: w }] })) }
 const DISPLAY_BOARD = { v: 1, id: 'probe-displays', name: 'Displays', frame: 'free', layouts: { xs: DISPLAY_LAYOUT, sm: DISPLAY_LAYOUT, md: DISPLAY_LAYOUT, lg: DISPLAY_LAYOUT, xl: DISPLAY_LAYOUT } }
@@ -247,11 +249,22 @@ for (const size of SIZES) {
           await p.evaluate(`document.querySelector('.board-window .board-edit-cap')?.focus(); 1`)
           const inEdit = await escAsks()
           if (inEdit !== plain) red(`${at}: in the board's window Esc on a panel asked for ${inEdit}, and before edit mode for ${plain}`)
+          // …and what it asks for is the station's halt, once a press, as the main window's Esc does (e).
+          const ONE_HALT = JSON.stringify([['haltTx', 1]])
+          if (plain !== ONE_HALT) red(`${at}: Esc in the board's window, not editing, asked for ${plain}, not one halt`)
+          if (inEdit !== ONE_HALT) red(`${at}: Esc on a panel being edited in the board's window asked for ${inEdit}, not one halt`)
           // On the air: the editor pauses, nothing is offered.
           await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
           await sleep(500)
           const air = await p.evaluate(`({ paused: document.querySelector('.board-window-head .shell-edit')?.hasAttribute('data-paused'), x: document.querySelectorAll('.board-window .board-edit-cap button').length })`)
           if (!air.paused || air.x) red(`${at}: on the air the board window's editor is not paused: ${JSON.stringify(air)}`)
+          // Keyed, with the keyboard on a panel of the paused editor and then on the page: one halt a press.
+          await p.evaluate(`document.querySelector('.board-window .board-edit-cap')?.focus(); 1`)
+          const keyedOnPanel = await escAsks()
+          await p.evaluate(`document.activeElement?.blur(); 1`)
+          const keyedOnPage = await escAsks()
+          if (keyedOnPanel !== ONE_HALT || keyedOnPage !== ONE_HALT) red(`${at}: keyed, Esc in the board's window asked for ${keyedOnPanel} on a panel and ${keyedOnPage} on the page, not one halt each`)
+          else escRows++
           await p.evaluate('globalThis.__push({ transmitting: false, txEnabled: false })')
           windowRows++
           if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `boardwindow-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
@@ -303,6 +316,7 @@ console.log(`\n${rows} rows, ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`freeboard: ${never} screens never drew`); process.exit(2) }
 if (rows > 0 && contentRows === 0) { reds.push('the case is vacuous: no board with panels on it was checked for transmit controls'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && drawnRows === 0) { reds.push('the case is vacuous: no panel was measured in a board window against what it draws on Conditions'); console.log('RED ' + reds.at(-1)) }
+if (rows > 0 && escRows === 0) { reds.push('the case is vacuous: Esc was never pressed in a keyed board window'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && windowRows === 0) { reds.push('the case is vacuous: no board was drawn in a window of its own'); console.log('RED ' + reds.at(-1)) }
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
 if (reds.length || control !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }

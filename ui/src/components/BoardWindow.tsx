@@ -11,6 +11,8 @@
 //   · IT IS EDITED IN PLACE, under the same rules as anywhere: the window's place is the board's own
 //     (features/boards/boardStore `windowPlace`), the edit bar stands in the window's head, and nothing is applied
 //     while the radio is on the air (the window's root says when it is: features/widgets/boardLocks).
+//   · ESC IN THE WINDOW STOPS THE TRANSMITTER, as on every screen: the window's root listens (DetachedPanel,
+//     useEscStop), in edit mode and out of it. Nothing here takes the key away from it.
 //   · THE WINDOW'S PLACE AND SIZE ARE THE SHELL'S: kept under the window's name and put back on a monitor that is
 //     present when it opens. Nothing of them is in the board.
 import { useEffect, useRef } from 'react'

@@ -252,7 +252,8 @@ function DetachedShell({ className, children }: { className?: string; children?:
   )
 }
 
-/** The pop-outs a contest is worked from, where Esc is the station's stop (DetachedPanelBody). */
+/** The pop-outs a contest is worked from, where Esc is the station's stop (DetachedPanelBody). A board's own window
+ *  is one more, by its name (features/boards/boardWindowName), not by this list. */
 const CONTEST_ESC_STOP_PANELS = new Set(['contestlog', 'contestscreen', 'fieldday', 'fdclub', 'bandmapCw', 'bandmapPhone'])
 
 function DetachedPanelBody({ panel }: { panel: string }) {
@@ -467,7 +468,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // screen sends (`halt_tx`, which cuts the CW keyer, a voice message and every other over), on the
   // shared capture listener, so no box, pick list or dialog here can swallow it, and Esc's own meaning
   // in the window (the Logger window's clear, a dialog's close) still happens on the same press.
-  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel), () => {
+  // A FREE BOARD'S OWN WINDOW IS ONE OF THEM (operator, 2026-11-28): the same board on Conditions halts on Esc, and a
+  // board left up on a second monitor is where the keyboard often is. In edit mode too: the editor's own Esc (cancel
+  // a move, close the palette) happens on the same press and never takes the stop's place.
+  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel) || boardOfWindowPanel(panel) != null, () => {
     void withErrorToast(() => haltTx(), t('shell.halt.failed')).then((s) => s && setSnap(s))
   })
 
