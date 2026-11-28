@@ -307,15 +307,67 @@ describe('what parks at a frame’s foot, and the head above the strip resting t
     expect(document.querySelector<HTMLElement>('.outer-main')!.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
   })
 
-  it('…and the control: a focus a pointer press gave moves nothing (the press reveals what it pressed)', () => {
+  it('…and the frame is not scrolled where it COULD be: it scrolls, and the field stands below its foot too', () => {
     frameH = 900
-    render(<BoardFrame frame="cw" dock={logDock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
-      strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} />)
+    sheet!.textContent += ' .board-frame, .outer-main { overflow-y: auto }'
+    render(<main className="outer-main"><BoardFrame frame="cw" dock={logDock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+      strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} /></main>)
+    columnStubs()
+    // The frame (and the <main> round it) as scrollers with range, the frame 50–450 rendered: the field's foot (455) is
+    // past it, so a reveal that walked on past the dock would scroll it.
+    const ch = vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!.get!).getMockImplementation()!
+    vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('board-frame') || this.classList.contains('outer-main') ? 400 / ZOOM : ch.call(this)
+    })
+    const sh = vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight')!.get!).getMockImplementation()!
+    vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('board-frame') || this.classList.contains('outer-main') ? 3000 : sh.call(this)
+    })
+    focusPlain(document.querySelector<HTMLElement>('.dock-notes')!)
+    expect(document.querySelector<HTMLElement>('.dock-log')!.scrollTop).toBeCloseTo((455 - 432) / ZOOM, 3)
+    expect(frame().scrollTop, 'the frame scrolled').toBe(0)
+    expect(document.querySelector<HTMLElement>('.outer-main')!.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
+  })
+
+  // A FOCUS RIGHT AFTER A PRESS (clicking Log, then the screen focusing the call field again) waits out a double click's
+  // second press, as revealAfterPress does, and then reveals, unless the operator scrolled in the gap.
+  const pressThenFocus = (pressOn: Element) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     columnStubs()
     const notes = document.querySelector<HTMLElement>('.dock-notes')!
-    notes.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    pressOn.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     focusPlain(notes)
-    expect(document.querySelector<HTMLElement>('.dock-log')!.scrollTop).toBe(0)
+  }
+  const column = () => document.querySelector<HTMLElement>('.dock-log')!
+  const cwFrame = (outside = false) => render(<>{outside && <header className="top-bar"><button type="button">bar</button></header>}<BoardFrame frame="cw" dock={logDock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+    strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} /></>)
+  afterEach(() => vi.useRealTimers())
+
+  it('a focus a pointer press gave moves nothing at once, and is revealed once a double click’s second press can no longer come', () => {
+    frameH = 900
+    cwFrame()
+    pressThenFocus(document.querySelector('.dock-notes')!)
+    expect(column().scrollTop, 'moved before a second press could land').toBe(0)
+    vi.advanceTimersByTime(600)
+    expect(column().scrollTop).toBeCloseTo((455 - 432) / ZOOM, 3)
+  })
+
+  it('…not where the operator scrolled the column in the gap: their scroll stands', () => {
+    frameH = 900
+    cwFrame()
+    pressThenFocus(document.querySelector('.dock-notes')!)
+    column().scrollTop = 3
+    vi.advanceTimersByTime(600)
+    expect(column().scrollTop).toBe(3)
+  })
+
+  it('…and a press OUTSIDE the frame (the top bar, a portaled dialog) waits the same', () => {
+    frameH = 900
+    cwFrame(true)
+    pressThenFocus(document.querySelector('.top-bar button')!)
+    expect(column().scrollTop, 'moved before a second press could land').toBe(0)
+    vi.advanceTimersByTime(600)
+    expect(column().scrollTop).toBeCloseTo((455 - 432) / ZOOM, 3)
   })
 })
 
