@@ -18,7 +18,8 @@
 //
 // WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
 // edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
-// click and its ✕ is reached the same way), and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
+// click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
+// table, and the stop is read without scrolling), and again after a panel is taken off it; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -87,6 +88,7 @@ let failed = 0
 let editRows = 0
 let paletteRows = 0
 let addRows = 0
+let topRows = 0
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
  *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
 async function realClick(p, expr) {
@@ -163,6 +165,19 @@ try {
             }
             await sleep(300)
             if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette did not close`) }
+            // NOTHING GOES ABOVE THE TABLE. Two panels are sent to the board's top edge, as a drop on that edge sends
+            // them (the editor's own move, at the size on screen). Whatever the editor answers, no panel may stand above
+            // the table afterwards, and the ■ stop is read as it is, WITHOUT scrolling: every row above the table would
+            // push its toolbar down, below the fold of a short window.
+            const tops = await p.evaluate(`import('/src/features/boards/boardEditMode.ts').then((m) => { const api = m.currentBoardEdit(); const tier = document.querySelector('.section-board .board-canvas')?.getAttribute('data-edit-tier'); const keys = [...document.querySelectorAll('.section-board .board-edit-cap[data-edit-item]')].map((c) => c.getAttribute('data-edit-item')).slice(0, 2); if (!api || !tier) return null; return { keys, moved: keys.map((key) => api.move({ kind: 'panel', key }, { to: 'edge', side: 'top' }, { region: 'canvas', tier })) } })`)
+            await sleep(500)
+            if (!tops || tops.keys.length === 0) { failed++; lines.push(`RED  ${size.name} ${loc}  no panel to send to the top edge ${JSON.stringify(tops)}`) }
+            else {
+              const above = await p.evaluate(`(() => { const t = document.querySelector('.section-board .board-widget[data-widget="satSchedule"]')?.getBoundingClientRect(); if (!t) return ['no table']; return [...document.querySelectorAll('.section-board .board-widget')].filter((w) => w.dataset.widget !== 'satSchedule' && w.getBoundingClientRect().height > 0 && w.getBoundingClientRect().bottom <= t.top + 1).map((w) => w.dataset.widget) })()`)
+              if (above.length) { failed++; lines.push(`RED  ${size.name} ${loc}  after two drops on the top edge these stand above the Satellites table: ${above.join(', ')} (the editor answered ${JSON.stringify(tops.moved)})`) }
+              await check('top-edge drops')
+              topRows++
+            }
             if (editing.caps > 0) {
               await p.evaluate(`document.querySelector('.section-board .board-edit-cap button.be-x:last-of-type')?.click(); 1`)
               await sleep(500)
@@ -196,6 +211,7 @@ try {
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
+if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel was sent to the top edge of the Satellites board') }
 if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }
 if (paletteRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with the palette open') }
 if (editRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never pressed with the board in edit mode') }

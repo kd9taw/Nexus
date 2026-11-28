@@ -98,7 +98,7 @@ describe('a free board in its own window', () => {
     expect(boardWindowNamesNow()).toEqual([boardWindowPanel(b)])
   })
 
-  it('no names are answered, so nothing is swept, for a library that was not read whole: a newer build’s, an unreadable one, or one with boards the read left out', () => {
+  it('a board still on disk keeps its window’s place even if it was not read; and no names are answered, so nothing is swept, for a library that cannot be listed whole', () => {
     const a = made('free', STOCK, 'One')
     expect(boardWindowNamesNow()).toEqual([boardWindowPanel(a)])
     const stored = localStorage.getItem(BOARD_LIBRARY_KEY)!
@@ -113,10 +113,19 @@ describe('a free board in its own window', () => {
     expect(reread(JSON.stringify({ ...JSON.parse(stored), v: BOARD_STORE_VERSION + 1 }))).toBeNull()
     // Not a library at all: cut short, not an object, or of no version this build knows.
     for (const text of [stored.slice(0, 40), '[]', '"x"', JSON.stringify({ v: 0, homes: {} }), JSON.stringify({ v: BOARD_STORE_VERSION, homes: 7 })]) expect(reread(text), text).toBeNull()
-    // A board of the free home the read did not keep is still on disk, and its window's place with it.
+    // A board still on disk is not gone, whether or not this build could read it: one the read left out (malformed, of
+    // another frame) and one a newer build wrote and this one carries each keep their window's place.
     const withBad = JSON.parse(stored)
-    withBad.homes.free.boards.push({ v: 1, id: 'bad', name: 'Bad', frame: 'ft', layouts: {} })
-    expect(reread(JSON.stringify(withBad))).toBeNull()
+    withBad.homes.free.boards.push({ v: 1, id: 'bad', name: 'Bad', frame: 'ft', layouts: {} }, { id: 'broken', layouts: 7 })
+    withBad.homes.free.kept = [{ v: 99, id: 'later', name: 'Later', frame: 'free', layouts: {} }]
+    expect(reread(JSON.stringify(withBad))).toEqual([boardWindowPanel(a), 'boardbad', 'boardbroken', 'boardlater'])
+    // A list that cannot be listed whole answers no names: boards that is not a list, an entry with no id.
+    const noList = JSON.parse(stored)
+    noList.homes.free.boards = { 0: noList.homes.free.boards[0] }
+    expect(reread(JSON.stringify(noList))).toBeNull()
+    const noId = JSON.parse(stored)
+    noId.homes.free.boards.push({ v: 1, name: 'Nameless', frame: 'free', layouts: {} })
+    expect(reread(JSON.stringify(noId))).toBeNull()
     // Nothing stored at all (a new profile) is a library read whole, with no board in it.
     localStorage.removeItem(BOARD_LIBRARY_KEY)
     __resetDurableForTest()

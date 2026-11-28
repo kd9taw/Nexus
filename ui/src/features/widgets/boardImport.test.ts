@@ -30,6 +30,7 @@ describe('a Satellites board from a file must hold the Satellites table, alone a
     ['the table at one size and not at another', { md: { cols: 1, cells: [cell(0, 0, ['clock'])] }, xl: { cols: 1, cells: [cell(0, 0, [SAT_SCHEDULE])] } }],
     ['the table behind a tab', { xl: { cols: 1, cells: [cell(0, 0, ['clock', SAT_SCHEDULE], { tabs: true })] } }],
     ['the table sharing its cell', { xl: { cols: 1, cells: [cell(0, 0, [SAT_SCHEDULE, 'clock'])] } }],
+    ['a panel above the table', { xl: { cols: 1, cells: [cell(0, 0, ['clock']), cell(0, 1, [SAT_SCHEDULE])] } }],
   ])('with %s it is never a Satellites board: it is offered for the free boards, without the table', (_, layouts) => {
     const plan = planBoardImport(file('free', layouts), SATS, WIDGET_CATALOG)
     if (!plan.ok) throw new Error(plan.reason)

@@ -34,6 +34,7 @@ import {
   type BoardLibrary,
   type BoardLibraryLoss,
   type BoardPlaces,
+  storedBoardIds,
 } from '../boards/boardStore'
 import { factoryBoards, factoryIdsOf } from './factoryBoards'
 import { WIDGET_CATALOG } from './registry'
@@ -113,14 +114,14 @@ export function showBoard(place: string, id: string): void {
 }
 
 /** The window name of every board that can have a window of its own (the free home's boards): what the shell is told
- *  to keep when it forgets the window places of boards that are gone (api `forgetBoardWindows`). NULL WHERE THE LIST
- *  WOULD NOT BE EVERY BOARD ON DISK, so nothing is forgotten on its word: the library is a newer build's (not read),
- *  it could not be read at all, or the read left a board of the free home out (it is still on disk until the next
- *  save, and may be read again by a later build). */
+ *  to keep when it forgets the window places of boards that are gone (api `forgetBoardWindows`). A BOARD IS GONE ONLY
+ *  WHEN IT IS NOT ON DISK: the names are those of every board STORED under the free home (boardStore
+ *  `storedBoardIds`), the ones this build could not read and the ones a newer build wrote among them, so a board that
+ *  is malformed today keeps its window's place for the day it reads again. NULL where what is stored cannot be listed
+ *  whole (a newer build's library, an unreadable one, a list with an entry that has no id): nothing is forgotten then. */
 export function boardWindowNamesNow(): string[] | null {
-  const s = current()
-  if (s.newer || s.unreadable || (s.lost[FREE_HOME_ID]?.boards ?? 0) > 0) return null
-  return (s.library.homes[FREE_HOME_ID]?.boards ?? []).flatMap((b) => boardWindowPanel(b.id) ?? [])
+  const ids = storedBoardIds(FREE_HOME_ID)
+  return ids == null ? null : [...new Set(ids.flatMap((id) => boardWindowPanel(id) ?? []))]
 }
 
 /** The library, in a component. */

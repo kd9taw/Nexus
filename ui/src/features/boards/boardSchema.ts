@@ -775,13 +775,14 @@ export function fixedItemsOf(board: Pick<Board, 'layouts'>, catalog: BoardCatalo
   return [...out.values()]
 }
 
-/** Whether a board holds `widget`, ALONE IN ITS CELL, at EVERY size it has a layout for (and has one at all): a screen
- *  whose own table is that widget draws no board of which this is false. Alone, because a cell it shared could be
- *  tabbed with it behind another tab, and what is in the table (a stop) must never be a hidden tab away; the editor
- *  never stacks or tabs anything with it either (`fixed`). */
+/** Whether a board holds `widget`, ALONE IN ITS CELL AND IN THE TOP ROW, at EVERY size it has a layout for (and has
+ *  one at all): a screen whose own table is that widget draws no board of which this is false. Alone, because a cell
+ *  it shared could be tabbed with it behind another tab; in the top row, because with anything above it the table's
+ *  own toolbar is pushed down, below the fold of a short window. What is in the table (a stop) must be neither a
+ *  hidden tab nor a scroll away. The editor keeps both (`fixed`: nothing stacks or tabs with it, nothing goes above). */
 export function standsAloneAtEverySize(board: Pick<Board, 'layouts'>, widget: string): boolean {
   const layouts = BOARD_TIERS.map((tier) => board.layouts[tier]).filter((l) => l != null)
-  return layouts.length > 0 && layouts.every((l) => l.cells.some((c) => c.items.length === 1 && c.items[0].widget === widget))
+  return layouts.length > 0 && layouts.every((l) => l.cells.some((c) => c.y === 0 && c.items.length === 1 && c.items[0].widget === widget))
 }
 
 /**

@@ -162,7 +162,10 @@ export const ABOVE_THE_EDITOR = 4
  *  (above), so a drawer over the board would lie UNDER the table wherever the two met, out of reach. There the board
  *  gives way instead: while the palette is open the canvas has one more column track at its right, this wide, that no
  *  cell stands in, and the palette is told to be exactly as wide (`--board-palette-width`, cockpit-panes.css). Never
- *  more than half the canvas, so the table keeps at least the other half. */
+ *  more than half the canvas, so the table keeps at least the other half.
+ *  KNOWN: a divider dragged meanwhile snaps by the 24 units of the WHOLE canvas, the palette's column included, so its
+ *  steps are coarser than the columns it moves until the palette is shut. The widths it leaves are still whole units
+ *  of the board, and nothing is clipped; adding and resizing are seldom done at once. */
 export const PALETTE_BESIDE = 'min(22em, 50%)'
 
 /** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */

@@ -162,6 +162,32 @@ function isLibraryRecord(raw: unknown): boolean {
   return isObject(raw) && (raw.v === BOARD_STORE_VERSION ? isObject(raw.homes) : raw.v === 1 && isObject(raw.frames))
 }
 
+/** Every board id filed under a home in WHAT IS STORED, whether this build read the board or not: the boards it
+ *  drew, the ones it left out (malformed, of another frame, past the limit) and the ones a newer build wrote and
+ *  this one carries. For a caller that must not treat a board as gone while it is still on disk. `[]` where nothing
+ *  is stored, or nothing under that home. NULL where the stored record cannot be listed whole: a newer build's
+ *  library, something that is not a library, a home that is not a record, a list that is not a list, or an entry with
+ *  no id of its own. */
+export function storedBoardIds(home: HomeId): string[] | null {
+  const { raw, stored } = readLibraryRaw()
+  if (!stored) return []
+  if (isNewer(raw) || !isLibraryRecord(raw) || !isObject(raw)) return null
+  const filed = raw.v === BOARD_STORE_VERSION ? raw.homes : raw.frames
+  const src = isObject(filed) ? filed[home] : undefined
+  if (src === undefined) return []
+  if (!isObject(src)) return null
+  const ids: string[] = []
+  for (const list of [src.boards, src.kept]) {
+    if (list === undefined) continue
+    if (!Array.isArray(list)) return null
+    for (const item of list) {
+      if (!isObject(item) || typeof item.id !== 'string') return null
+      ids.push(item.id)
+    }
+  }
+  return ids
+}
+
 /** The library. `newer`: the record on disk is a newer build's, so nothing is read from it and
  *  `saveBoardLibrary` will not replace it. `lost`: what the read did not keep, per home; the record on disk
  *  still has it until the next `saveBoardLibrary`. */

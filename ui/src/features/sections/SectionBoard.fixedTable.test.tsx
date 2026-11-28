@@ -127,6 +127,19 @@ describe('every Satellites board holds the section’s own table', () => {
     }
   })
 
+  it('a stored board with anything above the table is not drawn: the table is in the top row, so its stop is never below the fold', () => {
+    const { container } = render(<Screen />)
+    const cell = (x: number, y: number, widget: string) => ({ x, y, w: 1, h: 1, items: [{ key: widget, widget }] })
+    const low = { v: 1, id: 'low', name: 'Low', frame: 'free', layouts: { xl: { cols: 1, cells: [cell(0, 0, 'clock'), cell(0, 1, 'contests'), cell(0, 2, LEAD)] } } } as unknown as Board
+    store(low)
+    expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board')).not.toBe('low')
+    expect(container.querySelectorAll('.section-board .sats-track-stop').length).toBe(1)
+    // Beside it and under it is fine.
+    const fine = { v: 1, id: 'fine', name: 'Fine', frame: 'free', layouts: { xl: { cols: 2, cells: [cell(0, 0, LEAD), cell(1, 0, 'clock'), cell(0, 1, 'contests')] } } } as unknown as Board
+    store(fine)
+    expect(container.querySelector('.section-board .board-canvas')?.getAttribute('data-board')).toBe('fine')
+  })
+
   it('a stored board that is not drawn is not the board the screen says it shows: the Boards menu offers nothing to do to it', () => {
     render(<Screen />)
     const blank = createBlank(boardLibraryState().library, PLACE, 'Bare')

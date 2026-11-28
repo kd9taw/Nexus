@@ -200,6 +200,12 @@ function gated(board: Board, ctx: EditContext, before: Board): EditResult {
   if (!res.ok) return { ok: false, reason: 'unknown' }
   const next = { ...res.board, id: before.id }
   if (JSON.stringify(next) === JSON.stringify(before)) return { ok: false, reason: 'unchanged' }
+  // THE SCREEN'S OWN TABLE STAYS IN THE TOP ROW (`fixed`). Whatever the edit was (a row across the top is the plain
+  // case), an answer that leaves anything above the table is refused: the table's toolbar holds live controls, and
+  // every row above it pushes them down, below the fold of a short window.
+  for (const t of BOARD_TIERS) {
+    if ((next.layouts[t]?.cells ?? []).some((c) => c.y > 0 && c.items.some((i) => ctx.catalog.get(i.widget)?.fixed === true))) return { ok: false, reason: 'permanent' }
+  }
   // The window in hand: no panel under its minimum that was not under it before (see the header).
   if (ctx.canvas) {
     const { widthPx, fontPx } = ctx.canvas

@@ -310,6 +310,28 @@ describe('the screen’s own table (`fixed`) stays where it is', () => {
     expect(cell.items.map((i) => i.widget)).toEqual(['table'])
   })
 
+  it('nothing is put above it: a row across the top is refused, so the table, and what is in it, stays at the top of its board', () => {
+    // Twice over a panel was dropped on the top edge and the table sank two rows, its toolbar (on Satellites, the stop
+    // of a running track) below the fold of a short window.
+    expect(moveWidget(two(), F2, { to: 'edge', side: 'top' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    expect(moveWidget(two(), F1, { to: 'edge', side: 'top' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    // Every other edge is a place: the table is still in the top row after each.
+    for (const side of ['left', 'right', 'bottom'] as const) {
+      const res = moveWidget(two(), F2, { to: 'edge', side }, fctx, 'xs')
+      if (!res.ok) throw new Error(`${side}: ${res.reason}`)
+      expect(res.board.layouts.xs!.cells.find((c) => c.items.some((i) => i.widget === 'table'))!.y, side).toBe(0)
+    }
+    // …and a board that already has something above it (stored before this rule) is not made worse or kept that way
+    // by an edit: any edit of it that leaves the table low is refused.
+    const low = sect([{ x: 0, y: 0, items: [{ widget: F1 }] }, { x: 0, y: 1, items: [{ widget: 'table' }] }, { x: 0, y: 2, items: [{ widget: F2 }] }], 1)
+    expect(moveWidget(low, F2, { to: 'edge', side: 'top' }, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    expect(resizeRows(low, 0, 1, fctx, 'xs')).toEqual({ ok: false, reason: 'permanent' })
+    // Taking away what is above it is the one edit that mends it.
+    const mended = removeWidget(low, F1, fctx)
+    if (!mended.ok) throw new Error(mended.reason)
+    expect(mended.board.layouts.xs!.cells.find((c) => c.items.some((i) => i.widget === 'table'))!.y).toBe(0)
+  })
+
   it('a panel added where the table’s cell would have taken it gets a column of its own: the table stays alone and first in its cell', () => {
     const alone = sect([{ x: 0, y: 0, items: [{ widget: 'table' }] }], 1)
     for (const id of [F1, STRIP_IDS[0]]) {
