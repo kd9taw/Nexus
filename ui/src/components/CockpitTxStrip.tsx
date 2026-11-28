@@ -637,17 +637,58 @@ function centreIfBehind(shell: HTMLElement, strip: HTMLElement, dock: HTMLElemen
   const room = hi - lo
   const fits = q.height <= room
   if (hi <= lo || (fits ? q.top >= lo && q.bottom <= hi : cy >= lo && cy <= hi)) return
-  let move = fits || q.height / 2 > room - 1 ? cy - (lo + hi) / 2 : q.top - lo
   // THE SHELL FIRST, then a scroller inside it that holds the control (a pane's or JS8's column): at the end of the
   // shell's own scroll, a control far down an inner column stayed behind the keep row (JS8 at 1366×768 at the OS's 175 %
   // with the app at 150 %, measured), and only its column can bring it up. Each takes what its range allows.
+  scrollToMove(shell, el, fits || q.height / 2 > room - 1 ? cy - (lo + hi) / 2 : q.top - lo, edge.z)
+}
+
+/** IN A BOARD FRAME (Phone, CW, FT…) the strip does not park at the frame's top as it does in a cockpit shell: it parks at
+ *  the FOOT, right above the dock (`--cockpit-txstrip-foot-h`), so the edge model above (`parkedEdges`, a strip at the
+ *  top) puts the room in the wrong place. Two rooms, read off the live boxes:
+ *  · a control BEFORE the strip (the head: the radio line, the waterfall's toolbar) meets the strip resting on the dock or
+ *    the keep row: its room is from the frame's content top to the strip's top where it rests (`parkedEdges` `rest`,
+ *    the one measure that does not care where the strip parks), as in a shell. Tempo at 780×438: seven of the
+ *    waterfall toolbar's controls took a Tab behind the strip resting on the whole dock (measured);
+ *  · a control after it, behind a folded dock's keep row: from the strip's bottom to the keep row.
+ *  Each is centred in its room, after the browser's own reveal. The parked surfaces hold their own focus. */
+function centreInFrame(frame: HTMLElement, strip: HTMLElement, dock: HTMLElement | undefined, el: HTMLElement): void {
+  if (strip.contains(el) || el.closest('.panels-menu-pop') || frame.offsetHeight === 0) return
+  const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
+  const parked = keep ?? (dock && getComputedStyle(dock).position === 'sticky' ? dock : undefined)
+  if (parked?.contains(el)) return
+  const q = el.getBoundingClientRect()
+  const s = strip.getBoundingClientRect()
+  const cy = q.top + q.height / 2
+  if ((strip.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) {
+    const edge = parkedEdges(frame, strip, dock)
+    const f = frame.getBoundingClientRect()
+    // The content top, where a strip stuck at the top stands; stuck there it will rest, as in a shell.
+    const lo = f.top + (parseFloat(getComputedStyle(frame).paddingTop) || 0) * edge.z
+    const hi = s.top > lo + 0.5 ? Math.min(s.top, f.bottom - edge.rest) : f.bottom - edge.rest
+    const room = hi - lo
+    const fits = q.height <= room
+    if (hi <= lo || (fits ? q.top >= lo && q.bottom <= hi : cy >= lo && cy <= hi)) return
+    scrollToMove(frame, el, fits || q.height / 2 > room - 1 ? cy - (lo + hi) / 2 : q.top - lo, edge.z)
+    return
+  }
+  if (!keep) return
+  const parkedAt = parkedTop(keep).top
+  if (cy < parkedAt && (cy < s.top || cy > s.bottom)) return
+  if (parkedAt <= s.bottom) return
+  frame.scrollTop += (cy - (s.bottom + parkedAt) / 2) / (frame.getBoundingClientRect().height / frame.offsetHeight)
+}
+
+/** Move `el` by `move` rendered px: THE SHELL FIRST, then a scroller inside it that holds the control (a pane's or JS8's
+ *  column), each taking what its range allows (see `centreIfBehind`). */
+function scrollToMove(shell: HTMLElement, el: HTMLElement, move: number, z0: number): void {
   const scrollers = [shell]
   for (let p = el.parentElement; p && p !== shell; p = p.parentElement) {
     if (p.scrollHeight > p.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(p).overflowY)) scrollers.push(p)
   }
   for (const sc of scrollers) {
     if (Math.abs(move) < 0.5) break
-    const z = sc.offsetHeight > 0 ? sc.getBoundingClientRect().height / sc.offsetHeight : edge.z
+    const z = sc.offsetHeight > 0 ? sc.getBoundingClientRect().height / sc.offsetHeight : z0
     const was = sc.scrollTop
     // The browser clamps a scroll to its range: what it took is what moved.
     sc.scrollTop = was + move / z
@@ -655,20 +696,24 @@ function centreIfBehind(shell: HTMLElement, strip: HTMLElement, dock: HTMLElemen
   }
 }
 
-/** IN A BOARD FRAME (Phone, CW, FT…) the strip does not park at the frame's top as it does in a cockpit shell: it parks at
- *  the FOOT, right above the dock (`--cockpit-txstrip-foot-h`), so the edge model above (`parkedEdges`, a strip at the
- *  top) puts the room in the wrong place. The room is read off the live boxes instead: from the strip's bottom to the
- *  folded dock's keep row, where a control behind the row is centred. Only a folded dock's keep row is cleared here. */
-function centreInFrame(frame: HTMLElement, strip: HTMLElement, dock: HTMLElement | undefined, el: HTMLElement): void {
-  const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
-  if (!keep || keep.contains(el) || strip.contains(el) || el.closest('.panels-menu-pop')) return
-  const q = el.getBoundingClientRect()
-  const s = strip.getBoundingClientRect()
-  const parked = parkedTop(keep).top
-  const cy = q.top + q.height / 2
-  if (cy < parked && (cy < s.top || cy > s.bottom)) return
-  if (parked <= s.bottom || frame.offsetHeight === 0) return
-  frame.scrollTop += (cy - (s.bottom + parked) / 2) / (frame.getBoundingClientRect().height / frame.offsetHeight)
+/** A FOCUS INSIDE WHAT PARKS AT A BOARD FRAME'S FOOT (the whole dock, or a folded dock's keep row), clipped by a scroller
+ *  of that surface's own. Chrome's reveal of a plain `focus()` scrolls the frame for it, which moves nothing under a
+ *  sticky surface, and stops short in the surface's own scroller: Phone's log entry notes field at 780×438 and 910×512 was
+ *  left under its column's foot (23 px, measured), where `scrollIntoView({ block: 'nearest' })` brought it in. This is that
+ *  reveal, limited to the scrollers between the control and the parked surface, innermost first, so nothing else moves:
+ *  not the frame, not the strip and Stop TX, not a box round the frame. A control taller than its scroller is left as is. */
+function revealInParked(parked: HTMLElement, el: HTMLElement): void {
+  for (let p = el.parentElement; p; p = p === parked ? null : p.parentElement) {
+    if (p.offsetHeight === 0 || p.scrollHeight <= p.clientHeight + 1 || !/(auto|scroll)/.test(getComputedStyle(p).overflowY)) continue
+    const r = p.getBoundingClientRect()
+    const z = r.height / p.offsetHeight
+    const top = r.top + p.clientTop * z
+    const bottom = top + p.clientHeight * z
+    const q = el.getBoundingClientRect()
+    if (q.height > bottom - top) continue
+    if (q.top < top) p.scrollTop -= (top - q.top) / z
+    else if (q.bottom > bottom) p.scrollTop += (q.bottom - bottom) / z
+  }
 }
 
 /** The same, for something opened rather than focused (JS8's heartbeat menu): where it scrolls with a folded dock's
@@ -749,7 +794,10 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     if (shell.classList.contains('board-frame')) {
       const foot = keep ? parkedTop(keep).height : dock && getComputedStyle(dock).position === 'sticky' ? dock.getBoundingClientRect().height : 0
       const own = getComputedStyle(strip).position === 'sticky' ? strip.getBoundingClientRect().height : 0
-      shell.style.setProperty('--cockpit-txstrip-foot-h', `${Math.ceil(foot + own)}px`)
+      // …and the frame's own bottom padding, which they park inside, as the shells' `edge.bottom` counts it: without it a
+      // focus the browser revealed could stand that much (6 px at the frame's zoom) under the strip parked at the foot.
+      const padB = foot + own > 0 ? (parseFloat(getComputedStyle(shell).paddingBottom) || 0) * edge.z : 0
+      shell.style.setProperty('--cockpit-txstrip-foot-h', `${Math.ceil(padB + foot + own)}px`)
     }
   }
   useLayoutEffect(apply)
@@ -780,11 +828,21 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Tab') tabAt = e.timeStamp
     }
+    // When a pointer last pressed in this shell: a focus that press gave is the press's own (see the hold below).
+    let pressedAt = -Infinity
     const onFocus = (e: FocusEvent) => {
       const el = e.target
-      if (el instanceof HTMLElement && e.timeStamp - tabAt < TAB_FOCUS_MS) {
+      if (!(el instanceof HTMLElement)) return
+      if (e.timeStamp - tabAt < TAB_FOCUS_MS) {
         requestAnimationFrame(() => {
           if (document.activeElement === el) centreIfBehind(scroller, strip, dock, el)
+        })
+      } else if (scroller.classList.contains('board-frame') && performance.now() - pressedAt >= DOUBLE_CLICK_MS) {
+        // A focus given in code (or by the keyboard other than Tab) inside what parks at a frame's foot (revealInParked).
+        requestAnimationFrame(() => {
+          const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
+          const parked = keep ?? (dock && getComputedStyle(dock).position === 'sticky' ? dock : undefined)
+          if (document.activeElement === el && parked?.contains(el)) revealInParked(parked, el)
         })
       }
     }
@@ -803,6 +861,7 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     }
     const onPress = (e: PointerEvent) => {
       lastPressAt = performance.now()
+      pressedAt = lastPressAt
       const t = e.target
       if (dock?.getAttribute('data-fold') !== 'on' || !(t instanceof Element) || t === shell || !t.closest(PRESS_HOLDS)) return
       pinnedAt = shell.scrollTop
