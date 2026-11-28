@@ -464,12 +464,13 @@ function ClarifierMenuItems() {
 }
 
 /** More ▾: the tool groups whose home is the line's menu at this width (the app's non-modal menu). */
-function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radioLine.more.title') }: { children: ReactNode; label?: string; title?: string }) {
+function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radioLine.more.title'), badge }: { children: ReactNode; label?: string; title?: string; badge?: ReactNode }) {
   return (
     <MenuRoot>
       <RM.Trigger asChild>
         <button type="button" className="theme-chip rl-more" title={title}>
           {label}
+          {badge}
           <ChevronDown size={12} aria-hidden="true" />
         </button>
       </RM.Trigger>
@@ -602,11 +603,29 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   )
   const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} clarifiers={homes.clarifiers === 'line'} />
   const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
-  const moreMenu = more.length > 0 ? <MoreMenu>{more}</MoreMenu> : null
+  // A clarifier that is on, where its home is More ▾, lights a marker on the trigger, and the trigger's name and title
+  // carry its name and offset: the rig's real state is never hidden behind a click. The marker is a dot, not the
+  // words, so the line still holds every control at 1280 and 1366 (the words took 123 px there and cut SPLIT's − and
+  // +, measured); More ▾ stands first at md, so it is never what is cut.
+  const clarOn = homes.clarifiers === 'more'
+    ? ([[RIT, radio.ritHz ?? 0], [XIT, radio.xitUnsupported ? 0 : (radio.xitHz ?? 0)]] as const).filter(([, hz]) => hz !== 0)
+    : []
+  const clarWords = clarOn.map(([name, hz]) => `${name} ${fmtOffset(hz)}`)
+  const clarBadge = clarOn.length > 0 ? (
+    <span className="rl-more-clar">
+      <span className="rl-more-clar-dot" aria-hidden="true" />
+      {clarWords.map((w) => <span key={w} className="sr-only">{w}</span>)}
+    </span>
+  ) : undefined
+  const moreMenu = more.length > 0 ? <MoreMenu badge={clarBadge} title={clarOn.length > 0 ? `${t('radioLine.more.title')} (${clarWords.join(', ')})` : undefined}>{more}</MoreMenu> : null
   return (
     <div ref={lineRef} className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
       {rows === 1 ? (
+        // At md More ▾ comes FIRST, as on two rows: it holds the clarifiers there (toolHomes), and a window narrower
+        // than the class's 1280 px (1100-1240 px, 125 % on a 1440×900 laptop) cuts the row's end, where More ▾
+        // stood wholly cut and inert at 1100 and 1180 (measured). From lg the order is the line's own.
         <div className="rl-row">
+          {info.tier === 'md' && moreMenu}
           {band}
           {tiers}
           {dial}
@@ -615,7 +634,7 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
           <span className="rl-spring" />
           {homes.decode === 'line' && <DecodeTools />}
           {homes.station === 'line' && <StationTools />}
-          {moreMenu}
+          {info.tier !== 'md' && moreMenu}
         </div>
       ) : (
         // Two rows (below md): the band, the dial and the step pair; then More ▾ FIRST, so the tools it holds

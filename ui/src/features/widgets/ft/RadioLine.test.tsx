@@ -117,7 +117,8 @@ describe('the clarifiers’ one home', () => {
     act(() => publishFtSlices({ ...FULL_FT, radio: { ...FULL_FT.radio, catOk: true, ritHz: 20, xitHz: -30, ...over } as typeof FULL_FT.radio }))
   const stripClar = () => [...lineEl().querySelectorAll('.tuning-strip .tuning-clar')]
   const openMore = async () => {
-    fireEvent.pointerDown(within(lineEl()).getByRole('button', { name: t('radioLine.more.label') }), { button: 0, ctrlKey: false })
+    // Its name starts with More; a clarifier that is on adds itself after it.
+    fireEvent.pointerDown(lineEl().querySelector<HTMLElement>('.rl-more')!, { button: 0, ctrlKey: false })
     return screen.findByRole('menu')
   }
 
@@ -154,6 +155,47 @@ describe('the clarifiers’ one home', () => {
     const rows = within(menu).getAllByRole('menuitem').filter((r) => /RIT|XIT/.test(r.textContent ?? ''))
     expect(rows.map((r) => r.textContent)).toEqual(['RIT +20', t('cockpit.tuning.rit.down.aria').replace(/^/, '−'), t('cockpit.tuning.rit.up.aria').replace(/^/, '+')])
     for (const r of rows) expect(r.getAttribute('aria-disabled'), r.textContent ?? '').toBe('true')
+  })
+
+  it('at md a clarifier that is on shows on the More ▾ trigger itself, by name and offset; off, the trigger is plain', () => {
+    line('md', {}, ON_BOARD, true)
+    const more = () => lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
+    RADIO({ ritHz: 120, xitHz: 0 })
+    // Lit in view (a dot, so the line keeps its fit), and named: the trigger's name and its title carry the offset.
+    expect(more().querySelector('.rl-more-clar-dot')).not.toBeNull()
+    expect(within(lineEl()).getByRole('button', { name: /RIT \+120/ })).toBe(more())
+    expect(more().title).toContain('RIT +120')
+    expect(more().textContent).toContain('RIT +120')
+    expect(more().textContent).not.toContain('XIT')
+    RADIO({ ritHz: 0, xitHz: -50 })
+    expect(more().textContent).toContain('XIT -50')
+    expect(more().textContent).not.toContain('RIT')
+    RADIO({ ritHz: 20, xitHz: -30 })
+    expect(more().textContent).toContain('RIT +20')
+    expect(more().textContent).toContain('XIT -30')
+    // Off: no badge. A radio with no XIT shows none for it, as the menu draws no XIT rows.
+    RADIO({ ritHz: 0, xitHz: 0 })
+    expect(more().querySelector('.rl-more-clar')).toBeNull()
+    expect(more().title).toBe(t('radioLine.more.title'))
+    RADIO({ ritHz: 0, xitHz: -50, xitUnsupported: true })
+    expect(more().querySelector('.rl-more-clar')).toBeNull()
+  })
+
+  it('from lg, where the clarifiers stand in the strip, no trigger carries their state', () => {
+    line('lg', {}, new Set(['radioLine']), false)
+    RADIO({ ritHz: 120, xitHz: -50 })
+    expect(lineEl().querySelector('.rl-more-clar')).toBeNull()
+  })
+
+  it('at md More ▾ is the one-row line’s first control, so a row narrower than its groups cuts something else, never the clarifiers’ only home', () => {
+    line('md', {}, ON_BOARD, true)
+    const row = lineEl().querySelector(':scope > .rl-row')!
+    expect(row.firstElementChild?.querySelector('.rl-more') ?? (row.firstElementChild?.matches('.rl-more') ? row.firstElementChild : null), 'More ▾ first').not.toBeNull()
+    cleanup()
+    // Control: from lg the line keeps its order, More ▾ (where it is drawn: no shell slot, no waterfall) last.
+    line('lg', {}, new Set(['radioLine']), false)
+    const lg = lineEl().querySelector(':scope > .rl-row')!
+    expect(lg.lastElementChild?.matches('.rl-more') || lg.lastElementChild?.querySelector('.rl-more') != null, 'More ▾ last from lg').toBe(true)
   })
 
   it('at every other width class they stand in the strip, and More ▾ has none', async () => {
@@ -357,8 +399,9 @@ describe('a control the row clips is out of the keyboard’s reach while it is c
   }
 
   it('More ▾ is never taken from the keyboard while it holds a tool group, even past the row’s end', () => {
-    // At md with no shell slot the station tools fold into More ▾, which stands at the row's end, after the spring.
-    line('md')
+    // At lg with no shell slot and no waterfall (a pop-out) the tools fold into More ▾, which stands at the row's
+    // end, after the spring. (At md More ▾ stands first, where no cut reaches it.)
+    line('lg', {}, new Set(['radioLine']), false)
     const more = lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
     expect(more, 'no More ▾ in the line').not.toBeNull()
     expect(clipped(more), 'the fixture does not put More ▾ past the edge').toBe(true)

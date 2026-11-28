@@ -8423,7 +8423,7 @@
       "field": "strips..cockpit-txstrip",
       "from": 35,
       "to": 40,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8431,7 +8431,7 @@
       "field": "strips..cockpit-txdock",
       "from": 76,
       "to": 94,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8439,7 +8439,7 @@
       "field": "strips..shell-bar",
       "from": 37,
       "to": 44,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8447,7 +8447,7 @@
       "field": "strips..shell-row",
       "from": 29,
       "to": 34,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8455,7 +8455,7 @@
       "field": "strips..radio-line",
       "from": 44,
       "to": 51,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8463,7 +8463,7 @@
       "field": "content",
       "from": 68.8,
       "to": 62.1,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8471,7 +8471,7 @@
       "field": "unalloc",
       "from": 0,
       "to": 0.5,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8479,7 +8479,7 @@
       "field": "top",
       "from": 117,
       "to": 137,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "js8",
@@ -8487,7 +8487,7 @@
       "field": "bottom",
       "from": 83,
       "to": 102,
-      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom) — the same layout as 1920"
+      "reason": "S0: 1366 now draws at 100 % (was 85 % auto zoom); the md frame draws JS8's send keys in two rows (ten keys on its eight columns), so its dock is 94 px where 1920's one row is 72"
     },
     {
       "screen": "sstv",

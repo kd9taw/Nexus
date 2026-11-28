@@ -74,3 +74,16 @@
   width: 1.2em;
   text-align: center;
 }
+/* A clarifier that is on, on the More ▾ trigger that holds it (md): a lit dot in the accent, its name and offset in
+   the trigger's name and title; a dot, so the line still holds every control at 1280 and 1366. */
+.rl-more-clar {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+}
+.rl-more-clar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
