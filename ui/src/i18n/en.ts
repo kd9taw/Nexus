@@ -6492,6 +6492,9 @@ export const EN = {
   // fragment glued into the middle of the third one, which is exactly what cannot be
   // translated — a language that puts the time first has nowhere to put it.
   'contests.line.offline': 'Contest schedule loads once online.',
+  'connect.pane.awards.basic': 'Your standing toward DXCC, WAS and WAZ appears here once the log is read.',
+  'awardProgress.row': '{{name}}: {{confirmed}} of {{goal}} confirmed, {{worked}} worked',
+  'awardProgress.worked': '{{worked}} worked',
   'contests.line.none': 'No contests coming up.',
   'contests.line.onNow': 'On now: {{name}} (until {{until}}).',
   'contests.line.next.now': 'Next: {{name}} now ({{date}}).',
@@ -11712,6 +11715,7 @@ export const EN = {
   'connect.pane.amp.title': 'Amplifier',
   'connect.pane.scope.title': 'Band Scope',
   'connect.pane.contests.title': 'Contests',
+  'connect.pane.awards.title': 'Award progress',
   'connect.pane.clock.title': 'Clock',
 
   // The five self-fetching panes describe themselves: their data lives inside the
@@ -16725,6 +16729,7 @@ export const EN = {
   'palette.describe.satPasses': 'Satellite passes coming up',
   'palette.describe.rotor': 'The rotor: where it points, and controls to turn it',
   'palette.describe.contests': 'Contests on now and coming up',
+  'palette.describe.awards': 'Your standing toward DXCC, WAS and WAZ',
   'palette.describe.bandScope': 'A small scope of the band',
   'palette.describe.amp': 'The amplifier: its state, power and alarms',
   'palette.describe.kpOutlook': 'The Kp forecast for the days ahead',

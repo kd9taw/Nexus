@@ -31,6 +31,8 @@ export const PANE_IDS = [
   // Best times to work a call (a call box, the answer and its band × hour chart), appended for the
   // same reason.
   'bestTimes',
+  // Award progress (the Awards page's headline standings, read-only), appended for the same reason.
+  'awards',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

@@ -73,6 +73,8 @@ export const SHARED_PANES = [
   { id: 'satPasses', pane: 'satPasses', role: 'fill', weight: 1, remote: false },
   { id: 'rotor', pane: 'rotor', role: 'content', remote: true },
   { id: 'contests', pane: 'contests', role: 'fill', weight: 1, remote: false },
+  // Five rows of its own height; it asks the station for the log's standing, which the hosted page cannot.
+  { id: 'awards', pane: 'awards', role: 'content', remote: false },
   { id: 'bandScope', pane: 'scope', role: 'content', remote: true },
   { id: 'amp', pane: 'amp', role: 'content', remote: true },
   { id: 'kpOutlook', pane: 'kpOutlook', role: 'content', remote: false },

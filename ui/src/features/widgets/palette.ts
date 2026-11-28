@@ -158,6 +158,7 @@ export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
   satPasses: { group: 'station', describe: () => t('palette.describe.satPasses') },
   rotor: { group: 'station', describe: () => t('palette.describe.rotor') },
   contests: { group: 'contact', describe: () => t('palette.describe.contests') },
+  awards: { group: 'station', describe: () => t('palette.describe.awards') },
   bandScope: { group: 'radio', describe: () => t('palette.describe.bandScope') },
   amp: { group: 'station', describe: () => t('palette.describe.amp') },
   kpOutlook: { group: 'conditions', describe: () => t('palette.describe.kpOutlook') },

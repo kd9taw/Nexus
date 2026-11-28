@@ -52,6 +52,7 @@ const LIST = [
   { id: 'satPasses', transmits: 'never', frames: 'any' },
   { id: 'rotor', transmits: 'never', frames: 'any' },
   { id: 'contests', transmits: 'never', frames: 'any' },
+  { id: 'awards', transmits: 'never', frames: 'any' },
   { id: 'bandScope', transmits: 'never', frames: 'any' },
   { id: 'amp', transmits: 'never', frames: 'any' },
   { id: 'kpOutlook', transmits: 'never', frames: 'any' },

@@ -2757,6 +2757,44 @@ button.nb-chip:hover {
   font-size: var(--fs-label);
   line-height: 1.45;
 }
+/* AWARD PROGRESS (components/AwardProgressPane): five rows, each the award's name and its count on one line, its bar
+   under them, and what is worked under the bar. Its own height; the bar is the Awards page's (`.aw-bar`). */
+.award-progress {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+.ap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+}
+.ap-name {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ap-count {
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ap-bar,
+.ap-worked {
+  grid-column: 1 / -1;
+}
+.ap-worked {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
 /* Flatten the verbatim inner panels so we don't get card-in-card (inner JSX/CSS unchanged). A box in a
    cockpit (`.box-body`, components/panes/CockpitBox) holds the same panels one level down. */
 .pane-body > .panel,
