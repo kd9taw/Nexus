@@ -73,7 +73,7 @@ describe("the voice keyer's ■ Stop meets the transmit-control floor", () => {
     ['the dock folded into the flow', (d: Element) => d.setAttribute('data-fold', 'on')],
   ] as Array<[string, (d: Element) => void]>) {
     it(`in Phone's board frame: ${form}`, async () => {
-      phoneFramed.render(panelsWith<string>([]))
+      phoneFramed.render(panelsWith<string>([]) as never)
       await settle()
       const dock = document.querySelector('.cockpit-txdock.radio-dock')!
       expect(dock, "Phone's dock").not.toBeNull()
@@ -90,7 +90,7 @@ describe("the voice keyer's ■ Stop meets the transmit-control floor", () => {
   // rule whose subject is the keyer's ■ Stop, matched or not, is therefore read here as well: none may size it under
   // the floor.
   it('no rule of any sheet sizes it under the floor', async () => {
-    phoneFramed.render(panelsWith<string>([]))
+    phoneFramed.render(panelsWith<string>([]) as never)
     await settle()
     const stop = document.querySelector('.ph-keyer-dock .vk-stop')!
     const tokens = tokensAt(RULES, 'dark', chainOf(stop))
@@ -109,7 +109,7 @@ describe("the voice keyer's ■ Stop meets the transmit-control floor", () => {
   })
 
   it('in the keyer pane of the cockpit that is not framed', async () => {
-    phone.render(panelsWith<string>([]))
+    phone.render(panelsWith<string>([]) as never)
     await settle()
     const stop = document.querySelector('.vk .vk-stop')!
     expect(stop, "the keyer's ■ Stop in its pane").not.toBeNull()
