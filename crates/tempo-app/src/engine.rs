@@ -26619,6 +26619,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
         None
     }
 
+    /// The radio stopped answering its PTT read: its last answer no longer stands for it, so
+    /// the old frequency pair is not kept on its strength ([`Self::split_tx_read`]).
+    pub fn forget_ptt_read(&mut self) {
+        self.last_ptt_read_on = false;
+    }
+
     /// A TX reading is waiting for the PTT read that decides it ([`Self::observe_rig_ptt_read`]).
     /// The radio loop asks for that read at once.
     pub fn split_knob_pending(&self) -> bool {
