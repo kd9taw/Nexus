@@ -19,6 +19,8 @@
 //       at its top, middle and foot) lands on the strip: never on a Tx row, nor on anything else of the dock;
 //   (d) REACH: in the same sweep, every control of the strip and the dock (button, input, role=button: the TX meters'
 //       "Show the transmit meters larger" among them) is at some position wholly in the window and topmost.
+// THE SIMPLE LAYOUT (src/features/layout.ts) at 1280×720 and 1366×768, the Tx ▴ sheet closed and open: the same four,
+// and the dock in its Simple form, the sheet as it was left, and no scroll.
 // FTDOCK_OUT=<file> writes every row's measurements.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
@@ -43,11 +45,16 @@ const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const win = (w, h) => ({ w, h, scale: 1, name: `${w}×${h}` })
 const FLOOR_WINDOWS = [win(780, 438), win(910, 512), win(700, 800), win(900, 600)]
-/** [window, app zoom, tall head]. */
+/** THE SIMPLE LAYOUT'S CASES (src/features/layout.ts): the two sizes it is designed for, with FT's strip and dock in
+ *  their Simple forms, the Tx ▴ sheet closed and open. The dock must come out in its `simple` form there, or the
+ *  case read Full's dock and is a red. */
+const SIMPLE_CASES = [win(1280, 720), win(1366, 768)].flatMap((s) => [[s, 1, false, 'simple'], [s, 1, false, 'simple+tx']])
+/** [window, app zoom, tall head, layout ('simple', or 'simple+tx' with the Tx ▴ sheet open; absent: Full)]. */
 const ALL_CASES = [
   ...FLOOR_WINDOWS.flatMap((s) => [1, 1.5, 1.75].map((z) => [s, z, false])),
   ...[FHD, QHD, UWQHD, UHD_200].flatMap((s) => [1, 1.75].map((z) => [s, z, false])),
   [FHD, 1, true], [win(780, 438), 1, true],
+  ...SIMPLE_CASES,
 ]
 /** FTDOCK_CASES=0,3,…: those cases only (a smoke run); FTDOCK_CONTROLS=0 skips the controls. */
 const CASES = process.env.FTDOCK_CASES ? process.env.FTDOCK_CASES.split(',').map((i) => ALL_CASES[Number(i)]) : ALL_CASES
@@ -167,7 +174,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(size, zoom, tall, board, css) {
+async function openPage(size, zoom, tall, board, css, layout) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -177,7 +184,7 @@ async function openPage(size, zoom, tall, board, css) {
     return r.result.value
   }
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
-  const q = new URLSearchParams({ frame: 'ft', board, ...(zoom !== 1 ? { zoom: String(zoom) } : {}), ...(tall ? { tall: '1' } : {}) })
+  const q = new URLSearchParams({ frame: 'ft', board, ...(zoom !== 1 ? { zoom: String(zoom) } : {}), ...(tall ? { tall: '1' } : {}), ...(layout ? { layout: 'simple' } : {}) })
   await call('Page.navigate', { url: `${origin}/probe/boardsafety.html?${q}` })
   let drawn = false
   for (let i = 0; i < 150 && !drawn; i++) {
@@ -187,6 +194,8 @@ async function openPage(size, zoom, tall, board, css) {
   await evaluate(HELPERS)
   if (css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
   await sleep(300)
+  // The Tx ▴ sheet, opened by its own button (it stays open through the states: only a press closes it).
+  if (layout === 'simple+tx') { await evaluate(`document.querySelector('.ft-dock [data-sheet-button="tx"]')?.click(); 1`); await sleep(300) }
   return { drawn, evaluate, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 /** Measure until two readings agree. */
@@ -211,9 +220,9 @@ async function setState(p, [, dock, radio, tx5, tx6]) {
 }
 
 /** One case: Stop TX through every state, then the sweep with everything up and idle. */
-async function run([size, zoom, tall], board, css = null, states = STATES) {
-  const at = `${board} / ${size.name}${zoom !== 1 ? ` @app ${Math.round(zoom * 100)} %` : ''}${tall ? ' / tall head' : ''}`
-  const p = await openPage(size, zoom, tall, board, css)
+async function run([size, zoom, tall, layout], board, css = null, states = STATES) {
+  const at = `${board} / ${size.name}${zoom !== 1 ? ` @app ${Math.round(zoom * 100)} %` : ''}${tall ? ' / tall head' : ''}${layout ? ` / ${layout === 'simple+tx' ? 'Simple, Tx ▴ open' : 'Simple'}` : ''}`
+  const p = await openPage(size, zoom, tall, board, css, layout)
   try {
     if (!p.drawn) return { at, error: 'the page never drew' }
     const seen = []
@@ -233,7 +242,8 @@ async function run([size, zoom, tall], board, css = null, states = STATES) {
       await settle(p)
       sweeps.push([st[0], await p.evaluate(SWEEP)])
     }
-    return { at, fold: base.fold, form: base.form, vp: base.vp, scroll: base.max, stop: base.top, moved, bad, sweeps,
+    const sheet = layout ? await p.evaluate(`!!document.querySelector('.ft-dock > [data-frame-sheet="tx"]')`) : null
+    return { at, layout, sheet, fold: base.fold, form: base.form, vp: base.vp, scroll: base.max, stop: base.top, moved, bad, sweeps,
       unreached: [...new Set(sweeps.flatMap(([, s]) => s.unreached))] }
   } finally {
     await p.close()
@@ -259,6 +269,9 @@ try {
       }
       const sw = r.sweeps.map(([n, s]) => `${n}: ${s.positions} positions, ${s.samples} line points, ${s.controls} controls`).join('; ')
       console.log(`ftdock-probe: ${r.at} (${r.vp}, dock ${r.fold ? 'folded' : 'parked'} ${r.form}, frame scrolls ${r.scroll} px): Stop TX at ${JSON.stringify(r.stop)} ${r.moved.length ? 'MOVED' : 'still'} through ${STATES.length} states; ${sw}`)
+      if (r.layout && r.form !== 'simple') red(`${r.at} — the dock is in its "${r.form}" form, not Simple's`)
+      if (r.layout && r.sheet !== (r.layout === 'simple+tx')) red(`${r.at} — the Tx ▴ sheet is ${r.sheet ? 'open' : 'not open'} at the end of the states`)
+      if (r.layout && r.scroll > 1) red(`${r.at} — the frame scrolls ${r.scroll} px at a size Simple is designed for`)
       if (r.moved.length) red(`${r.at} — Stop TX moved: ${r.moved.join(' · ')}`)
       if (r.bad.length) red(`${r.at} — Stop TX not whole and topmost: ${r.bad.join(' · ')}`)
       for (const [n, s] of r.sweeps) {

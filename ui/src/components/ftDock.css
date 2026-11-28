@@ -272,22 +272,31 @@
    the fields leave. */
 .ft-dock[data-dock-form='simple'] .ftdock-log,
 .ft-dock[data-dock-form='simpleRows'] .ftdock-log {
-  flex: 2.2 1 0%;
+  flex: none;
   width: auto;
   min-width: 0;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
 }
-.ft-dock[data-dock-form='simpleRows'] .ftdock-log {
-  flex: 0 1 auto;
+/* THE METERS CELL IS THE BARS' OWN WIDTH in these forms (`.cq-telemetry`, styles.css: fixed), never the narrower
+   box the folded forms give it: narrower, the bars' own "larger" button stood out of the cell and under the DX call
+   box beside it (a third of it covered, measured). No cell of the row overlaps another: the readout is the one
+   absorber, and the lookup line is a fixed share that ends in an ellipsis. */
+.ft-dock[data-dock-form='simple'] .ftdock-meters,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-meters {
+  flex: none;
+  width: auto;
+  overflow: visible;
 }
-.ft-dock[data-dock-form='simple'] .ftdock-log-line:first-child,
-.ft-dock[data-dock-form='simpleRows'] .ftdock-log-line:first-child {
+.ft-dock[data-dock-form='simple'] .ftdock-log-line,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-log-line {
   flex: none;
 }
-.ft-dock[data-dock-form='simple'] .ftdock-log-line + .ftdock-log-line {
-  flex: 1 1 0%;
+.ft-dock[data-dock-form='simple'] .ftdock-lookup,
+.ft-dock[data-dock-form='simpleRows'] .ftdock-lookup {
+  flex: none;
+  width: 11em;
 }
 .ft-dock[data-dock-form='simple'] .ftdock-qrz,
 .ft-dock[data-dock-form='simple'] .ftdock-form,

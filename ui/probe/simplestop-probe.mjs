@@ -117,6 +117,8 @@ export async function rttyStop(): Promise<any> { __stops.push('rttyStop'); retur
 export async function pskStop(): Promise<any> { __stops.push('pskStop'); return psk }
 export async function jttyStop(): Promise<any> { __stops.push('jttyStop'); return { ...jtty, ...(globalThis as any).__jttyOver, ...(globalThis as any).__modeOver?.jtty } }
 export async function sstvStop(): Promise<any> { __stops.push('sstvStop'); return { ...sstv, ...(globalThis as any).__modeOver?.sstv } }
+// Four recorded voice messages, so Phone's keyer draws its slots (their Play keys are transmit controls).
+export async function getVoiceMessages(): Promise<any> { return [1, 2, 3, 4].map((slot) => ({ slot, label: ['CQ', 'Call', 'Report', '73'][slot - 1], file: '/tmp/vk' + slot + '.wav' })) }
 `
 // A feed for FT's decode windows, so the readings count real rows.
 const CALLS = Array.from({ length: 40 }, (_, i) => ['K', 'W', 'N', 'JA', 'DL', 'G', 'VK', 'EA'][i % 8] + (i + 1) + ['ABC', 'XYZ', 'QRP', 'DX'][i % 4])
@@ -190,13 +192,18 @@ const READINGS = `(() => {
   const perFeed = [...f.querySelectorAll('.operate-decodes')].filter(vis).map((p) => rows.filter((r) => p.contains(r)).length)
   const FEED = '.decode-row, .np-row, .roster-row, .cw-decode-text, [role="row"], [role="option"]'
   const ctl = [...f.querySelectorAll('button, input, select, textarea, [role=button], [role=tab], a[href]')].filter((e) => vis(e) && onScreen(e) && !e.closest(FEED) && !e.closest('.stop-layer'))
-  const TX = '.op-btn, .cq-role, .ftdock-fire, .ftdock-logbtn, .ph-ptt, .cw-macro, .cw-send-btn, .rtty-macro, .rtty-send, .rtty-stop, .sstv-tx-send, .sstv-tx-stop, .vk-slot, .vk-stop'
+  const TX = '.op-btn, .cq-role, .cq-resend, .ftdock-fire, .ftdock-logbtn, .ph-ptt, .cw-macro, .cw-send-btn, .rtty-macro, .rtty-send, .rtty-stop, .sstv-tx-send, .sstv-tx-stop, .vk-play, .vk-stop'
+  // Grouped lists for the acceptance table: what is under each floor, by its class, its height and how many.
+  const group = (els, key) => { const m = new Map(); for (const e of els) { const k = key(e); m.set(k, (m.get(k) ?? 0) + 1) } return [...m].map(([k, n]) => (n > 1 ? k + ' ×' + n : k)) }
+  const cls = (e) => (String(e.className || '').split(' ').filter(Boolean).slice(0, 2).join('.') || e.tagName.toLowerCase()) + (e.closest('[data-pane], .board-widget') ? '' : '')
+  const whereOf = (e) => e.closest('.cockpit-ftstrip, .cockpit-txstrip') ? 'strip' : e.closest('.cockpit-txdock') ? 'dock' : e.closest('.board-head') ? 'head' : 'canvas'
   const h = (e) => Math.round(e.getBoundingClientRect().height * 10) / 10
   const least = (els) => els.reduce((m, e) => (m == null || h(e) < h(m) ? e : m), null)
   const nm = (e) => e ? (String(e.className || e.tagName).split(' ').slice(0, 2).join('.') + ':' + h(e)) : null
   const txc = ctl.filter((e) => e.matches(TX))
   // The smallest text drawn: leaf text nodes in the frame, outside the feeds' rows and the pictures.
   let minText = 99, minTextOf = null, texts = 0, under12 = 0, rowTexts = 0, rowUnder12 = 0
+  const smallTextMap = new Map()
   const tw = document.createTreeWalker(f, NodeFilter.SHOW_TEXT)
   for (let n = tw.nextNode(); n; n = tw.nextNode()) {
     if (!n.nodeValue.trim()) continue
@@ -206,11 +213,14 @@ const READINGS = `(() => {
     // A feed's rows are counted apart: what the acceptance asks of is the screen's own text.
     if (e.closest(FEED)) { rowTexts++; if (px < 11.95) rowUnder12++; continue }
     texts++
-    if (px < 11.95) under12++
+    if (px < 11.95) { under12++; const k = whereOf(e) + ' ' + cls(e) + ' ' + (Math.round(px * 10) / 10); smallTextMap.set(k, (smallTextMap.get(k) ?? 0) + 1) }
     if (px < minText) { minText = px; minTextOf = String(e.className || e.tagName).split(' ')[0] + ' "' + n.nodeValue.trim().slice(0, 14) + '"' }
   }
+  const smallTexts = [...smallTextMap].map(([k, n]) => (n > 1 ? k + ' ×' + n : k))
   return { rows: perFeed, controls: ctl.length, small: ctl.filter((e) => h(e) < 31.5).length, leastCtl: nm(least(ctl)), leastTx: nm(least(txc)), txUnder36: txc.filter((e) => h(e) < 35.5).map(nm).slice(0, 8),
-    minText: Math.round(minText * 10) / 10, minTextOf, texts, under12, rowTexts, rowUnder12 }
+    minText: Math.round(minText * 10) / 10, minTextOf, texts, under12, rowTexts, rowUnder12,
+    smallList: group(ctl.filter((e) => h(e) < 31.5 && !e.matches(TX)), (e) => whereOf(e) + ' ' + cls(e) + ' ' + Math.round(h(e))),
+    txList: group(txc.filter((e) => h(e) < 35.5), (e) => whereOf(e) + ' ' + cls(e) + ' ' + Math.round(h(e))), smallTexts }
 })()`
 
 const app = await startApp('simplestop', { stub })
@@ -447,6 +457,13 @@ console.log('\n(g) READINGS, plain, nothing open (acceptance: FT decode rows ≥
 console.log('    FT controls outside feed rows ≤ 60; no text under 12 px; no control under 32 px, no transmit control under 36 px)')
 for (const r of readings) {
   console.log(`  ${r.where}: decode rows ${JSON.stringify(r.rows)}, controls ${r.controls} (${r.small} under 32 px; least ${r.leastCtl}), least transmit control ${r.leastTx}${r.txUnder36.length ? ` (under 36: ${r.txUnder36.join(' ')})` : ''}, text ${r.under12} of ${r.texts} under 12 px outside feed rows (least ${r.minText} px: ${r.minTextOf}) and ${r.rowUnder12} of ${r.rowTexts} in them, frame scroll ${r.scrollGap}`)
+}
+// THE SHORTFALLS, PRECISELY, on the three screens Simple restyles, at the designed sizes: every control under the
+// 32 px floor, every transmit control under the 36 px floor, every text under 12 px (where · class · px · count).
+for (const r of readings.filter((x) => MAIN.has(x.label) && x.size[2] === 100 && x.size[0] <= 1366)) {
+  console.log(`  SHORT ${r.where}: transmit controls under 36 px: ${r.txList.join('; ') || 'none'}`)
+  console.log(`  SHORT ${r.where}: other controls under 32 px: ${r.smallList.join('; ') || 'none'}`)
+  console.log(`  SHORT ${r.where}: text under 12 px outside feed rows: ${r.smallTexts.join('; ') || 'none'}`)
 }
 console.log(`\nsimplestop: ${checks} reads in ${Math.round((Date.now() - t0) / 1000)} s; ${reds.length} red; ${controls.filter((c) => c.caught).length} of ${controls.length} controls caught; ${never} never drew`)
 for (const r of reds.slice(0, 60)) console.log(`  RED ${r}`)
