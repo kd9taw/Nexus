@@ -174,19 +174,25 @@ describe('the clarifiers’ one home', () => {
     expect(more().textContent).toContain('RIT +20')
     expect(more().textContent).toContain('XIT -30')
     // Off: no badge. A radio with no XIT shows none for it, as the menu draws no XIT rows.
+    // Off: the dot's place is kept, dark (so nothing on the row moves sideways when one comes on), and the name and
+    // title say nothing of a clarifier.
     RADIO({ ritHz: 0, xitHz: 0 })
-    expect(more().querySelector('.rl-more-clar')).toBeNull()
+    expect(more().querySelector('.rl-more-clar')?.getAttribute('data-on')).toBe('false')
+    expect(more().querySelector('.rl-more-clar-dot'), 'the dot keeps its place').not.toBeNull()
+    expect(more().querySelectorAll('.sr-only').length).toBe(0)
     expect(more().title).toBe(t('radioLine.more.title'))
     RADIO({ ritHz: 0, xitHz: -50, xitUnsupported: true })
-    expect(more().querySelector('.rl-more-clar')).toBeNull()
+    expect(more().querySelector('.rl-more-clar')?.getAttribute('data-on')).toBe('false')
   })
 
   it('at md a caption under the dial, its place always kept, reads the clarifiers that are on, as the strip reads them', () => {
     line('md', {}, ON_BOARD, true)
-    const cap = () => lineEl().querySelector<HTMLElement>('.rl-dial > .rl-dial-clar')
+    // Inside the dial's display well, under the number; hidden from assistive tech (More ▾'s name carries the offsets).
+    const cap = () => lineEl().querySelector<HTMLElement>('.rl-dial .ch-readout.well > .rl-dial-clar')
     const words = () => [...cap()!.querySelectorAll('.rl-dial-clar-item')].map((e) => e.textContent)
     RADIO({ ritHz: 120, xitHz: 0 })
-    expect(cap(), 'no caption under the dial at md').not.toBeNull()
+    expect(cap(), 'no caption in the dial’s well at md').not.toBeNull()
+    expect(cap()!.getAttribute('aria-hidden')).toBe('true')
     expect(words()).toEqual(['RIT +120'])
     RADIO({ ritHz: 0, xitHz: -50 })
     expect(words()).toEqual(['XIT -50'])
