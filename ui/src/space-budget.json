@@ -1132,12 +1132,12 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 51.8,
-          "unalloc": 43,
-          "top": 89,
-          "bottom": 3,
+          "content": 50.4,
+          "unalloc": 43.3,
+          "top": 105,
+          "bottom": 4,
           "strips": {
-            ".shell-bar": 37
+            ".shell-bar": 44
           },
           "tails": 0,
           "tailPx": 0
@@ -8056,6 +8056,46 @@
       "from": 82,
       "to": 105,
       "reason": "Conditions: each stock board prints its question and the answer on one line under the board picker (the design's first rule), 19 px of chrome at 1366x768 and 23 px at 1920x1080 and up"
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "strips..shell-bar",
+      "from": 37,
+      "to": 44,
+      "reason": "With S0 merged, a 1366×768 window draws Conditions at 100 % instead of scaled down, so its chrome stands at the full size it has at 1920×1080 and up: the global bar is 44 px (37 before), the line under the board picker that prints each board's question and answer is at its full height, the chrome above the boards is 105 px as at every other size (89 before, recorded while the window was still scaled down) and below 4 px (3), and the content and unallocated shares follow (content 51.8 to 50.4 %, unallocated 43 to 43.3 %)."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "content",
+      "from": 51.8,
+      "to": 50.4,
+      "reason": "With S0 merged, a 1366×768 window draws Conditions at 100 % instead of scaled down, so its chrome stands at the full size it has at 1920×1080 and up: the global bar is 44 px (37 before), the line under the board picker that prints each board's question and answer is at its full height, the chrome above the boards is 105 px as at every other size (89 before, recorded while the window was still scaled down) and below 4 px (3), and the content and unallocated shares follow (content 51.8 to 50.4 %, unallocated 43 to 43.3 %)."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 43,
+      "to": 43.3,
+      "reason": "With S0 merged, a 1366×768 window draws Conditions at 100 % instead of scaled down, so its chrome stands at the full size it has at 1920×1080 and up: the global bar is 44 px (37 before), the line under the board picker that prints each board's question and answer is at its full height, the chrome above the boards is 105 px as at every other size (89 before, recorded while the window was still scaled down) and below 4 px (3), and the content and unallocated shares follow (content 51.8 to 50.4 %, unallocated 43 to 43.3 %)."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "top",
+      "from": 89,
+      "to": 105,
+      "reason": "With S0 merged, a 1366×768 window draws Conditions at 100 % instead of scaled down, so its chrome stands at the full size it has at 1920×1080 and up: the global bar is 44 px (37 before), the line under the board picker that prints each board's question and answer is at its full height, the chrome above the boards is 105 px as at every other size (89 before, recorded while the window was still scaled down) and below 4 px (3), and the content and unallocated shares follow (content 51.8 to 50.4 %, unallocated 43 to 43.3 %)."
+    },
+    {
+      "screen": "connect",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 3,
+      "to": 4,
+      "reason": "With S0 merged, a 1366×768 window draws Conditions at 100 % instead of scaled down, so its chrome stands at the full size it has at 1920×1080 and up: the global bar is 44 px (37 before), the line under the board picker that prints each board's question and answer is at its full height, the chrome above the boards is 105 px as at every other size (89 before, recorded while the window was still scaled down) and below 4 px (3), and the content and unallocated shares follow (content 51.8 to 50.4 %, unallocated 43 to 43.3 %)."
     }
   ]
 }
