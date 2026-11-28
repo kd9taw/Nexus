@@ -17,6 +17,8 @@
 //   (g) IN A WINDOW OF ITS OWN (the window's address, the same library) the board is drawn in a bare free frame, the
 //       window holds no transmit control at all, Edit begins edit mode in the window's head, Esc on a panel there asks
 //       for exactly what Esc asks for in that window outside edit mode, and on the air the editor is paused.
+//   (h) IN ITS WINDOW EVERY PANEL DRAWS WHAT IT DRAWS ON CONDITIONS: a board of the four display panels and the clock
+//       is measured panel by panel (elements and canvases) in both places; none is an empty box in the window.
 //
 // THE CONTROL, run every time: a sender's row planted into the palette's list must be caught by (c).
 //
@@ -95,6 +97,13 @@ let never = 0
 let control = null
 let contentRows = 0
 let windowRows = 0
+// (h)'s board: the four display panels a free board may hold and the clock, one tier's layout at every size.
+let drawnRows = 0
+const DISPLAY_PANELS = ['waterfall', 'meterBars', 'txMetersPane', 'rfScope', 'clock']
+const DISPLAY_LAYOUT = { cols: 2, cells: DISPLAY_PANELS.map((w, i) => ({ x: i % 2, y: Math.floor(i / 2), w: 1, h: 1, items: [{ key: w, widget: w }] })) }
+const DISPLAY_BOARD = { v: 1, id: 'probe-displays', name: 'Displays', frame: 'free', layouts: { xs: DISPLAY_LAYOUT, sm: DISPLAY_LAYOUT, md: DISPLAY_LAYOUT, lg: DISPLAY_LAYOUT, xl: DISPLAY_LAYOUT } }
+/** What each panel under a root draws inside its frame: its elements and its canvases. */
+const MEASURE_PANELS = (root) => `(() => Object.fromEntries([...document.querySelectorAll(${JSON.stringify(root)} + ' .board-widget')].map((w) => [w.dataset.widget, { nodes: w.querySelectorAll('*').length, canvases: w.querySelectorAll('canvas').length }])))()`
 
 async function openPage(size) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
@@ -249,6 +258,33 @@ for (const size of SIZES) {
         }
       }
     }
+    // (h) WHAT THE PANELS DRAW IN THE WINDOW: a board of the display panels and the clock is shown on Conditions, where
+    // each is measured (elements and canvases inside its frame), then in its own window, where each must draw as much:
+    // a window that stages nothing for its panels draws every one as an empty box.
+    {
+      await p.call('Page.navigate', { url: `${origin}/#connect` })
+      let up = false
+      for (let i = 0; i < 160 && !up; i++) { await sleep(250); up = await p.evaluate(`!!document.querySelector('.conditions-screen .board-frame .board-widget')`).catch(() => false) }
+      await p.evaluate(`import('/src/features/widgets/boardHost.ts').then((m) => { m.changeBoardLibrary((l) => ({ ...l, homes: { ...l.homes, free: { ...(l.homes.free ?? { boards: [] }), boards: [...(l.homes.free?.boards ?? []).filter((b) => b.id !== ${JSON.stringify(DISPLAY_BOARD.id)}), ${JSON.stringify(DISPLAY_BOARD)}] } } })); m.showBoard('conditions', ${JSON.stringify(DISPLAY_BOARD.id)}); return 1 })`)
+      await sleep(2500)
+      const inMain = await p.evaluate(MEASURE_PANELS('.conditions-screen'))
+      const name = await p.evaluate(`import('/src/features/boards/boardWindowName.ts').then((m) => m.boardWindowPanel(${JSON.stringify(DISPLAY_BOARD.id)}))`)
+      await p.call('Page.navigate', { url: `${origin}/?panel=${name}` })
+      let drew = false
+      for (let i = 0; i < 120 && !drew; i++) { await sleep(250); drew = await p.evaluate(`!!document.querySelector('.board-window .board-frame .board-widget')`).catch(() => false) }
+      if (!drew) red(`${at}: the display board's own window (?panel=${name}) never drew the board`)
+      else {
+        await sleep(2500)
+        const inWindow = await p.evaluate(MEASURE_PANELS('.board-window'))
+        for (const id of DISPLAY_PANELS) {
+          const m = inMain[id], w = inWindow[id]
+          if (!m || m.nodes <= 4) { red(`${at}: the comparison is vacuous for "${id}": on Conditions it draws ${JSON.stringify(m ?? null)}`); continue }
+          if (!w || w.nodes <= 4 || w.nodes * 2 < m.nodes || w.canvases < m.canvases) red(`${at}: "${id}" draws ${m.nodes} elements and ${m.canvases} canvases on Conditions and ${w ? `${w.nodes} and ${w.canvases}` : 'nothing'} in the board's own window`)
+          else drawnRows++
+        }
+        if (process.env.FREEBOARD_SHOTS) { const shot = await p.call('Page.captureScreenshot', { format: 'png' }); await writeFile(join(process.env.FREEBOARD_SHOTS, `boardwindow-displays-${size.w}x${size.h}.png`), Buffer.from(shot.data, 'base64')) }
+      }
+    }
     console.log(`${at}: own free board made, edited (${listed.length} panels offered, ${bad.length ? `${bad.length} FORBIDDEN` : 'none forbidden'}), "${row.widget}" added, stock board back`)
   } finally {
     await p.close()
@@ -263,6 +299,7 @@ void sleep2
 console.log(`\n${rows} rows, ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`freeboard: ${never} screens never drew`); process.exit(2) }
 if (rows > 0 && contentRows === 0) { reds.push('the case is vacuous: no board with panels on it was checked for transmit controls'); console.log('RED ' + reds.at(-1)) }
+if (rows > 0 && drawnRows === 0) { reds.push('the case is vacuous: no panel was measured in a board window against what it draws on Conditions'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && windowRows === 0) { reds.push('the case is vacuous: no board was drawn in a window of its own'); console.log('RED ' + reds.at(-1)) }
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
 if (reds.length || control !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }

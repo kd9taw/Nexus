@@ -863,10 +863,48 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     )
   }
 
+  // WHAT THIS WINDOW STAGES FOR A BOARD'S WIDGETS, as App stages it for its own boards: the radio and the FT slices
+  // (the self-fed widgets read them: features/selfFed), from this window's own snapshot, needs and band plan; and what
+  // a shared panel (a Conditions box) draws over: this window's station, its propagation, its needs and its handlers,
+  // kept while nothing in it changed. Every window that draws a board calls it during its render, or the board's
+  // panels draw empty: the FT screen's window and a free board's own window, below.
+  const stageBoardData = (snap: AppSnapshot) => {
+    stageAppWidgetData({
+      myGrid: snap.mygrid ?? '',
+      stationPowerW: settings?.stationPowerW ?? null,
+      antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
+      theme,
+      stations: snap.stations ?? [],
+      prop,
+      needByCall,
+      needAlerts: gatedAlerts,
+      amp: snap.radio.amp ?? null,
+      radioOnAir: isOnAir(snap.radio),
+      rigBand: snap.radio.band ?? null,
+      fieldDay: snap.fieldDay ?? null,
+      activation: { act: snap.activation ?? null, logTick: snap.logTick },
+      onWorkSpot: lentWorkSpot,
+      onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined,
+    })
+    stageRadio(snap.radio)
+    stageFtSlices(
+      ftSlicesFrom(
+        snap,
+        snap.link.tier,
+        { needByCall, needAlertsByCall, needScopes },
+        { markerWidthHz: markerWidthHz(snap.link.tier, { periodS: snap.link.periodSecs, q65Submode: settings?.q65Submode, jt65Submode: settings?.jt65Submode }), theme },
+        settings?.fdActive ?? false,
+        { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 },
+      ),
+    )
+  }
+
   // A FREE BOARD'S OWN WINDOW (components/BoardWindow): the board named by the window, from the library's free home,
-  // over what this window lends the shared panels (above). No transmit strip, no dock.
+  // over what this window stages for its panels (stageBoardData). No transmit strip, no dock. Before the first
+  // snapshot the panels draw nothing, as in the main window.
   const windowBoard = boardOfWindowPanel(panel)
   if (windowBoard != null) {
+    if (snap) stageBoardData(snap)
     return (
       <DetachedShell className="board-window-app">
         <BoardWindow boardId={windowBoard} />
@@ -1209,37 +1247,8 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     // board's feeds, and the dock with Tx1–Tx6, Generate, Clear and the log box. No window draws the
     // cockpit as it stood before the frame, in which the Tx1–Tx6 machine was a pane that could be
     // ticked away and closed. The frame's widgets are self-fed, so this window stages what App stages
-    // for them: the radio and the FT slices, from this window's own snapshot, needs and band plan.
-    // …and what a shared panel (a Conditions box) on the board draws over, as App lends its own windows' boards:
-    // this window's station, its propagation, its needs and its handlers. Kept while nothing in it changed.
-    stageAppWidgetData({
-      myGrid: snap.mygrid ?? '',
-      stationPowerW: settings?.stationPowerW ?? null,
-      antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
-      theme,
-      stations: snap.stations ?? [],
-      prop,
-      needByCall,
-      needAlerts: gatedAlerts,
-      amp: snap.radio.amp ?? null,
-      radioOnAir: isOnAir(snap.radio),
-      rigBand: snap.radio.band ?? null,
-      fieldDay: snap.fieldDay ?? null,
-      activation: { act: snap.activation ?? null, logTick: snap.logTick },
-      onWorkSpot: lentWorkSpot,
-      onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined,
-    })
-    stageRadio(snap.radio)
-    stageFtSlices(
-      ftSlicesFrom(
-        snap,
-        snap.link.tier,
-        { needByCall, needAlertsByCall, needScopes },
-        { markerWidthHz: markerWidthHz(snap.link.tier, { periodS: snap.link.periodSecs, q65Submode: settings?.q65Submode, jt65Submode: settings?.jt65Submode }), theme },
-        settings?.fdActive ?? false,
-        { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 },
-      ),
-    )
+    // for them (stageBoardData, above).
+    stageBoardData(snap)
     return (
       <DetachedShell className="operate-detached">
         {/* The board tools' row (the layout picker, ⊞ Panels, the map): the frame draws them into the
