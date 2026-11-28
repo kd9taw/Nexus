@@ -11046,6 +11046,7 @@ export const DE: PartialCatalog = {
   "boards.menu.restore": "Werks-Board wiederherstellen",
   "boards.menu.restore.hint": "Wechselt zurück zum Werks-Board. Ihre Boards bleiben erhalten.",
   "boards.menu.restore.onIt": "Dies ist das Werks-Board",
+  "boards.menu.restore.none": "Die eigenen Boards dieses Bildschirms sind die Tasten in seiner Leiste",
   "boards.menu.factoryOnly": "Nur ein eigenes Board kann umbenannt oder gelöscht werden",
   "boards.lock.air": "Auf Sendung: Boards wechseln, wenn die Aussendung endet",
   "boards.lock.contest": "Ein Contest läuft: Boards sind gesperrt",

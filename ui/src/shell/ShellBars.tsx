@@ -63,6 +63,7 @@ import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
+import { isOperatingFrame } from '../features/boards/frames'
 import { BoardEditBar } from '../components/BoardEditBar'
 import { mountBoardEditBar, useBoardEditSession } from '../components/boardEditSession'
 
@@ -923,7 +924,10 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // Only where the row is drawn: a screen with no row has nowhere for Done to stand.
   const hasRow = !!c && !!screen?.row
   useEffect(() => (hasRow ? mountBoardEditBar() : undefined), [hasRow])
-  const editing = useBoardEditSession() != null
+  // (An operating screen's board: a free board's edit bar stands in its own place's bar, the side stage's or
+  // Conditions', and this row is then the cockpit's as always.)
+  const editSession = useBoardEditSession()
+  const editing = editSession != null && isOperatingFrame(editSession.frame)
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c

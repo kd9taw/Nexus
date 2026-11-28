@@ -287,6 +287,19 @@ describe('the edit bar stands over the section tabs’ own box', () => {
     expect(began).toBe(false)
   })
 
+  it('a FREE board being edited (the side stage’s, Conditions’) is not this row’s business: the section tabs stay, seen and reachable, and no bar stands over them', () => {
+    const { row } = bars('logbook')
+    const before = shape(row)
+    setBoardEditHost({ place: 'stage', home: 'free', current: { v: 1, id: 'my-stage', name: 'Mine', frame: 'free', layouts: {} }, from: 'Mine' })
+    let began = false
+    act(() => void (began = enterBoardEdit('stage')))
+    expect(began, 'the case is vacuous: edit mode did not begin on the stage').toBe(true)
+    expect(row.querySelector('.shell-edit'), 'the edit bar stands over the section tabs for a free board').toBeNull()
+    expect(row.querySelector('.shell-sections')!.hasAttribute('data-editing')).toBe(false)
+    for (const tab of row.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section')) expect([tab.style.visibility, tab.disabled, tab.getAttribute('aria-hidden')], tab.textContent ?? '').toEqual(['', false, null])
+    expect(shape(row)).toEqual(before)
+  })
+
   it('edit mode ends when its screen’s board control goes', async () => {
     const { row } = bars('logbook')
     edit()

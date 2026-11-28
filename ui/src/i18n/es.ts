@@ -11056,6 +11056,7 @@ export const ES: PartialCatalog = {
   "boards.menu.restore": "Restaurar el tablero de fábrica",
   "boards.menu.restore.hint": "Vuelve al tablero de fábrica. Sus tableros se conservan.",
   "boards.menu.restore.onIt": "Este es el tablero de fábrica",
+  "boards.menu.restore.none": "Los tableros propios de esta pantalla son los botones de su barra",
   "boards.menu.factoryOnly": "Solo se puede cambiar el nombre o eliminar un tablero propio",
   "boards.lock.air": "En el aire: los tableros cambian cuando termina la transmisión",
   "boards.lock.contest": "Hay un concurso en curso: los tableros están bloqueados",

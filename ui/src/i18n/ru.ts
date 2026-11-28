@@ -11019,6 +11019,7 @@ export const RU: PartialCatalog = {
   "boards.menu.restore": "Вернуть заводскую доску",
   "boards.menu.restore.hint": "Переключает на заводскую доску. Ваши доски сохраняются.",
   "boards.menu.restore.onIt": "Это заводская доска",
+  "boards.menu.restore.none": "Собственные доски этого экрана — кнопки в его строке",
   "boards.menu.factoryOnly": "Переименовать или удалить можно только свою доску",
   "boards.lock.air": "В эфире: доски переключаются после окончания передачи",
   "boards.lock.contest": "Идёт контест: доски заблокированы",

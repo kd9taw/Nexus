@@ -11039,6 +11039,7 @@ export const JA: PartialCatalog = {
   "boards.menu.restore": "標準ボードに戻す",
   "boards.menu.restore.hint": "標準ボードに切り替えます。自分のボードは残ります。",
   "boards.menu.restore.onIt": "これは標準ボードです",
+  "boards.menu.restore.none": "この画面の標準ボードはバーのボタンから選びます",
   "boards.menu.factoryOnly": "名前の変更と削除は自分のボードだけです",
   "boards.lock.air": "送信中：送信が終わるとボードを切り替えられます",
   "boards.lock.contest": "コンテスト実行中：ボードはロックされています",

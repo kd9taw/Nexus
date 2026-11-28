@@ -607,6 +607,34 @@ describe('a free board, edited where it is shown', () => {
     expect([session!.place, session!.frame, session!.home, api?.place]).toEqual(['conditions', 'free', 'free', 'conditions'])
   })
 
+  it('a deleted board’s Undo line reads the lock when it is pressed, even after the screen that offered it has gone: on the air the board is not put back', () => {
+    const { unmount } = render(<FreeScreen />)
+    makeOwn()
+    const kept = library()
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    act(() => void fireEvent.click(screen.getByRole('menuitem', { name: /Delete this board/ })))
+    expect(mine()).toEqual([])
+    const line = lastToast()
+    expect(line.actionLabel).toBe('Undo')
+    const gone = library()
+    // The operator leaves the screen (its board control goes), and then a transmission begins.
+    unmount()
+    act(() => setRadioOnAir(true))
+    act(() => line.action!())
+    expect(library(), 'a deleted board was put back on the air').toBe(gone)
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setRadioOnAir(false))
+    act(() => line.action!())
+    expect(library()).toBe(kept)
+  })
+
+  it('"Restore factory board" is off where the place has no factory board to go back to', () => {
+    render(<FreeScreen />)
+    makeOwn()
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    expect(screen.getByRole('menuitem', { name: /Restore factory board/ }).getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('its palette lists nothing that transmits and no cockpit’s own panel; a panel is added to the library’s board; the head has no place; on the air nothing changes', () => {
     render(<FreeScreen />)
     makeOwn()

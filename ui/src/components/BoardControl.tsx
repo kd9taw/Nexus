@@ -38,7 +38,7 @@ import type { BoardLibrary } from '../features/boards/boardStore'
 import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useBoardLibrary, useLastOwnBoard } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
-import type { BoardLock } from '../features/widgets/boardLocks'
+import { placeLock, type BoardLock } from '../features/widgets/boardLocks'
 import { isOperatingFrame } from '../features/boards/frames'
 import { clearBoardEditHost, enterBoardEdit, setBoardEditHost, useBoardEditSession, useCanEditBoards, type BoardEditHost } from './boardEditSession'
 import { useFocusReturn } from '../focusReturn'
@@ -102,6 +102,11 @@ export function BoardControl({
   // The lock as it is NOW, for an action pressed later than it was offered (a delete's Undo).
   const lockedLive = useRef(locked)
   lockedLive.current = locked
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => void (mounted.current = false)
+  }, [])
   const own = (library.homes[home]?.boards ?? []).filter((b) => b.frame === current.frame)
   const onScreen = current.id
   const ownOnScreen = own.find((b) => b.id === onScreen) ?? null
@@ -185,8 +190,10 @@ export function BoardControl({
       actionLabel: t('boards.toast.undo'),
       action: () => {
         // Read when Undo is pressed: putting the board back shows it, and no board is switched on the air or under
-        // a contest's lock.
-        if (lockedLive.current) return void pushToast(lockedLive.current === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
+        // a contest's lock. The place's own answer (features/widgets/boardLocks), which holds after this control has
+        // left the screen; while it is still here, what its screen says too.
+        const now = placeLock(place) ?? (mounted.current ? lockedLive.current : null)
+        if (now) return void pushToast(now === 'air' ? t('boards.lock.air') : t('boards.lock.contest'), 'info')
         const ok = changeBoardLibrary((l) => {
           const res = putBack(l, back)
           return res.ok ? res.library : null
@@ -199,6 +206,7 @@ export function BoardControl({
     })
   }
 
+  const restoreTo = restoreTarget(ownOnScreen ?? current, factoryBoards(home))
   const whyNot = lockHint ?? (ownOnScreen ? undefined : t('boards.menu.factoryOnly'))
   const items: MenuEntry[] = [
     ...(locked === 'contest' && onUnlock ? [{ label: t('boards.lock.contest.unlock'), onSelect: onUnlock } satisfies MenuEntry] : []),
@@ -244,8 +252,9 @@ export function BoardControl({
     {
       label: t('boards.menu.restore'),
       onSelect: restore,
-      disabled: locked != null || !ownOnScreen,
-      hint: lockHint ?? (ownOnScreen ? t('boards.menu.restore.hint') : t('boards.menu.restore.onIt')),
+      // Off too where there is no factory board to go back to (a place whose stock boards are its screen's own).
+      disabled: locked != null || !ownOnScreen || restoreTo == null,
+      hint: lockHint ?? (!ownOnScreen ? t('boards.menu.restore.onIt') : restoreTo == null ? t('boards.menu.restore.none') : t('boards.menu.restore.hint')),
       focusableWhenDisabled: true,
       separatorBefore: true,
     },

@@ -16577,6 +16577,7 @@ export const EN = {
   'boards.menu.restore': 'Restore factory board',
   'boards.menu.restore.hint': 'Switches back to the factory board. Your boards are kept.',
   'boards.menu.restore.onIt': 'This is the factory board',
+  'boards.menu.restore.none': 'This screen’s own boards are the buttons in its bar',
   'boards.menu.factoryOnly': 'Only a board of your own can be renamed or deleted',
   'boards.lock.air': 'On the air: boards switch when the transmission ends',
   'boards.lock.contest': 'A contest is running: boards are locked',

@@ -86,6 +86,7 @@ import { showBoard, useOwnBoardAt } from '../features/widgets/boardHost'
 import { usePlaceLockOf } from '../features/widgets/boardLocks'
 import { renderBoardWidget } from '../features/widgets/renderBoardWidget'
 import { BoardControl, type FactoryChoice } from './BoardControl'
+import { refuseLocked } from './boardActions'
 import { BoardEditBar } from './BoardEditBar'
 import { clearBoardEditHost, mountBoardEditBar, setBoardEditHost, useBoardEditSession, type BoardEditHost } from './boardEditSession'
 import { useLocale } from '../i18n/useLocale'
@@ -236,6 +237,8 @@ export function ConditionsScreen(props: Props) {
     [place, ownId == null],
   )
   const pickBoard = (id: string) => {
+    // Leaving one of the operator's own boards is a switch of boards like any other: not on the air.
+    if (own && lock) return refuseLocked(lock)
     if (own) showBoard(place, STOCK_PLACE_ID)
     if (id !== active.id) commit(withActive(rec, id), false)
   }

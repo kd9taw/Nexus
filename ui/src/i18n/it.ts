@@ -11018,6 +11018,7 @@ export const IT: PartialCatalog = {
   "boards.menu.restore": "Ripristina la scheda di fabbrica",
   "boards.menu.restore.hint": "Torna alla scheda di fabbrica. Le tue schede restano.",
   "boards.menu.restore.onIt": "Questa è la scheda di fabbrica",
+  "boards.menu.restore.none": "Le schede proprie di questa schermata sono i pulsanti della sua barra",
   "boards.menu.factoryOnly": "Solo una scheda tua può essere rinominata o eliminata",
   "boards.lock.air": "In trasmissione: le schede cambiano al termine della trasmissione",
   "boards.lock.contest": "È in corso un contest: le schede sono bloccate",

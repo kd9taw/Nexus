@@ -5,7 +5,8 @@
 // transmits. This probe opens the REAL app on Conditions at the laptop floor and full HD and asserts, as an operator
 // would go:
 //   (a) Boards ▸ New blank board makes a board of the operator's own and shows it: the frame is a free frame with a
-//       canvas and nothing else (no transmit strip, no dock, no head), and no transmit control is drawn in it;
+//       canvas and nothing else (no transmit strip, no dock, no head); and a COPY of the stock board, with its panels
+//       on it, is the same bare frame with no transmit control and no sender in it;
 //   (b) Boards ▸ Edit this board… begins edit mode there: the edit bar stands in Conditions' own bar, with Done whole
 //       in the window and topmost;
 //   (c) ＋ Add panel lists more than twenty panels and none that transmits (no sender of any mode is offered), and no
@@ -89,6 +90,7 @@ const reds = []
 const red = (line) => { reds.push(line); console.log('RED ' + line) }
 let never = 0
 let control = null
+let contentRows = 0
 
 async function openPage(size) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
@@ -140,6 +142,26 @@ for (const size of SIZES) {
     const made = await p.evaluate(`(() => { const f = ${FRAME}; return { board: f.querySelector('.board-canvas')?.getAttribute('data-board'), kind: f.getAttribute('data-frame-kind'), kids: [...f.children].map((k) => k.className.split(' ')[0]), tx: f.querySelectorAll('.cockpit-txstrip, .cockpit-txdock, .op-btn, .board-head').length } })()`)
     if (!made.board || made.board === stockBoard || made.board.startsWith('factory:')) red(`${at}: the new board is not on screen (canvas shows "${made.board}")`)
     if (made.kind !== 'free' || made.kids.join() !== 'board-canvas' || made.tx) red(`${at}: the operator's free board is drawn in a frame that is not a bare free frame: ${JSON.stringify(made)}`)
+    // …and on a board with something on it: a copy of the stock board on screen (the blank one above holds nothing,
+    // so "no transmit control in it" said nothing). Made, checked, and left for the blank one again.
+    {
+      await p.click(await p.evaluate(`${box}(document.querySelector('.conditions-boards .conditions-board'))`))
+      await sleep(400)
+      if (!(await p.menuItem('Duplicate this board'))) red(`${at}: Boards ▸ Duplicate this board is not offered on a stock board`)
+      else {
+        const copy = await p.evaluate(`(() => { const f = ${FRAME}; return { board: f.querySelector('.board-canvas')?.getAttribute('data-board'), widgets: f.querySelectorAll('.board-widget').length, kids: [...f.children].map((k) => k.className.split(' ')[0]), tx: [...f.querySelectorAll('.cockpit-txstrip, .cockpit-txdock, .op-btn, .board-head, [data-stop-control]')].length, senders: ${JSON.stringify(forbidden)}.filter((id) => f.querySelector('[data-widget="' + id + '"]')) } })()`)
+        if (!copy.board || copy.board.startsWith('factory:') || copy.widgets < 3) red(`${at}: the case is vacuous: the copy of the stock board is not on screen with its panels (${JSON.stringify(copy)})`)
+        if (copy.kids.join() !== 'board-canvas' || copy.tx || copy.senders.length) red(`${at}: a copy of the stock board, with ${copy.widgets} panels, is not a bare free frame or holds a transmit control: ${JSON.stringify(copy)}`)
+        contentRows++
+      }
+      // Back to the blank board made above, by its name in the list.
+      const btn = await p.evaluate(`${box}(document.querySelector('.conditions-boardbar .board-menu-btn'))`)
+      await p.click(btn)
+      const blank = await p.evaluate(`${box}([...document.querySelectorAll('[role="menuitem"]')].find((i) => (i.textContent ?? '').includes('Your board') && !(i.textContent ?? '').startsWith('✓')))`)
+      if (blank) await p.click(blank)
+      else await p.key('Escape', 'Escape', 27)
+      await sleep(400)
+    }
     // (b)
     if (!(await p.menuItem('Edit this board'))) { red(`${at}: Boards ▸ Edit this board… is not offered for the operator's own free board`); continue }
     const bar = await p.evaluate(`(() => { const b = document.querySelector('.conditions-boardbar .shell-edit'); const d = b?.querySelector('.shell-edit-done'); if (!d) return null; const r = d.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { whole: r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, top: !!t && (t === d || d.contains(t)), editing: ${FRAME}.hasAttribute('data-board-editing') } })()`)
@@ -188,7 +210,7 @@ for (const size of SIZES) {
     const names = await p.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? '')`)
     if (!names.some((n) => /New board|Blank|board/i.test(n) && n.includes('Your board'))) red(`${at}: the board made is not in the Boards list: ${names.join(' | ').slice(0, 200)}`)
     await p.key('Escape', 'Escape', 27)
-    console.log(`${at}: own free board made, edited (${listed.length} panels offered, none forbidden), "${row.widget}" added, stock board back`)
+    console.log(`${at}: own free board made, edited (${listed.length} panels offered, ${bad.length ? `${bad.length} FORBIDDEN` : 'none forbidden'}), "${row.widget}" added, stock board back`)
   } finally {
     await p.close()
   }
@@ -201,6 +223,7 @@ await rm(STUB_API, { force: true })
 void sleep2
 console.log(`\n${rows} rows, ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`freeboard: ${never} screens never drew`); process.exit(2) }
+if (rows > 0 && contentRows === 0) { reds.push('the case is vacuous: no board with panels on it was checked for transmit controls'); console.log('RED ' + reds.at(-1)) }
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
 if (reds.length || control !== true) { console.log(`freeboard: RED — ${reds.length} reds`); process.exit(1) }
 console.log('freeboard: PASS — a free board of the operator’s own is made, shown in a bare free frame, edited in Conditions’ own bar, offered no sender and no cockpit’s panel, keeps what is added, and Esc still halts')

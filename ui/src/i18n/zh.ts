@@ -11010,6 +11010,7 @@ export const ZH: PartialCatalog = {
   "boards.menu.restore": "恢复出厂布局",
   "boards.menu.restore.hint": "切换回出厂布局。您的布局会保留。",
   "boards.menu.restore.onIt": "这就是出厂布局",
+  "boards.menu.restore.none": "此屏幕自带的布局是其栏中的按钮",
   "boards.menu.factoryOnly": "只有自己的布局才能重命名或删除",
   "boards.lock.air": "正在发射：发射结束后才能切换布局",
   "boards.lock.contest": "比赛进行中：布局已锁定",

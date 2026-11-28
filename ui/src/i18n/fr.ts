@@ -11056,6 +11056,7 @@ export const FR: PartialCatalog = {
   "boards.menu.restore": "Restaurer le tableau d’usine",
   "boards.menu.restore.hint": "Revient au tableau d’usine. Vos tableaux sont conservés.",
   "boards.menu.restore.onIt": "C’est le tableau d’usine",
+  "boards.menu.restore.none": "Les tableaux propres à cet écran sont les boutons de sa barre",
   "boards.menu.factoryOnly": "Seul un tableau à vous peut être renommé ou supprimé",
   "boards.lock.air": "En émission : les tableaux changent à la fin de l’émission",
   "boards.lock.contest": "Un concours est en cours : les tableaux sont verrouillés",

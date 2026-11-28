@@ -11012,6 +11012,7 @@ export const ZH_HANT: PartialCatalog = {
   "boards.menu.restore": "還原原廠佈局",
   "boards.menu.restore.hint": "切換回原廠佈局。您的佈局會保留。",
   "boards.menu.restore.onIt": "這就是原廠佈局",
+  "boards.menu.restore.none": "此畫面內建的佈局是其列中的按鈕",
   "boards.menu.factoryOnly": "只有自己的佈局才能重新命名或刪除",
   "boards.lock.air": "發射中：發射結束後才能切換佈局",
   "boards.lock.contest": "比賽進行中：佈局已鎖定",
