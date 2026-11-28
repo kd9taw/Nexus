@@ -52707,6 +52707,63 @@ mod tests {
     }
 
     #[test]
+    fn nexus_keys_nothing_until_the_radio_has_taken_a_pick_made_mid_over() {
+        // A pick made while the radio is keyed at its own mic is held from the radio (above),
+        // and Nexus's own PTT pressed then must wait for it: keyed at once, it would transmit on
+        // the old frequency with the licence gate judging the new one.
+        let mut s = SplitScene::new(0);
+        s.key(true);
+        s.run(3);
+        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_frequency(14.030, "20m", "USB");
+            e.set_tx_enabled(true);
+            e.set_ptt(true);
+        }
+        s.clear();
+        s.run(6);
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("T 1")),
+            "Nexus keyed while the radio still held the old frequency: {:?}",
+            s.traffic()
+        );
+        s.key(false);
+        s.run(8);
+        let keyed: Vec<String> = s
+            .traffic()
+            .into_iter()
+            .filter(|l| l.starts_with("keyed on "))
+            .collect();
+        assert!(
+            !keyed.is_empty() && keyed.iter().all(|k| k == "keyed on 14030000"),
+            "once the radio has taken the pick, Nexus keys there: {keyed:?} {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn the_digital_screens_split_off_waits_for_a_radio_keyed_at_its_own_mic() {
+        // Split Operation Fake It or None turns the radio's split off on the digital screens
+        // while it receives. Keyed at its own mic, it is not receiving.
+        let mut s = SplitScene::new(2);
+        s.key(true);
+        s.run(3);
+        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
+        s.engine
+            .lock()
+            .unwrap()
+            .set_operating_mode("digital", false);
+        s.clear();
+        s.run(12);
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("S 0")),
+            "no split off goes to the keyed rig: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
     fn a_split_change_mid_over_writes_nothing_to_the_keyed_rig_and_goes_out_after_the_unkey() {
         // The split TX dial moved while the radio is keyed at its own mic: held, not dropped.
         for ptt in [0, 2] {

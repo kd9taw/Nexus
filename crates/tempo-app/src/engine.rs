@@ -46601,10 +46601,12 @@ mod tests {
 
     #[test]
     fn the_unkey_after_an_app_retune_mid_over_is_not_a_knob_back() {
-        // Keyed on the pair (14.025, 14.027), the operator clicks 14.030. The rig, still keyed,
-        // reads 14.027, then unkeys onto its old receive VFO: neither undoes the retune.
+        // Keyed on the pair (14.025, 14.027), its PTT read saying so, the operator clicks 14.030.
+        // The rig, still keyed, reads 14.027, then unkeys onto its old receive VFO: neither undoes
+        // the retune.
         let mut e = acked_split_engine();
         e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(true);
         e.set_frequency(14.030, "20m", "USB");
         e.observe_rig_freq(14_027_000);
         assert_eq!(
@@ -46619,6 +46621,24 @@ mod tests {
             "and the unkey is not a knob back"
         );
         assert!(!e.split_inferred_keyed());
+    }
+
+    #[test]
+    fn with_the_split_gone_and_no_ptt_read_saying_keyed_the_old_pair_holds_nothing() {
+        // The same pick with nothing to say the radio is transmitting: the old TX frequency is
+        // read for what it is, and the dial follows the radio rather than holding the pick back
+        // from it for good.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        assert!(e.split_inferred_keyed(), "scene: held as keyed");
+        e.set_frequency(14.030, "20m", "USB");
+        e.observe_rig_freq(14_027_000);
+        assert!(!e.split_inferred_keyed(), "the belief is not renewed");
+        assert_eq!(
+            e.settings().dial_mhz,
+            14.027,
+            "the display follows the radio"
+        );
     }
 
     #[test]
