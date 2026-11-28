@@ -29,7 +29,8 @@
 //   · THE HEAD (`head`, `headFill`) is the second region of an operating frame, above its transmit
 //     strip (features/boards/frames): its layouts pass the same gate as the canvas's, and its fill
 //     height per tier, in em, is clamped to [HEAD_FILL_MIN_EM, HEAD_FILL_MAX_EM] here and against the
-//     window by the sheet on every resize (cockpit-panes.css `.board-head`). A free frame has no head.
+//     window by the sheet on every resize (cockpit-panes.css `.board-head`); a head that yields (Tempo's)
+//     is drawn no taller than the room its frame leaves it (BoardCanvas `headRoom`). A free frame has no head.
 //     Adding the head did not bump the version: version 1 has still never been written for an
 //     operator (the rule below), and a version-1 record without a head reads as it did.
 //   · NOTHING IS LOST SILENTLY. Whatever the gate does not keep as it was written is named in its
@@ -169,9 +170,12 @@ export interface Board {
   headFill?: Partial<Record<BoardTier, number>>
 }
 
-/** The head's fill height's range in em, as the gate keeps it. The window's own cap is the sheet's. */
+/** The head's fill height's range in em, as the gate keeps it. The window's own cap is the sheet's (and, for a head
+ *  that yields, the room its frame leaves it: BoardCanvas `headRoom`). The bound is a sanity bound, past every window
+ *  the cap allows: Tempo's head may take 65 % of the window, 100 em of a 4K screen and 134 em of a 5K one at 14 px, so
+ *  a fixed em never stops the drag before the cap or the canvas's floor does. */
 export const HEAD_FILL_MIN_EM = 5
-export const HEAD_FILL_MAX_EM = 60
+export const HEAD_FILL_MAX_EM = 160
 /** The head's fill height where a board names none, by tier: the waterfall's height in the mocks. */
 export const HEAD_FILL_FACTORY_EM: Readonly<Record<BoardTier, number>> = { xs: 6, sm: 6, md: 8.5, lg: 11, xl: 14, xxl: 14, xxxl: 14 }
 

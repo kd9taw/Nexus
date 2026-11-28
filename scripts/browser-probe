@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -295,6 +295,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         whose second click lands a row lower (the grid moved between them) works the row
                         the first click landed on. Spot let back to its label's width must be caught
                         (control) (ui/probe/rosterdbl-probe.mjs; it builds nothing)
+  --desktop tempotall   Tempo's waterfall made tall in the real app, at 1366×768, 1920×1080, 2560×1440 and 4K: a drag of
+                        the divider under the head to the window's foot leaves the waterfall at 65 % of the
+                        window or stopped by the canvas's floor, the canvas at or above its floor, the frame
+                        unscrolled, Stop TX and the dock their stock size, on the window and topmost; a stored
+                        head height of 200 em reads back the same on load (ui/probe/tempotall-probe.mjs; it
+                        builds nothing; TEMPOTALL_SHOTS=<dir> saves screenshots)
   --desktop overflow    what the old header's ⋯ group held (memories, split, REC) on Phone and CW in
                         their board frames in the real app, Dashboard rail off and on, at 1920×1080,
                         1536×864, 1440×900, 1920×1200, 2560×1440 at 125 %, 3440×1440 and 5120×2160: no ⋯
@@ -490,12 +496,12 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings`, `seamdrag` and `rosterdbl` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
+# `satblur`, `settings`, `seamdrag`, `rosterdbl` and `tempotall` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall)
 
 SCENARIO='stream'
 SHARD=''
@@ -614,6 +620,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = radioframe ] && exec node "$ROOT/ui/probe/radioframe-probe.mjs"
   [ "$DESKTOP" = seamdrag ] && exec node "$ROOT/ui/probe/seamdrag-probe.mjs"
   [ "$DESKTOP" = rosterdbl ] && exec node "$ROOT/ui/probe/rosterdbl-probe.mjs"
+  [ "$DESKTOP" = tempotall ] && exec node "$ROOT/ui/probe/tempotall-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"
