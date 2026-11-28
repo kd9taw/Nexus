@@ -255,6 +255,7 @@ const MIGRATED = [
   'components/AwardsMore.tsx',
   'components/AwardStatus.tsx',
   'components/AwardProgressPane.tsx',
+  'components/BoardImportDialog.tsx',
   'components/CallStatsPane.tsx',
   'components/RecentQsosPane.tsx',
   'components/AwardsJourney.tsx',

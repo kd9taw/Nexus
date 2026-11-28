@@ -32,13 +32,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { pushToast } from '../toast'
-import { copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
-import { BOARD_NAME_MAX, fixedItemsOf, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import { addImported, copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
+import { BOARD_FILE_MAX_CHARS, BOARD_NAME_MAX, exportBoard, fixedItemsOf, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import type { BoardLibrary } from '../features/boards/boardStore'
 import { FREE_HOME_ID, type HomeId } from '../features/boards/homes'
 import { boardWindowPanel } from '../features/boards/boardWindowName'
-import { openPanelWindow } from '../api'
+import { appVersion, openPanelWindow, saveTextAs } from '../api'
+import { planBoardImport, type BoardImportPlan } from '../features/widgets/boardImport'
+import { BoardImportDialog, importScreenName } from './BoardImportDialog'
 import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useBoardLibrary, useLastOwnBoard } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { placeLock, type BoardLock } from '../features/widgets/boardLocks'
@@ -170,6 +172,49 @@ export function BoardControl({
     const b = apply((l) => createBlank(l, home, t('boards.name.blank'), factoryBoards(home), fixedItemsOf(current, WIDGET_CATALOG)))
     if (b) show(b.id)
   }
+  // EXPORT: the board on screen as a file, where the operator says (the app's Save As). What goes into it is the
+  // board and its portable options, nothing of the station (boardSchema `exportBoard`). The file's name is the board's,
+  // held to letters and digits; cancelling the dialog saves nothing and says nothing.
+  const exportShown = () => {
+    const name = isFactoryBoardId(current.id) ? labelOf(current.id) : current.name
+    const stem = name.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'board'
+    void (async () => {
+      try {
+        const app = await appVersion().catch(() => undefined)
+        const path = await saveTextAs(`${stem}.nexus-board.json`, exportBoard({ ...current, name }, app ?? undefined, WIDGET_CATALOG))
+        if (path) pushToast(t('boards.toast.exported', { name, path }), 'success')
+      } catch {
+        pushToast(t('boards.toast.exportFailed'), 'error')
+      }
+    })()
+  }
+  // IMPORT: a file the operator picks is READ first (features/widgets/boardImport, the same gate as a stored board)
+  // and shown in the import dialog; nothing is added until the dialog's button is pressed.
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [importing, setImporting] = useState<BoardImportPlan | null>(null)
+  const readFile = async (file: File) => {
+    // A board is a few kilobytes: a file far past the most an import reads is not read into memory at all.
+    if (file.size > BOARD_FILE_MAX_CHARS * 4) return setImporting({ ok: false, reason: 'not-a-board' })
+    let text: string
+    try {
+      text = await file.text()
+    } catch {
+      pushToast(t('boards.toast.importUnread'), 'error')
+      return
+    }
+    if (mounted.current) setImporting(planBoardImport(text, home, WIDGET_CATALOG))
+  }
+  const addImportedBoard = (name: string, switchTo: boolean) => {
+    const plan = importing
+    if (!plan || !plan.ok) return
+    const b = apply((l) => addImported(l, plan.home, plan.board, name, factoryBoards(plan.home)))
+    if (!b) return
+    setImporting(null)
+    const screen = importScreenName(plan.home)
+    pushToast(plan.here || !screen ? t('boards.toast.imported', { name: b.name }) : t('boards.toast.imported.screen', { name: b.name, screen }), 'success')
+    // Shown at once only where it is this screen's board (the dialog offers the switch nowhere else).
+    if (switchTo && plan.here) show(b.id)
+  }
   const duplicate = () => {
     const name = isFactoryBoardId(current.id) ? (copyName ?? t('boards.name.my', { name: labelOf(current.id) })) : current.name
     const b = apply((l) => copyOf(l, home, current, name, factoryBoards(home)))
@@ -245,6 +290,10 @@ export function BoardControl({
     { label: t('boards.menu.newBlank'), onSelect: newBlank, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true },
     { label: t('boards.menu.rename'), onSelect: () => ownOnScreen && setRenaming(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: whyNot, focusableWhenDisabled: true },
     { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
+    // A board as a file, out and in. Export reads the board and changes nothing, so it is never locked; an import
+    // adds a board, so it waits like every other change.
+    { label: t('boards.menu.export', { name: isFactoryBoardId(current.id) ? labelOf(current.id) : current.name }), onSelect: exportShown, hint: t('boards.menu.export.hint'), separatorBefore: true },
+    { label: t('boards.menu.import'), onSelect: () => fileInput.current?.click(), disabled: locked != null, hint: lockHint ?? t('boards.menu.import.hint'), focusableWhenDisabled: true },
     // (On a free place only a board of the operator's own is edited here: its stock boards are its screen's.)
     ...(editable && (isOperatingFrame(current.frame) || ownOnScreen != null || editFactory)
       ? [
@@ -313,6 +362,21 @@ export function BoardControl({
         }
         items={items}
       />
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        data-board-import
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) void readFile(f)
+        }}
+      />
+      {importing != null && <BoardImportDialog plan={importing} onAdd={addImportedBoard} onClose={() => setImporting(null)} />}
       {renaming != null && (
         <BoardNameDialog
           name={own.find((b) => b.id === renaming)?.name ?? ''}

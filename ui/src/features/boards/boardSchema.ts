@@ -722,9 +722,27 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
 export const BOARD_FILE_MAX_CHARS = 256 * 1024
 const FILE_MARK = 'nexus-board'
 
-/** A board as a file. `app`: the Nexus version writing it, shown by an import and never used to decide anything. */
-export function exportBoard(board: Board, app?: string): string {
-  return JSON.stringify({ format: FILE_MARK, ...(app ? { app: cleanAppVersion(app) } : {}), board }, null, 2)
+/** A board as a file. `app`: the Nexus version writing it, shown by an import and never used to decide anything.
+ *  `catalog`: the panels' declared options. With it, a panel's settings go into the file only where the panel declares
+ *  the option PORTABLE (a choice that means something on another station), and settings filed under no panel on the
+ *  board do not go at all. An export for someone else passes it; without it the board is written as it stands. */
+export function exportBoard(board: Board, app?: string, catalog?: BoardCatalog): string {
+  return JSON.stringify({ format: FILE_MARK, ...(app ? { app: cleanAppVersion(app) } : {}), board: catalog ? portable(board, catalog) : board }, null, 2)
+}
+
+/** The board with only its portable settings (see `exportBoard`). */
+function portable(board: Board, catalog: BoardCatalog): Board {
+  if (!board.settings) return board
+  const widgetOf = new Map<string, string>()
+  for (const region of [board.head ?? {}, board.layouts]) for (const tier of BOARD_TIERS) for (const c of region[tier]?.cells ?? []) for (const i of c.items) widgetOf.set(i.key, i.widget)
+  const settings: Record<string, BoardSettings> = {}
+  for (const [key, held] of Object.entries(board.settings)) {
+    const options = catalog.get(widgetOf.get(key) ?? '')?.options ?? []
+    const kept = clampOptions(held, options.filter((o) => o.portable))
+    if (Object.keys(kept).length > 0) settings[key] = kept
+  }
+  const { settings: _all, ...rest } = board
+  return Object.keys(settings).length > 0 ? { ...rest, settings } : rest
 }
 
 /** A version string as a file may carry it: short, printable, or absent. */

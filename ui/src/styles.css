@@ -34522,6 +34522,46 @@ tr.sel .aprs-sym {
   gap: var(--space-2);
   margin-top: var(--space-4);
 }
+/* THE IMPORT DIALOG (components/BoardImportDialog), in the portaled dialog: what a board file holds, as short
+   paragraphs and two lists (the panels on it in columns where there is room, the panels left out each on a line with
+   its reason). The dialog scrolls what does not fit (`.ui-dialog`). */
+.board-import-what,
+.board-import-where,
+.board-import-note,
+.board-import-tx,
+.board-import-refused {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+.board-import-what {
+  font-weight: 700;
+}
+.board-import-note,
+.board-import-tx {
+  color: var(--text-dim);
+}
+.board-import-head {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.board-import-placed,
+.board-import-left {
+  margin: 0 0 var(--space-2);
+  padding-inline-start: 1.2em;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+.board-import-placed {
+  columns: 14em 2;
+}
+.board-import-left li {
+  color: var(--state-warn);
+}
 /* THE CONTEST-OVER CHECKLIST (ContestOverDialog.tsx), in the portaled dialog. Every put-back row
    and its header share one fixed track template, so "Now" and "Before" line up down the list
    whatever the values hold; a long value clips rather than push a column (its title has it all).

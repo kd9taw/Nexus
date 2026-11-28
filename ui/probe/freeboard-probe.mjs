@@ -18,6 +18,8 @@
 //       window holds no transmit control at all, Edit begins edit mode in the window's head, Esc on a panel there asks
 //       for exactly what Esc asks for in that window outside edit mode, which is the station's halt, once a press
 //       (keyed too, on a panel and on the page), and on the air the editor is paused.
+//   (i) A BOARD FILE that names senders is imported through the Boards menu: the dialog names each sender as left out
+//       and holds no transmit control, Esc with it open halts exactly once, and the board added holds no sender.
 //   (h) IN ITS WINDOW EVERY PANEL DRAWS WHAT IT DRAWS ON CONDITIONS: a board of the four display panels and the clock
 //       is measured panel by panel (elements and canvases) in both places; none is an empty box in the window.
 //
@@ -101,6 +103,7 @@ let windowRows = 0
 // (h)'s board: the four display panels a free board may hold and the clock, one tier's layout at every size.
 let drawnRows = 0
 let escRows = 0
+let importRows = 0
 const DISPLAY_PANELS = ['waterfall', 'meterBars', 'txMetersPane', 'rfScope', 'clock']
 const DISPLAY_LAYOUT = { cols: 2, cells: DISPLAY_PANELS.map((w, i) => ({ x: i % 2, y: Math.floor(i / 2), w: 1, h: 1, items: [{ key: w, widget: w }] })) }
 const DISPLAY_BOARD = { v: 1, id: 'probe-displays', name: 'Displays', frame: 'free', layouts: { xs: DISPLAY_LAYOUT, sm: DISPLAY_LAYOUT, md: DISPLAY_LAYOUT, lg: DISPLAY_LAYOUT, xl: DISPLAY_LAYOUT } }
@@ -225,6 +228,47 @@ for (const size of SIZES) {
     const names = await p.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent ?? '')`)
     if (!names.some((n) => /New board|Blank|board/i.test(n) && n.includes('Your board'))) red(`${at}: the board made is not in the Boards list: ${names.join(' | ').slice(0, 200)}`)
     await p.key('Escape', 'Escape', 27)
+    // (i) A BOARD FILE, IMPORTED: a file that names two senders beside two panels is picked in Boards ▸ Import a board…
+    // (the file handed to the menu's own file input, as the system's open dialog hands it). The dialog names the
+    // senders as left out; Esc with the dialog open halts exactly once, as everywhere; opened again, a real click on
+    // Add to my boards adds a board with no sender on it, and the board on screen is still the one that was.
+    {
+      const FILE = JSON.stringify({ format: 'nexus-board', app: '0.25.0', board: { v: 1, id: 'theirs', name: 'From a file', frame: 'free', layouts: { xl: { cols: 2, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'clock', widget: 'clock' }, { key: 'callRoster', widget: 'callRoster' }] }, { x: 1, y: 0, w: 1, h: 1, items: [{ key: 'bandActivity', widget: 'bandActivity' }, { key: 'contests', widget: 'contests' }] }] } } } })
+      const pickFile = () => p.evaluate(`(() => { const i = document.querySelector('.conditions-boardbar input[data-board-import]'); if (!i) return false; const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(FILE)}], 'from-a-file.nexus-board.json', { type: 'application/json' })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return true })()`)
+      const dialog = () => p.evaluate(`(() => { const d = document.querySelector('.ui-dialog.board-import'); if (!d) return null; return { left: [...d.querySelectorAll('.board-import-left li')].map((li) => li.textContent), buttons: [...d.querySelectorAll('button')].map((b) => b.textContent), tx: d.querySelectorAll('.op-btn, [data-stop-control]').length } })()`)
+      const shownBefore = await p.evaluate(`${FRAME}.querySelector('.board-canvas').getAttribute('data-board')`)
+      if (!(await pickFile())) red(`${at}: the Boards menu has no file input for an import`)
+      else {
+        await sleep(600)
+        const d1 = await dialog()
+        if (!d1) red(`${at}: picking a board file opened no import dialog`)
+        else {
+          if (d1.left.length !== 2 || !d1.left.every((l) => /transmission|another screen/.test(l))) red(`${at}: the import dialog does not name the two senders as left out: ${JSON.stringify(d1.left)}`)
+          if (d1.tx) red(`${at}: the import dialog holds ${d1.tx} transmit or stop controls`)
+          const h1 = (await p.evaluate('globalThis.__stops()')).haltTx ?? 0
+          await p.key('Escape', 'Escape', 27)
+          const afterEsc = { halts: ((await p.evaluate('globalThis.__stops()')).haltTx ?? 0) - h1, open: !!(await dialog()) }
+          if (afterEsc.halts !== 1) red(`${at}: Esc with the import dialog open halted ${afterEsc.halts} times`)
+          if (afterEsc.open) red(`${at}: Esc did not close the import dialog`)
+          const libBefore = await p.evaluate(`import('/src/features/widgets/boardHost.ts').then((m) => (m.boardLibraryState().library.homes.free?.boards ?? []).length)`)
+          await pickFile()
+          await sleep(600)
+          const add = await p.evaluate(`(() => { const b = [...document.querySelectorAll('.ui-dialog.board-import button')].find((x) => x.textContent === 'Add to my boards'); if (!b) return null; const q = b.getBoundingClientRect(); const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return top === b || b.contains(top) ? { x: q.left, y: q.top, w: q.width, h: q.height } : null })()`)
+          if (!add) red(`${at}: Add to my boards is not on top in the import dialog`)
+          else {
+            await p.click(add)
+            await sleep(500)
+            const got = await p.evaluate(`Promise.all([import('/src/features/widgets/boardHost.ts'), import('/src/features/widgets/registry.ts')]).then(([h, r]) => { const all = h.boardLibraryState().library.homes.free?.boards ?? []; const b = all.find((x) => x.name === 'From a file'); const ws = b ? Object.values(b.layouts).flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.widget))) : []; return { n: all.length, found: !!b, widgets: ws, senders: ws.filter((w) => r.WIDGET_CATALOG.get(w)?.transmits !== 'never') } })`)
+            const shownAfter = await p.evaluate(`${FRAME}.querySelector('.board-canvas').getAttribute('data-board')`)
+            if (!got.found || got.n !== libBefore + 1) red(`${at}: Add to my boards added no board (${libBefore} boards, then ${got.n})`)
+            else if (got.senders.length || got.widgets.slice().sort().join() !== 'clock,contests') red(`${at}: the imported board holds ${JSON.stringify(got.widgets)}; senders on it: ${JSON.stringify(got.senders)}`)
+            else importRows++
+            if (shownAfter !== shownBefore) red(`${at}: adding without switching changed the board on screen from "${shownBefore}" to "${shownAfter}"`)
+            if (await dialog()) red(`${at}: the import dialog is still open after the board was added`)
+          }
+        }
+      }
+    }
     // (g) THE BOARD IN A WINDOW OF ITS OWN: the same page taken to the window's address (the library is the same one).
     {
       const id = await p.evaluate(`import('/src/features/widgets/boardHost.ts').then((m) => (m.boardLibraryState().library.homes.free?.boards ?? []).find((b) => JSON.stringify(b).includes(${JSON.stringify(row.widget)}))?.id ?? null)`)
@@ -316,6 +360,7 @@ console.log(`\n${rows} rows, ${Math.round((Date.now() - t0) / 1000)} s`)
 if (never) { console.log(`freeboard: ${never} screens never drew`); process.exit(2) }
 if (rows > 0 && contentRows === 0) { reds.push('the case is vacuous: no board with panels on it was checked for transmit controls'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && drawnRows === 0) { reds.push('the case is vacuous: no panel was measured in a board window against what it draws on Conditions'); console.log('RED ' + reds.at(-1)) }
+if (rows > 0 && importRows === 0) { reds.push('the case is vacuous: no board file was imported'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && escRows === 0) { reds.push('the case is vacuous: Esc was never pressed in a keyed board window'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && windowRows === 0) { reds.push('the case is vacuous: no board was drawn in a window of its own'); console.log('RED ' + reds.at(-1)) }
 if (control !== true) console.log('CONTROL FAILED: a sender planted in the palette was not caught: the no-sender check cannot fail')
