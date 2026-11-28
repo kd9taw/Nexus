@@ -31,7 +31,7 @@
 //      Whatever is drawn outside the app (a portal) is listed; where a portal covers Stop TX the same opener is
 //      opened again without the stop layer and what escapes is printed.
 // CHECKS 1–3 AND H ALSO RUN IN THE SIMPLE LAYOUT (src/features/layout.ts), every frame at 1280×720 and 1366×768 on the
-// empty and the fullest board, with FT's strip and dock and CW's dock in the forms Simple gives them (a red if not).
+// empty and the fullest board, with FT's strip and dock in the forms Simple gives them (a red if not; the other frames' docks are the page's stand-ins).
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
 //   · `plant=overlap`: the canvas drawn down over the dock and above it (check 2);
 //   · `plant=dockover`: in FT with the frame scrolling (1920×600, where its dock is parked, not folded), the dock
@@ -315,11 +315,12 @@ async function sweepAll() {
         continue
       }
       const rects = []
-      // In Simple the forms that matter must be the ones drawn: FT's dock, and CW's dock grid.
+      // In Simple the forms that matter must be the ones drawn: FT's strip and dock.
       if (layout) {
         const forms = await page.evaluate(`[document.querySelector('.cockpit-ftstrip')?.dataset.stripForm ?? null, document.querySelector('.cockpit-txdock')?.dataset.dockForm ?? null, document.documentElement.getAttribute('data-layout')]`)
         console.log(`boardsafety-probe: ${frame} / Simple / ${size.name}: strip ${forms[0]}, dock ${forms[1]}`)
-        if ((frame === 'ft' || frame === 'cw') && forms[1] !== 'simple') fail(`${frame} / Simple / ${size.name}`, `the dock is in its "${forms[1]}" form, not Simple's`)
+        // (Only FT's dock is the real one on this page; every other frame's is the page's stand-in.)
+        if (frame === 'ft' && forms[1] !== 'simple') fail(`${frame} / Simple / ${size.name}`, `the dock is in its "${forms[1]}" form, not Simple's`)
         if (frame === 'ft' && forms[0] !== 'simple' && forms[0] !== 'simpleTwo') fail(`${frame} / Simple / ${size.name}`, `the strip is in its "${forms[0]}" form, not Simple's`)
       }
       for (const name of layout ? SIMPLE_BOARDS : BOARDS) {

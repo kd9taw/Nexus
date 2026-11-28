@@ -492,6 +492,19 @@
   padding-right: 6px;
   border-radius: var(--radius-pill, 6px);
 }
+/* …AND ON A NARROW WINDOW (xs, sm) IT ADDS NO HEIGHT TO THE BAR. There the bar's things wrap to a second line, which
+   is the clock's alone and as tall as the clock's text; a 28 px switch on that line made the bar 12 px taller in
+   BOTH layouts, and every operating screen under it scrolled 12 px more (RTTY at 1366×768 at the OS's 125 % and
+   150 %, measured: 358 px against 346). So below md the switch is the line's own height: the icon in a 28 px wide
+   cell as tall as the clock. Those widths are under the sizes the Simple layout is designed for; the switch is
+   still there, and Settings ▸ Appearance ▸ Workspace has it at full size. */
+[data-viewport='xs'] .shell-bar > .shell-layout,
+[data-viewport='sm'] .shell-bar > .shell-layout {
+  min-height: 0;
+  height: 16px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
 
 /* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */
 /* xs is a window dragged smaller than any supported screen (about 510 to 770 px wide; under the app's
