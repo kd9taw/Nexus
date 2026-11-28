@@ -101,9 +101,13 @@ describe("the operator's old Tempo waterfall height", () => {
   })
 
   it('is clamped on load to the share of this window the head may take, and to the head’s own range', () => {
-    // 60 % stored on a tall monitor, read on a 600 px window: the head may take 30 %, 180 px, 11.25 em.
+    // 60 % stored, read on a 600 px window: Tempo's head may take 65 %, so it is carried over whole, 360 px, 22.5 em.
     localStorage.setItem('nexus.split.tempo.waterfall', '60')
-    expect(tempoWaterfallMigration(600, 16)).toBe(11.25)
+    expect(tempoWaterfallMigration(600, 16)).toBe(22.5)
+    localStorage.clear()
+    // 80 %, more than the head may take: 65 % of the window, 390 px, 24.38 em (to the hundredth).
+    localStorage.setItem('nexus.split.tempo.waterfall', '80')
+    expect(tempoWaterfallMigration(600, 16)).toBe(24.38)
     localStorage.clear()
     // 5 % of a 400 px window is 20 px, 1.25 em: the head's floor (5 em) instead.
     localStorage.setItem('nexus.split.tempo.waterfall', '5')

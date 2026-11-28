@@ -12,7 +12,7 @@
 //   · the frame publishes its OWN width class, and folds its dock by size alone.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { BoardPane, type BoardItemContext } from './BoardCanvas'
+import { BoardPane, headFillRange, headRoom, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame, FOLD_SLACK_EM, dockFolds } from './BoardFrame'
 import { HEAD_FILL_ROW, resolveLayout } from './boardGrid'
 import { HEAD_FILL_FACTORY_EM, HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board } from './boardSchema'
@@ -193,6 +193,57 @@ describe('the frame draws its head above the strip', () => {
     // @ts-expect-error …and so is the scope
     const s = <BoardFrame frame="ft" scope={<div />} strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={renderWidget} />
     expect([r, s].length).toBe(2)
+  })
+})
+
+describe('Tempo’s head may be dragged tall, and yields to the canvas’s floor', () => {
+  // The three-pane Tempo screen let its waterfall drag to 65 % of the window, the panes under it held by a floor of
+  // their own; in the frame the waterfall is in the head, whose fill height every other frame caps at 30 %.
+  const tempo = (over: Record<string, unknown> = {}) => board({ frame: 'tempo', ...over })
+
+  it('Tempo’s head takes up to 65 % of the window at every width class; every other frame keeps its cap', () => {
+    for (const tier of ['sm', 'lg'] as const) {
+      windowClass(tier)
+      const t = render(<BoardFrame frame="tempo" strip={stripEl} dock={dockEl} board={tempo({ head: { [tier]: { cols: 1, cells: [one(S1), one(F2, 0, 1)] } } })} catalog={CATALOG} renderWidget={renderWidget} />)
+      const head = t.container.querySelector<HTMLElement>('.board-head')!
+      expect(head.style.getPropertyValue('--board-head-fill-cap'), tier).toBe('0.65')
+      t.unmount()
+      const f = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board({ head: { [tier]: { cols: 1, cells: [one(S1), one(F2, 0, 1)] } } })} catalog={CATALOG} renderWidget={renderWidget} />)
+      const ftHead = f.container.querySelector<HTMLElement>('.board-head')!
+      expect(ftHead.style.getPropertyValue('--board-head-fill-cap'), tier).toBe(tier === 'sm' ? '0.22' : '0.3')
+      f.unmount()
+    }
+  })
+
+  it('the divider announces 65 % of the window as Tempo’s ceiling where nothing is measured', () => {
+    windowClass('lg')
+    render(<BoardFrame frame="tempo" strip={stripEl} dock={dockEl} board={tempo()} catalog={CATALOG} renderWidget={renderWidget} onHeadFill={vi.fn()} />)
+    expect(Number(screen.getByRole('separator').getAttribute('aria-valuemax'))).toBe(Math.round(0.65 * window.innerHeight))
+  })
+
+  it('the range: the cap’s share of the window, and no more than the room the canvas leaves above its floor', () => {
+    const font = 16
+    // 1920×1080, nothing measured: 65 % of the window, 702 px; a stored 60 em (960 px) is drawn at that.
+    expect(headFillRange({ em: 60, fontPx: font, cap: 0.65, vh: 1080, room: null })).toEqual({ min: 80, max: 702, value: 702 })
+    // The canvas leaves the fill row 560 px: the divider stops there, and a stored height past it is drawn there.
+    expect(headFillRange({ em: 60, fontPx: font, cap: 0.65, vh: 1080, room: 560 })).toEqual({ min: 80, max: 560, value: 560 })
+    // Room to spare: the cap is the ceiling, the stored height where it stands.
+    expect(headFillRange({ em: 11, fontPx: font, cap: 0.65, vh: 1080, room: 900 })).toEqual({ min: 80, max: 702, value: 176 })
+    // No room at all: the 5 em floor wins, as the sheet's clamp lets it.
+    expect(headFillRange({ em: 11, fontPx: font, cap: 0.65, vh: 1080, room: 40 })).toEqual({ min: 80, max: 80, value: 80 })
+  })
+
+  it('the room: the row as drawn, plus the canvas’s spare above its floor, less what the frame overflows by', () => {
+    // 1920×1080, the default row (150 px) with the canvas 390 px above its floor: the row may take 540.
+    expect(headRoom({ drawn: 150, spare: 390, overflow: 0, fills: 1 })).toBe(540)
+    // A stored 60 em drawn at the 65 % cap (702 px), the canvas at its floor and the frame 162 px over: 540 again, so
+    // the clamp is stable — drawn at 540 the canvas stands at its floor and the frame fits.
+    expect(headRoom({ drawn: 702, spare: 0, overflow: 162, fills: 1 })).toBe(540)
+    expect(headRoom({ drawn: 540, spare: 0, overflow: 0, fills: 1 })).toBe(540)
+    // Two fill rows share it; nothing laid out (jsdom) is nothing measured.
+    expect(headRoom({ drawn: 100, spare: 200, overflow: 0, fills: 2 })).toBe(200)
+    expect(headRoom({ drawn: NaN, spare: 0, overflow: 0, fills: 1 })).toBeNull()
+    expect(headRoom({ drawn: 0, spare: 0, overflow: 0, fills: 1 })).toBeNull()
   })
 })
 

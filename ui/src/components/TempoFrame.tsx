@@ -31,6 +31,7 @@ import { FreetextMeter } from './FreetextMeter'
 import { clampToFrames } from '../freetext'
 import { composingText } from '../features/contestExchange'
 import { BoardFrame } from '../features/boards/BoardFrame'
+import { headFillCap } from '../features/boards/BoardCanvas'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { TEMPO_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
@@ -59,8 +60,9 @@ const MIGRATED_KEY = 'nexus.tempo.headFillFromThreePane'
  *  its workspace; the frame stores its head's fill height per width class, in em. Once per window (its own marker,
  *  `MIGRATED_KEY`), and only where it has no head height of its own, the old height is carried over for every width
  *  class: the percentage of this window's effective height, in the head's own em (the font size the head's divider
- *  converts with), clamped to the head's range and to the share of the window the head may take (BoardCanvas
- *  `headFillCap`, the wider class's 30 %), so a height stored on a tall monitor cannot fill a small one. The old record
+ *  converts with), clamped to the head's range and to the share of the window Tempo's head may take (BoardCanvas
+ *  `headFillCap`, 65 %; the canvas's floor holds it on the window as drawn), so a height stored on a tall monitor
+ *  cannot fill a small one. The old record
  *  is left as it was. Returns the em to store, or null; pure but for the storage it reads and the marker it writes. */
 export function tempoWaterfallMigration(winH: number, fontPx: number): number | null {
   if (surfaceGet(MIGRATED_KEY) != null) return null
@@ -69,7 +71,7 @@ export function tempoWaterfallMigration(winH: number, fontPx: number): number | 
   if (own != null && own !== '{}') return null
   const pct = Number(surfaceGet(OLD_WATERFALL_KEY))
   if (!Number.isFinite(pct) || pct <= 0 || !(winH > 0) || !(fontPx > 0)) return null
-  return headFillValue(Math.min((pct / 100) * winH, 0.3 * winH) / fontPx)
+  return headFillValue(Math.min((pct / 100) * winH, headFillCap(null, 'tempo') * winH) / fontPx)
 }
 
 /** The window's effective height in CSS px, and the head's own font size (as its divider reads it, BoardCanvas). */
