@@ -33,6 +33,19 @@
 .kbd-dock:not([data-fold='on'])[data-dock-form='one'][data-fixed='line'] {
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.55fr) minmax(0, 1fr);
 }
+/* The 1366-class frame with the fixed controls in the send line (JTTY): the send line holds the Call box, the serial,
+   the message style, Edit keys, the compose box, Send and the stops, and at the 1.55 : 1 split above it broke onto a
+   second line at 1280 and 1366 at 100 % (the stops under the compose box, the dock 41 px taller; measured). The log
+   box keeps its one line in the narrower column (its call, the two reports and Log; the name and QTH yield first). */
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'])[data-dock-form='two'][data-fixed='line']:has(> .kbd-log-cell) {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'])[data-fixed='line'] .kbd-fixed-line .rtty-hiscall {
+  width: 7.5em;
+}
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'])[data-fixed='line'] .kbd-fixed-line .jtty-serial-input {
+  width: 4.5em;
+}
 /* No log box (SSTV, APRS, Tempo log nowhere today): the keys and the send line take the width. */
 .kbd-dock:not([data-fold='on'])[data-dock-form='two']:not(:has(> .kbd-log-cell)) {
   grid-template-columns: minmax(0, 1fr);
@@ -389,4 +402,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The 1366-class frame: the To box takes 9em before its share of the line, not 14em, so the line's own widths (To,
+   the command, the compose box's 12em, the reply pair and Send) fit the send column at 1280 at 100 %, where Send
+   broke onto a second line and the dock stood 41 px taller (measured). It still grows into any room the line has. */
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on']) .js8-compose-row > .js8-to {
+  flex-basis: 9em;
 }
