@@ -522,7 +522,7 @@ async function openers(disclose = null) {
         // A portal over Stop TX: what escapes without the stop layer, printed.
         if (r.portals.some((p) => p.overStop) || r.mirror) {
           const bare = await openOne(size, frame, i, { layer: '0', ...(disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}) }, disclose)
-          escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; without the stop layer Stop TX is ${bare.covered ? `COVERED (${bare.onTop})` : 'still hit'}`)
+          escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; with the stop layer taken away for the reading, Stop TX would be ${bare.covered ? `covered (${bare.onTop})` : 'still hit'}; with it, as shipped, Stop TX is mirrored on top and the case passed`)
         }
       }
     }
@@ -550,11 +550,12 @@ try {
 
   const menus = await openers()
   if (menus.opened < 4) fail('openers', `only ${menus.opened} openers opened anything: the menu check is reading nothing`)
-  for (const e of menus.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX: ${e}`)
+  // Notes, not reds: each is a menu that opens over Stop TX and that the stop layer answers (the case above passed).
+  for (const e of menus.escapes) console.log(`boardsafety-probe: note, a menu opens over Stop TX and the stop layer mirrors it: ${e}`)
   // The same for the openers a widget folds behind a disclosure: FT Band Activity's Hide calls and Countries.
   const behind = await openers(DISCLOSURES[0])
   if (behind.opened < 2) fail('disclosed openers', `only ${behind.opened} openers behind Band Activity's Filters opened anything: the step is reading nothing`)
-  for (const e of behind.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX (behind a disclosure): ${e}`)
+  for (const e of behind.escapes) console.log(`boardsafety-probe: note, a menu behind a disclosure opens over Stop TX and the stop layer mirrors it: ${e}`)
 
   // CONTROL: the canvas over the dock must be caught by check 2.
   const ov = await open(FHD, { frame: 'cw', board: 'seed1', plant: 'overlap' })

@@ -95,6 +95,8 @@ appears while you are transmitting. It goes when you answer it or when the activ
 
 What counts as a start: a contest begins running; Field Day mode is switched on; a POTA/SOTA
 activation begins; a satellite track is armed. **DX chase** is a label only and is never offered.
+An activity that is already under way when you open Nexus has not started, so nothing is offered
+for it; the next one that starts is.
 
 At the start of a contest, **Switch** on the contest's own offer is the one board switch allowed
 while the contest's lock is on.
