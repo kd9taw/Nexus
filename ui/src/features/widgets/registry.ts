@@ -212,16 +212,13 @@ export type BoxWidgetEntry = Extract<WidgetEntry, { source: 'box' }>
 /** Every shared widget links to both selection values, through its pane context. */
 const BOTH_LINKS: WidgetLinks = Object.freeze({ reads: Object.freeze(['station', 'band'] as const), publishes: Object.freeze(['station', 'band'] as const) })
 
-/** A widget's palette row as its entry carries it. An id with no row (a test's own list) is filed last, with no
- *  line: the registry's test holds that no real entry is. */
-function paletteOf(id: string): { readonly group: WidgetGroup; readonly describe: string } {
+/** A widget's palette row: its group, and its one line AS A READER, called each time the line is asked for. The entry
+ *  carries it as a getter written out (below), never spread in: spreading an object reads its getters once, and the
+ *  line then stayed in whatever language Nexus was in when the registry was built. An id with no row (a test's own
+ *  list) is filed last, with no line: the registry's test holds that no real entry is. */
+function paletteOf(id: string): { readonly group: WidgetGroup; readonly describe: () => string } {
   const row = WIDGET_PALETTE[id]
-  return {
-    group: row?.group ?? 'station',
-    get describe() {
-      return row?.describe() ?? ''
-    },
-  }
+  return { group: row?.group ?? 'station', describe: () => row?.describe() ?? '' }
 }
 
 function fromSharedPane(e: SharedPane): WidgetEntry {
@@ -241,7 +238,10 @@ function fromSharedPane(e: SharedPane): WidgetEntry {
     frames: 'any',
     links: BOTH_LINKS,
     defaults: WIDGET_DEFAULT_SETTINGS,
-    ...paletteOf(e.id),
+    group: paletteOf(e.id).group,
+    get describe() {
+      return paletteOf(e.id).describe()
+    },
     options: BOX_OPTIONS,
     ...role,
   } as const
@@ -268,7 +268,10 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     links: d.links,
     defaults: d.defaults,
     component: d.component,
-    ...paletteOf(d.id),
+    group: paletteOf(d.id).group,
+    get describe() {
+      return paletteOf(d.id).describe()
+    },
     // A cockpit entry with no element of its own behind it (a self-fed widget) is drawn in the shared box frame too,
     // but its words are its component's own: no option until it declares one.
     options: OWN_OPTIONS[d.id] ?? NO_OPTIONS,
