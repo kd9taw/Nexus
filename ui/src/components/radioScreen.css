@@ -430,12 +430,6 @@ button.rw-band {
   background: var(--on-air-bg);
   border-color: var(--on-air-rim);
 }
-/* Enter Sends Message's plate takes the room left after PTT and Lock (styles.css `.esm-plate`), and in the keys' cell
-   none is left: out of the row's flow here, so its empty cell costs PTT no gap when a contest starts. */
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys .esm-plate {
-  position: absolute;
-  width: 0;
-}
 .radio-dock-keys .ph-lock {
   flex: none;
   align-self: stretch;
@@ -743,6 +737,18 @@ button.rw-band {
   border-radius: var(--radius-panel, var(--radius));
   background: var(--panel);
   box-shadow: 0 -6px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+/* Enter Sends Message's plate (Phone draws it in the keys row and in the log's cell). In the one-row dock the keys
+   cell is PTT's and Lock's and left it no room, so it stands first in the log's cell, its own width (the note beside
+   it gives way; its words are cut at their end, styles.css). Stacked or folded it stays in the keys row, the keep
+   row the strip parks in view, where the log's cell may be scrolled out of sight. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys .esm-plate,
+.radio-dock[data-fold='on'] .radio-dock-log > .esm-plate,
+.radio-dock-stack .radio-dock-log > .esm-plate {
+  display: none;
+}
+.radio-dock-log > .esm-plate {
+  flex: 0 1 auto;
 }
 /* FOLDED: the whole form in the frame's flow, no button. */
 .radio-dock[data-fold='on'] .radio-dock-log,

@@ -313,6 +313,33 @@ describe('Enter Sends Message in the Phone cockpit', () => {
     expect(loggedCalls()).toEqual(['K9AAA'])
   })
 
+  // ESM SWITCHED OFF (Settings' Phone switch, or the plate's) TAKES HOLD AT ONCE: the next Enter keys nothing. Enter
+  // in the contest strip plays a message, which keys the rig, so the switch is a transmit setting: the cockpit reads it
+  // on every render, and nothing it decided while ESM was on carries over.
+  it('switched off mid-contest, the next Enter plays nothing and logs as ESM off does', async () => {
+    const view = render(
+      <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={fakePanels()} fieldDay={ILQP}
+        esmSetting={{ on: true, callOnce: false, onSwitch: () => {} }} />,
+    )
+    await flush()
+    await flush()
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    await flush()
+    await enter(stripCall())
+    expect(played(), 'with ESM on, Enter plays F4, my call').toEqual([4])
+    view.rerender(
+      <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={fakePanels()} fieldDay={ILQP}
+        esmSetting={{ on: false, callOnce: false, onSwitch: () => {} }} />,
+    )
+    await flush()
+    expect(document.querySelector('.esm-switch')?.getAttribute('aria-checked'), 'the plate reads off').toBe('false')
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    await enter(qthBox())
+    expect(played(), 'nothing more plays: Enter keys nothing with ESM off').toEqual([4])
+    expect(loggedCalls(), 'Enter logs, as it does with ESM off').toEqual(['K9AAA'])
+  })
+
   it('steps aside while the keyer is hidden: nothing plays, Enter logs, and the plate says why', async () => {
     await renderCockpit({ removed: ['voiceKeyer'] })
     fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })

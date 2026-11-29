@@ -222,14 +222,16 @@ function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
 }
 
 /** The log form's place in a Phone or CW dock (see the header). `pinned`: the form stays open (a contest's entry
- *  strip is the whole form). */
-export function RadioDockLog({ pinned = false, children }: { pinned?: boolean; children: ReactNode }) {
+ *  strip is the whole form). `aside`: what the log line's Enter does, first in the cell in every form of the dock
+ *  (Phone's Enter Sends Message plate: Enter in the contest strip plays a message, which keys the rig). */
+export function RadioDockLog({ pinned = false, aside, children }: { pinned?: boolean; aside?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const form = open || pinned ? 'open' : 'line'
   useFormRoom(ref, form === 'open')
   return (
     <div className="radio-dock-log" data-form={form} ref={ref}>
+      {aside}
       <div className="radio-dock-form">{children}</div>
       {form === 'open' && <span className="radio-dock-formnote">{t('radio.dock.form.openNote')}</span>}
       <button

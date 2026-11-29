@@ -54,6 +54,11 @@
 //       row is the frame's width and shared: PTT keeps its height and its floor width). The exchange stood first in the
 //       keys cell and pushed Lock out of it (PTT cut at its right end); the keyer's contest hint says it now.
 //
+//   (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
+//       screen, Full HD and the small windows, the plate's switch reads on, is whole and topmost at some scroll
+//       position of the frame, and a real click on it saves Phone's ESM off. In the keys cell it got no room at all,
+//       so the operator could neither see that Enter plays a message (which keys the rig) nor switch it off there.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -68,7 +73,8 @@
 //   · Phone at the floor screen with the keyer's notes and slots stacked in one column again must leave a slot, ■ Stop or
 //     Got it out of reach (g); and with a slot's tools opened over Play whenever the slot is pointed at, a click at
 //     Play's centre must miss it (g);
-//   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h).
+//   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
+//   · Phone at the floor screen with the ESM plate given no room must red (i).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -111,7 +117,7 @@ if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the s
 stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
 // Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
 // screen it was put on fell over).
-stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
 stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -751,6 +757,67 @@ try {
   }
   console.log(`radioframe: CONTROL — an exchange first in the keys' cell: ${keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
   if (!keysControl) reds.push("an exchange first in the keys' cell left PTT and Lock whole and in place: check (h) cannot fail")
+  // (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
+  // screen, Full HD and the small windows (the dock's row, stacked and folded), the plate's switch reads on, and at
+  // some scroll position of the frame it is whole and the topmost thing at its centre; a real click there saves ESM
+  // off for Phone and the switch reads off. In the keys cell it had no room at all. The control: the plate given no
+  // room (`display: none`), which must red.
+  const ESM_AT = `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    // Phone draws the plate in two places and shows one by the dock's form: the shown one, else the first.
+    const all = fr ? [...fr.querySelectorAll(':scope > .cockpit-txdock .esm-plate .esm-switch')] : []
+    const sw = all.find((e) => e.getClientRects().length > 0) ?? all[0]
+    if (!sw) return null
+    const r = sw.getBoundingClientRect()
+    let cut = null
+    for (let a = sw.parentElement; a; a = a.parentElement) {
+      const cs = getComputedStyle(a)
+      if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+      const q = a.getBoundingClientRect()
+      if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) { cut = (a.className || a.tagName).toString().split(' ')[0]; break }
+    }
+    const inWin = r.width > 0 && r.height > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
+    const t = inWin && !cut ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
+    return { ok: !!t && (t === sw || sw.contains(t)), why: cut ? 'cut by ' + cut : !inWin ? 'outside the window' : 'covered', x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, on: sw.getAttribute('aria-checked') === 'true' }
+  })()`
+  let esmControl = false
+  for (const [sz, css] of [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, '.cockpit-txdock .esm-plate { display: none !important }']]) {
+    const at = `Phone ${sz.name} 100 with ESM on${css ? ' (CONTROL: the plate given no room)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ contestEsmPhone: true }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+    await sleep(1000)
+    const range = await p.evaluate('window.__rf.range()')
+    let found = null
+    let first = null
+    for (let k = 0; k <= 6 && !found; k++) {
+      await p.evaluate(`window.__rf.to(${Math.round((range * k) / 6)})`)
+      await sleep(120)
+      const e = await p.evaluate(ESM_AT)
+      first ??= e
+      if (e?.ok) found = e
+    }
+    if (!first) local.push(`${at}: no ESM plate in the dock`)
+    else if (!found) local.push(`${at}: the ESM switch is never whole and topmost at any scroll position (${first.why}, ${first.w.toFixed(1)} px wide)`)
+    else {
+      if (!found.on) local.push(`${at}: the ESM switch does not read on`)
+      await p.evaluate('(globalThis.__esm = [], 1)')
+      await click(p, found.x, found.y)
+      await sleep(400)
+      const saved = await p.evaluate('[...(globalThis.__esm ?? [])]')
+      const after = await p.evaluate(ESM_AT)
+      if (JSON.stringify(saved) !== JSON.stringify([['phone', false]])) local.push(`${at}: a real click on the ESM switch saved ${JSON.stringify(saved)}, not Phone's ESM off`)
+      if (!after || after.on) local.push(`${at}: the ESM switch still reads on after the click`)
+    }
+    console.log(`radioframe: ${at}: ESM switch ${found ? `whole and topmost (${found.w.toFixed(1)} px), on ${found.on}` : first ? `never reached (${first.why})` : 'absent'}; ${local.length ? local.length + ' problems' : 'switched off by a real click'}`)
+    if (css) esmControl = local.length > 0
+    else reds.push(...local)
+    await p.evaluate('window.__rf.to(0)').catch(() => 0)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the ESM plate given no room: ${esmControl ? 'caught' : 'NOT caught'}`)
+  if (!esmControl) reds.push('the ESM plate given no room was found fine: check (i) cannot fail')
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
   for (const [what, css, wants] of [
