@@ -9,10 +9,13 @@
 //     at md and lg, in the shell's second row when this frame is the window's main screen (the shell has its
 //     slot to offer); else in the radio line's More ▾. Measured on the real screen at 1920×1080 (lg) in
 //     English: the line's band, tiers, dial, step and Split with the decode tools leave no room for them.
-//   · CLARIFIERS (RIT and XIT, the tuning strip's last two groups): in the line, except at md, where they stand
-//     in the line's More ▾. Measured on the real screen at 1280×720 and 1366×768 at 100 % in English: the band,
-//     tiers, dial, step and Split need 1436 px on a 1248 / 1334 px row, and SPLIT's − and + were cut at its end;
-//     the clarifiers' ~256 px are what brings the row inside. FT works split, not on the clarifiers.
+//   · CLARIFIERS (RIT and XIT, the tuning strip's last two groups): in the line, except at md and lg, where they
+//     stand in the line's More ▾. Measured on the real screen at 1280×720 and 1366×768 at 100 % in English: the
+//     band, tiers, dial, step and Split need 1436 px on a 1248 / 1334 px row, and SPLIT's − and + were cut at its
+//     end; the clarifiers' ~256 px are what brings the row inside. At 1920×1080 (lg) the line with the decode tools
+//     needed 1962 px in Russian, 1959 in German and 1917 in Spanish on a 1888 px row, more with touch density, and
+//     cut Decode at its end; without the clarifiers every shipped language fits, touch included. FT works split,
+//     not on the clarifiers.
 // A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
 import type { BoardTier } from '../../boards/boardGrid'
 
@@ -29,6 +32,8 @@ export interface ToolHomes {
 const WIDE: ReadonlySet<BoardTier> = new Set<BoardTier>(['lg', 'xl', 'xxl', 'xxxl'])
 /** Where the station tools fit in the line too. */
 const WIDEST: ReadonlySet<BoardTier> = new Set<BoardTier>(['xl', 'xxl', 'xxxl'])
+/** Where the clarifiers stand in More ▾. */
+const CLARIFIER_MORE_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', 'lg'])
 /** Where the station tools stand in the shell's row when it offers its slot. */
 export const SHELL_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', 'lg'])
 
@@ -39,6 +44,6 @@ export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlyS
   return {
     decode: wide ? 'line' : widgetsOnBoard.has('waterfall') ? 'waterfall' : 'more',
     station: frameTier != null && WIDEST.has(frameTier) ? 'line' : frameTier != null && SHELL_TIERS.has(frameTier) && hasShellSlot ? 'shell' : 'more',
-    clarifiers: frameTier === 'md' ? 'more' : 'line',
+    clarifiers: frameTier != null && CLARIFIER_MORE_TIERS.has(frameTier) ? 'more' : 'line',
   }
 }

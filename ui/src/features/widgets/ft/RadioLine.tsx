@@ -1,7 +1,7 @@
 // FT'S RADIO LINE — the widget at the top of FT's head: BAND · TIER · DIAL · step ◀ ▶ · SPLIT · [spring] ·
 // DECODE TOOLS (depth, Rx Hz, Tx Hz, Decode) · STATION TOOLS (● Rec, Hound, the receive source, Spot). The
 // FT cockpit header's own controls, the same components with the same handlers, laid out as one line from
-// md and two below (cockpit-panes.css has no rule for it: it is a content widget, its own height). At md More ▾
+// md and two below (cockpit-panes.css has no rule for it: it is a content widget, its own height). At md and lg More ▾
 // stands FIRST on the one row (it holds RIT and XIT there, toolHomes, and a row cut short must never take it), lit
 // with a dot while a clarifier it holds is on, and the dial's well carries a caption line that reads them.
 //
@@ -22,7 +22,7 @@
 //     the operator cannot see or only sees a sliver of. One with its centre on screen stays as it is: most of
 //     it shows, the clip already keeps the pointer off its hidden part, and the rest is the operator's to use.
 //     More ▾ follows the same rule: one left live past the edge would be the very stop no one can see, and
-//     that it is never cut at the laptop widths is the md fit's to guarantee. A focused control about to go
+//     that it is never cut is its place first on the row's to guarantee. A focused control about to go
 //     inert hands the keyboard to the row's last control in view first, so focus never drops to the page.
 //     Measured from the row's own box on every resize (window, zoom, text size, a group's words) and every
 //     change of what the row holds; nothing measurable (a hidden frame, jsdom) leaves every control as it
@@ -435,7 +435,7 @@ function DecodeMenuItems() {
   )
 }
 
-/** THE CLARIFIERS AS ROWS OF THE LINE'S MENU (at md, toolHomes): per clarifier its value, which clears it, then − and +,
+/** THE CLARIFIERS AS ROWS OF THE LINE'S MENU (at md and lg, toolHomes): per clarifier its value, which clears it, then − and +,
  *  10 Hz each. The same calls, the same CAT gate and the same no-XIT rule as the tuning strip's own buttons; every row
  *  leaves the menu open, so a clarifier walks in steps as it does in the strip. */
 function ClarifierMenuItems() {
@@ -598,11 +598,11 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   const tiers = <FtTierGroup tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
   const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} clarifiers={homes.clarifiers === 'line'} />
   const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
-  // A clarifier that is on, where its home is More ▾ (md), lights a dot on the trigger, and the trigger's name and
+  // A clarifier that is on, where its home is More ▾ (md and lg), lights a dot on the trigger, and the trigger's name and
   // title carry its name and offset: the rig's real state is never hidden behind a click. The dot's place is kept on
   // the trigger whether it is lit or not, so nothing on the row moves sideways when CAT turns a clarifier on; a dot,
   // not the words, so the line still holds every control at 1280 and 1366 (the words took 123 px there and cut SPLIT's
-  // − and +, measured). More ▾ stands first at md, so it is never what is cut.
+  // − and +, measured). More ▾ stands first on the one row, so it is never what is cut.
   const clarOn = homes.clarifiers === 'more'
     ? ([[RIT, radio.ritHz ?? 0], [XIT, radio.xitUnsupported ? 0 : (radio.xitHz ?? 0)]] as const).filter(([, hz]) => hz !== 0)
     : []
@@ -631,11 +631,12 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   return (
     <div ref={lineRef} className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
       {rows === 1 ? (
-        // At md More ▾ comes FIRST, as on two rows: it holds the clarifiers there (toolHomes), and a window narrower
-        // than the class's 1280 px (1100-1240 px, 125 % on a 1440×900 laptop) cuts the row's end, where More ▾
-        // stood wholly cut and inert at 1100 and 1180 (measured). From lg the order is the line's own.
+        // More ▾ comes FIRST, as on two rows: at md and lg it holds the clarifiers (toolHomes), and a window narrower
+        // than its class's comfortable width cuts the row's end, where More ▾ stood wholly cut and inert (measured at
+        // 1100 and 1180 on md; lg's line needed 1782 px in Russian, and the class starts at 1600). From xl it
+        // holds nothing and is not drawn.
         <div className="rl-row">
-          {info.tier === 'md' && moreMenu}
+          {moreMenu}
           {band}
           {tiers}
           {dial}
@@ -644,7 +645,6 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
           <span className="rl-spring" />
           {homes.decode === 'line' && <DecodeTools />}
           {homes.station === 'line' && <StationTools />}
-          {info.tier !== 'md' && moreMenu}
         </div>
       ) : (
         // Two rows (below md): the band, the dial and the step pair; then More ▾ FIRST, so the tools it holds
