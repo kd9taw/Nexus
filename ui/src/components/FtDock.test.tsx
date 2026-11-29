@@ -5,7 +5,7 @@
 // Then: every row and cell drawn in every state (its height never moves the strip's parked line), its form by the
 // frame's width class alone, the fold, Log QSO as the strip's, and no stop control of its own.
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
-import { render, cleanup, fireEvent } from '@testing-library/react'
+import { render, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { FtDock, dockForm, dockHasMeters } from './FtDock'
 import { TxPanel } from './TxPanel'
 import type { FtTxMachine } from './useFtTxMachine'
@@ -32,13 +32,16 @@ function machine(over: Partial<FtTxMachine> = {}): FtTxMachine {
     handleTx5: vi.fn(),
     tx6: MSGS.tx6,
     handleTx6: vi.fn(),
+    finishTx6Edit: vi.fn(),
+    cqType: null,
+    pickCqType: vi.fn(),
+    myCall: 'KD9TAW',
     contestCq: null,
     contestCqTyped: false,
     rowTexts: [MSGS.tx1, MSGS.tx2, MSGS.tx3, MSGS.tx4, MSGS.tx5, MSGS.tx6],
     nextIndex: null,
     txWorksNobody: false,
     doTx: vi.fn(),
-    refuseMalformedCq: vi.fn(),
     handleGenerate: vi.fn(),
     clearDx: vi.fn(),
     clearDxAndContact: vi.fn(),
@@ -128,6 +131,70 @@ describe('the dock fires what TxPanel fires, with TxPanel’s guards', () => {
   })
 })
 
+describe('the Tx 6 row’s CQ chip', () => {
+  const chipOf = (c: HTMLElement) => c.querySelector<HTMLButtonElement>('.ftdock-row:nth-child(6) .ftdock-cqword')
+  it('sits in the Tx 6 row, between its fire button and its box, in every form', () => {
+    for (const [tier, fold] of [['xxl', false], ['xl', false], ['lg', false], ['md', false], ['sm', true], ['xs', true]] as const) {
+      const c = render(<Dock tx={machine()} tier={tier} fold={fold} />).container
+      const row = c.querySelectorAll('.ftdock-row')[5]
+      expect([...row.children].map((e) => e.className.split(' ')[0]), tier).toEqual(['ftdock-fire', 'ftdock-cqword', 'ftdock-text'])
+      expect(c.querySelectorAll('.ftdock-cqword'), `${tier}: one chip only`).toHaveLength(1)
+      cleanup()
+    }
+  })
+  it('shows the word (CQ when plain); picking from the list is the machine’s pickCqType and fires no row', async () => {
+    const tx = machine({ cqType: 'POTA' })
+    const c = render(<Dock tx={tx} />).container
+    const chip = chipOf(c)!
+    expect(chip.textContent).toBe('POTA▾')
+    expect(chip.disabled).toBe(false)
+    fireEvent.keyDown(chip, { key: 'Enter' })
+    const items = within(await screen.findByRole('menu')).getAllByRole('menuitem')
+    expect(items.map((i) => i.querySelector('.ui-menu-label')!.textContent)).toEqual([
+      'Plain CQ', 'CQ DX', 'CQ POTA', 'CQ NA', 'CQ SA', 'CQ EU', 'CQ AS', 'CQ AF', 'CQ OC', 'CQ TEST', 'Other…',
+    ])
+    fireEvent.keyDown(items[1], { key: 'Enter' })
+    expect(tx.pickCqType).toHaveBeenCalledWith('DX')
+    expect(tx.doTx).not.toHaveBeenCalled()
+    cleanup()
+    expect(chipOf(render(<Dock tx={machine()} />).container)!.textContent).toBe('CQ▾')
+  })
+  it('Other… takes a word the packer takes and refuses any other with the rule', async () => {
+    const tx = machine()
+    const c = render(<Dock tx={tx} />).container
+    fireEvent.keyDown(chipOf(c)!, { key: 'Enter' })
+    fireEvent.keyDown(within(await screen.findByRole('menu')).getAllByRole('menuitem').pop()!, { key: 'Enter' })
+    const input = (await screen.findByRole('dialog')).querySelector('input')!
+    fireEvent.change(input, { target: { value: '14' } })
+    fireEvent.submit(input.form!)
+    expect(document.querySelector('.ui-dialog [role="alert"]')!.textContent).toMatch(/1 to 4 letters, or exactly 3 digits/)
+    expect(tx.pickCqType).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '040' } })
+    fireEvent.submit(input.form!)
+    expect(tx.pickCqType).toHaveBeenCalledWith('040')
+  })
+  it('a contest WSJT-X has an activity for greys it and shows the contest’s word', () => {
+    const chip = chipOf(render(<Dock tx={machine({ cqType: 'DX', contestCq: 'CQ FD KD9TAW EN52' })} />).container)!
+    expect(chip.disabled).toBe(true)
+    expect(chip.textContent).toBe('FD▾')
+    expect(chip.title).toMatch(/contest/i)
+  })
+  it('a nonstandard call greys it, with the reason', () => {
+    const chip = chipOf(render(<Dock tx={machine({ myCall: 'PJ4/K1ABC', cqType: 'QSO' })} />).container)!
+    expect(chip.disabled).toBe(true)
+    expect(chip.textContent, 'its CQ is plain').toBe('CQ▾')
+    expect(chip.title).toMatch(/PJ4\/K1ABC is a nonstandard call/)
+  })
+  it('a Tx6 edit finished (Enter, or the box left) is the machine’s finishTx6Edit', () => {
+    const tx = machine()
+    const c = render(<Dock tx={tx} />).container
+    const tx6 = c.querySelectorAll<HTMLInputElement>('.ftdock-edit')[1]
+    fireEvent.keyDown(tx6, { key: 'Enter' })
+    fireEvent.blur(tx6)
+    expect(tx.finishTx6Edit).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('Log QSO is the strip’s', () => {
   const qso = { dxcall: 'JA1XYZ', rxReport: -9 } as unknown as QsoStatus
   it('disabled with no contact and nothing waiting, live with either; the count out of the flow', () => {
@@ -204,6 +271,34 @@ describe('the dock’s sheet, computed', () => {
     expect(css(rows[0], 'border-bottom-color'), 'a row not armed: no underline').toBe('transparent')
     expect(css(rows[1], 'border-bottom-color'), 'the armed row: the warning colour').not.toBe('transparent')
     expect(css(rows[0], 'border-bottom-width')).toBe(css(rows[1], 'border-bottom-width'))
+  })
+  it('the CQ chip is ONE width whatever word it carries, and does not shrink', () => {
+    const widths = [null, 'DX', 'POTA', '040'].map((w) => {
+      const c = render(<Dock tx={machine({ cqType: w })} />).container
+      const chip = c.querySelector('.ftdock-cqword')!
+      const got = [css(chip, 'width'), css(chip, 'flex'), css(chip, 'height')]
+      cleanup()
+      return got
+    })
+    expect(widths[0][0]).not.toBe('auto')
+    expect(widths[0][1], 'flex: none').toBe('0 0 auto')
+    for (const w of widths) expect(w).toEqual(widths[0])
+  })
+  // Tx 6 carries the CQ chip beside its box, and at 1366×768 three equal columns left the box 116 px for its 185 px of
+  // message ("CQ POTA KD9T…"). Its column is the weighted one in the parked forms and the log box gave up 40 px; the real
+  // measurement, window by window from the floor up, is the ftdock probe's `tx6Room`.
+  it('Tx 6’s column is the wider one in the parked forms; the log box gave the rows 40 px', () => {
+    const cols = (tier: BoardTier) => {
+      const c = render(<Dock tx={machine()} tier={tier} />).container
+      const got = [css(c.querySelector('.ftdock-rows')!, 'grid-template-columns'), css(c.querySelector('.ftdock-log')!, 'width')]
+      cleanup()
+      return got
+    }
+    expect(cols('lg')).toEqual(['minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr)', '440px'])
+    expect(cols('xl')[0]).toBe('repeat(5, minmax(0, 1fr)) minmax(0, 1.3fr)')
+    // Tx 6 is the last cell of the third column at lg and of the sixth at xl.
+    const c = render(<Dock tx={machine()} tier="lg" />).container
+    expect([...c.querySelectorAll('.ftdock-row')].indexOf(c.querySelector('.ftdock-tx6')!.closest('.ftdock-row')!)).toBe(5)
   })
   it('folded it has no box of its own and parks nothing', () => {
     const c = render(<Dock tx={machine()} tier="sm" fold />).container

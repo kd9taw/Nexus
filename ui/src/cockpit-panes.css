@@ -26,6 +26,14 @@
    parked sticky at the bottom. Horizontal surplus has exactly one fate (another column).
    Nothing clips.
 
+   THE ONE MEASURED FLOOR (2026-11-22, the operator's ruling on RTTY's 0 px waterfall picture). A strip's floor is a
+   length in the sheet's own units, never a measurement, with exactly one exception: RTTY's waterfall row
+   (`.rtty-wf-row`, styles.css) floors at max(the shared yielding floor, its waterfall header's measured height + 40 px),
+   the header's height written onto the row as `--rtty-wf-head-h` (RttyCockpit useWaterfallHeadHeight), because the
+   row is a size container and the header's lines never sized it. cockpit-shells.test.ts pins that term to
+   `.rtty-wf-row` / min-height alone, rttyfit bounds it (the row's floor is that max within 1 px) and holds its observer
+   to two writes, and its divider re-reads its range when the row moves (PaneSeam `watchStrip`).
+
    THE REGION'S STATE IS TWO ATTRIBUTES, AND THAT SPLIT IS A BUG FIX (useRegionCols.ts):
      [data-cols='1|2|3'] is a TRACK COUNT — min(measured tier, how many column groups the
        cockpit can fill right now). It drives `grid-template-columns` and NOTHING else,
@@ -1756,6 +1764,12 @@
    most a share of the window's effective height (`--board-head-fill-cap`, 0.30, or 0.22 on a narrow
    frame, inline), so a stored size can never push the strip off a smaller window; the 5em floor wins
    on a window too short for both. It does not scroll: what it does not fit goes to the frame's valve.
+   A TALL HEAD (Tempo's, BoardCanvas `headYields`) has a cap of 0.65 at every width class, and YIELDS
+   to the canvas's floor: its host writes `--board-head-fill` no taller than the room the frame leaves
+   its fill row (BoardCanvas `headRoom`: the row as drawn, plus the canvas above its floor, less any
+   overflow of the frame), measured on every resize, and its divider stops at that room. So its
+   waterfall grows only into room the canvas does not need, and a stored height too tall for the
+   window is drawn at the room on load and is never written back.
    It clips sideways only (`clip`, which makes no scroller), as the canvas does, and it is the same
    stacking context at level 0, under the strip.
 
@@ -2066,6 +2080,10 @@
 .conditions-boardbar {
   flex: 0 0 auto;
 }
+/* The board's question and answer (components/connect/BoardAnswerLine): one line of its own height under the bar. */
+.conditions-answerline {
+  flex: 0 0 auto;
+}
 .conditions-cell {
   flex: 1 1 auto;
   min-width: 0;
@@ -2185,7 +2203,9 @@
   padding: 0;
   border-top: 0;
   background: var(--bg);
-  --radio-dock-row: 4.6em;
+  /* 6em: the keyer's keys over its hint line, whose ■ Stop is the transmit-control floor tall (`--tx-hit`), in the
+     keyer cell's padding; never under that sum in px, at a Text size that shrinks the em (operator, 2026-11-28). */
+  --radio-dock-row: max(6em, calc(var(--tx-hit) + 48px));
   --radio-dock-keys: 16em;
   --radio-dock-cell: 1 1 0;
   --radio-dock-logcell: 1.15 1 0;

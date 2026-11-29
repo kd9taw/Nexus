@@ -68,6 +68,7 @@ import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { t } from './i18n'
 import { resolveUnits, setUnitsMirror } from './units'
+import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
@@ -222,6 +223,7 @@ import { processDxpedAlerts } from './features/dxpedChase'
 import { checkDxpedAlarms } from './features/dxpedAlarm'
 import { checkSatAlarms, satAlarmMap } from './features/satAlarm'
 import { tickSatPassAlert } from './features/satPassAlert'
+import { passHoldsDial } from './features/qsyWipe'
 import type { EsmSetting } from './features/esmHost'
 import { tickIssAutoArm } from './features/issAutoArm'
 import { enterView, isDecoderScreen, type DecoderScreen } from './features/decoderScreens'
@@ -402,6 +404,9 @@ const ENTRY_ARM: Record<DecoderScreen, () => Promise<unknown>> = {
   aprs: aprsAutoArm,
 }
 function App() {
+  // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
+  // every date on it reads the new choice.
+  useDateFormat()
   const [theme, setTheme, themeChoice] = useTheme()
   // The built-in themes (Settings ▸ Appearance ▸ Theme): App is the one writer of `data-skin`,
   // and Settings is handed the theme and the setter, the same way it gets the theme.
@@ -422,6 +427,8 @@ function App() {
     cap: scaleCap,
     setMode: setScaleMode,
     setCap: setScaleCap,
+    shrink: scaleShrink,
+    setShrink: setScaleShrink,
     fitOffer: scaleFitOffer,
     setFitRule: setScaleFitRule,
     fitRule: scaleFitRule,
@@ -435,7 +442,7 @@ function App() {
   useScaleFitNotice(scaleFitOffer, setScaleFitRule)
   // A window too small for the 1366×768 comfort floor even at the smallest scale (heavy OS display
   // scaling) is best effort; say so once, with the lever that helps. See useBelowFloorHint.ts.
-  useBelowFloorHint(scale)
+  useBelowFloorHint(scale, scaleShrink)
   // Publishes the zoom-aware `data-viewport` size class on <html> (live on resize
   // AND on scale change) so the layout adapts to the EFFECTIVE width.
   useViewport(scale)
@@ -476,6 +483,8 @@ function App() {
   // walkthrough offer. Pure documentation: it writes nothing and is never
   // shown unasked, so there is no "seen" flag to persist.
   const [showGuide, setShowGuide] = useState(false)
+  // Does a satellite pass hold the dial (the pass poll below, `passHoldsDial`)?
+  const [dopplerTracking, setDopplerTracking] = useState(false)
   // The first-run question ("How much have you done?") is asked only when the wizard opens by
   // itself on a fresh install; re-opened from Settings it does not ask again.
   const [wizardAsks, setWizardAsks] = useState(showWizard)
@@ -1315,6 +1324,9 @@ function App() {
         .then((t) => {
           if (!live || seq < applied) return
           applied = seq
+          // The same answer says whether a pass holds the dial now: the Contest screen's QSY wipe
+          // stands down while one is up.
+          setDopplerTracking(passHoldsDial(t))
           tickSatPassAlert(t, Math.floor(Date.now() / 1000), {
             soundOff: settingsRef.current?.satPassAlertSoundOff === true,
             rotPostPass: settingsRef.current?.rotPostPass ?? 'stop',
@@ -1689,6 +1701,12 @@ function App() {
   useEffect(() => {
     setUnitsMirror(settings?.units)
   }, [settings?.units])
+  // …and the date format the same way (features/dateFormat.ts). Not before the first load, so a
+  // window opening does not flash every date back to Automatic.
+  const settingsLoaded = settings != null
+  useEffect(() => {
+    if (settingsLoaded) setDateFormatMirror(settings?.dateFormat)
+  }, [settingsLoaded, settings?.dateFormat])
 
   // #476: the high-SWR cutoff, for the TX meters' tooltip (swrCutoff.ts). Not before the first
   // load, so a window opening does not blank the value every other window is showing.
@@ -3890,6 +3908,7 @@ function App() {
               title={t('contestScreen.entry.title')}
               operator={settings ? (settings.fdOperator ?? '') : null}
               onSaveOperator={handleSetOperator}
+              dopplerTracking={dopplerTracking}
               operatorAsk={operatorAsk}
               onOperatorFocused={() => setOperatorAsk(0)}
               barEnd={
@@ -4064,6 +4083,8 @@ function App() {
             onScaleCapChange={setScaleCap}
             scaleFitRule={scaleFitRule}
             onScaleFitRuleChange={setScaleFitRule}
+            scaleShrink={scaleShrink}
+            onScaleShrinkChange={setScaleShrink}
             density={density}
             onDensityChange={setDensity}
             textSize={textSize}

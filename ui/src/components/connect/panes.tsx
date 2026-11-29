@@ -34,6 +34,15 @@ import { PathRoute } from '../prop/PathRoute'
 import { PathDayPane, PathRegionsPane } from '../prop/PathDayStrip'
 import { BestTimesPane } from '../prop/BestTimesPane'
 import { radioModeOf } from '../../features/bestTimes'
+import { ReachPane, reachAnswer } from '../prop/ReachPane'
+import { RatePane, rateAnswer } from '../prop/RatePane'
+import { AvailablePane, availableAnswer } from '../prop/AvailablePane'
+import { SatTimelinePane } from '../prop/SatTimelinePane'
+import { SatNextPane } from '../prop/SatNextPane'
+import { SatDopplerPane } from '../prop/SatDopplerPane'
+import { HeardNearPane, heardNearAnswer } from '../prop/HeardNearPane'
+import { ComingPane, comingAnswer } from '../prop/ComingPane'
+import { BandLadderPane, ladderAnswer } from '../prop/BandLadderPane'
 import { azimuthLabel, azimuthTitle, bearingDeg, gridToLatLon, haversineKm } from '../../grid'
 import { SpaceWxGauges } from '../prop/SpaceWxGauges'
 import { BandAdvisor } from '../prop/BandAdvisor'
@@ -81,7 +90,10 @@ import {
   outlookLine,
   openingsLine,
   spaceWxLine,
+  spaceWxAnswer,
+  bandAnswer,
   getoutLine,
+  getoutNone,
   bestbandLine,
   activityLine,
   beaconsLine,
@@ -131,6 +143,16 @@ export interface PaneDef {
    *  (PaneFrame then falls back to basic(), so loading/offline needs no special case). `instance` is
    *  the box's place (PaneBody), for a pane that keeps a choice of its own per box (Getting Out's sort). */
   expert: (c: PaneContext, instance?: string) => ReactNode
+  /** THE ANSWER FIRST: a box whose panel is an instrument says what it means in one plain sentence
+   *  above it (PaneFrame `PaneBody`). `true` = its one-line state, the same sentence it shows alone
+   *  when the panel has nothing; a function = a sentence of its own, or null to say nothing (what was
+   *  not measured is not answered). Left out where the panel already opens with its own sentence
+   *  (the advisory's headline, Greyline, Getting Out, Chase, Best times) or is not a reading. */
+  answer?: true | ((c: PaneContext) => string | null)
+  /** Whether the answer was measured (heard, reported, read off an instrument) or modelled, said
+   *  beside it because an operator trusts the two differently. Left out where a box mixes both or
+   *  already names its engine. */
+  basis?: 'measured' | 'modelled'
 }
 
 // ---- Expert renders: verbatim ConnectView panel JSX, locals → c.* ----
@@ -421,9 +443,7 @@ function renderGetout(c: PaneContext, instance: string): ReactNode {
         )}
       </div>
       {!g || g.count === 0 ? (
-        <p className="cp-none">
-          {since == null ? t('connect.getout.none') : t('connect.getout.none.since', { time: fmtSinceUtc(since) })}
-        </p>
+        <p className="cp-none">{getoutNone(c)}</p>
       ) : (
         <>
           <p className="getout-summary">
@@ -485,6 +505,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandAdvisorLine,
+    answer: bandAnswer,
     expert: (c) =>
       c.prop && c.prop.source !== 'offline' ? (
         <BandAdvisor
@@ -506,6 +527,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandAdvisorLine,
+    answer: bandAnswer,
     expert: (c) =>
       c.prop ? (
         <BandTiles
@@ -534,6 +556,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: outlookLine,
+    answer: true,
     // Selection-aware: path-to-the-selected-call, else band-outlook-to-DX (same JSX shape).
     expert: (c) => (c.selectedCall ? renderPath(c) : renderOutlook(c)),
   },
@@ -544,6 +567,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: openingsLine,
+    answer: true,
+    basis: 'measured',
     // No openings → null, so the frame falls back to the Basic "no openings" line: OpeningStrip draws
     // nothing for an empty list, and handed that element the box's body was empty.
     expert: (c) =>
@@ -560,7 +585,8 @@ export const PANES: PaneDef[] = [
     // Self-fetching pane (get_openings_log) — the Basic line stays a static
     // honest hint because the history lives inside the component, which draws it.
     basic: () => t('connect.pane.openingsLog.basic'),
-    expert: () => <OpeningsLogPane />,
+    // The 6m/VHF board's log holds only its own bands' openings.
+    expert: (c) => <OpeningsLogPane vhfOnly={c.intent === 'vhf'} />,
   },
   {
     id: 'kpOutlook',
@@ -580,6 +606,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'spaceWx',
     basic: spaceWxLine,
+    answer: spaceWxAnswer,
+    basis: 'measured',
     expert: (c) =>
       c.prop && c.prop.source !== 'offline' ? (
         <>
@@ -609,6 +637,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bestbandLine,
+    answer: true,
     expert: (c) => {
       const rows = c.prop && c.prop.source !== 'offline' ? c.prop.bestToRegion : undefined
       return rows?.length ? (
@@ -623,6 +652,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'activity',
     basic: activityLine,
+    answer: true,
+    basis: 'measured',
     expert: (c) => {
       const cells = c.prop && c.prop.source !== 'offline' ? c.prop.regionBand : undefined
       return cells?.length ? (
@@ -637,6 +668,7 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: beaconsLine,
+    answer: true,
     // Clock-derived — never gates on offline; only the heard badges need spots.
     expert: (c) => <BeaconMonitor spots={c.prop?.spots ?? null} />,
   },
@@ -683,6 +715,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: bandHoursLine,
+    answer: true,
+    basis: 'modelled',
     expert: (c) =>
       c.bandOutlook?.bands.length ? <LikelihoodHeatmap outlook={c.bandOutlook.bands} /> : null,
   },
@@ -693,6 +727,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'bands',
     basic: esNowcastLine,
+    answer: true,
+    basis: 'measured',
     expert: (c) => {
       // VHF openings → the cards; otherwise null so PaneFrame falls back to the (identical)
       // Basic season line — no duplicated empty state.
@@ -709,6 +745,8 @@ export const PANES: PaneDef[] = [
     },
     category: 'spaceWx',
     basic: measuredMufLine,
+    answer: true,
+    basis: 'measured',
     expert: (c) => {
       const m = c.muf ?? []
       return m.length ? <MeasuredMuf stations={m} /> : null
@@ -922,6 +960,126 @@ export const PANES: PaneDef[] = [
     expert: (c) => (
       <BestTimesPane units={c.units} spots={c.spotsFeed?.rows} radioMode={radioModeOf(c.otaBoard?.snap)} />
     ),
+  },
+  {
+    // REACH BY BAND — where the first hop from the grid lands on each band and the skip zone it passes
+    // over (features/conditions/reach), the panel behind the map's Reach from here rings. With no grid
+    // or no sounder it says so itself. A band's name focuses that band, as a band tile does.
+    id: 'reach',
+    get title() {
+      return t('connect.pane.reach.title')
+    },
+    category: 'bands',
+    basic: () => t('connect.pane.reach.basic'),
+    answer: reachAnswer,
+    basis: 'modelled',
+    expert: (c) => <ReachPane ctx={c} />,
+  },
+  {
+    // THE RATE BOX — the running contest's rate: is it holding, the contest strip's own score line, the
+    // scoreboard's readings and the last two hours in ten-minute bars (RatePane). With no contest running, or
+    // in a window with none to lend, it returns no panel and the frame draws its one line.
+    id: 'contestRate',
+    get title() {
+      return t('connect.pane.contestRate.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.contestRate.basic'),
+    answer: (c) => rateAnswer(c),
+    basis: 'measured',
+    expert: (c) => (c.fieldDay ? <RatePane fieldDay={c.fieldDay} /> : null),
+  },
+  {
+    // AVAILABLE NOW — what the spots would add to the running contest: per band the stations not yet worked
+    // and the multipliers they would give, the richest band marked, and the stations that would add a
+    // multiplier (AvailablePane). It tunes and works nothing. With no contest running, or in a window with no
+    // spot list to lend, it returns no panel and the frame draws its one line.
+    id: 'contestMults',
+    get title() {
+      return t('connect.pane.contestMults.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.contestMults.basic'),
+    answer: availableAnswer,
+    basis: 'measured',
+    expert: (c) => (c.fieldDay && c.spotsFeed ? <AvailablePane ctx={c} /> : null),
+  },
+  {
+    // THE PASS TIME LINE — every pass of the next eight hours as a bar on one line of time, the next pass said
+    // first (SatTimelinePane). Self-fetching like Satellite Passes, so its one line is a static description,
+    // which the component draws itself when it has nothing. It holds no control.
+    id: 'satTimeline',
+    get title() {
+      return t('connect.pane.satTimeline.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.satTimeline.basic'),
+    expert: () => <SatTimelinePane />,
+  },
+  {
+    // THE NEXT PASS — the pass time line's first row: its countdown, how high it gets, where it rises and sets,
+    // and its track across the sky (SatNextPane). Self-fetching, so its one line is a static description the
+    // component draws itself when nothing is coming. It holds no control.
+    id: 'satNext',
+    get title() {
+      return t('connect.pane.satNext.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.satNext.basic'),
+    expert: () => <SatNextPane />,
+  },
+  {
+    // COMING UP — each band's next opening or closing in the band model's forecast, soonest first, the next
+    // change said first (ComingPane). The 24h Band×Hour box's own forecast, so it is marked modelled. With no
+    // forecast from the station yet it returns no panel and the frame draws its one line.
+    id: 'coming',
+    get title() {
+      return t('connect.pane.coming.title')
+    },
+    category: 'bands',
+    basic: () => t('connect.pane.coming.basic'),
+    answer: comingAnswer,
+    basis: 'modelled',
+    expert: (c) => (c.bandOutlook?.bands.length ? <ComingPane ctx={c} /> : null),
+  },
+  {
+    // THE BAND LADDER — 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens, each cell saying what
+    // it rests on (BandLadderPane). It mixes what was heard with the season, the model and the calendar, so it
+    // carries no measured/modelled mark: each cell says which it is. No live snapshot: its one line.
+    id: 'bandLadder',
+    get title() {
+      return t('connect.pane.bandLadder.title')
+    },
+    category: 'bands',
+    basic: () => t('connect.pane.bandLadder.basic'),
+    answer: ladderAnswer,
+    expert: (c) => (c.prop && c.prop.source !== 'offline' ? <BandLadderPane ctx={c} /> : null),
+  },
+  {
+    // FREQUENCIES WITH DOPPLER — for the next pass, where to listen and transmit at its rise, its closest
+    // approach and its set (SatDopplerPane). Self-fetching, so its one line is a static description the
+    // component draws itself when it has nothing. It tunes nothing and holds no control.
+    id: 'satDoppler',
+    get title() {
+      return t('connect.pane.satDoppler.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.satDoppler.basic'),
+    expert: () => <SatDopplerPane />,
+  },
+  {
+    // HEARD NEAR YOU — the stations a receiver close to the grid is copying, each with who has it and how far
+    // that receiver is (HeardNearPane; the list is the station's, on the snapshot). A call selects that
+    // station; nothing on it tunes or works one. No live snapshot, no grid or no feed: its one line.
+    id: 'heardNear',
+    get title() {
+      return t('connect.pane.heardNear.title')
+    },
+    category: 'activity',
+    basic: () => t('connect.pane.heardNear.basic'),
+    answer: heardNearAnswer,
+    basis: 'measured',
+    expert: (c) => (heardNearAnswer(c) != null ? <HeardNearPane ctx={c} /> : null),
   },
 ]
 

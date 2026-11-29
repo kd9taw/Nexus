@@ -2002,6 +2002,32 @@ lists a logged contact is checked against. The services you upload to are on
   always opens its station card; turn this on and resting the pointer on a call for
   half a second opens it too. Remembered per computer, in every window.
 
+### Log line
+
+**Wipe an unlogged call when I QSY** — off by default. On the Phone, CW, RTTY, PSK,
+JTTY and JS8 screens, a band change always sets an unlogged contact in the log line
+aside, with **Restore** to put it back. Turn this on and moving the dial off the
+contact's frequency does the same: more than 3 kHz on phone, more than 1 kHz on CW
+and the digital modes, once the dial has stayed there for 2 seconds (so a quick
+spin out and back does nothing). Restore puts the line back to log on the frequency
+it was made on; a contest contact logs on the frequency the radio is on, as every
+contest contact does. It never acts while you transmit, and a dial reading taken
+during an over is ignored: a radio in split reads back its transmit frequency while
+keyed. If you transmit on the new frequency, the contact belongs there. The same
+applies to the Contest screen's log line and the contest logger window (a band
+change leaves their line as it is, as before, and neither touches it while a
+satellite pass is up: from AOS to LOS, and in the minute before AOS when Doppler
+is set to correct the radio; a pass armed for later does not count). With the logger window open the two windows show one line,
+and only the logger window sets it aside, emptying every box in both. A new call
+typed in the other window, or that contact logged from either, ends a waiting
+Restore; in the window showing it, Restore puts the line back over what is there,
+as after a band change. A contact being logged or edited, or typed for
+another radio, is left alone, and the Satellites and FT screens are never touched (a
+satellite's dial follows Doppler; an FT contact is sequenced). N1MM Logger+ has the
+same idea as "QSYing wipes the call & spots QSO in bandmap". To wipe the
+line by hand, press **Alt+W** or **Ctrl+W** on any screen with a log line; a second
+Alt+W right after puts the line back, while Ctrl+W, as in N1MM, cannot be undone. Remembered per computer, in every window.
+
 ### Deleted contacts
 
 **Keep deleted contacts for (days)** — the logbook keeps a full copy of every
@@ -2267,6 +2293,18 @@ DXKeeper under *Configuration ▸ Defaults ▸ Network Service* first.
   LoTW / eQSL / ClubLog / QRZ, so turning this on would upload every QSO twice."
   DXKeeper ignores it for Club Log and QRZ if *Auto upload* is ticked on its own
   QSL Configuration tab — untick it there.
+
+### TCP ADIF output (JTDX-style)
+
+Sends every contact you log to a logger over TCP, the way JTDX does, for a logger
+that listens for JTDX's feed (RadioGes RG40, for example). Enter the logger's host
+and port; JTDX's default port, 52001, is filled in. It is off until you enter a host.
+
+Each contact goes as one ADIF record, with the same Log command JTDX sends. Logging
+is never held up by the logger: if it is not running, contacts wait (up to 256) and
+Nexus tries again every 30 seconds. The section says whether the logger is
+answering and how many contacts are waiting; a logger that refuses a contact says
+so in the Connections log.
 
 ### N3FJP Integration (club master log)
 

@@ -28,12 +28,24 @@
 //       the column closed, the pane off) Stop TX and the keep row's key stay where they were, whole and topmost; the
 //       head is the same widgets in the same order and no head control is cut by its cell.
 //
+//   (f) PHONE'S VOICE KEYER KEEPS ITS LABELS IN THE DOCK'S ROW: with the seven messages a new station has (CQ, My Call,
+//       Report, QRZ?, 73, Again, AGN: settings.rs `default_voice_messages`), at Full HD every slot's label is whole, none
+//       cut to an ellipsis; at the floor screen, where seven slots share the keyer, CQ and 73 are whole and no slot's
+//       Play is narrower than it was before the keyer's ■ Stop met the 36 px floor (60 px; the longer labels were cut
+//       there before too, and the operator kept that: 2026-11-28). Giving ■ Stop a column of its own beside the slots
+//       cut every label at 1366×768 (CQ and 73 to "C." and "7."); the dock's row grew instead (operator, 2026-11-28).
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
 //   · CW at 514×342 with the strip not parked (`position: static`) must lose Stop TX somewhere in the scroll (a);
 //   · CW at 514×342 with a box planted over the whole dock must leave Send covered and dock controls unreachable (a, b);
-//   · CW at 514×342 with the frame's scroll padding taken away must leave a Tab stop under a parked surface (d).
+//   · CW at 514×342 with the frame's scroll padding taken away AND the strip's Tab reveal cut off (a focusin stopped
+//     before it reaches the frame) must leave a Tab stop under a parked surface (d). The padding alone no longer does:
+//     the strip's reveal (CockpitTxStrip `centreIfBehind`) centres a Tab stop behind the strip or the keep row by itself,
+//     so the padding is a second guard, and taking one of the two away hides nothing (measured: no Tab stop's centre
+//     under a parked surface, 76 stops). That case is still run and printed, and fails nothing;
+//   · Phone at the floor screen with the slots squeezed into half the keyer's width must cut CQ or 73 and narrow a Play (f).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -42,7 +54,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR_150, MATRIX, SAFETY_CORE, UWQHD, UW1600, UW5K, metrics, offMatrix } from './sizes.mjs'
+import { FHD, FLOOR, FLOOR_150, MATRIX, SAFETY_CORE, UWQHD, UW1600, UW5K, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -67,7 +79,8 @@ export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return
 )
 if (!stubSrc.includes('__push')) throw new Error('radioframe: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
 // The voice keyer reads its recordings on mount (a list); the generated `{}` answer would crash it.
-stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { return [] }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
+// Check (f) plants its messages in localStorage (`probe.voiceMessages`); every other page has none.
+stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
 const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` + names.filter((n) => !own.has(n)).map((n) => `export async function ${n}(..._a: unknown[]): Promise<any> { return {} }`).join('\n')
@@ -155,7 +168,7 @@ const FOLD = `(() => {
 })()`
 const same = (p, q) => p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5
 
-async function openPage(route, keySel, [size, scale], css = null) {
+async function openPage(route, keySel, [size, scale], css = null, voiceMessages = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -167,7 +180,7 @@ async function openPage(route, keySel, [size, scale], css = null) {
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} 1`)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} ${voiceMessages ? `localStorage.setItem('probe.voiceMessages', ${JSON.stringify(JSON.stringify(voiceMessages))});` : ''} 1`)
   await call('Page.navigate', { url: `${origin}/#${route}` })
   let ok = false
   for (let i = 0; i < 120 && !ok; i++) {
@@ -386,6 +399,36 @@ try {
     }
     if (narrowed < VIEWS.length * 8) reds.push(`the side column narrowed the frame on only ${narrowed} pages: check (e) did not exercise it`)
   } else stageControl = true
+  // (f) THE KEYER'S LABELS in the dock's row: every one whole at Full HD; CQ and 73 whole and every Play at least its
+  // width before the 36 px Stop at the floor screen. The control: the slots squeezed into half the keyer's width.
+  const DEFAULT_MESSAGES = [[1, 'CQ'], [2, 'My Call'], [3, 'Report'], [4, 'QRZ?'], [5, '73'], [6, 'Again'], [8, 'AGN']].map(([slot, label]) => ({ slot, label, file: '' }))
+  const LABELS = `(() => {
+    const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock:not([data-fold="on"]) .ph-keyer-dock')
+    return d ? [...d.querySelectorAll('.vk-label')].map((l) => ({ text: l.textContent.trim(), w: Math.round(l.getBoundingClientRect().width * 10) / 10, cut: l.scrollWidth > l.clientWidth,
+      play: Math.round(l.closest('.vk-play').getBoundingClientRect().width * 10) / 10 })) : null
+  })()`
+  let labelControl = false
+  // [screen, the labels that must be whole (null: all), the narrowest Play allowed (px), a planted fault]
+  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null], [FHD, null, 97, null], [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { margin-right: 50% !important }']]
+  for (const [sz, whole, minPlay, css] of LABEL_CASES) {
+    const at = `Phone ${sz.name} 100${css ? ' (CONTROL: the slots squeezed)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES)
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const ls = await p.evaluate(LABELS)
+    const cut = (ls ?? []).filter((l) => l.cut && (!whole || whole.includes(l.text)))
+    const narrow = (ls ?? []).filter((l) => l.play < minPlay)
+    const line = (ls ?? []).map((l) => `${l.text} ${l.w}${l.cut ? ' cut' : ''} (Play ${l.play})`).join(' · ')
+    if (css) labelControl = cut.length > 0 && narrow.length > 0
+    else if (!ls || ls.length !== DEFAULT_MESSAGES.length) reds.push(`${at}: the dock's keyer shows ${ls?.length ?? 'no'} labels, not ${DEFAULT_MESSAGES.length}: check (f) proves nothing here`)
+    else {
+      if (cut.length) reds.push(`${at}: ${cut.length} voice keyer labels cut in the dock that must be whole: ${cut.map((l) => l.text).join(', ')}`)
+      if (narrow.length) reds.push(`${at}: ${narrow.length} voice keyer Play buttons under ${minPlay} px: ${narrow.map((l) => `${l.text} ${l.play}`).join(', ')}`)
+    }
+    console.log(`radioframe: ${at}: keyer labels ${line}`)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
+  if (!labelControl) reds.push('the keyer slots squeezed cut neither CQ nor 73, or narrowed no Play: check (f) cannot fail')
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
   for (const [what, css, wants] of [
@@ -399,12 +442,15 @@ try {
     console.log(`radioframe: CONTROL — CW at 514×342 with ${what}: ${hit ? 'caught' : 'NOT caught'} (${s.reds.length} problems)`)
     await p.close()
   }
-  // …and the frame's scroll padding taken away: a Tab stop must end under a parked surface.
-  {
+  // …and the frame's two guards of a Tab stop taken away, the scroll padding and the strip's reveal: a Tab stop must end
+  // under a parked surface. The reveal listens for focusin on the frame, so a focusin stopped at the window never
+  // reaches it. The padding alone is the documented case (see the header): printed, not counted.
+  for (const [what, cutReveal] of [["the frame's scroll padding and the strip's Tab reveal taken away", true], ["the frame's scroll padding alone taken away (the reveal stands in; not counted)", false]]) {
     const p = await openPage('cw', '.cw-send-btn', SIZES[0], '.board-frame { scroll-padding: 0 !important }')
+    if (p.ok && cutReveal) await p.evaluate(`(() => { window.addEventListener('focusin', (e) => e.stopPropagation(), true); return 1 })()`)
     const hidden = p.ok ? await tabWalk(p) : []
-    caught.push(hidden.length > 0)
-    console.log(`radioframe: CONTROL — CW at 514×342 with the frame's scroll padding taken away: ${hidden.length ? `${hidden.length} Tab stops under a parked surface (caught)` : 'NOT caught'}`)
+    if (cutReveal) caught.push(hidden.length > 0)
+    console.log(`radioframe: CONTROL — CW at 514×342 with ${what}: ${hidden.length ? `${hidden.length} Tab stops under a parked surface${cutReveal ? ' (caught)' : ''}` : cutReveal ? 'NOT caught' : 'none (the reveal holds them)'}`)
     await p.close()
   }
   reachControl = caught.every(Boolean)

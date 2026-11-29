@@ -31,11 +31,15 @@
 //     stands there and does nothing, so the transmit strip is at the same place in both states. A drag moves
 //     the divider alone, as a preview: the height is asked for once, on release, and the owner of edit mode
 //     decides (boardEditMode).
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+//     ONE NAMED EXCEPTION, TEMPO'S WATERFALL (`onHeadFill`, the operator's ruling of 2026-11-28 on #549): Tempo's
+//     factory board keeps the drag it had before boards could be edited, outside edit mode, off the air. It is the
+//     same divider in the same box, previewed the same way and applied once on release, so the strip still stands
+//     still through the drag; the height is the window's record (components/ftScreen `useHeadFill`), not the board's.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
-import { HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings, settingsOf } from './boardSchema'
+import { HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings, settingsOf } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
@@ -290,9 +294,44 @@ export function BoardCanvas({
   )
 }
 
-/** The head's fill height's window cap, a share of the window's height: tighter on a narrow frame. */
-export function headFillCap(tier: BoardTier | null): number {
+/** Frames whose head may be dragged TALL: Tempo, whose waterfall the three-pane screen let take 65 % of the window
+ *  while the panes under it kept a floor. Its head's cap is 65 % at every width class, and the head YIELDS to the
+ *  canvas's floor: its fill height is drawn at most at the ROOM the frame leaves it (`headRoom`, measured on every
+ *  resize), so the waterfall grows only into room the canvas does not need and the frame does not scroll, however tall
+ *  the stored height. Every other frame's head is its own height under the cap below. */
+const TALL_HEAD_FRAMES: ReadonlySet<FrameId> = new Set<FrameId>(['tempo'])
+const TALL_HEAD_CAP = 0.65
+
+/** Whether a frame's head gives way before its canvas goes under its floor (see `TALL_HEAD_FRAMES`). */
+export function headYields(frame: FrameId): boolean {
+  return TALL_HEAD_FRAMES.has(frame)
+}
+
+/** The head's fill height's window cap, a share of the window's height: tighter on a narrow frame; a tall head's
+ *  (`TALL_HEAD_FRAMES`) 65 % wherever it stands, the canvas's floor holding it on a short or narrow window. */
+export function headFillCap(tier: BoardTier | null, frame?: FrameId): number {
+  if (frame && headYields(frame)) return TALL_HEAD_CAP
   return tier === 'xs' || tier === 'sm' ? 0.22 : 0.3
+}
+
+/** The room the frame leaves ONE fill row of a head that yields, in CSS px: the row as drawn (`drawn`), plus what the
+ *  canvas stands above its floor (`spare`), less what the frame overflows by (`overflow`), shared among the head's
+ *  fill rows (`fills`, which are one height). Null where nothing is laid out (jsdom, a hidden box). Stable under its
+ *  own clamp: drawn at the room, the canvas stands at its floor and the frame fits, so the room reads the same. */
+export function headRoom({ drawn, spare, overflow, fills }: { drawn: number; spare: number; overflow: number; fills: number }): number | null {
+  if (!(drawn > 0) || !(fills > 0) || !Number.isFinite(spare) || !Number.isFinite(overflow)) return null
+  return drawn + (Math.max(0, spare) - Math.max(0, overflow)) / fills
+}
+
+/** The head divider's range and where it stands, in CSS px: at least the 5em floor; at most the cap's share of the
+ *  window (and the gate's own em bound, so a drag never paints what its release cannot store) and, for a head that
+ *  yields, the ROOM the layout honours (`room`, `headRoom`; null where nothing is
+ *  measured), so the divider stops where the canvas's floor does and a
+ *  stored height past that is announced where it is drawn. The floor wins a disagreement, as the sheet's clamp does. */
+export function headFillRange({ em, fontPx, cap, vh, room }: { em: number; fontPx: number; cap: number; vh: number; room: number | null }): { min: number; max: number; value: number } {
+  const min = HEAD_FILL_MIN_EM * fontPx
+  const max = Math.max(min, Math.min(cap * vh, room ?? Infinity, HEAD_FILL_MAX_EM * fontPx))
+  return { min, max, value: Math.min(max, Math.max(min, em * fontPx)) }
 }
 
 /**
@@ -300,12 +339,13 @@ export function headFillCap(tier: BoardTier | null): number {
  * the waterfall, a scope. The same engine and the same boxes as the canvas, with two differences:
  * it is its own height (cockpit-panes.css `.board-head`, `flex: 0 0 auto`), and every sharing row is
  * one height for the whole head, the board's fill height for this tier (`headFillEm`), clamped by
- * the sheet against the window on every resize. An empty head draws nothing, so the strip stands
+ * the sheet against the window on every resize, and for a head that yields (`headYields`, Tempo) to
+ * the room the frame leaves it (`headRoom`). An empty head draws nothing, so the strip stands
  * at the top of the frame. NOTHING IN IT IS DRAWN BY STATE: its height must not move with the radio
  * or a contact, because Stop TX stands right under it; a widget in the head keeps its height fixed
  * for a given width.
  *
- * Its divider is the frame's seam under the head (see the header: live in edit mode only, applied on the drop).
+ * Its divider is the frame's seam under the head (see the header: live in edit mode only, applied on the drop; Tempo's, outside it too).
  * With no sharing row there is none.
  */
 export function BoardHead({
@@ -318,6 +358,7 @@ export function BoardHead({
   windowTier = false,
   edit = null,
   divider = false,
+  onHeadFill,
 }: {
   frame: FrameId
   board: Board
@@ -330,6 +371,9 @@ export function BoardHead({
   edit?: BoardEditApi | null
   /** The head has its divider's box (see the header). */
   divider?: boolean
+  /** Tempo's live drag outside edit mode (see the header's one exception): the divider's box is a divider while the
+   *  board is not being edited, and the height it asks for on release goes here. Absent: the box does nothing. */
+  onHeadFill?: (tier: BoardTier, em: number | null) => void
 }) {
   const { ref, win: own } = useBoardWindow<HTMLDivElement>()
   const win = useHeldWindow(own, windowTier)
@@ -337,10 +381,15 @@ export function BoardHead({
   const resolved = useMemo(() => resolveLayout(safe?.head ?? {}, win, sizingOf(catalog), HEAD_FILL_ROW), [safe, win, catalog])
   const tier = resolved.tier
   const em = safe ? headFillEm(safe, tier) : 0
-  const cap = headFillCap(tier)
+  const cap = headFillCap(tier, frame)
+  const room = useHeadRoom(ref, headYields(frame), resolved.rowTemplate)
   const region = useRegionEdit(edit, 'head', resolved, win, catalog)
   if (!safe?.head || resolved.cells.length === 0) return null
-  const style = { ...gridStyle(resolved), '--board-head-fill': `${em}em`, '--board-head-fill-cap': String(cap) } as CSSProperties
+  // A head that yields is drawn at the room the frame leaves it where its stored height is more (the sheet's clamp
+  // still holds it to its 5em floor and its cap); the stored height is the operator's and is never written back, so
+  // a taller window gives it back.
+  const drawnEm = room == null ? em : Math.min(em, Math.round((room / win.fontPx) * 100) / 100)
+  const style = { ...gridStyle(resolved), '--board-head-fill': `${drawnEm}em`, '--board-head-fill-cap': String(cap) } as CSSProperties
   const fills = resolved.rowTemplate.includes(HEAD_FILL_ROW)
   return (
     <>
@@ -349,7 +398,10 @@ export function BoardHead({
       </div>
       {divider && fills && tier ? (
         edit && !edit.paused ? (
-          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} onCommit={(v) => edit.headFill(tier, v)} />
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => edit.headFill(tier, v)} />
+        ) : onHeadFill && !edit ? (
+          // Tempo's waterfall drag, live outside edit mode (see the header): the same divider, its height the window's.
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => onHeadFill(tier, v)} />
         ) : (
           // The divider's own box, doing nothing (see the header): the strip under it stands where it does in edit mode.
           <div className="pane-splitter horizontal board-head-seam" aria-hidden="true" data-rest="" style={{ cursor: 'default', pointerEvents: 'none' }} />
@@ -365,16 +417,51 @@ function vhEff(): number {
   return Number.isFinite(v) && v > 0 ? v : window.innerHeight
 }
 
+/** `headRoom` for a head that yields, measured whenever the head, the canvas under it or the frame resizes; null for a
+ *  head that does not yield, or where nothing lays out. The row and the canvas are read from computed values, the
+ *  frame's overflow from its scroll and client heights. Drawn at the room, the room reads the same (see `headRoom`),
+ *  and a change under half a pixel is not taken, so the observer settles. */
+function useHeadRoom(head: RefObject<HTMLDivElement>, yields: boolean, rows: string): number | null {
+  const [room, setRoom] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const h = head.current
+    const frame = h?.parentElement
+    const canvas = frame?.querySelector<HTMLElement>(':scope > .board-canvas')
+    if (!yields || !h || !frame || !canvas) {
+      setRoom(null)
+      return
+    }
+    const fill = rows.split(' ').map((r, i) => (r === HEAD_FILL_ROW ? i : -1)).filter((i) => i >= 0)
+    const read = () => {
+      const tracks = getComputedStyle(h).gridTemplateRows.split(' ').map(parseFloat)
+      const c = getComputedStyle(canvas)
+      const next = headRoom({
+        drawn: fill.length > 0 ? tracks[fill[0]] : NaN,
+        spare: parseFloat(c.height) - (parseFloat(c.minHeight) || 0),
+        overflow: frame.scrollHeight - frame.clientHeight,
+        fills: fill.length,
+      })
+      setRoom((r) => (r != null && next != null && Math.abs(r - next) < 0.5 ? r : next))
+    }
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(read)
+    ro.observe(h)
+    ro.observe(canvas)
+    ro.observe(frame)
+    return () => ro.disconnect()
+  }, [head, yields, rows])
+  return room
+}
+
 /** The divider under the head, in edit mode: the head's fill height, in px on screen, asked for in em on release.
  *  WHILE IT IS DRAGGED IT FOLLOWS THE POINTER AS A PREVIEW AND NOTHING ELSE MOVES: the divider itself is shifted by a
  *  transform, which changes no layout, so the head and the transmit strip under it stand still until the drop and
  *  move once. The divider is under the strip in the frame's stacking (cockpit-panes.css), so dragged down it passes
  *  behind the strip and covers nothing of it. Esc cancels a drag in flight (and still halts): the preview goes back
  *  and the release after it asks for nothing. */
-function HeadSeam({ head, em, cap, fontPx, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; onCommit: (em: number | null) => void }) {
-  const min = HEAD_FILL_MIN_EM * fontPx
-  const max = Math.max(min, cap * vhEff())
-  const value = Math.min(max, Math.max(min, em * fontPx))
+function HeadSeam({ head, em, cap, fontPx, room, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; room: number | null; onCommit: (em: number | null) => void }) {
+  const { min, max, value } = headFillRange({ em, fontPx, cap, vh: vhEff(), room })
   // The divider's own element: the head's next sibling in the frame.
   const seam = () => head.current?.nextElementSibling as HTMLElement | null | undefined
   // The timer that takes a preview off where a drop changed nothing: one at a time, and none left over a new drag.

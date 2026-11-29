@@ -66,7 +66,7 @@ import { BoardControl } from './BoardControl'
 import { refuseLocked } from './boardActions'
 import { showBoard } from '../features/widgets/boardHost'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
-import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
+import { VfoBandActivity } from './VfoBandActivity'
 import { formatDialMhz } from './FrequencyReadout'
 import { isOnAir } from '../types'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -785,6 +785,13 @@ export function CwCockpit({
   // AUDIO: the audio view alone. Otherwise the one rig scope, as on a radio without a scope.
   const stacked = rigScope && scopeView === 'both'
   const audioOnlyView = rigScope && scopeView === 'audio'
+  // RF: the radio's scope ONLY (`feed='rf'`), as Both's radio pane reads it. The rig scope read
+  // ('scope') gives way to the audio FFT once the last sweep is a second old, and a radio whose
+  // sweeps arrive further apart than that (an IC-7300 through wfview's virtual port) flipped the RF
+  // view to Audio and back every couple of seconds. The RF read holds the last sweep for a few
+  // seconds and then says the radio's scope is not arriving, rather than drawing the audio. Before
+  // a radio scope is seen the view is the rig scope read, which is how the radio's scope is found.
+  const singleFeed = audioOnlyView ? 'audio' : rigScope && scopeView === 'rf' ? 'rf' : 'scope'
   const noteFeed = (source: string, loHz: number, hiHz: number) => {
     setScopeFeed({ source, loHz, hiHz })
     if (isRadioScopeSource(source) && !rigScope) setRigScopeOf({ radio: snap.activeRadioId })
@@ -3091,11 +3098,12 @@ export function CwCockpit({
         // CW-narrow view — 800 Hz CENTERED ON THE PITCH (cwScopeWindow) — unless a native RF
         // scope is streaming, in which case we show the real RF spectrum around the dial. The
         // dashed hairline is YOUR pitch, and it now sits mid-screen where a rig puts it. The
-        // Audio view reads the audio only (`feed`), so the radio's scope never replaces it; the
-        // feed is fixed for a scope's life, so the key remounts it when the view changes.
+        // Audio view reads the audio only and the RF view the radio's scope only (`singleFeed`), so
+        // neither gives way to the other; the feed is fixed for a scope's life, so the key remounts
+        // it when the view changes.
         <PhoneScope
-          key={audioOnlyView ? 'audio' : 'scope'}
-          feed={audioOnlyView ? 'audio' : 'scope'}
+          key={singleFeed}
+          feed={singleFeed}
           cockpit="cw"
           active={active}
           transmitting={snap.radio.transmitting}
@@ -3309,7 +3317,24 @@ export function CwCockpit({
       }
     >
       <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
-      <BandPlanWidget instance="cw.vfoA.plan" />
+      <VfoBandActivity
+        radio={snap.radio}
+        spotMode="CW"
+        markers={hasBandPane}
+        spots={spots ?? []}
+        tciSpots={tciSpots}
+        onTciSpot={onTciSpot}
+        fieldDay={fieldDay}
+        needByCall={needByCall}
+        typeByCall={typeByCall}
+        onWorkSpot={onWorkSpot}
+        onPopOut={() => void openPanelWindow('bandmapCw')}
+        // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
+        tuneEnabled={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        stepHz={tuneStep}
+        wheelSensitivity={wheelSensitivity}
+        onSnap={onSnap}
+      />
     </RadioVfo>
   )
   const vfoBPane = framed && (
@@ -3327,14 +3352,14 @@ export function CwCockpit({
         {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
         <span className="radio-vfo-unit">{MHZ}</span>
       </div>
-      <BandPlanWidget instance="cw.vfoB.plan" />
+      <VfoBandActivity radio={snap.radio} spotMode="CW" sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </RadioVfo>
   )
   const tuningPane = framed && (
     <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
       <div className="radio-tune-end">
-        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
         {memoryEl}
         <FrameNarrow>{rotorEl}</FrameNarrow>
         {recEl}
@@ -3397,7 +3422,9 @@ export function CwCockpit({
     radioScope: scopeSectionEl(true),
     decode: decodePane,
     sent: sentPane,
-    bandSpots: bandPane,
+    // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
+    // under the same ⊞ Panels tick.
+    bandSpots: null,
     copilot: copilotPane,
     spots: spotsPane,
     needed: neededPane,

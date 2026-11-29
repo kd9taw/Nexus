@@ -18,17 +18,18 @@ describe('toolHomes', () => {
       expect(r.decode, at).toBe(wide ? 'line' : r.wf ? 'waterfall' : 'more')
       const widest = ['xl', 'xxl', 'xxxl'].includes(r.tier)
       expect(r.station, at).toBe(widest ? 'line' : (r.tier === 'md' || r.tier === 'lg') && r.slot ? 'shell' : 'more')
+      expect(r.clarifiers, at).toBe(r.tier === 'md' ? 'more' : 'line')
     }
     // Spot checks of the design's own rows.
-    expect(toolHomes('md', WF, true)).toEqual({ decode: 'waterfall', station: 'shell' })
-    expect(toolHomes('md', WF, false)).toEqual({ decode: 'waterfall', station: 'more' })
-    expect(toolHomes('sm', NO_WF, true)).toEqual({ decode: 'more', station: 'more' })
-    expect(toolHomes('lg', NO_WF, false)).toEqual({ decode: 'line', station: 'more' })
-    expect(toolHomes('lg', WF, true)).toEqual({ decode: 'line', station: 'shell' })
-    expect(toolHomes('xl', NO_WF, false)).toEqual({ decode: 'line', station: 'line' })
+    expect(toolHomes('md', WF, true)).toEqual({ decode: 'waterfall', station: 'shell', clarifiers: 'more' })
+    expect(toolHomes('md', WF, false)).toEqual({ decode: 'waterfall', station: 'more', clarifiers: 'more' })
+    expect(toolHomes('sm', NO_WF, true)).toEqual({ decode: 'more', station: 'more', clarifiers: 'line' })
+    expect(toolHomes('lg', NO_WF, false)).toEqual({ decode: 'line', station: 'more', clarifiers: 'line' })
+    expect(toolHomes('lg', WF, true)).toEqual({ decode: 'line', station: 'shell', clarifiers: 'line' })
+    expect(toolHomes('xl', NO_WF, false)).toEqual({ decode: 'line', station: 'line', clarifiers: 'line' })
   })
 
   it('an unknown width class places nothing on the line', () => {
-    expect(toolHomes(null, WF, true)).toEqual({ decode: 'waterfall', station: 'more' })
+    expect(toolHomes(null, WF, true)).toEqual({ decode: 'waterfall', station: 'more', clarifiers: 'line' })
   })
 })

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 //
-// The one-line hint when the WINDOW itself leaves the layout less than the 1366×768 comfort floor
-// (useScale.ts `COMFORT_FLOOR`) — typically a laptop screen under heavy OS display scaling, where
-// Nexus's own scale cannot help. Once per launch, main window, desktop app only.
+// The one-line hint when the WINDOW itself leaves the layout less than the floor: with Shrink to fit
+// on, the 1366×768 comfort floor (useScale.ts `COMFORT_FLOOR`), typically a laptop screen under heavy
+// OS display scaling, where Nexus's own scale cannot help; with it off (the default), the 1280×720
+// design floor, and only in a window under 1280 wide (from there up Auto holds 100 % and the window is
+// laid out for its size). At most once per screen and scaling, main window, desktop app only.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { useBelowFloorHint, belowComfortFloor } from './useBelowFloorHint'
@@ -23,6 +25,7 @@ function desktop(on: boolean) {
 let toasts: Toast[] = []
 let unsub = () => {}
 beforeEach(() => {
+  localStorage.clear()
   window.history.replaceState(null, '', '/')
   desktop(true)
   unsub = subscribeToasts((ts) => (toasts = ts))
@@ -48,10 +51,10 @@ describe('belowComfortFloor', () => {
   })
 })
 
-describe('useBelowFloorHint', () => {
+describe('useBelowFloorHint with Shrink to fit on', () => {
   it('says it once when the window leaves the layout under the floor', async () => {
     setWin(780, 438)
-    const { rerender } = renderHook(({ s }) => useBelowFloorHint(s), {
+    const { rerender } = renderHook(({ s }) => useBelowFloorHint(s, true), {
       initialProps: { s: 65 },
     })
     expect(hints()).toHaveLength(1)
@@ -64,7 +67,7 @@ describe('useBelowFloorHint', () => {
 
   it('says it later when a resize first takes the window under the floor', async () => {
     setWin(1920, 1080)
-    renderHook(() => useBelowFloorHint(100))
+    renderHook(() => useBelowFloorHint(100, true))
     expect(hints()).toHaveLength(0)
     setWin(1100, 600)
     await act(async () => {
@@ -75,23 +78,62 @@ describe('useBelowFloorHint', () => {
 
   it('stays quiet on an unscaled display, where there is no scaling to lower', () => {
     setWin(1366, 689, 1) // a maximised 1366×768 laptop, pinned at 100 %
-    renderHook(() => useBelowFloorHint(100))
+    renderHook(() => useBelowFloorHint(100, true))
     expect(hints()).toHaveLength(0)
   })
 
   it('stays quiet at or over the floor, in a pop-out and in a browser', () => {
     setWin(1366, 768)
-    const a = renderHook(() => useBelowFloorHint(100))
+    const a = renderHook(() => useBelowFloorHint(100, true))
     expect(hints()).toHaveLength(0)
     a.unmount()
     setWin(780, 438)
     window.history.replaceState(null, '', '/?panel=waterfall')
-    const b = renderHook(() => useBelowFloorHint(100))
+    const b = renderHook(() => useBelowFloorHint(100, true))
     expect(hints()).toHaveLength(0)
     b.unmount()
     window.history.replaceState(null, '', '/')
     desktop(false)
-    renderHook(() => useBelowFloorHint(100))
+    renderHook(() => useBelowFloorHint(100, true))
     expect(hints()).toHaveLength(0)
   })
 })
+
+describe('useBelowFloorHint with Shrink to fit off (the default)', () => {
+  // 1920×1080 at 150 % OS scaling: a maximised window is about 1280×670 CSS px, and with Shrink to fit
+  // off Nexus stays at 100 %. That window is simply what this laptop has; say so at most once for this
+  // screen and scaling, not on every launch.
+  it('a default launch at 1280×670 says it at most once, across launches', () => {
+    setWin(1280, 670, 1.5)
+    const a = renderHook(() => useBelowFloorHint(100, false))
+    a.unmount()
+    const b = renderHook(() => useBelowFloorHint(100, false))
+    b.unmount()
+    expect(toasts.length).toBeLessThanOrEqual(1)
+  })
+
+  it('never speaks from 1280 wide up, where Auto holds 100 % (1280×670, 1536×824)', () => {
+    setWin(1280, 670, 1.5)
+    renderHook(() => useBelowFloorHint(100, false)).unmount()
+    setWin(1536, 824, 1.25)
+    renderHook(() => useBelowFloorHint(100, false))
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('under 1280 wide, stays quiet when the shrink gives the design floor (1093×614 at 65 %)', () => {
+    setWin(1093, 614, 1.25)
+    renderHook(() => useBelowFloorHint(65, false))
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('under 1280 wide and too small even shrunk, speaks once per screen and scaling', () => {
+    setWin(780, 438, 1.75) // 1366×768 at 175 %: 1200×674 at 65 %
+    renderHook(() => useBelowFloorHint(65, false)).unmount()
+    renderHook(() => useBelowFloorHint(65, false)).unmount()
+    expect(hints()).toHaveLength(1)
+    setWin(640, 360, 2) // another scaling: may say it again
+    renderHook(() => useBelowFloorHint(65, false))
+    expect(hints()).toHaveLength(2)
+  })
+})
+

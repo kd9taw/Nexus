@@ -135,6 +135,7 @@ import { useViewport } from './useViewport'
 import { useDensity } from './useDensity'
 import { textPx, useTextSize } from './useTextSize'
 import { useMotion } from './useMotion'
+import { useDateFormat } from './features/dateFormat'
 
 // `program`/`reference` carry a park identity (POTA/SOTA) when the spot is one — see
 // `onWorkSpot` below, which is the PRIMARY surface for tagging the hunt target from a
@@ -222,6 +223,9 @@ function loadOperateLayout(): OperateLayout {
  *  promised does not exist, because `pushToast` resolves through a module-level bus and that
  *  document rendered nothing to receive it. */
 export function DetachedPanel({ panel }: { panel: string }) {
+  // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
+  // every date on it reads the new choice.
+  useDateFormat()
   return (
     <>
       <DetachedPanelBody panel={panel} />

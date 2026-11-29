@@ -55,7 +55,7 @@ import { useCompactChrome } from '../features/compactChrome'
 import { catDetailText } from '../features/catDetail'
 import { localizeRefusal } from '../radioRefusal'
 import { useShellChrome, type ShellChrome } from '../features/selfFed/shell'
-import { AreaNav, ModeBadge, SectionNav } from './ShellNav'
+import { AreaNav, ModeBadge, SectionNav, useSatellitesArea } from './ShellNav'
 import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
 import { gearLabel, settingsHomeFor } from '../settings/gear'
@@ -574,7 +574,8 @@ export function GlobalBar() {
   const c = useShellChrome()
   const bar = useRef<HTMLElement>(null)
   // The words' widths change with the language, so the fit is taken again from the top.
-  const fit = useBarFit(bar, useLocale())
+  // Taken again when the words change, and when Satellites takes its own place in the bar (one more area).
+  const fit = useBarFit(bar, `${useLocale()}|${useSatellitesArea()}`)
   const [version, setVersion] = useState('')
   useEffect(() => {
     appVersion().then(setVersion).catch(() => {})
@@ -919,7 +920,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // (The sheet keys the row's other folds on the level's number, so the row's `data-fit` stops at `rowFolds` and
   // this fold has an attribute of its own.)
   const fitMax = boardsLevel ?? rowFolds
-  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}`, fitMax)
+  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}|${useSatellitesArea()}`, fitMax)
   // The edit bar's row is here: a board can be edited in this window, and the bar stands over the sections' box.
   // Only where the row is drawn: a screen with no row has nowhere for Done to stand.
   const hasRow = !!c && !!screen?.row

@@ -358,8 +358,17 @@ const NEEDS = [
   { call: 'VK3DEF', entity: 'Australia', band: '40m', zone: 30, tags: ['NewBand'], priority: 2, headline: 'New band: Australia on 40m', mode: 'CW', freqMhz: 7.025, evidence: 'Spotted by W5XYZ' },
   { call: 'EA8XX', entity: 'Canary Islands', band: '15m', zone: 33, tags: ['NewMode'], priority: 1, headline: 'New mode: Canary Islands SSB', mode: 'SSB', freqMhz: 21.25, evidence: 'Spotted by DL1XYZ' },
 ]
-/** The captured Conditions snapshot, current as of now, with the captured DXpedition lists. */
-const PROPAGATION = { ...connect.prop, asOf: NOW_S, dxpeditions: dxpeditions.dxpeditions }
+/** The captured Conditions snapshot, current as of now, with the captured DXpedition lists. The capture's announced
+ *  operation is dated when it was captured, which is before the census's clock: it starts three days from now here,
+ *  as long as it was announced for, so it is still an operation that is coming (the screen lists none that has ended). */
+const PROPAGATION = {
+  ...connect.prop,
+  asOf: NOW_S,
+  dxpeditions: {
+    ...dxpeditions.dxpeditions,
+    upcoming: dxpeditions.dxpeditions.upcoming.map((e) => ({ ...e, startUnix: NOW_S + 3 * 86_400, endUnix: NOW_S + 3 * 86_400 + (e.endUnix - e.startUnix) })),
+  },
+}
 const PROGRAMMING = programming.projects.map((p) => ({ ...p, channels: p.channels.slice(0, 3) }))
 /** What a Repeaters search answers: three machines near the station, two on the air and one off it. */
 const repeater = (call: string, mhz: number, operational = true) => {

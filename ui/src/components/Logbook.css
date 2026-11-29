@@ -349,6 +349,29 @@
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
 }
+/* THE FULL CARD IN THE DOCK (ContactCard `docked`, where the window holds the table and the card's own least
+   width, Logbook `dockFull`). The host is no box of its own: the card's `<aside>` is the row's second cell, as the
+   short card is. The card's sections (the radio's boxes, the station's, the fields kept as written, the awards, the
+   call's last contacts, the history) stand side by side in as many columns as the dock holds at a reading width,
+   so an ultra-wide window is filled and never a single tall ribbon; its head (the photo, the call, the QRZ page)
+   and its Save row span them all, and Save stays at the dock's foot however far the card is scrolled. */
+.log-dock-host {
+  display: contents;
+}
+.log-dock-card {
+  color: var(--text);
+  padding-bottom: 0;
+}
+.log-dock-card > .contact-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-3) var(--space-5, 24px);
+}
+.log-dock-card > .contact-card > .contact-card-head,
+.log-dock-card > .contact-card > .contact-card-actions {
+  grid-column: 1 / -1;
+}
 .log-dock-title,
 .log-dock-sub {
   margin: 0;

@@ -286,11 +286,16 @@ const SHARED = [
   'nexus.contestLogger.layout',
   // Display units: one preference the whole station shares, like the country exclude.
   'nexus.units',
+  // The date format (features/dateFormat): mirrored from settings exactly as units are, one
+  // preference every window shares.
+  'nexus.dateFormat',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',
   // Station card on hover (features/callCardHover): the same kind of standing preference as the globe.
   'nexus.callCard.hover',
+  // "Wipe an unlogged call when I QSY" (features/qsyWipe): the same kind of standing preference.
+  'nexus.logLine.qsyWipe',
   // Prose language: the same preference in every window, for the same reason units are. A
   // pop-out band map reading a different language than the window that spawned it would be
   // the shape of bug this list exists to prevent.
@@ -350,6 +355,12 @@ const SHARED = [
   // The answer to the one-time scaled-display prompt (useScale.ts): about the station's screen
   // and the eyes in front of it, like the cap; only the main window ever asks or reads it.
   'nexus-ui-scale-fit-rule',
+  // Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): whether Auto may take the main window below 100 %. About
+  // the station's screen and the eyes in front of it, like the cap; only the main window reads it.
+  'nexus-ui-scale-shrink',
+  // The screen and scaling the below-floor hint was last said for (useBelowFloorHint.ts): about the
+  // station's screen, so every window agrees it was said; only the main window says it.
+  'nexus-below-floor-seen',
   'nexus.connect.chaseDefault.v1',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.
@@ -427,6 +438,9 @@ const SHARED = [
   // is: per-surface, a second window would find "never seeded" and star ten
   // birds on top of whatever the operator had settled on.
   'nexus.sats.seeded',
+  // Whether the operator has set or cleared a satellite star themselves (the shell gives Satellites its own
+  // place in the bar for that). SHARED like the ★ set it speaks of: it is the station's, not a window's.
+  'nexus.sats.starredByHand',
   // The transponder picked last on each bird and its ★ favorite (features/satTransponderPref).
   // SHARED and durable, like the ★ set: which one this operator works on a bird is the station's,
   // not a window's.

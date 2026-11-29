@@ -37,6 +37,7 @@ pub mod geo;
 pub mod gettingout;
 pub mod gridrarity;
 pub mod gridstate;
+pub mod heardnear;
 pub mod insight;
 pub mod iota;
 pub mod journey;
@@ -107,6 +108,7 @@ pub use fccstate::FccStates;
 pub use gettingout::{getting_out, GettingOut, HeardMe};
 pub use gridrarity::{grid_rarity, GridRarity};
 pub use gridstate::state_for_grid;
+pub use heardnear::{heard_near, HeardNear, HeardNearList, NearLimits};
 pub use insight::{generate_insights, insight_speaks_now, Insight, InsightKind, InsightLevel};
 pub use journey::{
     compute as compute_journey, model as journey_model, Cell as JourneyCell,

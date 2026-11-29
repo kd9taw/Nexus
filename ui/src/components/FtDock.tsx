@@ -5,7 +5,7 @@
 // WHAT THIS MODULE GUARANTEES
 //   · NOTHING SENT, NOR WHEN, CHANGES. Every control here calls the Tx1–Tx6 machine the cockpit runs (useFtTxMachine),
 //     with the guards TxPanel gives it: a row fires `doTx(n)`; Tx1–Tx5 are disabled with no DX call, on a tier that works
-//     nobody, or with no text; Tx6 is never disabled (it refuses a CQ outside WSJT-X's grammar itself); Tx5 and Tx6 are
+//     nobody, or with no text; Tx6 is never disabled (it is sent as typed; the station refuses what it cannot send); Tx5 and Tx6 are
 //     edited in place with TxPanel's limits; Tx6 is read-only while a contest's CQ stands in it. Log QSO is the strip's
 //     Log QSO (its handler, its disabled rule, its waiting count). Stop TX is not here: it is the strip's, and no
 //     control of the dock has a stop word.
@@ -16,6 +16,9 @@
 //     too at md), and below md, or wherever the frame folds it (`FrameInfo.fold`), FOLDED: no box of its own
 //     (cockpit-panes.css `.cockpit-txdock[data-fold='on']`), its parts in the frame's flow at the end of the scroll, each
 //     its full width, not parked. Never by state.
+//   · THE TX 6 ROW CARRIES THE CQ CHIP (CqWordPicker) between its fire button and its box: the word the CQ carries, picked
+//     from a list (it sends nothing; it is a Tx6 edit of the word). A TX control, so the dock's only; one width always.
+//     A Tx6 edit finished (Enter, or the box left) tells the engine the word typed (`finishTx6Edit`), as the chip does.
 //   · THE ROW ARMED TO GO NEXT is marked (`data-next`, the warning colour's underline): the same `nextIndex` as TxPanel's dot.
 import type { ReactNode } from 'react'
 import { t } from '../i18n'
@@ -27,6 +30,7 @@ import { keyChord } from '../platform'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import type { FtTxMachine } from './useFtTxMachine'
+import { CqWordPicker } from './CqWordPicker'
 import './ftDock.css'
 
 /** WSJT-X's own name for a message slot, as TxPanel draws it. */
@@ -151,18 +155,25 @@ export function FtDock({ tx, qso, qsoMacros, meters, power, metersTemps = false,
                   </datalist>
                 </>
               ) : n === 6 ? (
-                <input
-                  type="text"
-                  className="ftdock-text ftdock-edit mono"
-                  value={tx.contestCq ?? tx.tx6}
-                  readOnly={tx.contestCq != null}
-                  maxLength={22}
-                  spellCheck={false}
-                  placeholder={t('operate.tx.tx6.placeholder')}
-                  aria-label={tx.contestCq != null ? t('operate.tx.tx6.contest.aria') : t('operate.tx.tx6.aria')}
-                  title={tx.contestCq != null ? t('operate.tx.tx6.contest.hint') : t('operate.tx.tx6.hint')}
-                  onChange={(e) => tx.handleTx6(upperTyped(e.target))}
-                />
+                <>
+                  <CqWordPicker word={tx.cqType} onPick={tx.pickCqType} contestCq={tx.contestCq} mycall={tx.myCall} />
+                  <input
+                    type="text"
+                    className="ftdock-text ftdock-edit ftdock-tx6 mono"
+                    value={tx.contestCq ?? tx.tx6}
+                    readOnly={tx.contestCq != null}
+                    maxLength={22}
+                    spellCheck={false}
+                    placeholder={t('operate.tx.tx6.placeholder')}
+                    aria-label={tx.contestCq != null ? t('operate.tx.tx6.contest.aria') : t('operate.tx.tx6.aria')}
+                    title={tx.contestCq != null ? t('operate.tx.tx6.contest.hint') : t('operate.tx.tx6.hint')}
+                    onChange={(e) => tx.handleTx6(upperTyped(e.target))}
+                    onBlur={tx.finishTx6Edit}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') tx.finishTx6Edit()
+                    }}
+                  />
+                </>
               ) : (
                 <span className="ftdock-text mono" title={text || undefined}>
                   {text || '—'}

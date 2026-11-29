@@ -24,6 +24,7 @@ import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { FrequencyReadout, dialDigits, formatDialMhz } from './FrequencyReadout'
 import { css, loadSheets } from '../cssCascade.testkit'
+import { t } from '../i18n'
 
 afterEach(cleanup)
 
@@ -211,5 +212,65 @@ describe('the hover affordance may not move a single glyph', () => {
     // that red is the operator's band-edge cue — a digit rule that set its own `color` would
     // override it. The hover tint is mixed from currentColor so it follows the ink instead.
     expect(css(digit, 'color')).toBeNull()
+  })
+})
+
+// THE FLDIGI CLICK (operator-approved): on the main dial, clicking the TOP half of a digit steps
+// it up by that digit's place value and the BOTTOM half steps it down — no setup, the same
+// applier the wheel and the arrows use. Click-to-type stays on the readout's non-digit parts
+// (the MHz unit, the '.', the band chip) and on Enter/Space; it is NOT on double-click, because
+// three quick clicks on one digit are three steps, and a double-click there would eat them.
+describe('fldigi-style digit clicks', () => {
+  /** Click `el` at `frac` of its height from the top (jsdom lays nothing out, so the box is
+   *  given: 100–140 px tall). */
+  const clickAt = (el: Element, frac: number) => {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 140, height: 40, left: 0, right: 10, width: 10, x: 0, y: 100, toJSON: () => ({}) })
+    fireEvent.click(el, { clientY: 100 + 40 * frac })
+  }
+  const at = (root: ParentNode, decade: number) => root.querySelector(`[data-decade="${decade}"]`)!
+
+  it('the top half steps a digit up by its place value, the bottom half steps it down', () => {
+    const onTuneHz = vi.fn()
+    const { container } = render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} onTuneHz={onTuneHz} />)
+    clickAt(at(container, 3), 0.2)
+    expect(onTuneHz).toHaveBeenLastCalledWith(1_000)
+    clickAt(at(container, 3), 0.8)
+    expect(onTuneHz).toHaveBeenLastCalledWith(-1_000)
+    clickAt(at(container, 6), 0.1)
+    expect(onTuneHz).toHaveBeenLastCalledWith(1_000_000)
+    clickAt(at(container, 2), 0.9)
+    expect(onTuneHz).toHaveBeenLastCalledWith(-100)
+    // A digit click tunes; it never also opens the editor.
+    expect(container.querySelector('input')).toBeNull()
+  })
+
+  it('three quick clicks are three steps (a double-click on a digit is not an editor gesture)', () => {
+    const onTuneHz = vi.fn()
+    const { container } = render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} onTuneHz={onTuneHz} />)
+    const d = at(container, 4)
+    for (let i = 0; i < 3; i++) clickAt(d, 0.25)
+    fireEvent.doubleClick(d)
+    expect(onTuneHz.mock.calls.map((c) => c[0])).toEqual([10_000, 10_000, 10_000])
+    expect(container.querySelector('input')).toBeNull()
+  })
+
+  it('click-to-type stays reachable: the MHz unit opens the editor, and so does Enter', () => {
+    const onTuneHz = vi.fn()
+    const { container } = render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} onTuneHz={onTuneHz} />)
+    fireEvent.click(container.querySelector('.readout-unit')!)
+    expect(container.querySelector('input')).not.toBeNull()
+    expect(onTuneHz).not.toHaveBeenCalled()
+  })
+
+  it('says so in the tooltip', () => {
+    render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} onTuneHz={vi.fn()} />)
+    expect(screen.getByRole('button').getAttribute('title')).toBe(t('freq.readout.title.digitTune'))
+    expect(t('freq.readout.title.digitTune')).toMatch(/top half/)
+  })
+
+  it('a readout that cannot tune right now leaves a digit click to the editor, as before', () => {
+    const { container } = render(<FrequencyReadout dialMhz={14.074} digitTune editable onCommit={vi.fn()} />)
+    clickAt(at(container, 3), 0.2)
+    expect(container.querySelector('input')).not.toBeNull()
   })
 })

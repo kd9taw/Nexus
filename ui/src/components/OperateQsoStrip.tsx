@@ -397,10 +397,11 @@ interface Props {
   contest?: { state: string; dxcall?: string | null; txNow?: string | null } | null
   /** Switch the sequencer role (Call CQ / Monitor S&P). */
   onSetMode: (mode: ModeRequest) => void
-  /** Start a PLAIN CQ run (clears any sticky directed token — the labelled
-   * "Call CQ" button must never silently transmit a leftover "CQ DX"). The
-   * DIRECTED machine lives in the Tx panel's editable Tx6. */
+  /** Start a CQ run with the Tx6 row's text, as WSJT-X's CQ is its Tx6 box: a CQ word typed there
+   * (CQ DX, CQ POTA …) goes out, and stays until the operator edits it away. */
   onCallCq?: () => void
+  /** What Call CQ sends (the Tx6 row's text, or the contest's CQ standing in it), named in its tooltip. */
+  callCqText?: string | null
   /** Re-arm the current message (re-transmit a stalled/uncopied step). */
   onResend: () => void
   /** Send in-QSO free text (WSJT-X Tx5). */
@@ -528,7 +529,12 @@ function useParkLine(ref: RefObject<HTMLElement | null>) {
     // 0.8 px at 1366×768 at 175 % on the first transmit (measured in Chrome; 0.1 now).
     const px = `${Math.max(0, Math.round((q.height / z - reach) * 100) / 100)}px`
     if (strip.style.getPropertyValue('--cockpit-ftstrip-rest') !== px) strip.style.setProperty('--cockpit-ftstrip-rest', px)
-    const park = `${Math.ceil(reach * z)}px`
+    // What the parked line covers, from the scrollport's foot: the reach, and the shell's own bottom padding under it — a
+    // sticky box parks inside its scroller's padding (Chrome), so the line stands that far above the foot. Without the
+    // padding, the last controls above the strip scrolled only to the padding's top and stayed behind the line (4 Tab stops
+    // at 1366×768 at the OS's 175 % with the app at 100 %, measured).
+    const pad = shell ? parseFloat(getComputedStyle(shell).paddingBottom) || 0 : 0
+    const park = `${Math.ceil((reach + pad) * z)}px`
     if (shell && shell.style.getPropertyValue('--cockpit-ftstrip-park-h') !== park) shell.style.setProperty('--cockpit-ftstrip-park-h', park)
   }
   useLayoutEffect(apply)
@@ -546,6 +552,78 @@ function useParkLine(ref: RefObject<HTMLElement | null>) {
     }
     // `apply` reads only the ref and the DOM; the observer is set up once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref])
+}
+
+/** A CONTROL OF THE STRIP'S LOWER LINES, REVEALED IN ONE JUMP, IS SHOWN WHERE IT REALLY IS. Parked (`useParkLine`), the
+ *  strip is a sticky box held up at the scrollport's foot, and a scroll of the shell does not move it until the strip's own
+ *  place comes up to meet it. The browser reveals a control (`focus()`, and the layout contract's `focus({ preventScroll })`
+ *  + `scrollIntoView({ block: 'nearest' })`) by measuring it where the parked strip draws it and scrolling by that much,
+ *  which falls short by however far the strip is held up: at the floor (1366×768 at 175 %) the larger-meters button stayed
+ *  at y 454–478 of a 438 px window after a reveal from the top (measured in Chrome). A wheel or Tab walking down the strip
+ *  is not affected: it brings the strip's place up a step at a time.
+ *  So when a control of the strip takes the focus and the browser then scrolls the shell to reveal it, the frame after
+ *  (before anything is drawn) checks it is inside the shell; if not, it is revealed again with the strip measured in its own
+ *  place — `position: static` for that one call, undone at once (a sticky box's own place is its static one). A focus with
+ *  no reveal (the shell did not scroll: `preventScroll` alone, as a dialog gives the focus back) is left where it is, and a
+ *  control already in view moves nothing. The shell's scroll padding (the parked line) is kept clear as the browser keeps it.
+ *  WHERE THE SHELL STOOD BEFORE THE FOCUS is the last scroll position its scroll events reported: a plain `focus()` scrolls
+ *  before the focus event is dispatched, and its scroll event comes only with the next frame.
+ *  Revealing a lower line scrolls the shell to the strip's own place, which takes the parked first line (Stop TX's) up
+ *  off the foot with it, exactly as a wheel scrolled that far does.
+ *  NEVER UNDER A PRESS: while a pointer is down on the strip nothing is re-revealed, so a press made while the shell is
+ *  still scrolling (a smooth wheel, momentum) is never moved out from under the pointer between down and up, and its
+ *  click, Stop TX's included, lands where it was pressed. And the strip is parked again in a `finally`: a reveal that
+ *  throws (a webview without `behavior: 'instant'`) can never leave it unparked with Stop TX's line off the foot. */
+function useRevealFocus(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const strip = ref.current
+    const shell = strip?.closest<HTMLElement>('main')
+    if (!strip || !shell) return
+    let frame = 0
+    let pressed = false
+    let seen = shell.scrollTop
+    const onDown = () => {
+      pressed = true
+    }
+    const onUp = () => {
+      pressed = false
+    }
+    const onScroll = () => {
+      seen = shell.scrollTop
+    }
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target as HTMLElement
+      const from = seen
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        if (pressed || document.activeElement !== el || shell.scrollTop === from) return
+        const s = shell.getBoundingClientRect()
+        const q = el.getBoundingClientRect()
+        if (q.top >= s.top && q.bottom <= s.bottom) return
+        const was = strip.style.position
+        strip.style.position = 'static'
+        try {
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+        } finally {
+          strip.style.position = was
+        }
+      })
+    }
+    shell.addEventListener('scroll', onScroll, { passive: true })
+    strip.addEventListener('focusin', onFocus)
+    strip.addEventListener('pointerdown', onDown)
+    // Released anywhere: the pointer can leave the strip before it is let go.
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      cancelAnimationFrame(frame)
+      shell.removeEventListener('scroll', onScroll)
+      strip.removeEventListener('focusin', onFocus)
+      strip.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
   }, [ref])
 }
 
@@ -568,6 +646,7 @@ export function OperateQsoStrip({
   contest,
   onSetMode,
   onCallCq,
+  callCqText,
   onResend,
   onFreetext,
   onLog,
@@ -607,6 +686,7 @@ export function OperateQsoStrip({
   const form = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
   const short = form !== 'wide' && form !== 'shared'
   const critical = useCriticalLane()
+  useRevealFocus(stripRef)
   // ⚠️ cqRunning, NOT qso.running. `running` is also true through a directed S&P call (the
   // engine's own comment at call_station_ctx says so) and nothing clears it after the QSO —
   // so this strip lit Call CQ solid through every S&P contact and forever after, and the
@@ -842,7 +922,7 @@ export function OperateQsoStrip({
           aria-pressed={running}
           onClick={() => (onCallCq ? onCallCq() : onSetMode('qso-run'))}
           disabled={noQso}
-          title={noQso ? noQsoWhy : t('operate.strip.callCq.title')}
+          title={noQso ? noQsoWhy : callCqText?.trim() ? `${t('operate.strip.callCq.title')} · ${t('operate.strip.callCq.calls', { text: callCqText.trim() })}` : t('operate.strip.callCq.title')}
         >
           {t('operate.strip.callCq.label')}
         </button>

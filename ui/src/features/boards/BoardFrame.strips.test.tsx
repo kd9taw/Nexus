@@ -9,7 +9,7 @@
 // jsdom lays nothing out: the stickies are injected and the boxes stubbed, as the strips' own
 // tests do (CockpitTxStrip.fold.test.tsx, OperateQsoStrip.parkLine.test.tsx).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, cleanup } from '@testing-library/react'
+import { render, cleanup, fireEvent } from '@testing-library/react'
 import { CockpitTxStrip, FOLD_ROOM_EM, keepInSight, revealAfterPress } from '../../components/CockpitTxStrip'
 import { OperateQsoStrip } from '../../components/OperateQsoStrip'
 import type { RadioStatus } from '../../types'
@@ -144,6 +144,21 @@ describe('the real transmit strip in a board frame: the frame is the shell it me
     expect(frame().scrollTop).toBeCloseTo(500 + (330.5 - 233.5) / ZOOM, 3)
   })
 
+  it('a Tab onto a control behind the keep row scrolls the FRAME, the strip-to-keep-row room, never a <main> round it', () => {
+    frameH = FITS - 1
+    Object.assign(boxes, { 'cockpit-txstrip': box(100, 67), 'cockpit-txdock-keep': box(300, 156), 'board-frame': box(50, 400), 'in-widget': box(300, 61) })
+    const raf: Array<() => void> = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { raf.push(() => cb(0)); return raf.length })
+    render(<main className="outer-main"><CwFrame /></main>)
+    const outer = document.querySelector<HTMLElement>('.outer-main')!
+    frame().scrollTop = 500
+    fireEvent.keyDown(window, { key: 'Tab' })
+    document.querySelector<HTMLElement>('.in-widget')!.focus()
+    raf.splice(0).forEach((f) => f())
+    expect(outer.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
+    expect(frame().scrollTop).toBeCloseTo(500 + (330.5 - 233.5) / ZOOM, 3)
+  })
+
   it('…and the control: something already in the clear moves nothing', () => {
     frameH = FITS - 1
     Object.assign(boxes, { 'cockpit-txstrip': box(100, 67), 'cockpit-txdock-keep': box(300, 156), 'board-frame': box(50, 400), 'in-widget': box(180, 40) })
@@ -172,6 +187,187 @@ describe('the real transmit strip in a board frame: the frame is the shell it me
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('what parks at a frame’s foot, and the head above the strip resting there', () => {
+  // The frame's own padding, as the sheet gives it (`--board-gap`, 6 px): a sticky box parks inside it.
+  const PAD = 6
+  const [, F2] = FILL_IDS
+  const headBoard = () => {
+    const res = coerceBoard({ v: 1, id: 'b', name: 'b', frame: 'cw', head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: F2 }] }] } },
+      layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ widget: F1 }] }] } } }, CATALOG)
+    if (!res.ok) throw new Error(res.reason)
+    return res.board
+  }
+  const renderHeadWidget = ({ item }: BoardItemContext) => (
+    <BoardPane item={item} title={item.key}>
+      <button type="button" className={item.widget === F2 ? 'in-head' : 'in-widget'}>a control</button>
+    </BoardPane>
+  )
+  const HeadFrame = () => (
+    <BoardFrame frame="cw" dock={dock} board={headBoard()} catalog={CATALOG} renderWidget={renderHeadWidget}
+      strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} />
+  )
+  const tab = (el: HTMLElement) => {
+    const raf: Array<() => void> = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { raf.push(() => cb(0)); return raf.length })
+    fireEvent.keyDown(window, { key: 'Tab' })
+    el.focus()
+    raf.splice(0).forEach((f) => f())
+  }
+  beforeEach(() => {
+    sheet!.textContent += ` .board-frame { padding-bottom: ${PAD}px }`
+  })
+
+  it('the foot the frame’s scroll padding reads counts the frame’s own bottom padding, as the shells’ keep height does', () => {
+    frameH = 900
+    // Rendered px at the frame's zoom: the frame 400 tall over a layout height of 400 / 1.75.
+    Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txstrip': box(100, 67), 'cockpit-txdock': box(300, 100) })
+    render(<CwFrame />)
+    expect(theDock().getAttribute('data-fold')).toBeNull()
+    expect(frame().style.getPropertyValue('--cockpit-txstrip-foot-h'), 'the dock, the strip parked on it, and the padding they park inside')
+      .toBe(`${Math.ceil(100 + 67 + PAD * ZOOM)}px`)
+  })
+
+  // The strip rests on the whole dock (Tempo at 780×438): the frame 50–450, the dock 100 tall, the padding 10.5, the strip
+  // 67, so the strip's top stands at 272.5 and a head control's room is 50–272.5.
+  const resting = () => Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txdock': box(340, 100), 'cockpit-txstrip': box(272.5, 67) })
+
+  it('a Tab onto a head control behind the strip resting on the whole dock centres it in the room above the strip (Tempo’s waterfall toolbar)', () => {
+    frameH = 900
+    resting()
+    boxes['in-head'] = box(270, 30)
+    render(<main className="outer-main"><HeadFrame /></main>)
+    expect(theDock().getAttribute('data-fold')).toBeNull()
+    tab(document.querySelector<HTMLElement>('.in-head')!)
+    expect(document.querySelector<HTMLElement>('.outer-main')!.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
+    // Its centre (285) goes to the middle of 50–272.5, in layout px.
+    expect(frame().scrollTop).toBeCloseTo((285 - (50 + 272.5) / 2) / ZOOM, 3)
+  })
+
+  it('…and on a folded dock’s keep row', () => {
+    frameH = FITS - 1
+    Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txdock-keep': box(390, 50), 'cockpit-txstrip': box(322.5, 67), 'in-head': box(330, 30) })
+    render(<HeadFrame />)
+    expect(theDock().getAttribute('data-fold')).toBe('on')
+    tab(document.querySelector<HTMLElement>('.in-head')!)
+    // The strip rests 50 + 10.5 + 67 over the frame's foot: its top at 322.5; the centre (345) to the middle of 50–322.5.
+    expect(frame().scrollTop).toBeCloseTo((345 - (50 + 322.5) / 2) / ZOOM, 3)
+  })
+
+  it('…and the control: a head control already clear of the strip moves nothing', () => {
+    frameH = 900
+    resting()
+    boxes['in-head'] = box(150, 30)
+    render(<HeadFrame />)
+    tab(document.querySelector<HTMLElement>('.in-head')!)
+    expect(frame().scrollTop).toBe(0)
+  })
+
+  // PHONE'S DOCK at 780×438: its log entry's notes field sits in the dock's own log column (a scroller inside the sticky
+  // dock), and Chrome's reveal of a plain focus() scrolled the frame, which moves nothing under a sticky dock, and left
+  // the field 23 px under the column's foot. The column 348–432 rendered (48 layout px tall at 1.75), the field 414–455.
+  const logDock = (
+    <div className="cockpit-txdock">
+      <div className="dock-log" style={{ overflowY: 'auto' }}>
+        <textarea className="dock-notes" />
+      </div>
+    </div>
+  )
+  const columnStubs = () => {
+    const was = { ch: vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!.get!).getMockImplementation()!,
+      oh: vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!.get!).getMockImplementation()! }
+    vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('dock-log') ? 84 / ZOOM : was.ch.call(this)
+    })
+    vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('dock-log') ? 84 / ZOOM : was.oh.call(this)
+    })
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('dock-log') ? 200 : 0
+    })
+    Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txdock': box(218, 214), 'cockpit-txstrip': box(178, 40), 'dock-log': box(348, 84), 'dock-notes': box(414, 41) })
+  }
+  const focusPlain = (el: HTMLElement) => {
+    const raf: Array<() => void> = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { raf.push(() => cb(0)); return raf.length })
+    el.focus()
+    raf.splice(0).forEach((f) => f())
+  }
+
+  it('a plain focus() on a field the dock’s own column clips scrolls THAT column the least that shows it, and nothing else', () => {
+    frameH = 900
+    render(<main className="outer-main"><BoardFrame frame="cw" dock={logDock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+      strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} /></main>)
+    columnStubs()
+    focusPlain(document.querySelector<HTMLElement>('.dock-notes')!)
+    expect(document.querySelector<HTMLElement>('.dock-log')!.scrollTop, 'its foot (455) to the column’s (432), in layout px').toBeCloseTo((455 - 432) / ZOOM, 3)
+    expect(frame().scrollTop, 'the frame scrolled').toBe(0)
+    expect(document.querySelector<HTMLElement>('.outer-main')!.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
+  })
+
+  it('…and the frame is not scrolled where it COULD be: it scrolls, and the field stands below its foot too', () => {
+    frameH = 900
+    sheet!.textContent += ' .board-frame, .outer-main { overflow-y: auto }'
+    render(<main className="outer-main"><BoardFrame frame="cw" dock={logDock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+      strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} /></main>)
+    columnStubs()
+    // The frame (and the <main> round it) as scrollers with range, the frame 50–450 rendered: the field's foot (455) is
+    // past it, so a reveal that walked on past the dock would scroll it.
+    const ch = vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!.get!).getMockImplementation()!
+    vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('board-frame') || this.classList.contains('outer-main') ? 400 / ZOOM : ch.call(this)
+    })
+    const sh = vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight')!.get!).getMockImplementation()!
+    vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight')!.get!).mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('board-frame') || this.classList.contains('outer-main') ? 3000 : sh.call(this)
+    })
+    focusPlain(document.querySelector<HTMLElement>('.dock-notes')!)
+    expect(document.querySelector<HTMLElement>('.dock-log')!.scrollTop).toBeCloseTo((455 - 432) / ZOOM, 3)
+    expect(frame().scrollTop, 'the frame scrolled').toBe(0)
+    expect(document.querySelector<HTMLElement>('.outer-main')!.scrollTop, 'a <main> outside the frame was scrolled').toBe(0)
+  })
+
+  // A FOCUS RIGHT AFTER A PRESS (clicking Log, then the screen focusing the call field again) waits out a double click's
+  // second press, as revealAfterPress does, and then reveals, unless the operator scrolled in the gap.
+  const pressThenFocus = (pressOn: Element) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    columnStubs()
+    const notes = document.querySelector<HTMLElement>('.dock-notes')!
+    pressOn.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    focusPlain(notes)
+  }
+  const column = () => document.querySelector<HTMLElement>('.dock-log')!
+  const cwFrame = (outside = false) => render(<>{outside && <header className="top-bar"><button type="button">bar</button></header>}<BoardFrame frame="cw" dock={logDock} board={board('cw')} catalog={CATALOG} renderWidget={renderWidget}
+    strip={<CockpitTxStrip radio={radio} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />} /></>)
+  afterEach(() => vi.useRealTimers())
+
+  it('a focus a pointer press gave moves nothing at once, and is revealed once a double click’s second press can no longer come', () => {
+    frameH = 900
+    cwFrame()
+    pressThenFocus(document.querySelector('.dock-notes')!)
+    expect(column().scrollTop, 'moved before a second press could land').toBe(0)
+    vi.advanceTimersByTime(600)
+    expect(column().scrollTop).toBeCloseTo((455 - 432) / ZOOM, 3)
+  })
+
+  it('…not where the operator scrolled the column in the gap: their scroll stands', () => {
+    frameH = 900
+    cwFrame()
+    pressThenFocus(document.querySelector('.dock-notes')!)
+    column().scrollTop = 3
+    vi.advanceTimersByTime(600)
+    expect(column().scrollTop).toBe(3)
+  })
+
+  it('…and a press OUTSIDE the frame (the top bar, a portaled dialog) waits the same', () => {
+    frameH = 900
+    cwFrame(true)
+    pressThenFocus(document.querySelector('.top-bar button')!)
+    expect(column().scrollTop, 'moved before a second press could land').toBe(0)
+    vi.advanceTimersByTime(600)
+    expect(column().scrollTop).toBeCloseTo((455 - 432) / ZOOM, 3)
   })
 })
 

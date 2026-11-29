@@ -111,6 +111,33 @@ export function bandAdvisorLine(c: PaneContext): string {
     : t('connect.basic.bandAdvisor.best', { band: b.band, word })
 }
 
+/** The bands a board's question is about, by the board's intent. A chase is for the award, and 60 m
+ *  earns no DXCC credit; a contest is run on the contest bands (no WARC band, no 60 m); the 6 m/VHF
+ *  board is about VHF. Every other board: any band. */
+export function bandsOfIntent(intent: PaneContext['intent'] | undefined): (band: string) => boolean {
+  if (intent === 'dx') return (b) => b !== '60m'
+  if (intent === 'contest') return (b) => !['60m', '30m', '17m', '12m'].includes(b)
+  if (intent === 'vhf') return (b) => ['6m', '4m', '2m', '70cm', '33cm', '23cm'].includes(b)
+  return () => true
+}
+
+/** The band boxes' answer: the best band now AMONG THE BANDS THE BOARD IS ABOUT, as one whole
+ *  sentence per state (open, marginal; with the region it is best to when one is known), so no
+ *  English state word is glued into a translated sentence. Null with no live band data: the box
+ *  then shows its instrument alone. */
+export function bandAnswer(c: PaneContext): string | null {
+  if (!c.prop || c.prop.source === 'offline') return null
+  const mine = bandsOfIntent(c.intent)
+  const bands = c.prop.advisory.bands.filter((x) => mine(x.band))
+  if (bands.length === 0) return null
+  const state = (x: (typeof bands)[number]) => bandWordState(dualStateLabel(x.modeled, x.tier).word)
+  const b = bands.find((x) => state(x) === 'open') ?? bands.find((x) => state(x) === 'marginal')
+  if (!b) return bands.every((x) => state(x) === 'unknown') ? null : t('connect.answer.band.none')
+  const region = b.bestRegion?.region
+  if (state(b) === 'open') return region ? t('connect.answer.band.openRegion', { band: b.band, region }) : t('connect.answer.band.open', { band: b.band })
+  return region ? t('connect.answer.band.marginalRegion', { band: b.band, region }) : t('connect.answer.band.marginal', { band: b.band })
+}
+
 /** The entity name the selection headlines with — spot, then DXpedition, then the
  * heard station's country. One definition so the card and this module's text mirror
  * can never name different places (and so the heading below matches whichever it is). */
@@ -220,12 +247,39 @@ export function spaceWxLine(c: PaneContext): string {
   return t('connect.basic.spaceWx', vals)
 }
 
+/** Space Wx's answer: what the readings do to a path, said before the readings (the gauges under it
+ *  have the numbers). One whole sentence for the field, from the Kp gauge's own thresholds (propViz
+ *  `kpImpact`), then one for what the sun is doing to the daylight side: NOAA's radio-blackout scale
+ *  when it is raised, else a flare in progress. Null when Kp is not a measured, fresh reading: a
+ *  stand-in is no consequence at all. */
+export function spaceWxAnswer(c: PaneContext): string | null {
+  const w = c.prop?.spaceWx
+  if (!w || c.prop?.source === 'offline') return null
+  const now = Date.now()
+  if (!wxUsable(w, 'kp', now)) return null
+  const field = w.kp >= 5 ? t('connect.answer.spaceWx.storm') : w.kp >= 4 ? t('connect.answer.spaceWx.unsettled') : t('connect.answer.spaceWx.quiet')
+  const sun =
+    c.scales && c.scales.r >= 1
+      ? t('connect.answer.spaceWx.blackout', { scale: c.scales.r })
+      : w.flare && wxUsable(w, 'xray', now)
+        ? t('connect.answer.spaceWx.flare', { xray: w.xrayClass })
+        : null
+  return sun ? `${field} ${sun}` : field
+}
+
+/** No reception reports: since a Start fresh time when one is set, and on 6 m and up on the 6m/VHF board,
+ *  which counts only those (features/conditions/vhfOnly), so HF reports it left out never read as none. */
+export function getoutNone(c: Pick<PaneContext, 'getoutSince' | 'intent'>): string {
+  const time = c.getoutSince != null ? fmtSinceUtc(c.getoutSince) : null
+  if (c.intent === 'vhf') return time != null ? t('connect.getout.none.vhf.since', { time }) : t('connect.getout.none.vhf')
+  return time != null ? t('connect.getout.none.since', { time }) : t('connect.getout.none')
+}
+
 /** A Start fresh time narrows the count, so the sentence names it whenever one is set. */
 export function getoutLine(c: PaneContext): string {
   const g = c.getout
   const time = c.getoutSince != null ? fmtSinceUtc(c.getoutSince) : null
-  if (!g || g.count === 0)
-    return time != null ? t('connect.getout.none.since', { time }) : t('connect.getout.none')
+  if (!g || g.count === 0) return getoutNone(c)
   const dir = getoutSummary(g.reports, c.units)
   const dist = fmtDistanceKm(g.maxKm, c.units)
   if (time != null)

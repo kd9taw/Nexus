@@ -66,6 +66,17 @@ const LIST = [
   { id: 'pathDay', transmits: 'never', frames: 'any' },
   { id: 'pathRegions', transmits: 'never', frames: 'any' },
   { id: 'bestTimes', transmits: 'never', frames: 'any' },
+  // Conditions v2's boxes (features/sharedPanes): placeable like every other Conditions box, so they stay on
+  // Conditions' own boards and may be added to any board.
+  { id: 'reach', transmits: 'never', frames: 'any' },
+  { id: 'contestRate', transmits: 'never', frames: 'any' },
+  { id: 'contestMults', transmits: 'never', frames: 'any' },
+  { id: 'satTimeline', transmits: 'never', frames: 'any' },
+  { id: 'satNext', transmits: 'never', frames: 'any' },
+  { id: 'coming', transmits: 'never', frames: 'any' },
+  { id: 'bandLadder', transmits: 'never', frames: 'any' },
+  { id: 'satDoppler', transmits: 'never', frames: 'any' },
+  { id: 'heardNear', transmits: 'never', frames: 'any' },
   // FT's own panes (features/widgets/cockpitWidgets). The five that work a station on a double-click are FT's senders
   // (features/boards/frames `FRAME_SENDERS`) and stand in the FT frame only.
   { id: 'radioLine', transmits: 'never', frames: ['ft', 'rtty', 'psk', 'jtty', 'js8', 'tempo', 'sstv', 'aprs'] },

@@ -56,6 +56,10 @@ describe('the census contract (compareCensus)', () => {
   it('refuses a rename of an unnamed key that stands for more than one control', () => {
     const want = [entry('Stop TX'), entry('', 2, 'capable', 'combobox')]
     expect(() => validateLedger({ rows: [row(key('', 'capable', 'combobox'), 'renamed', [key('Mode', 'capable', 'combobox')])] }, want)).toThrow(/2 unnamed controls under one key/)
+    // Naming where each of the two went is a full account.
+    expect(() =>
+      validateLedger({ rows: [row(key('', 'capable', 'combobox'), 'renamed', [key('Mode', 'capable', 'combobox'), key('Band', 'capable', 'combobox')])] }, want),
+    ).not.toThrow()
     // One unnamed control renamed is fine.
     const one = [entry('Stop TX'), entry('', 1, 'capable', 'combobox')]
     expect(() => validateLedger({ rows: [row(key('', 'capable', 'combobox'), 'renamed', [key('Mode', 'capable', 'combobox')])] }, one)).not.toThrow()

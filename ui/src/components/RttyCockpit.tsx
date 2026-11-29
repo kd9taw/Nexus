@@ -8,7 +8,8 @@
 // plates are invariant tokens and stay in the code. The F-key macro sets (their texts are
 // invariant too) live in `features/rttyMacros.ts`, and their buttons and editor in the migrated
 // `RttyMacroEditor.tsx`.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import type { AppSnapshot, BandChannel, KeyboardMacroProfile, RttyState, Settings } from '../types'
 import { isOnAir } from '../types'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
@@ -17,6 +18,7 @@ import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { RTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { KeyboardTxLine } from './KeyboardTxLine'
 import { DockLog, KeyboardDock } from './KeyboardDock'
 import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
@@ -171,14 +173,6 @@ const RTTY_WF_SPEED_KEY = 'nexus.rtty.waterfall.speed'
 const DEFAULT_TONES = '45.45 · 170 Hz'
 const RX_PLATE = 'RX ▼'
 const TX_PLATE = 'TX ▲'
-/** The TX line's plate before anything has gone out this session — the direction token
- *  without the on-air arrow. */
-const TX_IDLE = 'TX'
-/** How the TX line draws an on-air line break: RTTY's CR LF take air time (every over opens
- *  and closes with them unless Settings ▸ RTTY says otherwise), so a one-line field has to show
- *  where they are. The transcript above is pre-wrap and shows them as the line break they are. LF is drawn as this
- *  glyph and the CR that travels with it as nothing. */
-const LINE_BREAK = '↵'
 const CQ = 'CQ'
 /** The board widget each of RTTY's ⊞ Panels ids shows (the panel record keeps the cockpit's own ids). */
 const RTTY_WIDGET_OF: Readonly<Record<RttyPanelId, string>> = {
@@ -281,84 +275,6 @@ function seqLabel(s: string): string {
   }
 }
 
-/** One keyed character as the TX line draws it — see `LINE_BREAK`. */
-const txGlyph = (c: string) => (c === '\n' ? LINE_BREAK : c === '\r' ? '' : c)
-
-/** How many already-keyed characters the TX line keeps in front of the keying point: the recent
- *  past of the over, enough to read the call and exchange just sent. The transcript holds all
- *  of it. */
-const TX_LINE_KEYED_TAIL = 32
-
-/**
- * THE TX LINE (#379) — "the field that shows what I'm transmitting", at the bottom of the
- * cockpit: the over going out now, or the last one, and how much of it has gone. The report
- * came from a CQ WW RTTY weekend: F-key overs keyed with nothing on screen saying what they
- * said, which is the uncertainty an unanswered call leaves.
- *
- * WHAT IT SHOWS, all of it the engine's (`txText` / `txKeyed` / `txCut`, advanced by the radio
- * loop as each stop bit goes out): the keyed part underlined, whatever is still to go after it
- * — the rest of the over, then continuous TX's type-ahead or queued overs — and, when an over
- * was stopped, what never went out struck through. Underline and strike carry the fact; colour
- * only repeats it. The keyed part is its recent tail (`TX_LINE_KEYED_TAIL`); the rest ellipsizes
- * at the end of the line.
- *
- * ⚠️ NOT A CONTROL. It starts nothing and stops nothing, has no ⊞ id, and sits in the compose
- * row beside the field — sharing a row that is already there, so the dock is no taller.
- * Continuous-TX typing still goes through the compose field alone.
- */
-function RttyTxLine({ rtty }: { rtty: RttyState | null }) {
-  const chars = Array.from(rtty?.txText ?? '')
-  const keyed = Math.min(Math.max(rtty?.txKeyed ?? 0, 0), chars.length)
-  const live = rtty?.sending === true || rtty?.latched === true
-  const state = live ? 'live' : rtty?.txCut === true ? 'cut' : chars.length > 0 ? 'sent' : 'idle'
-  const gone = chars.slice(0, keyed)
-  const shown = gone.slice(-TX_LINE_KEYED_TAIL)
-  const rest = chars.slice(keyed)
-  // Sending → Sent, or Stopped. The header's TX ▲ pill stays THE on-air plate; this one names
-  // the line's state, in the on-air red while it is live.
-  const plate =
-    state === 'live'
-      ? t('rtty.txline.sending')
-      : state === 'cut'
-        ? t('rtty.txline.stopped')
-        : state === 'sent'
-          ? t('rtty.txline.sent')
-          : TX_IDLE
-  return (
-    <div
-      className={`rtty-txline ${state}`}
-      role="group"
-      aria-label={t('rtty.txline.aria')}
-      title={t('rtty.txline.title')}
-    >
-      <span className="rtty-txline-plate">{plate}</span>
-      <span className="rtty-txline-text">
-        {state === 'idle' ? (
-          <span className="rtty-txline-empty">{t('rtty.txline.empty')}</span>
-        ) : (
-          <>
-            {gone.length > 0 && (
-              <span className="rtty-txline-keyed">
-                <span className="sr-only">{t('rtty.txline.keyed.sr')} </span>
-                {gone.length > shown.length ? '…' : ''}
-                {shown.map(txGlyph).join('')}
-              </span>
-            )}
-            {rest.length > 0 && (
-              <span className={state === 'cut' ? 'rtty-txline-unsent' : 'rtty-txline-pending'}>
-                <span className="sr-only">
-                  {state === 'cut' ? t('rtty.txline.unsent.sr') : t('rtty.txline.pending.sr')}{' '}
-                </span>
-                {rest.map(txGlyph).join('')}
-              </span>
-            )}
-          </>
-        )}
-      </span>
-    </div>
-  )
-}
-
 /**
  * Does the build KNOW this value to be a member of that domain? The grab's enum test.
  *
@@ -423,6 +339,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const logFrameRef = useRef<HTMLElement>(null)
   // The waterfall strip (the row holding the waterfall and the tuning scope), for the divider under it.
   const wfRef = useRef<HTMLDivElement>(null)
+  useWaterfallHeadHeight(wfRef)
   const streamLogPair = panels != null && snap != null && shown('stream')
   const streamShare = streamLogPair ? panels?.layout.share.stream : undefined
   // Live decoder state — polled at 2 Hz while this is the visible view. The
@@ -1704,7 +1621,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
             {abortBtn}
           </>
         }
-        out={<RttyTxLine rtty={rtty} />}
+        out={<KeyboardTxLine tx={rtty} />}
         note={rtty?.keyerError ? <span role="alert">⚠ {rtty.keyerError}</span> : snap.fieldDay ? <ContestScoreChip place="head" fieldDay={snap.fieldDay} /> : undefined}
         power={<CockpitPower power={rttyPower(snap)} />}
         meters={<TxMeters radio={snap.radio} strip digital />}
@@ -1882,6 +1799,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           axis="y"
           varName="--rtty-wf-h"
           strip={wfRef}
+          // The row's floor follows its waterfall header (useWaterfallHeadHeight): re-read the range when it moves the row.
+          watchStrip
           storageKey="nexus.split.rtty.waterfall"
           min={WATERFALL_SPLIT_MIN}
           max={WATERFALL_SPLIT_MAX}
@@ -2163,8 +2082,8 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
 
       <div className="cw-send cw-send-wrap cockpit-txdock-keep">
         {/* THE TX LINE (#379): what this station is sending, at the bottom of the cockpit —
-            in the compose row, so the dock gains no height. Display only; see RttyTxLine. */}
-        <RttyTxLine rtty={rtty} />
+            in the compose row, so the dock gains no height. Display only; see KeyboardTxLine. */}
+        <KeyboardTxLine tx={rtty} />
         {composeAndSend}
         {/* THE STOPS — the continuous-TX latch and Esc/Stop, together at the right end of the send row,
             outside every pane and outside the editable set. In the send row, not beside the keys,
@@ -2178,3 +2097,40 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
     </main>
   )
 }
+
+/** THE WATERFALL'S PICTURE HAS A FLOOR, not only its row. The row (`.rtty-wf-row`) is a size container, so its content
+ *  never sizes it, and its floor was the row's: where the waterfall's header wrapped onto 2–6 lines it took most or all
+ *  of that floor and the picture was 0 px (1920×1080 at the OS's 175 % with the app at 175 %, measured). The header's
+ *  height is written on the row (`--rtty-wf-head-h`, layout px), and the row's floor is that plus the picture's floor
+ *  (styles.css `.rtty-wf-row`). Observed on the header alone and written only when it changed: the write sizes the row,
+ *  never the header's width, unless the row's growth widens the tuning scope's square beside it (`100cqh`), which the
+ *  observer then reads once more; the square is capped (cockpit-panes.css `.rtty-tuning-box`), so that settles. */
+function useWaterfallHeadHeight(row: RefObject<HTMLDivElement | null>) {
+  const seen = useRef<{ head: HTMLElement; observer: ResizeObserver } | null>(null)
+  useLayoutEffect(() => {
+    const strip = row.current
+    const head = strip?.querySelector<HTMLElement>(':scope > .waterfall-wrap > .panel-header') ?? null
+    if (seen.current?.head === head) return
+    seen.current?.observer.disconnect()
+    seen.current = null
+    if (!strip || !head || typeof ResizeObserver === 'undefined') {
+      strip?.style.removeProperty('--rtty-wf-head-h')
+      return
+    }
+    const write = () => {
+      // Unrounded, in layout px (its rendered height over the UI zoom): `offsetHeight` rounds down, and the picture came
+      // out half a pixel under its floor.
+      const q = head.getBoundingClientRect().height
+      const z = head.offsetHeight > 0 ? q / head.offsetHeight : 1
+      const zoom = (head as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
+      const h = `${Math.ceil((q / (typeof zoom === 'number' && zoom > 0 ? zoom : z)) * 100) / 100}px`
+      if (strip.style.getPropertyValue('--rtty-wf-head-h') !== h) strip.style.setProperty('--rtty-wf-head-h', h)
+    }
+    const observer = new ResizeObserver(write)
+    observer.observe(head)
+    write()
+    seen.current = { head, observer }
+  })
+  useEffect(() => () => seen.current?.observer.disconnect(), [])
+}
+

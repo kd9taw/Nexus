@@ -19,9 +19,9 @@
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take, and
 //     their names are the layout picker's own words, in the language on screen.
 //
-// NEEDED ON THIS BAND stands where the board has room for it: the Roster board's third column from lg, and a tab
-// of the tabbed cell below md. At md (the 1366-class laptop) it is not on the board; one tick adds it to the second
-// column (`FT_SOME_WIDTHS`).
+// NEEDED ON THIS BAND is on neither factory board: the Needed board, the roster and the decode colours already say
+// what is needed. It is one tick away in ⊞ Panels, and an operator who ticked it on keeps it, at the foot of the
+// decode windows' column at every width (`FT_SOME_WIDTHS`).
 import type { ReactNode } from 'react'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
 import { layoutForTier, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type ResolvedItem } from '../../boards/boardGrid'
@@ -47,9 +47,8 @@ const FT_HEAD: Partial<Record<BoardTier, BoardLayout>> = {
  *  carries the decode tools, and the stock height left its picture a few rows tall. */
 const FT_HEAD_FILL: Board['headFill'] = { md: 10.5 }
 
-/** The stock board: the call roster first, the decode windows beside it, and from lg Needed on this band in a
- *  narrow third column. At md the roster's column is the wider share: narrower, its ten columns ran into each
- *  other (measured at 1366×768). */
+/** The stock board: the call roster first, the decode windows beside it. At md the roster's column is the wider
+ *  share: narrower, its ten columns ran into each other (measured at 1366×768). */
 export const FT_ROSTER_BOARD: Board = {
   v: 1,
   id: 'factory:ft-roster',
@@ -58,10 +57,10 @@ export const FT_ROSTER_BOARD: Board = {
   head: FT_HEAD,
   headFill: FT_HEAD_FILL,
   layouts: {
-    xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq'), item('neededBand')], true)]),
-    sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq'), item('neededBand')], true)], [1.2, 1]),
+    xs: layout([cell(0, 0, [item('callRoster'), item('bandActivity'), item('rxfreq')], true)]),
+    sm: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity'), item('rxfreq')], true)], [1.2, 1]),
     md: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.5, 1]),
-    lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')]), cell(2, 0, [item('neededBand')])], [1.2, 1, 0.5]),
+    lg: layout([cell(0, 0, [item('callRoster')]), cell(1, 0, [item('bandActivity', 4), item('rxfreq')])], [1.2, 1]),
   },
 }
 
@@ -93,10 +92,11 @@ export function ftFactoryBoard(mode: FtLayoutMode): Board {
 
 /** The widgets FT's ⊞ Panels list shows and hides (its ticks and each pane's ✕), by the ids the board names. */
 export const FT_TOGGLED: readonly string[] = ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'neededBand', 'stations', 'recall', 'stats', 'recent', 'txMetersPane']
-/** The widgets a factory board places at some width classes only (Needed on this band: not at md). With no choice
- *  of the operator's they follow the board, width by width; ticked on, they stand at every width, as an extra where
- *  the board lacks them; unticked, nowhere. So their tick in ⊞ Panels says whether one stands at the width on
- *  screen (the cockpit's `ftShownHere`), and is never a tick that changes nothing. */
+/** The widgets that follow the factory board where the operator has made no choice (Needed on this band, which no
+ *  factory board holds: it once stood at some width classes, and a record that never named it must not bring it
+ *  back). Ticked on, they stand at every width, as an extra where the board lacks them; unticked, nowhere. So
+ *  their tick in ⊞ Panels says whether one stands at the width on screen (the cockpit's `ftShownHere`), and is
+ *  never a tick that changes nothing. */
 export const FT_SOME_WIDTHS: readonly string[] = ['neededBand']
 
 /** Whether a widget stands on the factory board at a width class (the nearest narrower one authored). */
@@ -122,8 +122,7 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
   return out
 }
 
-/** One width class's canvas with the extras ticked on: in the last column's first cell (never Needed on this band's
- *  own narrow column). The callsign card stands
+/** One width class's canvas with the extras ticked on: in the last column's first cell. The callsign card stands
  *  ALONE in a cell of its own at the top of its column, and the cells beside it span its row, so every cell keeps
  *  the same first widget (its React identity, boardGrid `cellKey`) at every width class: the roster and Band
  *  Activity are not remounted, and keep their sorts and filters, when the window crosses a class. At md the card,
@@ -133,11 +132,8 @@ function keepOnly(l: BoardLayout, keep: (widget: string) => boolean): BoardLayou
 function withExtras(l: BoardLayout, extras: readonly string[], tier?: BoardTier): BoardLayout {
   if (extras.length === 0) return l
   const firstCell = (x: number) => l.cells.filter((c) => c.x === x).sort((a, b) => a.y - b.y)[0]
-  // The last column that is not Needed on this band's own narrow one (the Roster board's third from lg): the extras
-  // join the decode windows' column, as they did before that column existed.
-  const cols = [...new Set(l.cells.map((c) => c.x))].sort((a, b) => b - a)
-  const neededOnly = (x: number) => l.cells.filter((c) => c.x === x).every((c) => c.items.every((i) => i.widget === 'neededBand'))
-  const lastX = cols.find((x) => !neededOnly(x)) ?? cols[0]
+  // The extras join the last column: the decode windows'.
+  const lastX = Math.max(...l.cells.map((c) => c.x))
   const target = firstCell(lastX)
   const cardX = tier === 'md' ? Math.min(...l.cells.map((c) => c.x)) : lastX
   const ownCell = extras.includes('recall') && l.cells.every((c) => c.y === 0 && c.h === 1) && !firstCell(cardX).tabs

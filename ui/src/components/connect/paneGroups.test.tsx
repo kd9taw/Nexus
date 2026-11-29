@@ -19,9 +19,9 @@ vi.setConfig({ testTimeout: 15_000 })
 
 /** The groups, in order, and every box in each, in the registry's order. */
 const WANT: Array<[string, PaneId[]]> = [
-  ['Bands', ['advisory', 'bandAdvisor', 'bandTiles', 'outlook', 'openings', 'openingsLog', 'bestband', 'beacons', 'bandHours', 'esNowcast', 'pathDay', 'pathRegions', 'bestTimes']],
+  ['Bands', ['advisory', 'bandAdvisor', 'bandTiles', 'outlook', 'openings', 'openingsLog', 'bestband', 'beacons', 'bandHours', 'esNowcast', 'pathDay', 'pathRegions', 'bestTimes', 'reach', 'coming', 'bandLadder']],
   ['Space weather', ['kpOutlook', 'spacewx', 'insights', 'greyline', 'measuredMuf']],
-  ['Activity', ['selection', 'getout', 'activity', 'chase', 'chaseFeed', 'satPasses', 'contests', 'spots', 'pota', 'needed', 'operators', 'activation']],
+  ['Activity', ['selection', 'getout', 'activity', 'chase', 'chaseFeed', 'satPasses', 'contests', 'spots', 'pota', 'needed', 'operators', 'activation', 'contestRate', 'contestMults', 'satTimeline', 'satNext', 'satDoppler', 'heardNear']],
   ['Station', ['rotor', 'amp', 'scope', 'awards', 'clock']],
 ]
 const titleOf = (id: PaneId) => PANES.find((p) => p.id === id)!.title

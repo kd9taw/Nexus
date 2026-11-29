@@ -165,7 +165,10 @@ const REACH_SETUP = `(() => {
     // a band or two some 14 px high, and a coarser walk steps over a band (at 900×600 and 175 % a 24 px walk found the
     // composer's warning in the band under the bar or missed it by where the chrome above happened to end).
     const max = s.scrollHeight - s.clientHeight
-    for (let y = 0; y <= max + 5; y += 6) { s.scrollTop = Math.min(y, max); await frame(); if (topmost(e)) return true }
+    // Fine enough to land in the narrowest band the parked strip and bar leave: at 900×600 at 175 % they cover all of
+    // SSTV's 179 px scrollport but about 15 px, and a 24 px step stepped over it, so whether a control was found
+    // depended on where its own offset happened to fall (a 50 px change in the header's height turned three to red).
+    for (let y = 0; y <= max + 5; y += 4) { s.scrollTop = Math.min(y, max); await frame(); if (topmost(e)) return true }
     return false
   }
   // A file input is drawn hidden inside its label (the "Choose image" button): the label is what is clicked.

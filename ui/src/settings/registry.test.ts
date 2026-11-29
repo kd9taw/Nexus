@@ -456,7 +456,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
   it('puts each section on its new tab', () => {
     const tabOf = (id: string) => sectionById(id)?.tab
     expect(['satellite-doppler', 'orbital-elements'].map(tabOf)).toEqual(['satellites', 'satellites'])
-    for (const id of ['confirmations', 'connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'n3fjp', 'n1mm'])
+    for (const id of ['confirmations', 'connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm'])
       expect(tabOf(id), id).toBe('services')
     for (const id of ['features', 'app-updates', 'start-at-sign-in', 'this-computer', 'performance', 'data-folder', 'configurations'])
       expect(tabOf(id), id).toBe('app')
@@ -493,9 +493,9 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       sstv: ['sstv'],
       aprs: ['aprs'],
       spots: ['pounce', 'alerts'],
-      logbook: ['logbook-display', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
+      logbook: ['logbook-display', 'log-line', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
         'country-file', 'iota-list'],
-      services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'n3fjp', 'n1mm', 'confirmations'],
+      services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
       contesting: ['contest-pick', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
         'field-day', 'field-day-identity', 'field-day-club'],
       appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'connect-web',
@@ -690,5 +690,27 @@ describe('searchSettings — the operator types their own words', () => {
         expect(t?.section).toBe(h.section.id)
       }
     }
+  })
+})
+
+describe('the named groups: a place to land, and a search result', () => {
+  it('resolves a group by its id, and by its words after its section or tab', () => {
+    expect(resolveTarget('js8--lists-and-marks')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--lists-and-marks' })
+    expect(resolveTarget('Settings ▸ JS8 ▸ Lists and marks')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--lists-and-marks' })
+    expect(resolveTarget('Settings ▸ Services ▸ Confirmations ▸ QRZ')).toEqual({ tab: 'services', section: 'confirmations', group: 'confirmations--qrz' })
+    expect(resolveTarget('Settings ▸ Logbook ▸ QRZ')).toEqual({ tab: 'logbook', section: 'callbook', group: 'callbook--qrz' })
+    // A control's name after a section is still only that section (no group by that name).
+    expect(resolveTarget('Settings ▸ JS8 ▸ Sounds')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--sounds' })
+    expect(resolveTarget('Settings ▸ JS8 ▸ Allow TX offset changes while sending')).toEqual({ tab: 'js8', section: 'js8' })
+    // Control: a group's bare words never hijack a section of the same name.
+    expect(resolveTarget('Propagation')).not.toEqual(expect.objectContaining({ group: expect.anything() }))
+  })
+
+  it('finds a group by its name in search, landing on its card', () => {
+    const hit = searchSettings('Lists and marks')[0]
+    expect(hit.section.id).toBe('js8')
+    expect(hit.group?.id).toBe('js8--lists-and-marks')
+    // A section's own name still outranks a group of the same words.
+    expect(searchSettings('Confirmations')[0].group).toBeUndefined()
   })
 })

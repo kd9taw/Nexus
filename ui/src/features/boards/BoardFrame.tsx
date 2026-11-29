@@ -79,6 +79,9 @@ export type BoardFrameProps =
       /** The head has its divider's box under it (BoardCanvas `BoardHead`): a divider while the board is edited, a
        *  box that does nothing at every other time. Absent: no box, and the head's height is not the operator's. */
       headDivider?: boolean
+      /** Tempo's waterfall drag, live outside edit mode (BoardCanvas `BoardHead`, the header's one exception): with
+       *  `headDivider`, the box is a divider while the board is not being edited, and its height goes here. */
+      onHeadFill?: (tier: BoardTier, em: number | null) => void
       /** HOLD THE ARRANGEMENT TO THE WINDOW'S WIDTH CLASS (Phone and CW): the frame's class, its head's and its
        *  canvas's layouts and the head's height are the window's, not the frame's own width's, so a side column
        *  opening beside the frame only narrows it: nothing re-arranges, the head keeps its height and Stop TX its
@@ -90,6 +93,7 @@ export type BoardFrameProps =
       strip?: never
       dock?: never
       headDivider?: never
+      onHeadFill?: never
       windowTier?: never
       /** Drawn inside another landmark (the side stage beside a cockpit): a plain box, since the page's
        *  `<main>` is the screen's. */
@@ -194,7 +198,7 @@ export function BoardFrame(props: BoardFrameProps) {
           has its factory board's key (`base`), so the first change to a factory board remounts nothing above the
           transmit strip (the waterfall keeps its picture, a menu's ids stay). */}
       <FrameCtx.Provider value={info}>
-        <BoardHead key={props.board.base ?? props.board.id} {...region} edit={edit} divider={props.headDivider === true} />
+        <BoardHead key={props.board.base ?? props.board.id} {...region} edit={edit} divider={props.headDivider === true} onHeadFill={props.onHeadFill} />
         {props.strip}
         {canvas}
         {props.dock}

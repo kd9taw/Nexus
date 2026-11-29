@@ -89,6 +89,8 @@ const COMPOUND: &[&str] = &[
 ];
 const CQ_TOKENS: &[&str] = &[
     "DX", "NA", "EU", "TEST", "POTA", "SOTA", "WW", "FD", "RU", "QP", "040", "145", "ABCD", "JA",
+    // The rest of the Tx6 CQ chip's list (WSJT-X's Fox directions that pack as a standard CQ).
+    "SA", "AS", "AF", "OC",
 ];
 
 fn grid4(rng: &mut Rng) -> String {
@@ -774,6 +776,68 @@ fn the_rust_waveform_decodes_with_the_vendored_decoder() {
             decoded.iter().any(|d| d.message.trim() == msg),
             "FT4 {msg:?} decoded as {:?}",
             decoded.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// The 77 bits FT8's vendored encoder sends for `msg`, read back out of its tones (Gray-decoded
+/// data symbols, the 77 message bits first).
+fn vendored_bits(msg: &str) -> Vec<i8> {
+    const COSTAS: [i32; 7] = [3, 1, 4, 0, 6, 5, 2];
+    const INV_GRAY: [i8; 8] = [0, 1, 3, 2, 6, 4, 5, 7];
+    let tones = ft8::encode(msg);
+    assert!(tones.len() == 79 && tones[..7] == COSTAS, "{msg:?} encodes");
+    let mut bits = Vec::with_capacity(174);
+    for (k, &t) in tones.iter().enumerate() {
+        if (7..36).contains(&k) || (43..72).contains(&k) {
+            let v = INV_GRAY[t as usize];
+            bits.extend([(v >> 2) & 1, (v >> 1) & 1, v & 1]);
+        }
+    }
+    bits.truncate(77);
+    bits
+}
+
+/// ⭐ THE TX6 CQ CHIP'S WORDS, WORKED BY HAND FROM `packjt77.f90` AND CHECKED AGAINST BOTH ENCODERS.
+/// A standard (i3=1) message opens with the 28-bit field of its first word; `CQ_<w>` packs there
+/// (`pack28`, 749-778) as `3 + w` for exactly three digits (759-763) and `3 + 1000 + m` for 1-4
+/// letters (764-777), m the base-27 value of the letters right-adjusted in four places (space 0,
+/// A 1 .. Z 26): POTA = ((16*27+15)*27+20)*27+1 = 326404, so 327407; "  DX" = 4*27+24 = 132, so
+/// 1135; 040 = 43. Both encoders put that number there, and the frame reads back as typed.
+#[test]
+fn the_cq_chips_words_pack_to_the_hand_worked_n28() {
+    let n28 = |bits: &[i8]| bits[..28].iter().fold(0i64, |a, &b| a * 2 + i64::from(b));
+    for (word, want) in [("POTA", 327_407), ("DX", 1_135), ("040", 43)] {
+        let msg = format!("CQ {word} W8NET EN91");
+        let rust: Vec<i8> = modes::wsjt77::message_bits(&msg)
+            .expect("the Rust encoder packs it")
+            .iter()
+            .map(|&b| b as i8)
+            .collect();
+        let vendored = vendored_bits(&msg);
+        assert_eq!(n28(&rust), want, "{msg}: the Rust encoder's n28");
+        assert_eq!(n28(&vendored), want, "{msg}: the vendored encoder's n28");
+        assert_eq!(rust, vendored, "{msg}: the same 77 bits");
+        let i3 = vendored[74..77].iter().fold(0, |a, &b| a * 2 + b);
+        assert_eq!(i3, 1, "{msg}: a standard message");
+        assert_eq!(
+            tempo_fast::unpack77(&vendored).as_deref(),
+            Some(msg.as_str()),
+            "{msg}: read back"
+        );
+    }
+    // What the packer does not take as a CQ's word does not go out as one: the frame is no
+    // directed CQ (both encoders agree on the tones, whatever they make of it).
+    for word in ["14", "A1", "ABCDE"] {
+        let msg = format!("CQ {word} W8NET EN91");
+        same_tones(&msg, false);
+        let back = modes::wsjt77::message_bits(&msg)
+            .map(|b| b.iter().map(|&x| x as i8).collect::<Vec<i8>>())
+            .and_then(|b| tempo_fast::unpack77(&b));
+        assert_ne!(
+            back.as_deref(),
+            Some(msg.as_str()),
+            "{msg}: not sent as a directed CQ"
         );
     }
 }

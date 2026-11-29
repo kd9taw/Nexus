@@ -4329,12 +4329,12 @@ impl FtMessages {
     }
 
     /// The CQ a running station with these messages calls from `mycall` (`genCQMsg`,
-    /// mainwindow.cpp 9466-9531): `CQ FD` with `mygrid` as Field Day has always sent it,
-    /// `CQ TEST` in the ARRL VHF contests, `CQ WW` in WW Digi, `CQ RU` in the RTTY Roundup, and
-    /// where WSJT-X has no activity the CQ the operator typed in Tx6, `dir` its direction ("" for
-    /// a plain CQ), as WSJT-X's normal mode sends its Tx6; all with `sent_grid`: the contest's own
-    /// `session_grid` where it exchanges one, else `mygrid` cut to the four characters WSJT-X
-    /// sends.
+    /// mainwindow.cpp 9466-9531): `CQ FD` with `mygrid` cut to the four characters WSJT-X sends
+    /// (never a contest GRID), `CQ TEST` in the ARRL VHF contests, `CQ WW` in WW Digi, `CQ RU` in
+    /// the RTTY Roundup, and where WSJT-X has no activity the CQ the operator typed in Tx6, `dir`
+    /// its direction ("" for a plain CQ), as WSJT-X's normal mode sends its Tx6; all but Field
+    /// Day's with `sent_grid`: the contest's own `session_grid` where it exchanges one, else
+    /// `mygrid` cut to four characters.
     ///
     /// ⛔ **A nonstandard `mycall` calls WSJT-X's plain CQ, `CQ <call>`, whatever the messages.**
     /// WSJT-X's `stdCall` (mainwindow.cpp 9541-9552) decides, and for a call that fails it
@@ -4351,7 +4351,8 @@ impl FtMessages {
             };
         }
         let (dir, grid) = match self {
-            Self::FieldDay => ("FD", mygrid.to_string()),
+            // Four characters of the locator, as every other CQ (`genCQMsg`: `grid.left (4)`).
+            Self::FieldDay => ("FD", crate::qso::air_grid(mygrid)),
             Self::NaVhf => ("TEST", sent_grid(session_grid, mygrid)),
             Self::WwDigi => ("WW", sent_grid(session_grid, mygrid)),
             Self::RttyRoundup => ("RU", sent_grid(session_grid, mygrid)),
@@ -4749,6 +4750,16 @@ impl FieldDayStation {
             if self.state == FdState::CallingCq {
                 self.pending = Some(self.cq());
             }
+        }
+    }
+
+    /// Call the operator's Tx6 text as the NEXT CQ, as typed, where WSJT-X has no activity for the
+    /// contest and keys its Tx6 box as it stands. Only a station calling CQ takes it; the CQ after
+    /// a contact is [`Self::cq`] again ([`rearm`](Self::rearm)), as WSJT-X's `genCQMsg` writes its
+    /// Tx6 again then.
+    pub fn call_typed_cq(&mut self, msg: Msg) {
+        if self.state == FdState::CallingCq {
+            self.pending = Some(msg);
         }
     }
 
@@ -7267,6 +7278,33 @@ mod tests {
         );
     }
 
+    /// The operator's typed Tx6 is the next CQ of a station calling CQ, and only of one; after a
+    /// contact the station calls its own CQ again, as WSJT-X's `genCQMsg` writes Tx6 again then.
+    #[test]
+    fn a_typed_cq_is_called_once_and_the_rearm_calls_the_stations_own() {
+        let mut run = FieldDayStation::running(
+            "W9XYZ",
+            "EN37",
+            ContestSession::field_day(FdEvent::ArrlFd, "3A", "WI"),
+            "20M",
+        );
+        let own = run.outgoing().expect("a CQ");
+        run.call_typed_cq(Msg::Other("TNX QSO 73".into()));
+        assert_eq!(run.outgoing(), Some(Msg::Other("TNX QSO 73".into())));
+        run.observe(&[dec("W9XYZ K2DEF 2A IL")], 0);
+        assert_eq!(run.state, FdState::AwaitConfirm, "premise: a caller");
+        let answer = run.outgoing();
+        run.call_typed_cq(Msg::Other("TNX".into()));
+        assert_eq!(
+            run.outgoing(),
+            answer,
+            "a station in a contact keeps its over"
+        );
+        run.observe(&[dec("W9XYZ K2DEF RR73")], 1);
+        run.rearm(true);
+        assert_eq!(run.outgoing(), Some(own), "its own CQ after the contact");
+    }
+
     #[test]
     fn running_station_rearms_and_works_a_second_caller() {
         // Regression for the RUN dead-end: a running station worked exactly one
@@ -8399,13 +8437,21 @@ mod tests {
     }
 
     /// The CQ a running station calls, by value, for each set of messages: Field Day's with the
-    /// locator as typed and never a contest GRID, the others with the contest's own GRID or the
-    /// locator's four characters; and, as the Tx6 row shows it, with four characters on the air.
+    /// locator's four characters and never a contest GRID, the others with the contest's own GRID
+    /// or the locator's four characters; and, as the Tx6 row shows it, with four characters on the
+    /// air. Every one packs as the standard CQ it reads as.
     #[test]
     fn the_running_cq_by_value() {
         let cq = |m: FtMessages, session: &str| m.cq("K1ABC", "FN42ab", session, "").to_text();
-        assert_eq!(cq(FtMessages::FieldDay, ""), "CQ FD K1ABC FN42ab");
-        assert_eq!(cq(FtMessages::FieldDay, "EN52"), "CQ FD K1ABC FN42ab");
+        assert_eq!(cq(FtMessages::FieldDay, ""), "CQ FD K1ABC FN42");
+        assert_eq!(cq(FtMessages::FieldDay, "EN52"), "CQ FD K1ABC FN42");
+        for m in [
+            FtMessages::FieldDay,
+            FtMessages::NaVhf,
+            FtMessages::Standard,
+        ] {
+            assert!(packs_as(&cq(m, ""), 1), "{m:?}: a standard CQ");
+        }
         assert_eq!(cq(FtMessages::NaVhf, ""), "CQ TEST K1ABC FN42");
         assert_eq!(cq(FtMessages::NaVhf, "EN52"), "CQ TEST K1ABC EN52");
         assert_eq!(cq(FtMessages::Standard, ""), "CQ K1ABC FN42");
@@ -8418,7 +8464,7 @@ mod tests {
         // nonstandard call's.
         let typed = |m: FtMessages, call: &str| m.cq(call, "FN42ab", "", "QP").to_text();
         assert_eq!(typed(FtMessages::Standard, "K1ABC"), "CQ QP K1ABC FN42");
-        assert_eq!(typed(FtMessages::FieldDay, "K1ABC"), "CQ FD K1ABC FN42ab");
+        assert_eq!(typed(FtMessages::FieldDay, "K1ABC"), "CQ FD K1ABC FN42");
         assert_eq!(typed(FtMessages::NaVhf, "K1ABC"), "CQ TEST K1ABC FN42");
         let nonstandard = typed(FtMessages::Standard, "PJ4/K1ABC");
         assert!(!nonstandard.contains("QP"), "{nonstandard}");

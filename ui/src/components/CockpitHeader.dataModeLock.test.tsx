@@ -48,7 +48,7 @@ describe('the readout names a data-mode licence lock', () => {
   })
 
   it('keeps the tuning hint for every other lock', () => {
-    expect(readoutTitle({}, true)).toBe('Scroll a digit to tune it')
+    expect(readoutTitle({}, true)).toBe('Scroll a digit, or click its top or bottom half, to tune it')
     expect(readoutTitle({ txAllowed: true })).toBeUndefined()
   })
 })

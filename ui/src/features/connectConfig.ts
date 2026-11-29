@@ -31,6 +31,24 @@ export const PANE_IDS = [
   // Best times to work a call (a call box, the answer and its band × hour chart), appended for the
   // same reason.
   'bestTimes',
+  // Reach by band: where the first hop lands on each band, with its skip zone, appended for the same reason.
+  'reach',
+  // The contest's rate: is it holding, and its last two hours, off the running contest's log.
+  'contestRate',
+  // Available now: what the spots would add to the running contest, band by band.
+  'contestMults',
+  // The pass time line: every pass of the next eight hours as a bar on one line of time.
+  'satTimeline',
+  // The next pass: its countdown, its rise, peak and set, and its track across the sky.
+  'satNext',
+  // Coming up: each band's next opening or closing in the band model's forecast.
+  'coming',
+  // The band ladder: 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens.
+  'bandLadder',
+  // Frequencies with Doppler: where to listen and transmit at the next pass's rise, closest approach and set.
+  'satDoppler',
+  // Heard near you: the stations a receiver close to the grid is copying.
+  'heardNear',
   // Award progress (the Awards page's headline standings, read-only), appended for the same reason.
   'awards',
 ] as const

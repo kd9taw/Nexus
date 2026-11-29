@@ -10,6 +10,8 @@
 //     mode's tuning fields · [spring] · the mode's own tools. A screen leaves out a group it has nothing for and never
 //     reorders. Its height is one line from md and depends on nothing the radio does; every control in it is the
 //     screen's own, on the screen's handlers, and none keys or stops a transmission.
+//   · WHAT THE LINE'S ROW CLIPS, THE KEYBOARD CANNOT REACH: the row cuts what it cannot hold at its right end, as
+//     FT's does, and a control the cut reaches is `inert` while it is cut (RadioLine `useClippedInert`).
 //   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, one record per screen (ftScreen `useHeadFill`).
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -25,7 +27,7 @@ import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } 
 import { BoardControl, type BoardLock } from './BoardControl'
 import { useShellSlot } from '../shell/shellSlots'
 import { useFrameInfo } from '../features/boards/BoardFrame'
-import { radioLineRows } from '../features/widgets/ft/RadioLine'
+import { radioLineRows, useClippedInert } from '../features/widgets/ft/RadioLine'
 import '../features/widgets/ft/radioLine.css'
 
 /** The board tools in the shell's second row (see the header): the board control (components/BoardControl), then ⊞ Panels. */
@@ -172,13 +174,15 @@ export function useDigitalBoardInUse<P extends string>(opts: {
 export function DigitalLine({ screen, band, mode, dial, fields, tools }: { screen: string; band?: ReactNode; mode?: ReactNode; dial?: ReactNode; fields?: ReactNode; tools?: ReactNode }) {
   const { tier } = useFrameInfo()
   const rows = radioLineRows(tier)
+  const lineRef = useRef<HTMLDivElement>(null)
+  useClippedInert(lineRef, true)
   const bandEl = band != null && <div className="rl-band">{band}</div>
   const modeEl = mode != null && <div className="rl-mode">{mode}</div>
   const dialEl = dial != null && <div className="rl-dial">{dial}</div>
   const fieldsEl = fields != null && <div className="rl-fields">{fields}</div>
   const toolsEl = tools != null && <div className="rl-tools">{tools}</div>
   return (
-    <div className="radio-line digital-line" data-line={screen} data-rows={rows} data-frame-tier={tier ?? undefined}>
+    <div ref={lineRef} className="radio-line digital-line" data-line={screen} data-rows={rows} data-frame-tier={tier ?? undefined}>
       {rows === 1 ? (
         <div className="rl-row">
           {bandEl}

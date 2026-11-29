@@ -19,7 +19,7 @@ vi.mock('../toast', () => ({ pushToast: vi.fn() }))
 afterEach(cleanup)
 
 function tx4(mycall: string, tier: string, preferRrr: boolean): string {
-  const snap = { mycall, mygrid: 'EN52', stations: [], qso: null } as unknown as AppSnapshot
+  const snap = { mycall, mygrid: 'EN52', stations: [], qso: null, radio: { dialMhz: 14.074, transmitting: false } } as unknown as AppSnapshot
   const p: FtTxMachineInput = { snap, tier: tier as never, preferRrr, dxClearTick: 0, onOverrideTx: vi.fn() }
   const h = renderHook((q: FtTxMachineInput) => useFtTxMachine(q), { initialProps: p })
   act(() => h.result.current.selectDecode('W9XYZ', 'EN37'))
@@ -45,7 +45,7 @@ describe("Tx4's RR73 or RRR", () => {
 
 describe("Tx4 follows a live change, as the engine's sequencer does", () => {
   it('a tier switch on a mounted panel (FT8 -> FT4 -> FT8) and a changed choice re-make Tx4 at once', () => {
-    const snap = { mycall: 'KD9TAW', mygrid: 'EN52', stations: [], qso: null } as unknown as AppSnapshot
+    const snap = { mycall: 'KD9TAW', mygrid: 'EN52', stations: [], qso: null, radio: { dialMhz: 14.074, transmitting: false } } as unknown as AppSnapshot
     const p = (tier: string, preferRrr: boolean): FtTxMachineInput => ({ snap, tier: tier as never, preferRrr, dxClearTick: 0, onOverrideTx: vi.fn() })
     const h = renderHook((q: FtTxMachineInput) => useFtTxMachine(q), { initialProps: p('FT8', true) })
     act(() => h.result.current.selectDecode('W9XYZ', 'EN37'))

@@ -1,15 +1,21 @@
 // @vitest-environment jsdom
 //
-// EVERY CONTROL ON THE FT8 / FT4 AND JS8 TABS HAS A NAME. The Best caller select on FT8 / FT4 had no
-// accessible name: a screen reader read "combo box" with nothing to say what it set. It is now named
-// by its visible label, and this holds every field on the two tabs to a name. (JS8's compose-box
-// sample is a drawn preview inside aria-hidden, no control at all, and is not counted.)
+// EVERY CONTROL ON EVERY SETTINGS TAB HAS A NAME. Seven had none (the Best caller select, the radio
+// card's name box, the two rig-sharing switches and the three club-sync boxes): a screen reader read
+// "combo box", "switch" or "edit text" with nothing to say what each set. Each is now named by its
+// visible label (the radio card's box, with no room for one, by its own name), and this holds every
+// control on every tab to a name. (JS8's compose-box sample is a drawn preview inside aria-hidden,
+// no control at all, and is not counted.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { SETTINGS_SECTIONS, SETTINGS_TABS } from '../settings/registry'
+
+/** Sections drawn only in a state this render is not in (the Settings probe lists the same). */
+const CONDITIONAL = new Set(['this-computer', 'field-day', 'field-day-identity'])
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -90,20 +96,18 @@ function unnamed(fieldset: string): string[] {
   const root = document.getElementById(fieldset)!
   // What the control census reads as a control: an input hidden by an inline style (a file
   // picker's input) is not one.
-  return [...root.querySelectorAll('select, input:not([type=hidden]), textarea')]
+  return [...root.querySelectorAll('select, input:not([type=hidden]), textarea, button, [role=switch], [role=checkbox], [role=spinbutton], [role=textbox]')]
     .filter((el) => !el.closest('[hidden], [style*="display: none"], [aria-hidden="true"]'))
     .filter((el) => !computeAccessibleName(el).trim())
     .map((el) => `${el.tagName.toLowerCase()} in "${(el.closest('.settings-field, .settings-featgroup, label') as HTMLElement | null)?.textContent?.trim().slice(0, 60) ?? ''}"`)
 }
 
-describe('every field on the FT8 / FT4 and JS8 tabs has an accessible name', () => {
-  it.each([
-    ['FT8 / FT4', 'settings-digital-ft8-ft4'],
-    ['FT8 / FT4', 'settings-quick-reply-macros'],
-    ['FT8 / FT4', 'settings-working-frequencies'],
-    ['JS8', 'settings-js8'],
-  ])('%s ▸ #%s', async (tab, fieldset) => {
-    await openTab(tab, fieldset)
-    expect(unnamed(fieldset)).toEqual([])
+describe('every field on every Settings tab has an accessible name', () => {
+  it.each(SETTINGS_TABS.map((tb) => [tb.label, tb.id] as const))('%s', async (label, id) => {
+    const first = SETTINGS_SECTIONS.find((s) => s.tab === id && !s.parent && !CONDITIONAL.has(s.id))!
+    await openTab(label, `settings-${first.id}`)
+    const missing = SETTINGS_SECTIONS.filter((s) => s.tab === id && !s.parent && document.getElementById(`settings-${s.id}`))
+      .flatMap((s) => unnamed(`settings-${s.id}`).map((u) => `${s.id}: ${u}`))
+    expect(missing).toEqual([])
   })
 })

@@ -89,15 +89,15 @@ describe('what is carried', () => {
     }
   })
 
-  it('Roster arranged with a box in the first column: the box leads, the roster stands last in the rail, Needed has its column from lg', () => {
+  it('Roster arranged with a box in the first column: the box leads, the roster stands last in the rail, and Needed on this band, never ticked, is not added', () => {
     const { board } = read('rosterArrangedBox', 'roster')
-    expect(columns(board, 'lg')).toEqual([['advisory'], ['recall', 'bandActivity', 'rxfreq', 'callRoster'], ['neededBand']])
+    expect(columns(board, 'lg')).toEqual([['advisory'], ['recall', 'bandActivity', 'rxfreq', 'callRoster']])
     expect(columns(board, 'md')).toEqual([['advisory'], ['recall', 'bandActivity', 'rxfreq', 'callRoster']])
   })
 
   it('the side rail on the left: the rail’s column leads', () => {
     const { board } = read('railLeft', 'roster')
-    expect(columns(board, 'lg')).toEqual([['recall', 'bandActivity', 'rxfreq'], ['callRoster'], ['neededBand']])
+    expect(columns(board, 'lg')).toEqual([['recall', 'bandActivity', 'rxfreq'], ['callRoster']])
     expect(columns(read('railLeft', 'classic').board, 'lg')).toEqual([['recall', 'stations'], ['bandActivity'], ['rxfreq']])
   })
 

@@ -19,7 +19,8 @@
 // THE FILLED IOTA BOX (`?iota=1`): the Logbook's Add form opened with a real click, a call typed, and the
 // form's IOTA box filled by the station (EU-901, "from the spot") under a very long group name, at
 // 1366×768 and 1920×1080 (the OS at 100 %) at the app's smallest (65 %) and largest UI scale there (100 % and 125 %,
-// the comfort-floor ceiling) and at 175 % (the effective windows of the OS's 175 %), and 900×600 at 175 % (xs). Asserted: the box holds
+// the comfort-floor ceiling) and at 175 % (the effective windows of the OS's 175 %), 1366×768 at 100 % (where the date box's
+// old 190 px floor scrolled the form sideways), and 900×600 at 175 % (xs). Asserted: the box holds
 // the reference and is the topmost thing at its centre, the group name is drawn whole inside the form
 // and covers the centre of no control, the source is shown, nothing scrolls sideways (page or form), and
 // Log is topmost once scrolled to. Its CONTROL (`&iotacontrol=1`, 1366×768 at 175 %): the name may not
@@ -247,6 +248,8 @@ async function measureIota(size, zoom, control, islandControl = false) {
 // ladder each screen allows now (useScale.ts `scaleCeiling`: 100 % on 1366×768, 125 % on 1080p), and 175 %, which the
 // ceiling no longer offers there but whose effective windows the OS's own scaling still reaches (1366×768 at 175 % is a
 // 780×438 window): the form's controls must stay reachable there.
+// At 100 % on the floor screen the date box's old 190 px floor pushed it past the form's 140 px grid track, and the form
+// scrolled sideways.
 const IOTA_SIZES = [
   { ...LAPTOP, zoom: 0.65 },
   { ...LAPTOP, zoom: 1 },

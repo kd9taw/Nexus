@@ -129,7 +129,7 @@ import { BoardControl } from './BoardControl'
 import { refuseLocked } from './boardActions'
 import { showBoard } from '../features/widgets/boardHost'
 import { FilterShape } from '../features/widgets/radio/FilterShape'
-import { BandPlanWidget } from '../features/widgets/radio/RadioWidgets'
+import { VfoBandActivity } from './VfoBandActivity'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import type { Memory } from '../features/memories'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
@@ -149,6 +149,7 @@ import {
   PHONE_SCOPE_VIEWS,
   saveRfSpan,
   saveScopeView,
+  scopeViewPicked,
   sweepFor,
   useSpanAsk,
   type ScopeView,
@@ -981,16 +982,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const [rigScopeOf, setRigScopeOf] = useState<{ radio: number | undefined } | null>(null)
   const rigScope = rigScopeOf != null && rigScopeOf.radio === snap.activeRadioId
   const [scopeView, setScopeViewState] = useState<ScopeView>(() => loadScopeView('phone'))
+  // Whether the operator picked the view (here or in an earlier open of this window), not the default.
+  const [viewPicked, setViewPicked] = useState(() => scopeViewPicked('phone'))
   // How fast the radio's scope is sweeping, as measured where it is drawn (PhoneScope `onSweepRate`).
   const [sweepRate, setSweepRate] = useState<number | null>(null)
   const setScopeView = (v: ScopeView) => {
     setScopeViewState(v)
+    setViewPicked(true)
     saveScopeView('phone', v)
     setScopeFeed(null)
     setSweepRate(null)
   }
   // AUDIO: the sound-card view alone, which never gives way to the radio's scope (`feed='audio'`).
   const audioOnlyView = rigScope && scopeView === 'audio'
+  // RF the operator PICKED: the radio's scope only (`feed='rf'`), never the audio FFT in a gap
+  // between its sweeps (CW's twin `singleFeed` says why). RF by DEFAULT stays the rig scope read,
+  // which gives way to the audio view when the radio's scope stops, so an operator who never chose
+  // RF is not left on an empty scope. Before a radio scope is seen, the rig scope read finds it.
+  const singleFeed = audioOnlyView ? 'audio' : rigScope && scopeView === 'rf' && viewPicked ? 'rf' : 'scope'
   const noteFeed = (source: string, loHz: number, hiHz: number) => {
     setScopeFeed({ source, loHz, hiHz })
     if (isRadioScopeSource(source) && !rigScope) setRigScopeOf({ radio: snap.activeRadioId })
@@ -3488,7 +3497,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     </CockpitPaneFrame>
   )
   // VFO A: the dial the header draws, the band menu first (band, then mode, at the head's top left on a window
-  // with no band grid), and the band-plan bar under the digits. The state words keep their zero-wide cell.
+  // with no band grid), and the band-plan bar under the digits, the band's spotted stations marked on it. The state words keep their zero-wide cell.
   const vfoAPane = framed && (
     <RadioVfo
       name={VFO_A}
@@ -3502,7 +3511,23 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       }
     >
       <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
-      <BandPlanWidget instance="phone.vfoA.plan" />
+      <VfoBandActivity
+        radio={snap.radio}
+        markers={hasBandPane}
+        spots={spots ?? []}
+        tciSpots={tciSpots}
+        onTciSpot={onTciSpot}
+        fieldDay={fieldDay}
+        needByCall={needByCall}
+        typeByCall={typeByCall}
+        onWorkSpot={onWorkSpot}
+        onPopOut={() => void openPanelWindow('bandmapPhone')}
+        // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
+        tuneEnabled={snap.radio.catOk === true && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        stepHz={tuneStep}
+        wheelSensitivity={wheelSensitivity}
+        onSnap={onSnap}
+      />
     </RadioVfo>
   )
   // VFO B: where the rig transmits in split, the one thing Nexus knows of the other dial. A readout: Split itself
@@ -3522,19 +3547,20 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
         <span className="radio-vfo-unit">{MHZ}</span>
       </div>
-      <BandPlanWidget instance="phone.vfoB.plan" />
+      <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
     </RadioVfo>
   )
   // THE TUNING ROW: the header's tuning strip (the nudges, the step, A/B, RIT, XIT), then its occasional controls
-  // (the receive level, the amplifier, the memories, Spot, Rec). RF power stands with the levels; here only where
-  // the operator has hidden that pane, so it is never without a home.
+  // (the amplifier, the memories, Spot, Rec), one group that follows the strip. RF power stands with the levels;
+  // here only where the operator has hidden that pane, so it is never without a home. No receive meter of its own:
+  // the window's top bar shows the receive level, named, on this screen too, and an unnamed bar beside the
+  // amplifier's Operate chip read as the amplifier's state.
   const tuningPane = framed && (
     <div className="radio-tune panel">
       <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
       <div className="radio-tune-end">
-        {rxMeterEl}
         {!hasTransmitterPane && <CockpitPower power={powerSpec} />}
-        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} />
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
         {memoryEl}
         <FrameNarrow>{rotorEl}</FrameNarrow>
         {spotBtn}
@@ -3757,10 +3783,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         <div className="ph-scope-wrap" ref={scopeRef} title={t('phone.scope.tuneHint')}>
           {!(inFrame && chrome.wide) && scopeSpanEl}
           <PhoneScope
-            // The Audio view reads the audio only, so the radio's scope never replaces it; the feed
-            // is fixed for a scope's life, so the key remounts it when the view changes.
-            key={audioOnlyView ? 'audio' : 'scope'}
-            feed={audioOnlyView ? 'audio' : 'scope'}
+            // The Audio view reads the audio only and the RF view the radio's scope only, so neither
+            // gives way to the other; the feed is fixed for a scope's life, so the key remounts it
+            // when the view changes.
+            key={singleFeed}
+            feed={singleFeed}
             toolbarHost={inFrame && chrome.wide ? scopeTools : undefined}
             hideSmeter
             wheelSliders
@@ -3911,7 +3938,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     levels: levelsPane,
     contact: contactPane,
     radioScope: scopeSectionEl(true),
-    bandSpots: bandPane,
+    // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
+    // under the same ⊞ Panels tick.
+    bandSpots: null,
     spots: spotsPane,
     needed: neededPane,
     rigscope: civScope || flexScope ? rigscopePane : null,

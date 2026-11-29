@@ -113,7 +113,9 @@ export function startsFolded(sectionId: string, level: ExperienceLevel | null | 
  *  folded section is otherwise hidden under its folded parent, and a target the operator still
  *  cannot see is not found. */
 export function targetOpens(sectionId: string, target: string | null | undefined): boolean {
-  let at: string | undefined = target ?? undefined
+  // A group's target opens its section.
+  const ofGroup = target ? SETTINGS_SECTIONS.find((s) => s.groups?.some((g) => g.id === target))?.id : undefined
+  let at: string | undefined = ofGroup ?? target ?? undefined
   for (let hops = 0; at && hops <= SETTINGS_SECTIONS.length; hops++) {
     if (at === sectionId) return true
     at = SETTINGS_SECTIONS.find((x) => x.id === at)?.parent

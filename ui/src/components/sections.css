@@ -314,40 +314,495 @@
 }
 
 /* ── DXPEDITIONS (components/DxpeditionsView) ─────────────────────────────────────────────────────────────────
-   The headline is the toolbar (title, how many are on the air, the LIVE source, Pop out). Work now is a pane whose
-   cards flow across the width; the calendar (its own panel, its tabs in its head) fills under it. From 2400 px the
-   two stand side by side, the cards stacked in a 560 px column. */
+   The headline is the toolbar (title, how many are on the air, the LIVE source, Pop out). Under it, from a
+   laptop-sized window up, two columns: On the air now (its own height, at most 45 % of the page, then it scrolls)
+   over Coming up (the time line, which takes the rest and scrolls in its body), and the selected operation's
+   detail beside both, full height, scrolling in its body. Narrower than that (a pop-out), the three stack, each at
+   its whole height, and the page scrolls. The detail column is 320 px on a laptop, 420 px from 1600 and a third of the page (at most 640 px)
+   from 2400: the lists keep the width, the detail never grows past a line length that reads. */
 .dxped-page.section-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(16em, 1fr);
+  grid-auto-rows: max-content;
   gap: 6px;
   padding: 6px 16px;
+}
+[data-viewport='md'] .dxped-page.section-page,
+[data-viewport='lg'] .dxped-page.section-page,
+[data-viewport='xl'] .dxped-page.section-page,
+[data-viewport='xxl'] .dxped-page.section-page,
+[data-viewport='xxxl'] .dxped-page.section-page {
+  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-rows: auto fit-content(45%) minmax(0, 1fr);
+  overflow: hidden;
 }
 [data-viewport='md'] .dxped-page.section-page {
   padding: 6px 8px;
 }
+[data-viewport='lg'] .dxped-page.section-page {
+  grid-template-columns: minmax(0, 1fr) 420px;
+}
 [data-viewport='xl'] .dxped-page.section-page,
 [data-viewport='xxl'] .dxped-page.section-page,
 [data-viewport='xxxl'] .dxped-page.section-page {
-  grid-template-columns: 560px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(480px, 34%, 640px);
 }
-[data-viewport='xl'] .dxped-page > .section-bar,
-[data-viewport='xxl'] .dxped-page > .section-bar,
-[data-viewport='xxxl'] .dxped-page > .section-bar {
+.dxped-page > .section-bar {
   grid-column: 1 / -1;
 }
-.dxped-page > .dx-section {
+.dxped-page > .dxped-onair,
+.dxped-page > .dxped-coming {
+  grid-column: 1;
   min-height: 0;
 }
-.dxped-view .dx-section .pane-title {
+.dxped-page > .dxped-detail-slot {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+[data-viewport='md'] .dxped-page > .dxped-detail-slot,
+[data-viewport='lg'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xl'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xxl'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xxxl'] .dxped-page > .dxped-detail-slot {
+  grid-column: 2;
+  grid-row: 2 / 4;
+}
+/* From 2400 px the detail stands beside On the air now only, and Coming up takes the whole width under both: the
+   time line gets the room a short detail panel left empty. */
+[data-viewport='xl'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xxl'] .dxped-page > .dxped-detail-slot,
+[data-viewport='xxxl'] .dxped-page > .dxped-detail-slot {
+  grid-row: 2;
+}
+/* …and there the top row may take a little over half the page before the table scrolls: the time line below has
+   the whole width, and a table one row too long for 45 % scrolled by a few pixels. */
+[data-viewport='xl'] .dxped-page.section-page,
+[data-viewport='xxl'] .dxped-page.section-page,
+[data-viewport='xxxl'] .dxped-page.section-page {
+  grid-template-rows: auto fit-content(55%) minmax(0, 1fr);
+}
+[data-viewport='xl'] .dxped-page > .dxped-coming,
+[data-viewport='xxl'] .dxped-page > .dxped-coming,
+[data-viewport='xxxl'] .dxped-page > .dxped-coming {
+  grid-column: 1 / -1;
+}
+.dxped-detail-slot > .dxped-detail {
+  flex: 1 1 auto;
+}
+/* A pane's body is its scroller, so a long table, a long time line or a long detail never pushes the page. */
+.dxped-page .pane-frame > .pane-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 10px;
+}
+.dxped-page .pane-title {
   margin: 0;
   font-size: var(--label-size, var(--fs-micro));
 }
-.dxped-page > .dxped-calendar {
-  min-height: 0;
-  overflow: auto;
+/* The quiet words beside a pane's title, and the count or the source at the head's right end. */
+.dxped-sub {
+  margin-left: var(--space-2);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-dim);
+}
+.dxped-count {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+/* What an operation is for the operator: a glyph and a word in the need's own colour (statusMeta). */
+.dxped-need {
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The next window. Open is the open-band state and is the one filled chip; a window that opens within hours is the
+   marginal state; later or none is plain dim ink. */
+.dxped-window {
+  font-size: 0.9em;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.dxped-window.open {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm, 4px);
+  color: var(--text);
+  background: color-mix(in srgb, var(--band-open) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--band-open) 60%, transparent);
+}
+.dxped-window.soon {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--band-marginal);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* ON THE AIR NOW (components/dxped/DxpedOnAir): a table whose strip column takes the slack. */
+.dxo-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.dxo-table th,
+.dxo-table td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.dxo-table thead th {
+  font-size: var(--label-size, var(--fs-micro));
+  font-weight: var(--label-weight, 700);
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.04em);
+  color: var(--label-color, var(--text-dim));
+  border-bottom: var(--hairline, 1px) solid var(--border);
+}
+.dxo-row {
+  cursor: pointer;
+  border-bottom: var(--hairline, 1px) solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.dxo-row:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+/* The selected row: the accent, which marks selection and nothing else. */
+.dxo-row[data-selected] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.dxo-table .dxo-call {
+  padding-left: 8px;
+}
+.dxo-pick {
+  min-height: var(--touch, 28px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  cursor: pointer;
+}
+/* The place name is the cell that gives way: it takes the table's slack and asks for none of its own, cut with an
+   ellipsis as the pane narrows (its whole name is in its tooltip and in the detail panel). */
+.dxo-table .dxo-where {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The day strip keeps a width its 24 hours can be read at, and that its header fits in in every language. */
+.dxo-table .dxo-today {
+  min-width: 13em;
+}
+[data-viewport='xl'] .dxo-table .dxo-today,
+[data-viewport='xxl'] .dxo-table .dxo-today,
+[data-viewport='xxxl'] .dxo-table .dxo-today {
+  min-width: 22em;
+}
+/* The modelled label after a column's words is the column head's size. */
+.dxo-table th > .pane-basis {
+  font-size: inherit;
+}
+/* A row's controls stand right after its call (the star, the alarm, Work), so they are never off the pane's edge
+   in a narrow window and never a screen's width from the call on a wide one. */
+.dxo-table .dxo-acts {
+  padding-right: 14px;
+}
+.dxo-acts > button + button {
+  margin-left: var(--space-1);
+}
+/* A laptop-sized window has no room for the end date beside the window and the strip: it is in the detail. */
+[data-viewport='xs'] .dxo-table .dxo-ends,
+[data-viewport='sm'] .dxo-table .dxo-ends,
+[data-viewport='md'] .dxo-table .dxo-ends {
+  display: none;
+}
+/* The day strip is a picture of the window the row already names: a narrow window drops it. */
+[data-viewport='xs'] .dxo-table .dxo-today,
+[data-viewport='sm'] .dxo-table .dxo-today {
+  display: none;
+}
+/* The day as 24 cells: an open hour in the open-band colour, deeper the likelier; the hour it is now outlined. */
+.dxo-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(2px, 1fr));
+  gap: 1px;
+  height: 14px;
+}
+.dxo-hour {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: 1px;
+}
+.dxo-hour.open {
+  background: var(--band-open);
+}
+.dxo-hour.now {
+  outline: 1px solid var(--text);
+  outline-offset: 0;
+  opacity: 1;
+}
+
+/* COMING UP (components/dxped/DxpedTimeline): the filter and the legend on one line, then the time line. A row is a
+   name (the button that selects it) and a track; the track's bar is placed by its dates. */
+.dxt-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: 6px 10px 0;
+}
+.dxt-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.dxt-filter {
+  min-height: var(--touch, 28px);
+  padding: 0 10px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 600;
+  cursor: pointer;
+}
+.dxt-filter.on {
+  color: var(--text);
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.dxt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.dxt-legend > li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.dxt-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.dxt {
+  --dxt-name: 17em;
+  position: relative;
+}
+[data-viewport='xs'] .dxt,
+[data-viewport='sm'] .dxt,
+[data-viewport='md'] .dxt {
+  --dxt-name: 11em;
+}
+.dxt-axis,
+.dxt-row {
+  display: grid;
+  grid-template-columns: var(--dxt-name) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+.dxt-axis {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  height: 22px;
+  background: var(--bg);
+}
+.dxt-ticks {
+  position: relative;
+  height: 100%;
+}
+.dxt-tick {
+  position: absolute;
+  top: 3px;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.dxt-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Tight rows: the time line is read at a glance, and thirty operations must not need a scroll to see what is soon. */
+.dxt-row {
+  min-height: 22px;
+}
+.dxt-row + .dxt-row {
+  margin-top: 1px;
+}
+.dxt-name {
+  min-width: 0;
+  min-height: 22px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.dxt-row.selected > .dxt-name {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.dxt-call {
+  flex: none;
+  font-family: var(--font-mono, monospace);
+}
+.dxt-entity {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dxt-when {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+/* A laptop-sized window names the operation by its call; the entity is in the row's tooltip and in the detail. */
+[data-viewport='xs'] .dxt-entity,
+[data-viewport='sm'] .dxt-entity,
+[data-viewport='md'] .dxt-entity {
+  display: none;
+}
+.dxt-track {
+  position: relative;
+  height: 12px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  overflow: hidden;
+}
+.dxt-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 3px;
+}
+.dxt-span.unjudged {
+  background: var(--text-dim);
+}
+/* A bar cut by the edge of the weeks shown is square on that side. */
+.dxt-span.cut-left {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.dxt-span.cut-right {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* Now: one line down every track, at the same place on each. */
+.dxt-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--dxt-name) + 10px + (100% - var(--dxt-name) - 10px) * var(--dxt-now-f, 0));
+  width: 2px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+/* THE SELECTED OPERATION (components/dxped/DxpedDetail): the sentence, the facts, the charts, the actions. */
+.dxv-say {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-body, 1em);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+}
+.dxv-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.dxv-facts > dt {
+  font-size: var(--label-size, var(--fs-micro));
+  font-weight: var(--label-weight, 700);
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.04em);
+  color: var(--label-color, var(--text-dim));
+  align-self: baseline;
+}
+.dxv-facts > dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dxv-block {
+  margin: 0 0 var(--space-2);
+}
+.dxv-h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 3px;
+  font-size: var(--label-size, var(--fs-micro));
+  font-weight: var(--label-weight, 700);
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.04em);
+  color: var(--label-color, var(--text-dim));
+}
+.dxv-bands {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dxv-bands > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch, 28px);
+}
+.dxv-bands > li > .wn-work {
+  margin-left: auto;
+}
+.dxv-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: var(--hairline, 1px) solid var(--border);
+}
+.dxv-act {
+  min-height: var(--touch, 28px);
+  padding: 0 10px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+/* On (chasing, alarm armed): the good-state colour as a rule under the words, which also change. */
+.dxv-act.active {
+  box-shadow: inset 0 -2px 0 var(--state-good);
 }
 
 /* ── MEMORIES (components/MemoriesView) ────────────────────────────────────────────────────────────────────────

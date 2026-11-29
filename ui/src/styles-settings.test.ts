@@ -4,12 +4,11 @@ import { fileURLToPath } from 'node:url'
 
 // Guards the Workspace-scaling report fixes (2026-07):
 //
-// 1. Settings tab rail must be reachable at ANY zoom/resolution/aspect combo —
-//    tabs WRAP as the effective width shrinks (65% zoom floor = content 154% of
-//    the window; high OS display scaling; narrow windows), the rail is never
-//    clipped (`overflow: hidden` would silently amputate whole settings
-//    sections), and the column flex can't squash it (`flex-shrink: 0`); the
-//    content pane absorbs all the vertical squeeze and scrolls instead.
+// 1. Settings tab list must be reachable at ANY zoom/resolution/aspect combo —
+//    the eighteen tabs stand in a vertical list that SCROLLS past its height
+//    and is never clipped (`overflow: hidden` would silently amputate whole
+//    settings sections); the content pane absorbs the vertical squeeze and
+//    scrolls instead. (Per-tier winners: settings-frame.test.ts.)
 //
 // 2. The Density control (Comfortable/Compact) must actually be consumed by the
 //    data rows. It shipped as a dead switch: data-density → --density-scale →
@@ -25,10 +24,10 @@ describe('styles.css settings tab-rail resilience', () => {
     return m![1].replace(/\/\*[\s\S]*?\*\//g, '')
   }
 
-  it('.settings-tabs wraps and is never clipped or squashed', () => {
+  it('.settings-tabs scrolls past its height and is never clipped', () => {
     const b = block('.settings-tabs')
-    expect(b).toMatch(/flex-wrap:\s*wrap/)
-    expect(b).toMatch(/flex-shrink:\s*0/)
+    expect(b).toMatch(/overflow-y:\s*auto/)
+    expect(b).toMatch(/min-height:\s*0/)
     expect(b).not.toMatch(/overflow(?:-[xy])?:\s*hidden/)
   })
 

@@ -65,7 +65,9 @@ interface Props {
   /** hero = big focal readout (var(--fs-display)); compact = strip-sized (17px). */
   size?: 'hero' | 'compact'
   /** When set, clicking (or Enter/Space) swaps to a MHz entry input; onCommit fires on Enter, or
-   * when the operator clicks elsewhere in the app with a valid frequency in it. Esc cancels. */
+   * when the operator clicks elsewhere in the app with a valid frequency in it. Esc cancels. On a
+   * dial whose digits tune (`digitTune` + `onTuneHz`), a click ON A DIGIT steps it instead, and
+   * the click that opens the input is one on the readout's non-digit parts. */
   editable?: boolean
   onCommit?: (mhz: number) => void
   /** Out-of-band / TX-inhibited — the number renders in the TX (red) color. */
@@ -261,7 +263,22 @@ export function FrequencyReadout({
       }
       role={canEdit || canTuneDigits ? 'button' : undefined}
       tabIndex={canEdit || canTuneDigits ? 0 : undefined}
-      onClick={startEdit}
+      onClick={(e) => {
+        // THE FLDIGI CLICK: on a tuneable dial, a click on a DIGIT steps it by its place value —
+        // up from the digit's top half, down from its bottom half — through the same applier the
+        // wheel and the arrows use, so the same gates and band-edge parking apply. Every click
+        // counts (three quick clicks are three steps), which is why typing a frequency is NOT on
+        // double-click: it stays on the readout's non-digit parts (the MHz unit, the '.', the
+        // band chip) and on Enter/Space.
+        const digit = canTuneDigits ? (e.target as Element).closest?.('[data-decade]') : null
+        if (digit && e.currentTarget.contains(digit)) {
+          const box = digit.getBoundingClientRect()
+          const up = e.clientY < box.top + box.height / 2
+          onTuneHz!(10 ** Number(digit.getAttribute('data-decade')) * (up ? 1 : -1))
+          return
+        }
+        startEdit()
+      }}
       onKeyDown={(e) => {
         if (canTuneDigits && ARROW_KEYS.includes(e.key)) {
           e.preventDefault()

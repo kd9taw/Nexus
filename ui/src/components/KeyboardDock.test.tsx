@@ -165,6 +165,37 @@ describe('the keyboard dock sheet', () => {
     expect(css(lg.container.querySelector('.kbd-fixed-line')!, 'flex')).toBe('0 0 auto')
   })
 
+  it('at md, gives a send line that holds the fixed controls the wider column and narrower Call and serial boxes', () => {
+    // At the 1.55 : 1 split the JTTY send line broke onto a second line at 1280 and 1366 at 100 % (measured in Chrome).
+    const fixed = (
+      <>
+        <input className="settings-input rtty-hiscall" aria-label="call" />
+        <input className="settings-input jtty-serial-input" aria-label="serial" />
+      </>
+    )
+    const md = dockAt('md', { fixedOnLine: true, fixed })
+    expect(css(md.container.querySelector('.kbd-dock')!, 'grid-template-columns')).toBe('minmax(0, 1.9fr) minmax(0, 1fr)')
+    expect(css(md.container.querySelector('.rtty-hiscall')!, 'width')).toBe('7.5em')
+    expect(css(md.container.querySelector('.jtty-serial-input')!, 'width')).toBe('4.5em')
+    cleanup()
+    // Controls: lg keeps the split and the widths it had; a send line without the fixed controls keeps the split at md.
+    const lg = dockAt('lg', { fixedOnLine: true, fixed })
+    expect(css(lg.container.querySelector('.kbd-dock')!, 'grid-template-columns')).toBe('minmax(0, 1.55fr) minmax(0, 1fr)')
+    expect(css(lg.container.querySelector('.rtty-hiscall')!, 'width')).toBe('9em')
+    cleanup()
+    const plain = dockAt('md')
+    expect(css(plain.container.querySelector('.kbd-dock')!, 'grid-template-columns')).toBe('minmax(0, 1.55fr) minmax(0, 1fr)')
+  })
+
+  it('at md, starts JS8’s To box at 9em, not 14em, and leaves lg alone', () => {
+    const send = <><input className="settings-input rtty-hiscall js8-to" aria-label="to" /><button type="button">Send</button></>
+    const md = dockAt('md', { screen: 'js8', fixed: undefined, send, sendClass: 'js8-compose-row cw-send cw-send-wrap' })
+    expect(css(md.container.querySelector('.js8-to')!, 'flex-basis')).toBe('9em')
+    cleanup()
+    const lg = dockAt('lg', { screen: 'js8', fixed: undefined, send, sendClass: 'js8-compose-row cw-send cw-send-wrap' })
+    expect(css(lg.container.querySelector('.js8-to')!, 'flex-basis')).toBe('14em')
+  })
+
   it('keeps the small padding on every window, so one row is one 44 px line', () => {
     const { container } = dockAt('xl')
     expect(css(container.querySelector('.kbd-dock')!, 'padding-block')).toBe('4px')

@@ -893,6 +893,7 @@ export const EN = {
     'Nothing matches “{{query}}”. Try the words on the control — “sound card”, “COM port”, “WPM”.',
   // `{{term}}` is a registry keyword — data, not prose. Never translated at this call site.
   'settings.search.matched': 'matched “{{term}}”',
+  'settings.search.inSection': 'in {{section}}',
   // #343. "⊞ Panels" and "TX Meters" are the menu's and the pane's own names in this locale.
   'settings.search.panelHint.txMeters':
     'Meters are not a setting: on the FT8, Phone and CW screens, ⊞ Panels ▸ TX Meters shows power, ALC, SWR and compression.',
@@ -3961,7 +3962,7 @@ export const EN = {
   'map.path.figure': '{{brg}}° · {{dist}}',
 
   'map.emptyHint':
-    'No located stations yet — decoded stations with a grid appear here, centered on {{grid}}, colored by what you still need.',
+    'Nothing decoded with a grid yet — as stations are decoded, the ones that send a grid appear here, centered on your grid {{grid}}, colored by what you still need.',
   // Not a plural entry: the shipped English says "all 1 satellites" when exactly one bird is
   // hidden, and this phase changes no visible text. A locale writes its own agreement.
   'map.sats.allHidden':
@@ -4162,6 +4163,7 @@ export const EN = {
   'map.legend.confirm': 'confirm',
   'map.legend.worked': 'worked',
   'map.legend.txPath': 'heard you',
+  'map.legend.reach': 'reach, modelled: first hop (dashed: skip zone)',
   'map.legend.rxPath': 'you heard',
   'map.legend.opening': 'opening',
   'map.legend.heat.label': 'heat = band activity',
@@ -4173,10 +4175,10 @@ export const EN = {
   'map.coverage.dim.grids': 'Grids',
   'map.coverage.dim.zones': 'CQ zones',
   'map.style.label': 'Map style',
-  'map.style.title': 'How the Globe, Flat and Beam maps paint land and sea: Atlas is light, Dark is dark in either theme. A dark theme brings its own map until you pick one. The 3D globe keeps its photo of the Earth.',
+  'map.style.title': "How the Globe, Flat and Beam maps paint land and sea. Auto follows the theme: Atlas on a light theme, Dusk on a dark one. Pin Atlas, Dusk or Night to keep one whatever the theme. The daylight side is always the lighter one. The 3D globe keeps its photo of the Earth.",
   'map.style.atlas': 'Atlas',
-  'map.style.dark': 'Dark',
-  'map.style.theme': "Theme's own",
+  'map.style.auto': 'Auto',
+  'map.style.dusk': 'Dusk',
 
   // Hover tooltips. The station line is pure measurement and is not here at all. Each of
   // these carries its own leading separator where it is an appended clause.
@@ -4583,10 +4585,6 @@ export const EN = {
   'dxped.prov.none': 'NO LIVE DATA',
   'dxped.popOut.title': 'Open DXpeditions in its own window (for a second monitor)',
   'dxped.popOut.label': '⧉ Pop out',
-  'dxped.workNow.aria': 'Workable now',
-  'dxped.workNow.head': 'Work now — needed × on the air',
-  'dxped.workNow.none':
-    'Nothing you need is workable right now. New ones appear here the moment a needed expedition is on a band with a real path to you.',
   'dxped.showOnMap.title': 'Open Conditions with this expedition selected on the map',
   'dxped.showOnMap.label': '◎ show on map',
   'dxped.calendar.empty': 'The forward calendar is empty — announced operations land here.',
@@ -4595,11 +4593,6 @@ export const EN = {
   'dxped.engine.modelled': 'modelled',
   'dxped.card.live.title': 'Live PSK Reporter spots confirm this band toward the DX region',
   'dxped.card.live.label': 'live spots',
-  'dxped.card.geo': '{{octant}}{{az}} · {{dist}}',
-  'dxped.card.bestShot': 'Best shot: {{band}} {{workability}} {{window}}',
-  'dxped.card.details.title': 'The full 24h × band reliability grid for this path',
-  'dxped.card.details.show': '▸ details',
-  'dxped.card.details.hide': '▾ details',
   'dxped.card.work.title': 'Jump the rig to {{band}} and open the right cockpit',
   'dxped.card.work.label': '▶ Work {{band}}',
   // Read before the Work button, not after the pileup. "In this version" is deliberate — the
@@ -4633,11 +4626,6 @@ export const EN = {
 
   // The forward calendar. Weekday and month abbreviations are date formatting, not catalog
   // prose, and stay in the components with the rest of the date handling.
-  'dxped.calendar.aria': 'DXpedition calendar',
-  'dxped.calendar.head': 'DXpedition calendar — when to plan your chase',
-  'dxped.calendar.view.aria': 'Calendar view',
-  'dxped.calendar.view.month': 'Calendar',
-  'dxped.calendar.view.list': 'Details',
   'dxped.calendar.onAir': 'on the air',
   'dxped.calendar.week.title': 'Your modelled best shot for each of the next 7 days — plan the chase',
   'dxped.calendar.day.title': '{{day}}: {{best}}',
@@ -4651,26 +4639,68 @@ export const EN = {
   'dxped.link.site.title': "Open the expedition's website — {{url}}",
   'dxped.link.qrz.title': 'No website announced — open their QRZ page instead ({{url}})',
 
-  // "What should I chase, and when" — the digest above the calendar.
-  'dxped.digest.aria': 'What to chase',
-  'dxped.digest.head': 'What to chase',
-  'dxped.digest.onAir': 'ON THE AIR',
-  'dxped.digest.onAirNow': 'on the air now',
-  'dxped.digest.startsTomorrow': 'starts tomorrow',
-  'dxped.digest.startsInDays': 'starts in {{days}} days',
-  'dxped.digest.bestDays': 'best {{days}}',
-
-  // The month grid. The bar's own detail line is call, entity, dates, bands and modes —
-  // all tokens — so only these two appended clauses and the overflow control are here.
-  'dxped.month.aria': 'DXpedition month grid',
-  'dxped.month.today': 'TODAY',
-  'dxped.month.bar.chasing': ' · chasing',
-  'dxped.month.bar.opens': ' · opens {{url}}',
-  'dxped.month.more.title': {
-    one: '{{count}} more operation on this day — show the whole week',
-    other: '{{count}} more operations on this day — show the whole week',
-  },
-  'dxped.month.showFewer': 'show fewer',
+  // DXpeditions: on the air now, coming up (the time line), the selected operation
+  'dxped.onAir.head': 'On the air now',
+  'dxped.onAir.sorted': 'sorted by your next window',
+  'dxped.onAir.count': '{{count}} active',
+  'dxped.onAir.none': 'No announced DXpedition is on the air right now.',
+  'dxped.onAir.col.call': 'Call',
+  'dxped.onAir.col.where': 'Where',
+  'dxped.onAir.col.forYou': 'For you',
+  'dxped.onAir.col.ends': 'Ends',
+  'dxped.onAir.col.window': 'Your next window',
+  'dxped.onAir.col.today': 'Today (UTC)',
+  'dxped.onAir.col.actions': 'Actions',
+  'dxped.onAir.until': 'until {{date}}',
+  'dxped.onAir.pick.title': 'Show {{call}} in the detail panel',
+  'dxped.onAir.strip.aria': '{{call}}: the best band likelihood for each UTC hour of today',
+  'dxped.window.openUntil': 'OPEN NOW · {{band}} until {{time}}',
+  'dxped.window.openAllDay': 'OPEN NOW · {{band}}',
+  'dxped.window.opensIn': '{{band}} · opens in {{when}}',
+  'dxped.window.opensAt': '{{band}} · opens {{time}} UTC',
+  'dxped.window.none': 'no opening today',
+  'dxped.window.unknown': 'not modelled yet',
+  'dxped.need.atno': 'Never worked',
+  'dxped.need.newBand': 'New band',
+  'dxped.need.newMode': 'New mode',
+  'dxped.need.confirm': 'Not confirmed',
+  'dxped.need.worked': 'Worked',
+  'dxped.coming.head': 'Coming up',
+  'dxped.coming.sub': 'the next {{weeks}} weeks, one bar per operation',
+  'dxped.coming.filter.aria': 'Which operations to list',
+  'dxped.coming.filter.all': 'All',
+  'dxped.coming.filter.needed': 'Only what I need',
+  'dxped.coming.filter.soon': 'Starting within 7 days',
+  'dxped.coming.in': 'in {{days}} d',
+  'dxped.coming.none': 'No operation matches this filter.',
+  'dxped.coming.row.title': '{{call}} — {{entity}}, {{dates}}. Select to see its details.',
+  'dxped.detail.aria': 'Selected DXpedition',
+  'dxped.detail.none': 'No DXpedition is announced yet, so there is nothing to show here.',
+  'dxped.detail.mostWanted': '#{{rank}} most wanted',
+  'dxped.detail.dates': 'On the air',
+  'dxped.detail.daysLeft': '{{days}} d left',
+  'dxped.detail.bearing': 'Bearing',
+  'dxped.detail.bearing.value': '{{short}} short · {{long}} long · {{dist}}',
+  'dxped.detail.announced': 'Announced',
+  'dxped.detail.howTo': 'How to call',
+  'dxped.detail.needNow': 'Bands you still need',
+  'dxped.detail.bestDays': 'Best days this week',
+  'dxped.detail.today': 'Today, band by hour (UTC)',
+  'dxped.detail.chase.on': '★ Chasing',
+  'dxped.detail.chase.off': '☆ Chase',
+  'dxped.detail.alarm.on': '⏰ Waking you {{mins}} min before the window',
+  'dxped.detail.alarm.off': '⏰ Wake me before the window',
+  'dxped.say.need.atno': 'Never worked.',
+  'dxped.say.need.newBand': 'A new band for you.',
+  'dxped.say.need.newMode': 'A new mode for you.',
+  'dxped.say.need.confirm': 'Worked, not yet confirmed.',
+  'dxped.say.need.worked': 'Already worked on every announced band.',
+  'dxped.say.open': 'Open now on {{band}} until {{time}} UTC.',
+  'dxped.say.openAllDay': 'Open now on {{band}}.',
+  'dxped.say.opens': 'Your next window is {{band}}, opening at {{time}} UTC.',
+  'dxped.say.none': 'No modelled opening in the next 24 hours.',
+  'dxped.say.starts': 'Starts in {{days}} d, on {{date}}.',
+  'dxped.say.best': 'Modelled best band: {{best}}.',
 
   // ── Share cards (rendered locally, never uploaded) ──────────────────────────────────
   'share.copied': 'Share card copied — paste it anywhere',
@@ -5282,7 +5312,7 @@ export const EN = {
   'connect.pane.pathRegions.basic': 'When and which way round each DX region opens today, modelled from your grid.',
   'bestTimes.state.tooClose': '{{call}} is under 300 km away. That close, the model cannot tell the bands apart, so Nexus gives no answer.',
   'callCard.bestTimes.title': 'When and on which band to work {{call}}',
-  'bestTimes.basis.callbookBase': 'Worked out from grid {{grid}}, the callbook\'s address for {{base}}, the home call. They may be elsewhere.',
+  'bestTimes.basis.callbookBase': 'From your grid {{mine}} to their grid {{grid}}, the callbook\'s address for {{base}}, the home call. They may be elsewhere.',
   'bestTimes.basis.homeElsewhere': 'The callbook has only {{base}}\'s home address, in another country, so it is not used.',
   'bestTimes.next.noTxBand': 'Your licence has no band to transmit {{mode}} on, so there is nothing to suggest.',
   'callMenu.bestTimes': 'Best times',
@@ -5301,11 +5331,11 @@ export const EN = {
   'bestTimes.state.sameEntity': 'Nexus doesn\'t know where in {{entity}} they are, and from inside {{entity}} its centre is no guide. Look them up, or type their grid.',
   'bestTimes.state.maritime': 'Maritime or aeronautical mobile: location unknown. Type their grid if you know it.',
   'bestTimes.state.you': 'That\'s you.',
-  'bestTimes.basis.typed': 'Worked out from grid {{grid}}, the grid you typed.',
-  'bestTimes.basis.logForm': 'Worked out from grid {{grid}}, from your log entry.',
-  'bestTimes.basis.heard': 'Worked out from grid {{grid}}, sent on the air.',
-  'bestTimes.basis.callbook': 'Worked out from grid {{grid}}, from the callbook.',
-  'bestTimes.basis.logged': 'Worked out from grid {{grid}}, from your log. It may be old.',
+  'bestTimes.basis.typed': 'From your grid {{mine}} to their grid {{grid}}, the grid you typed.',
+  'bestTimes.basis.logForm': 'From your grid {{mine}} to their grid {{grid}}, from your log entry.',
+  'bestTimes.basis.heard': 'From your grid {{mine}} to their grid {{grid}}, sent on the air.',
+  'bestTimes.basis.callbook': 'From your grid {{mine}} to their grid {{grid}}, from the callbook.',
+  'bestTimes.basis.logged': 'From your grid {{mine}} to their grid {{grid}}, from your log. It may be old.',
   'bestTimes.basis.position': 'Worked out from the callbook\'s position for them.',
   'bestTimes.basis.entity': 'Worked out from the centre of {{entity}}. Rough.',
   'bestTimes.lookup': 'Look up',
@@ -5522,6 +5552,15 @@ export const EN = {
   'ota.badge.newPark': 'NEW PARK',
   'ota.badge.newPark.title': 'You have never logged this park/summit — a new one',
   'ota.badge.bandOpen': 'BAND OPEN',
+  // Can I hear them: the activator's place against the band's first-hop ring (modelled)
+  'ota.badge.reach': 'IN REACH',
+  'ota.badge.reach.title': 'Modelled: this activator is where your first hop lands on this band right now.',
+  'ota.badge.skip': 'SKIP ZONE',
+  'ota.badge.skip.title': 'Modelled: this activator is too close for this band right now. Your signal passes over them. Look for them on a lower band.',
+  'ota.badge.far': 'PAST FIRST HOP',
+  'ota.badge.far.title': 'Modelled: this activator is beyond where your first hop lands on this band. A second hop may still reach them, weaker.',
+  'ota.badge.noPath': 'NO PATH',
+  'ota.badge.noPath.title': 'Modelled: this band is not coming back down in their direction right now.',
   'ota.badge.bandOpen.title':
     'Your signal is being received on this band right now — workable',
   // Hide worked today (operator decisions, 2026-09-17) — the board's half. The tooltip says what
@@ -6150,6 +6189,9 @@ export const EN = {
   'logEntry.bandCleared.noCall': 'Band changed: the log line was set aside. Restore puts it back, to log on {{band}}.',
   'logEntry.bandCleared.restore': 'Restore',
   'logEntry.bandCleared.contestBand': 'A contest contact logs on the band the radio is on: go back to {{band}} to restore it.',
+  'logEntry.qsyCleared': 'You moved off {{freq}} MHz: the log line for {{call}} was set aside. Restore puts it back, to log on {{freq}} MHz.',
+  'logEntry.qsyCleared.noCall': 'You moved off {{freq}} MHz: the log line was set aside. Restore puts it back, to log on {{freq}} MHz.',
+  'logEntry.qsyCleared.contest': 'You moved off {{freq}} MHz: the log line was set aside. Restore puts it back; a contest contact logs on the frequency the radio is on.',
   'fieldDay.log.remove': 'Remove',
   'fieldDay.log.remove.ask': 'Remove {{contact}}? Click Remove again.',
   'fieldDay.log.remove.title': 'Take this contact out of the contest log. It is kept under Removed and can be restored. Click twice: the first click asks.',
@@ -6907,6 +6949,9 @@ export const EN = {
   'sat.health.reentered.label': 're-entered',
   'sat.health.reentered.title':
     'SatNOGS reports this bird has re-entered — it is gone. Any pass shown is modelled from the last elements on file.',
+  'sat.health.launchFailed.label': 'launch failed',
+  'sat.health.launchFailed.title':
+    'SatNOGS reports this bird was lost at launch — it never reached orbit, so there is nothing to work.',
   'sat.health.preLaunch.label': 'pre-launch',
   'sat.health.preLaunch.title':
     'SatNOGS has this bird on record but not yet deployed — nothing to work until it launches.',
@@ -8222,7 +8267,7 @@ export const EN = {
   'freq.readout.dial.label': 'Dial frequency (MHz)',
   'freq.readout.title.editable': 'Click to type a frequency (MHz), then press Enter. Esc cancels.',
   'freq.readout.title.digitTune':
-    'Scroll a digit to tune it (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click to type a frequency (MHz) and press Enter',
+    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
   'freq.readout.announce.dial': '{{dial}} megahertz',
   'freq.readout.announce.digit': '{{step}} digit',
 
@@ -8275,7 +8320,7 @@ export const EN = {
   'radios.picker.aria': 'Choose radio',
   'radios.picker.title': 'Which radio?',
   'radios.picker.sub':
-    'You have two radios running at once. Pick the radio this window will operate — you can open a second window for the other. They share one logbook.',
+    'You run several radios at once. Pick the radio this window will operate — each of the others can open in a window of its own. They all share one logbook.',
   'radios.picker.inUse.title': '{{name}} is already open in another window',
   'radios.picker.inUse.tag': 'in use',
   'radios.picker.choose.title': 'Operate {{name}}',
@@ -8319,6 +8364,8 @@ export const EN = {
     'PTT is set to CAT but the rig model is None/VOX — pick your rig model, or choose a different PTT method.',
   'settings.radio.check.noCatPtt':
     "Hamlib can't key this radio over CAT, so PTT on CAT won't put it in transmit. Choose VOX if your interface keys the radio on audio, or Serial RTS or DTR if it keys on a serial line.",
+  'settings.radio.check.civAddr':
+    "The CI-V address must be one or two hex digits from 01 to DF, as the radio's menu shows it (such as 94 or 0x94), or blank for the model's default.",
 
   // ── Settings ▸ the panel shell (chrome, tab rail, Save) ─────────────────────────────
   // The frame every Settings tab renders inside. `{{id}}` is the build stamp — an identifier,
@@ -8359,6 +8406,13 @@ export const EN = {
   'settings.tabs.app': 'App',
   'settings.tabs.weaksignal': 'Weak-signal',
   'settings.tabs.keyboard': 'Keyboard modes',
+  'settings.sections.aria': 'Sections of this tab',
+  'settings.status.aria': 'Status',
+  // The tab list's four groups: lines over the tabs, not tabs (no link lands on one).
+  'settings.tabs.group.station': 'Station',
+  'settings.tabs.group.modes': 'Modes',
+  'settings.tabs.group.logging': 'Logging',
+  'settings.tabs.group.program': 'Nexus',
 
   // Backup & reset, on the App tab. `<em>` marks the OLD location in the note — an operator who knew where these
   // used to be needs to be told they moved, once, rather than left to hunt.
@@ -8587,6 +8641,7 @@ export const EN = {
   'settings.radios.editingNote':
     "<b>Editing {{name}}</b> — not your operating radio. <b>Save</b> writes only this radio's CAT / audio config; your active radio and station-wide settings are untouched.",
   'settings.radios.name.placeholder': 'Radio name',
+  'settings.radios.name.aria': 'Name of this radio',
   'settings.radios.active.badge': 'Active',
   'settings.radios.active.title': 'Your operating radio.',
   'settings.radios.editing.badge': 'Editing',
@@ -8633,9 +8688,9 @@ export const EN = {
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
   // sentence and a control's name is a name, and the two are free to differ in a language.
-  'settings.radios.simultaneous.aria': 'Run both radios at the same time',
+  'settings.radios.simultaneous.aria': 'Run all radios at the same time',
   'settings.radios.simultaneous.hint':
-    '<b>Run both radios at the same time</b> — launch Nexus and it asks which radio this window drives; open a second window for the other. Both share one logbook. Leave off if you only ever use one radio at a time (you can still switch between them from the top bar).',
+    '<b>Run all radios at the same time</b> — launch Nexus and it asks which radio this window drives; each radio gets a window of its own. They all share one logbook. Leave off if you only ever use one radio at a time (you can still switch between them from the top bar).',
 
   // Band + mode routing. `{{n}}` is a rule's position in the table, counted from 1.
   'settings.routing.intro':
@@ -8997,6 +9052,9 @@ export const EN = {
     "Set the radio's menu 077 FM PKT PORT SELECT to USB, or beacons go out silent. With this on, APRS puts this radio in DATA-FM instead of plain FM; repeater voice stays plain FM. Off, APRS uses plain FM, as it always has.",
   'settings.rigControl.aprsDataFm.hintIcom':
     "Set the radio's DATA MOD input to USB (SET ▸ Connectors ▸ MOD Input ▸ DATA MOD), or beacons go out silent. With this on, APRS puts this radio in FM-D (FM with DATA on) instead of plain FM; repeater voice stays plain FM. Off, APRS uses plain FM, as it always has.",
+  'settings.rigControl.civAddr.label': "CI-V address",
+  'settings.rigControl.civAddr.hint':
+    "Only if you changed the CI-V Address in the radio's menu (on an Icom: SET ▸ Connectors ▸ CI-V ▸ CI-V Address). Type the same address here, in hex as the radio shows it, such as 94 or 0x94. Leave blank for the model's default, which is right for almost every radio. Used by Native CI-V and by Hamlib. Save to apply.",
   'settings.rigControl.icomNative.label': 'Native Icom CI-V (early access)',
   'settings.rigControl.icomNative.hint':
     'Nexus drives this Icom\'s CI-V directly instead of launching rigctld — unlocking the rig\'s real spectrum scope in the waterfall ("CI-V RF") and instant dial tracking. The scope needs <b>115200 baud, set the same on BOTH the radio and Nexus</b>: (1) on the rig, Menu ▸ SET ▸ Connectors ▸ CI-V ▸ "CI-V USB Baud Rate" = <b>115200</b>; (2) on the rig, same menu, "CI-V USB Port" = "Unlink from [REMOTE]"; (3) the <b>Baud</b> field above = <b>115200</b> to match. Below that the rig refuses to stream the scope (CAT still works; the panadapter just stays off). Save to apply; turn off any time to return to the classic Hamlib path.',
@@ -9477,6 +9535,14 @@ export const EN = {
   'settings.stationProfiles.antenna': 'Antenna',
   'settings.stationProfiles.lotwLocation': 'TQSL Station Location',
   'settings.stationProfiles.lotwLocation.hint': 'The Station Location in TQSL that signs this profile\'s contacts for LoTW. Leave blank to use the one in Settings ▸ Services ▸ Confirmations.',
+  'settings.stationProfiles.qrzKey': 'QRZ Logbook API key',
+  'settings.stationProfiles.qrzKey.hint': 'This profile\'s own key, for the QRZ logbook of its call. Contacts logged under this profile\'s call go up to QRZ with this key, even when they are uploaded later from another profile. Kept in your system\'s keychain, never in the settings file or a backup.',
+  'settings.stationProfiles.qrzKey.own': 'This profile has its own key.',
+  'settings.stationProfiles.qrzKey.none': 'No key of its own: it uses the key in Settings ▸ Services ▸ Confirmations ▸ QRZ.',
+  'settings.stationProfiles.qrzKey.save': 'Save key',
+  'settings.stationProfiles.qrzKey.clear': 'Remove key',
+  'settings.stationProfiles.qrzKey.failed': 'Could not save the QRZ Logbook key',
+  'settings.stationProfiles.qrzKey.testFail': '✗ QRZ test failed: {{detail}}',
   'settings.station.experience.notSet': 'Not set',
   'settings.station.experience.hint': 'Picks which screens are on and how much of Settings opens at first. Changing it replaces the set in Settings ▸ App ▸ Features. Every setting stays reachable by search.',
   'settings.station.experience.failed': 'Could not save your experience',
@@ -9831,8 +9897,8 @@ export const EN = {
 
   // ── Settings ▸ FT8 / FT4 ▸ FT8 and FT4 ────────────────────────────────────────────────────
   //
-  // ⚠️ TWO SUB-GROUPS OF THIS SECTION ARE MISSING FROM THIS FILE ON PURPOSE. "Transmit &
-  // Sequencing" and "Auto-CQ & Caller Selection" are the FT-mode TX / timing / QSO-management
+  // ⚠️ TWO SUB-GROUPS OF THIS SECTION ARE MISSING FROM THIS FILE ON PURPOSE, all but their
+  // headings. "Transmit & Sequencing" and "Auto-CQ & Caller Selection" are the FT-mode TX / timing / QSO-management
   // surface — the T/R period, the TX watchdog, disable-after-73, double-click-arms-TX, the
   // CQ budget, the blocked-caller list and the best-caller pick. Every label
   // and accessible name in them stays written in `SettingsPanel.tsx` until the transmit-path
@@ -9852,6 +9918,11 @@ export const EN = {
   // written here as the prose around them is, and re-pointing or grouping one (a decimal
   // comma, a thousands separator) would be an operating fault, not a cosmetic one.
   'settings.digital.legend': 'FT8 and FT4',
+
+  // The two FT-mode TX sub-groups' HEADINGS only. Each is a group title, not a control or an
+  // accessible name; the labels, hints and names under them stay written in the panel (above).
+  'settings.digital.transmit.title': 'Transmit & Sequencing',
+  'settings.digital.autoCq.title': 'Auto-CQ & Caller Selection',
 
   // Logging Behavior. "Prompt me to log QSO" is the WSJT-X checkbox this one mirrors, quoted
   // from that program's interface; RRR / RR73 / 73 are the messages themselves.
@@ -9981,6 +10052,12 @@ export const EN = {
   'settings.digital.units.imperial': 'Imperial (mi, °F)',
   'settings.digital.units.hint':
     "Distances, temperature and wind speed. Automatic follows your operating system's region. Applies everywhere in the app immediately.",
+  // #554: the date format. The option VALUES and the three patterns are tokens in the component.
+  'settings.dateFormat.label': 'Date format',
+  'settings.dateFormat.auto': 'Automatic',
+  'settings.dateFormat.iso': 'ISO ({{pattern}})',
+  'settings.dateFormat.hint':
+    'How dates read everywhere in the app: the log, lists, status lines. Automatic keeps every screen as it is. Display only: your log, ADIF files and exports keep their own format.',
 
   // ── Settings ▸ JT65 ─────────────────────────────────────────────────────────────────
   // ⚠️ `60\u00a0s` is a NON-BREAKING SPACE, written as an escape so it cannot be lost to a
@@ -10731,6 +10808,10 @@ export const EN = {
   // `settings.dataFolder.snapshots.*`, `settings.confirmations.qrz/hamqth/callbookCache.*`): an id
   // is an invariant token, and the rows only moved.
   'settings.logbookDisplay.legend': 'Logbook display',
+  'settings.logLine.legend': 'Log line',
+  'settings.logLine.qsyWipe.label': 'Wipe an unlogged call when I QSY',
+  'settings.logLine.qsyWipe.aria': 'Set an unlogged contact aside when the dial moves off its frequency',
+  'settings.logLine.qsyWipe.hint': 'On the Phone, CW, RTTY, PSK, JTTY and JS8 screens a band change always sets an unlogged contact in the log line aside, with Restore. On: moving the dial more than 3 kHz on phone, or more than 1 kHz on CW and the digital modes, does too, there and on the Contest screen and in the contest logger window. Never while you transmit. Alt+W or Ctrl+W wipes the line by hand.',
   'settings.logbookHistory.legend': 'Deleted contacts',
   'settings.callbook.legend': 'Callbook lookups',
 
@@ -10894,6 +10975,15 @@ export const EN = {
   'settings.dxkeeper.host.label': 'DXKeeper host',
   'settings.dxkeeper.host.placeholder': 'empty = off',
   'settings.dxkeeper.host.hint': 'Usually 127.0.0.1 — same PC. Leave blank to disable.',
+  'settings.adifTcp.legend': 'TCP ADIF output (JTDX-style)',
+  'settings.adifTcp.note': 'Sends each contact, as you log it, to a logger listening on a TCP port, the way JTDX does: one ADIF record per contact, with JTDX\'s Log command. Loggers made for JTDX\'s feed, such as RadioGes (RG40), take it. Off until a host is set.',
+  'settings.adifTcp.host.label': 'Logger host',
+  'settings.adifTcp.host.placeholder': 'empty = off',
+  'settings.adifTcp.host.hint': 'The computer the logger runs on: 127.0.0.1 for this one. Leave blank to turn the output off.',
+  'settings.adifTcp.port.label': 'Logger port',
+  'settings.adifTcp.port.hint': 'The port the logger listens on. JTDX\'s default is 52001.',
+  'settings.adifTcp.linkUp': '● Logger reachable — contacts are sent as you log them',
+  'settings.adifTcp.linkDown': '○ No logger answering — contacts waiting: {{queued}}. Nexus tries again every 30 seconds.',
   // `{{port}}` is base + 1, computed and interpolated invariantly.
   'settings.dxkeeper.basePort.hint':
     "The <em>Base Port</em> from DXKeeper's Network Service panel (default 52000). DXKeeper itself listens on <b>{{port}}</b> — Nexus adds the 1 for you.",
@@ -11217,6 +11307,7 @@ export const EN = {
   'settings.confirmations.clublog.apiKey.notSavedAtStation': 'None saved at the station',
   'settings.confirmations.clublog.apiKey.watched': 'Hidden while a stream is watching',
   'settings.stationOnly.hint': 'Set at the station',
+  'settings.thisRadio.hint': "This radio's own ({{name}}): each radio keeps its own setting here.",
   'settings.confirmations.clublog.apiKey.hint':
     "This is the <b>application</b> credential, not yours — official installer builds bundle one, and you only need email + app-password above. Building from source? Request a free key at clublog.org/requestapikey.php and paste it here (open-source can't ship one — ClubLog auto-revokes published keys).",
   'settings.confirmations.clublog.upload.label': 'Auto-upload QSOs to ClubLog',
@@ -11386,6 +11477,16 @@ export const EN = {
   'settings.workspace.scale.fit.off': 'Off',
   'settings.workspace.scale.fit.hint':
     'When Windows display scaling is 125% to 175%, Auto makes Nexus smaller so everything fits without crowding (80% at 125%, 70% at 150%). Off keeps the size Nexus used before.',
+  // Shrink to fit, under UI scale ▸ Auto (SettingsPanel.tsx): Off = Auto holds 100 % from 1280 px wide
+  // up, the default; On = the old fit, which shrinks the whole interface to fit the window.
+  'settings.workspace.scale.shrink.label': 'Shrink to fit',
+  'settings.workspace.scale.shrink.off': 'Off',
+  'settings.workspace.scale.shrink.on': 'On',
+  'settings.workspace.scale.shrink.hint':
+    'Off holds Auto at 100 % from 1280 px wide up, where the layout made for a laptop fits; only a narrower window is shrunk. On shrinks the whole interface to fit at any size, so the large layout shows, with smaller text.',
+  // The Auto hint with Shrink to fit off; {{scale}} and {{fits}} are percents.
+  'settings.workspace.scale.auto.hint.noShrink':
+    "From 1280 px wide up, Nexus holds 100% and lays the interface out for the window's size; a narrower window is shrunk to fit (now {{scale}}%). Raise the max to make it bigger on a large monitor (this window allows up to {{fits}}%).",
   // #215 text size: the ids are the persisted tokens (useTextSize.ts); the words are prose.
   'settings.workspace.textSize.label': 'Text size',
   'settings.workspace.textSize.normal': 'Normal',
@@ -12001,6 +12102,8 @@ export const EN = {
   'connect.getout.showAll': 'Show all',
   'connect.getout.showAll.title': 'Count every reception report again',
   'connect.getout.none.since': 'No reception reports since {{time}} yet — call CQ, then watch who hears you.',
+  'connect.getout.none.vhf': 'No reception reports on 6 m and up yet — call CQ on 6 m, then watch who hears you.',
+  'connect.getout.none.vhf.since': 'No reception reports on 6 m and up since {{time}} yet — call CQ on 6 m, then watch who hears you.',
   'connect.getout.sort.aria': 'Sort the stations hearing you',
   'connect.getout.sort.distance': 'Distance',
   'connect.getout.sort.call': 'Call A–Z',
@@ -12080,6 +12183,24 @@ export const EN = {
   // the sentence: a literal frequency in a catalog is one a translator can reformat.
   'connect.basic.es.season': 'Es season: watch {{freq}} for sudden 6m DX.',
   'connect.basic.es.quiet': '6m quiet — outside Es season.',
+  // The answer first: the sentence a Conditions box says above its instrument
+  'connect.answer.spaceWx.quiet': 'Quiet field: paths are stable, including the ones over the poles.',
+  'connect.answer.spaceWx.unsettled': 'Unsettled field: paths over the poles and at high latitudes are weak; the rest are normal.',
+  'connect.answer.spaceWx.storm': 'Geomagnetic storm: polar and high-latitude paths are degraded. Paths nearer the equator hold up best.',
+  'connect.answer.spaceWx.flare': 'A flare is in progress ({{xray}}): the low bands fade on the daylight side until it passes.',
+  'connect.answer.spaceWx.blackout': 'Radio blackout R{{scale}}: HF is absorbed on the daylight side, the low bands most.',
+  'connect.answer.basis.measured': 'measured',
+  'connect.answer.basis.modelled': 'modelled',
+  'connect.answer.basis.measured.title': 'From live reports and measurements, not a forecast.',
+  'connect.answer.basis.modelled.title': 'Calculated by the propagation model for your grid, not heard on the air.',
+  // Review round: the time line's on-air toggle, an upcoming operation's dates, the band answer by board
+  'dxped.coming.withOnAir': 'On the air too',
+  'dxped.detail.datesAnnounced': 'Dates',
+  'connect.answer.band.open': 'Best band now: {{band}}, open.',
+  'connect.answer.band.openRegion': 'Best band now: {{band}}, open to {{region}}.',
+  'connect.answer.band.marginal': 'Best band now: {{band}}, but only marginal.',
+  'connect.answer.band.marginalRegion': 'Best band now: {{band}} to {{region}}, but only marginal.',
+  'connect.answer.band.none': 'No band this board is about is open right now.',
 
   // ── Tempo — the conversation, its composer, the bubbles and the CQ launchpad ────────
   // The CQ line itself (`CQ KD9TAW EN52`) and the YOURCALL / ---- stand-ins it uses before
@@ -12966,14 +13087,22 @@ export const EN = {
   'operate.tx.tx6.contest.aria': "Tx6 Call CQ (the contest's CQ)",
   'operate.tx.tx6.contest.hint': "The contest's CQ — Tx 6 calls it as Call CQ does",
   'operate.tx.callCq.title': 'Call CQ (Alt+6)',
+  'operate.strip.callCq.calls': "Calls: {{text}}",
+  // The Tx 6 CQ chip (CqWordPicker). The CQ words themselves (DX, POTA ...) go on the air and stay as written.
+  'operate.tx.cqWord.title': "The word your CQ carries: {{cq}}. Pick another and Tx 6 is written again with it (a grid or text typed there is replaced). It sends nothing by itself.",
+  'operate.tx.cqWord.aria': "CQ word: {{word}}",
+  'operate.tx.cqWord.contest.title': "The contest's CQ word, {{word}}. Your own word is back when the contest ends.",
+  'operate.tx.cqWord.nonstandard.title': "{{call}} is a nonstandard call: FT8 and FT4 have no directed CQ for it.",
+  'operate.tx.cqWord.plain': "Plain CQ",
+  'operate.tx.cqWord.current': "Now",
+  'operate.tx.cqWord.other': "Other…",
+  'operate.tx.cqWord.other.title': "Another CQ word",
+  'operate.tx.cqWord.other.rule': "A CQ carries 1 to 4 letters, or exactly 3 digits.",
+  'operate.tx.cqWord.other.label': "Word after CQ",
+  'operate.tx.cqWord.other.refused': "“{{word}}” cannot go after CQ: use 1 to 4 letters, or exactly 3 digits.",
+  'operate.tx.cqWord.other.cancel': "Cancel",
+  'operate.tx.cqWord.other.ok': "Use it",
   'operate.tx.send.title': 'Send this as the next transmission (Alt+{{n}})',
-  // #254 — a Tx6 text that is not a CQ in WSJT-X's grammar is refused before anything keys,
-  // never quietly replaced by a plain CQ. The first form is used when the operator's own
-  // words re-order into a valid CQ; the second when they do not.
-  'operate.tx.cq.malformed.try': 'Nothing sent — that is not a CQ Nexus can call. Try: {{fix}}',
-  'operate.tx.cq.malformed':
-    'Nothing sent — that is not a CQ Nexus can call. The form is CQ, an optional direction word, then {{mycall}} and your grid.',
-
   // ══════════════════════════════════════════════════════════════════════════════════════
   // THE KEYBOARD AND PICTURE COCKPITS — RTTY, PSK and SSTV.
   // ══════════════════════════════════════════════════════════════════════════════════════
@@ -13270,6 +13399,10 @@ export const EN = {
     "Keep the rig's ALC near zero — an overdriven PSK31 signal splatters (IMD). Lower TX audio until the ALC meter barely moves.",
   'psk.drive.title':
     "PSK31 is an amplitude-shaped mode: if the rig's ALC is compressing, the signal splatters into the neighbors (IMD). Nexus keys at a modest drive by default — set TX audio / power so the rig's ALC meter barely moves.",
+  // ── PSK ▸ the TX line: RTTY's line and words, minus the transcript promise (PSK's decoded
+  // text keeps no sent marks) ──
+  'psk.txline.title':
+    'What this station is sending: the over going out now, or the last one. Underlined characters have gone out; the rest has not gone yet. When an over is stopped, what never went out is struck through.',
 
   // ── JTTY ▸ the cockpit (receive) ────────────────────────────────────────────────────────
   // JTTY, WSJT-X, Rx, F Tol, Hz and the decoded lines are tokens and stay in the code. The two
@@ -15644,7 +15777,7 @@ export const EN = {
   // sound-card audio, or (CW) both stacked. And the hint shown while the radio's scope sweeps slowly.
   'scope.view.aria': 'What the scope shows',
   'scope.view.rf.label': 'RF',
-  'scope.view.rf.title': "The radio's own scope: the band around your dial",
+  'scope.view.rf.title': "The radio's own scope: the band around your dial. Once picked, if the radio's scope stops arriving, this view shows 'No scope data from the radio' rather than switching to the audio",
   'scope.view.audio.label': 'Audio',
   'scope.view.audio.title': "The sound-card audio: what came through the radio's filter, in fine detail",
   'scope.view.both.label': 'Both',
@@ -15829,6 +15962,7 @@ export const EN = {
   // NO PLURAL ENTRIES — see the Settings ▸ Amplifier block for why.
   // The amplifier's cockpit strip. Same invariant-token rule as the pane above: W stays W.
   'amp.strip.aria': 'Amplifier',
+  'amp.strip.cap': 'AMP',
   'amp.strip.toOperate.title': 'Put the amplifier into Operate.',
   'amp.strip.toStandby.title': 'Put the amplifier into Standby. This does NOT stop a transmission — the exciter keeps keying and the drive passes straight through.',
   'amp.strip.keyed.title': 'Not while you are transmitting. Changing band or mode on a keyed amplifier can damage it.',
@@ -15965,7 +16099,7 @@ export const EN = {
   // What is here is the rest: the wheel-tune tooltips, the runaway-guard toast, the power
   // slider (a CONFIGURATION control on the transmit path) and the CAT pill.
   'cockpit.header.readout.wheelTune.title': 'Scroll to tune',
-  'cockpit.header.readout.digitTune.title': 'Scroll a digit to tune it',
+  'cockpit.header.readout.digitTune.title': 'Scroll a digit, or click its top or bottom half, to tune it',
   // The red readout's words when the data MODE is the whole licence lock (`dataModeRefusal`). `{{mode}}` is the mode as
   // picked, period and submode included ("Q65-30E", "MSK144-15").
   'cockpit.header.readout.txLock.tooWide':
@@ -16490,20 +16624,28 @@ export const EN = {
   'radioWidgets.compass.grid': 'Grid',
   'conditions.board.dx': 'DX chase',
   'conditions.board.dx.title': 'What can I work that I need, right now: the chase, the bands and the path',
+  'conditions.board.dx.question': 'Which band, which way, right now?',
   'conditions.board.pota': 'POTA/SOTA',
   'conditions.board.pota.title': 'Hunting parks and summits, or activating one: the hunt list, your activation and the bands',
+  'conditions.board.pota.question': 'Which activators can I actually hear?',
   'conditions.board.contest': 'Contest',
   'conditions.board.contest.title': 'Running or searching in a contest: the calendar, the operators, the activity and the beam map',
+  'conditions.board.contest.question': 'Where are my rate and my multipliers this hour?',
   'conditions.board.sats': 'Satellites',
   'conditions.board.sats.title': 'A pass coming up: the passes, the rotor and the birds on the globe',
+  'conditions.board.sats.question': 'What is the next pass I can work?',
   'conditions.board.bandwatch': 'Band watch',
   'conditions.board.bandwatch.title': 'Where is it open and who is on: the bands by region, the activity, the openings log and the beacons',
+  'conditions.board.bandwatch.question': 'Where is it open, and who is on?',
   'conditions.board.prop': 'Propagation',
   'conditions.board.prop.title': 'The propagation map with the MUF, space weather, the bands for you, the openings, best times, getting out and the greyline',
+  'conditions.board.prop.question': 'What is the ionosphere doing?',
   'conditions.board.vhf': '6m/VHF',
   'conditions.board.vhf.title': 'Sporadic-E and openings above 50 MHz: band heat on the map, the openings and the activity',
+  'conditions.board.vhf.question': 'Is the magic band open, and how?',
   'conditions.board.rove': 'Rove/portable',
   'conditions.board.rove.title': 'In the field on a small screen: the clock, the bands, your activation and how far you get out',
+  'conditions.board.rove.question': 'How far am I getting out from here?',
   'conditions.board.mine': 'Your layout',
   'conditions.board.mine.title': 'The Conditions layout you had before boards, kept as a board of your own',
   'conditions.boards.aria': 'Conditions boards',
@@ -16521,6 +16663,112 @@ export const EN = {
   'map.bar.group.stations': 'Stations',
   'map.bar.group.reference': 'Reference',
   'map.layer.mufBands.label': 'MUF bands (rings)',
+  'map.mufBands.closed': '{{band}} closed',
+  // Reach from here: the map layer and the Reach by band box
+  'map.layer.reach.label': 'Reach from here (modelled)',
+  'map.reach.skip': '{{band}} skip zone',
+  'map.reach.edge': '{{band}} first hop',
+  'connect.pane.reach.title': 'Reach by band',
+  'connect.reach.noData': 'No ionosonde reading near you right now, so there is no reach to show.',
+  'connect.reach.noGrid': 'Set your grid in Settings to see where your signal lands.',
+  'connect.reach.answer.skip': '{{near}} is the close-in band right now (no skip zone); {{far}} skips over everything nearer than {{dist}}.',
+  'connect.reach.answer.allSkip': 'Every band that comes back skips over the nearest stations: the closest you can reach is {{dist}}, on {{band}}.',
+  'connect.reach.answer.noSkip': '{{band}} and the bands below it have no skip zone right now: nearby stations are in reach.',
+  'connect.reach.row.noSkip': 'from your grid (no skip zone)',
+  'connect.reach.row.ring': 'beyond {{skip}}',
+  'connect.reach.row.none': 'does not come back',
+  'connect.reach.row.closed': 'closed per the band model',
+  'connect.reach.note': 'Modelled from the nearest ionosondes: where the first hop comes down. Every bar ends where one hop does, the same on every band; a second hop, the E layer and absorption are not modelled.',
+  'connect.pane.reach.basic': 'Where your signal lands on each band right now, and the skip zone it passes over.',
+  'connect.pane.contestRate.title': 'Rate',
+  'connect.pane.contestRate.basic': 'No contest is running. Start one and your rate is read here.',
+  'connect.rate.answer.none': 'No contacts logged in this contest yet.',
+  'connect.rate.answer.idle': 'Nothing logged in the last 60 minutes.',
+  'connect.rate.answer.falling': 'Rate is falling: {{short}}/h over your last {{n}} contacts, against {{hour}} in the last 60 minutes.',
+  'connect.rate.answer.climbing': 'Rate is climbing: {{short}}/h over your last {{n}} contacts, against {{hour}} in the last 60 minutes.',
+  'connect.rate.answer.steady': 'Rate is steady: {{hour}} contacts in the last 60 minutes.',
+  'connect.rate.chart.aria': 'Contacts logged in each 10 minutes of the last 2 hours',
+  'connect.rate.chart.note': 'Each bar is 10 minutes of your log; the last 2 hours, now at the right.',
+  'connect.pane.contestMults.title': 'Available now',
+  'connect.pane.contestMults.basic': 'No contest is running. Start one and what the spots would add is counted here.',
+  'connect.avail.none': 'Nothing on the spots that is not already in your log.',
+  'connect.avail.answer.mults': '{{band}} has the most on the spots: stations not worked {{stations}}, multipliers {{mults}}.',
+  'connect.avail.answer.stations': '{{band}} has the most stations not worked on the spots: {{stations}}.',
+  'connect.avail.row.mults': 'Mults',
+  'connect.avail.row.stations': 'Stations',
+  'connect.avail.predicted': 'Predicted from call history, not counted: {{list}}',
+  'connect.avail.predicted.title': 'The call history predicts this multiplier; the station has not sent it yet.',
+  'connect.pane.satTimeline.title': 'Pass time line',
+  'connect.pane.satTimeline.basic': 'Satellite passes over your grid, on a line of the next 8 hours.',
+  'connect.satline.digital': 'digital',
+  'connect.satline.row.title': '{{name}}: up {{aos}} to {{los}} UTC, {{maxEl}}° at its highest',
+  'connect.satline.note': 'A bar is as long as its pass and stronger the higher the bird gets. Times are UTC. Arm and track a pass in Satellites.',
+  'connect.pane.satNext.title': 'Next pass',
+  'connect.pane.satNext.basic': 'The next satellite pass over your grid: when it rises, how high it gets and its track across the sky.',
+  'connect.satNext.line.rises': '{{name}} rises in {{mins}} min: {{dur}} min long, {{maxEl}}° at its highest.',
+  'connect.satNext.line.up': '{{name}} is up now: {{mins}} min left, {{maxEl}}° at its highest.',
+  'connect.satNext.risesIn': 'Rises in',
+  'connect.satNext.setsIn': 'Sets in',
+  'connect.satNext.highest': 'Highest',
+  'connect.satNext.at': 'at {{time}}, az {{az}}°',
+  'connect.satNext.rises': 'Rises',
+  'connect.satNext.sets': 'Sets',
+  'connect.satNext.sky.aria': 'The pass across the sky: north up, the horizon at the rim, straight overhead at the centre',
+  'connect.pane.coming.title': 'Coming up',
+  'connect.pane.coming.basic': 'What the band model expects to open and close over the next 12 hours.',
+  'connect.coming.answer.opens': 'Next change: {{band}} is forecast to open about {{time}}.',
+  'connect.coming.answer.closes': 'Next change: {{band}} is forecast to close about {{time}}.',
+  'connect.coming.answer.none': 'No band is forecast to open or close in the next {{hours}} hours.',
+  'connect.coming.opens': 'opens',
+  'connect.coming.closes': 'closes',
+  'connect.coming.in': 'in {{hours}} h',
+  'connect.coming.note': 'A forecast from the band model toward the long-haul DX directions, hour by hour (the 24h Band×Hour chart). Nothing here was heard on the air.',
+  'connect.pane.bandLadder.title': 'Band ladder',
+  'connect.pane.bandLadder.basic': 'What is carrying 10 m, 6 m, 2 m and 70 cm right now: sporadic-E, F2, tropo, aurora or meteor scatter.',
+  'connect.ladder.way.es': 'Es',
+  'connect.ladder.way.f2': 'F2 / TEP',
+  'connect.ladder.way.tropo': 'Tropo',
+  'connect.ladder.way.aurora': 'Aurora',
+  'connect.ladder.way.meteors': 'Meteors',
+  'connect.ladder.open': 'open {{octant}}',
+  'connect.ladder.model.open': 'open (model)',
+  'connect.ladder.model.marginal': 'marginal (model)',
+  'connect.ladder.season': 'in season',
+  'connect.ladder.offSeason': 'out of season',
+  'connect.ladder.kp.possible': 'possible, Kp {{kp}}',
+  'connect.ladder.kp.unlikely': 'unlikely, Kp {{kp}}',
+  'connect.ladder.shower': '{{name}} peak',
+  'connect.ladder.random': 'random',
+  'connect.ladder.no': 'no',
+  'connect.ladder.noData': 'no data',
+  'connect.ladder.answer.es': '{{band}} is open by sporadic-E.',
+  'connect.ladder.answer.f2': '{{band}} is open by F2.',
+  'connect.ladder.answer.tropo': '{{band}} is open by tropo.',
+  'connect.ladder.answer.aurora': '{{band}} is open by aurora.',
+  'connect.ladder.answer.meteors': '{{band}} is open by meteor scatter.',
+  'connect.ladder.answer.unknown': '{{band}} is open; how it is open is not known yet.',
+  'connect.ladder.answer.none': 'No opening is being heard on 10m, 6m, 2m or 70cm right now.',
+  'connect.ladder.note': '"open" with a direction and a count was heard on the air. The rest is not: the season, the band model, the measured Kp and the meteor calendar. Nexus has no tropo forecast.',
+  'connect.pane.satDoppler.title': 'Frequencies with Doppler',
+  'connect.pane.satDoppler.basic': 'Where to listen and transmit on the next pass, at its rise, its closest approach and its set.',
+  'connect.satDoppler.line': 'Across this pass the {{mhz}} MHz downlink of {{name}} moves {{khz}} kHz: high at the rise, low at the set.',
+  'connect.satDoppler.closest': 'Closest',
+  'connect.satDoppler.down': 'Down',
+  'connect.satDoppler.up': 'Up',
+  'connect.satDoppler.inverting': 'inverting',
+  'connect.satDoppler.simplex': 'simplex: parked on the published frequency',
+  'connect.satDoppler.none': 'No live transmitter is listed for {{name}}.',
+  'connect.satDoppler.notFetched': 'The frequencies of {{name}} have not been fetched yet.',
+  'connect.satDoppler.note': "MHz. The published frequencies (a passband at its centre) shifted by this pass's range rate. The tracker in Satellites corrects the radio through the pass; this box only plans.",
+  'connect.pane.heardNear.title': 'Heard near you',
+  'connect.pane.heardNear.basic': 'The stations that receivers near your grid are copying right now.',
+  'connect.heardNear.answer': 'Stations being copied by receivers within {{dist}} of you: {{count}}. The freshest is {{call}} on {{band}}.',
+  'connect.heardNear.none': 'No receiver within {{dist}} of you is reporting a station right now.',
+  'connect.heardNear.none.vhf': 'No receiver within {{dist}} of you is reporting a station on 6 m or above right now.',
+  'connect.heardNear.by': 'by {{rx}}, {{dist}}',
+  'connect.heardNear.byMore': 'by {{rx}}, {{dist}} + {{more}} more',
+  'connect.heardNear.age': '{{mins}} min',
+  'connect.heardNear.note': 'Measured: each station is in the receiver of a skimmer or monitor within {{hf}} of your grid ({{vhf}} on 6 m and up). Your own decodes are not listed.',
   'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',
@@ -16537,6 +16785,9 @@ export const EN = {
   'frame.moved.memKeys.what': 'Recalling a favourite memory by key',
   'frame.moved.memKeys.from': 'Ctrl+1 to Ctrl+9',
   'frame.moved.memKeys.to': 'Ctrl+Shift+1 to Ctrl+Shift+9 (Ctrl+1 to Ctrl+6 now send FT\'s Tx rows)',
+  // Satellites takes its own area once a satellite is starred
+  'frame.moved.sats.from': 'The Hunt area',
+  'frame.moved.sats.to': 'Its own area in the top bar, after Hunt, once you have starred a satellite. Until then it stays under Hunt.',
   'signals.list.classic.label': 'Classic highlighting',
   'signals.list.classic.hint': 'Fill the whole row in its meaning\'s colour, as WSJT-X does, instead of a bar at its edge and a faint wash. One switch for every feed that uses this list; Needed on this band keeps its bars.',
   'radioWidgets.head.title': 'Radio',
@@ -16743,6 +16994,15 @@ export const EN = {
   'palette.describe.pathDay': 'The path to one place through the day',
   'palette.describe.pathRegions': 'The path to each region now',
   'palette.describe.bestTimes': 'The best times to reach a place',
+  'palette.describe.reach': 'Where the first hop lands on each band, and its skip zone',
+  'palette.describe.contestRate': 'The running contest\'s rate, and its last two hours',
+  'palette.describe.contestMults': 'What the spots would add to the running contest',
+  'palette.describe.satTimeline': 'Every satellite pass of the next eight hours on one line',
+  'palette.describe.satNext': 'The next satellite pass: its countdown and its track',
+  'palette.describe.coming': 'Each band\'s next opening or closing',
+  'palette.describe.bandLadder': '10 m to 70 cm against the ways a VHF band opens',
+  'palette.describe.satDoppler': 'Where to listen and transmit at the next pass, with Doppler',
+  'palette.describe.heardNear': 'The stations a receiver near you is copying',
   'palette.group.radio': 'Radio and scope',
   'palette.group.mode': 'This mode’s panels',
   'palette.group.contact': 'Contact and log',

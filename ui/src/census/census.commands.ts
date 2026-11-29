@@ -53,6 +53,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   qsySetEnabled: 'transmit', // turns on coordinated QSY, announced on the air
   resendChat: 'transmit', // re-queues a chat message
   resumeChatCq: 'transmit', // resumes a CQ run
+  rewriteCq: 'transmit', // changes the CQ a calling station keys at its next over
   rttyAutoAnswer: 'transmit', // answers a CQ
   rttyAutoCq: 'transmit', // starts an auto CQ run
   rttySend: 'transmit', // queues RTTY text
@@ -63,6 +64,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   sendMessage: 'transmit', // sends a chat message
   setBeacon: 'transmit', // turns the beacon on
   setChatCq: 'transmit', // starts a chat CQ run
+  setCqType: 'transmit', // changes the CQ word a calling station keys at its next over
   setPtt: 'transmit', // keys the rig
   setRigFunc: 'transmit', // its 'vox' turns on voice-operated keying: the rig keys on audio by itself
   setTune: 'transmit', // keys a tune carrier
@@ -416,6 +418,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setRxOffset: 'outward',
   setSatTagById: 'outward',
   setSettings: 'outward',
+  setStationProfileQrzKey: 'outward',
   setSkipTx1: 'outward',
   setSource: 'outward',
   setTier: 'outward',
@@ -660,6 +663,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   shackFileList: 'read',
   shackFileRead: 'read',
   shackGalleryImage: 'read',
+  stationProfileQrzKeyStored: 'read',
   streetMapAsset: 'read',
   streetMapInfo: 'read',
   streetMapPacks: 'read',

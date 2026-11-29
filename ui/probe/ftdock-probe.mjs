@@ -30,6 +30,11 @@
 //     last then, cockpit-panes.css `.cockpit-ftstrip[data-fold='on']`) must take Stop TX out of the window somewhere
 //     in the scroll (b, c).
 //
+// TX 6 ROOM (`tx6Room`): from the comfort floor up (sizes.mjs COMFORT, and 3440×1440), at the app's 100 %, the Tx 6
+// box shows its whole message (22 characters, its limit) beside the CQ chip, and Tx 1–Tx 4's standard messages to a
+// plain call are not cut. CONTROL: the dock's columns before the chip had room (three equal ones and a 480 px log box)
+// must cut Tx 6 at the floor.
+//
 // exit: 0 every case holds · 1 a red, or a control that could not fail · 2 a page never drew
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -37,7 +42,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, QHD, UHD_200, UWQHD, metrics } from './sizes.mjs'
+import { COMFORT, FHD, FLOOR, QHD, UHD_200, UWQHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -240,6 +245,28 @@ async function run([size, zoom, tall], board, css = null, states = STATES) {
   }
 }
 
+/** Tx 6's 22 characters and the standard rows, in one window: what is cut, or ''. */
+// A width probe of Tx 6's 22-character limit, not a message: it is no valid directed CQ (its last word is no grid).
+const TX6_FULL = 'CQ POTA KD9TAW/P EN52X'
+async function tx6Room(size, css = null) {
+  const p = await openPage(size, 1, false, 'empty', css)
+  try {
+    if (!p.drawn) return { at: size.name, error: 'the page never drew' }
+    await p.evaluate(`(() => { const t = window.__boards.ftTx; t.selectDecode('JA1XYZ', 'PM95'); t.handleTx6(${JSON.stringify(TX6_FULL)}); return 1 })()`)
+    await sleep(300)
+    return { at: size.name, ...(await p.evaluate(`(() => {
+      const tx6 = document.querySelector('.ft-dock .ftdock-tx6'), chip = document.querySelector('.ft-dock .ftdock-cqword')
+      const cut = [...document.querySelectorAll('.ft-dock .ftdock-row > span.ftdock-text')].filter((e) => e.scrollWidth > e.clientWidth + 0.5).map((e) => e.textContent)
+      if (tx6.value !== ${JSON.stringify(TX6_FULL)}) return { error: 'Tx 6 holds ' + tx6.value }
+      const c = chip.getBoundingClientRect(), b = tx6.getBoundingClientRect()
+      return { form: document.querySelector('.ft-dock').dataset.dockForm, tx6: [tx6.clientWidth, tx6.scrollWidth], beside: c.right <= b.left + 0.5 && Math.abs(c.top + c.height / 2 - (b.top + b.height / 2)) < 2,
+        why: [tx6.scrollWidth > tx6.clientWidth + 0.5 ? 'Tx 6 cut (' + tx6.clientWidth + ' of ' + tx6.scrollWidth + ' px)' : '', ...cut.map((t) => 'cut: ' + t)].filter(Boolean).join(' · ') }
+    })()`)) }
+  } finally {
+    await p.close()
+  }
+}
+
 let code = 0
 const rows = []
 const red = (msg) => {
@@ -266,6 +293,28 @@ try {
         if (s.throughN) red(`${r.at} ${n} — ${s.throughN} points across Stop TX's line land off the strip (${s.txRowThrough} on a Tx row): ${s.through.join(' · ')}`)
       }
       if (r.unreached.length) red(`${r.at} — controls no scroll position brings whole on screen and topmost: ${r.unreached.join(' | ')}`)
+    }
+  }
+  const ROOM = [...COMFORT, UWQHD]
+  for (const size of process.env.FTDOCK_ROOM === '0' ? [] : ROOM) {
+    const r = await tx6Room(size)
+    if (r.error) {
+      console.error(`ftdock-probe: tx6Room ${r.at}: ${r.error}`)
+      code = 2
+      continue
+    }
+    console.log(`ftdock-probe: tx6Room ${r.at} (${r.form}): Tx 6 ${r.tx6[0]} of ${r.tx6[1]} px${r.beside ? ', beside the chip' : ''}${r.why ? ' — ' + r.why : ''}`)
+    if (r.why) red(`tx6Room ${r.at} — ${r.why}`)
+    if (!r.beside) red(`tx6Room ${r.at} — the CQ chip is not beside the Tx 6 box`)
+  }
+  if (process.env.FTDOCK_ROOM !== '0') {
+    const before = ".ft-dock .ftdock-rows { grid-template-columns: repeat(3, minmax(0, 1fr)) !important } .ft-dock .ftdock-log { width: 480px !important }"
+    const r = await tx6Room(FLOOR, before)
+    const hit = !r.error && /Tx 6 cut/.test(r.why)
+    console.log(`ftdock-probe: CONTROL tx6Room ${r.at}, the columns before the chip had room: ${hit ? `caught (${r.why})` : `judged fine ${r.error ?? ''}`}`)
+    if (!hit) {
+      console.error('ftdock-probe: CONTROL FAILED — Tx 6 room: the old columns were not caught')
+      code = code || 1
     }
   }
   const ok = rows.filter((r) => !r.error)

@@ -29,10 +29,14 @@ import { useAmpControl } from './useAmpControl'
 export function AmpStrip({
   amp: snapshotAmp,
   radioTransmitting = false,
+  caption = false,
 }: {
   amp: AmpStatus | null | undefined
   /** The RADIO's transmit state, used when the amplifier does not report its own. */
   radioTransmitting?: boolean
+  /** Name the group on screen (the Phone and CW tuning row, where it stands among other groups and Operate must
+   *  read as the amplifier's state). Off by default: a cockpit header above Stop TX keeps the strip's width. */
+  caption?: boolean
 }) {
   // The command rules (live, keyed, usable, the refused note) are useAmpControl's, shared with
   // the Amplifier box's Operate/Standby button so the two cannot drift apart.
@@ -55,6 +59,11 @@ export function AmpStrip({
       role="group"
       aria-label={t('amp.strip.aria')}
     >
+      {caption && (
+        <span className="amp-strip-cap" aria-hidden="true">
+          <T k="amp.strip.cap" />
+        </span>
+      )}
       <button
         type="button"
         className={`amp-op${amp.operate ? ' on' : ''}`}

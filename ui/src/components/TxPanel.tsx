@@ -26,6 +26,9 @@ interface Props {
    * for a directed CQ (CQ DX / CQ NA / CQ POTA / CQ TEST / …). */
   tx6: string
   onTx6: (v: string) => void
+  /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which tells the engine the CQ
+   * word typed (useFtTxMachine `finishTx6Edit`). */
+  onTx6Done?: () => void
   /** While a contest runs, the CQ its Running calls (`snap.contestCq`): the row shows it, read-only,
    * in place of `tx6`, and Tx 6 calls the contest's Running. Absent or null: the row is `tx6`. */
   tx6Contest?: string | null
@@ -70,6 +73,7 @@ export function TxPanel({
   onTx5,
   tx6,
   onTx6,
+  onTx6Done,
   tx6Contest = null,
   nextIndex,
   onTx,
@@ -182,6 +186,10 @@ export function TxPanel({
                     placeholder={t('operate.tx.tx6.placeholder')}
                     aria-label={tx6Contest != null ? t('operate.tx.tx6.contest.aria') : t('operate.tx.tx6.aria')}
                     onChange={(e) => onTx6(upperTyped(e.target))}
+                    onBlur={onTx6Done}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') onTx6Done?.()
+                    }}
                   />
                   <div className="txp-cq-hint">
                     {tx6Contest != null ? t('operate.tx.tx6.contest.hint') : t('operate.tx.tx6.hint')}

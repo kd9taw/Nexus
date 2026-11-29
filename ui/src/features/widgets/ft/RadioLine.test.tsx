@@ -18,6 +18,7 @@ import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.te
 import { publishFtSlices } from '../../selfFed/ft'
 import { BOARD_TIERS, type BoardTier } from '../../boards/boardGrid'
 import { t } from '../../../i18n'
+import { DigitalLine } from '../../../components/digitalScreen'
 
 beforeEach(() => {
   localStorage.clear()
@@ -108,6 +109,108 @@ describe('one home per tool group', () => {
     expect(groups()).not.toContain(STATION())
     expect(document.querySelector('[data-shell-slot]')).toBeNull()
     expect(screen.getByRole('button', { name: t('radioLine.more.label') })).toBeTruthy()
+  })
+})
+
+describe('the clarifiers’ one home', () => {
+  const RADIO = (over: Record<string, unknown> = {}) =>
+    act(() => publishFtSlices({ ...FULL_FT, radio: { ...FULL_FT.radio, catOk: true, ritHz: 20, xitHz: -30, ...over } as typeof FULL_FT.radio }))
+  const stripClar = () => [...lineEl().querySelectorAll('.tuning-strip .tuning-clar')]
+  const openMore = async () => {
+    // Its name starts with More; a clarifier that is on adds itself after it.
+    fireEvent.pointerDown(lineEl().querySelector<HTMLElement>('.rl-more')!, { button: 0, ctrlKey: false })
+    return screen.findByRole('menu')
+  }
+
+  it('at md they stand in More ▾ only, and each row makes the strip’s own call: the value clears, − and + step 10 Hz', async () => {
+    const api = await import('../../../api')
+    const after = { radio: { ritHz: 0 } } as never
+    vi.mocked(api.setRit).mockResolvedValue(after)
+    vi.mocked(api.setXit).mockResolvedValue(after)
+    const onSnap = vi.fn()
+    line('md', { onSnap }, ON_BOARD, true)
+    RADIO()
+    expect(stripClar().length, 'not in the strip at md').toBe(0)
+    const menu = await openMore()
+    const item = (name: string | RegExp) => within(menu).getByRole('menuitem', { name })
+    fireEvent.click(item(/^RIT \+20/))
+    fireEvent.click(item(t('cockpit.tuning.rit.down.aria')))
+    fireEvent.click(item(t('cockpit.tuning.rit.up.aria')))
+    fireEvent.click(item(/^XIT -30/))
+    fireEvent.click(item(t('cockpit.tuning.xit.down.aria')))
+    fireEvent.click(item(t('cockpit.tuning.xit.up.aria')))
+    expect(vi.mocked(api.setRit).mock.calls).toEqual([[0], [10], [30]])
+    expect(vi.mocked(api.setXit).mock.calls).toEqual([[0], [-40], [-20]])
+    await act(async () => {})
+    expect(onSnap).toHaveBeenCalledTimes(6)
+    expect(onSnap).toHaveBeenCalledWith(after)
+    // Every row leaves the menu open, so a clarifier walks in steps.
+    expect(screen.getByRole('menu')).toBe(menu)
+  })
+
+  it('at md, CAT down greys every row and a radio with no XIT has no XIT rows, as in the strip', async () => {
+    line('md', {}, ON_BOARD, true)
+    RADIO({ catOk: false, xitUnsupported: true })
+    const menu = await openMore()
+    const rows = within(menu).getAllByRole('menuitem').filter((r) => /RIT|XIT/.test(r.textContent ?? ''))
+    expect(rows.map((r) => r.textContent)).toEqual(['RIT +20', t('cockpit.tuning.rit.down.aria').replace(/^/, '−'), t('cockpit.tuning.rit.up.aria').replace(/^/, '+')])
+    for (const r of rows) expect(r.getAttribute('aria-disabled'), r.textContent ?? '').toBe('true')
+  })
+
+  it('at md a clarifier that is on shows on the More ▾ trigger itself, by name and offset; off, the trigger is plain', () => {
+    line('md', {}, ON_BOARD, true)
+    const more = () => lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
+    RADIO({ ritHz: 120, xitHz: 0 })
+    // Lit in view (a dot, so the line keeps its fit), and named: the trigger's name and its title carry the offset.
+    expect(more().querySelector('.rl-more-clar-dot')).not.toBeNull()
+    expect(within(lineEl()).getByRole('button', { name: /RIT \+120/ })).toBe(more())
+    expect(more().title).toContain('RIT +120')
+    expect(more().textContent).toContain('RIT +120')
+    expect(more().textContent).not.toContain('XIT')
+    RADIO({ ritHz: 0, xitHz: -50 })
+    expect(more().textContent).toContain('XIT -50')
+    expect(more().textContent).not.toContain('RIT')
+    RADIO({ ritHz: 20, xitHz: -30 })
+    expect(more().textContent).toContain('RIT +20')
+    expect(more().textContent).toContain('XIT -30')
+    // Off: no badge. A radio with no XIT shows none for it, as the menu draws no XIT rows.
+    RADIO({ ritHz: 0, xitHz: 0 })
+    expect(more().querySelector('.rl-more-clar')).toBeNull()
+    expect(more().title).toBe(t('radioLine.more.title'))
+    RADIO({ ritHz: 0, xitHz: -50, xitUnsupported: true })
+    expect(more().querySelector('.rl-more-clar')).toBeNull()
+  })
+
+  it('from lg, where the clarifiers stand in the strip, no trigger carries their state', () => {
+    line('lg', {}, new Set(['radioLine']), false)
+    RADIO({ ritHz: 120, xitHz: -50 })
+    expect(lineEl().querySelector('.rl-more-clar')).toBeNull()
+  })
+
+  it('at md More ▾ is the one-row line’s first control, so a row narrower than its groups cuts something else, never the clarifiers’ only home', () => {
+    line('md', {}, ON_BOARD, true)
+    const row = lineEl().querySelector(':scope > .rl-row')!
+    expect(row.firstElementChild?.querySelector('.rl-more') ?? (row.firstElementChild?.matches('.rl-more') ? row.firstElementChild : null), 'More ▾ first').not.toBeNull()
+    cleanup()
+    // Control: from lg the line keeps its order, More ▾ (where it is drawn: no shell slot, no waterfall) last.
+    line('lg', {}, new Set(['radioLine']), false)
+    const lg = lineEl().querySelector(':scope > .rl-row')!
+    expect(lg.lastElementChild?.matches('.rl-more') || lg.lastElementChild?.querySelector('.rl-more') != null, 'More ▾ last from lg').toBe(true)
+  })
+
+  it('at every other width class they stand in the strip, and More ▾ has none', async () => {
+    for (const tier of BOARD_TIERS.filter((x) => x !== 'md')) {
+      line(tier, {}, new Set(['radioLine']), false)
+      RADIO()
+      expect(stripClar().length, tier).toBe(2)
+      const more = within(lineEl()).queryByRole('button', { name: t('radioLine.more.label') })
+      if (more) {
+        fireEvent.pointerDown(more, { button: 0, ctrlKey: false })
+        const menu = await screen.findByRole('menu')
+        expect(within(menu).queryByRole('menuitem', { name: /^RIT / }), tier).toBeNull()
+      }
+      cleanup()
+    }
   })
 })
 
@@ -218,5 +321,152 @@ describe('the handlers are the frame’s, and nothing comes and goes with the ra
     render(<RadioLineWidget instance="x" />)
     expect(lineEl().getAttribute('data-rows')).toBe('2')
     fireEvent.click(within(lineEl()).getByRole('button', { name: 'FT4' }))
+  })
+})
+
+describe('a control the row clips is out of the keyboard’s reach while it is clipped', () => {
+  // jsdom has no layout: the row is `width` px wide and its controls stand 40 px apart, 30 px each, in document
+  // order, so the ones past the row's right end are the ones its clip (contract 1) cuts. A control leaves the
+  // keyboard when its CENTRE is past the edge (more than half of it hidden). At 300 px the eighth (280-310, centre
+  // 295) is partly cut with most of it on screen, so it stays reachable; at 288 px the same control shows 8 of its
+  // 30 px, centre past the edge, and leaves the keyboard.
+  const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
+  let width = 300
+  let observers: ResizeObserverCallback[] = []
+  beforeEach(() => {
+    width = 300
+    observers = []
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push(cb)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const rect = (left: number, right: number) => ({ left, right, width: right - left, top: 0, bottom: 30, height: 30, x: left, y: 0, toJSON: () => ({}) }) as DOMRect
+      if (this.classList.contains('rl-row')) return rect(0, width)
+      const row = this.closest('.rl-row')
+      const i = row ? [...row.querySelectorAll(FOCUSABLE)].indexOf(this) : -1
+      return i < 0 ? rect(0, 0) : rect(i * 40, i * 40 + 30)
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  const controls = () => [...lineEl().querySelectorAll<HTMLElement>(`.rl-row :is(${FOCUSABLE})`)]
+  const rowRight = (el: HTMLElement) => (el.closest('.rl-row') as HTMLElement).getBoundingClientRect().right
+  const centre = (el: HTMLElement) => (el.getBoundingClientRect().left + el.getBoundingClientRect().right) / 2
+  /** Its centre past the row's end: more than half of it hidden. */
+  const clipped = (el: HTMLElement) => centre(el) >= rowRight(el)
+  /** Cut, but most of it on screen. */
+  const partly = (el: HTMLElement) => !clipped(el) && el.getBoundingClientRect().right > rowRight(el)
+  /** Clipped, but a sliver of it on screen. */
+  const mostly = (el: HTMLElement) => clipped(el) && el.getBoundingClientRect().left < rowRight(el)
+  const reachable = (el: HTMLElement) => el.closest('[inert]') == null
+  /** At `px`, every control clipped is inert and every other is not. */
+  const holds = (px: number) => {
+    width = px
+    act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+    for (const el of controls()) expect(reachable(el), `${px} px: ${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+  }
+
+  for (const tier of ['md', 'sm'] as const) {
+    it(`at ${tier}: every control clipped past its centre is inert, every one with its centre in view is not; a wider row gives them back`, () => {
+      line(tier)
+      const all = controls()
+      expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
+      expect(all.some(partly), 'the fixture cuts nothing partly').toBe(true)
+      expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
+      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+      // A sliver on screen (8 of 30 px) is not a control the operator can see: it leaves the keyboard too.
+      holds(288)
+      expect(controls().some(mostly), 'the fixture leaves no sliver on screen').toBe(true)
+      // The window widens (or the zoom drops): the row's resize gives every control back.
+      width = 10_000
+      act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+      for (const el of controls()) expect(reachable(el), el.outerHTML.slice(0, 80)).toBe(true)
+    })
+  }
+
+  // The digital screens' line (Tempo, RTTY, PSK, JTTY, SSTV, JS8, APRS) is the same row with the same clip: Tempo's
+  // XIT steps stood past a 780 px window's edge and Tab still reached them.
+  for (const tier of ['md', 'sm'] as const) {
+    it(`the digital screens' line (Tempo's) at ${tier}: the same, clipped controls inert and given back`, () => {
+      const buttons = (n: number, name: string) => [...Array(n)].map((_, i) => <button key={i} type="button">{`${name} ${i}`}</button>)
+      render(
+        <FrameInfoProvider value={{ tier, widgets: new Set(['radioLine']) }}>
+          <DigitalLine screen="tempo" band={buttons(2, 'band')} mode={buttons(2, 'mode')} dial={<input aria-label="dial" />} fields={buttons(4, 'XIT')} tools={buttons(3, 'tool')} />
+        </FrameInfoProvider>,
+      )
+      const all = controls()
+      expect(all.some(clipped), 'the fixture clips nothing').toBe(true)
+      expect(all.some(partly), 'the fixture cuts nothing partly').toBe(true)
+      expect(all.some((el) => !clipped(el)), 'the fixture shows nothing').toBe(true)
+      for (const el of all) expect(reachable(el), `${el.outerHTML.slice(0, 80)} clipped=${clipped(el)}`).toBe(!clipped(el))
+      width = 10_000
+      act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+      for (const el of controls()) expect(reachable(el), el.outerHTML.slice(0, 80)).toBe(true)
+    })
+  }
+
+  it('More ▾ past the row’s end leaves the keyboard like any control, and comes back with the room', () => {
+    // At lg with no shell slot and no waterfall (a pop-out) the tools fold into More ▾, which stands at the row's
+    // end, after the spring. (At md More ▾ stands first, where no cut reaches it.) A More ▾ left live past the end
+    // would be a Tab stop no one can see (the very bug); that its items are not stranded is the fit's job, not this hook's.
+    line('lg', {}, new Set(['radioLine']), false)
+    const more = lineEl().querySelector<HTMLElement>('.rl-row .rl-more')!
+    expect(more, 'no More ▾ in the line').not.toBeNull()
+    expect(clipped(more), 'the fixture does not put More ▾ past the edge').toBe(true)
+    expect(reachable(more)).toBe(false)
+    holds(10_000)
+    expect(reachable(more)).toBe(true)
+  })
+
+  it('a focused control the row comes to cut hands the keyboard to the row’s last control in view, not to the page', () => {
+    width = 10_000
+    line('md')
+    const all = controls()
+    const target = all[all.length - 2]
+    act(() => target.focus())
+    expect(document.activeElement).toBe(target)
+    // The window narrows: the focused control is now wholly past the row's end.
+    width = 300
+    act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+    expect(reachable(target)).toBe(false)
+    const inView = controls().filter((el) => !clipped(el) && !(el as HTMLButtonElement).disabled)
+    expect(document.activeElement).toBe(inView[inView.length - 1])
+    expect(reachable(document.activeElement as HTMLElement)).toBe(true)
+  })
+
+  it('the digital screens’ line hands the keyboard on the same way', () => {
+    width = 10_000
+    const buttons = (n: number, name: string) => [...Array(n)].map((_, i) => <button key={i} type="button">{`${name} ${i}`}</button>)
+    render(
+      <FrameInfoProvider value={{ tier: 'md', widgets: new Set(['radioLine']) }}>
+        <DigitalLine screen="tempo" band={buttons(2, 'band')} mode={buttons(2, 'mode')} dial={<input aria-label="dial" />} fields={buttons(4, 'XIT')} tools={buttons(3, 'tool')} />
+      </FrameInfoProvider>,
+    )
+    const target = screen.getByRole('button', { name: 'tool 1' })
+    act(() => target.focus())
+    width = 300
+    act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)))
+    expect(reachable(target)).toBe(false)
+    const inView = controls().filter((el) => !clipped(el))
+    expect(document.activeElement).toBe(inView[inView.length - 1])
+    expect(reachable(document.activeElement as HTMLElement)).toBe(true)
+  })
+
+  it('SPLIT keeps its handlers: in view, − and + still move the offset', () => {
+    width = 10_000
+    line('md')
+    const minus = within(lineEl()).getAllByRole('button', { name: '−' }).find((b) => b.classList.contains('ph-split-step'))!
+    expect(reachable(minus)).toBe(true)
+    const amt = lineEl().querySelector('.ph-split-amt')!
+    const before = amt.textContent
+    act(() => {
+      fireEvent.click(minus)
+    })
+    expect(amt.textContent).not.toBe(before)
   })
 })

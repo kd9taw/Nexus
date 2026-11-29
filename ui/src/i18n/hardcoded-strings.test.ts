@@ -117,6 +117,7 @@ const MIGRATED = [
   'components/ConditionsScreen.tsx',
   'components/connect/ConditionsMap.tsx',
   'features/conditions/conditionsBoards.ts',
+  'features/conditions/boardAnswer.ts',
   'features/conditions/conditionsMigrate.ts',
   'features/widgets/conditions/ConditionsMapWidget.tsx',
   'components/connect/MapLayersMenu.tsx',
@@ -139,6 +140,11 @@ const MIGRATED = [
   // the three stops a transmission; PskCockpit.tsx stays on PARTIAL for its stop controls.
   'components/MacroEditor.tsx',
   'components/PskMacroEditor.tsx',
+  // The keyboard-mode TX line RTTY and PSK share — born migrated: display only, it stops
+  // nothing, and its plate tokens are named constants.
+  'components/KeyboardTxLine.tsx',
+  // The date format field (#554) — born migrated: its patterns are named format tokens.
+  'components/SettingsDateFormat.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',
@@ -330,9 +336,10 @@ const MIGRATED = [
   'components/prop/SunRegionsDisc.tsx',
   // The space-weather chip stack: two chips and "+N more" on a narrow map, and the list it opens.
   'components/prop/WxChipStack.tsx',
-  'components/prop/DxpedCalendar.tsx',
-  'components/prop/DxpedDigest.tsx',
-  'components/prop/DxpedMonth.tsx',
+  'components/dxped/DxpedOnAir.tsx',
+  'components/dxped/DxpedTimeline.tsx',
+  'components/dxped/DxpedDetail.tsx',
+  'components/dxped/dxpedWords.ts',
   'components/prop/dxpedLink.ts',
   'components/prop/GetoutCompass.tsx',
   'components/prop/GreylineWindow.tsx',
@@ -354,6 +361,16 @@ const MIGRATED = [
   'components/prop/BestTimesAnswer.tsx',
   'components/prop/BestTimesChart.tsx',
   'components/prop/BestTimesPane.tsx',
+  'components/prop/ReachPane.tsx',
+  'components/prop/RatePane.tsx',
+  'components/prop/AvailablePane.tsx',
+  'components/connect/BoardAnswerLine.tsx',
+  'components/prop/SatTimelinePane.tsx',
+  'components/prop/SatNextPane.tsx',
+  'components/prop/ComingPane.tsx',
+  'components/prop/BandLadderPane.tsx',
+  'components/prop/SatDopplerPane.tsx',
+  'components/prop/HeardNearPane.tsx',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
@@ -364,7 +381,6 @@ const MIGRATED = [
   'components/prop/ScalesAnnunciator.tsx',
   'components/prop/SolarTrends.tsx',
   'components/prop/SpaceWxGauges.tsx',
-  'components/prop/WorkNowCard.tsx',
   // Batch 5 (2026-08-18) — spots, the watch list, the display filters and the Settings
   // sections that configure them. The firehose is nearly ALL tokens: every callsign,
   // spotter, DXCC entity, US state, band, mode, submode, frequency and cluster comment on
@@ -438,6 +454,9 @@ const MIGRATED = [
   // The gear's name, "<tab> settings" (2026-11-24): born migrated. A mode tab's name is a mode name,
   // the same word in every language, and is quoted from the registry as data.
   'settings/gear.ts',
+  // The Settings section list (2026-11-25): born migrated; its rows are the panel's own legends and
+  // titles, read from the page as drawn.
+  'components/SettingsSectionList.tsx',
   'components/ContestView.tsx',
   'components/ContestOperators.tsx',
   // The activator's pane and its Stop checklist (2026-10-25): born migrated.
@@ -711,6 +730,7 @@ const MIGRATED = [
   'components/useFtTxMachine.ts',
   // FT's dock: the Tx1–Tx6 rows re-housed; their tokens as TxPanel's.
   'components/FtDock.tsx',
+  'components/CqWordPicker.tsx',
   // FT's screen in its board frame: the board tools (the layout picker, the map, the pop-out), as the cockpit drew them.
   'components/ftScreen.tsx',
   'components/OperateDecodes.tsx',

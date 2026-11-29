@@ -43,6 +43,14 @@ describe('OpeningsLogPane', () => {
     expect(screen.getByText('Sporadic-E')).toBeTruthy()
   })
 
+  // The 6m/VHF board's log: an HF opening on it read as a VHF opening that was not there.
+  it('on the 6m/VHF board lists only the 6 m and up openings', async () => {
+    vi.mocked(getOpeningsLog).mockResolvedValue([EPISODE, { ...EPISODE, band: '20m', mode: 'F2' }])
+    render(<OpeningsLogPane vhfOnly />)
+    expect(await screen.findByText(/1 opening/)).toBeTruthy()
+    expect(screen.queryByText('F2')).toBeNull()
+  })
+
   it('survives a journal row with missing fields', async () => {
     // openings_log.json is FILE-backed and outlives any browser-data wipe, so a row
     // written by an older build (or a truncated write) comes back every launch. It

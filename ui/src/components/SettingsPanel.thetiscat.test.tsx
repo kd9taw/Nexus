@@ -137,7 +137,8 @@ async function openRadioTab(settings: unknown) {
 /** The Flex native-stream toggles live in the collapsed "Advanced" disclosure. Open it —
  *  an absence assertion against a collapsed group would pass for every model. */
 async function openAdvanced() {
-  fireEvent.click(await screen.findByRole('button', { name: /Advanced/ }))
+  // The disclosure's own toggle (collapsed), not its row in the section list.
+  fireEvent.click(await screen.findByRole('button', { name: /Advanced/, expanded: false }))
   // Proof the group really opened, so the toggle assertions below mean something.
   await screen.findByText('rigctld TCP Port')
 }

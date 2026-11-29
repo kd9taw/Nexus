@@ -172,4 +172,13 @@ export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
   pathDay: { group: 'conditions', describe: () => t('palette.describe.pathDay') },
   pathRegions: { group: 'conditions', describe: () => t('palette.describe.pathRegions') },
   bestTimes: { group: 'conditions', describe: () => t('palette.describe.bestTimes') },
+  reach: { group: 'conditions', describe: () => t('palette.describe.reach') },
+  contestRate: { group: 'contact', describe: () => t('palette.describe.contestRate') },
+  contestMults: { group: 'contact', describe: () => t('palette.describe.contestMults') },
+  satTimeline: { group: 'station', describe: () => t('palette.describe.satTimeline') },
+  satNext: { group: 'station', describe: () => t('palette.describe.satNext') },
+  coming: { group: 'conditions', describe: () => t('palette.describe.coming') },
+  bandLadder: { group: 'conditions', describe: () => t('palette.describe.bandLadder') },
+  satDoppler: { group: 'station', describe: () => t('palette.describe.satDoppler') },
+  heardNear: { group: 'conditions', describe: () => t('palette.describe.heardNear') },
 }

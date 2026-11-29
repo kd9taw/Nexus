@@ -7,11 +7,11 @@
 // loads no sheet, so a theme's tokens are set on <html> the way the sheet resolves them, and the
 // theme attribute and event are useSkin's. What the map holds:
 //   1. the row is in the Layers panel of Connect's map and of the APRS map, Atlas the default;
-//   2. Dark re-bakes the base map in DARK_MAP, and the pick is this window's record, shared by both
+//   2. Dusk re-bakes the base map in DUSK_MAP, and the pick is this window's record, shared by both
 //      maps and read again on the next open;
 //   3. a stored value that is not a style opens on the theme's map;
 //   4. under a dark built-in theme no pick paints the theme's own map, and a pick overrides it;
-//   5. a Dark map paints its markers in the dark palette (a display well's inks), an Atlas map in
+//   5. a Dusk map paints its markers in the dark palette (a display well's inks), an Atlas map in
 //      the page's.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -30,7 +30,7 @@ vi.mock('../api', () => ({
 import { MapView, NIGHT_INK } from './MapView'
 import { PALETTE_EVENT } from '../usePaletteRoles'
 import { MAP_TOKENS, SKINS, STANDARD_MAP } from '../features/skins'
-import { DARK_MAP } from '../features/mapStyle'
+import { DUSK_MAP } from '../features/mapStyle'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { MODES, chainOf, parseRules, winnerAt } from '../cssCascade'
@@ -126,36 +126,46 @@ async function choose(value: string) {
 }
 
 describe('the Map style row', () => {
-  it('is in Connect’s Layers panel, on Atlas, with Atlas, Dark and Night', async () => {
+  it('is in Connect’s Layers panel, on Auto (Atlas under the light theme), with Auto and Atlas, Dusk and Night to pin', async () => {
     await open()
     const panel = screen.getByRole('combobox', { name: 'Map style' }).closest('.map-layers') as HTMLElement
     expect(panel).not.toBeNull()
     expect(within(panel).getByRole('combobox', { name: 'Map style' })).toBe(pick())
-    expect(options()).toEqual(['atlas', 'dark', 'night'])
-    expect(pick().value).toBe('atlas')
+    expect(options()).toEqual(['auto', 'atlas', 'dusk', 'night'])
+    expect(pick().value).toBe('auto')
     expect(paintsIn(STANDARD_MAP)).toBe(true)
   })
 
-  it('Dark re-bakes the base map in the Dark palette, and is remembered for this window', async () => {
+  it('Dusk re-bakes the base map in the Dusk palette, and is remembered for this window', async () => {
     const r = await open()
-    expect(paintsIn(DARK_MAP), 'CONTROL: Atlas is not already Dark').toBe(false)
-    await choose('dark')
-    expect(paintsIn(DARK_MAP)).toBe(true)
+    expect(paintsIn(DUSK_MAP), 'CONTROL: Atlas is not already Dusk').toBe(false)
+    await choose('dusk')
+    expect(paintsIn(DUSK_MAP)).toBe(true)
     expect(inks).not.toContain(STANDARD_MAP['--map-ocean'])
-    expect(localStorage.getItem('nexus.map.style')).toBe('dark')
+    expect(localStorage.getItem('nexus.map.style')).toBe('dusk')
     r.unmount()
     inks = []
     await open()
-    expect(pick().value).toBe('dark')
-    expect(paintsIn(DARK_MAP)).toBe(true)
+    expect(pick().value).toBe('dusk')
+    expect(paintsIn(DUSK_MAP)).toBe(true)
   })
 
-  it('Atlas again is no pick, and paints the atlas', async () => {
-    localStorage.setItem('nexus.map.style', 'dark')
+  it('Atlas is a pin of its own, and Auto again is no pick: both paint the atlas under the light theme', async () => {
+    localStorage.setItem('nexus.map.style', 'dusk')
     await open()
     await choose('atlas')
+    expect(localStorage.getItem('nexus.map.style')).toBe('atlas')
+    expect(paintsIn(STANDARD_MAP)).toBe(true)
+    await choose('auto')
     expect(localStorage.getItem('nexus.map.style')).toBe('')
     expect(paintsIn(STANDARD_MAP)).toBe(true)
+  })
+
+  it('a pick an older build stored as "dark" opens on Dusk', async () => {
+    localStorage.setItem('nexus.map.style', 'dark')
+    await open()
+    expect(pick().value).toBe('dusk')
+    expect(paintsIn(DUSK_MAP)).toBe(true)
   })
 
   it('the APRS map has the row too, and follows a pick made on Connect’s map in the same window', async () => {
@@ -166,9 +176,9 @@ describe('the Map style row', () => {
     const both = screen.getAllByRole('combobox', { name: 'Map style' }) as HTMLSelectElement[]
     expect(both).toHaveLength(2)
     await act(async () => {
-      fireEvent.change(both[0], { target: { value: 'dark' } })
+      fireEvent.change(both[0], { target: { value: 'dusk' } })
     })
-    expect(both[1].value).toBe('dark')
+    expect(both[1].value).toBe('dusk')
   })
 
   it('its words stay on one line beside the select, in every mode (they wrapped on Amber LCD)', async () => {
@@ -183,12 +193,12 @@ describe('the Map style row', () => {
     expect(faults).toEqual([])
   })
 
-  it.each([['photo'], ['{"dark":true}'], ['Dark']])('a stored %j opens on the theme’s map', async (raw) => {
+  it.each([['photo'], ['{"dark":true}'], ['Dark']])('a stored %j opens on Auto', async (raw) => {
     localStorage.setItem('nexus.map.style', raw)
     await open()
-    expect(pick().value).toBe('atlas')
+    expect(pick().value).toBe('auto')
     expect(paintsIn(STANDARD_MAP)).toBe(true)
-    expect(paintsIn(DARK_MAP)).toBe(false)
+    expect(paintsIn(DUSK_MAP)).toBe(false)
   })
 })
 
@@ -200,11 +210,11 @@ describe('a dark built-in theme keeps its own map until the operator picks one',
     window.dispatchEvent(new Event(PALETTE_EVENT))
   }
 
-  it('no pick paints the theme’s map, and the row offers it', async () => {
+  it('Auto paints the theme’s map there', async () => {
     await act(wearLagoon)
     await open()
-    expect(options()).toEqual(['theme', 'atlas', 'dark', 'night'])
-    expect(pick().value).toBe('theme')
+    expect(options()).toEqual(['auto', 'atlas', 'dusk', 'night'])
+    expect(pick().value).toBe('auto')
     expect(paintsIn(lagoon)).toBe(true)
   })
 
@@ -215,15 +225,15 @@ describe('a dark built-in theme keeps its own map until the operator picks one',
     expect(localStorage.getItem('nexus.map.style')).toBe('atlas')
     expect(paintsIn(STANDARD_MAP)).toBe(true)
     expect(inks).not.toContain(lagoon['--map-ocean'])
-    await choose('dark')
-    expect(paintsIn(DARK_MAP)).toBe(true)
-    await choose('theme')
+    await choose('dusk')
+    expect(paintsIn(DUSK_MAP)).toBe(true)
+    await choose('auto')
     expect(localStorage.getItem('nexus.map.style')).toBe('')
     expect(paintsIn(lagoon)).toBe(true)
   })
 })
 
-describe('a Dark map paints its markers in the dark palette', () => {
+describe('a Dusk map paints its markers in the dark palette', () => {
   // The page's ink (a light theme's dark green) on <html>; the well's (the dark palette's) on `.well`.
   const PAGE = '#1a6b2e'
   const WELL = '#4ade80'
@@ -240,8 +250,8 @@ describe('a Dark map paints its markers in the dark palette', () => {
     expect(inks).not.toContain(WELL)
   })
 
-  it('Dark paints it in the well’s', async () => {
-    localStorage.setItem('nexus.map.style', 'dark')
+  it('Dusk paints it in the well’s', async () => {
+    localStorage.setItem('nexus.map.style', 'dusk')
     await open()
     expect(inks).toContain(WELL)
     expect(inks).not.toContain(PAGE)
@@ -257,8 +267,8 @@ describe('the night side is shaded deeper on a dark map', () => {
     expect(caps('rgb(0, 0, 0)', 0.3)).toBe(0)
   })
 
-  it('Dark shades it in black, a step deeper', async () => {
-    localStorage.setItem('nexus.map.style', 'dark')
+  it('Dusk shades it in black, a step deeper', async () => {
+    localStorage.setItem('nexus.map.style', 'dusk')
     await open()
     expect(caps('rgb(0, 0, 0)', 0.3)).toBeGreaterThan(0)
     expect(caps(NIGHT_INK, 0.2)).toBe(0)

@@ -25,6 +25,7 @@ import { t } from './i18n'
 export const BAND_CONDITIONS_STALE_S = 20 * 60
 
 interface Published {
+  prop: PropagationSnapshot
   bands: Map<string, BandReport>
   asOf: number
   source: PropagationSnapshot['source']
@@ -36,7 +37,7 @@ const listeners = new Set<() => void>()
 /** Publish the latest propagation snapshot (or null to clear). Called from the app's poll. */
 export function publishBandConditions(p: PropagationSnapshot | null): void {
   current = p
-    ? { bands: new Map((p.advisory?.bands ?? []).map((b) => [b.band, b])), asOf: p.asOf, source: p.source }
+    ? { prop: p, bands: new Map((p.advisory?.bands ?? []).map((b) => [b.band, b])), asOf: p.asOf, source: p.source }
     : null
   for (const l of listeners) l()
 }
@@ -81,4 +82,10 @@ export function useBandConditions(): (band: string) => BandCondition {
   const pub = useSyncExternalStore(subscribe, () => current, () => current)
   const nowS = Math.floor(Date.now() / 1000)
   return (band: string) => resolve(pub, band, nowS)
+}
+
+/** The latest published propagation snapshot as it came (no staleness rule: the caller's own, as the
+ *  Conditions boxes read theirs), or null before the first one. Re-renders when a new one is published. */
+export function usePublishedPropagation(): PropagationSnapshot | null {
+  return useSyncExternalStore(subscribe, () => current?.prop ?? null, () => current?.prop ?? null)
 }

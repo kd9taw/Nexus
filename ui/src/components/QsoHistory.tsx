@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { qsoHistory, redoQsoChange, undoHistoryRun, undoQsoChange, type QsoHistoryEntry, type UndoAnswer } from '../api'
 import { t } from '../i18n'
 import { failureText, pushToast, withErrorToast } from '../toast'
+import { displayUtcDay } from '../features/dateFormat'
 
 /** The services' own names, which are tokens, not prose. */
 const SERVICE: Readonly<Record<string, string>> = { lotw: 'LoTW', eqsl: 'eQSL', qrz: 'QRZ', pota: 'POTA' }
@@ -50,7 +51,7 @@ function kindWord(kind: QsoHistoryEntry['kind']): string {
 export function utcMs(ms: number): string {
   const d = new Date(ms)
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ` +
+  return `${displayUtcDay(d)} ` +
     `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}Z`
 }
 

@@ -14,18 +14,30 @@
 //     Rec, Hound, the source and Spot move the rig or the screen at most; their handlers are App's,
 //     handed over by the FT frame (ftFrame), or the cockpit's own api calls, moved here unchanged.
 //   · Outside an FT frame (a test host) it draws with no handlers: every control is there and moves nothing.
-import { useEffect, useState, type ReactNode } from 'react'
+//   · WHAT A ROW CLIPS, THE KEYBOARD CANNOT REACH (useClippedInert): a row that cannot hold its groups cuts
+//     them at its right end (radioLine.css, contract 1), and a control whose CENTRE is past the cut (more
+//     than half of it hidden) is `inert` while it is — out of the Tab order, so no stop lands on a control
+//     the operator cannot see or only sees a sliver of. One with its centre on screen stays as it is: most of
+//     it shows, the clip already keeps the pointer off its hidden part, and the rest is the operator's to use.
+//     More ▾ follows the same rule: one left live past the edge would be the very stop no one can see, and
+//     that it is never cut at the laptop widths is the md fit's to guarantee. A focused control about to go
+//     inert hands the keyboard to the row's last control in view first, so focus never drops to the page.
+//     Measured from the row's own box on every resize (window, zoom, text size, a group's words) and every
+//     change of what the row holds; nothing measurable (a hidden frame, jsdom) leaves every control as it
+//     is. The controls are the same ones with the same handlers.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { ChevronDown } from 'lucide-react'
 import { t } from '../../../i18n'
 import { isRxOnly, type AppSnapshot, type Settings, type SourceKind, type Tier } from '../../../types'
 import { bandLabelForMhz } from '../../../band'
-import { redecode, setDecodeDepth, setMsk144Period, startQsoRecording, stopQsoRecording } from '../../../api'
+import { redecode, setDecodeDepth, setMsk144Period, setRit, setXit, startQsoRecording, stopQsoRecording } from '../../../api'
 import { pushToast } from '../../../toast'
 import { CockpitDial } from '../../../components/CockpitHeader'
 import { FrequencyControl } from '../../../components/FrequencyControl'
-import { TuningStrip } from '../../../components/TuningStrip'
+import { RIT, TuningStrip, XIT, fmtOffset } from '../../../components/TuningStrip'
+import { showWhenDriving } from '../../drivingRefusal'
 import { SplitControl } from '../../../components/SplitControl'
 import { DfField, DF_RX, DF_TX } from '../../../components/DfField'
 import { Menu } from '../../../components/ui/Menu'
@@ -421,13 +433,45 @@ function DecodeMenuItems() {
   )
 }
 
+/** THE CLARIFIERS AS ROWS OF THE LINE'S MENU (at md, toolHomes): per clarifier its value, which clears it, then − and +,
+ *  10 Hz each. The same calls, the same CAT gate and the same no-XIT rule as the tuning strip's own buttons; every row
+ *  leaves the menu open, so a clarifier walks in steps as it does in the strip. */
+function ClarifierMenuItems() {
+  const radio = useFtRadio()
+  const frame = useFtFrame()
+  if (!radio) return null
+  const catOk = radio.catOk === true
+  const apply = (p: Promise<AppSnapshot>) => void p.then((s) => s && frame.onSnap?.(s)).catch(showWhenDriving)
+  const clarifier = (name: string, hz: number, set: (hz: number) => Promise<AppSnapshot>, words: { title: string; down: string; up: string }) => [
+    <RM.Item key={`${name}-clear`} className="ui-menu-item rl-menu-item" disabled={!catOk} onSelect={(e) => { e.preventDefault(); apply(set(0)) }} title={words.title}>
+      <span className="rl-menu-tick" aria-hidden="true" />
+      {name} <span className="mono">{fmtOffset(hz)}</span>
+    </RM.Item>,
+    <RM.Item key={`${name}-down`} className="ui-menu-item rl-menu-item" disabled={!catOk} onSelect={(e) => { e.preventDefault(); apply(set(hz - 10)) }}>
+      <span className="rl-menu-tick" aria-hidden="true">−</span>
+      {words.down}
+    </RM.Item>,
+    <RM.Item key={`${name}-up`} className="ui-menu-item rl-menu-item" disabled={!catOk} onSelect={(e) => { e.preventDefault(); apply(set(hz + 10)) }}>
+      <span className="rl-menu-tick" aria-hidden="true">+</span>
+      {words.up}
+    </RM.Item>,
+  ]
+  return (
+    <div className="rl-menu-group" role="group" aria-label={t('cockpit.tuning.aria')}>
+      {clarifier(RIT, radio.ritHz ?? 0, setRit, { title: t('cockpit.tuning.rit.title'), down: t('cockpit.tuning.rit.down.aria'), up: t('cockpit.tuning.rit.up.aria') })}
+      {!radio.xitUnsupported && clarifier(XIT, radio.xitHz ?? 0, setXit, { title: t('cockpit.tuning.xit.title'), down: t('cockpit.tuning.xit.down.aria'), up: t('cockpit.tuning.xit.up.aria') })}
+    </div>
+  )
+}
+
 /** More ▾: the tool groups whose home is the line's menu at this width (the app's non-modal menu). */
-function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radioLine.more.title') }: { children: ReactNode; label?: string; title?: string }) {
+function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radioLine.more.title'), badge }: { children: ReactNode; label?: string; title?: string; badge?: ReactNode }) {
   return (
     <MenuRoot>
       <RM.Trigger asChild>
         <button type="button" className="theme-chip rl-more" title={title}>
           {label}
+          {badge}
           <ChevronDown size={12} aria-hidden="true" />
         </button>
       </RM.Trigger>
@@ -440,6 +484,77 @@ function MoreMenu({ children, label = t('radioLine.more.label'), title = t('radi
   )
 }
 
+/** What the keyboard can stop on in a row. */
+const FOCUSABLE = 'button, input, select, textarea, a[href], [tabindex]'
+
+/** Makes each control a row of the line clips past its centre `inert` while it is (see the header). Only the
+ *  controls this hook marked are ever unmarked. The digital screens' line (components/digitalScreen) is the
+ *  same row with the same clip and takes it too. */
+export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boolean) {
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const marked = new Set<HTMLElement>()
+    const measure = () => {
+      for (const el of marked) if (!el.isConnected) marked.delete(el)
+      for (const row of root.querySelectorAll<HTMLElement>(':scope > .rl-row')) {
+        const box = row.getBoundingClientRect()
+        // A row with no box (a hidden frame's first observation, jsdom) tells nothing: leave it as it is.
+        if (box.width <= 0) continue
+        const els = [...row.querySelectorAll<HTMLElement>(FOCUSABLE)]
+        // Its centre past either end of the row: more than half of it hidden. A centre is one point, so a control is
+        // never both kept and dropped, and a sliver at the edge (the 3 px of a step button) counts as hidden.
+        const cuts = els.map((el) => {
+          const r = el.getBoundingClientRect()
+          const mid = (r.left + r.right) / 2
+          return r.width > 0 && (mid >= box.right || mid <= box.left)
+        })
+        // The keyboard is on a control about to go inert (the browser would drop it to the page): hand it to the
+        // row's last control in view first, without scrolling anything.
+        const active = document.activeElement
+        if (active && els.some((el, i) => cuts[i] && !el.hasAttribute('inert') && el.contains(active))) {
+          const to = els.filter((el, i) => !cuts[i] && !(el as HTMLButtonElement).disabled && el.closest('[inert]') == null).pop()
+          to?.focus({ preventScroll: true })
+        }
+        for (const [i, el] of els.entries()) {
+          const cut = cuts[i]
+          if (cut && !el.hasAttribute('inert')) {
+            el.setAttribute('inert', '')
+            marked.add(el)
+          } else if (!cut && marked.has(el)) {
+            el.removeAttribute('inert')
+            marked.delete(el)
+          }
+        }
+      }
+    }
+    // A host with no ResizeObserver (a test page) still has the row's first reading and its content changes.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    // The rows and each group in them: a row's width, or a group's (its words, the text size), moves the cut.
+    const observe = () => {
+      ro?.disconnect()
+      for (const row of root.querySelectorAll<HTMLElement>(':scope > .rl-row')) {
+        ro?.observe(row)
+        for (const child of row.children) ro?.observe(child)
+      }
+    }
+    // What the row holds changing (a tool group arriving with a width class, a control redrawn): look again, and
+    // observe the groups afresh only when a row or a row's own groups changed.
+    const mo = new MutationObserver((records) => {
+      if (records.some((m) => m.target === root || (m.target instanceof Element && m.target.parentElement === root))) observe()
+      measure()
+    })
+    mo.observe(root, { childList: true, subtree: true })
+    observe()
+    measure()
+    return () => {
+      mo.disconnect()
+      ro?.disconnect()
+      for (const el of marked) el.removeAttribute('inert')
+    }
+  }, [ref, drawn])
+}
+
 /** The radio line widget (see the header). */
 export function RadioLineWidget(_: CockpitWidgetProps) {
   const radio = useFtRadio()
@@ -449,6 +564,9 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   const info = useFrameInfo()
   const decodes = useFtDecodes()
   const [tuneStep, setTuneStep] = useTuneStep()
+  const lineRef = useRef<HTMLDivElement>(null)
+  // Taken again when the line is drawn: it is not, until the FT slices have arrived.
+  useClippedInert(lineRef, radio != null && wf != null && line != null)
   // The shell's slot is held only at md and lg, the width classes whose station tools stand there, and only while
   // the frame is the screen on screen: a hidden FT never draws into another screen's row.
   const slot = useShellSlot('modeTools', info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
@@ -456,7 +574,11 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
   const rows = radioLineRows(info.tier)
-  const more = [homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null, homes.station === 'more' ? <StationMenuItems key="s" /> : null].filter(Boolean)
+  const more = [
+    homes.clarifiers === 'more' ? <ClarifierMenuItems key="c" /> : null,
+    homes.decode === 'more' ? <DecodeMenuItems key="d" /> : null,
+    homes.station === 'more' ? <StationMenuItems key="s" /> : null,
+  ].filter(Boolean)
   const band = (
     <div className="rl-band">
       <FrequencyControl
@@ -477,13 +599,31 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
       <CockpitDial radio={radio} onSnap={frame.onSnap} onCommitDial={commitDial} digitTune wheelSensitivity={line.wheelSensitivity} />
     </div>
   )
-  const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} />
+  const step = <TuningStrip snap={{ radio }} onSnap={frame.onSnap} step={tuneStep} onStep={setTuneStep} showReadout={false} clarifiers={homes.clarifiers === 'line'} />
   const split = <SplitControl snap={{ radio }} onSnap={frame.onSnap} onError={(m) => pushToast(m, 'error')} unavailable={radio.catOk === true ? undefined : { title: t('cockpit.header.cat.bad.title') }} />
-  const moreMenu = more.length > 0 ? <MoreMenu>{more}</MoreMenu> : null
+  // A clarifier that is on, where its home is More ▾, lights a marker on the trigger, and the trigger's name and title
+  // carry its name and offset: the rig's real state is never hidden behind a click. The marker is a dot, not the
+  // words, so the line still holds every control at 1280 and 1366 (the words took 123 px there and cut SPLIT's − and
+  // +, measured); More ▾ stands first at md, so it is never what is cut.
+  const clarOn = homes.clarifiers === 'more'
+    ? ([[RIT, radio.ritHz ?? 0], [XIT, radio.xitUnsupported ? 0 : (radio.xitHz ?? 0)]] as const).filter(([, hz]) => hz !== 0)
+    : []
+  const clarWords = clarOn.map(([name, hz]) => `${name} ${fmtOffset(hz)}`)
+  const clarBadge = clarOn.length > 0 ? (
+    <span className="rl-more-clar">
+      <span className="rl-more-clar-dot" aria-hidden="true" />
+      {clarWords.map((w) => <span key={w} className="sr-only">{w}</span>)}
+    </span>
+  ) : undefined
+  const moreMenu = more.length > 0 ? <MoreMenu badge={clarBadge} title={clarOn.length > 0 ? `${t('radioLine.more.title')} (${clarWords.join(', ')})` : undefined}>{more}</MoreMenu> : null
   return (
-    <div className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
+    <div ref={lineRef} className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
       {rows === 1 ? (
+        // At md More ▾ comes FIRST, as on two rows: it holds the clarifiers there (toolHomes), and a window narrower
+        // than the class's 1280 px (1100-1240 px, 125 % on a 1440×900 laptop) cuts the row's end, where More ▾
+        // stood wholly cut and inert at 1100 and 1180 (measured). From lg the order is the line's own.
         <div className="rl-row">
+          {info.tier === 'md' && moreMenu}
           {band}
           {tiers}
           {dial}
@@ -492,7 +632,7 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
           <span className="rl-spring" />
           {homes.decode === 'line' && <DecodeTools />}
           {homes.station === 'line' && <StationTools />}
-          {moreMenu}
+          {info.tier !== 'md' && moreMenu}
         </div>
       ) : (
         // Two rows (below md): the band, the dial and the step pair; then More ▾ FIRST, so the tools it holds

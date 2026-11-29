@@ -142,6 +142,13 @@ pub struct PropagationSnapshot {
     /// `best_to_region`; filled by the command layer.
     #[serde(default)]
     pub region_band: Vec<crate::advisor::RegionBandCell>,
+    /// The stations a receiver near the operator is copying right now
+    /// ([`crate::heardnear`]): each with the nearest receiver and its distance from the
+    /// operator, and how many stations each band group really has. Filled by the command
+    /// layer, which owns the merged spot window; empty in the pure-engine assembly and
+    /// with no grid set.
+    #[serde(default)]
+    pub heard_near: crate::heardnear::HeardNearList,
 }
 
 /// Ties the three pillars to one operator identity.
@@ -234,6 +241,7 @@ impl PropagationEngine {
             insights,
             best_to_region: Vec::new(), // command layer fills from the anchored window
             region_band: Vec::new(),    // command layer fills from the anchored window
+            heard_near: Default::default(), // command layer fills from the merged window
         }
     }
 

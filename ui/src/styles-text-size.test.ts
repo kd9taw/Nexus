@@ -378,6 +378,8 @@ describe('#215 text size: EVERY font size in the sheet scales with the pick', ()
       'sat-pb-label',
       'sat-pb-shift',
       'sat-pb-ticklabel',
+      // The Next pass box's sky plot (components/prop/SatNextPane): its north mark, in the plot's own units.
+      'satnext-compass',
       'txmeters-pane-label',
       'txmeters-pane-scale',
       'txmeters-pane-value',

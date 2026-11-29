@@ -1564,18 +1564,36 @@ export async function redecode(): Promise<AppSnapshot> {
 }
 
 /** Start a CQ run; `dir` = a directed token ("DX"/"NA"/"POTA"/…) or null for a
- * plain CQ (clears a sticky directed token). */
-export async function startCq(dir: string | null): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('start_cq', { dir })
+ * plain CQ (clears a sticky directed token). `text` = the CQ typed in the Tx6 row, which the
+ * station sends as typed, grid included, as WSJT-X keys its Tx6 box (`dir` is then its direction). */
+export async function startCq(dir: string | null, text?: string): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('start_cq', { dir, text })
+}
+
+/** The Tx6 box as WSJT-X's `genCQMsg` wrote it again mid-run (Generate Std Msgs, a frequency or
+ * mode change): a station calling CQ keys `text` at its next over, as WSJT-X keys its box, so the
+ * box and the TX line agree (`Engine::rewrite_cq`). Starts nothing. */
+export async function rewriteCq(text: string): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('start_cq', { dir: null, text, rewrite: true })
+}
+
+/** The CQ word Tx6 carries (the dock's CQ chip, or a Tx6 edit finished), WSJT-X's `m_CQtype`; null
+ *  for a plain CQ (`Engine::set_cq_type`). Starts nothing: a station calling CQ keys the word at
+ *  its next over, and one in a contact returns to CQ with it. Refused, with the reason, for a
+ *  word the packer does not take and for a nonstandard call. */
+export async function setCqType(dir: string | null): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_cq_type', { dir })
 }
 
 /** The Operate strip's Call CQ on this computer (`Engine::start_running_with_cq`), and the Tx6 row's
  * while a contest runs (`snap.contestCq`, `snap.contestCqTyped`). `dir` is the direction of the CQ
  * typed in Tx6, which the contest's Running calls where WSJT-X has no activity for the contest
- * (`snap.contestCqTyped`); null for a plain CQ. Outside a contest the row, and the Remote page
- * always, call `startCq`, which sends the CQ they show. */
-export async function startRunning(dir: string | null = null): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('start_running', { dir })
+ * (`snap.contestCqTyped`); null for a plain CQ. `text` = the Tx6 row's text, which Call CQ calls as
+ * typed, as WSJT-X's Call CQ keys its Tx6 (`Engine::start_running_as_typed`); it stands in for `dir`.
+ * Outside a contest the row, and the Remote page always, call `startCq`, which sends the CQ they
+ * show. */
+export async function startRunning(dir: string | null = null, text?: string): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('start_running', { dir, text })
 }
 
 /** The Operate strip's S&P on this computer (`Engine::start_search_and_pounce`). The Remote page's
@@ -2816,8 +2834,10 @@ export async function clearQrzLogbookKey(): Promise<void> {
 /** Validate the QRZ Logbook API key with a real STATUS round-trip (no insert).
  * Resolves to a human summary ("KD9TAW (My Logbook) — 1234 QSOs…") or rejects
  * with the failure reason. */
-export async function qrzTestConnection(): Promise<string> {
-  return invoke<string>('qrz_test_connection', {})
+export async function qrzTestConnection(profile?: string): Promise<string> {
+  // #503: `profile` tests the key that station profile uploads with (its own, else the
+  // station-wide one); absent, the key in use now.
+  return invoke<string>('qrz_test_connection', profile ? { profile } : {})
 }
 
 /** Sign in to LoTW with the stored website login and read a report of no records (never an
@@ -3958,6 +3978,17 @@ export async function removeStationProfile(id: string): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('remove_station_profile', { id })
 }
 
+/** #503: store (or, if empty, clear) a station profile's own QRZ Logbook API key in the system
+ *  keychain. Write-only, and never part of the profile itself. */
+export async function setStationProfileQrzKey(id: string, key: string): Promise<void> {
+  await invoke<void>('set_station_profile_qrz_key', { id, key })
+}
+
+/** #503: whether a station profile has its own QRZ Logbook key stored (yes or no, nothing of it). */
+export async function stationProfileQrzKeyStored(id: string): Promise<boolean> {
+  return invoke<boolean>('station_profile_qrz_key_stored', { id })
+}
+
 /** The first-run wizard's experience answer (also Settings ▸ Station) — the ONE writer of
  * `experienceLevel` (a settings save keeps the live value, as for `setRadioSwitchPolicy`). */
 export async function setExperienceLevel(level: ExperienceLevel): Promise<AppSnapshot> {
@@ -4074,6 +4105,10 @@ export interface RadioProfilePatch {
    * on every edit of the rig form. A default on the backend hides drift instead of catching it,
    * which is why the guard below now reads this interface directly. */
   icomDataMode: number
+  /** THIS radio's CI-V address where it was changed on the radio (#528), as typed: '' = the
+   * model's own. No serde default on the Rust patch, so a form that dropped it fails the Save
+   * loudly rather than quietly clearing the address. */
+  civAddr: string
   /** "Transmit audio source (CAT PTT)" for THIS radio (#381): 'front' keys as every release has
    * (`T 1`), 'rear' keys the DATA input (`T 3`). Rust defaults it for an old settings file but NOT
    * on the patch, so a form that dropped it would fail the Save loudly rather than quietly put a

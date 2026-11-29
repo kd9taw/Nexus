@@ -94,7 +94,7 @@ export const PLAN_RETRY_MS = 30_000
  *  first answer for the call on screen is on its way, so a US station never flashes Region 1 lines.
  *  A FAILED READ is not an answer: it draws the IARU lines for now and asks again every PLAN_RETRY_MS
  *  until the engine answers; an answer is final for its call. */
-function useStationPlanLines(): PlanLines | null {
+export function useStationPlanLines(): PlanLines | null {
   const call = (useShellChrome()?.mycall ?? '').trim().toUpperCase()
   const [got, setGot] = useState<{ call: string; lines: PlanLines } | null>(null)
   useEffect(() => {

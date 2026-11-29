@@ -32,6 +32,7 @@ import {
   setIotaListOn,
   subscribeIotaGroups,
 } from '../features/iotaGroups'
+import { displayUtcDay } from '../features/dateFormat'
 
 /** Read the station's list once and re-render when it changes. */
 export function useIotaGroups(): number {
@@ -363,8 +364,8 @@ export function IotaCell({ reference }: { reference: string | null | undefined }
   )
 }
 
-/** A Unix time as its UTC day, `2026-10-29`. */
-const isoDay = (secs: number) => new Date(secs * 1000).toISOString().slice(0, 10)
+/** A Unix time as its UTC day, `2026-10-29` (or in the operator's date format). */
+const isoDay = (secs: number) => displayUtcDay(new Date(secs * 1000))
 
 /**
  * Settings ▸ Logbook ▸ IOTA island list: on (the default) shows names from the copy that shipped with

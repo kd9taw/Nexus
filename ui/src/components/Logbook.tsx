@@ -134,6 +134,7 @@ import { callCardTrigger, qrzPageOf } from './CallCard'
 import { IotaCell, IotaIslandPick, IotaPrefillSource, IotaReferenceNote, useIotaIslandPick, useIotaPrefill } from './Iota'
 import { IOTA_ISLAND_TAG, normalizeIota, withIotaIsland } from '../features/iotaGroups'
 import type { FieldEdit, QrzCorrectResult, QsoEdit, RowAnswer, RowRef } from '../api'
+import { displayUtcDay } from '../features/dateFormat'
 
 interface Props {
   /** Default band / freq / mode for new manual entries (from the radio). */
@@ -236,6 +237,10 @@ function groupLabel(g: LogGroup): string {
  *  panel's edges, borders and the gap between table and card take, in the app's own px. */
 const DOCK_MIN_REM = 18
 const DOCK_EDGES_PX = 56
+/** The FULL contact card's least width in the dock, in rem (its boxes three to a row). Where the window holds the
+ *  table at its useful width and this, the dock is the full card (one click reads and corrects a contact, nothing
+ *  opens over the window); between the two least widths it is the short reading card with its Open card button. */
+export const DOCK_CARD_MIN_REM = 34
 
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
@@ -531,6 +536,9 @@ export function Logbook({
   // full card a double-click.
   const tableUsefulPx = logTableUsefulPx(cols, colChoice)
   const dockShown = !narrowWindow && windowPx !== null && windowPx >= tableUsefulPx + DOCK_MIN_REM * remPx + DOCK_EDGES_PX
+  // …and the dock is the FULL card where the window holds that too. Nothing here is stored: it is the window's
+  // width, read again on every resize.
+  const dockFull = dockShown && windowPx !== null && windowPx >= tableUsefulPx + DOCK_CARD_MIN_REM * remPx + DOCK_EDGES_PX
   const changeColumns = (next: LogColumnsSaved) => {
     setMadeColumns(next)
     onColumnsChange?.(next)
@@ -613,6 +621,18 @@ export function Logbook({
   // THE DOCKED CARD (LogContactDock): the contact last focused in the table — by a click or the keys —
   // read whole beside it wherever the window has room for both (`dockShown`, below).
   const [docked, setDocked] = useState<{ q: LoggedQso; key: string; ref: RowRef | null } | null>(null)
+  // THE FULL CARD IN THE DOCK (`dockFull`): the card says while it holds unsaved typing, and the dock moves to
+  // another contact only once the operator has said what becomes of it. `dockAsk` is the contact being asked
+  // about (one question at a time); `dockKept` the one the operator said no for, so the focus coming back to its
+  // row when the question closes does not ask again (that one return, and no more).
+  const dockDirty = useRef(false)
+  const dockAsk = useRef<string | null>(null)
+  const dockKept = useRef<string | null>(null)
+  const dockEl = useRef<HTMLDivElement>(null)
+  const onDockDirty = useCallback((dirty: boolean) => {
+    dockDirty.current = dirty
+    if (!dirty) dockKept.current = null
+  }, [])
   const editingKey = editing?.key ?? null
   // Column sort — the order the engine cuts the list's pages in (`features/logQuery`). Default
   // newest-first (the log's own order is oldest-first, which the test user disliked).
@@ -1669,6 +1689,54 @@ export function Logbook({
   /** The docked contact as the list now has it (an edit or a confirmation shows at once), else as it
    *  was last drawn. */
   const dockedNow = docked && (virtualRows.map((v) => rowAt(v.index)).find((r) => r?.key === docked.key) ?? docked)
+  /** Show `next` in the dock. With unsaved typing on the full card, only once the operator says to drop it. */
+  const dockTo = (next: { q: LoggedQso; key: string; ref: RowRef | null }) => {
+    if (!dockFull || !dockDirty.current || !docked || docked.key === next.key) {
+      setDocked(next)
+      return
+    }
+    if (dockAsk.current !== null) return
+    if (dockKept.current === next.key) {
+      dockKept.current = null
+      return
+    }
+    dockAsk.current = next.key
+    void confirmDialog({
+      title: t('contactCard.discard.title', { call: docked.q.call }),
+      body: t('contactCard.discard.body'),
+      confirmLabel: t('contactCard.discard.confirm'),
+      cancelLabel: t('contactCard.discard.keep'),
+    }).then((drop) => {
+      dockAsk.current = null
+      if (!alive.current) return
+      if (drop) {
+        dockDirty.current = false
+        setDocked(next)
+      } else dockKept.current = next.key
+    })
+  }
+  /** The docked card's own contact read again (after its save, or an Undo in its History), or another of the
+   *  call's contacts shown on it. */
+  const dockRead = (id: string) => {
+    void keyedRow(id)
+      .catch(() => null)
+      .then((found) => {
+        if (!alive.current || !found) return
+        dockDirty.current = false
+        setDocked({ q: found.row, key: id, ref: { id, editKey: found.editKey } })
+      })
+  }
+  /** The row's card: on a window that docks the full card, the keyboard goes to it; elsewhere it opens over the
+   *  window, as it always has. */
+  const viewCard = (row: { q: LoggedQso; key: string; ref: RowRef | null }) => {
+    if (!dockFull) {
+      setCard({ row: row.q, ref: row.ref })
+      return
+    }
+    dockTo(row)
+    // Once the card is drawn for this contact: its first box, without scrolling the page under it.
+    requestAnimationFrame(() => dockEl.current?.querySelector<HTMLElement>('.contact-card input:not([readonly])')?.focus({ preventScroll: true }))
+  }
   /** Put the keyboard on row `index`: seen whole, then focused once drawn (the effect below). */
   const moveFocus = (index: number) => {
     const el = scrollRef.current
@@ -1738,7 +1806,7 @@ export function Logbook({
       } else {
         // Enter opens the row's contact card, as a double-click does; its pencil still opens the
         // edit form.
-        setCard({ row: row.q, ref: row.ref })
+        viewCard(row)
       }
     }
   }
@@ -3612,8 +3680,8 @@ export function Logbook({
                     case 'date':
                       return (
                         <>
-                          <span className="log-cell mono log-date" title={utcDate(q.whenUnix)}>
-                            {utcDate(q.whenUnix)}
+                          <span className="log-cell mono log-date" title={displayUtcDay(new Date(q.whenUnix * 1000))}>
+                            {displayUtcDay(new Date(q.whenUnix * 1000))}
                           </span>
                         </>
                       )
@@ -3849,7 +3917,7 @@ export function Logbook({
                     // callsign selectable so it can still be copied, and is the idiom this app
                     // already uses in the decoded text (#262). The row title carries it,
                     // because the affordance is otherwise invisible.
-                    onDoubleClick={() => setCard({ row: q, ref })}
+                    onDoubleClick={() => viewCard({ q, key, ref })}
                     // Ctrl/⌘-click picks the row for "Export selected", Shift-click a run — on the
                     // row itself, never through one of its controls, nor through its ⋯ menu (portaled
                     // out of the row, but React still bubbles its clicks here).
@@ -3873,7 +3941,7 @@ export function Logbook({
                     tabIndex={key === tabStop ? 0 : -1}
                     onFocus={() => {
                       setFocusKey(key)
-                      setDocked({ q, key, ref })
+                      dockTo({ q, key, ref })
                     }}
                     {...callMenu.on(key, q.call, { band: q.band })}
                     ref={rowVirtualizer.measureElement}
@@ -3899,7 +3967,22 @@ export function Logbook({
           )}
         </div>
       </div>
-      {dockShown && (
+      {dockFull && dockedNow ? (
+        // The full card, in the dock: one click on a contact reads and corrects it, with nothing over the window.
+        <div className="log-dock-host" ref={dockEl}>
+          <ContactCard
+            docked
+            open={{ row: dockedNow.q, ref: dockedNow.ref }}
+            onClose={() => {}}
+            onSwitch={dockRead}
+            save={saveEdit}
+            onChanged={load}
+            onReload={dockRead}
+            logTick={logTick}
+            onDirty={onDockDirty}
+          />
+        </div>
+      ) : dockShown && (
         <LogContactDock
           q={dockedNow?.q ?? null}
           onOpen={() => dockedNow && setCard({ row: dockedNow.q, ref: dockedNow.ref })}

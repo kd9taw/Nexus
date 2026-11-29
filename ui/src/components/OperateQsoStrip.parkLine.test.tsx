@@ -67,9 +67,9 @@ const rest = () => strip().style.getPropertyValue('--cockpit-ftstrip-rest')
  *  1366×768 at 175 %, Chrome). */
 const exact = (layoutPx: number) => `${Math.round(layoutPx * 100) / 100}px`
 /** The strip in its shell, as OperateCockpit draws it (the shell is what the scroll padding goes on). */
-function InShell({ tier = null }: { tier?: BoardTier | null }) {
+function InShell({ tier = null, padBottom }: { tier?: BoardTier | null; padBottom?: string }) {
   const inner = (
-    <main className="layout single operate-cockpit">
+    <main className="layout single operate-cockpit" style={padBottom ? { paddingBottom: padBottom } : undefined}>
       <Strip />
     </main>
   )
@@ -112,6 +112,14 @@ describe("FT's strip parks only its first line, the line with Stop TX", () => {
     const shell = document.querySelector<HTMLElement>('main')!
     const reach = (LINE_BOTTOM - STRIP.top) / ZOOM
     expect(shell.style.getPropertyValue('--cockpit-ftstrip-park-h'), 'what parks is not cleared by a focus').toBe(`${Math.ceil(reach * ZOOM)}px`)
+  })
+
+  it('…and the shell’s own bottom padding under it, where the sticky line parks, so the last controls above it scroll clear', () => {
+    stub()
+    render(<InShell padBottom="12px" />)
+    const shell = document.querySelector<HTMLElement>('main')!
+    const reach = (LINE_BOTTOM - STRIP.top) / ZOOM
+    expect(shell.style.getPropertyValue('--cockpit-ftstrip-park-h'), 'the parked line stands the padding above the foot').toBe(`${Math.ceil((reach + 12) * ZOOM)}px`)
   })
 
   it('where the note cell stands on a line under Stop TX’s (xs), that line parks too where both fit the scrollport', () => {
