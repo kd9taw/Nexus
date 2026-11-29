@@ -17132,13 +17132,17 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
   background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev));
 }
+/* The head WRAPS: a card column can be narrower than the name, the badge and the three buttons on one line (360 px
+   at lg beside the status column, about 375 drawn at 1920×1080, where the line ran 48 px past the card). The name
+   keeps a basis of its own, so the buttons wrap under it before it shrinks to nothing. */
 .radio-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 .radio-name-input {
-  flex: 1 1 auto;
+  flex: 1 1 10em;
   min-width: 0;
 }
 .radio-active-badge {

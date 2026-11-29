@@ -417,6 +417,15 @@ describe('what the width reaches inside Settings', () => {
     expect(shrunk, 'the roster is rows — capping it would waste the width the rows want').toEqual([])
   })
 
+  it('lets a radio card head wrap, so its buttons never push past a narrow card column', () => {
+    // The cards stand in columns of 360 px at lg beside the status column (about 375 px drawn at 1920×1080), and a radio
+    // card's head is the name, the badge and three buttons: on one unbreakable line it ran 48 px past the card and the
+    // Radios section scrolled sideways (radioswitch probe). The head wraps; the name keeps a usable basis of its own.
+    const head = at('lg').rosterName.parentElement!
+    expect(applied(head, 'flex-wrap'), 'the radio card head is one unbreakable line').toBe('wrap')
+    expect(applied(at('lg').rosterName, 'flex'), 'the name has no basis, so it shrinks to nothing before anything wraps').toBe('1 1 10em')
+  })
+
   it('none of the caps are live below the widening', () => {
     // The whole safety argument in one assertion: at xs/sm every one of these boxes must
     // resolve to the initial value, i.e. the layout that shipped.
