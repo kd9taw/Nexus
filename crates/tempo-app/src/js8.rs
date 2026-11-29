@@ -751,7 +751,7 @@ impl Engine {
             "js8",
             &format!(
                 "{call} heartbeats more often than every 55 minutes: added to \"Never acknowledge \
-                 heartbeats from these callsigns\" (Settings ▸ Digital ▸ JS8)"
+                 heartbeats from these callsigns\" (Settings ▸ JS8)"
             ),
         );
         let deny = &mut self.settings.js8_hb_ack_deny;

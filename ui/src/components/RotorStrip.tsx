@@ -1,4 +1,4 @@
-// A one-line rotator strip for a cockpit header — the live azimuth at a glance
+// A one-line rotator strip for a cockpit header — the live azimuth at a glance, on the compass dial (CompassDial's compact face),
 // plus an instant STOP, sized to sit inline beside the mode/TX badges. It carries
 // its own rotctld poll (readRotator every 2 s, same cadence as RotorPane) and,
 // per the rotor-pane honesty rule, renders NOTHING when no rotator answers: a
@@ -29,6 +29,7 @@ import { magneticDeg } from '../grid'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { pollSingleFlight } from '../singleFlight'
+import { CompassDial } from '../features/widgets/radio/CompassDial'
 
 /** The strip's annunciator plates — what the chip is, in the shortest form that fits a cockpit
  *  header bar. Instrument marks rather than sentences (the CwCockpit `SPLIT ▲` / `REC` class),
@@ -52,11 +53,12 @@ export interface RotorStripProps {
    * the rotator's model/port instead of a tooltip naming where to go looking; without one
    * (a host that cannot navigate) the chip stays the plain indicator it has always been. */
   onOpenSettings?: (target: string) => void
+  /** The compass dial's size in px (a strip with a taller line draws it larger). */
+  dialSize?: number
 }
 
 // Sized for operating distance (operator: the 16 px original was "super small").
 const GLYPH = 22
-const C = GLYPH / 2
 
 // Neutral inline chip — inherits the header's text colour so it reads correctly
 // in every cockpit bar (and in both themes) without a bespoke CSS class.
@@ -73,7 +75,7 @@ const chipStyle: CSSProperties = {
   cursor: 'pointer',
 }
 
-export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSettings }: RotorStripProps) {
+export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSettings, dialSize = GLYPH }: RotorStripProps) {
   // null = never read (no rotator / daemon down) → the strip hides itself.
   const [az, setAz] = useState<number | null>(null)
   const [declination, setDeclination] = useState<number | null>(null)
@@ -360,14 +362,8 @@ export function RotorStrip({ active = true, targetCall, onPointAt, onOpenSetting
       >
         {ROTOR_PLATE}
       </span>
-      {/* Live azimuth needle — north-up, rotated clockwise by the true bearing. */}
-      <svg width={GLYPH} height={GLYPH} viewBox={`0 0 ${GLYPH} ${GLYPH}`} aria-hidden style={{ flex: '0 0 auto' }}>
-        <circle cx={C} cy={C} r={C - 1} fill="none" stroke="currentColor" strokeOpacity={0.3} />
-        <g transform={`rotate(${deg} ${C} ${C})`}>
-          <line x1={C} y1={C} x2={C} y2={2} stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
-          <circle cx={C} cy={2} r={1.4} fill="currentColor" />
-        </g>
-      </svg>
+      {/* Live azimuth on the compass dial — north-up, the needle and the beam's wedge on the true bearing. */}
+      <CompassDial size="compact" azDeg={deg} px={dialSize} />
       <span className="mono" style={{ fontSize: '0.95em', fontWeight: 600, whiteSpace: 'nowrap' }}>
         {deg}°T{mag != null && ` (${mag}°M)`}
       </span>

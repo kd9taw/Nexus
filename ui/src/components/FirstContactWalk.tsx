@@ -14,7 +14,7 @@ import { useFocusReturn } from '../focusReturn'
 
 /** The TX strip's button names, exactly as the FT8 screen shows them (`OperateQsoStrip.tsx`). */
 const TX_BUTTONS = { txOff: 'TX Off', txOn: 'TX On', stop: 'Stop TX' } as const
-/** The Settings switch the answer line names when it is off, as Settings ▸ Digital labels it. */
+/** The Settings switch the answer line names when it is off, as Settings ▸ FT8 / FT4 labels it. */
 const DOUBLE_CLICK_SETTING = 'Double-click arms TX'
 
 /** `doubleClickSetsTx`: the station's "Double-click arms TX" setting (absent = on, its default).

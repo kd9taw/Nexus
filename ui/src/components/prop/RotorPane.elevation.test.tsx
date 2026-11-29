@@ -175,12 +175,13 @@ describe('■ STOP ends every move the pane shows (operator, 2026-09-29: "the �
     type(bearingBox(), '200')
     type(elBox()!, '30')
     await waitFor(() => expect(onTheirWay()).toEqual(['→ 200°', '→ EL 30°']))
-    expect(container.querySelector('.rotor-needle.target')).not.toBeNull()
+    // The compass's dashed commanded needle, at the bearing sent.
+    expect(container.querySelector('.rw-compass-commanded')?.getAttribute('data-deg')).toBe('200')
     fireEvent.click(screen.getByRole('button', { name: /stop/i }))
     await waitFor(() => expect(api.stopRotator).toHaveBeenCalledTimes(1))
     // The mast is heading nowhere now: it is not "on its way" to where it was sent before.
     await waitFor(() => expect(onTheirWay()).toEqual([]))
-    expect(container.querySelector('.rotor-needle.target')).toBeNull()
+    expect(container.querySelector('.rw-compass-commanded')).toBeNull()
   })
 
   it('an azimuth-only rotator\'s → bearing clears the same way', async () => {
@@ -202,5 +203,6 @@ describe('■ STOP ends every move the pane shows (operator, 2026-09-29: "the �
     fireEvent.click(screen.getByRole('button', { name: /stop/i }))
     await waitFor(() => expect(toast.pushToast).toHaveBeenCalled())
     expect(onTheirWay()).toEqual(['→ 200°'])
+    expect(document.querySelector('.rw-compass-commanded')?.getAttribute('data-deg')).toBe('200')
   })
 })

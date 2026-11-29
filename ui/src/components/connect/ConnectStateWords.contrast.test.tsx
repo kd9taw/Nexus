@@ -767,9 +767,10 @@ describe('every state-coloured word on Connect reads in every light theme', () =
   const ACCENT_INVENTORY = [
     '.mini-spectrum-src', '.opening-note', '.sat-when', 'strong',
     // The board in the Spots box (its screen's own palette).
-    '.np-filter-toggle.active', '.np-th.active',
+    '.np-th.active',
   ].sort()
-  // Of the boards' accent words, the Spots board's Filter toggle and sorted heading read as they are. The POTA/SOTA
+  // Of the boards' accent words, the Spots board's sorted heading reads as it is (its Filter toggle, pressed, is a
+  // selected control now and letters in the ink like every other one: tokens/selection.test.ts). The POTA/SOTA
   // board's HUNT, NEW PARK and park reference no longer letter in the accent in dark (2026-10-03), so they are not here
   // at all: PotaSotaView.contrast.test.tsx holds them on every screen that shows the board, and NEW PARK's light look is
   // held with BAND OPEN by the badges' test above too.

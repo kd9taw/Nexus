@@ -39,8 +39,8 @@
 // Its CONTROL, per form (`&islandcontrol=1`, 1366×768 at 175 %): the picker's containment taken away, so the select
 // is as wide as its longest option again; it must come back RED.
 //
-// THE PROMPT TO LOG'S PROP MODE, on probe/sizes.mjs's representative screens (CORE) at the app's 100 %, the floor
-// screen unscaled at the app's 100 % and 175 %, and 4K at 200 % at the app's 175 %: the picker takes the grid's whole row and its box holds its longest name
+// THE PROMPT TO LOG'S PROP MODE, on probe/sizes.mjs's safety screens (SAFETY_CORE) at the app's 100 %, the floor
+// screen at the app's 175 %, and 4K at 200 % at the app's 175 %: the picker takes the grid's whole row and its box holds its longest name
 // ("Non-satellite repeater or transponder") in its own font, the prompt and the page do not scroll sideways, Log and
 // Discard are in view and on top as the prompt opens, with no scroll (the row it adds once put them below the capped
 // card's fold at 175 %), and Log is in the window and on top. In one column the box held ~125 px of a 229 px name — red on that layout.
@@ -52,12 +52,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, LAPTOP, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { FHD, LAPTOP, SAFETY_CORE, QHD, UHD_200, UW5K, UWQHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** [window (probe/sizes.mjs), the size class it must come out as]. 700×800 is below any supported screen — the xs
  *  layout lives only in a window dragged that small (no supported screen reaches xs at the app's 100 %). */
-const SIZES = [[offMatrix(700, 800), 'xs'], [QHD, 'xl']]
+const SIZES = [[offMatrix(700, 800), 'xs'], [QHD, 'xl'], [UWQHD, 'xxl'], [UW5K, 'xxxl']]
 // STOPABOVE_LOCALE=it runs every case with the page in that language (`&lang=` on each page).
 const LANG_Q = process.env.STOPABOVE_LOCALE ? `lang=${process.env.STOPABOVE_LOCALE}&` : ''
 /** [overlay, how to tell it is open]. */
@@ -68,9 +68,11 @@ const OVERLAYS = [
   ['radiopicker', `document.querySelector('.radio-picker-overlay') != null`],
   ['scrim', `document.querySelector('.logconfirm-backdrop .logconfirm') != null`],
   ['bandmenu', `document.querySelector('[role="menu"]') != null`],
+  // The global bar's folded NOW chips, opened from its Now button: a panel under the bar, over the row.
+  ['nowpanel', `document.querySelector('.shell-now-panel') != null`],
 ]
 const NO_LAYER = '.stop-layer { display: none !important }'
-const STOP = '.topbar .op-btn.stop'
+const STOP = '.shell-row .op-btn.stop'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const BOX = `(() => {
@@ -148,9 +150,28 @@ async function run([win], [overlay, isOpen], control) {
     await call('Page.navigate', { url: `${origin}/probe/stopabove.html?${LANG_Q}overlay=${overlay}` })
     if (!(await until(`document.documentElement.getAttribute('data-viewport') && ${BOX}`))) return { error: 'the page never drew Stop TX' }
     const vp = await evaluate(`document.documentElement.getAttribute('data-viewport')`)
+    // The bar settles its fit a frame or two after it draws (and again when the fonts land): a button of the bar
+    // is read until it stands still, so the click lands on it.
+    const standing = async (sel) => {
+      const where = `(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return null; const q = b.getBoundingClientRect(); return [Math.round(q.left + q.width / 2), Math.round(q.top + q.height / 2)] })()`
+      let at = await evaluate(where)
+      for (let i = 0; i < 20; i++) {
+        await sleep(200)
+        const again = await evaluate(where)
+        if (JSON.stringify(again) === JSON.stringify(at)) break
+        at = again
+      }
+      return at
+    }
     if (overlay === 'bandmenu') {
-      const at = await evaluate(`(() => { const b = document.querySelector('.topbar button.freq-channel'); if (!b) return null; const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
+      const at = await standing('.shell-bar button.freq-channel')
       if (!at) return { vp, error: 'no band pill' }
+      await click(at)
+    }
+    if (overlay === 'nowpanel') {
+      const at = await standing('.shell-bar .shell-now-btn')
+      // A bar wide enough to hold every chip has no Now button, and so no panel to open.
+      if (!at) return { vp, skipped: 'the NOW chips are not folded at this size' }
       await click(at)
     }
     if (!(await until(isOpen, 30))) return { vp, error: 'the overlay never opened' }
@@ -450,11 +471,10 @@ async function measurePropMode({ size, zoom }) {
   }
 }
 
-/** The representative screens (probe/sizes.mjs CORE: the floor, a mid laptop, 1080p, 1440p, 4K at 200 %) at the app's
- *  100 %, plus the floor screen unscaled at the app's 100 % and 175 %, and 4K at 200 % at the app's 175 %. */
+/** The safety screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, the floor screen unscaled, a mid laptop, 1080p,
+ *  1440p, 4K at 200 %) at the app's 100 %, plus the floor screen at the app's 175 %, and 4K at 200 % at the app's 175 %. */
 const PROPMODE_SIZES = [
-  ...CORE.map((size) => ({ size, zoom: 1 })),
-  { size: LAPTOP, zoom: 1 },
+  ...SAFETY_CORE.map((size) => ({ size, zoom: 1 })),
   { size: LAPTOP, zoom: 1.75 },
   { size: UHD_200, zoom: 1.75 },
 ]
@@ -557,11 +577,13 @@ try {
       code = code || 1
     }
   }
+  const skippedNow = []
   for (const size of SIZES) {
     for (const ov of OVERLAYS) {
       const tag = `${size[0].name} ${ov[0]}`
       const r = await run(size, ov, false)
       console.log(`stopabove-probe: ${tag}: ${JSON.stringify(r)}`)
+      if (r.skipped) { skippedNow.push(size[0].name); continue }
       if (r.error) {
         console.error(`stopabove-probe: at ${tag} ${r.error}`)
         code = r.error === 'the page never drew Stop TX' ? 2 : code || 1
@@ -578,7 +600,7 @@ try {
       // mirror: the click is Stop TX's own, and the menu closes and lets it through (MenuParts.tsx), as it should.
       if (r.mirror && !r.stillOpen) red.push('the overlay closed')
       if (r.mirror && r.focusAfter !== r.focusBefore) red.push(`the keyboard moved: ${r.focusBefore} → ${r.focusAfter}`)
-      if (!r.mirror && ov[0] !== 'bandmenu') red.push('no mirror under an overlay that covers the window')
+      if (!r.mirror && ov[0] !== 'bandmenu' && ov[0] !== 'nowpanel') red.push('no mirror under an overlay that covers the window')
       if (r.mirror) {
         if (r.tapHalts !== 1) red.push(`one tap on the mirror stopped ${r.tapHalts} times, not once`)
         if (r.mirrorExposed !== 0) red.push(`${r.mirrorExposed} node(s) of the mirror are exposed to screen readers`)
@@ -599,6 +621,10 @@ try {
         code = code || 1
       }
     }
+  }
+  if (skippedNow.length === SIZES.length) {
+    console.error('stopabove-probe: the NOW panel was opened at no size (the chips never folded): its case did not run')
+    code = code || 1
   }
   if (ran === 0) {
     console.error('stopabove-probe: no case ran')

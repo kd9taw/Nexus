@@ -121,7 +121,7 @@ async function renderAdvanced(radio: typeof FLEX_SERIAL) {
     />,
   )
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-  await screen.findByText('Advanced')
+  await screen.findByText('Advanced', { selector: '.settings-group-toggle' })
   const group = document.getElementById('settings-rig-advanced')
   expect(group, 'the Rig & CAT Advanced group renders').not.toBeNull()
   fireEvent.click(group!.querySelector('button.settings-group-toggle')!)

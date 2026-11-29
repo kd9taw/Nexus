@@ -10,7 +10,7 @@ import { useEscStop } from '../useEscStop'
 // Nothing that stops or keys a transmission is in this file: Operate's stop line is Stop TX
 // and Tune in `OperateQsoStrip.tsx` (both deferred, see that file's header) plus the Esc
 // binding below, which is a keyboard handler with no string of its own.
-import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { contestName, contestShortName } from '../fdEvent'
 import { engagedInQso } from '../alerts'
@@ -21,37 +21,22 @@ import type {
   NeedAlert,
   NeedTag,
   PointedAt,
-  QrzLookup,
   Settings,
   SourceKind,
   Tier,
 } from '../types'
 import { isRxOnly, isBeacon } from '../types'
 import type { NeedBandScopes } from '../features/needs'
-import { bandKey, modeKey } from '../features/callHistory'
-import { potaDupe } from '../features/potaActivation'
-import { lookupCall, sameCall } from '../callsign'
-import { emptyAnswer } from '../features/logAnswers'
-import { useLogAnswer } from '../features/logSource'
-import { contestDupe } from '../features/contestDupe'
+import { lookupCall } from '../callsign'
 import { bandLabelForMhz } from '../band'
-import {
-  cqTypeFromTx6,
-  cqWithType,
-  genStdMessages,
-  snrForCall,
-  stdMessageList,
-  toggleIgnored,
-  txRowIndex,
-} from '../txMessages'
+import { toggleIgnored } from '../txMessages'
 import { atuBypass, atuTune, closePanelWindow, openPanelWindow, getSettings, notifyErase, setSettings, setMsk144Period, type FdRulesetDto } from '../api'
 import { WSPR_WATERFALL_WINDOW } from '../waterfall'
 import { ftOverlay } from '../spectrum/overlays'
-import { FdAdvisories } from './FdAdvisories'
-import { clearDxCall, setDxBox, pointRotatorAtCall, redecode, rewriteCq, startCq, startRunning, startSearchAndPounce, startQsoRecording, stopQsoRecording } from '../api'
+import { noCreditNote } from './FdAdvisories'
+import { pointRotatorAtCall, redecode, startRunning, startSearchAndPounce, startQsoRecording, stopQsoRecording } from '../api'
 import { setDecodeDepth } from '../api'
 import { setSkipTx1 as setSkipTx1Cmd } from '../api'
-import { qrzLookup, resolveEntity } from '../api'
 import { pushToast, withErrorToast } from '../toast'
 import { SplitControl } from './SplitControl'
 import { RotorStrip } from './RotorStrip'
@@ -66,14 +51,14 @@ import { TX_SPLIT_MAX, TX_SPLIT_MIN, WATERFALL_SPLIT_MIN } from '../features/pan
 import { buildHighlightMap, OperateDecodes } from './OperateDecodes'
 import { DecodeHistory, type DecodeSort } from '../decodeHistory'
 import { OperateQsoStrip } from './OperateQsoStrip'
-import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMetersCell, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { SpotDialog } from './SpotDialog'
 import { DEFAULT_ROSTER_SORT, OperateRoster, type RosterSort } from './OperateRoster'
-import { RecallPanel } from './RecallPanel'
+import { OperateRecall } from './OperateRecall'
 import { CallStatsFrame } from './CallStatsPane'
 import { RecentQsosFrame } from './RecentQsosPane'
 import { TxPanel } from './TxPanel'
+import { useFtTxMachine } from './useFtTxMachine'
 import { CockpitHeader } from './CockpitHeader'
 import { PanelsMenu } from './PanelsMenu'
 import { ArrangePanes } from './panes/ArrangePanes'
@@ -113,6 +98,19 @@ import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { FrequencyControl } from './FrequencyControl'
 import { TuningStrip } from './TuningStrip'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
+import { eraseTarget, ftKeyAction, type FtKeyAction } from './ftKeys'
+import { tx4AfterKey } from './tx4Final'
+import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
+import { useSignalHighlights } from '../features/signalHighlights'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
+import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
+import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
+import { FtDock } from './FtDock'
+import { FtBoardTools, FtFrameStrip, FtPower, useFtHeadFill, withHeadFill } from './ftScreen'
 
 interface Props {
   /** Configured companion UDP listen address (Settings) — shown instead of a
@@ -128,6 +126,8 @@ interface Props {
    *  needs both; the pop-out passes neither switch nor screen, and draws none. */
   fdEvent?: string
   onOpenContest?: () => void
+  /** Open the Needed section (Hunt ▸ Needed): the Board button of the frame's Needed on this band. Absent: no button. */
+  onOpenNeeded?: () => void
   /** Calls of DXpeditions that are ON THE AIR NOW and announced SuperFox (the propagation
    * snapshot's workable-now cards, `ft8Mode === 'SuperFox'`). Nexus does not decode SuperFox
    * in this version, so the header names them beside the Hound button — an operator has to
@@ -187,6 +187,8 @@ interface Props {
   onSnap?: (s: AppSnapshot) => void
   /** Roger the final with RRR instead of RR73 (Settings preferRrr). */
   preferRrr?: boolean
+  /** Saves Settings preferRrr (the board frame's Alt+R / Ctrl+R: Tx4 RR73 / RRR, components/tx4Final). */
+  onSetPreferRrr?: (on: boolean) => void
   /** Bumps when a QSO was logged with "Clear DX call after logging" on — the
    * panel's DX fields wipe (stock WSJT-X option). */
   dxClearTick?: number
@@ -241,6 +243,12 @@ interface Props {
    *  rail. Absent ⇒ no box is drawn or offered, whatever the record says (Phone's rule): the hosted
    *  Remote page and the pop-out lend none. */
   boxes?: BoxSource
+  /** Draw the FT screen in its board frame: the radio line and the waterfall in the head, the strip, the
+   *  board's feeds, and the dock with Tx1–Tx6 and the log box (the main window's FT screen). Absent: the
+   *  cockpit as it stood before the frame (the pop-out window), whose Classic layout draws the Tx messages
+   *  pane. The two forms never draw together: the frame draws the dock and no Tx messages pane, the
+   *  cockpit the pane and no dock. */
+  framed?: boolean
 }
 
 /** Mode chips, in the order the cockpit presents them (popular modes first). */
@@ -322,6 +330,7 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   bandActivity: t('operate.panel.bandActivity'),
   callRoster: t('operate.panel.callRoster'),
   rxfreq: t('operate.panel.rxfreq'),
+  neededBand: t('neededBand.title'),
   txmsgs: t('operate.panel.txmsgs'),
   stations: t('operate.panel.stations'),
   txmeters: t('operate.panel.txmeters'),
@@ -437,6 +446,7 @@ export function OperateCockpit({
   onSetHoldTxFreq,
   onSnap,
   preferRrr = false,
+  onSetPreferRrr,
   dxClearTick = 0,
   qsoMacros = NO_MACROS,
   roster,
@@ -456,10 +466,12 @@ export function OperateCockpit({
   fdRuleset = null,
   fdEvent = '',
   onOpenContest,
+  onOpenNeeded,
   superFoxCalls = NO_CALLS,
   onOpenSettings,
   wheelSensitivity,
   boxes,
+  framed = false,
 }: Props) {
   // The waterfall strip its height divider sizes: the divider sets its CSS var on the strip's
   // parent (.cockpit-body, a box-less `.cockpit-flat` wrapper) and measures the range the layout
@@ -613,8 +625,10 @@ export function OperateCockpit({
   }
 
   // --- DXpedition special-op selector ---
-  // Fetch once on mount (lightweight — just reads the one field). After the
-  // operator picks a chip we patch specialOp + save, then update local state.
+  // Fetched on mount and again whenever the screen is shown or hidden (lightweight — just reads the one field), so a
+  // change made in Settings meanwhile is the one shown. After the operator picks a chip we patch specialOp + save,
+  // then update local state. In the board frame this is the ONE Hound state: the radio line's Hound control is
+  // handed it and `handleSpecialOp` (FtFrameActions), so the strip's HOUND badge follows a toggle made there.
   const [specialOp, setSpecialOp] = useState<NonNullable<Settings['specialOp']>>('none')
   const specialOpLoaded = useRef(false)
   useEffect(() => {
@@ -629,7 +643,7 @@ export function OperateCockpit({
       .catch(() => {})
     void load()
     return () => { alive = false }
-  }, [])
+  }, [active])
 
   const handleSpecialOp = (val: NonNullable<Settings['specialOp']>) => {
     if (val === specialOp) return
@@ -647,8 +661,6 @@ export function OperateCockpit({
     [snap.highlights],
   )
 
-  // --- WSJT-X Tx1–Tx6 message machine (the Classic layout's Tx panel) ---
-  const [dxCall, setDxCall] = useState('')
   // Spot-to-cluster popup: open state + the call to pre-fill (from the toolbar button or a roster row).
   const [spotOpen, setSpotOpen] = useState(false)
   const [spotSeedCall, setSpotSeedCall] = useState('')
@@ -656,31 +668,6 @@ export function OperateCockpit({
     setSpotSeedCall(call)
     setSpotOpen(true)
   }
-  const [dxGrid, setDxGrid] = useState('')
-  // The station's JTDX-style FT8 decoder is given the DX call whenever the box holds one, as
-  // WSJT-X's is. Sent when the boxes change, never on mount (the station starts with them empty).
-  const sentDxBox = useRef({ call: '', grid: '' })
-  useEffect(() => {
-    if (sentDxBox.current.call === dxCall && sentDxBox.current.grid === dxGrid) return
-    sentDxBox.current = { call: dxCall, grid: dxGrid }
-    void setDxBox(dxCall, dxGrid).catch(() => {})
-  }, [dxCall, dxGrid])
-  // Tx5 free text: auto-tracks the generated baseline until the operator edits
-  // it; Generate Std Msgs resets the edit and re-baselines (stock behavior).
-  const [tx5, setTx5] = useState('')
-  const tx5Edited = useRef(false)
-  // Tx6: same auto-track pattern as Tx5, but follows the generated CQ until the operator edits
-  // it. ⭐ WSJT-X's Tx6 is sent AS TYPED, and an edit leaves one thing behind it, its CQ type
-  // (`m_CQtype`, the second word: `on_tx6_editingFinished`, mainwindow.cpp 10075-10086). Each
-  // time WSJT-X runs `genStdMsgs` (9566) its `genCQMsg` (9466) writes Tx6 again as that type, our
-  // call and four characters of our grid: when a caller is answered (`processMessage`, 9444), on
-  // Clear DX (9830), on Generate Std Msgs (10505), and on a band or frequency change (12520,
-  // 13858). `regenTx6` is that rewrite, at each of those points below.
-  const [tx6, setTx6] = useState('')
-  const tx6Edited = useRef(false)
-  const [cqType, setCqType] = useState<string | null>(null)
-  // Locally picked "next" row (0-based) until qso.txNow confirms one.
-  const [localNext, setLocalNext] = useState<number | null>(null)
   // #204 — THE CALLSIGN CARD'S DISMISSAL. The call the operator last cleared, so the card can
   // go back to empty without this component pretending to own either of the two values it is
   // derived from. It is scoped to a CALL rather than a boolean on purpose: a plain "hidden"
@@ -753,7 +740,15 @@ export function OperateCockpit({
   // is. A hide in either layout still hides it, as for every FT pane. Every other pane reads and writes as
   // ever, so with nothing added each layout's menu and screen are what they always were.
   const extra: readonly OperatePanelId[] = OPERATE_ARRANGE[layoutMode].extra ?? []
-  const layoutStateOf = (id: OperatePanelId) => extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
+  // NEEDED ON THIS BAND (the frame's only; ftBoards `FT_SOME_WIDTHS`): with no entry in the record it follows the
+  // factory board at the width the canvas draws, so its tick says whether it stands on screen; ticked on it stands
+  // at every width, unticked at none.
+  const [canvasTier, setCanvasTier] = useState<BoardTier | null>(null)
+  const neededOff = stateOf('neededBand') === 'removed'
+  const neededTicked = !neededOff && panels.layout.state?.neededBand != null
+  const neededHere = !neededOff && (neededTicked || ftFactoryHas(ftFactoryBoard(layoutMode), canvasTier, 'neededBand'))
+  const layoutStateOf = (id: OperatePanelId): PanelState =>
+    id === 'neededBand' ? (neededHere ? 'docked' : 'removed') : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
   const layoutSetPanelState = (id: OperatePanelId, s: PanelState) =>
     extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
   // THE BOXES (2026-10-07): what each box on screen shows — none where the window lends them nothing
@@ -761,9 +756,13 @@ export function OperateCockpit({
   // the Conditions feeds while it is mounted, and a hidden FT must not keep them asking (JS8's rule).
   // Once per screen across the cockpit and the dashboard rail beside it: a box gives way to the rail (App).
   const entries = boxes && active ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
+  // The same boxes for the board frame, read whether or not FT is on screen, so the board keeps its shape while it is
+  // hidden; the frame draws a box's body only while FT is on screen (`renderKeptBox`).
+  const keptBoxes = boxes ? boxEntries(OPERATE_PANELS, panels.layout, stateOf, boxes.rail?.shows) : {}
   const labels = { ...panelLabels(), ...boxLabels(entries) }
   const panelSpec: PanelHostSpec<OperatePanelId> = {
-    menu: LAYOUT_PANELS[layoutMode],
+    // The frame's menu also lists Needed on this band, after the decode windows; the cockpit draws it nowhere.
+    menu: framed ? LAYOUT_PANELS[layoutMode].flatMap((id) => (id === 'rxfreq' ? [id, 'neededBand' as const] : [id])) : LAYOUT_PANELS[layoutMode],
     side: sidePanels,
     main: layoutMode === 'roster' ? 'callRoster' : 'bandActivity',
     labels,
@@ -771,8 +770,10 @@ export function OperateCockpit({
     // readings dimmed between overs, so the entry says WHEN it is populated rather than
     // leaving an operator to guess mid-menu (the same words the strip shows when idle).
     notes: { txmeters: TX_METERS_WHEN },
-    // The other layout's panes ship hidden here as well: unticked, they are this layout as it shipped.
-    shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra],
+    // The other layout's panes ship hidden here as well: unticked, they are this layout as it shipped. So does Needed
+    // on this band where the board leaves it off at this width and the operator has not unticked it: the button's
+    // "hidden" count is what the operator hid.
+    shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra, ...(framed && !neededOff ? ['neededBand' as const] : [])],
     ...(layoutMode === 'classic' ? { columns: classicColumns } : {}),
   }
   const { shown, sideShown, dataCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
@@ -938,8 +939,49 @@ export function OperateCockpit({
     void closePanelWindow('waterfall').catch(() => {})
   }
 
-  // RPT = the DX's current heard SNR (case-insensitive), −10 when unheard.
-  const dxSnr = snrForCall(snap.stations, dxCall)
+  // --- WSJT-X Tx1–Tx6 message machine (the Classic layout's Tx panel; FT's dock runs the same hook) ---
+  // #204 — AND THE CALLSIGN CARD, which is the half that was missing from every clear. Two owners, so two
+  // moves: `selectedCall` is backend state and rounds through the app (`selectPeer(null)`),
+  // while the sequencer's `qso.dxcall` is not this screen's to clear — F4 and the Clear button
+  // end the contact in the engine (`clearDxAndContact`), the after-log clear does not —
+  // so the card is dismissed for THAT call and comes back by itself the
+  // moment the card would be about a different station. `recallCallRef` carries the value
+  // because the machine's clear is created once, the same way `keyRef` does for the key handler.
+  // The bus's station: what the frame's widgets select (a roster or Stations row's click), never App's peer.
+  const { station: busStation } = useWidgetSelection()
+  const txMachine = useFtTxMachine({
+    snap,
+    tier,
+    preferRrr,
+    dxClearTick,
+    onOverrideTx,
+    onSnap,
+    onCleared: () => {
+      setDismissedCall(recallCallRef.current)
+      onClearSelection?.()
+      // In the frame the card and the rotor follow the widgets' selection, so a clear leaves that too.
+      if (framed) selectStation(null)
+    },
+  })
+  const {
+    dxCall,
+    dxGrid,
+    editDxCall,
+    setDxGrid,
+    msgs,
+    tx5,
+    handleTx5,
+    tx6,
+    handleTx6,
+    finishTx6Edit,
+    contestCq,
+    nextIndex,
+    txWorksNobody,
+    doTx,
+    handleGenerate,
+    clearDxAndContact,
+    selectDecode,
+  } = txMachine
 
   // #312 — the last period's decodes as callsign tags along the top of the waterfall, each over
   // its own audio frequency, the RF scope's set (`rfFt`). The DX call is red, as WSJT-X marks it;
@@ -965,273 +1007,9 @@ export function OperateCockpit({
       rank,
     }))
   }, [wfCalls, rfFt, dxCall])
-  const msgs = useMemo(
-    () =>
-      genStdMessages({
-        dxCall,
-        myCall: snap.mycall,
-        myGrid: snap.mygrid,
-        snr: dxSnr,
-        preferRrr,
-      }),
-    [dxCall, snap.mycall, snap.mygrid, dxSnr, preferRrr],
-  )
-  useEffect(() => {
-    if (!tx5Edited.current) setTx5(msgs.tx5)
-  }, [msgs.tx5])
-  const genTx6 = cqWithType(msgs.tx6, cqType)
-  useEffect(() => {
-    if (!tx6Edited.current) setTx6(genTx6)
-  }, [genTx6])
-  // Read through a ref: `clearDx` is created once.
-  const genTx6Ref = useRef(genTx6)
-  genTx6Ref.current = genTx6
-  // Whether the station is calling CQ in a run that keys this box, read through a ref for the
-  // same reason (set below, once the contest flags are read).
-  const callingCqRef = useRef(false)
-  const regenTx6 = () => {
-    tx6Edited.current = false
-    setTx6(genTx6Ref.current)
-    // WSJT-X keys the rewritten box at the next period, so a station calling CQ keys it too: the
-    // box and the TX line never disagree (`Engine::rewrite_cq`).
-    if (callingCqRef.current) {
-      void rewriteCq(genTx6Ref.current).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-    }
-  }
-
-  const handleTx5 = (v: string) => {
-    tx5Edited.current = true
-    setTx5(v)
-  }
-  // A logger's UDP FreeText (JTAlert, GridTracker) sets Tx5 as WSJT-X's does, and says why its
-  // over did not go out. Each one once, by its seq; one sent before this cockpit mounted is past.
-  const udpFreeText = snap.udpFreeText
-  const udpFreeTextSeen = useRef(udpFreeText?.seq)
-  useEffect(() => {
-    if (!udpFreeText || udpFreeText.seq === udpFreeTextSeen.current) return
-    udpFreeTextSeen.current = udpFreeText.seq
-    if (udpFreeText.fill != null) handleTx5(udpFreeText.fill)
-    if (udpFreeText.refused) {
-      pushToast(t('operate.tx.tx5.loggerRefused', { reason: udpFreeText.refused }), 'error')
-    }
-  }, [udpFreeText?.seq])
-  const handleTx6 = (v: string) => {
-    tx6Edited.current = true
-    setTx6(v)
-    const type = cqTypeFromTx6(v)
-    if (type !== undefined) setCqType(type)
-  }
-  const handleGenerate = () => {
-    tx5Edited.current = false
-    setTx5(msgs.tx5)
-    regenTx6()
-  }
-  const clearDx = useCallback(() => {
-    setDxCall('')
-    setDxGrid('')
-    tx5Edited.current = false
-    setTx5('')
-    // ⚠️ TX6 KEEPS ITS DIRECTION. WSJT-X's clear runs `genStdMsgs` (`clearDX`, mainwindow.cpp
-    // 9830), which writes Tx6 again from `m_CQtype`, a member the clear never touches: the CQ
-    // word typed stays, and the call and grid are ours from Settings. Blanking Tx6 here once reset
-    // the operator's DIRECTED CQ after every single contact: type "CQ DX KR4FQG EM64", work one
-    // station, and the next CQ went out bare (reported 2026-08-23: "it will work for one call,
-    // then revert back to just CQ unless I go back to Classic and change it again").
-    regenTx6()
-    setLocalNext(null)
-    // #204 — AND THE CALLSIGN CARD, which is the half that was missing. Two owners, so two
-    // moves: `selectedCall` is backend state and rounds through the app (`selectPeer(null)`),
-    // while the sequencer's `qso.dxcall` is not this screen's to clear — F4 and the Clear button
-    // end the contact in the engine (`clearDxAndContact`, below), the after-log clear does not —
-    // so the card is dismissed for THAT call and comes back by itself the
-    // moment the card would be about a different station. `recallCallRef` carries the value
-    // because this callback is created once, the same way `keyRef` does for the key handler.
-    setDismissedCall(recallCallRef.current)
-    onClearSelection?.()
-  }, [onClearSelection])
-
-  // F4 and the Clear button are WSJT-X's `clearDX` (mainwindow.cpp:10075), which ENDS the contact
-  // with the station in the box, not only the box: the engine drops that contact, resets its start
-  // time and turns TX off, so nothing more goes to that station. Editing the DX Call box away from
-  // the station being worked ends it too (`on_dxCallEntry_textChanged`, :10563); a typed call is
-  // then worked fresh when a Tx button sends to it. The after-log clear below stays on the screen:
-  // that contact is already logged and closing.
-  const endContact = () => {
-    void clearDxCall().then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-  }
-  const clearDxAndContact = () => {
-    clearDx()
-    endContact()
-  }
-  const editDxCall = (v: string) => {
-    setDxCall(v)
-    const live = snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null
-    if (live && v.trim().toUpperCase() !== live.toUpperCase()) endContact()
-  }
-
-  // Stock "Clear DX call and grid after logging": App bumps the tick when a
-  // QSO is logged with the option on. Skip the mount tick.
-  const dxClearSeen = useRef(dxClearTick)
-  useEffect(() => {
-    if (dxClearTick !== dxClearSeen.current) {
-      dxClearSeen.current = dxClearTick
-      clearDx()
-    }
-  }, [dxClearTick, clearDx])
-
-  // A BAND CHANGE, by any route, clears the DX call in every mode this cockpit runs, FT8 and FT4
-  // and the other FT modes alike, and in a contest too (operator rulings, 2026-10-26): the engine
-  // has ended the contact, or the contest's partner (`Engine::on_band_change`), and bumped
-  // `bandChangeTick`, and the boxes follow, so Tx1–Tx5 are those of no DX station. WSJT-X keeps the DX call on a band
-  // change; Nexus clears it, because the old station is not on the new band. A contact the engine
-  // already started on the new band (a spot on another band, clicked: the QSY and the call are one
-  // act) stays — the effect below fills its boxes. Declared BEFORE that effect, so a snapshot that
-  // carries both runs the clear first.
-  const bandTickSeen = useRef(snap.bandChangeTick)
-  useEffect(() => {
-    const seen = bandTickSeen.current
-    bandTickSeen.current = snap.bandChangeTick
-    if (seen == null || snap.bandChangeTick == null || snap.bandChangeTick === seen) return
-    if (!snap.qso?.dxcall) clearDx()
-    else regenTx6()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap.bandChangeTick])
-
-  // A mode switch rewrites Tx6 as WSJT-X's does (`displayWidgets`, mainwindow.cpp 10803).
-  const tierSeen = useRef(tier)
-  useEffect(() => {
-    if (tier === tierSeen.current) return
-    tierSeen.current = tier
-    regenTx6()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tier])
-
-  // A frequency change rewrites Tx6 as WSJT-X's does (`genCQMsg` on a new nominal frequency,
-  // mainwindow.cpp 12520, only while not keyed; and `setRig`, 13858).
-  const dialSeen = useRef(snap.radio.dialMhz)
-  useEffect(() => {
-    if (snap.radio.dialMhz === dialSeen.current || snap.radio.transmitting) return
-    dialSeen.current = snap.radio.dialMhz
-    regenTx6()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap.radio.dialMhz, snap.radio.transmitting])
-
-  // A retarget/abandon makes a remembered Tx-slot pick meaningless — without
-  // this the next-dot stayed lit on a stale row of the NEW station's panel.
-  //
-  // This is also the ONE place the DX fields get reconciled with the engine. They used to be
-  // seeded only by a decode-row single-click, which meant every other way a QSO starts left
-  // them empty or holding the PREVIOUS station: the Work/Call buttons, a roster double-click,
-  // Shift+Enter, the JTAlert/GridTracker UDP Reply path, an engine-side retarget — and above
-  // all the CQ auto-answer, where a caller replies and the sequencer starts the QSO with no
-  // click anywhere. An empty dxCall makes genStdMessages return blanks, so Tx1–Tx4 render "—",
-  // the DX Grid box is empty and the Tx buttons are dead, all while the QSO runs correctly and
-  // logs correctly. Seeding from the snapshot covers every one of those paths at once, and it
-  // closes a worse hazard: pressing a Tx row with a STALE dxCall retargets the live QSO to the
-  // wrong station. Operator report, 2026-07-25.
-  // In a contest the station is the contest sequencer's (`fieldDay.dxcall`): a logger's Reply to a
-  // CQ is worked there with no click on this screen (a field report).
-  const lastDx = useRef<string | null>(null)
-  useEffect(() => {
-    const dx = snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null
-    // The engine resolves the grid the same way the logged GRIDSQUARE does (the exchange's
-    // grid, else the roster's), so screen and log agree by construction.
-    const grid = (snap.qso?.dxgrid ?? '').toUpperCase()
-    if (dx !== lastDx.current) {
-      lastDx.current = dx
-      setLocalNext(null)
-      if (dx) {
-        // A station worked is WSJT-X's `processMessage`, whose `genStdMsgs` writes Tx6 again
-        // (mainwindow.cpp 9444): the typed CQ went out until a station answered it.
-        regenTx6()
-        // The contest's sequencer names no grid: a box already holding this station (the click
-        // that started it) keeps the grid that click put there; another station's is cleared.
-        if (snap.qso || dxCall.trim().toUpperCase() !== dx.toUpperCase()) setDxGrid(grid)
-        setDxCall(dx.toUpperCase())
-      }
-    } else if (dx && grid) {
-      // The grid can land LATER than the call — a caller who answered with a bare report has
-      // no grid until we decode one from them. Fill an empty box; never overwrite a typed one.
-      setDxGrid((prev) => (prev.trim() ? prev : grid))
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap.qso?.dxcall, snap.qso?.dxgrid, snap.fieldDay?.dxcall])
-
-  // ⭐ WHILE A CONTEST RUNS THAT WSJT-X HAS AN ACTIVITY FOR, THE TX6 ROW IS THE CONTEST'S CQ.
-  // WSJT-X's Tx6 is its activity's CQ once one is set (`genCQMsg`): `CQ FD`, `CQ TEST`. The engine
-  // names the CQ the contest's Running calls (`snap.contestCq`, present only while such a contest
-  // runs, for a standard call); the row shows it, read-only, and on this computer Tx 6 calls
-  // the contest's Running exactly as the strip's Call CQ does, so what goes on the air is what the
-  // row shows. The operator's own Tx6 text stays underneath and is back when the contest ends.
-  const contestCq = snap.contestCq ?? null
-  // …and where WSJT-X has no activity for the running contest, its Tx6 is the operator's own,
-  // directed or plain, as in its normal mode: the row stays editable, and on this computer Tx 6 and
-  // Call CQ hand the direction typed there to the contest's Running (`snap.contestCqTyped`).
-  const contestCqTyped = snap.contestCqTyped === true
-  callingCqRef.current =
-    (snap.qso?.cqRunning === true && snap.qso.state === 'CallingCq') ||
-    (contestCqTyped && snap.fieldDay?.running === true && snap.fieldDay.state === 'CallingCq')
-
-  // The six panel rows (Tx5 + Tx6 = the live editable texts). The "next" dot
-  // follows the row qso.txNow stands for (txRowIndex) — in a contest the over its sequencer sends
-  // (contestTxNow) — else the operator's local pick.
-  const rowTexts = stdMessageList({ ...msgs, tx5, tx6: contestCq ?? tx6 })
-  const nextIndex = txRowIndex(rowTexts, snap.qso?.txNow ?? snap.contestTxNow) ?? localNext
-
-  /** Fire Tx row n (1-based).
-   * Tx6 = Call CQ — the editable Tx6 text goes to the station whole, sent as typed;
-   * apply the returned snapshot via onSnap.
-   * Tx1–Tx5 force the row's text as the next transmission to the DX. */
-  const txWorksNobody = isBeacon(tier) || isRxOnly(tier)
-  const doTx = (n: number) => {
-    if (n === 6) {
-      // In a contest: the contest's Running, as the strip's Call CQ asks for it — the station
-      // refuses it with its reason when the contest cannot start, and the reason is shown.
-      if (contestCq) {
-        setLocalNext(5)
-        void startRunning().then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-        return
-      }
-      if (contestCqTyped) {
-        // A contest WSJT-X has no activity for: WSJT-X is in its normal mode and keys Tx6 as
-        // typed, so the contest's Running calls the row's text (`Engine::start_running_as_typed`).
-        setLocalNext(5)
-        void startRunning(null, tx6).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-        return
-      }
-      // ⭐ TX6 GOES OUT AS TYPED, as WSJT-X keys the text of its Tx6 box (`guiUpdate`,
-      // mainwindow.cpp 7801, 7904): a CQ with the grid typed, and a row that is no CQ as the free
-      // text it is. The station sends and shows what the packer makes of it, and refuses, with
-      // its reason, a CQ under another call and a row it cannot encode. (This replaces the
-      // refusal of any row outside the CQ grammar, the operator's 2026-09-14 decision, reversed
-      // by the operator to match WSJT-X.)
-      setLocalNext(5)
-      void startCq(null, tx6).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-      return
-    }
-    // Tx1–Tx5 work nobody on a beacon or receive-only tier (their buttons are disabled; Alt+1..5
-    // lands here): the station refuses them there too.
-    if (txWorksNobody) return
-    const call = dxCall.trim().toUpperCase()
-    const text = rowTexts[n - 1]?.trim()
-    if (!call || !text) return
-    setLocalNext(n - 1)
-    onOverrideTx(call, dxGrid.trim().toUpperCase() || null, text)
-  }
-
   /** Re-decode the last period (WSJT-X Decode / F6). */
   const handleRedecode = () => {
     redecode().then((s) => onSnap?.(s)).catch(() => {})
-  }
-
-  /** Single-click SELECT from a decode: populate DX Call/Grid only — no RF
-   * action, no TX (stock WSJT-X). A decoded grid wins; otherwise a stale grid
-   * from a previous DX is cleared. */
-  const selectDecode = (call: string, grid?: string) => {
-    const up = call.trim().toUpperCase()
-    if (grid) setDxGrid(grid.toUpperCase())
-    else if (up !== dxCall) setDxGrid('')
-    setDxCall(up)
   }
 
   /** Roster single-click. Wraps the host's `onSelect` so that re-opening the SAME station the
@@ -1257,8 +1035,77 @@ export function OperateCockpit({
   // onHaltTx, WSJT-X's Esc, but heard before any control on the screen can swallow the key, and
   // only with stop authority, so an observer's Esc on the hosted page attempts no halt.
   useEscStop(active, onHaltTx)
-  const keyRef = useRef({ doTx, clearDx: clearDxAndContact, redecode: handleRedecode })
-  keyRef.current = { doTx, clearDx: clearDxAndContact, redecode: handleRedecode }
+  // Alt+H, the frame's Stop TX key, is heard in the same capture phase for the same reason: a control that keeps
+  // its keys to itself (the RxHz/TxHz field in the folded More menu) must not keep the stop from hearing it. It
+  // calls onHaltTx, which is all Stop TX's click does, and acts on every auto-repeat: a stop is never ignored.
+  const haltRef = useRef(onHaltTx)
+  haltRef.current = onHaltTx
+  useEffect(() => {
+    if (!active || !framed) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const tag = t?.tagName
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true
+      if (ftKeyAction(e, typing, IS_MAC)?.kind === 'halt') haltRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active, framed])
+  // THE FRAME'S KEYS (components/ftKeys, WSJT-X's keyboard), in the board frame only: each one a control's click on
+  // this screen, done by clicking that control (so a control that is disabled is a key that does nothing) or by
+  // calling the handler its click calls. Nothing here is a new way to key the transmitter.
+  const lastErase = useRef<number | null>(null)
+  const frameKey = (a: FtKeyAction) => {
+    const frame = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"]')
+    const click = (sel: string) => frame?.querySelector<HTMLButtonElement>(sel)?.click()
+    switch (a.kind) {
+      case 'txEnable':
+        return click('[data-cell="arm"] .op-btn.monitor')
+      case 'halt':
+        return // heard in the capture phase (above)
+      case 'tune':
+        return click('[data-cell="arm"] .op-btn.tune')
+      case 'decode':
+        return handleRedecode()
+      case 'erase': {
+        // The two decode windows' own Erase (features/widgets/ft/FtWidgets): Rx Frequency, then Band Activity.
+        const now = Date.now()
+        const w = eraseTarget(now, lastErase.current)
+        lastErase.current = w === 1 ? now : null
+        return void notifyErase(w).catch(() => {})
+      }
+      case 'generate':
+        return click('.ft-dock .ftdock-keys .ftdock-key')
+      case 'log':
+        return click('.ft-dock .ftdock-logbtn')
+      case 'rr73':
+      case 'rrr': {
+        // WSJT-X 3.0.2's Alt+R / Ctrl+R (components/tx4Final): Tx4 becomes RR73 / RRR, its compound-call rule and
+        // FT4's always-RR73 included. Only the message changes; nothing keys.
+        const next = tx4AfterKey(a.kind, preferRrr, snap.mycall, tier)
+        return void (next !== null && onSetPreferRrr?.(next))
+      }
+      case 'lookup':
+        return click('.ft-dock .ftdock-qrz')
+      case 'evenOn':
+        return onSetTxEven(true)
+      case 'evenOff':
+        return onSetTxEven(false)
+      case 'freeText': {
+        const box = frame?.querySelector<HTMLInputElement>('[data-cell="free"] input')
+        box?.focus({ preventScroll: true })
+        return box?.scrollIntoView?.({ block: 'nearest' })
+      }
+      case 'rxDown':
+        return onTune(snap.radio.rxOffsetHz - 1, 'rx')
+      case 'rxUp':
+        return onTune(snap.radio.rxOffsetHz + 1, 'rx')
+      case 'tx':
+        return frame?.querySelectorAll<HTMLButtonElement>('.ft-dock .ftdock-fire')[a.row - 1]?.click()
+    }
+  }
+  const keyRef = useRef({ doTx, clearDx: clearDxAndContact, redecode: handleRedecode, frameKey })
+  keyRef.current = { doTx, clearDx: clearDxAndContact, redecode: handleRedecode, frameKey }
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
@@ -1284,21 +1131,32 @@ export function OperateCockpit({
       }
       const t = e.target as HTMLElement | null
       const tag = t?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable) return
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true
+      if (framed) {
+        const action = ftKeyAction(e, typing, IS_MAC)
+        if (action) {
+          e.preventDefault()
+          // A held key acts once, as a click does: auto-repeat would flap TX On or the tune carrier.
+          if (!e.repeat) keyRef.current.frameKey(action)
+          return
+        }
+      }
+      if (typing) return
       if (e.key === 'F6') {
         e.preventDefault()
         keyRef.current.redecode()
         return
       }
-      const m = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([1-6])$/.exec(e.code) : null
+      const m = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey ? /^Digit([1-6])$/.exec(e.code) : null
       if (m) {
         e.preventDefault()
-        keyRef.current.doTx(Number(m[1]))
+        // A held Alt+digit fires its row once, as a click does: auto-repeat would start the CQ again and again.
+        if (!e.repeat) keyRef.current.doTx(Number(m[1]))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+  }, [active, framed])
 
   // Click-model props shared by every decode pane (Band Activity + Rx Freq in
   // both layouts) so select/ignore behave identically everywhere.
@@ -1390,6 +1248,8 @@ export function OperateCockpit({
     if (mode === 'qso-monitor') {
       setDismissedCall(recallCallRef.current)
       onClearSelection?.()
+      // In the frame the card and the rotor's "→ CALL" follow the widgets' selection: S&P leaves that too.
+      if (framed) selectStation(null)
       // This computer's S&P asks for it by its own verb.
       void startSearchAndPounce().then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
       return
@@ -1523,6 +1383,7 @@ export function OperateCockpit({
               onTx5={handleTx5}
               tx6={tx6}
               onTx6={handleTx6}
+              onTx6Done={finishTx6Edit}
               tx6Contest={contestCq}
               nextIndex={nextIndex}
               onTx={doTx}
@@ -1543,6 +1404,7 @@ export function OperateCockpit({
             share={split != null && share != null ? share * split : undefined}
             close={closeProps(id)}
             lowFloor="--txmeters-pane-floor-ft"
+            digital
           />
         )
       case 'recall':
@@ -1710,6 +1572,242 @@ export function OperateCockpit({
       </button>
     ) : null
 
+  // ── THE FRAME'S HANDLERS (`framed`): what FT's board widgets are handed (features/widgets/ft/ftFrame), each
+  // the handler the cockpit's own panes are given above, unchanged. Built once per value they carry and calling
+  // the current handler through a ref, so the frame's widgets do not redraw on the cockpit's 4 Hz countdown.
+  // A box the operator kept, in the board frame: the cockpit's own box (its title, its picker, its ✕), exactly as the
+  // cockpit draws one, and nothing while FT is not the screen on screen.
+  const keptOnScreen = new Set<string>([...Object.values(keptBoxes), ...(boxes?.rail?.shows ?? [])])
+  const renderKeptBox = (box: string, entry: string): ReactNode =>
+    active && boxes && isBoxId(box) ? (
+      <CockpitBox
+        box={box}
+        cockpit="operate"
+        entry={entry}
+        source={boxes}
+        selection={boxSel}
+        onScreen={(e) => keptOnScreen.has(e)}
+        onPick={(e) => pickForBox(panels.setBox, boxes, box, e, entry)}
+        onRemove={() => setPanelState(box, 'removed')}
+        stacked={false}
+      />
+    ) : null
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox }
+  const hasLogbook = onOpenLogbook != null
+  const hasNeeded = onOpenNeeded != null
+  const hasSnap = onSnap != null
+  const frameActions = useMemo<FtFrameActions>(
+    () => ({
+      onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
+      onSelectDecode: (call, grid) => frameLive.current.selectDecode(call, grid),
+      onSelectStation: (call) => frameLive.current.handleSelectStation(call),
+      onTune: (hz, target) => frameLive.current.onTune(hz, target),
+      dxCall,
+      ignoredCalls: ignored,
+      onToggleIgnore: (call) => frameLive.current.handleToggleIgnore(call),
+      onSpot: (call) => frameLive.current.openSpot(call),
+      onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
+      onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
+      renderBox: (box, entry) => frameLive.current.renderKeptBox(box, entry),
+      active,
+      onTierChange: (next) => frameLive.current.onTierChange(next),
+      onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
+      onSourceChange: (k) => frameLive.current.onSourceChange(k),
+      onSnap: hasSnap ? (next) => frameLive.current.onSnap?.(next) : undefined,
+      // A pane's ✕: the ⊞ Panels list's untick for that pane, as each cockpit pane's ✕ always was.
+      paneClose: (widget) => frameLive.current.closeProps(widget as OperatePanelId),
+      // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
+      waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+      // Hound: the cockpit's one state and its one handler, so the strip's HOUND badge follows a toggle made anywhere.
+      specialOp,
+      onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
+    }),
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp],
+  )
+  // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
+  // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
+  const [headFill, setHeadFill] = useFtHeadFill()
+  const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
+  // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
+  // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
+  const signalOrder = useHighlightOrder()
+  const classicHighlight = useSignalHighlights().classic
+  // Needed on this band is kept unless unticked, and placed at every width once ticked (see `neededHere` above).
+  const shownKey = FT_TOGGLED.filter((id) => (id === 'neededBand' ? !neededOff : shown(id as OperatePanelId))).join(',')
+  // FT'S SAVED LAYOUT (features/widgets/ft/ftMigrate): the columns this layout was arranged in, the rail's side and
+  // the boxes the window keeps on screen (`keptBoxes`, above), read from the record as it is (never written).
+  const storedKey = JSON.stringify([place ?? null, keptBoxes, railLeft])
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
+    const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey])
+
+  // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
+  // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
+  // and whether the dock draws the meters instead (the frame below lg).
+  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'power' | 'metersInDock'>) => (
+    <OperateQsoStrip
+      // The note cell (one line, the highest first): the transmitter alarms, and what the header said
+      // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
+      alarms={snap.txAlarms}
+      onSnap={onSnap}
+      superFoxCalls={superFoxCalls}
+      noCredit={noCreditNote(fdActive, fdRuleset, tier)}
+      contestChip={contestChip}
+      qso={snap.qso}
+      contestRunning={snap.fieldDay?.running}
+      contest={
+        snap.fieldDay
+          ? { state: snap.fieldDay.state, dxcall: snap.fieldDay.dxcall, txNow: snap.contestTxNow }
+          : null
+      }
+      radio={snap.radio}
+      rxOnly={isRxOnly(tier)}
+      beacon={isBeacon(tier)}
+      onSetTxEnabled={onSetTxEnabled}
+      onSetTune={onSetTune}
+      onAtuTune={() =>
+        // A control that keys the transmitter must never fail silently: the backend
+        // returns every refusal (TX off, busy, lockout) WITH ITS REASON — show it.
+        void atuTune()
+          .then((s) => onSnap?.(s))
+          .catch((e) => pushToast(String(e), 'error'))
+      }
+      onAtuBypass={() =>
+        void atuBypass()
+          .then((s) => onSnap?.(s))
+          .catch((e) => pushToast(String(e), 'error'))
+      }
+      onHaltTx={onHaltTx}
+      onSetHoldTxFreq={onSetHoldTxFreq}
+      onSetMode={onSetModeFromStrip}
+      onCallCq={() => {
+        // ⭐ CALL CQ SENDS TX6, as WSJT-X's does: calling CQ there IS transmitting the Tx6 box
+        // (`m_ntx = 6`, then `ui->tx6->text()`, mainwindow.cpp 7801), as typed or as
+        // `genCQMsg` last wrote it. The row's text goes with the strip's own verb, which the
+        // station reads: outside a contest it is the run's first over; in a contest WSJT-X has
+        // no activity for, the contest's Running calls it; in one it has an activity for, the
+        // row shows the activity's CQ and that is called. A refusal is shown with its reason.
+        void startRunning(null, tx6).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+      }}
+      callCqText={contestCq ?? tx6}
+      onResend={onResend}
+      onFreetext={onFreetext}
+      logWaiting={snap.logQsoWaiting ?? 0}
+      onSetTxEven={onSetTxEven}
+      onSetTxCycleAuto={onSetTxCycleAuto}
+      skipTx1={skipTx1}
+      onSkipTx1={handleSkipTx1}
+      nextSlotSec={nextSlotSec}
+      specialOpBadge={specialOpBadge}
+      rotor={
+        <RotorStrip
+          active={active}
+          dialSize={28}
+          onOpenSettings={onOpenSettings}
+          // In the frame a roster click selects on the widgets' bus, so the rotor points at that station.
+          targetCall={framed ? busStation || selectedCall : selectedCall}
+          // The path is forwarded, and the LP toast names it: see `rotorPointAt`, which the
+          // other cockpits share. This one keeps its own `operate.rotor.*` wording.
+          onPointAt={(call, longPath) =>
+            pointRotatorAtCall(call, longPath)
+              .then((pointed: PointedAt | null | undefined) =>
+                // A browser gets nothing back: the station resolves it. The toast names what
+                // the bearing was taken to, as every point-at-call's does (`pointedTo`).
+                pushToast(pointed == null ? t('remote.b1.rotatorPointing', { call }) : longPath ? t('shell.rotator.pointedLong', { bearing: Math.round(pointed.bearing), call, to: pointedTo(pointed) }) : t('operate.rotor.pointed', { call, deg: Math.round(pointed.bearing), to: pointedTo(pointed) }), 'info'),
+              )
+              // `{{error}}` is the backend's own refusal, passed through as a value.
+              .catch((e) =>
+                pushToast(
+                  t('operate.rotor.failed', {
+                    error: e instanceof Error ? e.message : String(e),
+                  }),
+                  'error',
+                ),
+              )
+          }
+        />
+      }
+      {...extra}
+    />
+  )
+
+  // THE FT SCREEN IN ITS BOARD FRAME: the head (radio line, waterfall) and the feeds are the board's widgets; the
+  // strip and the dock are this cockpit's own, on the same Tx machine, keys and handlers as the cockpit below.
+  // Log QSO is the dock's here (the strip is given none), and the meters stand in the dock below lg.
+  if (framed) {
+    // The meters cell's bars, as the ⊞ Panels list has them (TX Meters), with the way to the larger pane.
+    const ftMeters = shown('txmeters') ? (
+      <TxMetersCell
+        radio={snap.radio}
+        pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
+      />
+    ) : undefined
+    return (
+      <FtFrameProvider actions={frameActions}>
+        <SignalOrderProvider value={signalOrder}>
+        <BoardFrame
+          frame="ft"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          highlight={classicHighlight ? 'classic' : undefined}
+          renderWidget={renderFtWidget}
+          tabLabel={ftTabLabel}
+          onCanvasTier={setCanvasTier}
+          onHeadFill={setHeadFill}
+          strip={
+            <FtFrameStrip
+              render={(metersInDock) =>
+                renderStrip({ telemetry: ftMeters, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock })
+              }
+            />
+          }
+          dock={
+            <FtDock
+              tx={txMachine}
+              qso={snap.qso}
+              qsoMacros={qsoMacros}
+              meters={ftMeters}
+              power={<FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />}
+              metersTemps={snap.radio.paTempC != null || snap.radio.paTempMeter != null || snap.radio.amp != null}
+              onLog={onLog}
+              logWaiting={snap.logQsoWaiting ?? 0}
+            />
+          }
+        />
+        </SignalOrderProvider>
+        <FtBoardTools
+          active={active}
+          layout={layoutMode}
+          onLayout={onLayoutMode}
+          onPopOut={onPopOut}
+          panels={
+            <PanelsMenu
+              // Tx1–Tx6 are always in the dock: no tick for them.
+              items={menuItems.filter((i) => i.id !== 'txmsgs')}
+              onToggle={(id, show) => layoutSetPanelState(id as OperatePanelId, show ? 'docked' : 'removed')}
+              onUndo={panels.undo}
+              canUndo={panels.canUndo}
+              onReset={panels.reset}
+              stopRoot='main.board-frame[data-frame="ft"]'
+            />
+          }
+        />
+        <SpotDialog
+          open={spotOpen}
+          onClose={() => setSpotOpen(false)}
+          initialCall={spotSeedCall}
+          freqMhz={snap.radio.dialMhz}
+          defaultComment={String(snap.link.tier).toUpperCase()}
+        />
+      </FtFrameProvider>
+    )
+  }
+
   return (
     <main className="layout single operate-cockpit" ref={cockpitRef} data-pane-drag={dropPane ? '' : undefined}>
       <CockpitHeader
@@ -1769,7 +1867,6 @@ export function OperateCockpit({
         wheelSensitivity={wheelSensitivity}
         actions={
           <>
-            {contestChip && <span className="cockpit-contest-slot">{contestChip}</span>}
             <div
               className="cockpit-decode-depth"
               role="group"
@@ -1871,26 +1968,7 @@ export function OperateCockpit({
           >
             {HOUND_LABEL}
           </button>
-          {/* SuperFox, said BEFORE the call. The DXpedition calendar already knows which
-              operations announced it; what an operator could not find out until the pileup
-              was that this build has no SuperFox decoder, so the Fox never appears in the
-              decode list and Hound cannot help. Rendered only while such an operation is
-              actually on the air — a standing notice is noise, not a warning. */}
-          {superFoxCalls.length > 0 && (
-            <span
-              className="cockpit-superfox-note"
-              title={t('operate.dxped.superfox.title')}
-            >
-              {t('operate.dxped.superfox.note', { calls: superFoxCalls.join(', ') })}
-            </span>
-          )}
         </div>
-
-        {/* Warn-only Field Day banned-mode chip (e.g. FT8 at WFD — this cockpit is
-            where a banned mode would actually be keyed). A PASSIVE status chip in
-            the header, outside every ⊞-removable pane: it is a status, not a
-            control, so it carries no panel-vocabulary id and no stop-line role. */}
-        <FdAdvisories fdActive={fdActive} ruleset={fdRuleset} activeMode={tier} />
 
         <div className="cockpit-meta">
           <div
@@ -2162,95 +2240,21 @@ export function OperateCockpit({
             Call CQ / S&P + the TX cluster + now-sending + Tx5 free text, PLUS the
             controls absorbed from the deleted status row (period, Skip Tx1, next-Ns,
             HOUND badge, rotor) and the fixed-width TX telemetry cell. */}
-        <OperateQsoStrip
-          alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} ownLine />}
-          qso={snap.qso}
-          contestRunning={snap.fieldDay?.running}
-          contest={
-            snap.fieldDay
-              ? { state: snap.fieldDay.state, dxcall: snap.fieldDay.dxcall, txNow: snap.contestTxNow }
-              : null
-          }
-          radio={snap.radio}
-          rxOnly={isRxOnly(tier)}
-          beacon={isBeacon(tier)}
-          onSetTxEnabled={onSetTxEnabled}
-          onSetTune={onSetTune}
-          onAtuTune={() =>
-            // A control that keys the transmitter must never fail silently: the backend
-            // returns every refusal (TX off, busy, lockout) WITH ITS REASON — show it.
-            void atuTune()
-              .then((s) => onSnap?.(s))
-              .catch((e) => pushToast(String(e), 'error'))
-          }
-          onAtuBypass={() =>
-            void atuBypass()
-              .then((s) => onSnap?.(s))
-              .catch((e) => pushToast(String(e), 'error'))
-          }
-          onHaltTx={onHaltTx}
-          onSetHoldTxFreq={onSetHoldTxFreq}
-          onSetMode={onSetModeFromStrip}
-          onCallCq={() => {
-            // ⭐ CALL CQ SENDS TX6, as WSJT-X's does: calling CQ there IS transmitting the Tx6 box
-            // (`m_ntx = 6`, then `ui->tx6->text()`, mainwindow.cpp 7801), as typed or as
-            // `genCQMsg` last wrote it. The row's text goes with the strip's own verb, which the
-            // station reads: outside a contest it is the run's first over; in a contest WSJT-X has
-            // no activity for, the contest's Running calls it; in one it has an activity for, the
-            // row shows the activity's CQ and that is called. A refusal is shown with its reason.
-            void startRunning(null, tx6).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
-          }}
-          onResend={onResend}
-          onFreetext={onFreetext}
-          onLog={onLog}
-          logWaiting={snap.logQsoWaiting ?? 0}
-          onSetTxEven={onSetTxEven}
-          onSetTxCycleAuto={onSetTxCycleAuto}
-          skipTx1={skipTx1}
-          onSkipTx1={handleSkipTx1}
-          nextSlotSec={nextSlotSec}
-          specialOpBadge={specialOpBadge}
-          rotor={
-            <RotorStrip
-              active={active}
-              onOpenSettings={onOpenSettings}
-              targetCall={selectedCall}
-              // The path is forwarded, and the LP toast names it: see `rotorPointAt`, which the
-              // other cockpits share. This one keeps its own `operate.rotor.*` wording.
-              onPointAt={(call, longPath) =>
-                pointRotatorAtCall(call, longPath)
-                  .then((pointed: PointedAt | null | undefined) =>
-                    // A browser gets nothing back: the station resolves it. The toast names what
-                    // the bearing was taken to, as every point-at-call's does (`pointedTo`).
-                    pushToast(pointed == null ? t('remote.b1.rotatorPointing', { call }) : longPath ? t('shell.rotator.pointedLong', { bearing: Math.round(pointed.bearing), call, to: pointedTo(pointed) }) : t('operate.rotor.pointed', { call, deg: Math.round(pointed.bearing), to: pointedTo(pointed) }), 'info'),
-                  )
-                  // `{{error}}` is the backend's own refusal, passed through as a value.
-                  .catch((e) =>
-                    pushToast(
-                      t('operate.rotor.failed', {
-                        error: e instanceof Error ? e.message : String(e),
-                      }),
-                      'error',
-                    ),
-                  )
-              }
-            />
-          }
+        {renderStrip({
+          onLog,
           // Transmit meters (SWR / ALC / Po / COMP): the old PERMANENT body row is
           // gone (the operator's "eating up a whole line" complaint) — the same
           // pinned semantics (live while keyed, last readings dimmed between overs)
           // now render into the strip's fixed-width telemetry cell, so the FT TX
           // cycle still cannot bounce the layout. Still a ⊞ Panels entry. #446: the cell opens
           // the same live meters at full size in a dialog (TxMetersCell), a readout as the cell is.
-          telemetry={
-            shown('txmeters') ? (
-              <TxMetersCell
-                radio={snap.radio}
-                pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
-              />
-            ) : undefined
-          }
-        />
+          telemetry: shown('txmeters') ? (
+            <TxMetersCell
+              radio={snap.radio}
+              pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
+            />
+          ) : undefined,
+        })}
 
         {/* data-cols collapses the grid to ONE column once the main cell or the whole
             side rail is gone — otherwise the survivor keeps its 2fr/1fr track and the
@@ -2507,6 +2511,7 @@ export function OperateCockpit({
                       onTx5={handleTx5}
                       tx6={tx6}
                       onTx6={handleTx6}
+                      onTx6Done={finishTx6Edit}
                       tx6Contest={contestCq}
                       nextIndex={nextIndex}
                       onTx={doTx}
@@ -2541,213 +2546,5 @@ export function OperateCockpit({
         defaultComment={String(snap.link.tier).toUpperCase()}
       />
     </main>
-  )
-}
-
-/**
- * THE CALLSIGN CARD FOR THE FT COCKPIT (#168 — "the details card is missing here").
- *
- * The card is `RecallPanel`, the same one the CW and Phone log strips have shown since
- * 2026-07-31, and none of what it shows is new: the prior-contact list, the confirmed
- * count, the DXCC/band/mode slot flags, the distance/bearing line and the private note all
- * already worked. What was missing was a PATH to it from this cockpit. `RecallPanel` had
- * exactly one caller — LogEntry — and Operate hosts no LogEntry, so clicking a roster row
- * here only ever armed the Spot button.
- *
- * This is therefore the assembly LogEntry does inline, with the log FORM left out: read the
- * logbook, resolve the award entity, ask the callbook, hand the result over. The logbook's
- * answers (features/logSource) follow `logTick` — every change to the
- * log, by any writer. That matters more here than in a strip: Operate logs in the BACKGROUND
- * (the sequencer files a contact the moment the exchange completes, with no click), so a
- * once-per-mount read would show a stale "previous contacts" list for the rest of the session
- * and tell an operator they had never worked a station they worked ten minutes ago. This card
- * used to re-read the whole log on every selection and every logged contact for that reason;
- * now a roster click costs no read, and a logged contact moves one row.
- *
- * Two deliberate differences from LogEntry, each because this cockpit is not a log strip:
- *
- *   · THE DECODED GRID SEEDS THE CARD. The station is on screen because we decoded it, and
- *     an FT8 frame carries a square. Using it when the callbook has none is what puts a
- *     distance and a bearing on the card for an operator with no QRZ subscription at all —
- *     the callbook's own square still wins when there is one, being the finer of the two.
- *   · THE LOOKUP IS SILENT AND DEBOUNCED. No credentials, no subscription, a call the
- *     callbook does not know: all of those are ordinary here, and none may put a toast on
- *     screen for a roster click. The card degrades to identity + history + badges, exactly
- *     as the CW cockpit's does today.
- */
-function OperateRecall({
-  snap,
-  call,
-  mode,
-  fdActive,
-  kept,
-  onOpenLog,
-  onShowCall,
-  onRemove,
-  hideNote,
-  paneTitle,
-  grip,
-}: {
-  snap: AppSnapshot
-  call: string
-  mode: string
-  /** Is a contest session running? The card's contest-scoped dupe badge depends on it. */
-  fdActive?: boolean
-  /** The card stands in an arranged column, where it keeps its size (RecallPanel `kept`). */
-  kept?: boolean
-  /** The card's own ✕ — #204 made the card a ⊞ entry (`recall`); this is the same tick. */
-  onRemove?: () => void
-  hideNote?: string
-  paneTitle?: string
-  /** The id the card's head is dragged by (RecallPanel `grip`). */
-  grip?: string
-  onOpenLog?: (call: string, id?: string | null) => void
-  /** #204: open the card of the station this one is calling. */
-  onShowCall?: (call: string) => void
-}) {
-  // The call the LOG knows (`lookupCall`): a station heard hashed, `<K1ABC>`, is K1ABC — its prior
-  // contacts, its callbook entry, its dupe — and the unresolved `<...>` is nobody, so it gets no card.
-  const cu = lookupCall(call)
-  const [book, setBook] = useState<QrzLookup | null>(null)
-  const [entity, setEntity] = useState<string | null>(null)
-
-  // The award identity comes from cty.dat via the CALL — never the callbook's country
-  // string, which spells entities differently enough ("Germany" vs "Fed. Rep. of Germany")
-  // that NEW ONE fired forever on every contact with one. LogEntry's ruling, same reason.
-  useEffect(() => {
-    let stale = false
-    void resolveEntity(cu)
-      .then((e) => {
-        if (!stale) setEntity(e)
-      })
-      .catch(() => {})
-    return () => {
-      stale = true
-    }
-  }, [cu])
-
-  useEffect(() => {
-    setBook(null)
-    if (cu.length < 3) return
-    let stale = false
-    // Debounced: arrowing down the roster walks through calls, and each one must not spend
-    // a callbook request on a station the operator did not stop at.
-    const id = setTimeout(() => {
-      void qrzLookup(cu)
-        .then((r) => {
-          if (!stale) setBook(r)
-        })
-        .catch(() => {})
-    }, 400)
-    return () => {
-      stale = true
-      clearTimeout(id)
-    }
-  }, [cu])
-
-  const station = (cu && snap.stations.find((s) => lookupCall(s.call) === cu)) || null
-  // ⭐ THE CONTEST-SCOPED DUPE, the second verdict on this card — and the only one that is
-  // right during a contest. `hist.dupeThisBand` below it asks the GENERAL log "ever worked on
-  // this band", which lights for a 2019 QSO that is a perfectly fresh contest contact; the
-  // contest log answers the question the operator is actually asking mid-run. Both stay: the
-  // lifetime verdict is what keeps this card agreeing with the solid B4 chip the roster and
-  // the decode feed show for the same station.
-  //
-  // Zero IPC — `snap.fieldDay` carries the whole contest log, so this costs a roster click
-  // nothing. The mode class is the literal every cockpit supplies for itself ('PH' in
-  // PhoneCockpit, 'CW' in CwCockpit, 'DIG' in the JS8/RTTY/PSK strips); this cockpit runs
-  // WSJT-X digital tiers only, so 'DIG' is its literal.
-  //
-  // Gated on `fdActive` as well as the snapshot block, so switching the contest off clears
-  // the badge on the spot rather than waiting for a snapshot that has dropped `fieldDay`.
-  const fdDupe = contestDupe(fdActive ? snap.fieldDay : null, cu, snap.radio.band, 'DIG')
-  // The card's answers follow `logTick` (#282): the sequencer logs in the background with the
-  // SAME station still on the card, and a card that read the log only on a call change left
-  // "New DXCC!" standing over a contact that was already in the log until the operator clicked
-  // someone else. Until the window has an answer the card shows the empty log's history (none),
-  // and no need badge (below).
-  const histQuestion = {
-    kind: 'callHistory',
-    call: cu,
-    band: snap.radio.band,
-    mode,
-    matchMode: snap.b4MatchMode ?? false,
-  } as const
-  const hist = useLogAnswer(histQuestion, snap.logTick) ?? emptyAnswer(histQuestion)
-  // The roster's country is cty.dat-resolved from the call, like `resolveEntity` — so it is
-  // the right thing to stand in with while that request is in flight, and the badges do not
-  // flicker through "new one" on the way to the truth.
-  const entityForBadge = entity ?? station?.country ?? book?.country ?? null
-  // `null` and '' are one answer to both old functions: no entity, nothing new, no slots. NO NEED
-  // BADGE UNTIL ITS ANSWER IS HERE: the empty log's answer stands in until then, and it calls every
-  // entity new — "New DXCC!" over a worked one while the log loaded (C17D).
-  const entityQuestion = { kind: 'entity', entity: entityForBadge ?? '' } as const
-  const entityAnswered = useLogAnswer(entityQuestion, snap.logTick)
-  const entityAnswer = entityAnswered ?? emptyAnswer(entityQuestion)
-  const newEntity = entityAnswered !== undefined && entityAnswer.newEntity
-  const slots = entityAnswer.slots
-  const liveBand = bandKey({ band: snap.radio.band, freqMhz: snap.radio.dialMhz })
-  const newBandSlot =
-    slots.workedEver &&
-    !slots.bandUnknown &&
-    liveBand !== null &&
-    !slots.bandsWorked.includes(liveBand)
-  const newModeSlot =
-    slots.workedEver && !newBandSlot && !slots.modesWorked.includes(modeKey(mode))
-  // While activating: the POTA dupe (warn only) in place of "worked ever on this band". An FT
-  // message carries no park, so theirs is the hunt's when the hunt is this station.
-  const hunt = snap.hunt && sameCall(snap.hunt.call, cu) ? snap.hunt : null
-  const potaDupeNow = potaDupe(hist.qsos, snap.activation, {
-    call: cu,
-    band: snap.radio.band,
-    mode,
-    theirProgram: hunt?.program,
-    theirRef: hunt?.reference,
-    whenUnix: Math.floor(Date.now() / 1000),
-  })
-
-  return (
-    <RecallPanel
-      call={cu}
-      band={snap.radio.band}
-      // The operator's QRZ nickname over their full name, for the same reason the log strip
-      // prefers it: it is what they answer to on the air.
-      name={book?.nickname || book?.name}
-      qth={book?.qth}
-      // The station's own resolved subdivision, not the callbook's: it is the SAME hint the
-      // Needed board and WAS score against (dto.rs `Station::state`), so the card cannot say
-      // one state while the award maths counts another. #237.
-      state={station?.state}
-      grid={book?.grid || station?.grid}
-      country={book?.country}
-      image={book?.image}
-      myGrid={snap.mygrid}
-      hist={hist}
-      activating={snap.activation?.reference != null && snap.activation.restored !== true}
-      potaDupe={potaDupeNow}
-      contestDupe={fdDupe}
-      contestLogsDupes={snap.fieldDay?.dupeRule?.logDupes === true}
-      // `!== false`, not `=== true`: an absent rule is `contestDupe`'s LEGACY_TRIPLE, which
-      // names the band. The two must agree about the rule or the badge and its sentence
-      // describe different contests.
-      contestDupeByBand={snap.fieldDay?.dupeRule?.byBand !== false}
-      newEntity={newEntity}
-      newBandSlot={newBandSlot}
-      newModeSlot={newModeSlot}
-      // No Lookup button in this cockpit — the card must not tell the operator to press one.
-      hasLookup={false}
-      // The rail is SHARED with the Stations roster; unbounded this card took it down to
-      // ~2 rows at 1024x768 and off-screen at 175 % zoom. See `.cockpit-recall`.
-      bounded
-      kept={kept}
-      onOpenLog={onOpenLog}
-      // #204: the station this one is calling, when its last frame named one.
-      calling={station?.calling ?? null}
-      onShowCall={onShowCall}
-      onRemove={onRemove}
-      hideNote={hideNote}
-      paneTitle={paneTitle}
-      grip={grip}
-    />
   )
 }

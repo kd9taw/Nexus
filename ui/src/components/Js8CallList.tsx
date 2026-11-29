@@ -19,6 +19,7 @@ import type { Js8CallMark, Js8CallRow } from '../features/js8Lists'
 import { JS8_MARK_GLYPH, speedMark, speedName } from '../features/js8Lists'
 import type { Js8CallColumn } from '../features/js8View'
 import { Js8ListMenu, type Js8MenuEntry } from './Js8ListMenu'
+import { displayUtcDay } from '../features/dateFormat'
 
 /** The logbook's answer about a call: the source of ✓, Name and Comment, and a grid fallback. */
 export interface Js8LogDetail {
@@ -251,7 +252,7 @@ export function Js8CallList({
                     key="log"
                     title={t('js8.station.worked.title', {
                       count: det.count,
-                      when: det.lastUnix ? new Date(det.lastUnix * 1000).toISOString().slice(0, 10) : '',
+                      when: det.lastUnix ? displayUtcDay(new Date(det.lastUnix * 1000)) : '',
                     })}
                   >
                     ✓

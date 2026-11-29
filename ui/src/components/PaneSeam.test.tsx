@@ -833,6 +833,146 @@ describe('a STRIP divider whose parent has no box, or whose DEFAULT is a share o
     expect(localStorage.getItem('nexus.split.test.h'), 'a re-fit rewrote the stored height').toBe('40')
   })
 
+  it('in a parent WITH a box of fixed height, a NEIGHBOUR’s resize re-fits the strip too: the parent does not resize when a neighbour does', () => {
+    // RTTY's waterfall stands in the cockpit shell itself: header | waterfall | divider | panes, in a shell as tall as
+    // the window lets it be. When the header wraps onto a second line (the fonts arriving, a narrower window's words)
+    // the shell keeps its height, so only the header resizes; the room the strip may take is 100 px less, and the
+    // divider went on announcing the old ceiling until something else resized the window.
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const strip = document.createElement('section')
+    const lower = document.createElement('div')
+    shell.append(header, strip, lower)
+    document.body.appendChild(shell)
+    let headH = 300
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(header, () => ({ height: headH }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, 1000 - headH - 300) }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    expect(sep.getAttribute('aria-valuenow'), 'control: the stored 400 px fits under a 300 px header').toBe('400')
+    headH = 400
+    resized(header)
+    expect(sep.getAttribute('aria-valuenow'), 'the header grew a line and the divider still announces the room it had before').toBe('300')
+    expect(sep.getAttribute('aria-valuemax')).toBe('300')
+    expect(localStorage.getItem('nexus.split.test.h'), 'a re-fit rewrote the stored height').toBe('40')
+  })
+
+  it('a drag in flight is not re-fitted: a neighbour the drag itself resizes does not paint the stored height back over it', () => {
+    // The drag paints the strip's height live, which resizes the region below it; that region is watched (a
+    // neighbour's resize re-fits), and a re-fit paints the STORED height. So every frame of the drag put the divider
+    // back where it started: it stood still under the pointer and jumped on release.
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const strip = document.createElement('section')
+    const lower = document.createElement('div')
+    shell.append(header, strip, lower)
+    document.body.appendChild(shell)
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(header, () => ({ height: 100 }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      return { height: v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0 }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    expect(shell.style.getPropertyValue('--h')).toBe('40%')
+    fireEvent.pointerDown(sep, { clientY: 500, pointerId: 1, button: 0 })
+    act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 460 })))
+    expect(shell.style.getPropertyValue('--h'), 'control: the move painted').toBe('36%')
+    // The region below grew by the 40 px the strip gave up, as the browser reports after that paint.
+    resized(lower)
+    expect(shell.style.getPropertyValue('--h'), 'the re-fit painted the stored height over the drag').toBe('36%')
+    act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 440 })))
+    resized(lower)
+    expect(shell.style.getPropertyValue('--h')).toBe('34%')
+    act(() => void window.dispatchEvent(new MouseEvent('pointerup', { clientY: 440 })))
+    expect(sep.getAttribute('aria-valuenow'), 'the release commits where the pointer let go').toBe('340')
+    expect(Number(localStorage.getItem('nexus.split.test.h'))).toBeCloseTo(34, 6)
+    // The drag is over: a neighbour's resize re-fits again (the header gains 700 px; 200 px are left).
+    rectOf(header, () => ({ height: 800 }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, 200) }
+    })
+    resized(header)
+    expect(sep.getAttribute('aria-valuenow'), 'after the release the divider re-fits as before').toBe('200')
+  })
+
+  it('a drag that is cancelled, and a press with no move, both leave the divider re-fitting afterwards', () => {
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const strip = document.createElement('section')
+    shell.append(header, strip)
+    document.body.appendChild(shell)
+    let cap = 1000
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(header, () => ({ height: 100 }))
+    rectOf(strip, () => {
+      const v = shell.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, cap) }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    for (const end of ['pointercancel', 'pointerup']) {
+      cap = 1000
+      resized(header)
+      expect(sep.getAttribute('aria-valuenow'), end).toBe('400')
+      fireEvent.pointerDown(sep, { clientY: 500, pointerId: 1, button: 0 })
+      if (end === 'pointercancel') act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 470 })))
+      act(() => void window.dispatchEvent(new MouseEvent(end, { clientY: 500 })))
+      cap = 250
+      resized(header)
+      expect(sep.getAttribute('aria-valuenow'), `after ${end} a neighbour's resize re-fits`).toBe('250')
+    }
+  })
+
+  it.each(['pointerup', 'pointercancel'])('a resize skipped during a press that ends with NO commit is replayed (%s: a release with no move, or a cancel)', (end) => {
+    // FT's shape: a box-less wrapper between the shell and the strip, so the header is a watched
+    // neighbour. The header loses a line while the divider is held; the press ends without a commit,
+    // and the strip must take the room it gave back (the stored 40 %, 400 px of the 1000 px shell, no
+    // longer held to 300 by the header), or Stop TX below it stands off by that much until some later
+    // resize.
+    localStorage.setItem('nexus.split.test.h', '40')
+    const shell = document.createElement('main')
+    const header = document.createElement('header')
+    const wrap = document.createElement('div')
+    wrap.style.display = 'contents'
+    const strip = document.createElement('section')
+    wrap.append(strip, document.createElement('div'))
+    shell.append(header, wrap)
+    document.body.appendChild(shell)
+    const h = { head: 400 }
+    rectOf(shell, () => ({ height: 1000 }))
+    rectOf(wrap, () => ({ height: 0 }))
+    rectOf(header, () => ({ height: h.head }))
+    rectOf(strip, () => {
+      const v = wrap.style.getPropertyValue('--h')
+      const basis = v.endsWith('%') ? (parseFloat(v) / 100) * 1000 : parseFloat(v) || 0
+      return { height: Math.min(basis, 1000 - h.head - 300) }
+    })
+    const view = render(seam(strip))
+    const sep = view.getByRole('separator')
+    expect(sep.getAttribute('aria-valuenow')).toBe('300')
+    fireEvent.pointerDown(sep, { clientY: 500, pointerId: 1, button: 0 })
+    if (end === 'pointercancel') act(() => void window.dispatchEvent(new MouseEvent('pointermove', { clientY: 520 })))
+    h.head = 300
+    resized(header)
+    act(() => void window.dispatchEvent(new MouseEvent(end, { clientY: 500 })))
+    expect(wrap.style.getPropertyValue('--h'), `painted after ${end}`).toBe('40%')
+    expect(sep.getAttribute('aria-valuenow'), `announced after ${end}`).toBe('400')
+    expect(localStorage.getItem('nexus.split.test.h'), `${end} stored nothing`).toBe('40')
+  })
+
   it('a neighbour that FOLLOWS the strip, resizing during a drag, does not put the strip back: the divider follows the pointer', () => {
     // FT's waterfall again: dragging it down shrinks the lower region, a watched neighbour, and its
     // observer fires every frame of the drag. Its re-fit painted the STORED height back over the

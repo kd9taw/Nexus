@@ -3,14 +3,26 @@
 // while you operate, without Connect or a second window. The operator's picks and the records behind
 // them are in features/dashRail.
 //
-// WHERE IT STANDS. A sibling of the cockpits inside App's `.shell`, after them — never inside a cockpit
-// shell, so it adds no child to one and no id to any cockpit's ⊞ vocabulary. It renders NO transmit
+// WHERE IT STANDS. In the shell's side stage (shell/SideStage, a slot after the screen inside App's `.shell`,
+// so the rail is the shell's flex item beside the cockpit) — never inside a cockpit shell, so it adds no
+// child to one and no id to any cockpit's ⊞ vocabulary. It renders NO transmit
 // control: its boxes are Connect's (connect/panes.tsx: ▶ Work moves the rig and opens a cockpit; it
 // keys nothing), and every cockpit's stop controls stay in that cockpit's header and dock. Its track is
 // one flat rule in cockpit-panes.css (`.dash-rail`); its width is a stored preference fitted into the
 // window on load and on every resize, and never so wide that the cockpit beside it is narrower than on
-// a 1024×768 screen (features/dashRail). Below `lg` App does not render it at all: beside FT, Phone, CW and
-// JS8 its boxes then stand at the foot of the cockpit's columns (panes/CockpitBox `foldedRailBoxes`).
+// a 1024×768 screen (features/dashRail), except that it never goes under its own floor (RAIL_MIN): on a
+// 1366-class window it stands at that floor, as the operator asked for the dashboard at every size. Below
+// `md` (under the supported 1366×768 floor) App does not render it: beside Phone, CW and JS8 its boxes then
+// stand at the foot of the cockpit's columns (panes/CockpitBox `foldedRailBoxes`).
+//
+// THE FULL STAGE, FROM xxl (`full`). The same rail with a width of its own (a share of the window, stored
+// apart from the narrow column's, features/dashRail `fitStageWidth`) and a choice of board in its head: the
+// Dashboard (these four slots) or the Conditions boards (components/ConditionsScreen on its stage record).
+// Every Conditions board is a free board, so nothing on it transmits, and it reads the rail's OWN selection
+// (below), never the app's. Below xxl the column always shows the Dashboard; the stored pick waits.
+// On the full stage the Dashboard's boxes stand in TWO COLUMNS (the first half, then the rest), so a box is
+// a readable shape on a stage a third of a wide screen; a divider splits two boxes of one column, so the
+// boundary between the two columns has none.
 //
 // WHAT IT IS MADE OF — nothing a second system: Connect's `PaneFrame`s and registry (every box is
 // pickable in every slot), Connect's pane context built by the same code (connect/usePaneContext, the
@@ -47,9 +59,11 @@ import type { Theme } from '../useTheme'
 import type { MapIntent } from './MapView'
 import { t } from '../i18n'
 import { PaneFrame } from './connect/PaneFrame'
+import { ConditionsScreen } from './ConditionsScreen'
 import { paneById } from './connect/panes'
 import { resolveSelection, usePaneContext } from './connect/usePaneContext'
-import type { NeededBoard, OtaBoard, PaneContext, SpotsFeed } from './connect/paneContext'
+import type { PaneContext } from './connect/paneContext'
+import { useNeededBoard, useOtaBoard, useSpotsFeed } from '../features/selfFed/feeds'
 import { PanelsMenu } from './PanelsMenu'
 import { PaneSeam } from './PaneSeam'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -58,11 +72,18 @@ import {
   DASH_SLOT_IDS,
   dashRailInstance,
   fitRailWidth,
+  fitStageWidth,
   loadRailWidth,
+  loadStageBoard,
+  loadStageWidth,
   railWidthMax,
   saveRailWidth,
+  saveStageBoard,
+  saveStageWidth,
+  stageWidthMax,
   stepRailWidth,
   useDashSlots,
+  type StageBoard,
   type DashRailSection,
   type DashSlotId,
   type DashSlotsApi,
@@ -71,6 +92,12 @@ import type { PaneId } from '../features/connectConfig'
 import { RAIL_MIN } from '../features/connectRails'
 import { surfaceGet, windowInstance } from '../features/windowScope'
 import { effWidth } from '../usePaneWidths'
+import './DashRail.css'
+
+/** The rail width under which a box head cannot hold its title beside a worded picker, ⋯ and ✕ on one line
+ *  (measured: a 175 px box at the 200 px floor wrapped every head; at 260 the four fit in every language's
+ *  short titles). Under it the heads are drawn compact. */
+const RAIL_COMPACT_PX = 260
 
 /** Where each slot sits, in words — a ⊞ entry names the box AND where it comes back. */
 const SLOT_WHERE: Record<DashSlotId, () => string> = {
@@ -163,12 +190,6 @@ export interface DashRailProps {
   activation?: PaneContext['activation']
   onWorkSpot?: PaneContext['onWorkSpot']
   onPoint?: (call: string) => void
-  /** The window's Spots board and its feed, the POTA/SOTA board's hunt wiring and the Needed board, lent
-   *  to the rail's Spots, POTA/SOTA and Needed boxes as Connect's are (connect/paneContext). Absent ⇒
-   *  their one line. */
-  spotsFeed?: SpotsFeed
-  otaBoard?: OtaBoard
-  neededBoard?: NeededBoard
   /** The call in the log entry of the cockpit beside the rail (PaneContext `entryCall`), for the Rotor
    *  box: App reads it off the cockpit on screen. */
   entryCall?: string | null
@@ -178,23 +199,31 @@ export interface DashRailProps {
   onHide: () => void
   /** The UI scale, so a zoom change re-fits the width (usePaneWidths' reason). */
   scale?: number
+  /** The full stage (xxl and up, shell/SideStage): its own width and the board choice (see the header). */
+  full?: boolean
 }
 
 /** The rail's width: the stored preference fitted into this window before first paint, on every
- *  resize and on every zoom change, never written back by a fit (a bigger window gets it back). */
-function useRailWidth(scale: number | undefined, rail: RefObject<HTMLElement | null>) {
-  const pref = useRef<number | null | undefined>(undefined)
-  if (pref.current === undefined) pref.current = loadRailWidth()
+ *  resize and on every zoom change, never written back by a fit (a bigger window gets it back). The
+ *  narrow column and the full stage each keep a preference of their own (features/dashRail). */
+function useRailWidth(scale: number | undefined, rail: RefObject<HTMLElement | null>, full: boolean) {
+  const prefs = useRef<{ narrow?: number | null; full?: number | null }>({})
+  const prefOf = useCallback((f: boolean): number | null => {
+    const k = f ? 'full' : 'narrow'
+    if (prefs.current[k] === undefined) prefs.current[k] = f ? loadStageWidth() : loadRailWidth()
+    return prefs.current[k] ?? null
+  }, [])
+  const fit = useCallback((f: boolean, ew: number) => (f ? fitStageWidth(prefOf(f), ew) : fitRailWidth(prefOf(f), ew)), [prefOf])
   const [view, setView] = useState(() => {
     const ew = effWidth()
-    return { ew, px: fitRailWidth(pref.current ?? null, ew) }
+    return { ew, full, px: fit(full, ew) }
   })
   useEffect(() => {
     let raf = 0
     const apply = () => {
       const ew = effWidth()
-      const px = fitRailWidth(pref.current ?? null, ew)
-      setView((v) => (v.ew === ew && v.px === px ? v : { ew, px }))
+      const px = fit(full, ew)
+      setView((v) => (v.ew === ew && v.px === px && v.full === full ? v : { ew, full, px }))
     }
     const onResize = () => {
       cancelAnimationFrame(raf)
@@ -207,33 +236,40 @@ function useRailWidth(scale: number | undefined, rail: RefObject<HTMLElement | n
       window.removeEventListener('resize', onResize)
       cancelAnimationFrame(raf)
     }
-  }, [scale])
-  const commit = useCallback((px: number) => {
-    const ew = effWidth()
-    const w = stepRailWidth(px, ew)
-    pref.current = w
-    saveRailWidth(w)
-    setView({ ew, px: w })
-  }, [])
+  }, [scale, full, fit])
+  const commit = useCallback(
+    (px: number) => {
+      const ew = effWidth()
+      const w = full ? fitStageWidth(px, ew) : stepRailWidth(px, ew)
+      prefs.current[full ? 'full' : 'narrow'] = w
+      if (full) saveStageWidth(w)
+      else saveRailWidth(w)
+      setView({ ew, full, px: w })
+    },
+    [full],
+  )
   const reset = useCallback(() => {
-    pref.current = null
-    saveRailWidth(null)
+    prefs.current[full ? 'full' : 'narrow'] = null
+    if (full) saveStageWidth(null)
+    else saveRailWidth(null)
     const ew = effWidth()
-    setView({ ew, px: fitRailWidth(null, ew) })
-  }, [])
+    setView({ ew, full, px: fit(full, ew) })
+  }, [full, fit])
   // A drag paints the variable on the rail itself, with no render per move; the release commits.
   const paint = useCallback((px: number) => rail.current?.style.setProperty('--dash-rail-w', `${px}px`), [rail])
-  return { px: view.px, max: railWidthMax(view.ew), commit, reset, paint }
+  // Between a switch of stage (a window crossing xxl) and the next frame's fit, the new stage's own fit.
+  const px = view.full === full ? view.px : fit(full, view.ew)
+  return { px, max: full ? stageWidthMax(view.ew) : railWidthMax(view.ew), commit, reset, paint }
 }
 
 export function DashRail(props: DashRailProps) {
   const railRef = useRef<HTMLElement>(null)
-  const width = useRailWidth(props.scale, railRef)
-  // The cockpit is the rail's sibling, so `--dash-rail-w` does not reach it. What sizes itself from the
+  const width = useRailWidth(props.scale, railRef, props.full === true)
+  // The cockpit is not the rail's ancestor, so `--dash-rail-w` does not reach it. What sizes itself from the
   // window beside the rail (the needle TX meters, styles.css) reads this off the shell instead. Set on
   // a committed width, not per drag move: it is a layout input, and the rail's own paint is the feedback.
   useLayoutEffect(() => {
-    const shell = railRef.current?.parentElement
+    const shell = railRef.current?.closest<HTMLElement>('.shell')
     if (!shell) return
     shell.style.setProperty('--dash-rail-taken', `${width.px}px`)
     return () => {
@@ -241,10 +277,12 @@ export function DashRail(props: DashRailProps) {
     }
   }, [width.px])
   return (
-    <aside
+    <section
       ref={railRef}
       className="dash-rail"
       aria-label={t('dashRail.name')}
+      // At the column's narrow end every box head is one line: the picker is its arrow alone (DashRail.css).
+      data-compact={width.px < RAIL_COMPACT_PX ? '' : undefined}
       style={{ '--dash-rail-w': `${width.px}px` } as CSSProperties}
     >
       {/* The rail's LEFT edge: moving it left widens the rail (grows −1). */}
@@ -267,7 +305,7 @@ export function DashRail(props: DashRailProps) {
       >
         <DashRailBody {...props} />
       </ErrorBoundary>
-    </aside>
+    </section>
   )
 }
 
@@ -301,11 +339,16 @@ function DashRailBody(p: DashRailProps) {
   )
   // The Spots and Needed boards with the rail's selection in place of the app's (see the header):
   // their Work is the board's own.
-  const spotsFeed = p.spotsFeed && {
-    rows: p.spotsFeed.rows,
-    board: { ...p.spotsFeed.board, selectedCall, onSelect: setSelectedCall },
+  // The window's Spots board and its feed, the POTA/SOTA board's hunt wiring and the Needed board are
+  // self-fed (features/selfFed/feeds), as Connect's boxes are lent them. Absent ⇒ their one line.
+  const lentSpots = useSpotsFeed()
+  const otaBoard = useOtaBoard()
+  const lentNeeded = useNeededBoard()
+  const spotsFeed = lentSpots && {
+    rows: lentSpots.rows,
+    board: { ...lentSpots.board, selectedCall, onSelect: setSelectedCall },
   }
-  const neededBoard = p.neededBoard && { ...p.neededBoard, selectedCall, onSelect: setSelectedCall }
+  const neededBoard = lentNeeded && { ...lentNeeded, selectedCall, onSelect: setSelectedCall }
   const { ctx } = usePaneContext({
     myGrid: p.myGrid,
     stationPowerW: p.stationPowerW,
@@ -326,7 +369,7 @@ function DashRailBody(p: DashRailProps) {
     focusBand,
     toggleFocusBand,
     spotsFeed,
-    otaBoard: p.otaBoard,
+    otaBoard,
     neededBoard,
     fieldDay: p.fieldDay,
     activation: p.activation,
@@ -340,52 +383,18 @@ function DashRailBody(p: DashRailProps) {
   // What every picker marks as on screen: the cockpit's (App's reading) and the rail's own slots, so a pick
   // of one says it moves here (once per screen across the two; within the rail the two slots swap).
   const marked = new Set<PaneId>([...(p.rail.marked ?? []), ...shown.map((s) => slots[s])])
-  return (
-    <>
-      {/* `dash-head` is the head's content hook for styles.css, which may not name the structural
-          classes (the `dash-boxes` pattern below). The ⊞ and ✕ are one group, so where the head
-          wraps they go under the title together. */}
-      <header className="dash-rail-head dash-head">
-        <span className="dash-rail-title">{t('dashRail.title')}</span>
-        <div className="dash-rail-acts">
-          {/* The restore surface for a closed box, and Reset: always in the rail's head, so with every
-              box closed the way back is still one click away. */}
-          <PanelsMenu
-            items={DASH_SLOT_IDS.map((s) => ({
-              id: s,
-              label: t('connect.panels.item', { title: paneById(slots[s])?.title ?? '', where: SLOT_WHERE[s]() }),
-              state: panels.stateOf(s),
-            }))}
-            onToggle={change((id: string, show: boolean) => panels.setPanelState(id as DashSlotId, show ? 'docked' : 'removed'))}
-            onUndo={() => {
-              const before = beforeReset.current
-              beforeReset.current = null
-              panels.undo()
-              if (before) restoreSlots(before)
-            }}
-            canUndo={panels.canUndo}
-            onReset={() => {
-              beforeReset.current = p.rail.stored ?? slots
-              panels.reset()
-              resetSlots()
-            }}
-            // The rail's own menu: its ✕ is the off switch here, so it offers no "Dashboard rail" row.
-            offersRail={false}
-          />
-          <button
-            type="button"
-            className="pane-close"
-            onClick={p.onHide}
-            aria-label={t('dashRail.hide.label')}
-            title={t('dashRail.hide.title')}
-          >
-            ✕
-          </button>
-        </div>
-      </header>
-      <div className="dash-rail-col dash-boxes">
-        {shown.map((s, i) => {
-          const above = i > 0 ? shown[i - 1] : null
+  // THE FULL STAGE'S BOARD (see the header): the window's stored pick, shown only on the full stage.
+  const [board, setBoard] = useState<StageBoard>(loadStageBoard)
+  const pickBoard = (b: StageBoard) => {
+    setBoard(b)
+    saveStageBoard(b)
+  }
+  const shownBoard: StageBoard = p.full ? board : 'dashboard'
+  // The full stage's two columns: the first half of the shown boxes, then the rest.
+  const columns = [shown.slice(0, Math.ceil(shown.length / 2)), shown.slice(Math.ceil(shown.length / 2))].filter((c) => c.length > 0)
+  const column = (col: readonly DashSlotId[]) =>
+    col.map((s, i) => {
+          const above = i > 0 ? col[i - 1] : null
           // A divider moves only the boundary between its two boxes: it redistributes their CURRENT
           // total (PaneSeam `scale`), so the boxes it does not touch stay exactly where they are.
           const scale = above ? (panels.shareOf(above) + panels.shareOf(s)) / 2 : 1
@@ -425,8 +434,104 @@ function DashRailBody(p: DashRailProps) {
               />
             </Fragment>
           )
-        })}
-      </div>
+        })
+  return (
+    <>
+      {/* `dash-head` is the head's content hook for styles.css, which may not name the structural
+          classes (the `dash-boxes` pattern below). The ⊞ and ✕ are one group, so where the head
+          wraps they go under the title together. */}
+      <header className="dash-rail-head dash-head">
+        {p.full ? (
+          <div className="stage-switch" role="group" aria-label={t('stage.boards.aria')}>
+            {(['dashboard', 'conditions'] as const).map((b) => (
+              <button
+                key={b}
+                type="button"
+                className={shownBoard === b ? 'active' : ''}
+                aria-pressed={shownBoard === b}
+                title={b === 'dashboard' ? t('stage.board.dashboard.title') : t('stage.board.conditions.title')}
+                onClick={() => pickBoard(b)}
+              >
+                {b === 'dashboard' ? t('dashRail.title') : t('nav.connect.label')}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="dash-rail-title">{t('dashRail.title')}</span>
+        )}
+        <div className="dash-rail-acts">
+          {/* The restore surface for a closed box, and Reset: always in the rail's head, so with every
+              box closed the way back is still one click away. */}
+          {shownBoard === 'dashboard' && <PanelsMenu
+            items={DASH_SLOT_IDS.map((s) => ({
+              id: s,
+              label: t('connect.panels.item', { title: paneById(slots[s])?.title ?? '', where: SLOT_WHERE[s]() }),
+              state: panels.stateOf(s),
+            }))}
+            onToggle={change((id: string, show: boolean) => panels.setPanelState(id as DashSlotId, show ? 'docked' : 'removed'))}
+            onUndo={() => {
+              const before = beforeReset.current
+              beforeReset.current = null
+              panels.undo()
+              if (before) restoreSlots(before)
+            }}
+            canUndo={panels.canUndo}
+            onReset={() => {
+              beforeReset.current = p.rail.stored ?? slots
+              panels.reset()
+              resetSlots()
+            }}
+            // The rail's own menu: its ✕ is the off switch here, so it offers no "Dashboard rail" row.
+            offersRail={false}
+          />}
+          <button
+            type="button"
+            className="pane-close"
+            onClick={p.onHide}
+            aria-label={t('dashRail.hide.label')}
+            title={t('dashRail.hide.title')}
+          >
+            ✕
+          </button>
+        </div>
+      </header>
+      {shownBoard === 'conditions' ? (
+        // The Conditions boards on the stage's own record, reading the rail's own selection and boards.
+        <ConditionsScreen
+          stage
+          myGrid={p.myGrid}
+          stationPowerW={p.stationPowerW}
+          antGainDbi={p.antGainDbi}
+          theme={p.theme}
+          stations={p.stations}
+          prop={p.prop}
+          selectedCall={selectedCall}
+          onSelectCall={setSelectedCall}
+          needByCall={p.needByCall}
+          onWorkSpot={p.onWorkSpot}
+          needAlerts={p.needAlerts}
+          onPoint={p.onPoint}
+          amp={p.amp}
+          radioOnAir={p.radioOnAir}
+          fieldDay={p.fieldDay}
+          activation={p.activation}
+          rigBand={p.rigBand}
+          spotsFeed={spotsFeed || undefined}
+          otaBoard={otaBoard}
+          neededBoard={neededBoard || undefined}
+        />
+      ) : p.full ? (
+        // THE FULL STAGE: the boxes in two columns, each split by its own dividers (see the header).
+        <div className="dash-rail-cols dash-boxes">
+          {columns.map((col, i) => (
+            <div key={i} className="dash-rail-col">
+              {column(col)}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="dash-rail-col dash-boxes">{column(shown)}</div>
+      )}
     </>
   )
 }

@@ -10,6 +10,7 @@
 // label). Spots is the control: its title is its label, as every other screen's is.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor } from '@testing-library/react'
+import { navButton } from './shell/nav.testkit'
 import type { AppSnapshot } from './types'
 
 const snapshot = {
@@ -127,9 +128,6 @@ async function boot(view: 'connect' | 'spots') {
 }
 /** What the screen reader was told, politely or not, since the mount. */
 const said = () => vi.mocked(announce).mock.calls.map(([text]) => String(text))
-const navButton = (label: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>('.mode-nav button')].find((b) => b.querySelector('.mode-label')?.textContent === label)
-
 describe('Conditions says "(formerly Connect)" on its tooltip and the window title, and nowhere else', () => {
   it("the window's title and the tooltip carry it; the announcement, the button and the feature's label do not", async () => {
     await boot('connect')

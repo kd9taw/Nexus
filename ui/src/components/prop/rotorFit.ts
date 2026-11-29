@@ -1,8 +1,9 @@
 // THE ROTOR BOX IN THE DASHBOARD RAIL GROWS INTO ITS BOX. A short box keeps the compact layout
 // (styles.css `.dash-boxes … .rotor-*`: a small rose beside the bearing, the boxes and ■ STOP, so all of
 // them show without scrolling); a taller or wider one draws the rose and the readings as big as the box
-// holds, centred, the way the Clock box's digits fill theirs. The rose is the pane's SVG, whose viewBox
-// scales the drawing (ClockPane's mechanism); what the stylesheet cannot know is the box's HEIGHT.
+// holds, centred, the way the Clock box's digits fill theirs. The rose is the shared compass dial, whose
+// viewBox scales the drawing (ClockPane's mechanism); in the rail it is drawn as its face alone, a square
+// (RotorPane.css). What the stylesheet cannot know is the box's HEIGHT.
 //
 // A MEASURED SIZE, NEVER A QUERY (useRegionCols' reasons: no size-based @media, and no container
 // queries). The box's body is measured — its size is the rail's split and width, never this pane's
@@ -110,7 +111,7 @@ export function fitRotor(pane: HTMLElement): void {
   unstamp(pane)
   const body = pane.closest<HTMLElement>('.dash-boxes .pane-body')
   const row = pane.querySelector<HTMLElement>('.rotor-row')
-  const rose = pane.querySelector<SVGSVGElement>('.rotor-rose')
+  const rose = pane.querySelector<HTMLElement>('.rotor-rose')
   const az = pane.querySelector<HTMLElement>('.rotor-az')
   const entry = pane.querySelector<HTMLElement>('.rotor-entry')
   const hint = pane.querySelector<HTMLElement>('.rotor-hint')

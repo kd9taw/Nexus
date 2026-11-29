@@ -195,7 +195,8 @@ describe('App’s alert watchers and Connect share the X-ray lane and the DXpedi
     localStorage.setItem('nexus.workspace', 'dx')
     window.location.hash = '#connect'
     render(<App />)
-    await waitFor(() => expect(document.querySelector('.connect-shell')).not.toBeNull())
+    // The main window's Conditions is the board screen (components/ConditionsScreen).
+    await waitFor(() => expect(document.querySelector('.conditions-screen')).not.toBeNull())
     await act(async () => {})
     expect(calls('getXrayNow'), 'App’s flare watcher and Connect’s map each asked for the X-ray lane').toBe(1)
     expect(calls('getDxpedWindows'), 'App’s chase alerts and Connect each asked for the windows').toBe(1)

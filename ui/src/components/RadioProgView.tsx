@@ -1338,54 +1338,8 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
           <section className="rp-card rp-found" aria-label={t('program.card.results')}>
           <header className="rp-card-head">
             <span className="rp-card-title">{t('program.card.results')}</span>
-          {result && (
-            <div className="rp-count">
-              {searchMhz !== null
-                ? result.route
-                  ? t('program.count.freq.route', {
-                      shown: shown.length,
-                      freq: mhzLabel(searchMhz),
-                      tol: FREQ_TOL_KHZ,
-                    })
-                  : t('program.count.freq', {
-                      shown: shown.length,
-                      freq: mhzLabel(searchMhz),
-                      tol: FREQ_TOL_KHZ,
-                    })
-                : result.route
-                  ? t('program.count.route', { shown: shown.length, total: result.rows.length })
-                  : t('program.count', { shown: shown.length, total: result.rows.length })}
-              {/* What is hidden, and by what, with one tap to show it all (2026-10-02). */}
-              {hidden.why.length > 0 && (
-                <span className="rp-hidden">
-                  {t('program.count.hidden', { count: hidden.count, why: hidden.words })}
-                  <button type="button" className="rp-show-all" onClick={showAll}>
-                    {t('program.count.showAll')}
-                  </button>
-                </span>
-              )}
-              {shown.some((r) => isProgrammable(r.record) && !isAdded(r)) && (
-                <button type="button" className="filter-chip rp-add-all" onClick={addAllShown}>
-                  <ListPlus size={13} aria-hidden="true" />
-                  {t('program.addAll.label')}
-                </button>
-              )}
-              {shown.some((r) => isProgrammable(r.record) && !savedById.has(r.channel.id)) && (
-                <button
-                  type="button"
-                  className="filter-chip rp-save-all"
-                  onClick={() => void saveAllShown()}
-                  title={t('program.saveAll.title')}
-                >
-                  <BookmarkPlus size={13} aria-hidden="true" />
-                  {t('program.saveAll.label')}
-                </button>
-              )}
-            </div>
-          )}
-          </header>
-          <div className="rp-card-body rp-found-body">
-          {/* Fewer, grouped controls (2026-10-02): the bands as one segmented control, and what to show
+          {/* The band and show chips ride the Results head (the sections' restyle: a line back for the results on a
+              laptop-sized window). Fewer, grouped controls (2026-10-02): the bands as one segmented control, and what to show
               (FM only or with digital, on the air only) as one group. The text filter lives with the list. */}
           <div className="rp-filters" role="group" aria-label={t('program.filters.aria')}>
             <span className="rp-lbl">{t('program.filters.bands.label')}</span>
@@ -1445,6 +1399,53 @@ export function RadioProgView({ myGrid, catOk = false, onOpenSettings }: Props) 
             </span>
           </div>
 
+          {result && (
+            <div className="rp-count">
+              {searchMhz !== null
+                ? result.route
+                  ? t('program.count.freq.route', {
+                      shown: shown.length,
+                      freq: mhzLabel(searchMhz),
+                      tol: FREQ_TOL_KHZ,
+                    })
+                  : t('program.count.freq', {
+                      shown: shown.length,
+                      freq: mhzLabel(searchMhz),
+                      tol: FREQ_TOL_KHZ,
+                    })
+                : result.route
+                  ? t('program.count.route', { shown: shown.length, total: result.rows.length })
+                  : t('program.count', { shown: shown.length, total: result.rows.length })}
+              {/* What is hidden, and by what, with one tap to show it all (2026-10-02). */}
+              {hidden.why.length > 0 && (
+                <span className="rp-hidden">
+                  {t('program.count.hidden', { count: hidden.count, why: hidden.words })}
+                  <button type="button" className="rp-show-all" onClick={showAll}>
+                    {t('program.count.showAll')}
+                  </button>
+                </span>
+              )}
+              {shown.some((r) => isProgrammable(r.record) && !isAdded(r)) && (
+                <button type="button" className="filter-chip rp-add-all" onClick={addAllShown}>
+                  <ListPlus size={13} aria-hidden="true" />
+                  {t('program.addAll.label')}
+                </button>
+              )}
+              {shown.some((r) => isProgrammable(r.record) && !savedById.has(r.channel.id)) && (
+                <button
+                  type="button"
+                  className="filter-chip rp-save-all"
+                  onClick={() => void saveAllShown()}
+                  title={t('program.saveAll.title')}
+                >
+                  <BookmarkPlus size={13} aria-hidden="true" />
+                  {t('program.saveAll.label')}
+                </button>
+              )}
+            </div>
+          )}
+          </header>
+          <div className="rp-card-body rp-found-body">
           {/* Map first, the list under it (the operator's pick, 2026-10-02): after a fetch with something
               shown, the map of hearham's listings above the list of every machine. With nothing
               shown, the list's own empty words (and its Try wider) stand alone. On a wide window the

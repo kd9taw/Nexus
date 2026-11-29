@@ -113,12 +113,12 @@ vi.mock('./toast', async (importOriginal) => ({
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
 vi.mock('./components/Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
-// App renders the TopBar on every render of its own; the stub has no state or timer of its own (the
-// real one keeps a 1 s UTC clock), so its count IS App's render count.
+// App's shell draws the global bar on every render of App; the stub has no state or timer of its own
+// (the real bar keeps a 1 s UTC clock), so its count IS App's render count.
 // The module's other exports stay real (the Operate cockpit's QSO strip calls its `modeMismatch`).
-vi.mock('./components/TopBar', async (importOriginal) => ({
+vi.mock('./shell/ShellBars', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  TopBar: () => {
+  GlobalBar: () => {
     seen.topBar++
     return <div data-testid="topbar" />
   },
@@ -170,9 +170,9 @@ async function mountTempo() {
   localStorage.setItem('nexus.workspace', 'msg')
   window.location.hash = '#chat'
   render(<App />)
-  const up = () => document.querySelector('.layout[data-three-pane] [data-testid="stations"]') && seen.push
+  const up = () => document.querySelector('main.board-frame[data-frame="tempo"] [data-testid="stations"]') && seen.push
   for (let i = 0; i < 300 && !up(); i++) await settle(1)
-  expect(document.querySelector('.layout[data-three-pane]'), 'App is on the Tempo three-pane layout').not.toBeNull()
+  expect(document.querySelector('main.board-frame[data-frame="tempo"]'), 'App is on Tempo in its board frame').not.toBeNull()
   expect(document.querySelector('[data-testid="stations"]'), 'the Tempo station list is up').not.toBeNull()
   expect(seen.push, 'App subscribed to snapshots').not.toBeNull()
   await settle()

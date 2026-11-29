@@ -127,9 +127,12 @@ interface Props {
   /** False for the dashboard rail's OWN menu, which never offers the rail's switch. Default true: a
    *  cockpit's menu draws the row wherever App publishes one. */
   offersRail?: boolean
+  /** Where the menu finds the screen's stop controls to keep clear of, where it stands outside the screen's own
+   *  `<main>` (FT's, in the shell's second row): a selector for that screen. Absent: the nearest `<main>`. */
+  stopRoot?: string
 }
 
-export function PanelsMenu({ items, onToggle, onUndo, canUndo, undoNote, onReset, lead, offersRail = true }: Props) {
+export function PanelsMenu({ items, onToggle, onUndo, canUndo, undoNote, onReset, lead, offersRail = true, stopRoot }: Props) {
   const [open, setOpen] = useState(false)
   const published = useDashRailSwitch()
   const rail = offersRail ? published : null
@@ -200,6 +203,7 @@ export function PanelsMenu({ items, onToggle, onUndo, canUndo, undoNote, onReset
         <div
           ref={popRef}
           className="panels-menu-pop"
+          data-stop-root={stopRoot}
           role="group"
           aria-label={t('panels.popover.aria')}
           // Escape closes the menu. It deliberately does NOT stop propagating: Escape
@@ -368,7 +372,7 @@ function fitMenu(pop: HTMLElement, btn: HTMLElement, side: { current: MenuSide |
     }
     clip ??= e
   }
-  const cockpit: Element | null = pop.closest('main') ?? clip
+  const cockpit: Element | null = pop.closest('main') ?? (pop.dataset.stopRoot ? document.querySelector(pop.dataset.stopRoot) : null) ?? clip
 
   // ACROSS. Every stop button's column, as one.
   const stops = cockpit ? Array.from(cockpit.querySelectorAll<HTMLElement>(STOP_BUTTON)).map((el) => el.getBoundingClientRect()).filter((q) => q.width > 0) : []

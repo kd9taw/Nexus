@@ -43,7 +43,7 @@ import { PskCockpit } from './PskCockpit'
 import { Js8Cockpit } from './Js8Cockpit'
 import { SstvView } from './SstvView'
 import { OperateCockpit } from './OperateCockpit'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from '../shell/chrome.testkit'
 import {
   BASE_MODES,
   MODES,

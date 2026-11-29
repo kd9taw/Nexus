@@ -12,6 +12,7 @@
 // (the cleared period's rows are back, because the poll after the Clear refilled the hidden panes).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, act, fireEvent } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 import type { AppSnapshot } from './types'
 import defaults from './components/__fixtures__/defaultSettings.json'
 
@@ -158,13 +159,10 @@ const send = async (s: AppSnapshot) => {
 const shownIn = (sel: string, msg: string) => (document.querySelector(sel)?.textContent ?? '').includes(msg)
 const shown = () => shownIn('.operate-host', 'CQ JA1XYZ PM95')
 const go = async (label: string) => {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, label).toBeTruthy()
-  await act(async () => {
-    fireEvent.click(btn!)
-  })
+    // Outside `act`: a section in another area takes two presses, and the first must land (the row
+  // must show the area's sections) before the second is aimed.
+  pressNav(label)
+  await act(async () => {})
 }
 
 async function mount(view: string) {
@@ -231,8 +229,8 @@ describe('a UDP Clear on the FT decode panes', () => {
     await send(poll(later))
     await send(poll(later))
     await go('FT')
-    await waitFor(() => expect(shownIn('.cockpit-rxfreq', 'CQ K1ABC FN42')).toBe(true))
-    expect(shownIn('.cockpit-rxfreq', 'CQ JA1XYZ PM95')).toBe(true)
+    await waitFor(() => expect(shownIn('[data-widget="rxfreq"]', 'CQ K1ABC FN42')).toBe(true))
+    expect(shownIn('[data-widget="rxfreq"]', 'CQ JA1XYZ PM95')).toBe(true)
   })
 
   // Leaving FT within one poll of a wipe made ON SCREEN: the next poll, unchanged, arrives with FT

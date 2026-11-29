@@ -27,7 +27,8 @@
 //
 // WHAT A SKIN MAY DECLARE: `SKIN_TOKENS` — the surfaces, the three inks, the accent family, the
 // frequency readout and the display-well trio — and, on a dark skin, the map's basemap
-// (`MAP_TOKENS`, in its day block; a light skin keeps the standard, dark one). NEVER a locked colour (the TX red and the ON AIR
+// (`MAP_TOKENS`, in its day block; a light skin keeps the standard, dark one), and its finish (`FINISH_TOKENS`: corners,
+// chip and label style, in its day block too). NEVER a locked colour (the TX red and the ON AIR
 // sign, the critical orange, the status and need sets) and never an OK, Amber or Cyan role token:
 // the signal colours stay the theme's, so every colour-role preset holds on every skin.
 //
@@ -67,6 +68,7 @@ export type SkinId =
   | 'lagoon'
   | 'ember'
   | 'nebula'
+  | 'console'
   | 'paper'
   | 'bright'
 
@@ -99,6 +101,9 @@ export interface Skin {
   /** A dark skin's map basemap (MAP_TOKENS), in its day block and so at night too. A light
    *  skin keeps the standard one. */
   map?: SkinValues
+  /** The FINISH (FINISH_TOKENS): how the shared primitives are drawn rather than coloured, in its
+   *  day block and so at night too. Absent on a theme that keeps the standard finish. */
+  finish?: SkinValues
 }
 
 /** The tokens a skin may declare, and the only ones. */
@@ -124,6 +129,9 @@ export const SKIN_TOKENS: readonly string[] = [
   '--well-ink',
   '--well-grid',
 ]
+
+/** The finish's tokens live in their own module (tokens/finish.ts); a theme may declare them in its `finish`. */
+export { FINISH_TOKENS } from '../tokens/finish'
 
 /** The map's basemap: the tokens MapView bakes its land, sea, coasts, borders and globe from. */
 export const MAP_TOKENS = [
@@ -447,6 +455,58 @@ export const SKINS: readonly Skin[] = [
       '--map-rim': '#47415f',
       '--map-ocean-lit': '#2b2652',
       '--map-ocean-deep': '#0c0a18',
+    },
+  },
+  {
+    // CONSOLE — the restyle's palette (2026-11): a near-black canvas (operator pick 2026-11-21: "way easier to read"), panels one step up, ONE muted cyan
+    // accent for selection, the dial's digits in that same accent, and the finish that goes with it: small corners, chips with
+    // no border at rest, a selected chip a step-lighter fill with a 2px accent underline, quieter
+    // group labels (their tracking stays the standard one: a wider one widens every title and moves what
+    // stands beside it). The chip surfaces are the elevation pair (--bg-elev at rest, --bg-elev-2 selected),
+    // and the label is --text-faint, so High contrast and Night retune both with the rest.
+    id: 'console',
+    family: 'modern',
+    labelKey: 'theme.console.label',
+    lineKey: 'theme.console.line',
+    base: 'dark',
+    waterfall: 'blue',
+    day: {
+      '--bg': '#050709', '--panel': '#0b0e13', '--bg-elev': '#12161d', '--bg-elev-2': '#1b222c',
+      '--border': '#1d242e', '--border-soft': '#161b23', '--text': '#e6eaf0', '--text-dim': '#a0a9b8',
+      '--text-faint': '#8a95a8', '--accent': '#6cb4c8', '--accent-ink': '#0b1218', '--focus-ring': '#6cb4c8',
+      '--bubble-mine': '#2f5a73', '--bubble-mine-text': '#eef5f7', '--bubble-theirs': '#1b222c',
+      '--bubble-theirs-text': '#e6eaf0', '--readout': '#6cb4c8', '--well-bg': '#020304', '--well-ink': '#e6eaf0',
+      '--well-grid': '#262e3a',
+    },
+    night: {
+      '--bg': '#090604', '--panel': '#0f0b08', '--bg-elev': '#110d0a', '--bg-elev-2': '#191410',
+      '--border': '#1b1714', '--border-soft': '#15110e', '--text': '#bfb4a5', '--text-dim': '#9d9284',
+      '--text-faint': '#8a8073', '--accent': '#4a92a5', '--accent-ink': '#0b1218', '--focus-ring': '#4a92a5',
+      '--bubble-mine': '#1c4760', '--bubble-mine-text': '#bdc6c9', '--bubble-theirs': '#191410',
+      '--bubble-theirs-text': '#bfb4a5', '--readout': '#4a92a5', '--well-bg': '#090604', '--well-ink': '#bfb4a5',
+      '--well-grid': '#3a332b',
+    },
+    map: {
+      '--map-ocean': '#04060a',
+      '--map-land': '#182130',
+      '--map-land-globe': '#131a26',
+      '--map-coast': '#56657c',
+      '--map-state': '#3a4658',
+      '--map-rim': '#1d242e',
+      '--map-ocean-lit': '#0c1220',
+      '--map-ocean-deep': '#020305',
+    },
+    finish: {
+      '--radius-panel': '5px',
+      '--radius-pill': '4px',
+      '--label-color': 'var(--text-faint)',
+      '--pill-bg': 'var(--bg-elev)',
+      '--pill-border': 'transparent',
+      '--pill-sel-bg': 'var(--bg-elev-2)',
+      '--pill-sel-border': 'transparent',
+      '--pill-sel-ink': 'var(--text)',
+      '--pill-sel-mark': 'inset 0 -2px 0 var(--accent)',
+      '--seg-border': 'transparent',
     },
   },
   {

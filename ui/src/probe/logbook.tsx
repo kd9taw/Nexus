@@ -8,14 +8,19 @@
 // class. The station's answers are given at the IPC bridge; a command not answered here is refused.
 //
 // `?cols=wide` shows every column the chooser offers, so the table is wider than any window here.
+// `?control=uncapped` takes the table's useful-width cap off beside the docked card (the dock check's CONTROL).
 // `?control=cap` is the CONTROL: the old centred measure put back on the Logbook's panel, which the
 // probe must see leave the panel narrower than the window's content box.
 // `?zoom=1.5` pins the UI zoom instead of the window's fit (the row-button sweep runs at 100% and
 // 150%), `?sat=1` gives the station satellite names so the row's ⋯ menu carries its satellite
 // entries, `?theme=light` draws the light theme, `?n=10000` sets the log's size, `?control=thin` is
 // the row sweep's CONTROL: the old 22 px row buttons put back, which the probe must see fail the
-// target size, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
-// rows hid theirs (opacity 0, still clickable), which the probe must see reported.
+// target size, `?control=padded` is the row height's: the row's padding put back round the buttons'
+// cell, which the probe must see make the row taller than its targets, and `?control=blind` is the blind-tap check's: a row button hidden the way the old
+// rows hid theirs (opacity 0, still clickable), which the probe must see reported. `?text=larger` (or
+// `large`) is the Text size setting, applied as the app applies it (`data-text-size` on <html>), and
+// `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
+// dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -31,14 +36,30 @@ import type { LoggedQso } from '../types'
 const params = new URLSearchParams(location.search)
 document.documentElement.setAttribute('data-theme', params.get('theme') === 'light' ? 'light' : 'dark')
 localStorage.clear()
+document.documentElement.setAttribute('data-text-size', params.get('text') || 'normal')
+if (params.get('control') === 'widecard') {
+  const s = document.createElement('style')
+  s.textContent = '.log-dock { min-width: 22.5rem !important; flex-basis: 22.5rem !important; }'
+  document.head.appendChild(s)
+}
 if (params.get('control') === 'cap') {
   const s = document.createElement('style')
   s.textContent = '.layout.single > .panel.log-view { max-width: 1100px !important; margin: 0 auto !important; }'
   document.head.appendChild(s)
 }
+if (params.get('control') === 'uncapped') {
+  const s = document.createElement('style')
+  s.textContent = '.log-body.docked > .logbook-table { flex: 1 1 auto !important; }'
+  document.head.appendChild(s)
+}
 if (params.get('control') === 'thin') {
   const s = document.createElement('style')
   s.textContent = '.logbook-row .log-rowbtn { height: 22px !important; min-width: 22px !important; }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'padded') {
+  const s = document.createElement('style')
+  s.textContent = '.logbook .logbook-row .log-rowactions { margin-block: 0 !important; }'
   document.head.appendChild(s)
 }
 if (params.get('control') === 'blind') {

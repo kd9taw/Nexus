@@ -160,7 +160,9 @@ describe("the update banner's button reads in every light theme", () => {
       for (const mode of DARK) {
         const now = win(RULES, mode, b.chain, 'color')
         const was = win(SHIPPED, mode, b.chain, 'color')
-        if (now?.rule !== was?.rule || now?.value !== '#0d1117') moved.push(`${b.label} ${mode}: ${was?.value} → ${now?.value}`)
+        // The near-black, read through the cascade: the sheet names it as a token now (no literal colours in a component rule).
+        const ink = now && hex(colourOf(RULES, mode, b.chain, now.value, [0, 0, 0]))
+        if (now?.rule !== was?.rule || ink !== '#0d1117') moved.push(`${b.label} ${mode}: ${was?.value} → ${now?.value}`)
       }
     expect(moved).toEqual([])
   }, 30_000)

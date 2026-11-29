@@ -384,8 +384,8 @@ describe("Program's narrow stack: neither half is ever shorter than what it hold
   it('the wider tiers keep the two columns, and the narrow rows reach none of them', async () => {
     // From lg the source column holds the map and the list side by side, so it takes the room, and the channel
     // list's column keeps a width of its own: a floor its rows fit in (the Remote page's Tune included) and a measure.
-    const COLUMNS = { md: 'minmax(0, 1.3fr) minmax(320px, 1fr)', lg: 'minmax(0, 1fr) clamp(520px, 26%, 600px)', xl: 'minmax(0, 1fr) clamp(520px, 26%, 600px)' }
-    for (const vp of ['md', 'lg', 'xl'] as const) {
+    const COLUMNS = { md: 'minmax(0, 1.3fr) minmax(320px, 1fr)', lg: 'minmax(0, 1fr) clamp(520px, 26%, 600px)', xl: 'minmax(0, 1fr) clamp(520px, 26%, 600px)', xxl: 'minmax(0, 1fr) clamp(520px, 26%, 600px)', xxxl: 'minmax(0, 1fr) clamp(520px, 26%, 600px)' }
+    for (const vp of ['md', 'lg', 'xl', 'xxl', 'xxxl'] as const) {
       document.documentElement.setAttribute('data-viewport', vp)
       const { container } = mountSingle(<RadioProgView myGrid="EN52" catOk={false} />)
       const body = await waitFor(() => container.querySelector('.rp-body')!)
@@ -404,7 +404,7 @@ describe('Repeaters on a wide window: the map and the list side by side, each th
   // px and up (1366×768 at the default 85 %, 1920×1080, 2560×1440, 3440×1440); md and below are narrow. Before, the
   // map took two parts of the column to the list's one and the list sat at its 120 px floor (2.5 rows at 1366×768).
   // This computes what the winning rules say; what Chrome lays out from them was measured at those four sizes.
-  const WIDE = ['lg', 'xl'] as const
+  const WIDE = ['lg', 'xl', 'xxl', 'xxxl'] as const
   const NARROW = ['md', 'sm', 'xs'] as const
   const ZERO = /^0(px|em|rem)$/
 
@@ -533,7 +533,7 @@ describe('the .panel-rooted views of .layout.single, as a class', () => {
     // — just as usefully — everything that was already safe. A guard that stops at the first
     // view cannot show it is distinguishing anything.
     const trapped: string[] = []
-    for (const vp of ['xs', 'sm', 'md', 'lg', 'xl'] as const) {
+    for (const vp of ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const) {
       document.documentElement.setAttribute('data-viewport', vp)
       for (const v of PANEL_VIEWS) {
         const panel = mountPanel(v.classes)
@@ -632,7 +632,7 @@ describe('Field Day: opening Bonuses must not pay for itself out of the sections
     // displaced sibling — `flex: 0 0 auto`, no scroller of its own — so it asks the real
     // question the cap never answered.
     const trapped: string[] = []
-    for (const vp of ['xs', 'sm', 'md', 'lg', 'xl'] as const) {
+    for (const vp of ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const) {
       document.documentElement.setAttribute('data-viewport', vp)
       const { getByRole, container } = mountFieldDay()
       getByRole('button', { name: /Bonuses/ }).click()

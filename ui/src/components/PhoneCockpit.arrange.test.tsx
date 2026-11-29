@@ -16,6 +16,8 @@ import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { PHONE_PANELS, panelStorageKey, usePanelLayout, type PanelLayoutApi, type PhonePanelId } from '../features/panelState'
 import { arrangeIds, placedColumns, regionGroups, type PaneMove } from '../features/panelPlace'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "60 random moves, the side included, with window and…", takes
 // 0.58 s and 0.57 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -271,6 +273,9 @@ afterEach(() => document.documentElement.style.removeProperty('--vw-eff'))
 function LiveFeeds() {
   const panels = usePanelLayout(PHONE_PANELS)
   api = panels
+  // The feed boards as App wires them, self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards({ spotsFeed: { rows: [], board: { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} } }, neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } })
   return (
     <PhoneCockpit
       snap={makeSnap()}
@@ -278,8 +283,6 @@ function LiveFeeds() {
       onWorkSpot={() => {}}
       spots={[]}
       panels={panels}
-      spotsBoard={{ bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} }}
-      neededBoard={{ alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} }}
     />
   )
 }

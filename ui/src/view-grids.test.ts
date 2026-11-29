@@ -232,7 +232,7 @@ function tracks(v: string): string[] {
 }
 
 const RULES = parseRules(css)
-const TIERS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+const TIERS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 const COLUMN_TIERS = TIERS.filter((t) => t !== 'xs')
 
 const html = (vp: string): El => ({ cls: [], attrs: { 'data-viewport': vp } })
@@ -372,7 +372,7 @@ for (const v of SPLITS) {
   const seamEl = (vp: string): El[] => [...gridEl(vp), { cls: ['pane-splitter', 'col-seam', 'seam', v.seam] }]
 
   describe(`${v.view}: the column split`, () => {
-    for (const vp of ['md', 'lg', 'xl'])
+    for (const vp of ['md', 'lg', 'xl', 'xxl', 'xxxl'])
       it(`[data-viewport=${vp}] each track reads the operator's share over the stock fr, floored where the divider stops`, () => {
         const floor = `min(${VIEW_COLUMN_FLOOR}px, 40%)`
         expect(tracks(value(gridEl(vp), 'grid-template-columns')!)).toEqual([

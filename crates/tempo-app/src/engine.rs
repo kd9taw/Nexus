@@ -114,6 +114,10 @@ mod data_mode_licence_tests;
 /// The receive decoders a screen started, stopped when the operator leaves for another section.
 pub mod decoder_screens;
 mod field_day_display;
+/// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
+/// POTA or SOTA activation calls its own.
+#[cfg(test)]
+mod ft_cq_type_tests;
 /// A directed CQ goes on the air with the four-character grid, as WSJT-X's Tx6 does.
 #[cfg(test)]
 mod ft_directed_cq_grid_tests;
@@ -3844,9 +3848,6 @@ struct RecentPartner {
     call: String,
     /// Which single over this partner may still earn.
     answer: LateAnswer,
-    /// The operator's RRR-vs-RR73 preference AS IT WAS during the contact, so a re-sent
-    /// roger is the same over they missed rather than whatever the setting says now.
-    confirm_with_rrr: bool,
     /// Last slot this may act on. Past it the record is dropped, unexamined.
     until_slot: u64,
     /// The over their late message earned — built when it arrived, transmitted ONCE.
@@ -4785,6 +4786,11 @@ pub struct Engine {
     /// contact. None = plain CQ. Sticky until the operator starts a plain run
     /// (stock: the edited Tx6 text persists the same way).
     cq_dir: Option<String>,
+    /// The CQ word a POTA or SOTA activation set when it became active ([`Self::activation_cq_edge`]),
+    /// and the word it replaced: its Stop puts that one back while [`Self::cq_dir`] is still the
+    /// activation's, and leaves a word the operator picked during it alone. `None` with no
+    /// activation, or one restored and not yet confirmed. Session only, as `cq_dir` is.
+    activation_cq: Option<(String, Option<String>)>,
     /// The Tx6 row's text as the packer sends it ([`Self::start_cq_as_typed`]), for the run's
     /// FIRST CQ only: [`Self::set_mode`] takes it, and the return to CQ after a contact or Clear DX
     /// builds the CQ again from [`Self::cq_dir`] and Settings, as WSJT-X's `genCQMsg` rewrites its
@@ -5857,6 +5863,12 @@ pub struct Engine {
     /// ceiling's why-did-it-unkey note, or why refused overs were dropped,
     /// `poll_psk_one`). Mirrors `rtty_keyer_error`.
     psk_keyer_error: Option<String>,
+    /// THE PSK TX LINE: the over going out now — or the last one that did — exactly as
+    /// `rtty_tx_over` is for RTTY, minus the transcript echo (PSK's transcript carries no sent
+    /// marks). Written by the radio loop's reports ([`Engine::psk_over_keyed`] /
+    /// [`Engine::psk_over_advance`] / [`Engine::psk_over_cut`]) and by the latched stream's
+    /// feed; read only by [`Engine::psk_state`]. Display bookkeeping: no gate reads it.
+    psk_tx_over: Option<RttyTxOver>,
     /// APRS (AFSK-1200 / AX.25) RX decoder arm state + HOW it was armed (session-only, never
     /// persisted). See [`AprsArm`] — the distinction gates the auto-ack, so it is TX-safety state.
     aprs_arm: AprsArm,
@@ -6982,6 +6994,43 @@ struct RttyTxOver {
     stream: Option<u64>,
 }
 
+/// The TX line every keyboard mode shows — `(text, keyed, cut)`, see [`RttyRxState::tx_text`] —
+/// assembled from that mode's current over, its latch session and what still waits behind it.
+/// RTTY and PSK share it, so the two lines cannot disagree about what "current" means.
+fn keyboard_tx_line(
+    over: Option<&RttyTxOver>,
+    streaming: bool,
+    session: Option<u64>,
+    type_buf: &VecDeque<char>,
+    queue: &VecDeque<String>,
+) -> (String, usize, bool) {
+    let mut text = String::new();
+    let (mut keyed, mut cut) = (0, false);
+    if let Some(over) = over {
+        let one_shot_going = over.stream.is_none() && !over.cut && over.keyed < over.chars.len();
+        // While a latch streams, only ITS over (or a one-shot still finishing ahead of
+        // it) is current; an earlier session's line is history.
+        if !streaming || one_shot_going || over.stream == session {
+            text.extend(over.chars.iter());
+            keyed = over.keyed;
+            cut = over.cut;
+        }
+    }
+    // Still to go: the latch's un-keyed type-ahead, then any overs queued behind.
+    let mut pending: String = type_buf.iter().collect();
+    for queued in queue {
+        // One space between overs, unless one is already there (a framed macro opens
+        // with its own line break).
+        let before = pending.chars().last().or_else(|| text.chars().last());
+        if before.is_some_and(|c| !c.is_whitespace()) && !queued.starts_with(char::is_whitespace) {
+            pending.push(' ');
+        }
+        pending.push_str(queued);
+    }
+    text.extend(pending.chars().take(RTTY_TX_LINE_PENDING));
+    (text, keyed, cut)
+}
+
 /// The longest keyed tail a STREAM over keeps for the TX line. A latched over has no end,
 /// so the line shows its recent past; the transcript keeps the whole of it.
 const RTTY_TX_LINE_TAIL: usize = 240;
@@ -7021,6 +7070,15 @@ pub struct PskRxState {
     /// live from the instant the latch goes up, before the first chunk keys.
     pub latched: bool,
     pub keyer_error: Option<String>,
+    // --- THE TX LINE: what this station is sending, for the dock's field ---
+    /// The over going out now — or, when nothing is, the last one that did — followed by
+    /// anything still waiting behind it (the latched type-ahead, queued overs). Empty before
+    /// the first over of the session. [`RttyRxState::tx_text`]'s contract, PSK's text.
+    pub tx_text: String,
+    /// How many characters at the START of `tx_text` have gone to the air.
+    pub tx_keyed: usize,
+    /// The over was stopped before its end: `tx_text[tx_keyed..]` was never keyed.
+    pub tx_cut: bool,
 }
 
 /// One operation applied to the RTTY auto-sequencer via [`Engine::rtty_drive`].
@@ -8153,6 +8211,7 @@ impl Engine {
             adif_tcp_link_up: None,
             adif_tcp_retry_at: 0,
             cq_dir: None,
+            activation_cq: None,
             cq_typed: None,
             last_wire_decodes: Vec::new(),
             tx_dial_shift_hz: 0,
@@ -8424,6 +8483,7 @@ impl Engine {
             psk_latch_start_ms: None,
             psk_sending: false,
             psk_keyer_error: None,
+            psk_tx_over: None,
             aprs_arm: AprsArm::Off,
             aprs_stations: std::collections::HashMap::new(),
             aprs_uplink_queue: VecDeque::new(),
@@ -8574,7 +8634,8 @@ impl Engine {
             return Err(format!(
                 "{} is a beacon — it transmits your callsign, grid and power on a \
                  schedule, and has no QSO sequence. Set the transmit percentage in \
-                 Settings ▸ Modes, or switch to FT8, FT4, Q65 or FST4 to work stations.",
+                 Settings ▸ Weak-signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
+                 or FST4 to work stations.",
                 tier.label()
             ));
         }
@@ -9272,6 +9333,7 @@ impl Engine {
             self.fd_left_log = None;
         }
         self.note_call_saved(&call_was);
+        self.refresh_live_roger();
     }
 
     /// After a save that changed the station's call from `was`: `was` becomes one of the calls the
@@ -11408,8 +11470,8 @@ impl Engine {
             Tier::Ft4 => "FT4",
             _ => "",
         };
-        // JS8 reads the operator's own frequency list when there is one (Settings ▸ Digital ▸
-        // JS8), JS8Call's table otherwise.
+        // JS8 reads the operator's own frequency list when there is one (Settings ▸ JS8),
+        // JS8Call's table otherwise.
         let mut plan = if tier == Tier::Js8 {
             crate::bandplan::js8_plan_from(self.settings.js8_frequencies.as_deref())
         } else {
@@ -11428,8 +11490,8 @@ impl Engine {
         // can actually check. Operator-confirmed 2026-09-14. See `bandplan::is_us_callsign`.
         //
         // Applied BEFORE the operator's overrides, so
-        // Settings ▸ Frequencies still wins, and a band pick lands on exactly this row (the
-        // Digital arm of `band_pick_default` reads `band_plan`).
+        // Settings ▸ FT8 / FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
+        // this row (the Digital arm of `band_pick_default` reads `band_plan`).
         if tier == Tier::Ft8 && !crate::bandplan::is_us_callsign(&self.settings.mycall) {
             if let Some(c) = plan.iter_mut().find(|c| c.band == "60m") {
                 c.dial_mhz = crate::bandplan::SIXTY_M_FT8_WORLDWIDE_MHZ;
@@ -12556,7 +12618,7 @@ impl Engine {
         self.sstv_tune_with_arming(dial_mhz, band, mode, true);
     }
 
-    /// The SSTV screen's own tune on opening (#451, Settings ▸ Digital ▸ SSTV ▸ tune to the band's
+    /// The SSTV screen's own tune on opening (#451, Settings ▸ SSTV ▸ tune to the band's
     /// SSTV frequency when SSTV opens): [`Self::sstv_tune`] — Phone claimed, the FM hold — but the
     /// APP's tune, not the operator's, and one that never arms Phone's Enable-TX latch. It declares machinery
     /// provenance ([`Self::machinery_tune`]'s), so the channel never enters the per-(band, mode)
@@ -21178,8 +21240,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             _ => {}
         }
         // Carry the operator's RR73/RRR preference into a fresh QSO sequencer.
+        let rrr = self.confirm_with_rrr();
         if let Mode::Qso { station, .. } = &mut self.mode {
-            station.confirm_with_rrr = self.settings.prefer_rrr;
+            station.confirm_with_rrr = rrr;
         }
         // ⭐ THE CONTEST'S OWN FT8/FT4 MESSAGES — chosen here and in `set_tier`, the two places
         // the contest and the tier meet. A new station speaks Field Day's, so for Field Day,
@@ -21531,7 +21594,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             &mygrid,
             dxcall,
             context.as_ref().map(|(m, s)| (m, *s)),
-            self.settings.prefer_rrr,
+            self.confirm_with_rrr(),
             self.skip_tx1,
         );
         // Hound (DXpedition) QSOs end on the Fox's RR73 with NO parting 73 —
@@ -21748,6 +21811,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         let mycall = self.settings.mycall.clone();
         let mygrid = self.settings.mygrid.clone();
+        let rrr = self.confirm_with_rrr();
         match &mut self.mode {
             Mode::FieldDay { station, running } => station.rearm(*running),
             _ if self.cq_running => {
@@ -21759,7 +21823,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                     self.cleared_dx_calls.push(cleared);
                 }
                 let mut s = QsoStation::calling_cq(&mycall, &mygrid);
-                s.confirm_with_rrr = self.settings.prefer_rrr;
+                s.confirm_with_rrr = rrr;
                 s.cq_call_cap = self.cq_call_budget();
                 if let Some(d) = &self.cq_dir {
                     s.set_cq_dir(d);
@@ -23201,6 +23265,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
         install: impl FnOnce(&mut Self, Box<dyn SignalSource>),
         reset: impl FnMut(),
     ) {
+        self.set_tier_with_installer_and_reset_inner(tier, install, reset);
+        // FT4 is always RR73: the live station's next Tx4 follows the tier it now runs.
+        self.refresh_live_roger();
+    }
+
+    fn set_tier_with_installer_and_reset_inner(
+        &mut self,
+        tier: Tier,
+        install: impl FnOnce(&mut Self, Box<dyn SignalSource>),
+        reset: impl FnMut(),
+    ) {
         // SAME TIER ⇒ COMPLETE NO-OP (the 1.1.0 empty-roster report). The rail's FT
         // button re-issues the tier on every return to the FT view, and without this
         // guard the stale-cycle clears below fired on a plain Logbook→FT round trip —
@@ -23398,10 +23473,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // WSJT-X-style: switching the mode moves the rig to the NEW mode's dial for the
         // CURRENT band (FT8 14.074 → FT4 14.080; FT1 → the native plan), honoring any
-        // Settings ▸ Frequencies overrides — so you land where the new mode actually calls
-        // instead of being left on the old tier's frequency. In-band QSY (band unchanged),
-        // so the decode context is preserved. Companion mode tracks the upstream rig, so
-        // skip it there. (`band_plan()` is tier-aware off the just-set tier.)
+        // Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides — so you land where the new mode
+        // actually calls instead of being left on the old tier's frequency. In-band QSY (band
+        // unchanged), so the decode context is preserved. Companion mode tracks the upstream rig,
+        // so skip it there. (`band_plan()` is tier-aware off the just-set tier.)
         //
         // A HELD PASS OWNS THE DIAL (sat-FT plan, 2026-08-10): a tier flip mid-pass is a
         // TIMING/codec change — the bird's downlink is the only correct dial, and the
@@ -23627,6 +23702,27 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// period + capture-window size: FT1 = 4 s, DX1 = 15 s).
     pub fn tier(&self) -> Tier {
         self.app.tier()
+    }
+
+    /// Tx4's RRR (true) or RR73 for a station starting now: Settings' choice under WSJT-X's rule
+    /// (`tempo_core::tx4`), so a compound call off its short list sends RRR and FT4 sends RR73.
+    fn confirm_with_rrr(&self) -> bool {
+        tempo_core::tx4::tx4_rrr(
+            self.settings.prefer_rrr,
+            &self.settings.mycall,
+            self.tier() == Tier::Ft4,
+        )
+    }
+
+    /// The roger choice, re-read for the station live now ([`QsoStation::set_confirm_with_rrr`]): after a
+    /// settings change (Settings, Alt+R / Ctrl+R, a new call) and a tier change, so the next Tx4 is the
+    /// one the screen shows. A QSO or CQ-run station only; Field Day's contest exchange has no RR73/RRR
+    /// choice and is left alone.
+    fn refresh_live_roger(&mut self) {
+        let rrr = self.confirm_with_rrr();
+        if let Mode::Qso { station, .. } = &mut self.mode {
+            station.set_confirm_with_rrr(rrr);
+        }
     }
 
     /// Whether the operator's identity is sufficient to transmit a STANDARD
@@ -28869,7 +28965,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// Only ever an upgrade from disarmed; refuses once the operator has
     /// explicitly stopped the decoder this session, and refuses for good when
-    /// Settings ▸ Digital ▸ PSK ▸ "Start receiving when PSK opens" is off. The
+    /// Settings ▸ Keyboard modes ▸ PSK ▸ "Start receiving when PSK opens" is off. The
     /// policy lives here rather than in the view so it survives a remount and is
     /// testable without a webview. RX ONLY — arming the decoder cannot key
     /// anything (TX starts only from an explicit send behind `psk_tx_gate`).
@@ -28916,6 +29012,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// The compact PSK state the UI polls (`get_psk_state`).
     pub fn psk_state(&self) -> PskRxState {
+        let (tx_text, tx_keyed, tx_cut) = self.psk_tx_line();
         PskRxState {
             armed: self.psk_armed,
             afc_hz: self.psk_afc_hz,
@@ -28934,6 +29031,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             sending: self.psk_sending || !self.psk_queue.is_empty() || self.psk_streaming(),
             latched: self.psk_latched,
             keyer_error: self.psk_keyer_error.clone(),
+            tx_text,
+            tx_keyed,
+            tx_cut,
         }
     }
 
@@ -29296,6 +29396,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if let Some(start) = res.watchdog_start {
             self.tx_watchdog_start = Some(start);
         }
+        // The TX line: what the latch hands the loop this tick is what this session's line
+        // shows as keyed — only when it will actually radiate (`poll_rtty_stream`'s rule: a
+        // gate that went down or a stop in flight means the loop keys none of it).
+        if res.drop.is_none() && !self.psk_abort {
+            if let PskStreamTick::Text(sent) = &res.tick {
+                self.psk_stream_keyed(sent);
+            }
+        }
         match res.drop {
             None => res.tick,
             Some(why) => {
@@ -29327,6 +29435,107 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Surface (or clear) a PSK TX failure in the cockpit.
     pub fn set_psk_keyer_error(&mut self, e: Option<String>) {
         self.psk_keyer_error = e;
+    }
+
+    // ----- THE PSK TX LINE — display bookkeeping only. -----
+    //
+    // RTTY's TX line, PSK's air time. A one-shot over is handed to the radio loop whole by
+    // `poll_psk_one`, so the loop reports that it STARTED keying ([`Self::psk_over_keyed`],
+    // only once the audio ring has it), how far the air has got ([`Self::psk_over_advance`],
+    // every tick) and that it was CUT ([`Self::psk_over_cut`], when the loop consumes an
+    // abort), all on the loop's own clock.
+    //
+    // ⛔ A PURE SIDE EFFECT. These write `psk_tx_over` and nothing else: no TX gate, queue or
+    // abort flag is read or written, and none returns anything the loop could act on.
+
+    /// A one-shot PSK over started keying at loop time `now_ms`: record it for the TX line.
+    ///
+    /// Each character's end comes from the SAME framing the loop keys — the idle preamble
+    /// (`psk_over_bits_for` / `qpsk_over_bits`: the same air time at either symbol rate), then
+    /// each character's varicode and its `00` separator — at the sub-mode's own symbol rate.
+    /// QPSK carries one varicode bit per symbol, so its count is BPSK31's. A character the
+    /// varicode table cannot send (above ASCII) takes no air time and is not shown.
+    pub fn psk_over_keyed(&mut self, text: &str, mode: tempo_core::psk::PskModeKind, now_ms: f64) {
+        // Whatever the last over was, the air has moved on to this one: settle it first.
+        self.psk_over_advance(now_ms);
+        let baud = mode.baud();
+        let bit_ms = 1000.0 / baud as f64;
+        let scale = (baud / tempo_core::psk::BAUD).round().max(1.0) as usize;
+        let mut bits = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS * scale;
+        let (mut chars, mut ends_ms) = (Vec::new(), Vec::new());
+        for c in text.chars() {
+            let n = tempo_core::psk::encode_bits(c.encode_utf8(&mut [0; 4])).len();
+            if n > 0 {
+                bits += n;
+                chars.push(c);
+                ends_ms.push(now_ms + bits as f64 * bit_ms);
+            }
+        }
+        self.psk_tx_over = Some(RttyTxOver {
+            chars,
+            ends_ms,
+            keyed: 0,
+            cut: false,
+            stream: None,
+        });
+    }
+
+    /// The air has reached loop time `now_ms`: every character of the one-shot over whose
+    /// separator has gone out counts as keyed. Idle when no one-shot over is going out.
+    pub fn psk_over_advance(&mut self, now_ms: f64) {
+        if let Some(over) = self.psk_tx_over.as_mut() {
+            if over.stream.is_none() && !over.cut {
+                over.keyed = over
+                    .keyed
+                    .max(over.ends_ms.partition_point(|&end| end <= now_ms));
+            }
+        }
+    }
+
+    /// The loop consumed an abort at loop time `now_ms` and flushed the transmitter: what had
+    /// keyed by then stays keyed on the line, and the rest of the over never went out.
+    pub fn psk_over_cut(&mut self, now_ms: f64) {
+        self.psk_over_advance(now_ms);
+        if let Some(over) = self.psk_tx_over.as_mut() {
+            if over.stream.is_none() && over.keyed < over.chars.len() {
+                over.cut = true;
+            }
+        }
+    }
+
+    /// The latched stream handed these characters to the loop to key: they go onto this latch
+    /// session's TX line as keyed (a new session starts a new line).
+    fn psk_stream_keyed(&mut self, sent: &str) {
+        let chars: Vec<char> = sent.chars().collect();
+        let session = Some(self.psk_latch_start_ms.unwrap_or_default());
+        match self.psk_tx_over.as_mut() {
+            Some(over) if over.stream == session => {
+                over.chars.extend(&chars);
+                let excess = over.chars.len().saturating_sub(RTTY_TX_LINE_TAIL);
+                over.chars.drain(..excess);
+                over.keyed = over.chars.len();
+            }
+            _ => {
+                self.psk_tx_over = Some(RttyTxOver {
+                    keyed: chars.len(),
+                    chars,
+                    ends_ms: Vec::new(),
+                    cut: false,
+                    stream: session,
+                });
+            }
+        }
+    }
+
+    /// What the cockpit's TX line shows: `(text, keyed, cut)` — see [`PskRxState::tx_text`].
+    fn psk_tx_line(&self) -> (String, usize, bool) {
+        keyboard_tx_line(
+            self.psk_tx_over.as_ref(),
+            self.psk_streaming(),
+            Some(self.psk_latch_start_ms.unwrap_or_default()),
+            &self.psk_type_buf,
+            &self.psk_queue,
+        )
     }
 
     /// May the operator's class key the Keyboard section's EMISSION at `dial`? USB always (the
@@ -29818,36 +30027,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// What the cockpit's TX line shows: `(text, keyed, cut)` — see [`RttyRxState::tx_text`].
     fn rtty_tx_line(&self) -> (String, usize, bool) {
-        let streaming = self.rtty_streaming();
-        let session = Some(self.rtty_latch_start_ms.unwrap_or_default());
-        let mut text = String::new();
-        let (mut keyed, mut cut) = (0, false);
-        if let Some(over) = &self.rtty_tx_over {
-            let one_shot_going =
-                over.stream.is_none() && !over.cut && over.keyed < over.chars.len();
-            // While a latch streams, only ITS over (or a one-shot still finishing ahead of
-            // it) is current; an earlier session's line is history.
-            if !streaming || one_shot_going || over.stream == session {
-                text.extend(over.chars.iter());
-                keyed = over.keyed;
-                cut = over.cut;
-            }
-        }
-        // Still to go: the latch's un-keyed type-ahead, then any overs queued behind.
-        let mut pending: String = self.rtty_type_buf.iter().collect();
-        for queued in &self.rtty_queue {
-            // One space between overs, unless one is already there (a framed macro opens
-            // with its own line break).
-            let before = pending.chars().last().or_else(|| text.chars().last());
-            if before.is_some_and(|c| !c.is_whitespace())
-                && !queued.starts_with(char::is_whitespace)
-            {
-                pending.push(' ');
-            }
-            pending.push_str(queued);
-        }
-        text.extend(pending.chars().take(RTTY_TX_LINE_PENDING));
-        (text, keyed, cut)
+        keyboard_tx_line(
+            self.rtty_tx_over.as_ref(),
+            self.rtty_streaming(),
+            Some(self.rtty_latch_start_ms.unwrap_or_default()),
+            &self.rtty_type_buf,
+            &self.rtty_queue,
+        )
     }
 
     // ----- RTTY continuous TX (the "TX" latch) — stay keyed and type into
@@ -30757,7 +30943,7 @@ contact yourself."
     /// explicitly stopped the receiver this session. The policy lives here rather than
     /// in the view so it survives a remount and is testable without a webview.
     ///
-    /// Settings ▸ Digital ▸ SSTV ▸ "Start receiving when SSTV opens" turns it off for
+    /// Settings ▸ SSTV ▸ "Start receiving when SSTV opens" turns it off for
     /// good, for the operator monitoring on a shared rig. That switch reaches ONLY this
     /// entry path: the Arm button and the ISS pass arm both call
     /// [`Engine::set_sstv_armed`], an explicit operator act, and are unaffected.
@@ -32878,6 +33064,97 @@ contact yourself."
         Ok(())
     }
 
+    /// The CQ word picked for Tx6 (the dock's CQ chip, or a Tx6 edit finished): `dir` is WSJT-X's
+    /// `m_CQtype` (`on_tx6_editingFinished`, mainwindow.cpp 10075-10087), `None` for a plain CQ.
+    /// WSJT-X has no split between its box and what it keys; Nexus has, so the word is set here
+    /// whatever the station is doing: a station calling CQ keys the new word at its next over (its
+    /// count of CQs stands, as [`Self::rewrite_cq`]'s), and one in a contact returns to CQ with it
+    /// after the contact, as WSJT-X's `genCQMsg` writes Tx6 again from `m_CQtype` then.
+    ///
+    /// ⚠️ Refused, with nothing changed: a word the packer does not take as a CQ's
+    /// (`packjt77.f90` `pack28`, 759-777: 1-4 letters or exactly 3 digits), and any word for a
+    /// nonstandard call, which no standard frame carries a directed CQ for (`pack77_4`, 1421-1422).
+    pub fn set_cq_type(&mut self, dir: Option<&str>) -> Result<(), String> {
+        use tempo_core::message::{is_cq_dir, is_std_call};
+        let dir = dir
+            .map(|d| d.trim().to_uppercase())
+            .filter(|d| !d.is_empty());
+        if let Some(d) = &dir {
+            if !is_cq_dir(d) {
+                return Err(format!(
+                    "\"{d}\" cannot go after CQ: a CQ carries 1 to 4 letters, or exactly 3 digits."
+                ));
+            }
+            if !is_std_call(&self.settings.mycall) {
+                return Err(format!(
+                    "{} cannot call a directed CQ: FT8 and FT4 have no form for it with a nonstandard call.",
+                    self.settings.mycall.trim().to_uppercase()
+                ));
+            }
+        }
+        self.apply_cq_dir(dir);
+        Ok(())
+    }
+
+    /// [`Self::cq_dir`] set to `dir`, and the CQ a station calling CQ keys next rebuilt with it
+    /// as the return to CQ builds it ([`QsoStation::set_cq_dir`]); the over changes and nothing
+    /// else, as [`Self::rewrite_cq`]'s. A contest's station keeps the word for its Running, which
+    /// calls it where WSJT-X has no activity and passes it by where it has one.
+    fn apply_cq_dir(&mut self, dir: Option<String>) {
+        self.cq_dir = dir;
+        let word = self.cq_dir.clone().unwrap_or_default();
+        let calling = self.cq_running;
+        match &mut self.mode {
+            Mode::Qso {
+                station,
+                running: true,
+            } if calling && station.state == QsoState::CallingCq && !station.stalled() => {
+                station.pending = Some(Msg::Cq {
+                    de: station.mycall.clone(),
+                    grid: station.mygrid.clone(),
+                    dir: word,
+                });
+            }
+            Mode::FieldDay { station, .. } => station.set_cq_dir(&word),
+            _ => {}
+        }
+    }
+
+    /// ⭐ **An activation that has just become active calls CQ POTA or CQ SOTA** (the operator's
+    /// ruling; WSJT-X has no activations): started, or a restored one confirmed with "Still
+    /// activating". It switches whatever word was picked, and remembers that word for the Stop
+    /// ([`Self::activation_cq_return`]). A restored activation not yet confirmed changes nothing,
+    /// and nor does a nonstandard call, which cannot call a directed CQ.
+    fn activation_cq_edge(&mut self) {
+        let Some(a) = self.station.activation_record() else {
+            return;
+        };
+        if a.restored || !tempo_core::message::is_std_call(&self.settings.mycall) {
+            return;
+        }
+        let word = a.program.trim().to_uppercase();
+        if !tempo_core::message::is_cq_dir(&word) {
+            return;
+        }
+        // A second activation started over a running one keeps the word from before the first.
+        let before = match self.activation_cq.take() {
+            Some((_, before)) => before,
+            None => self.cq_dir.clone(),
+        };
+        self.activation_cq = Some((word.clone(), before));
+        self.apply_cq_dir(Some(word));
+    }
+
+    /// The activation's Stop: the word from before it is back while the CQ word is still the one
+    /// the activation set; a word the operator picked during it stays.
+    fn activation_cq_return(&mut self) {
+        if let Some((set, before)) = self.activation_cq.take() {
+            if self.cq_dir.as_deref() == Some(set.as_str()) {
+                self.apply_cq_dir(before);
+            }
+        }
+    }
+
     /// The over the Tx6 row's `text` makes ([`Self::start_cq_as_typed`]), as the packer sends it,
     /// or the refusal; on success the row's CQ word is [`Self::cq_dir`], WSJT-X's `m_CQtype`.
     fn tx6_message(&mut self, text: &str) -> Result<Msg, String> {
@@ -33194,11 +33471,15 @@ contact yourself."
             if let Some(why) = self.contest_exchange_refusal(messages) {
                 return Err(why);
             }
-            let typed = dir
-                .map(|d| d.trim().to_uppercase())
-                .filter(|d| !d.is_empty() && self.contest_cq_typed());
-            // In place before the Running is built, which reads it; a refusal puts it back.
-            let before = std::mem::replace(&mut self.cq_dir, typed);
+            // In place before the Running is built, which reads it; a refusal puts it back. Where
+            // WSJT-X has an activity for the contest its word stands in for the operator's, which
+            // waits underneath for the contest's end (`genCQMsg` 9507-9526 leaves `m_CQtype` alone).
+            let before = self.cq_dir.clone();
+            if self.contest_cq_typed() {
+                self.cq_dir = dir
+                    .map(|d| d.trim().to_uppercase())
+                    .filter(|d| !d.is_empty());
+            }
             if let Err(why) = self.set_mode("fieldday-run") {
                 self.cq_dir = before;
                 return Err(why);
@@ -34585,6 +34866,7 @@ contact yourself."
         s.contest_entry = self.contest_entry_dto();
         s.contest_cq = self.contest_running_cq();
         s.contest_cq_typed = self.contest_cq_typed();
+        s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.pending_log = self.pending_log().cloned().map(Into::into);
@@ -36972,7 +37254,10 @@ contact yourself."
             self.recent_partner = None;
             return;
         }
-        let (call, answer, rrr) = (p.call.clone(), p.answer, p.confirm_with_rrr);
+        // A re-sent roger is what Tx4 says now, as WSJT-X re-sends Tx4 as it reads after a changed
+        // RR73/RRR choice (`genStdMsgs`), not the choice the contact started with.
+        let rrr = self.confirm_with_rrr();
+        let (call, answer) = (p.call.clone(), p.answer);
         let mycall = self.settings.mycall.clone();
         let same = |a: &str, b: &str| tempo_core::message::same_call(a, b);
         for d in decodes {
@@ -37531,7 +37816,6 @@ contact yourself."
                         } else {
                             LateAnswer::Roger
                         },
-                        confirm_with_rrr: station.confirm_with_rrr,
                         until_slot: slot.saturating_add(LATE_REPLY_SLOTS),
                         owed: None,
                     });
@@ -37540,7 +37824,7 @@ contact yourself."
             let mycall = self.settings.mycall.clone();
             let mygrid = self.settings.mygrid.clone();
             let mut s = QsoStation::calling_cq(&mycall, &mygrid);
-            s.confirm_with_rrr = self.settings.prefer_rrr;
+            s.confirm_with_rrr = self.confirm_with_rrr();
             s.cq_call_cap = self.cq_call_budget();
             if let Some(d) = &self.cq_dir {
                 // The directed run stays directed across the pileup (stock: the
@@ -38784,6 +39068,7 @@ contact yourself."
         if started.is_ok() {
             self.station.set_activation_station_profile_return(back);
             self.pick_station_profile_for_activation(from_afar);
+            self.activation_cq_edge();
         }
         started
     }
@@ -38821,6 +39106,7 @@ contact yourself."
         let back = self.station.activation_station_profile_return();
         self.station.clear_activation();
         self.sync_fd_activation();
+        self.activation_cq_return();
         self.return_from_activation_station_profile(back, from_afar)
     }
 
@@ -38828,6 +39114,7 @@ contact yourself."
     pub fn resume_activation(&mut self) -> Result<(), String> {
         self.station.resume_activation()?;
         self.sync_fd_activation();
+        self.activation_cq_edge();
         Ok(())
     }
 
@@ -42030,6 +42317,114 @@ mod tests {
         e.set_license_class("technician");
         e.set_frequency(14.070, "20m", "USB");
         assert!(e.psk_send_text("cq").unwrap_err().contains("license"));
+    }
+
+    /// Air time (ms) of the PSK one-shot framing up to and including the first `n` characters
+    /// of `text` at `mode`: the idle preamble, then each character's varicode and its `00`.
+    fn psk_air_ms(text: &str, n: usize, mode: tempo_core::psk::PskModeKind) -> f64 {
+        let baud = mode.baud() as f64;
+        let scale = (baud / tempo_core::psk::BAUD as f64).round() as usize;
+        let pre = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS * scale;
+        let body: String = text.chars().take(n).collect();
+        (pre + tempo_core::psk::encode_bits(&body).len()) as f64 * 1000.0 / baud
+    }
+
+    /// ⭐ **THE PSK TX LINE: A ONE-SHOT OVER SHOWS WHAT HAS GONE, AND A STOP MARKS WHAT NEVER
+    /// DID.** PSK had no line saying what it was sending while RTTY did; the loop now reports
+    /// the over starting, the air advancing and the cut, exactly as it does for RTTY, and the
+    /// state carries the result. A character counts once its `00` separator has gone out —
+    /// not a bit early.
+    #[test]
+    fn a_psk_over_shows_on_the_tx_line_as_it_keys_and_a_stop_marks_the_rest_unsent() {
+        use tempo_core::psk::PskModeKind;
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        e.set_operating_mode("keyboard", false);
+        let st = e.psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("", 0, false)
+        );
+        e.psk_send_text("cq test w9xyz").unwrap();
+        // Queued and not yet keyed: the whole over is still to go.
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("cq test w9xyz", 0));
+        let over = e.poll_psk_one().expect("the loop takes the over");
+        let t0 = 5_000.0;
+        e.psk_over_keyed(&over, PskModeKind::Bpsk31, t0);
+        let st = e.psk_state();
+        assert_eq!(st.tx_text, over, "the TX line holds the over");
+        assert_eq!((st.tx_keyed, st.tx_cut), (0, false));
+        // The preamble is air time with no character in it.
+        e.psk_over_advance(t0 + psk_air_ms(&over, 0, PskModeKind::Bpsk31) + 1.0);
+        assert_eq!(e.psk_state().tx_keyed, 0);
+        e.psk_over_advance(t0 + psk_air_ms(&over, 3, PskModeKind::Bpsk31) + 0.5);
+        assert_eq!(e.psk_state().tx_keyed, 3);
+        e.psk_over_advance(t0 + psk_air_ms(&over, 4, PskModeKind::Bpsk31) - 0.5);
+        assert_eq!(e.psk_state().tx_keyed, 3, "not a bit early");
+        // Stop TX mid-over: the loop consumes the abort and reports the cut.
+        e.psk_stop();
+        assert!(e.take_psk_abort());
+        e.psk_over_cut(t0 + psk_air_ms(&over, 5, PskModeKind::Bpsk31) + 0.5);
+        e.psk_over_advance(t0 + 600_000.0);
+        let st = e.psk_state();
+        assert_eq!(st.tx_text, over, "the TX line keeps the stopped over");
+        assert_eq!(
+            (st.tx_keyed, st.tx_cut),
+            (5, true),
+            "marked where the air was cut"
+        );
+    }
+
+    /// The line keeps PSK63's clock, not PSK31's: twice the symbol rate, the same preamble
+    /// AIR TIME (twice the bits). An over that ran to its end reads all gone and not cut.
+    #[test]
+    fn the_psk_tx_line_keeps_the_sub_modes_own_air_time() {
+        use tempo_core::psk::PskModeKind;
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        e.psk_over_keyed("CQ DE W9XYZ", PskModeKind::Bpsk63, 0.0);
+        let pre31 = psk_air_ms("", 0, PskModeKind::Bpsk31);
+        assert_eq!(
+            psk_air_ms("", 0, PskModeKind::Bpsk63),
+            pre31,
+            "same preamble air time"
+        );
+        e.psk_over_advance(psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk63) + 0.1);
+        assert_eq!(e.psk_state().tx_keyed, 2);
+        // At PSK31's rate those two characters would not have gone yet.
+        assert!(
+            psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk31)
+                > psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk63)
+        );
+        e.psk_over_advance(60_000.0);
+        let st = e.psk_state();
+        assert_eq!((st.tx_keyed, st.tx_cut), ("CQ DE W9XYZ".len(), false));
+        // A new over replaces the line.
+        e.psk_over_keyed("TU", PskModeKind::Qpsk31, 60_000.0);
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("TU", 0));
+    }
+
+    /// Continuous TX: what the latch hands the loop is keyed on this session's line, and what
+    /// is still typed ahead follows it, not yet gone. A stop in flight hands nothing over, so
+    /// the line never claims text the loop will not key.
+    #[test]
+    fn the_psk_tx_line_follows_the_latched_stream() {
+        let mut e = psk_latched_engine();
+        e.psk_type("CQ").unwrap();
+        assert_eq!(e.poll_psk_stream(4), PskStreamTick::Text("CQ".to_string()));
+        e.psk_type(" DE").unwrap();
+        let st = e.psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("CQ DE", 2, false)
+        );
+        assert_eq!(e.poll_psk_stream(4), PskStreamTick::Text(" DE".to_string()));
+        assert_eq!(e.psk_state().tx_keyed, 5);
+        // A stop drops the latch and its type-ahead: the line keeps what went, nothing more.
+        e.psk_type("X").unwrap();
+        e.psk_stop();
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("CQ DE", 5));
     }
 
     #[test]

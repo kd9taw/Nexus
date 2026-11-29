@@ -79,6 +79,21 @@ export function graticule(): GeoPermissibleObjects {
 export const MIN_ZOOM = 0.5
 export const MAX_ZOOM = 200
 
+/** The share of the short edge the beam map's disc takes at zoom 1 (its rim is the antipode). */
+const BEAM_DISC = 0.94
+/** Half the Earth's circumference, km: the beam map's rim at zoom 1. */
+const ANTIPODE_KM = 20015
+
+/** THE REGIONAL PRESET OF THE BEAM MAP — how far it is from the grid to the map's short edge when the map
+ *  opens regional: the one hop, a few hundred to a few thousand kilometres, that a park hunter and a 6 m
+ *  operator ask about. A whole-Earth beam map puts all of that inside a thumbnail round the grid. */
+export const REGIONAL_EDGE_KM = 2700
+
+/** The beam map's zoom that puts `edgeKm` from its centre at its short edge. */
+export function beamZoomFor(edgeKm: number): number {
+  return ANTIPODE_KM / (BEAM_DISC * edgeKm)
+}
+
 /** Opening zoom for the APRS section's embedded map.
  *
  * APRS is a LOCAL, terrestrial mode: 2 m simplex plus a digipeater or two reaches
@@ -173,7 +188,7 @@ export function makeProjection(
   }
 
   // AEQD beam map.
-  const radius = (Math.min(width, height) / 2) * 0.94 * zoom
+  const radius = (Math.min(width, height) / 2) * BEAM_DISC * zoom
   return geoAzimuthalEquidistant()
     .rotate([-c.lon, -c.lat])
     .clipAngle(180)

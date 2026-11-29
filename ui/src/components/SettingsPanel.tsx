@@ -1,5 +1,5 @@
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { RemoteStation } from '../remote-native/RemoteStation'
 import { ConnectEntry } from '../lan/ConnectEntry'
 import { LanStation } from '../remote-native/LanStation'
@@ -291,6 +291,7 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 import { SettingsLooks } from './SettingsLooks'
 import { PalettePicker } from './PalettePicker'
 import { SettingsColours } from './SettingsColours'
+import { SettingsHighlights } from './SettingsHighlights'
 import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb } from './LiveMeters'
 import { TxMeters } from './TxMeters'
@@ -298,6 +299,9 @@ import { WatchlistPanel } from './WatchlistPanel'
 import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
 import { SettingsSearch } from './SettingsSearch'
+import { SettingsSectionList } from './SettingsSectionList'
+import { SettingsStatusPane, StatusSlot } from './SettingsStatus'
+import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { SettingsLicenses } from './SettingsLicenses'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
 import { ContestSetupWizard, SETUP_KEYS } from './ContestSetupWizard'
@@ -309,7 +313,7 @@ import { Js8HeartbeatSettings } from './Js8HeartbeatSettings'
 import { Js8ListsSettings } from './Js8ListsSettings'
 import { Js8PaneStyleSettings } from './Js8PaneStyleSettings'
 import { pickJs8SoundFile } from '../api'
-import { resolveTarget, sectionsForTab, type SettingsTabId } from '../settings/registry'
+import { SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
@@ -322,7 +326,7 @@ import { FSK_ID_SECONDS_LABEL, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvMode
 // picker's options and the derived default can never name different numbers.
 import { APRS_FREQS, BEACON_SYMBOLS, NORTH_AMERICA, aprsChannelForGrid } from '../aprsBeacon'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
-import { SCALE_STEPS, fitScale } from '../useScale'
+import { MAIN_HOLD_WIDTH, SCALE_STEPS, autoFloor, fitScale, scaleCeiling } from '../useScale'
 import type { Density } from '../useDensity'
 import type { TextSize } from '../useTextSize'
 import type { Theme, ThemeChoice } from '../useTheme'
@@ -351,6 +355,9 @@ import { normaliseTyped, upperTyped } from '../typedInput'
 import { IotaListSettings } from './Iota'
 import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
+import { rr73Refused } from './tx4Final'
+import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
+import { SettingsDateFormat } from './SettingsDateFormat'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
  *  change the station's call (`mycall`) while the entry runs (the live snapshot, `fieldDay`) and
@@ -423,6 +430,11 @@ interface Props {
    *  where the rule cannot apply (a pop-out, a browser), and with no setter, no row. */
   scaleFitRule?: FitRule
   onScaleFitRuleChange?: (r: FitRule) => void
+  /** Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): off holds Auto at 100 % or more from 1280 px wide;
+   *  on lets it shrink the UI to fit at any width, as it used to. With no setter, no row (and the
+   *  floor applies). */
+  scaleShrink?: boolean
+  onScaleShrinkChange?: (on: boolean) => void
   density: Density
   onDensityChange: (d: Density) => void
   /** #215: text size, Normal / Large / Larger (`useTextSize`). Optional so hosts/tests that do
@@ -913,15 +925,16 @@ function routeListText(lines: RouteLine[]): string {
 /** Settings is split into tabbed sections: only the active one renders, so a
  * keystroke re-renders ~one section's worth of inputs instead of the whole panel
  * (fixes typing lag) — and it tames the single-giant-scroll wall. */
-// Nine-tab IA: identity → radio (one rig's facts, in setup order) → the three operating modes the
-// nav rail itself presents (Phone · CW · Digital) → what-am-I-told (spots+alerts) → where-QSOs-go
-// (logging+connectors) → contesting → app prefs.
+// The tabs, in four groups: the station (identity, remote, the radio, satellites) → the modes, one
+// tab per screen an operator works from (Phone · CW · FT8 / FT4 · Weak-signal · Keyboard modes ·
+// JS8 · SSTV · APRS) → logging (spots and alerts, the logbook, services, contesting) → the program
+// (appearance, the app).
 //
-// This replaces the 0.17.0 eight-tab set. `Modes` was one page carrying eleven fieldsets, so the
-// mode an operator came for sat behind every other mode's; it splits into the three the rail
-// already shows, with Digital parenting its six rail sub-items (FT · Tempo · RTTY · SSTV · APRS,
-// plus the weak-signal tiers). `Frequencies` folded into Digital as "Working frequencies
-// (FT8/FT4)" — the table only ever held FT8/FT4 rows while its name promised every band plan.
+// The mode tabs replace Digital, which held fourteen sections and was 25 screens long at
+// 1366×768; it split along its section boundaries, so no setting changed section. Before that,
+// `Modes` was one page carrying eleven fieldsets and `Frequencies` folded into it as "Working
+// frequencies (FT8/FT4)" — the table only ever held FT8/FT4 rows while its name promised every
+// band plan. The old names land on FT8 / FT4 (`TAB_ALIASES` in settings/registry.ts).
 //
 // ⚠️ THIS ARRAY MUST STAY A LITERAL `{ id, label }` LIST. `docs-match-code.test.ts:420-484` parses
 // it out of this file with a regex and asserts the settings-reference manual's `##` headings equal
@@ -934,7 +947,12 @@ type SettingsTab =
   | 'satellites'
   | 'phone'
   | 'cw'
-  | 'digital'
+  | 'ft'
+  | 'weaksignal'
+  | 'keyboard'
+  | 'js8'
+  | 'sstv'
+  | 'aprs'
   | 'spots'
   | 'logbook'
   | 'services'
@@ -944,11 +962,10 @@ type SettingsTab =
 
 //
 // `label` is the ENGLISH source string and stays literal for the two parsers above. What the
-// rail RENDERS is `labelKey` when there is one — and three tabs deliberately have none:
-// **Phone, CW and Digital are mode names**, invariant technical tokens by the same rule that
-// keeps 14.074 MHz out of the catalog (this array's own header calls them "the three
-// operating modes the nav rail itself presents"), so they render from `label` unchanged in
-// every language.
+// rail RENDERS is `labelKey` when there is one — and six tabs deliberately have none:
+// **Phone, CW, FT8 / FT4, JS8, SSTV and APRS are mode names**, invariant technical tokens by the
+// same rule that keeps 14.074 MHz out of the catalog, so they render from `label` unchanged in
+// every language. Weak-signal and Keyboard modes are words, and are translated.
 const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[] = [
   { id: 'station', label: 'Station', labelKey: 'settings.tabs.station' },
   { id: 'remote', label: 'Remote', labelKey: 'settings.tabs.remote' },
@@ -956,13 +973,42 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'satellites', label: 'Satellites', labelKey: 'settings.tabs.satellites' },
   { id: 'phone', label: 'Phone' },
   { id: 'cw', label: 'CW' },
-  { id: 'digital', label: 'Digital' },
+  { id: 'ft', label: 'FT8 / FT4' },
+  { id: 'weaksignal', label: 'Weak-signal', labelKey: 'settings.tabs.weaksignal' },
+  { id: 'keyboard', label: 'Keyboard modes', labelKey: 'settings.tabs.keyboard' },
+  { id: 'js8', label: 'JS8' },
+  { id: 'sstv', label: 'SSTV' },
+  { id: 'aprs', label: 'APRS' },
   { id: 'spots', label: 'Spots & Alerts', labelKey: 'settings.tabs.spots' },
   { id: 'logbook', label: 'Logbook', labelKey: 'settings.tabs.logbook' },
   { id: 'services', label: 'Services', labelKey: 'settings.tabs.services' },
   { id: 'contesting', label: 'Contesting', labelKey: 'settings.tabs.contesting' },
   { id: 'appearance', label: 'Appearance', labelKey: 'settings.tabs.appearance' },
   { id: 'app', label: 'App', labelKey: 'settings.tabs.app' },
+]
+
+/** Marks each card in `scroller` taller than ~0.6 of the scroller's height `data-tall` (and clears
+ *  the mark from the rest). Nothing is measured where nothing is laid out (a height of 0). */
+function markTallCards(scroller: HTMLElement | null): void {
+  const limit = (scroller?.clientHeight ?? 0) * 0.6
+  if (!scroller || limit <= 0) return
+  const cards = scroller.querySelectorAll<HTMLElement>(
+    '.settings-cards > .settings-section:not([data-cards]), .settings-cards > .settings-section[data-cards] > *:not(legend):not(.settings-subsections), .settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section',
+  )
+  for (const el of cards) {
+    const height = [...el.getClientRects()].reduce((sum, r) => sum + r.height, 0)
+    const tall = height > limit
+    if (tall !== el.hasAttribute('data-tall')) el.toggleAttribute('data-tall', tall)
+  }
+}
+
+/** The tab list's four groups, in order, each with its word (read when drawn, so a language switch
+ *  takes). Which tab is in which group is the registry's (`SettingsTabDef.group`). */
+const TAB_GROUPS: { id: SettingsTabGroup; label: () => string }[] = [
+  { id: 'station', label: () => t('settings.tabs.group.station') },
+  { id: 'modes', label: () => t('settings.tabs.group.modes') },
+  { id: 'logging', label: () => t('settings.tabs.group.logging') },
+  { id: 'program', label: () => t('settings.tabs.group.program') },
 ]
 
 /** How the OmniRig connection option is offered, as a function of the platform.
@@ -1260,6 +1306,8 @@ export function SettingsPanel({
   onScaleCapChange,
   scaleFitRule,
   onScaleFitRuleChange,
+  scaleShrink = false,
+  onScaleShrinkChange,
   density,
   onDensityChange,
   textSize,
@@ -1479,16 +1527,32 @@ export function SettingsPanel({
   // loaded settings; "unsaved" only relative to its own Apply.
   const [blockedText, setBlockedText] = useState<string | null>(null)
   // Highest scale the CURRENT window can auto-fit (Auto never upscales past what
-  // fits). Cap chips above this are dead — they all yield this same scale — so we
-  // disable them and say why (operator report: "150 isn't bigger than 175"). Tracks
-  // live: a bigger window / monitor re-enables the higher chips.
+  // fits, and without Shrink to fit never goes below 100). Cap chips above this are
+  // dead — they all yield this same scale — so we disable them and say why (operator
+  // report: "150 isn't bigger than 175"). Tracks live: a bigger window / monitor
+  // re-enables the higher chips.
   const MAX_STEP = SCALE_STEPS[SCALE_STEPS.length - 1]
-  const [autoCeil, setAutoCeil] = useState<Scale>(() =>
+  const [windowFit, setWindowFit] = useState<Scale>(() =>
     fitScale(window.innerWidth, window.innerHeight, MAX_STEP),
   )
+  // The window's width as state, so crossing 1280 re-renders even when the fit stays: under 1280 wide
+  // Auto shrinks with Shrink to fit off too (useScale.ts `MAIN_HOLD_WIDTH`), and the scaled-display
+  // rule is live there.
+  const [winW, setWinW] = useState(() => window.innerWidth)
+  const narrow = winW < MAIN_HOLD_WIDTH
+  const autoCeil = autoFloor(windowFit, true, scaleShrink, winW)
+  // The comfort-floor ceiling (useScale.ts `scaleCeiling`): no step above it is offered, Manual
+  // or Auto cap, because it would leave the layout less than 1366×768 of room in this window.
+  // useScale clamps a stored choice above it; this keeps the picker from offering one.
+  const [floorCeil, setFloorCeil] = useState<Scale>(() =>
+    scaleCeiling(window.innerWidth, window.innerHeight),
+  )
   useEffect(() => {
-    const onResize = () =>
-      setAutoCeil(fitScale(window.innerWidth, window.innerHeight, MAX_STEP))
+    const onResize = () => {
+      setWindowFit(fitScale(window.innerWidth, window.innerHeight, MAX_STEP))
+      setWinW(window.innerWidth)
+      setFloorCeil(scaleCeiling(window.innerWidth, window.innerHeight))
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [MAX_STEP])
@@ -2034,6 +2098,13 @@ export function SettingsPanel({
   // folds, the panel exactly as it always was. Show all unfolds the tab for this visit; a search
   // pick or deep link opens its own section, and every section it sits inside, whatever the fold.
   const [unfoldedTabs, setUnfoldedTabs] = useState<Set<string>>(() => new Set())
+  // A section that shows its named groups (registry `groups`), or holds sections of its own (the
+  // weak-signal modes), is drawn as those cards: its own box flows across the columns and each card
+  // keeps to one (settings-frame.test.ts).
+  const cards = (sectionId: string): { 'data-cards'?: 'true' } =>
+    sectionById(sectionId)?.groups?.length || SETTINGS_SECTIONS.some((s) => s.parent === sectionId && !s.advanced)
+      ? { 'data-cards': 'true' }
+      : {}
   const fold = (sectionId: string): { 'data-folded'?: 'true' } =>
     startsFolded(sectionId, form?.experienceLevel) && !unfoldedTabs.has(tab) && !targetOpens(sectionId, openTarget)
       ? { 'data-folded': 'true' }
@@ -2049,8 +2120,51 @@ export function SettingsPanel({
   useEffect(() => {
     if (!resolvedTarget) return
     setTab(resolvedTarget.tab)
-    setOpenTarget(resolvedTarget.section ?? null)
+    setOpenTarget(resolvedTarget.group ?? resolvedTarget.section ?? null)
   }, [resolvedTarget])
+  // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // The open tab is always in sight in its list (the list scrolls past its height at the smallest
+  // sizes): a tab opened by a deep link, a search or the keys is brought into view.
+  useEffect(() => {
+    const btn = document.querySelector<HTMLElement>('.settings-tabs [role="tab"][aria-selected="true"]')
+    const list = btn?.closest('.settings-tabs')
+    if (!btn || !list) return
+    // Only when it is out of the list's sight: nothing moves otherwise (the panel's other scrolls are
+    // the deep link's, and a needless call here would be one more).
+    const b = btn.getBoundingClientRect()
+    const l = list.getBoundingClientRect()
+    if (b.top < l.top || b.bottom > l.bottom) btn.scrollIntoView({ block: 'nearest' })
+  }, [tab])
+  // The status column: from lg, on the tabs with live read-outs (StatusSlot, SettingsStatus.tsx).
+  const vc = useViewportClass()
+  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'services')
+  const [statusEl, setStatusEl] = useState<HTMLElement | null>(null)
+  // A card taller than about 0.6 of the scroller may continue in the next column, between its fields
+  // (styles.css `data-tall`): kept to one column it would make the tab scroll further than one section
+  // per row did. Measured when the tab, the form or the window class changes, and when the scroller
+  // changes size; a card's own height is the sum of its fragments, so marking it does not change it.
+  useLayoutEffect(() => markTallCards(scrollRef.current), [tab, form, vc])
+  useEffect(() => {
+    const sc = scrollRef.current
+    if (!sc || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => markTallCards(sc))
+    ro.observe(sc)
+    return () => ro.disconnect()
+  }, [])
+  // A named group's card carries its anchor (`settings-<group id>`), so a deep link, a search pick or
+  // the section list lands on it as on a section. Stamped on every render, by the registry's order of
+  // the section's groups, which registry.groups.test.tsx holds to the order the panel draws them.
+  useLayoutEffect(() => {
+    for (const s of sectionsForTab(tab as SettingsTabId)) {
+      if (!s.groups?.length) continue
+      const cards = document.querySelectorAll(`#settings-${s.id} > .settings-featgroup`)
+      s.groups.forEach((g, i) => {
+        const el = cards[i]
+        if (el && el.id !== `settings-${g.id}`) el.id = `settings-${g.id}`
+      })
+    }
+  }, [tab, form])
   // Scroll AFTER the tab's JSX has mounted — only the active tab renders, so the anchor does not
   // exist until the tab switch has painted. Two frames: one for the tab body, one for a
   // disclosure that `SettingsGroup` opens in its own effect. Every request scrolls, a repeat of
@@ -4233,14 +4347,14 @@ export function SettingsPanel({
       .map((g) => g.trim().toUpperCase())
       .find((g) => JS8_UNJOINABLE_GROUPS.includes(g))
     if (unjoinable) {
-      setTab('digital')
+      setTab('js8')
       setError(t('settings.save.js8GroupCannotJoin', { group: unjoinable }))
       return
     }
     // JS8Call's Settings refuse a CQ message that is not empty, does not start with CQ and does not
     // hold the callsign (Configuration.cpp:3003-3008), and so does this Save.
     if (js8CqTextRefused(form.js8CqText ?? '', form.mycall ?? '')) {
-      setTab('digital')
+      setTab('js8')
       setError(t('settings.save.js8CqText'))
       return
     }
@@ -4652,13 +4766,13 @@ export function SettingsPanel({
             to answer. Picking a result reuses the same deep-link machinery a pointer elsewhere
             in the app uses: it opens the tab, scrolls the section in and expands it if it is a
             collapsed disclosure. */}
-        <SettingsSearch onPick={(sectionId) => {
+        <SettingsSearch onPick={(where) => {
           // `target`, not `t` — `t` is the catalog lookup, and shadowing it here would make
           // the next translated string added inside this callback silently uncallable.
-          const target = resolveTarget(sectionId)
+          const target = resolveTarget(where)
           if (!target) return
           setTab(target.tab)
-          setOpenTarget(target.section ?? null)
+          setOpenTarget(target.group ?? target.section ?? null)
         }} />
         <span className="settings-build" title={t('settings.panel.build.title')}>
           {t('settings.panel.build', { id: __BUILD_ID__ })}
@@ -4700,24 +4814,71 @@ export function SettingsPanel({
         />
       )}
       <form className="settings-form" onSubmit={handleSubmit}>
-        <div className="settings-tabs" role="tablist" aria-label={t('settings.panel.tabs.aria')}>
-          {/* Contesting is always visible now (0.17.0 decision) — capability, not config, gates
-              tabs; the Field Day master switch lives inside the Contesting tab.
-              The loop variable is `tb`, not `t`: `t` is the catalog lookup this file calls. */}
-          {SETTINGS_TABS.map((tb) => (
-            <button
-              key={tb.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === tb.id}
-              className={`settings-tab${tab === tb.id ? ' active' : ''}`}
-              onClick={() => setTab(tb.id)}
-            >
-              {tb.labelKey ? t(tb.labelKey) : tb.label}
-            </button>
+        <SettingsStatusPane.Provider value={statusOn ? statusEl : null}>
+        <div className="settings-frame" data-status={statusOn ? '' : undefined}>
+        {/* THE TAB LIST: the eighteen tabs down the side, in the registry's four quiet groups. The
+            groups are not tabs (no role, no link target); a group's word is a line from lg and a
+            hairline below it. One tablist: Up and Down walk it, Home and End jump, and the move
+            opens the tab, as a click does. Contesting is always visible (0.17.0 decision) —
+            capability, not config, gates tabs. The loop variable is `tb`, not `t`: `t` is the
+            catalog lookup this file calls. */}
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={t('settings.panel.tabs.aria')}
+          onKeyDown={(e) => {
+            const at = SETTINGS_TABS.findIndex((tb) => tb.id === tab)
+            const n = SETTINGS_TABS.length
+            const next =
+              e.key === 'ArrowDown' ? (at + 1) % n
+              : e.key === 'ArrowUp' ? (at - 1 + n) % n
+              : e.key === 'Home' ? 0
+              : e.key === 'End' ? n - 1
+              : -1
+            if (next < 0) return
+            e.preventDefault()
+            setTab(SETTINGS_TABS[next].id)
+            const btn = e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]
+            btn?.focus({ preventScroll: true })
+            btn?.scrollIntoView({ block: 'nearest' })
+          }}
+        >
+          {TAB_GROUPS.map((g) => (
+            <div key={g.id} className="settings-tabgroup" role="presentation" data-group={g.id}>
+              <span className="settings-tabgroup-label" aria-hidden="true">{g.label()}</span>
+              {SETTINGS_TABS.filter((tb) => tabById(tb.id)?.group === g.id).map((tb) => {
+                const name = tb.labelKey ? t(tb.labelKey) : tb.label
+                return (
+                  <button
+                    key={tb.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === tb.id}
+                    tabIndex={tab === tb.id ? 0 : -1}
+                    className={`settings-tab${tab === tb.id ? ' active' : ''}`}
+                    // The full name, where a long one ends in an ellipsis in a narrow column.
+                    title={name}
+                    onClick={() => setTab(tb.id)}
+                  >
+                    {name}
+                  </button>
+                )
+              })}
+            </div>
           ))}
         </div>
-        <div className="settings-scroll">
+        <SettingsSectionList
+          scroller={scrollRef}
+          tab={tab}
+          onPick={(id) => {
+            // A second click on the same place scrolls again; a new one lands as a deep link does
+            // (the effect below), opening a disclosure on the way.
+            if (id === openTarget) document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            else setOpenTarget(id)
+          }}
+        />
+        <div className="settings-scroll" ref={scrollRef}>
           {/* For the two "new" experience answers, a tab opens on the sections a first-hour
               operator needs; the rest show their heading only, until Show all (or a search or
               deep link to one of them, which opens that one). */}
@@ -4733,6 +4894,10 @@ export function SettingsPanel({
               </button>
             </div>
           )}
+          {/* THE CARDS: each section a card, flowed into up to three balanced columns (at least
+              420 px each) in this one scroller, never broken across two. Deep links and search
+              picks scroll a card into view here as they always did. */}
+          <div className="settings-cards">
           {/* ---- Workspace (UI-only prefs, applied live like the theme) ---- */}
           {tab === 'appearance' && (
           <fieldset className="settings-section" id="settings-workspace" {...fold('workspace')}>
@@ -4779,6 +4944,7 @@ export function SettingsPanel({
                   <LocaleBetaNote className="settings-hint" />
                 </div>
               )}
+              <SettingsDateFormat value={form.dateFormat} onChange={(v) => update('dateFormat', v)} />
               <div className="settings-field">
                 <span className="settings-label">{t('settings.workspace.scale.label')}</span>
                 <div
@@ -4818,7 +4984,9 @@ export function SettingsPanel({
                         // past the fit, so every chip > autoCeil yields the SAME scale
                         // (the operator's "150 == 175" — a dead option). Re-enables
                         // when the window/monitor grows.
-                        const unreachable = s > autoCeil
+                        // Above the comfort-floor ceiling says that reason instead.
+                        const overFloor = s > floorCeil
+                        const unreachable = overFloor || s > autoCeil
                         return (
                           <button
                             key={s}
@@ -4827,12 +4995,14 @@ export function SettingsPanel({
                             aria-pressed={scaleCap === s}
                             disabled={unreachable}
                             title={
-                              unreachable
-                                ? t('settings.workspace.scale.cap.unreachable', {
-                                    fits: autoCeil,
-                                    wanted: s,
-                                  })
-                                : undefined
+                              overFloor
+                                ? t('settings.workspace.scale.overFloor', { max: floorCeil })
+                                : unreachable
+                                  ? t('settings.workspace.scale.cap.unreachable', {
+                                      fits: autoCeil,
+                                      wanted: s,
+                                    })
+                                  : undefined
                             }
                             onClick={() => onScaleCapChange(s)}
                           >
@@ -4841,27 +5011,68 @@ export function SettingsPanel({
                         )
                       })}
                     </div>
-                    {/* Three WHOLE messages, not one opening plus a tail: the second sentence
+                    {/* WHOLE messages, not one opening plus a tail: the second sentence
                         is a different answer in each case, and a sentence assembled from two
-                        keys cannot be reordered by a translator who needs to. */}
+                        keys cannot be reordered by a translator who needs to. Shrink to fit off
+                        has its own message, because Auto then never shrinks to fit. */}
                     <span className="settings-hint">
-                      {autoCeil < 100
-                        ? t('settings.workspace.scale.auto.hint.tooSmall', {
-                            scale,
-                            fits: autoCeil,
-                          })
-                        : autoCeil < MAX_STEP
-                          ? t('settings.workspace.scale.auto.hint.limited', {
+                      {!scaleShrink
+                        ? t('settings.workspace.scale.auto.hint.noShrink', { scale, fits: autoCeil })
+                        : autoCeil < 100
+                          ? t('settings.workspace.scale.auto.hint.tooSmall', {
                               scale,
                               fits: autoCeil,
                             })
-                          : t('settings.workspace.scale.auto.hint.full', { scale })}
+                          : autoCeil < MAX_STEP
+                            ? t('settings.workspace.scale.auto.hint.limited', {
+                                scale,
+                                fits: autoCeil,
+                              })
+                            : t('settings.workspace.scale.auto.hint.full', { scale })}
                     </span>
+                    {/* Shrink to fit: off (the default) holds Auto at 100 % or more from 1280 px
+                        wide and lays the window out for its own size; on brings back the old fit,
+                        which shrinks the whole UI to fit at any width. A hint label, like the cap's, so the row keeps
+                        one settings-label. */}
+                    {onScaleShrinkChange && (
+                      <>
+                        <span className="settings-hint">
+                          {t('settings.workspace.scale.shrink.label')}
+                        </span>
+                        <div
+                          className="theme-switcher"
+                          role="group"
+                          aria-label={t('settings.workspace.scale.shrink.label')}
+                        >
+                          {(
+                            [
+                              [false, t('settings.workspace.scale.shrink.off')],
+                              [true, t('settings.workspace.scale.shrink.on')],
+                            ] as const
+                          ).map(([on, label]) => (
+                            <button
+                              key={String(on)}
+                              type="button"
+                              className={`theme-chip${scaleShrink === on ? ' active' : ''}`}
+                              aria-pressed={scaleShrink === on}
+                              onClick={() => onScaleShrinkChange(on)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="settings-hint">
+                          {t('settings.workspace.scale.shrink.hint')}
+                        </span>
+                      </>
+                    )}
                     {/* The answer to the scaled-display prompt (useScaleFitNotice.ts), which asks
                         once: here it is seen and changed afterwards, applied live by useScale.
-                        Under Auto only, because a pinned scale is never touched by it. Its label
+                        Under Auto, while the rule is live: with Shrink to fit on, or in a window
+                        under 1280 wide, where Auto shrinks either way. A pinned scale is never
+                        touched by it, and from 1280 wide with the shrink off both rules give 100 %. Its label
                         is a hint, like the cap's, so the row keeps one settings-label. */}
-                    {scaleFitRule && onScaleFitRuleChange && (
+                    {(scaleShrink || narrow) && scaleFitRule && onScaleFitRuleChange && (
                       <>
                         <span className="settings-hint">
                           {t('settings.workspace.scale.fit.label')}
@@ -4907,6 +5118,12 @@ export function SettingsPanel({
                           type="button"
                           className={`theme-chip${scale === s ? ' active' : ''}`}
                           aria-pressed={scale === s}
+                          disabled={s > floorCeil}
+                          title={
+                            s > floorCeil
+                              ? t('settings.workspace.scale.overFloor', { max: floorCeil })
+                              : undefined
+                          }
                           onClick={() => onScaleModeChange(s)}
                         >
                           {s}%
@@ -5234,6 +5451,18 @@ export function SettingsPanel({
           </fieldset>
           )}
 
+          {/* ---- Decode highlighting: the signal standard's highlight list (tokens/signals.ts) ----
+              Right after Colours: which meanings colour a decode row, in what colour and order, the
+              WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
+              presets with no colour field; this list's colours are the decode meanings', never the
+              transmit red, the critical orange or a role. */}
+          {tab === 'appearance' && (
+          <fieldset className="settings-section" id="settings-highlighting" {...fold('highlighting')}>
+            <legend>{t('signals.list.label')}</legend>
+            <SettingsHighlights />
+          </fieldset>
+          )}
+
           {/* ---- Waterfall & scopes: the palette pickers ----
               The same two settings as the pickers in the cockpit headers (waterfallPalette.ts): the
               palette Phone, CW, RTTY and SSTV share, and the FT waterfall's own. Here as well, so an
@@ -5368,7 +5597,7 @@ export function SettingsPanel({
 
           {/* ---- Features (modular toggles + goal profiles) ---- */}
           {tab === 'app' && (
-          <fieldset className="settings-section" id="settings-features" {...fold('features')}>
+          <fieldset className="settings-section" id="settings-features" {...fold('features')} {...cards('features')}>
             <legend>{t('settings.features.legend')}</legend>
             <div className="settings-field">
               <span className="settings-label">{t('settings.features.profile.label')}</span>
@@ -5878,6 +6107,9 @@ export function SettingsPanel({
           {/* ---- Rig control ---- */}
           {tab === 'radio' && (
           <>
+          {/* Setup health (Test CAT, Prove TX) and the wizard's re-entry: in the status column from
+              lg, here below it (StatusSlot draws them once, either way, with the same handlers). */}
+          <StatusSlot>
           <SetupHealth
             radio={radio}
             catResult={catResult}
@@ -5901,6 +6133,7 @@ export function SettingsPanel({
               </span>
             </div>
           )}
+          </StatusSlot>
           {/* Dual-radio roster (P2). Always shown — the "+ Add radio" button is the discovery
               affordance a single-radio operator sees; the per-radio list + band coverage only
               matter once there's a 2nd radio. */}
@@ -5933,6 +6166,8 @@ export function SettingsPanel({
                       <input
                         className="settings-input radio-name-input"
                         type="text"
+                        // No room for a visible label in the card's head: the name says what the box is.
+                        aria-label={t('settings.radios.name.aria')}
                         defaultValue={r.name}
                         placeholder={t('settings.radios.name.placeholder')}
                         onBlur={(e) => {
@@ -7833,7 +8068,7 @@ export function SettingsPanel({
               />
             </div>
           )}
-          <fieldset className="settings-section" id="settings-audio" {...fold('audio')}>
+          <fieldset className="settings-section" id="settings-audio" {...fold('audio')} {...cards('audio')}>
             <legend>{t('settings.audio.legend')}</legend>
             <div className="settings-grid">
               <label className="settings-field">
@@ -7964,6 +8199,8 @@ export function SettingsPanel({
                 </div>
               )}
 
+              {/* The receive level: in the status column from lg, here below it. */}
+              <StatusSlot>
               <div className="settings-field">
                 <span className="settings-label">
                   {t('settings.audio.rxLevel.label')}{' '}
@@ -7977,6 +8214,7 @@ export function SettingsPanel({
                   <span className="cat-result fail" role="alert">✗ {radio.audioError}</span>
                 )}
               </div>
+              </StatusSlot>
 
               <label className="settings-field">
                 <span className="settings-label">
@@ -9164,11 +9402,12 @@ export function SettingsPanel({
                 that used to live separately is merged here: two share affordances meant neither
                 told the whole story. */}
             <div className="settings-field">
-              <span className="settings-label">{t('settings.transmit.share.label')}</span>
+              <span className="settings-label" id="settings-label-catBroker">{t('settings.transmit.share.label')}</span>
               <div className="rig-share-row">
                 <button disabled={locked('catBroker')} data-setting="catBroker"
                   type="button"
                   role="switch"
+                  aria-labelledby="settings-label-catBroker"
                   aria-checked={form.catBroker}
                   className={`toggle${form.catBroker ? ' on' : ''}`}
                   onClick={() => updateBool('catBroker', !form.catBroker)}
@@ -9247,10 +9486,11 @@ export function SettingsPanel({
               )}
               {form.catBroker && (
                 <div className="settings-field">
-                  <span className="settings-label">{t('settings.transmit.foreignPtt.label')}</span>
+                  <span className="settings-label" id="settings-label-catBrokerPtt">{t('settings.transmit.foreignPtt.label')}</span>
                   <button disabled={locked('catBrokerPtt')} data-setting="catBrokerPtt"
                     type="button"
                     role="switch"
+                    aria-labelledby="settings-label-catBrokerPtt"
                     aria-checked={form.catBrokerPtt ?? false}
                     className={`toggle${form.catBrokerPtt ? ' on' : ''}`}
                     onClick={() => updateBool('catBrokerPtt', !form.catBrokerPtt)}
@@ -9398,9 +9638,9 @@ export function SettingsPanel({
 
           {/* ---- Audio ---- */}
 
-          {/* ---- Digital (FT8/FT4) — was "Operating"; ~90% FT8 sequencing/decoder knobs ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-digital-ft8-ft4" {...fold('digital-ft8-ft4')}>
+          {/* ---- FT8 and FT4 — was "Operating", then "Digital (FT8/FT4)"; ~90% FT8 sequencing/decoder knobs ---- */}
+          {tab === 'ft' && (
+          <fieldset className="settings-section" id="settings-digital-ft8-ft4" {...fold('digital-ft8-ft4')} {...cards('digital-ft8-ft4')}>
             <legend>{t('settings.digital.legend')}</legend>
             {/* ⚠️ THE NEXT TWO SUB-GROUPS ARE DELIBERATELY NOT MIGRATED, and stay in English
                 here until the transmit-path batch moves them. "Transmit & Sequencing" and
@@ -9409,10 +9649,11 @@ export function SettingsPanel({
                 TX, the CQ budget, the blocked-caller list and the best-caller pick. (The tune
                 timeout moved to Radio ▸ Transmit limits, #487.) Every label, hint and accessible name in them moves in its own batch with
                 the stop-line sweeps re-run, deliberately, because WSJT-X parity here is a
-                compatibility contract that cannot be checked in CI. Everything BELOW them —
+                compatibility contract that cannot be checked in CI. Only the two group
+                headings are in the catalog. Everything BELOW them —
                 Logging Behavior, Decoder, Station Housekeeping — is in the catalog. */}
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">Transmit &amp; Sequencing</span>
+              <span className="settings-featgroup-title">{t('settings.digital.transmit.title')}</span>
               <div className="settings-grid">
                 <div className="settings-field">
                   <label className="settings-toggle">
@@ -9533,7 +9774,7 @@ export function SettingsPanel({
             </div>
 
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">Auto-CQ &amp; Caller Selection</span>
+              <span className="settings-featgroup-title">{t('settings.digital.autoCq.title')}</span>
               <div className="settings-grid">
                 <div className="settings-field">
                   <label>
@@ -9671,10 +9912,11 @@ export function SettingsPanel({
                 </div>
 
                 <div className="settings-field">
-                  <span className="settings-label">Best caller (auto-CQ pick)</span>
+                  <span className="settings-label" id="settings-best-caller-label">Best caller (auto-CQ pick)</span>
                   <div className="settings-input-row">
                     <select
                       className="settings-input"
+                      aria-labelledby="settings-best-caller-label"
                       value={form.bestCaller || 'first'}
                       onChange={(e) => update('bestCaller', e.target.value)}
                     >
@@ -9756,17 +9998,25 @@ export function SettingsPanel({
                 <div className="settings-field">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.digital.preferRrr.label')}</span>
+                    {/* Tx4 as sent (components/tx4Final, WSJT-X's rule): a compound call off WSJT-X's short list
+                        always sends RRR, so the switch reads on and is not the operator's to change. */}
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={!!form.preferRrr}
-                      className={`toggle${form.preferRrr ? ' on' : ''}`}
+                      disabled={rr73Refused(form.mycall)}
+                      aria-checked={rr73Refused(form.mycall) || !!form.preferRrr}
+                      className={`toggle${rr73Refused(form.mycall) || form.preferRrr ? ' on' : ''}`}
                       onClick={() => updateBool('preferRrr', !form.preferRrr)}
                     >
                       <span className="toggle-knob" />
                     </button>
                   </label>
                   <span className="settings-hint">{t('settings.digital.preferRrr.hint')}</span>
+                  <span className="settings-hint">
+                    {rr73Refused(form.mycall)
+                      ? t('settings.digital.preferRrr.compound', { call: form.mycall.trim().toUpperCase() })
+                      : t('settings.digital.preferRrr.ft4')}
+                  </span>
                 </div>
 
                 <div className="settings-field">
@@ -10092,12 +10342,12 @@ export function SettingsPanel({
           {/* ---- Weak-signal and beacons: the five rarely needed modes under one heading, each
               keeping its own legend and anchor. For a new operator the whole group folds to its
               heading; a deep link or search pick to one of the five opens it. ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')}>
+          {tab === 'weaksignal' && (
+          <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')} {...cards('weak-signal')}>
             <legend>{t('settings.weakSignal.legend')}</legend>
             <div className="settings-subsections">
           {/* ---- JT65: submode only. One fixed 60 s period, unlike the others. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-jt65" {...fold('jt65')}>
             <legend>{t('settings.jt65.legend')}</legend>
             <div className="settings-grid">
@@ -10122,7 +10372,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- MSK144: meteor scatter. Period is the whole setting. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-msk144" {...fold('msk144')}>
             <legend>{t('settings.msk144.legend')}</legend>
             <div className="settings-grid">
@@ -10150,7 +10400,7 @@ export function SettingsPanel({
           {/* ---- Beacons (WSPR / FST4W). A SEPARATE surface from the QSO modes:
                there is no exchange, only a schedule. Off by default — beaconing
                keys the radio unattended, so it is always an explicit choice. ---- */}
-          {tab === 'digital' && (() => {
+          {tab === 'weaksignal' && (() => {
           // Round Robin is active only with a real rotation: a slot picked AND ≥2
           // stations in it. slots=1 is degenerate (the rotation would claim every
           // interval), so the engine falls back to the transmit-% schedule (#101b).
@@ -10233,7 +10483,7 @@ export function SettingsPanel({
 
           {/* ---- FST4 / FST4W: one period setting, shared. Same decoder, same
                slot clock; the tier picks QSO vs beacon. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-fst4" {...fold('fst4')}>
             <legend>{t('settings.fst4.legend')}</legend>
             <div className="settings-grid">
@@ -10265,7 +10515,7 @@ export function SettingsPanel({
 
           {/* ---- Q65: period + submode. Both change the on-air signal AND the
                decode frame length, so they belong with the mode, not the radio. ---- */}
-          {tab === 'digital' && (
+          {tab === 'weaksignal' && (
           <fieldset className="settings-section" id="settings-q65" {...fold('q65')}>
             <legend>{t('settings.q65.legend')}</legend>
             <div className="settings-grid">
@@ -10312,7 +10562,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Digital quick-reply macros (moved out of the old Alerts/Macros orphan) ---- */}
-          {tab === 'digital' && (
+          {tab === 'ft' && (
           <fieldset className="settings-section" id="settings-quick-reply-macros" {...fold('quick-reply-macros')}>
             <legend>{t('settings.quickReply.legend')}</legend>
             <div className="settings-grid">
@@ -10361,7 +10611,7 @@ export function SettingsPanel({
                and the rest of the per-mode sections. The <select> VALUES are persisted tokens
                and stay here, as do the CTCSS tones and their unit. */}
           {tab === 'phone' && (
-          <fieldset className="settings-section" id="settings-phone" {...fold('phone')}>
+          <fieldset className="settings-section" id="settings-phone" {...fold('phone')} {...cards('phone')}>
             <legend>{t('settings.phone.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.phone.mode.title')}</span>
@@ -10440,7 +10690,7 @@ export function SettingsPanel({
 
           {/* ---- CW — the standalone CW home (keyer + F-key macros) ---- */}
           {tab === 'cw' && (
-          <fieldset className="settings-section" id="settings-cw" {...fold('cw')}>
+          <fieldset className="settings-section" id="settings-cw" {...fold('cw')} {...cards('cw')}>
             <legend>{t('settings.cw.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.cw.keyer.title')}</span>
@@ -10747,9 +10997,11 @@ export function SettingsPanel({
           )}
 
           {/* ---- RTTY — keying backend + signal parameters (TX + RX demod both) ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')}>
+          {tab === 'keyboard' && (
+          <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')} {...cards('rtty')}>
             <legend>{t('settings.rtty.legend')}</legend>
+            {/* The settings this section keeps outside its named groups: one card, not one per field. */}
+            <div className="settings-cardrun">
             {/* RTTY was the ONLY decode mode without an auto-arm — PSK, APRS and SSTV all arm on
                 entering their view, and RTTY's decoder only ever started from the Arm RX button
                 inside a hideable pane. That is very likely what the "RTTY is not decoding"
@@ -10787,6 +11039,7 @@ export function SettingsPanel({
                 </button>
               </label>
               <span className="settings-hint">{t('settings.rtty.overNewlines.hint')}</span>
+            </div>
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.rtty.keying.title')}</span>
@@ -10975,9 +11228,11 @@ export function SettingsPanel({
                setting: the auto-arm opt-out. PSK31 must work with ZERO configuration —
                open the screen, click a trace, read the text — so everything else
                (netted frequency, AFC, squelch) is cockpit/decoder state, not schema. ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-psk" {...fold('psk')}>
+          {tab === 'keyboard' && (
+          <fieldset className="settings-section" id="settings-psk" {...fold('psk')} {...cards('psk')}>
             <legend>{t('settings.psk.legend')}</legend>
+            {/* The settings this section keeps outside its named groups: one card, not one per field. */}
+            <div className="settings-cardrun">
             <div className="settings-field">
               <label className="settings-toggle">
                 <span className="settings-label">{t('settings.psk.rxAutoArm.label')}</span>
@@ -10996,8 +11251,9 @@ export function SettingsPanel({
             </div>
             {macroCountField('pskMacroCount')}
             {/* JTTY — WSJT-X's keyboard mode, the Keyboard section's other modem, so its one
-                setting lives in this section (the Digital tab is at its section ceiling). Its F Tol
+                setting lives in this section (placed here while the Digital tab was at its section ceiling). Its F Tol
                 is kept too, but by the JTTY cockpit, its one writer — never by this form. */}
+            </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.jtty.title')}</span>
               <div className="settings-field">
@@ -11027,8 +11283,8 @@ export function SettingsPanel({
                too), the idle watchdog, and the INFO / STATUS / group texts. HB on/off is
                deliberately NOT here: it is session-only (the cockpit's HB chip) and never
                persists (spec G3). Speed names are the mode's own vocabulary (js8Vocab). ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-js8" {...fold('js8')}>
+          {tab === 'js8' && (
+          <fieldset className="settings-section" id="settings-js8" {...fold('js8')} {...cards('js8')}>
             <legend>{t('settings.js8.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.js8.receiving.title')}</span>
@@ -11442,8 +11698,8 @@ export function SettingsPanel({
           {/* ---- SSTV — what the SSTV screen starts on, and the ISS pass auto-arm. The ISS
                switch used to live in Rig & CAT, where nothing about it is a rig model, port,
                baud, framing or keying; it is here now, beside the rest of SSTV. ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')}>
+          {tab === 'sstv' && (
+          <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')} {...cards('sstv')}>
             <legend>{t('settings.sstv.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.sstv.receiving.title')}</span>
@@ -11578,8 +11834,8 @@ export function SettingsPanel({
           {/* ---- APRS — the internet feed (APRS-IS) + the receive-only iGate. Lives HERE, beside
                the other per-mode settings, because that is where operators look for it: the first
                person to go hunting for these went to APRS, not to Integrations & Feeds. ---- */}
-          {tab === 'digital' && (
-          <fieldset className="settings-section" id="settings-aprs" {...fold('aprs')}>
+          {tab === 'aprs' && (
+          <fieldset className="settings-section" id="settings-aprs" {...fold('aprs')} {...cards('aprs')}>
             <legend>{t('settings.aprs.legend')}</legend>
             {/* The RF side. ⚠️ NOTHING HERE MAY CARRY `disabled={!form.aprsIsEnabled}` — that is
                 the internet feed's gate, and copying it down would put RF APRS behind an
@@ -11898,7 +12154,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Frequencies (working-frequency table overrides) ---- */}
-          {tab === 'digital' && (
+          {tab === 'ft' && (
           <fieldset className="settings-section" id="settings-working-frequencies" {...fold('working-frequencies')}>
             <legend>{t('settings.workingFrequencies.legend')}</legend>
             <p className="settings-note">
@@ -12603,7 +12859,7 @@ export function SettingsPanel({
               <span className="settings-hint">{t('settings.dataFolder.snapshots.hint')}</span>
             </label>
           </fieldset>
-          <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')}>
+          <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')} {...cards('callbook')}>
             <legend>{t('settings.callbook.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title here is a service's own name and nothing else — invariant,
@@ -12923,7 +13179,7 @@ export function SettingsPanel({
                   {lotwUsers && lotwUsers.count > 0
                     ? t('settings.lotwUsers.status', {
                         count: lotwUsers.count.toLocaleString(),
-                        date: new Date(lotwUsers.fetchedAt * 1000).toISOString().slice(0, 10),
+                        date: displayUtcDay(new Date(lotwUsers.fetchedAt * 1000)),
                       })
                     : t('settings.lotwUsers.empty')}
                 </span>
@@ -12989,7 +13245,7 @@ export function SettingsPanel({
                   {fccStates && fccStates.count > 0
                     ? t('settings.callsignState.status', {
                         count: fccStates.count.toLocaleString(),
-                        date: new Date(fccStates.fetchedAt * 1000).toISOString().slice(0, 10),
+                        date: displayUtcDay(new Date(fccStates.fetchedAt * 1000)),
                       })
                     : t('settings.callsignState.empty')}
                 </span>
@@ -13047,7 +13303,7 @@ export function SettingsPanel({
                       ? t('settings.countryFile.status', {
                           count: ctyStatus.count.toLocaleString(),
                           ver: ctyVerDate(ctyStatus.activeVer),
-                          date: new Date(ctyStatus.fetchedAt * 1000).toISOString().slice(0, 10),
+                          date: displayUtcDay(new Date(ctyStatus.fetchedAt * 1000)),
                         })
                       : t('settings.countryFile.statusBuiltIn', {
                           count: ctyStatus.count.toLocaleString(),
@@ -13076,7 +13332,9 @@ export function SettingsPanel({
           )}
 
           {/* ---- Connections (connector status + log) — moved from Logbook & QSL ---- */}
+          {/* Connections: in the status column from lg, first on the tab below it. Its anchor goes with it. */}
           {tab === 'services' && (
+          <StatusSlot>
           <fieldset className="settings-section" id="settings-connections" {...fold('connections')}>
             <legend>{t('settings.connections.legend')}</legend>
             <div className="conn-status-grid">
@@ -13185,11 +13443,12 @@ export function SettingsPanel({
               )}
             </div>
           </fieldset>
+          </StatusSlot>
           )}
 
           {/* ---- Network integrations ---- */}
           {tab === 'services' && (
-          <fieldset className="settings-section" id="settings-integrations-feeds" {...fold('integrations-feeds')}>
+          <fieldset className="settings-section" id="settings-integrations-feeds" {...fold('integrations-feeds')} {...cards('integrations-feeds')}>
             <legend>{t('settings.integrations.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">
@@ -13200,7 +13459,7 @@ export function SettingsPanel({
                   <label className="settings-toggle">
                     {/* ⚠️ A label that is nothing but names — the program, the protocol and
                         the interface — so it is invariant and stays here, exactly as the
-                        Phone/CW/Digital tab labels do. */}
+                        mode tab labels (Phone, CW, FT8 / FT4…) do. */}
                     <span className="settings-label">WSJT-X UDP API</span>
                     <button disabled={locked('wsjtxUdp')} data-setting="wsjtxUdp"
                       type="button"
@@ -14022,7 +14281,7 @@ export function SettingsPanel({
           {/* ---- Confirmations (LoTW / eQSL / QRZ / ClubLog accounts) ---- */}
           {tab === 'services' && (
           <>
-          <fieldset className="settings-section" id="settings-confirmations" {...fold('confirmations')}>
+          <fieldset className="settings-section" id="settings-confirmations" {...fold('confirmations')} {...cards('confirmations')}>
             <legend>{t('settings.confirmations.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title in this fieldset is a service's own name and nothing
@@ -14217,7 +14476,7 @@ export function SettingsPanel({
                         {/* The stamp is a LOCAL wall-clock time the panel formats itself, exactly
                             as the LoTW-users count does — `t()` has no locale formatter. */}
                         {t('settings.confirmations.lotw.autoUpload.lastRun', {
-                          when: new Date(form.lotwLastAutoUploadUnix * 1000).toLocaleString(),
+                          when: displayLocalDateTime(new Date(form.lotwLastAutoUploadUnix * 1000)),
                         })}
                       </>
                     )}
@@ -14422,7 +14681,7 @@ export function SettingsPanel({
                         {' '}
                         {/* Local wall-clock time, formatted by the panel — see the LoTW stamp. */}
                         {t('settings.confirmations.qrz.autoSync.lastPull', {
-                          when: new Date(form.qrzLastSyncUnix * 1000).toLocaleString(),
+                          when: displayLocalDateTime(new Date(form.qrzLastSyncUnix * 1000)),
                         })}
                       </>
                     )}
@@ -16293,8 +16552,9 @@ export function SettingsPanel({
             )}
             <div className="settings-grid">
               <label className="settings-field">
-                <span className="settings-label">{t('settings.fdClub.eventName.label')}</span>
+                <span className="settings-label" id="settings-label-fdEventName">{t('settings.fdClub.eventName.label')}</span>
                 <input
+                  aria-labelledby="settings-label-fdEventName"
                   className="settings-input"
                   value={form.fdEventName ?? ''}
                   onChange={(e) => update('fdEventName', e.target.value)}
@@ -16302,8 +16562,9 @@ export function SettingsPanel({
                 <span className="settings-hint">{t('settings.fdClub.eventName.hint')}</span>
               </label>
               <label className="settings-field">
-                <span className="settings-label">{t('settings.fdClub.hostPort.label')}</span>
+                <span className="settings-label" id="settings-label-fdHostPort">{t('settings.fdClub.hostPort.label')}</span>
                 <input
+                  aria-labelledby="settings-label-fdHostPort"
                   className="settings-input mono"
                   type="number"
                   min={1024}
@@ -16321,8 +16582,9 @@ export function SettingsPanel({
             </div>
             <div className="settings-grid">
               <label className="settings-field">
-                <span className="settings-label">{t('settings.fdClub.join.label')}</span>
+                <span className="settings-label" id="settings-label-fdJoinAddr">{t('settings.fdClub.join.label')}</span>
                 <input data-setting="fdJoinAddr"
+                  aria-labelledby="settings-label-fdJoinAddr"
                   className="settings-input mono"
                   value={form.fdJoinAddr ?? ''}
                   onChange={(e) => update('fdJoinAddr', e.target.value)}
@@ -16495,7 +16757,13 @@ export function SettingsPanel({
             )}
           </fieldset>
           )}
+          </div>
         </div>
+        {/* THE STATUS COLUMN, from lg on a tab with live read-outs (Radio, Services): what StatusSlot
+            draws there. Scrolls on its own; nothing in it is covered. */}
+        {statusOn && <aside className="settings-status" aria-label={t('settings.status.aria')} ref={setStatusEl} />}
+        </div>
+        </SettingsStatusPane.Provider>
 
         <div className="settings-actions">
           {/* Warnings from the last save. They did NOT block it -- the save went through -- so

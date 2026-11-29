@@ -89,6 +89,68 @@ function ageLabel(secs: number): string {
   return m < 60 ? t('bandStrip.age.mins', { mins: m }) : t('bandStrip.age.hours', { hours: Math.floor(m / 60) })
 }
 
+/** What a spot's flag shows, worked out once for every surface that draws one (this strip, and the
+ *  markers on the Phone screen's VFO band displays): its stable key, its colour classes, its badges,
+ *  its contest mark and its tooltip. One vocabulary, so a station reads the same wherever it stands. */
+export function spotFlag(
+  s: SpotRow,
+  { needByCall, typeByCall, marker }: { needByCall?: Map<string, NeedTag>; typeByCall?: Map<string, 'Pota' | 'Sota' | 'Dxped'>; marker: ReturnType<typeof useContestSpotMarker> },
+) {
+  // A program's spot: its source, the connection Settings ▸ Share by TCI lists it by.
+  const program = s.tci ?? null
+  const key = program != null ? `${TCI}${program}-${s.call}-${s.freqMhz}` : `${s.call}-${s.freqMhz}`
+  // Fade older spots so density + freshness read at a glance (fresh ≈ opaque, ~30 min → faint).
+  const opacity = s.ageSecs < 0 ? 0.9 : Math.max(0.35, 1 - s.ageSecs / 1800)
+  const cu = s.call.toUpperCase()
+  // A one-way beacon/bulletin row never takes a need colour — see the note in BandMap:
+  // needByCall is keyed by call, so a call that is both a beacon site and a real
+  // station would otherwise colour its beacon row too.
+  const beacon = s.beacon ? BEACON_BADGE[s.beacon] : null
+  // Colour the tick by need tier (why it's worth working) — parity with the band map.
+  const need = beacon ? undefined : needByCall?.get(cu)
+  // `?.` is not defensive noise: Remote's station and browser are versioned apart
+  // and need rows cross the wire uncast, so a station newer than this bundle sends
+  // a tag NEED_CHIP has no key for. Unknown must cost the tick its colour, never
+  // take the render down — an unguarded index here crashed staging (2026-09-14),
+  // and a TypeError in render unmounts the whole cockpit subtree.
+  const chip = need ? NEED_CHIP[need] : undefined
+  const needCls = chip ? ` is-need need-${chip.cls}` : ''
+  // Flag the activity type (POTA/SOTA/DXped) independent of the colour.
+  const type = typeByCall?.get(cu)
+  const badge = type ? TYPE_BADGE[type] : null
+  // A POTA activator nothing above colours wears the dim POTA colour (operator, 2026-10-03:
+  // "Dim POTA color for all"); a real need, a park still to be worked (NewPark, the full
+  // POTA colour) included, keeps its own. It reads the P's own entry, so whatever takes the
+  // P away takes the colour too. Not `is-need`: it labels the station, so the bar stays thin.
+  const dimCls = !chip && !beacon && type === 'Pota' ? ' pota-dim' : ''
+  // A beacon is never worked in a contest, so it is never marked.
+  const mark = beacon ? null : (marker?.(s) ?? null)
+  const markWords = spotMarkWords(mark)
+  const multTag = spotMultTag(mark)
+  const detail = [
+    s.call,
+    ...markWords,
+    beacon?.word,
+    chip?.label,
+    badge?.word,
+    // State/province, when the FCC index or a heard grid resolved one — the same
+    // value the roster's State pill shows (operator ask, 2026-08-16).
+    s.state,
+    `${s.freqMhz.toFixed(3)} MHz`,
+    ageLabel(s.ageSecs),
+    program != null && t('bandStrip.spot.tci.from', { id: program }),
+    s.spotter && `de ${s.spotter}`,
+    s.comment,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  // A program's spot only tunes, and its tooltip says so.
+  const tip = program != null ? t('bandStrip.spot.tci.title', { detail }) : t('bandStrip.spot.title', { detail })
+  // A program's spot's source, for beside its call.
+  const source = program != null ? tciSource(program) : null
+  return { program, source, key, opacity, need, beacon, needCls, badge, dimCls, mark, markWords, multTag, detail, tip }
+}
+
 /**
  * The spot band-activity strip — a proportional frequency scale for the CURRENT band with live
  * SSB cluster spots as clickable flags, the operator's licensed phone segment shaded, and a
@@ -261,58 +323,9 @@ export function BandStrip({
           />
         )}
         {phone.map((s) => {
-          // A program's spot: its source, the connection Settings ▸ Share by TCI lists it by.
-          const program = s.tci ?? null
-          const key = program != null ? `${TCI}${program}-${s.call}-${s.freqMhz}` : `${s.call}-${s.freqMhz}`
+          const { program, key, opacity, beacon, needCls, badge, dimCls, mark, markWords, multTag, tip } = spotFlag(s, { needByCall, typeByCall, marker })
           const repeat = seen.get(key) ?? 0
           seen.set(key, repeat + 1)
-          // Fade older spots so density + freshness read at a glance (fresh ≈ opaque, ~30 min → faint).
-          const opacity = s.ageSecs < 0 ? 0.9 : Math.max(0.35, 1 - s.ageSecs / 1800)
-          const cu = s.call.toUpperCase()
-          // A one-way beacon/bulletin row never takes a need colour — see the note in BandMap:
-          // needByCall is keyed by call, so a call that is both a beacon site and a real
-          // station would otherwise colour its beacon row too.
-          const beacon = s.beacon ? BEACON_BADGE[s.beacon] : null
-          // Colour the tick by need tier (why it's worth working) — parity with the band map.
-          const need = beacon ? undefined : needByCall?.get(cu)
-          // `?.` is not defensive noise: Remote's station and browser are versioned apart
-          // and need rows cross the wire uncast, so a station newer than this bundle sends
-          // a tag NEED_CHIP has no key for. Unknown must cost the tick its colour, never
-          // take the render down — an unguarded index here crashed staging (2026-09-14),
-          // and a TypeError in render unmounts the whole cockpit subtree.
-          const chip = need ? NEED_CHIP[need] : undefined
-          const needCls = chip ? ` is-need need-${chip.cls}` : ''
-          // Flag the activity type (POTA/SOTA/DXped) independent of the colour.
-          const type = typeByCall?.get(cu)
-          const badge = type ? TYPE_BADGE[type] : null
-          // A POTA activator nothing above colours wears the dim POTA colour (operator, 2026-10-03:
-          // "Dim POTA color for all"); a real need, a park still to be worked (NewPark, the full
-          // POTA colour) included, keeps its own. It reads the P's own entry, so whatever takes the
-          // P away takes the colour too. Not `is-need`: it labels the station, so the bar stays thin.
-          const dimCls = !chip && !beacon && type === 'Pota' ? ' pota-dim' : ''
-          // A beacon is never worked in a contest, so it is never marked.
-          const mark = beacon ? null : (marker?.(s) ?? null)
-          const markWords = spotMarkWords(mark)
-          const multTag = spotMultTag(mark)
-          const detail = [
-            s.call,
-            ...markWords,
-            beacon?.word,
-            chip?.label,
-            badge?.word,
-            // State/province, when the FCC index or a heard grid resolved one — the same
-            // value the roster's State pill shows (operator ask, 2026-08-16).
-            s.state,
-            `${s.freqMhz.toFixed(3)} MHz`,
-            ageLabel(s.ageSecs),
-            program != null && t('bandStrip.spot.tci.from', { id: program }),
-            s.spotter && `de ${s.spotter}`,
-            s.comment,
-          ]
-            .filter(Boolean)
-            .join(' · ')
-          // A program's spot only tunes, and its tooltip says so.
-          const tip = program != null ? t('bandStrip.spot.tci.title', { detail }) : t('bandStrip.spot.title', { detail })
           return (
             <button
               key={repeat ? `${key}#${repeat}` : key}

@@ -208,8 +208,8 @@ of a page.
 | Cap transmit power or share the rig with another program | [Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing) |
 | Set up a rotator | [Settings ▸ Radio ▸ Rotator](settings-reference.md#rotator) |
 | Set up an amplifier | [Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) |
-| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ Digital ▸ Digital (FT8/FT4)](settings-reference.md#digital-ft8ft4) |
-| Change the dial frequency a mode starts on | [Settings ▸ Digital ▸ Working Frequencies](settings-reference.md#working-frequencies) |
+| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 / FT4 ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
+| Change the dial frequency a mode starts on | [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
 | Set keyer speed, sidetone or the keying backend | [Settings ▸ CW](settings-reference.md#cw) |
 | Set repeater shift, CTCSS tone or mic gain | [Settings ▸ Phone ▸ Phone (SSB / FM)](settings-reference.md#phone-ssb--fm) |
 | Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |
@@ -245,15 +245,32 @@ Shortcuts fall into three scopes:
 - **List** — only while that list has keyboard focus.
 
 A few keys deliberately ignore the typing rule, because the moment you reach for
-them is the moment your hands are in a field. Those are called out below.
+them is the moment your hands are in a field. Those are called out below. On
+macOS, FT's `Alt` (`⌥`) and `Ctrl` (`⌃`) letter keys act only outside a text
+field: there `⌥`+letter types an accented character and `⌃E`, `⌃F` and `⌃L` move
+the cursor.
 
 | Keys | Scope | What it does |
 |---|---|---|
-| `Ctrl+1`–`Ctrl+9` (`⌘+1`–`⌘+9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. |
+| `Ctrl+Shift+1`–`Ctrl+Shift+9` (`⌃⇧1`–`⌃⇧9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. `Ctrl+1`–`Ctrl+9` no longer recall a memory: `Ctrl+1`–`Ctrl+6` are FT's Tx rows. On macOS `⌘⇧` works too, except `⌘⇧3`–`⌘⇧5`, which the system keeps for screenshots. |
 | `Esc` | Operate — **fires while typing too** | Halt TX. |
 | `F4` | Operate — **fires while typing too** | Clear the DX call. |
 | `F6` | Operate | Re-decode the last period, adding only what the first pass missed. |
 | `Alt+1`–`Alt+6` | Operate | Send that Tx slot. |
+| `Ctrl+1`–`Ctrl+6` | Operate (main window) | Send that Tx slot, exactly as clicking its row in the dock does. |
+| `Alt+N` | Operate (main window) — **fires while typing too** | TX On / TX Off, as the strip's button. |
+| `Alt+H` | Operate (main window) — **fires while typing too** | Stop TX. |
+| `Alt+T` | Operate (main window) — **fires while typing too** | Tune on / off. |
+| `Alt+D` | Operate (main window) — **fires while typing too** | Decode the last period again, as `F6`. |
+| `Alt+E` | Operate (main window) — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
+| `Alt+G` | Operate (main window) — **fires while typing too** | Generate the standard messages. |
+| `Alt+Q` | Operate (main window) — **fires while typing too** | Log QSO. |
+| `Alt+R` | Operate (main window) — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |
+| `Ctrl+R` | Operate (main window) — **fires while typing too** | Make Tx4 RRR when it is RR73, as WSJT-X does. It changes the message only; nothing transmits. It does nothing in FT4, which always sends RR73. On the FT screen it never reloads the window. |
+| `Ctrl+L` | Operate (main window) — **fires while typing too** | Open the DX call's QRZ page. |
+| `Ctrl+E` / `Shift+E` | Operate (main window) — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
+| `Ctrl+F` | Operate (main window) — **fires while typing too** | Put the cursor in the free-text box. |
+| `F11` / `F12` | Operate (main window) — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
 | `F1`–`F8` | CW — **fire while typing too** | Fire that macro (not while its macro editor is open). |
 | `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With the macro editor open and nothing on the air, it closes the editor and leaves TX on. |
 | `PgUp` / `PgDn` | CW — **fire while typing too** | Nudge WPM ±2, with Shift ±4. |
@@ -325,7 +342,7 @@ How they behave:
   pop-out behind the main window.
 - **They do not survive a restart.** Only the main window is restored. Band-map
   geometry is remembered, but the window itself is not reopened.
-- **The memory hotkeys do not work in a pop-out.** `Ctrl+1`–`Ctrl+9` belong to
+- **The memory hotkeys do not work in a pop-out.** `Ctrl+Shift+1`–`Ctrl+Shift+9` belong to
   the app shell, which a torn-off window does not run.
 
 Nexus 1.10.3.

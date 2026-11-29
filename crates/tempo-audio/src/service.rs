@@ -15740,6 +15740,11 @@ impl RadioLoop {
                 // Keep the cockpit's sending indicator honest each tick (the
                 // latched stream keeps it true through the look-ahead, like RTTY).
                 eng.set_psk_sending(now < self.psk_busy_until);
+                // The TX line: a one-shot over's characters count as gone as their varicode
+                // goes out, on THIS clock — the one `psk_busy_until` is computed on. Display
+                // bookkeeping only: it reads no gate and changes nothing this block keys,
+                // holds or unkeys.
+                eng.psk_over_advance(now);
                 // Continuous TX: the per-tick gate re-check + this tick's feed.
                 // `may_key` is the one gate the engine cannot see; for a latched
                 // TRANSMITTER holding is not an option, so it drops the latch.
@@ -15792,6 +15797,8 @@ impl RadioLoop {
                 {
                     let mut eng = engine_lock(engine);
                     eng.set_psk_sending(false);
+                    // The TX line: the over ends where the air was cut (display only).
+                    eng.psk_over_cut(now);
                 }
             }
             // --- Continuous TX: render and key this tick's chunk. ---
@@ -15942,6 +15949,11 @@ impl RadioLoop {
                     {
                         let mut eng = engine_lock(engine);
                         eng.set_psk_sending(key.sends());
+                        // The TX line starts from here, and only for an over that keyed: one
+                        // the rig refused never went out, so the line does not claim it.
+                        if key.sends() {
+                            eng.psk_over_keyed(&text, psk_mode.0, now);
+                        }
                         eng.set_psk_keyer_error(key.warns().then(|| {
                             "PSK keyer: the rig didn't accept PTT. Check your PTT method + \
                              that Nexus's audio output is routed to the rig (like FT8)."
@@ -39328,6 +39340,95 @@ mod tests {
         assert_eq!(
             (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
             ("\r\nTEST\r\n", 8, false)
+        );
+    }
+
+    /// THE PSK TX LINE, AT THE LAYER THAT KEYS. A one-shot PSK over learns how far it has got
+    /// only from the loop — that it started keying, how far the air has got, and where Stop cut
+    /// it — so this drives the real loop and reads the engine: the line follows the varicode on
+    /// the loop's clock, and a Stop marks the rest unsent in the tick that drops PTT.
+    #[test]
+    fn a_one_shot_psk_over_reaches_the_tx_line_as_the_loop_keys_it_and_a_stop_cuts_it() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_operating_mode("keyboard", false); // arms TX, as a manual mode does
+            e.psk_send_text("CQ TEST DE W9XYZ").unwrap();
+        }
+        let (mut backend, mut rig, mut state) = (MockBackend::new(), Rig::vox(), loop_state());
+        let mut t = 100.0;
+        step_to(&engine, &mut state, &mut backend, &mut rig, &mut t, 100.0);
+        assert!(
+            rig.keyed && !backend.played.is_empty(),
+            "precondition: the over is keying"
+        );
+        let st = engine.lock().unwrap().psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("CQ TEST DE W9XYZ", 0, false),
+            "the TX line holds the over from its first tick"
+        );
+        // The preamble, then "CQ " (C, Q and space with their separators), one tick past.
+        let bit_ms = 1000.0 / tempo_core::psk::BAUD as f64;
+        let bits = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS
+            + tempo_core::psk::encode_bits("CQ ").len();
+        step_to(
+            &engine,
+            &mut state,
+            &mut backend,
+            &mut rig,
+            &mut t,
+            100.0 + bits as f64 * bit_ms + 20.0,
+        );
+        assert_eq!(
+            engine.lock().unwrap().psk_state().tx_keyed,
+            3,
+            "the line follows the loop's clock"
+        );
+        // Stop TX before the next character ends: the next tick flushes, unkeys — and cuts.
+        engine.lock().unwrap().psk_stop();
+        let flushes = backend.flush_calls;
+        let next_tick = t;
+        step_to(
+            &engine,
+            &mut state,
+            &mut backend,
+            &mut rig,
+            &mut t,
+            next_tick,
+        );
+        assert!(
+            !rig.keyed && backend.flush_calls > flushes,
+            "precondition: the loop cut the air"
+        );
+        step_to(
+            &engine,
+            &mut state,
+            &mut backend,
+            &mut rig,
+            &mut t,
+            30_000.0,
+        );
+        let st = engine.lock().unwrap().psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("CQ TEST DE W9XYZ", 3, true),
+            "the TX line marks the cut where the air was cut"
+        );
+        // An over that runs to its end reads all gone, and the line keeps it.
+        engine.lock().unwrap().psk_send_text("TU").unwrap();
+        step_to(
+            &engine,
+            &mut state,
+            &mut backend,
+            &mut rig,
+            &mut t,
+            40_000.0,
+        );
+        let st = engine.lock().unwrap().psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("TU", 2, false)
         );
     }
 

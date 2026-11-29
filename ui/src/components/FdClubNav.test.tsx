@@ -16,7 +16,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
-import { ModeNav } from './ModeNav'
+import { ChromeNav as ModeNav } from '../shell/chrome.testkit'
 import type { FeatureId } from '../features/registry'
 
 // (import.meta.url is an http: URL under the jsdom environment — resolve from the
@@ -40,7 +40,7 @@ function renderNav(enabled: Partial<Record<FeatureId, boolean>>, onClubBoard = v
 }
 
 describe('the club band board has its own way in', () => {
-  it('the rail carries it, and pressing it opens the window rather than changing view', () => {
+  it('the Events row carries it, and pressing it opens the window rather than changing view', () => {
     const { onSelect, onClubBoard } = renderNav({ fieldDay: true })
     const btn = screen.getByRole('button', { name: /club band board/i })
     fireEvent.click(btn)
@@ -59,7 +59,7 @@ describe('the club band board has its own way in', () => {
     cleanup()
   })
 
-  it('the Field Day master switch hides it, like every other Field Day surface', () => {
+  it('with the Contest section switched off in Features it goes with the section', () => {
     renderNav({ fieldDay: false })
     expect(screen.queryByRole('button', { name: /club band board/i })).toBeNull()
     // POSITIVE CONTROL: the query above matches something when FD is on, so the
@@ -70,10 +70,10 @@ describe('the club band board has its own way in', () => {
     cleanup()
   })
 
-  it('it sits with the Contest item in the rail, not stranded at the end', () => {
+  it('it sits with the Contest section in the row, not stranded at the end', () => {
     renderNav({ fieldDay: true })
-    const buttons = [...document.querySelectorAll('.mode-nav-top button')]
-    // The contest screen's item, which the rail calls "Contest" (its id is still `fieldDay`).
+    const buttons = [...document.querySelectorAll('.shell-sections button')]
+    // The contest screen's section, which the row calls "Contest" (its id is still `fieldDay`).
     const fd = buttons.findIndex((b) => /^Contest/.test(b.getAttribute('aria-label') ?? ''))
     const club = buttons.findIndex((b) => /club band board/i.test(b.getAttribute('aria-label') ?? ''))
     expect(fd).toBeGreaterThanOrEqual(0)
@@ -86,7 +86,7 @@ describe('the club band board has its own way in', () => {
     // is turned on), so the board is gated on the switch itself.
     render(
       <ModeNav
-        view="operate"
+        view="pota"
         mode="chat"
         enabled={{ fieldDay: true } as Record<FeatureId, boolean>}
         onSelect={vi.fn()}
@@ -97,13 +97,35 @@ describe('the club band board has its own way in', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Contest' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /club band board/i })).toBeNull()
+    // GREYED IN PLACE, never absent: it keeps its place after Contest, says what turns it on, and a
+    // press opens nothing. (A button that came and went with the switch re-flowed the row.)
+    const off = screen.getByRole('button', { name: /club band board/i })
+    expect(off.getAttribute('aria-disabled')).toBe('true')
+    expect(off.getAttribute('aria-label')).toMatch(/turn contest mode on/i)
+    expect(off.previousElementSibling!.getAttribute('aria-label')).toBe('Contest')
     cleanup()
   })
 
-  it('App wires the rail button to the club-board window', () => {
-    // The rail is presentational (it takes callbacks, it never calls the API);
+  it('greyed, a press opens no window; with the switch on the same button in the same place does', () => {
+    const open = vi.fn()
+    const at = () => [...document.querySelectorAll('.shell-sections button')].findIndex((b) => /club band board/i.test(b.getAttribute('aria-label') ?? ''))
+    const draw = (clubBoard: boolean) =>
+      render(<ModeNav view="pota" mode="chat" enabled={{ fieldDay: true } as Record<FeatureId, boolean>} onSelect={vi.fn()} tier="FT8" onDigitalMode={vi.fn()} onClubBoard={open} clubBoard={clubBoard} />)
+    draw(false)
+    const offAt = at()
+    fireEvent.click(screen.getByRole('button', { name: /club band board/i }))
+    expect(open).not.toHaveBeenCalled()
+    cleanup()
+    draw(true)
+    expect(at(), 'the same place in the row').toBe(offAt)
+    fireEvent.click(screen.getByRole('button', { name: /club band board/i }))
+    expect(open).toHaveBeenCalledTimes(1)
+    cleanup()
+  })
+
+  it('App wires the button to the club-board window', () => {
+    // The navigation is presentational (it takes callbacks, it never calls the API);
     // the seam that actually opens the OS window lives in App.
-    expect(app).toMatch(/onClubBoard=\{\(\) => void openPanelWindow\('fdclub'\)\}/)
+    expect(app).toMatch(/onClubBoard: \(\) => void openPanelWindow\('fdclub'\)/)
   })
 })

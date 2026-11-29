@@ -6,6 +6,7 @@
 // `i18n/index.ts`.
 
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import {
   isOnAir,
@@ -544,6 +545,15 @@ interface Props {
    * (TIME_OFF), and the other-radio override's typed time still wins (Start is not offered then).
    */
   startButton?: boolean
+  /**
+   * WHERE THE STATION CARD IS DRAWN, when not under the form: the Phone and CW board frames show it as their
+   * Contact pane, beside the feeds, while the form itself is one line in the dock. The same card from the same
+   * state (it is a portal, not a second card), so what it says can never differ from the line being typed.
+   * Null or absent: under the form, as always. The contest strip draws no card and ignores it.
+   */
+  recallHost?: HTMLElement | null
+  /** The Log button's tooltip where nothing blocks it: a screen's key for Log (JS8's F5). Changes nothing it does. */
+  logHint?: string
 }
 
 /**
@@ -592,6 +602,8 @@ export function LogEntry({
   clearCallOnBandChange = false,
   offerQsyWipe = false,
   startButton = false,
+  recallHost,
+  logHint,
 }: Props) {
   const remoteMode = remote != null
   type DraftContext = { band: string; freqMhz: number; mode: string }
@@ -4251,7 +4263,7 @@ export function LogEntry({
                 ? t('logEntry.override.timeBlocked', { date: UTC_DATE_FORMAT, ...UTC_TIME_FORMATS })
                 : gridBlocked
                   ? t('logEntry.grid.blockedTitle')
-                  : undefined
+                  : logHint
           }
         >
           {t('logEntry.log')}
@@ -4270,27 +4282,30 @@ export function LogEntry({
       </div>
       </div>
 
-      {remote ? remote.recall(logCall, { band: effBand, freqMhz: effFreqMhz, mode: effMode }) : <RecallPanel
-        call={logCall}
-        band={snap.radio.band}
-        name={logName}
-        qth={logQth}
-        // Already filled from the callbook lookup / cty.dat resolve above (#237). The callbook's own
-        // state once the park has placed the box: the card says where the station lives, beside its
-        // town, and the box where this contact counts.
-        state={stateSource === 'park' ? callbookState : logState}
-        grid={logGrid}
-        country={logCountry}
-        image={logImage}
-        myGrid={snap.mygrid}
-        hist={hist}
-        activating={activating}
-        potaDupe={potaDupeNow}
-        newEntity={newEntity}
-        newBandSlot={newBandSlot}
-        newModeSlot={newModeSlot}
-        onOpenLog={onOpenLogbook}
-      />}
+      {(() => {
+        const card = remote ? remote.recall(logCall, { band: effBand, freqMhz: effFreqMhz, mode: effMode }) : <RecallPanel
+          call={logCall}
+          band={snap.radio.band}
+          name={logName}
+          qth={logQth}
+          // Already filled from the callbook lookup / cty.dat resolve above (#237). The callbook's own
+          // state once the park has placed the box: the card says where the station lives, beside its
+          // town, and the box where this contact counts.
+          state={stateSource === 'park' ? callbookState : logState}
+          grid={logGrid}
+          country={logCountry}
+          image={logImage}
+          myGrid={snap.mygrid}
+          hist={hist}
+          activating={activating}
+          potaDupe={potaDupeNow}
+          newEntity={newEntity}
+          newBandSlot={newBandSlot}
+          newModeSlot={newModeSlot}
+          onOpenLog={onOpenLogbook}
+        />
+        return recallHost ? createPortal(card, recallHost) : card
+      })()}
     </div>
   )
 }

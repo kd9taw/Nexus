@@ -109,6 +109,10 @@ pub struct Station {
     /// partner still owes a 73) instead of the combined `RR73`. Default `false`
     /// (RR73 — modern FT8 practice). Mirrors WSJT-X's "Settings ▸ behaviour".
     pub confirm_with_rrr: bool,
+    /// True while `pending` is the operator's ([`Self::override_next`]: a Tx row clicked) and not the
+    /// sequencer's; the partner advancing the exchange makes it the sequencer's again. A changed roger
+    /// choice ([`Self::set_confirm_with_rrr`]) never rewrites the operator's over.
+    pub pending_by_operator: bool,
     /// Hound (FT8 DXpedition) finish rule: complete on the Fox's RR73 WITHOUT
     /// transmitting a parting 73 (the Fox segment must stay clean). Set by the
     /// engine when the operator's special-op mode is Hound.
@@ -196,6 +200,7 @@ impl Station {
             advanced_on_air: false,
             keyed_on_air: false,
             signed_off_with_73: false,
+            pending_by_operator: false,
             closed_by_dual_frame: false,
             keyed_as: None,
             transcript: Vec::new(),
@@ -223,6 +228,7 @@ impl Station {
             advanced_on_air: false,
             keyed_on_air: false,
             signed_off_with_73: false,
+            pending_by_operator: false,
             closed_by_dual_frame: false,
             keyed_as: None,
             transcript: Vec::new(),
@@ -434,6 +440,7 @@ impl Station {
             advanced_on_air: false,
             keyed_on_air: false,
             signed_off_with_73: false,
+            pending_by_operator: false,
             closed_by_dual_frame: false,
             keyed_as: None,
             transcript: vec![log_line],
@@ -829,6 +836,28 @@ impl Station {
         self.pending = Some(msg);
         self.tx_count = 0;
         self.rv_count = 0;
+        self.pending_by_operator = true;
+    }
+
+    /// The operator's roger choice changed while this station is live (Settings, Alt+R / Ctrl+R, an
+    /// FT8 <-> FT4 switch, a new call: the engine's `confirm_with_rrr`). WSJT-X applies it at once
+    /// (`on_txrb4_doubleClicked` → `genStdMsgs` rewrites Tx4, and auto-sequencing sends Tx4 as it
+    /// then reads), so the next roger this station chooses follows it, and the roger it has queued
+    /// (`Confirming`) is rewritten: one not yet on the air, and the next repeat of one that is (an
+    /// RRR repeats each over; an RR73 goes once, so after it keys nothing is queued to rewrite).
+    /// Judged on this station's state, never a timer, and never mid-over: an over already planned
+    /// keeps the text it was planned with. A roger the operator queued by clicking its row is the
+    /// operator's. Nothing else changes: not the state, the partner, the counters or the transcript.
+    pub fn set_confirm_with_rrr(&mut self, rrr: bool) {
+        self.confirm_with_rrr = rrr;
+        if self.state != State::Confirming || self.pending_by_operator {
+            return;
+        }
+        self.pending = match self.pending.take() {
+            Some(Msg::Rr73 { to, de } | Msg::Rrr { to, de }) if rrr => Some(Msg::Rrr { to, de }),
+            Some(Msg::Rr73 { to, de } | Msg::Rrr { to, de }) => Some(Msg::Rr73 { to, de }),
+            other => other,
+        };
     }
 
     /// Call a DIRECTED CQ next: `CQ <dir> <mycall> <grid>` (`CQ DX`, `CQ POTA`, a kHz figure …),
@@ -1351,6 +1380,7 @@ impl Station {
         if self.state != state_before {
             self.rv_count = 0;
             self.tx_count = 0;
+            self.pending_by_operator = false;
             // …and the partner answering us at all is what tells a real QSO from a
             // `start()` seed. See `completed_report_less`.
             self.advanced_on_air = true;
@@ -3074,6 +3104,83 @@ mod harq_seq_tests {
         d.observe(&[decode("W9XYZ K2DEF FN31")]);
         d.observe(&[decode("W9XYZ K2DEF R-12")]);
         assert!(matches!(d.pending, Some(Msg::Rr73 { .. })), "default RR73");
+    }
+
+    /// A changed roger choice on a live station: the next roger follows it, a roger chosen but not
+    /// yet keyed is rewritten, one on the air or the operator's is not, and nothing else moves.
+    #[test]
+    fn set_confirm_with_rrr_follows_the_choice_until_the_roger_keys() {
+        let roger_due = || {
+            let mut s = Station::calling_cq("W9XYZ", "EN37");
+            s.observe(&[decode("W9XYZ K2DEF FN31")]);
+            s
+        };
+        // Before the roger: the next one follows.
+        let mut s = roger_due();
+        s.set_confirm_with_rrr(true);
+        assert_eq!(s.state, State::AwaitRoger);
+        s.observe(&[decode("W9XYZ K2DEF R-12")]);
+        assert!(
+            matches!(s.pending, Some(Msg::Rrr { .. })),
+            "{:?}",
+            s.pending
+        );
+        // Chosen, not keyed: rewritten, both ways, and only the message moves.
+        s.set_confirm_with_rrr(false);
+        assert!(matches!(&s.pending, Some(Msg::Rr73 { to, de }) if to == "K2DEF" && de == "W9XYZ"));
+        let (state, dx, rx) = (s.state, s.dxcall.clone(), s.rx_report);
+        s.set_confirm_with_rrr(true);
+        assert!(matches!(s.pending, Some(Msg::Rrr { .. })));
+        assert_eq!(
+            (s.state, s.dxcall.clone(), s.rx_report, s.tx_count),
+            (state, dx, rx, 0)
+        );
+        // On the air (an RRR repeats): the next repeat is what Tx4 now says.
+        s.after_tx();
+        s.set_confirm_with_rrr(false);
+        assert!(
+            matches!(s.pending, Some(Msg::Rr73 { .. })),
+            "the RRR repeat becomes RR73"
+        );
+        // …which goes once: after it keys there is nothing left to rewrite.
+        s.after_tx();
+        assert_eq!(s.pending, None);
+        s.set_confirm_with_rrr(true);
+        assert_eq!(
+            s.pending, None,
+            "a sent RR73 is not queued again by a change"
+        );
+        // The operator's click: theirs.
+        let mut o = roger_due();
+        o.observe(&[decode("W9XYZ K2DEF R-12")]);
+        o.override_next(Msg::Rrr {
+            to: "K2DEF".into(),
+            de: "W9XYZ".into(),
+        });
+        o.set_confirm_with_rrr(false);
+        assert!(
+            matches!(o.pending, Some(Msg::Rrr { .. })),
+            "the clicked RRR stays"
+        );
+        // A click before the partner advanced is spent by the advance: the roger it chose follows.
+        let mut r = roger_due();
+        r.override_next(Msg::Report {
+            to: "K2DEF".into(),
+            de: "W9XYZ".into(),
+            snr: -10,
+        });
+        r.observe(&[decode("W9XYZ K2DEF R-12")]);
+        r.set_confirm_with_rrr(true);
+        assert!(
+            matches!(r.pending, Some(Msg::Rrr { .. })),
+            "{:?}",
+            r.pending
+        );
+        // Another state's over is never touched.
+        let mut c = Station::calling_cq("W9XYZ", "EN37");
+        let cq = c.pending.clone();
+        c.set_confirm_with_rrr(true);
+        assert_eq!(c.pending, cq);
     }
 
     #[test]

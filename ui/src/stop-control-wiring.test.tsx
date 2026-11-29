@@ -107,6 +107,19 @@ const TX_VERBS = new Set([
   'atu_tune',
   'arm_stream_mic',
   'release_stream_mic',
+  // The digital frames' senders (the frames' sweep below).
+  'set_chat_cq',
+  'resume_chat_cq',
+  'send_message',
+  'broadcast',
+  'set_beacon',
+  'qsy_set_enabled',
+  'set_hold_tx_freq',
+  'resend_chat',
+  'set_tx_level',
+  'aprs_send_beacon',
+  'aprs_send_message',
+  'js8_send',
 ])
 
 /** Every transmit-path command since `mark`, rendered as `cmd` or `cmd {"key":value}` — the
@@ -138,6 +151,11 @@ async function fire(action: () => void): Promise<string[]> {
 // keyed into a dummy load until the tune watchdog expires. The two clicks are different code
 // paths — `onTune(!radio.tuning)` — so only a backend that remembers can exercise both.
 let tuning = false
+/** The radio's tuner as the snapshot reports it: absent (no tuner, the default every screen above boots on), or there
+ *  and bypassed (`false`), for the frames' ATU and APRS's Tune, which App hands the strip only with a tuner. */
+let atuAnswer: boolean | undefined = undefined
+/** Fields laid over every snapshot the fake backend answers (Tempo's CQ run state, its picked station). */
+let snapOver: Record<string, unknown> = {}
 /** What `get_settings` answers. Null (no settings file) everywhere but the one screen that needs a
  *  switch in it: Field Day is drawn only with its master switch (`fdActive`) on. */
 let settingsAnswer: unknown = null
@@ -248,8 +266,9 @@ const js8State = {
  *  snapshot or their mode state exactly as the real ones do, so a stop's `.then(setX)` lands. */
 function respond(cmd: string, args?: Record<string, unknown>): unknown {
   if (cmd === 'set_tune') tuning = args?.on === true
-  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice)$/.test(cmd)) {
-    return { ...snapshot, radio: { ...snapshot.radio, tuning } }
+  if (/^(get_snapshot|set_tune|halt_tx|stop_cw|set_ptt|set_tx_enabled|set_operating_mode|set_area|atu_tune|stop_voice|set_hold_tx_freq|set_chat_cq|resume_chat_cq|send_message|broadcast|set_beacon|qsy_set_enabled|aprs_tune|select_peer|resend_chat|set_tx_level)$/.test(cmd)) {
+    const radioOver = (snapOver.radio ?? {}) as Record<string, unknown>
+    return { ...snapshot, ...snapOver, radio: { ...snapshot.radio, ...radioOver, tuning, ...(atuAnswer === undefined ? {} : { atu: atuAnswer }) } }
   }
   if (/^(get_rtty_state|rtty_)/.test(cmd)) return rttyState
   if (/^(get_psk_state|psk_)/.test(cmd)) return pskState
@@ -301,6 +320,8 @@ beforeEach(() => {
   pastTheSwitch()
   bridgeCalls.length = 0
   tuning = false
+  atuAnswer = undefined
+  snapOver = {}
   settingsAnswer = null
   // THE WHOLE POINT OF THIS FILE: the real `./api` module, a fake bridge under it.
   window.__TAURI_INTERNALS__ = {
@@ -386,11 +407,12 @@ async function openPanels(): Promise<HTMLElement> {
   })
 }
 
-/** The first ⊞ Arrange move that can act. A disabled button takes no focus and no key, so pressing
- *  one would prove nothing. */
-function liveArrangeButton(pop: HTMLElement): HTMLButtonElement {
-  const b = [...pop.querySelectorAll<HTMLButtonElement>('.panels-arrange button')].find((x) => !x.disabled)
-  expect(b, 'no live ⊞ Arrange button: these tests would be pressing nothing').toBeDefined()
+/** The first button in the ⊞ popover that can act. Phone stands in its board frame, whose ⊞ Panels has no
+ *  Arrange grid (the board places the panes): its live buttons are Reset, and Undo once there is something to
+ *  undo. A disabled button takes no focus and no key, so pressing one would prove nothing. */
+function liveMenuButton(pop: HTMLElement): HTMLButtonElement {
+  const b = [...pop.querySelectorAll<HTMLButtonElement>('button')].find((x) => !x.disabled)
+  expect(b, 'no live ⊞ button: these tests would be pressing nothing').toBeDefined()
   return b!
 }
 
@@ -418,8 +440,8 @@ async function spaceOn(el: HTMLElement): Promise<boolean> {
   return down && up
 }
 
-/** Phone's stored arrangement: what an Arrange move, Undo and Reset each change. */
-const phonePlace = (): unknown => JSON.parse(localStorage.getItem('nexus.panels.phone.main') ?? 'null')?.place
+/** Whether Phone's stored record has a pane hidden: what a ⊞ tick, Undo and Reset each change. */
+const phoneHides = (id: string): boolean => JSON.parse(localStorage.getItem('nexus.panels.phone.main') ?? 'null')?.state?.[id] === 'removed'
 
 // ────────────────────────────────────────────────────────────────────────────────────────────
 describe('Phone', () => {
@@ -453,27 +475,28 @@ describe('Phone', () => {
 
   // SPACE INSIDE THE ⊞ MENU (layout L3, ruling R7). Space is this cockpit's talk key on every
   // target but a field. Inside the ⊞ Panels popover it presses the focused control instead, as
-  // Space does everywhere else in a browser: ⊞ Arrange is a grid of buttons, with Undo and Reset
-  // beside it. ONLY THE PRESS is exempt. The release still asks one question, "are we keyed?", so
+  // Space does everywhere else in a browser: the ⊞ ticks, Undo and Reset (in the board frame the board
+  // places the panes, so there is no Arrange grid). ONLY THE PRESS is exempt. The release still asks one question, "are we keyed?", so
   // an over keyed from outside the menu unkeys wherever focus has gone by the release
   // (an unkey a guard can swallow is a stuck transmitter).
   describe('Space inside the ⊞ menu presses the menu, never the transmitter', () => {
-    it('an Arrange move, Undo and Reset each act, and nothing reaches the transmit path', async () => {
+    it('a ⊞ tick, Undo and Reset each act, and nothing reaches the transmit path', async () => {
       const pop = await openPanels()
       let pressed = false
-      expect(await sentBy(async () => (pressed = await spaceOn(liveArrangeButton(pop)))), 'Space on an Arrange move').toEqual([])
-      expect(pressed, 'Space on an Arrange move was cancelled').toBe(true)
-      expect(phonePlace(), 'the Arrange move did not happen').toBeDefined()
+      const tick = () => within(pop).getByRole('checkbox', { name: 'Receiver' })
+      expect(await sentBy(async () => (pressed = await spaceOn(tick()))), 'Space on a ⊞ tick').toEqual([])
+      expect(pressed, 'Space on a ⊞ tick was cancelled').toBe(true)
+      expect(phoneHides('receiver'), 'the tick did not hide the pane').toBe(true)
       const undo = within(pop).getByRole('button', { name: 'Undo last change' })
       expect(await sentBy(async () => (pressed = await spaceOn(undo))), 'Space on Undo').toEqual([])
       expect(pressed, 'Space on Undo was cancelled').toBe(true)
-      expect(phonePlace(), 'Undo did not take the move back').toBeUndefined()
-      await spaceOn(liveArrangeButton(pop))
-      expect(phonePlace()).toBeDefined()
+      expect(phoneHides('receiver'), 'Undo did not take the tick back').toBe(false)
+      await spaceOn(tick())
+      expect(phoneHides('receiver')).toBe(true)
       const reset = within(pop).getByRole('button', { name: 'Reset layout' })
       expect(await sentBy(async () => (pressed = await spaceOn(reset))), 'Space on Reset').toEqual([])
       expect(pressed, 'Space on Reset was cancelled').toBe(true)
-      expect(phonePlace(), 'Reset did not restore the stock arrangement').toBeUndefined()
+      expect(phoneHides('receiver'), 'Reset did not restore the stock board').toBe(false)
     })
 
     it('CONTROL: on a button outside the popover (the ⊞ trigger, Tune) Space keys exactly as before', async () => {
@@ -490,7 +513,7 @@ describe('Phone', () => {
       const pop = await openPanels()
       const checkbox = pop.querySelector<HTMLInputElement>('input[type="checkbox"]')
       expect(checkbox, 'no ⊞ entry checkbox in the popover').not.toBeNull()
-      for (const inside of [liveArrangeButton(pop), checkbox!]) {
+      for (const inside of [liveMenuButton(pop), checkbox!]) {
         ;(document.activeElement as HTMLElement | null)?.blur()
         expect(await fire(() => fireEvent.keyDown(document.body, SPACE))).toEqual(['set_ptt {"on":true}'])
         inside.focus()
@@ -500,7 +523,7 @@ describe('Phone', () => {
 
     it('auto-repeat inside the popover during an over neither re-keys nor unkeys it', async () => {
       const pop = await openPanels()
-      const inside = liveArrangeButton(pop)
+      const inside = liveMenuButton(pop)
       expect(await fire(() => fireEvent.keyDown(document.body, SPACE))).toEqual(['set_ptt {"on":true}'])
       inside.focus()
       const repeats = () => {
@@ -529,7 +552,7 @@ describe('Phone, TX switched off', () => {
 
   it('Space inside the ⊞ menu does not turn TX back on; on the ⊞ trigger it does, as before', async () => {
     const pop = await openPanels()
-    expect(await sentBy(() => spaceOn(liveArrangeButton(pop))), 'Space on an Arrange move').toEqual([])
+    expect(await sentBy(() => spaceOn(liveMenuButton(pop))), 'Space on a ⊞ button').toEqual([])
     expect(await sentBy(() => spaceOn(onScreenButton(/^⊞ panels/i))), 'Space on the ⊞ trigger').toEqual([
       'set_tx_enabled {"enabled":true}',
     ])
@@ -867,11 +890,13 @@ const ESC_SCREENS: EscScreen[] = [
   { view: 'phone', area: 'dx', drawn: () => shown('.ph-ptt'), esc: ['halt_tx', 'stop_voice'] },
   { view: 'sstv', area: 'dx', drawn: () => shown('.sstv-tx-bar'), esc: ['halt_tx'] },
   // JTTY transmits nothing of its own yet: its TX strip's Stop TX is the halt, and App binds Esc to it.
-  { view: 'jtty', area: 'dx', drawn: () => shown('main.jtty-cockpit'), esc: ['halt_tx'] },
-  { view: 'aprs', area: 'dx', drawn: () => shown('main.aprs-cockpit'), esc: ['halt_tx'] },
-  { view: 'sats', area: 'dx', drawn: () => shown('.sats-view'), esc: ['halt_tx'] },
-  // Connect draws no top bar, so no Stop TX of its own: App's halt is its stop.
-  { view: 'connect', area: 'dx', drawn: () => shown('main .connect-shell'), esc: ['halt_tx'] },
+  { view: 'jtty', area: 'dx', drawn: () => shown('main.board-frame[data-frame="jtty"]'), esc: ['halt_tx'] },
+  // APRS stands in its board frame (AprsCockpit `frame`).
+  { view: 'aprs', area: 'dx', drawn: () => shown('main.board-frame[data-frame="aprs"]'), esc: ['halt_tx'] },
+  // Satellites stands on its section board: the view is the board's lead (`.sats-lead`), on its free frame.
+  { view: 'sats', area: 'dx', drawn: () => shown('.sats-lead'), esc: ['halt_tx'] },
+  // Connect draws no top bar, so no Stop TX of its own: App's halt is its stop. It is on boards: its free frame.
+  { view: 'connect', area: 'dx', drawn: () => shown('.conditions-screen main.board-frame'), esc: ['halt_tx'] },
 ]
 
 /** The window's title on `view`: its label, but Conditions' title still says "(formerly Connect)". */
@@ -939,10 +964,9 @@ describe('Esc on Tempo, Phone, SSTV, APRS and Satellites sends the same halt as 
 
 describe('a menu or panel that Esc closes still closes, and the halt is sent on the same press', () => {
   const popover = (): HTMLElement | null => shown('.panels-menu-pop')
-  // FT and CW are the reference: their own Esc, measured with the ⊞ menu open. Phone and SSTV must
-  // do the same.
+  // CW is the reference: its own Esc, measured with the ⊞ menu open. Phone and SSTV must do the same. FT's screen
+  // stands in its board frame, which has no ⊞ Panels menu: its own menu, the radio line's More modes, is the case below.
   it.each([
-    ['operate (the reference)', 'operate', ['halt_tx']],
     ['cw (the reference)', 'cw', ['stop_cw', 'halt_tx']],
     ['rtty', 'rtty', ['rtty_stop', 'halt_tx']],
     ['psk', 'psk', ['psk_stop', 'halt_tx']],
@@ -961,6 +985,16 @@ describe('a menu or panel that Esc closes still closes, and the halt is sent on 
     const sent = await fire(() => pressEsc(inside!))
     await waitFor(() => expect(popover(), 'Esc did not close the ⊞ menu').toBeNull())
     expect(sent).toEqual([...esc])
+  })
+
+  it('operate: the radio line’s More modes menu closes and the halt is sent', async () => {
+    everySectionOn()
+    await mountOn('operate')
+    const trigger = onScreenButton(new RegExp(`^${EN['radioLine.moreModes.label']}`, 'i'))
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const item = (await screen.findAllByRole('menuitem'))[0]
+    expect(await fire(() => pressEsc(item))).toEqual(['halt_tx'])
+    await waitFor(() => expect(screen.queryByRole('menuitem'), 'Esc did not close the More modes menu').toBeNull())
   })
 
   // A Radix menu and a Radix dialog dismiss only an Esc that nothing has cancelled, so these are what
@@ -1014,12 +1048,13 @@ describe('a menu or panel that Esc closes still closes, and the halt is sent on 
 // event inside one script call, so here the field WOULD stop the key: a test of it would show a
 // swallow no browser shows (measured both ways, 2026-10-02).
 const OWN_ESC_SCREENS: EscScreen[] = [
-  { view: 'operate', area: 'dx', drawn: () => shown('main.operate-cockpit'), esc: ['halt_tx'] },
-  { view: 'cw', area: 'dx', drawn: () => shown('main.cw-cockpit'), esc: ['stop_cw', 'halt_tx'] },
+  { view: 'operate', area: 'dx', drawn: () => shown('main.board-frame[data-frame="ft"]'), esc: ['halt_tx'] },
+  { view: 'cw', area: 'dx', drawn: () => shown('main.board-frame[data-frame="cw"]'), esc: ['stop_cw', 'halt_tx'] },
   // RTTY and PSK are on the air in this fixture, so their own stop goes first.
-  { view: 'rtty', area: 'dx', drawn: () => shown('main.rtty-cockpit'), esc: ['rtty_stop', 'halt_tx'] },
-  { view: 'psk', area: 'dx', drawn: () => shown('main.psk-cockpit'), esc: ['psk_stop', 'halt_tx'] },
-  { view: 'js8', area: 'dx', drawn: () => shown('main.js8-cockpit'), esc: ['halt_tx'] },
+  { view: 'rtty', area: 'dx', drawn: () => shown('main.board-frame[data-frame="rtty"]'), esc: ['rtty_stop', 'halt_tx'] },
+  { view: 'psk', area: 'dx', drawn: () => shown('main.board-frame[data-frame="psk"]'), esc: ['psk_stop', 'halt_tx'] },
+  // JS8 stands in its board frame (Js8Cockpit `framed`).
+  { view: 'js8', area: 'dx', drawn: () => shown('main.board-frame[data-frame="js8"]'), esc: ['halt_tx'] },
 ]
 
 describe("FT's, CW's, RTTY's, PSK's and JS8's own Esc cannot be swallowed either", () => {
@@ -1106,11 +1141,17 @@ describe('Connect — no radio controls, and Esc stops (the operator’s ruled e
     everySectionOn()
     await mountOn('connect')
   })
-  const connectShell = (): HTMLElement | null => document.querySelector('main .connect-shell')
+  // Conditions on boards: the board bar over its free frame (components/ConditionsScreen).
+  const connectShell = (): HTMLElement | null => document.querySelector('.conditions-screen')
 
-  it('draws no top bar: no frequency, band, TX Off, Tune or Stop TX anywhere on the screen', () => {
+  it('draws no second row and no radio control: no frequency control, band menu, TX Off, Tune or Stop TX anywhere on the screen', () => {
     expect(connectShell(), 'control: Connect is the screen on show').not.toBeNull()
-    expect(document.querySelector('header.topbar'), 'the top bar is drawn on Connect').toBeNull()
+    // The global bar is on every screen, Conditions included; what Conditions does not have is the
+    // second row (where the other screens' transmit buttons are) or any control that moves the radio.
+    expect(document.querySelector('header.shell-bar'), 'control: the global bar is drawn').not.toBeNull()
+    expect(document.querySelector('.shell-row'), 'the second row is drawn on Connect').toBeNull()
+    expect(document.querySelector('header.shell-bar .freq-control'), 'the bar’s dial is a control on Connect').toBeNull()
+    expect(document.querySelector('header.shell-bar [data-stop-control], header.shell-bar .op-controls'), 'transmit buttons in the bar').toBeNull()
     for (const name of [STOP_TX, TUNE, /^tx (on|off)$/i]) {
       const shown = screen.queryAllByRole('button', { name, hidden: true }).filter((el) => el.closest('[hidden]') == null)
       expect(shown, `${name} is on Connect`).toEqual([])
@@ -1137,38 +1178,24 @@ describe('Connect — no radio controls, and Esc stops (the operator’s ruled e
 })
 
 // …BUT CONNECT KEEPS THE TIME (the operator, 2026-10-01: "things like time are very good" on a
-// second monitor or the TV). The bar's other items stay off Connect; its clock rides in Connect's own
-// header, with the local clock beside it when Settings ▸ Workspace asks for one, as in the bar.
+// second monitor or the TV). The shell's global bar is drawn on every screen, Conditions included, so its
+// UTC clock is Conditions' clock, with the local clock beside it when Settings ▸ Workspace asks for one; the
+// board bar draws no second one. (The dashboard window and the TV page keep their own bar and clock.)
 describe('Connect keeps the station clock', () => {
-  it('the top bar’s UTC clock rides in Connect’s header, the local clock beside it when Settings asks', async () => {
+  it('the global bar’s UTC clock is on Conditions, the local clock beside it when Settings asks', async () => {
     everySectionOn()
     localStorage.setItem(LOCAL_CLOCK_STORAGE_KEY, '1')
     await mountOn('connect')
-    const header = document.querySelector('main .connect-shell .connect-header')
-    expect(header, 'control: Connect is the screen on show').not.toBeNull()
-    expect(document.querySelector('header.topbar'), 'control: the top bar is not drawn').toBeNull()
-    const clocks = [...header!.querySelectorAll('.utc-clock')]
+    expect(document.querySelector('.conditions-screen'), 'control: Connect is the screen on show').not.toBeNull()
+    expect(document.querySelector('.shell-row'), 'control: the second row is not drawn').toBeNull()
+    const clocks = [...document.querySelectorAll('header.shell-bar .utc-clock')]
     expect(clocks.map((c) => c.querySelector('.utc-label')?.textContent)).toEqual(['UTC', 'Local'])
     expect(clocks[0].querySelector('.utc-time')?.textContent).toMatch(/^\d\d:\d\d:\d\d$/)
-  })
-
-  it('Frame + bar puts the dashboard bar over Connect, with the station from the snapshot, and its clock stands for the header’s', async () => {
-    everySectionOn()
-    await mountOn('connect')
-    const shell = document.querySelector('main .connect-shell') as HTMLElement
-    expect(shell, 'control: Connect is the screen on show').not.toBeNull()
-    expect(shell.querySelector(':scope > .dash-bar'), 'control: no bar before the tap').toBeNull()
-    fireEvent.click(within(shell.querySelector('.connect-header') as HTMLElement).getByRole('button', { name: 'Layout' }))
-    fireEvent.click(within(screen.getByRole('group', { name: 'Layout' })).getByRole('button', { name: 'Frame + bar (default)' }))
-    const bar = shell.querySelector(':scope > .dash-bar') as HTMLElement
-    expect(bar, 'the bar is over the view').not.toBeNull()
-    expect([bar.querySelector('.dash-call')?.textContent, bar.querySelector('.dash-grid')?.textContent]).toEqual(['KD9TAW', 'EN52'])
-    expect(shell.querySelector('.connect-header .utc-clock'), 'one clock: the bar’s').toBeNull()
-    expect(document.querySelector('header.topbar'), 'and still no top bar').toBeNull()
+    expect(document.querySelector('.conditions-screen .utc-clock'), 'one clock: the bar’s').toBeNull()
   })
 })
 
-describe('…and every OTHER screen keeps the top bar: the exception is Connect alone', () => {
+describe('…and every OTHER screen has the second row under the global bar: the exception is Connect alone', () => {
   // Read off the registry, not kept here: a section added later is swept by existing.
   const OTHERS = sectionFeatures()
     .map((f) => f.id as View)
@@ -1178,13 +1205,14 @@ describe('…and every OTHER screen keeps the top bar: the exception is Connect 
     expect(OTHERS.length).toBeGreaterThan(15)
   })
 
-  it.each(OTHERS)('%s draws the top bar', async (view) => {
+  it.each(OTHERS)('%s draws the global bar and its second row', async (view) => {
     everySectionOn()
     // Field Day is drawn only with its master switch on, and Chat only in the Tempo area.
     if (view === 'fieldDay') settingsAnswer = { ...defaultSettings, fdActive: true }
     await mountOn(view, view === 'chat' ? 'msg' : 'dx')
     expect(document.title, `control: ${view} is the screen on show`).toBe(`${featureById(view)!.label} — Nexus`)
-    expect(document.querySelector('header.topbar'), `${view}: the top bar`).not.toBeNull()
+    expect(document.querySelector('header.shell-bar'), `${view}: the global bar`).not.toBeNull()
+    expect(document.querySelector('.shell-row'), `${view}: the second row`).not.toBeNull()
   })
 })
 
@@ -1230,18 +1258,17 @@ describe('every command this file sends exists in the Rust command surface', () 
   }
 })
 
-// ── the top bar's Stop TX, where it is the only one ─────────────────────────────────────────
+// ── the second row's Stop TX, where it is the only one ─────────────────────────────────────────
 //
 // Twelve screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
-// Awards, Stats, Field Day, POTA/SOTA, Memories, Program and Settings. Their Stop TX is the top
-// bar's cluster. At the small size they drop the FT-only items from the bar (operator,
-// 2026-10-01), keyed on the bar's `topbar--ft` class, and keep the cluster; App's
-// `hideDigitalChrome` would have taken both, which is why Field Day is not on that list. Here,
-// with the real App: each of the eleven (all but Conditions) draws the bar's Stop TX, enabled, and the press sends
-// halt_tx, and its bar is not marked an FT screen; Operate and Tempo, the two that are, carry
-// the mark. The CSS half (no rule in either sheet hides the cluster at any size) is
-// TopBar.small.test.tsx; the geometry is the real-browser sweep's.
-describe("the top bar's Stop TX on every screen without a cockpit", () => {
+// Awards, Stats, Field Day, POTA/SOTA, Memories, Program and Settings. On the eleven that are not
+// Conditions the Stop TX is the shell's: the four transmit buttons at the right end of the bar's
+// second row (shell/ShellBars `chromeFor`), the same four the top bar carried, with the same
+// handlers. Here, with the real App: each of the eleven draws the row's Stop TX, enabled, and the
+// press sends halt_tx, and its row is not marked an FT screen; Operate and Tempo, the two that are,
+// carry the mark and no transmit button in the chrome. The CSS half (no rule in any sheet hides the
+// four at any size) is shell/ShellBars.small.test.tsx; the geometry is the real-browser sweep's.
+describe("the second row's Stop TX on every screen without a cockpit", () => {
   const COCKPITS: View[] = ['operate', 'chat', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8', 'sats']
   const BAR_STOP = sectionFeatures()
     .map((f) => f.id as View)
@@ -1261,21 +1288,268 @@ describe("the top bar's Stop TX on every screen without a cockpit", () => {
     if (view === 'fieldDay') settingsAnswer = { ...defaultSettings, fdActive: true }
     await mountOn(view)
     expect(document.title, `control: ${view} is the screen on show`).toBe(`${featureById(view)!.label} — Nexus`)
-    const bar = document.querySelector<HTMLElement>('header.topbar')!
-    expect(bar.classList.contains('topbar--ft'), `${view} is not an FT screen`).toBe(false)
-    const stop = within(bar).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
-    expect(stop.disabled, `${view}: the bar's Stop TX is enabled`).toBe(false)
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    expect(row.classList.contains('shell-row--ft'), `${view} is not an FT screen`).toBe(false)
+    // The four, in their order, the row's last item; Stop TX carries the stop marker.
+    const cluster = row.lastElementChild as HTMLElement
+    expect([...cluster.querySelectorAll('button')].map((b) => b.textContent!.replace(/^TX (On|Off)$/, 'TX On/Off')), `${view}: the row's transmit buttons`).toEqual(['TX On/Off', 'Tune', 'Stop TX', 'Hold Tx'])
+    const stop = within(row).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
+    expect(stop.closest('.op-controls'), `${view}: Stop TX is one of the four`).toBe(cluster)
+    expect(stop.dataset.stopControl, `${view}: the stop marker`).toBe('stop-tx')
+    expect(stop.disabled, `${view}: the row's Stop TX is enabled`).toBe(false)
     expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+    // And it is the only Stop TX on the screen: none was left behind in the bar.
+    expect(document.querySelectorAll('header.shell-bar [data-stop-control]')).toHaveLength(0)
+  })
+
+  it('the other three send what the top bar’s sent: the latch, the tune carrier, the hold', async () => {
+    everySectionOn()
+    await mountOn('logbook')
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    const press = (name: string | RegExp) => fire(() => fireEvent.click(within(row).getByRole('button', { name })))
+    const names = async (name: string | RegExp) => (await press(name)).map((c) => c.split(' ')[0])
+    expect(await names(/^tx (on|off)$/i)).toEqual(['set_tx_enabled'])
+    expect(await names(TUNE)).toEqual(['set_tune'])
+    // Hold Tx keys nothing (it is not a transmit verb, so the sweep above does not list it): read off the wire.
+    const before = bridgeCalls.length
+    await press(/^hold tx$/i)
+    expect(bridgeCalls.slice(before).filter((c) => c.cmd === 'set_hold_tx_freq').map((c) => c.args)).toEqual([{ on: true }])
   })
 
   it.each([
     ['operate', 'dx'],
     ['chat', 'msg'],
-  ] as const)('%s is an FT screen: its bar is marked, and its stop is its own strip, not the bar', async (view, area) => {
+  ] as const)('%s is an FT screen: its row is marked, and its stop is its own strip, not the chrome', async (view, area) => {
     everySectionOn()
     await mountOn(view, area)
-    const bar = document.querySelector<HTMLElement>('header.topbar')!
-    expect(bar.classList.contains('topbar--ft')).toBe(true)
-    expect(within(bar).queryByRole('button', { name: STOP_TX })).toBeNull()
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    expect(row.classList.contains('shell-row--ft')).toBe(true)
+    expect(within(row).queryByRole('button', { name: STOP_TX })).toBeNull()
+    expect(within(document.querySelector<HTMLElement>('header.shell-bar')!).queryByRole('button', { name: STOP_TX })).toBeNull()
   })
 })
+
+// ── the board frames' strips, every one ───────────────────────────────────────────────────────
+//
+// Every screen in a digital board frame draws App's or its cockpit's handlers into ONE strip (DigitalStrip):
+// TX On/Off, Tune, ATU, Stop TX. A frame that wired one control to another's handler (Stop TX to the ATU, the latch to
+// nothing) would still render every button, so each is pressed here, in the frame's own strip, and must send exactly
+// its own command, once. Tune only where the radio reports a tuner on APRS (App hands it `onTune` only then; without
+// one it is drawn disabled and has no handler). The senders the frames moved (APRS's Send beacon and Send message,
+// JS8's Send) are pressed too.
+const FRAMES: Array<{ view: string; area: 'dx' | 'msg'; frame: string; stop: string[] }> = [
+  { view: 'rtty', area: 'dx', frame: 'rtty', stop: ['rtty_stop', 'halt_tx'] },
+  { view: 'psk', area: 'dx', frame: 'psk', stop: ['psk_stop', 'halt_tx'] },
+  { view: 'jtty', area: 'dx', frame: 'jtty', stop: ['halt_tx'] },
+  { view: 'sstv', area: 'dx', frame: 'sstv', stop: ['halt_tx'] },
+  { view: 'chat', area: 'msg', frame: 'tempo', stop: ['halt_tx'] },
+  { view: 'aprs', area: 'dx', frame: 'aprs', stop: ['halt_tx'] },
+  { view: 'js8', area: 'dx', frame: 'js8', stop: ['halt_tx'] },
+]
+/** A button by name in the frame's own transmit strip (the strip is a direct child of the frame). */
+async function stripButton(frame: string, name: RegExp): Promise<HTMLButtonElement> {
+  let found: HTMLButtonElement | undefined
+  await waitFor(() => {
+    const strip = document.querySelector<HTMLElement>(`main.board-frame[data-frame="${frame}"] > .cockpit-txstrip`)
+    expect(strip, `${frame}: the frame's strip is not on screen`).not.toBeNull()
+    found = within(strip!).getAllByRole('button', { name, hidden: true }).find((b) => b.closest('[hidden]') == null) as HTMLButtonElement
+    expect(found, `${frame}: no ${name} in the strip`).toBeDefined()
+  })
+  return found!
+}
+
+describe('the board frames: each strip control sends exactly its own command', () => {
+  it.each(FRAMES.map((f) => [f.frame, f] as const))('%s', async (_name, f) => {
+    everySectionOn()
+    atuAnswer = false
+    await mountOn(f.view, f.area)
+    const stop = await stripButton(f.frame, STOP_TX)
+    expect(await fire(() => fireEvent.click(stop))).toEqual(f.stop)
+    const latch = await stripButton(f.frame, TX_LATCH)
+    expect(await fire(() => fireEvent.click(latch))).toEqual(['set_tx_enabled {"enabled":false}'])
+    const atu = await stripButton(f.frame, /^atu/i)
+    expect(atu.disabled, `${f.frame}: ATU is disabled with a tuner reported`).toBe(false)
+    expect(await fire(() => fireEvent.click(atu))).toEqual(['atu_tune'])
+    const tune = await stripButton(f.frame, TUNE)
+    expect(tune.disabled, `${f.frame}: Tune is disabled with a tuner reported`).toBe(false)
+    expect(await fire(() => fireEvent.click(tune))).toEqual(['set_tune {"on":true}'])
+  })
+
+  it('APRS without a tuner: Tune is drawn, disabled, and sends nothing', async () => {
+    everySectionOn()
+    await mountOn('aprs')
+    const tune = await stripButton('aprs', TUNE)
+    expect(tune.disabled).toBe(true)
+    const m = mark()
+    fireEvent.click(tune)
+    await pause(200)
+    expect(firedSince(m)).toEqual([])
+    // …and the rest of its strip still answers.
+    const stop = await stripButton('aprs', STOP_TX)
+    expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+  })
+
+  it("APRS's Send beacon and Send message each send their own packet", async () => {
+    everySectionOn()
+    await mountOn('aprs')
+    const dock = await waitFor(() => {
+      const d = document.querySelector<HTMLElement>('main.board-frame[data-frame="aprs"] > .cockpit-txdock')
+      expect(d).not.toBeNull()
+      return d!
+    })
+    const msgLine = dock.querySelector<HTMLElement>('.aprs-dock-message')!
+    const [to, text] = within(msgLine).getAllByRole('textbox') as HTMLInputElement[]
+    fireEvent.change(to, { target: { value: 'W1AW' } })
+    fireEvent.change(text, { target: { value: 'hello' } })
+    expect(await fire(() => fireEvent.click(within(msgLine).getByRole('button', { name: /send message/i })))).toEqual([
+      'aprs_send_message {"addressee":"W1AW","text":"hello"}',
+    ])
+    // The beacon's position stands behind Edit ▴ below lg; open it, fill it, send.
+    const beacon = dock.querySelector<HTMLElement>('.aprs-dock-beacon')!
+    const edit = within(beacon).getByRole('button', { name: /edit/i })
+    if (dock.querySelector('.aprs-dock-beacon .aprs-dock-fields') == null) fireEvent.click(edit)
+    const fields = await waitFor(() => {
+      const el = dock.querySelector<HTMLElement>('.aprs-dock-fields')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const [lat, lon] = within(fields).getAllByRole('textbox') as HTMLInputElement[]
+    fireEvent.change(lat, { target: { value: '42.1' } })
+    fireEvent.change(lon, { target: { value: '-87.9' } })
+    const fired = await fire(() => fireEvent.click(within(beacon).getByRole('button', { name: /send beacon/i })))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^aprs_send_beacon /)
+    expect(fired[0]).toContain('"lat":42.1')
+  })
+
+  it("JS8's Send sends what the box holds to the call in To", async () => {
+    everySectionOn()
+    await mountOn('js8')
+    const keep = await waitFor(() => {
+      const k = document.querySelector<HTMLElement>('main.board-frame[data-frame="js8"] > .cockpit-txdock > .cockpit-txdock-keep')
+      expect(k).not.toBeNull()
+      return k!
+    })
+    fireEvent.change(within(keep).getByRole('combobox', { name: /addressee/i }), { target: { value: 'W1AW' } })
+    const box = keep.querySelector<HTMLInputElement>('input.js8-compose')
+    expect(box, 'the compose box').not.toBeNull()
+    fireEvent.change(box!, { target: { value: 'HELLO' } })
+    const send = within(keep).getByRole('button', { name: /^send$/i }) as HTMLButtonElement
+    await waitFor(() => expect(send.disabled).toBe(false))
+    const fired = await fire(() => fireEvent.click(send))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^js8_send /)
+  })
+})
+
+// ── Tempo's and APRS's senders, wired by App ─────────────────────────────────────────────────────
+//
+// TempoFrame's own test holds which prop each control calls; this holds which App handler each prop IS, through the
+// real api to the recorded bridge: 📣 Call CQ is the CQ start (set_chat_cq on, whatever the run is doing), not the
+// run's toggle; the box with a station picked is a message to that station, not a broadcast; each other sender sends
+// its own command. And APRS's ARISS chip only fills the path: it sends no beacon.
+describe("the frames' senders, as App wires them", () => {
+  /** Tempo's own control by selector, once the frame is up. */
+  async function tempoControl(sel: string): Promise<HTMLElement> {
+    let el: HTMLElement | null = null
+    await waitFor(() => {
+      el = document.querySelector<HTMLElement>(`main.board-frame[data-frame="tempo"] ${sel}`)
+      expect(el, sel).not.toBeNull()
+    })
+    return el!
+  }
+
+  it('Tempo, no station picked, the CQ run on: 📣 starts the run (on), the run toggle stops it (off), each once', async () => {
+    everySectionOn()
+    snapOver = { chatCq: 'on', activePeer: null }
+    await mountOn('chat', 'msg')
+    const call = await tempoControl('.tempo-arm .tempo-call-cq')
+    expect(await fire(() => fireEvent.click(call))).toEqual(['set_chat_cq {"on":true}'])
+    const run = await tempoControl('.tempo-arm .cq-run-btn:not(.resume)')
+    expect(await fire(() => fireEvent.click(run))).toEqual(['set_chat_cq {"on":false}'])
+  })
+
+  it('Tempo, the run paused: Resume resumes; the heartbeat, Roam and Hold Tx each send their own switch', async () => {
+    everySectionOn()
+    snapOver = { chatCq: 'paused', activePeer: null }
+    await mountOn('chat', 'msg')
+    expect(await fire(async () => fireEvent.click(await tempoControl('.tempo-arm .cq-run-btn.resume')))).toEqual(['resume_chat_cq'])
+    const hb = await tempoControl('.tempo-arm .heartbeat-chip:not(.roam-toggle):not(.roam-gear)')
+    expect(await fire(() => fireEvent.click(hb))).toEqual(['set_beacon {"on":true}'])
+    const roam = await tempoControl('.tempo-arm .roam-toggle')
+    expect(await fire(() => fireEvent.click(roam))).toEqual(['qsy_set_enabled {"on":true}'])
+    const hold = await tempoControl('.cockpit-txstrip .op-btn.hold')
+    expect(await fire(() => fireEvent.click(hold))).toEqual(['set_hold_tx_freq {"on":true}'])
+  })
+
+  it('Tempo, no station picked: a band key is the open broadcast', async () => {
+    everySectionOn()
+    snapOver = { activePeer: null }
+    await mountOn('chat', 'msg')
+    const key = await tempoControl('.tempo-keys .tempo-band-key')
+    const fired = await fire(() => fireEvent.click(key))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^broadcast \{"text":/)
+  })
+
+  it('Tempo, a station picked: the box and a quick reply are messages to that station, never a broadcast', async () => {
+    everySectionOn()
+    snapOver = { activePeer: 'W1AW' }
+    await mountOn('chat', 'msg')
+    const box = (await tempoControl('form.tempo-send input')) as HTMLInputElement
+    await waitFor(() => expect(box.disabled).toBe(false))
+    fireEvent.change(box, { target: { value: 'hello' } })
+    expect(await fire(async () => fireEvent.submit(await tempoControl('form.tempo-send')))).toEqual(['send_message {"peer":"W1AW","text":"hello"}'])
+    const reply = await tempoControl('.tempo-keys .quick-chip:not(.tempo-band-key)')
+    const fired = await fire(() => fireEvent.click(reply))
+    expect(fired).toHaveLength(1)
+    expect(fired[0]).toMatch(/^send_message \{"peer":"W1AW",/)
+  })
+
+  it('Tempo: a tap on a message of ours that was never acknowledged sends it again, to its station, once', async () => {
+    everySectionOn()
+    const ours = { from: 'KD9TAW', to: 'W1AW', text: 'hello', outbound: true, noAck: true, ackId: 'a7', slot: 1 }
+    snapOver = { activePeer: 'W1AW', conversations: [{ peer: 'W1AW', messages: [ours] }] }
+    await mountOn('chat', 'msg')
+    const bubble = await tempoControl('.bubble.resendable')
+    expect(await fire(() => fireEvent.click(bubble))).toEqual(['resend_chat {"peer":"W1AW","ackId":"a7"}'])
+  })
+
+  it("Tempo's Drive sets the TX level, once, with the slider's value (the square law: position 0.5 is level 0.25)", async () => {
+    everySectionOn()
+    await mountOn('chat', 'msg')
+    const drive = (await tempoControl('.cockpit-txstrip .cockpit-pwr input[type="range"]')) as HTMLInputElement
+    expect(await fire(() => fireEvent.change(drive, { target: { value: '0.5' } }))).toEqual(['set_tx_level {"level":0.25}'])
+  })
+
+  it("APRS on the ISS channel with a WIDE path: the strip's ARISS chip fills the path and sends no beacon", async () => {
+    everySectionOn()
+    settingsAnswer = { ...defaultSettings, aprsChannelMhz: 145.825, aprsPath: ['WIDE1-1'] }
+    // On the channel already, so the strip's note is free for the ISS hint (a wrong frequency would outrank it).
+    snapOver = { radio: { dialMhz: 145.825, band: '2m', sideband: 'FM' } }
+    await mountOn('aprs')
+    const chip = await waitFor(() => {
+      const c = document.querySelector<HTMLButtonElement>('main.board-frame[data-frame="aprs"] > .cockpit-txstrip .aprs-iss-note button')
+      expect(c, 'the ARISS chip in the strip').not.toBeNull()
+      return c!
+    })
+    // A position the beacon could go out with, so a chip that also sent the beacon would be seen sending it.
+    const dock = document.querySelector<HTMLElement>('main.board-frame[data-frame="aprs"] > .cockpit-txdock')!
+    if (dock.querySelector('.aprs-dock-beacon .aprs-dock-fields') == null) fireEvent.click(within(dock.querySelector<HTMLElement>('.aprs-dock-beacon')!).getByRole('button', { name: /edit/i }))
+    const fields = await waitFor(() => {
+      const el = dock.querySelector<HTMLElement>('.aprs-dock-fields')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const [lat, lon] = within(fields).getAllByRole('textbox') as HTMLInputElement[]
+    fireEvent.change(lat, { target: { value: '42.1' } })
+    fireEvent.change(lon, { target: { value: '-87.9' } })
+    const m = mark()
+    fireEvent.click(chip)
+    await pause(300)
+    expect(firedSince(m), 'the chip keys nothing').toEqual([])
+    // It filled the path: the hint has gone from the strip.
+    await waitFor(() => expect(document.querySelector('main.board-frame[data-frame="aprs"] > .cockpit-txstrip .aprs-iss-note')).toBeNull())
+  })
+})
+

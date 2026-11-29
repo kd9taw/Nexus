@@ -27,7 +27,7 @@
 // menu over 41 % of it, the centre the button's own, was seen at 1366×768 @175 %), and a press on the covered part
 // then lands on the menu. The rule the shell probes hold a stop control to is: covered when its centre is not its
 // own OR under 90 % of the points of a 9 × 5 grid across it are its own. With the stop layer on, the points that are
-// Stop TX's mirror count as its own. So, on FT (Operate) at 1366×768 @175 %, 1920×1080 and 2560×1440:
+// Stop TX's mirror count as its own. So, on FT (Operate) and the four digital board frames (RTTY, PSK, JTTY, SSTV) at 1366×768 @175 %, 1920×1080 and 2560×1440:
 //   4. EVERY MENU AND POPOVER the screen offers (each `[aria-haspopup]` trigger, scrolled into sight as an operator
 //      scrolls, step by step, and opened by a
 //      real click) leaves every stop control on screen clear by that rule; the share of each one the overlay itself
@@ -44,7 +44,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, QHD, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, QHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -53,7 +53,9 @@ const STUB_API = join(UI, 'probe', '__menustop-api.ts')
 /** [window (probe/sizes.mjs), the size class it must come out as]. 700×800 is below any supported screen — the xs
  *  layout lives only in a window dragged that small (no supported screen reaches xs at the app's 100 %). */
 const SIZES = [[offMatrix(700, 800), 'xs'], [QHD, 'xl']]
-const SCREENS = ['logbook', 'operate']
+// RTTY stands for the digital board frames (step six of the redesign): its Stop TX is the shared strip's, under its own
+// radio line's band menu.
+const SCREENS = ['logbook', 'operate', 'rtty']
 /** [name, the trigger's selector]: Help is on every screen; the band pill only where the screen draws it. */
 const MENUS = [['Help', `button.theme-chip[title="Help"]`], ['band', 'button.freq-channel']]
 // Each control takes the stop layer away too: with it, Stop TX beats a lock or a covering menu, which is its job
@@ -151,7 +153,7 @@ async function run([win], screen, [, trigger], plant) {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
@@ -202,7 +204,8 @@ async function run([win], screen, [, trigger], plant) {
 
 
 /** COVERAGE: the sizes and the screen of checks 4 and 5. */
-const COVER_SIZES = [FLOOR, FHD, QHD]
+const COVER_SIZES = [BELOW_FLOOR, FHD, QHD]
+const COVER_SCREENS = ['operate', 'rtty', 'psk', 'jtty', 'sstv', 'js8']
 /** Every visible stop control against the 90 % rule: the share of a 9 × 5 grid across its visible part that is
  *  its own, under the overlay alone (`raw`, the stop layer's mirrors looked through) and as a click would find it
  *  (`eff`, a mirror counting as the button), and whether its centre is its own each way. */
@@ -237,15 +240,17 @@ const COVERAGE = `(() => {
         mirror: layer != null && layer.querySelector('[data-stop-mirror]') != null }
     })
 })()`
-/** The menu and popover triggers on screen, by their names. */
+/** The menu and popover triggers on screen, by their names. The global bar's areas are not among them: a click on an
+ *  area opens that area (its list of sections opens from the keyboard), and areamenu-probe holds that list off the
+ *  stop controls. */
 const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup]:not([aria-haspopup="false"])')]
-  .filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled)`
+  .filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled && !e.closest('.shell-areas'))`
 /** Clear by the rule: centre its own and at least 90 % of the grid. */
 const clear = (s) => s.centreEff && s.eff >= 90
 
 /** One coverage case on Operate at `win`: open trigger number `k` (or, with `plant`, the band menu and plant it over
  *  the left 40 % of Stop TX) and measure. `plant` is null, 'part' or 'part-nolayer' (the control). */
-async function cover(win, k, plant) {
+async function cover(win, k, plant, screen = 'operate') {
   const style = (css) => `(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -272,8 +277,8 @@ async function cover(win, k, plant) {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); 1`)
-    await call('Page.navigate', { url: `${origin}/#operate` })
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
+    await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
     const names = await evaluate(`${TRIGGERS}.map((e) => (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.className).trim().slice(0, 40))`)
@@ -387,46 +392,47 @@ try {
   // Checks 4 and 5, and check 5's control (see the header).
   let covered = 0
   const skipped = []
-  for (const win of COVER_SIZES) {
-    const first = await cover(win, 0, null)
+  // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
+  for (const screen of COVER_SCREENS) for (const win of COVER_SIZES) {
+    const first = await cover(win, 0, null, screen)
     if (first.error) {
-      console.error(`menustop-probe: coverage at ${win.name}: ${first.error}`)
+      console.error(`menustop-probe: coverage at ${screen} ${win.name}: ${first.error}`)
       code = code || 1
       continue
     }
     for (let k = 0; k < first.names.length; k++) {
-      const r = k === 0 ? first : await cover(win, k, null)
+      const r = k === 0 ? first : await cover(win, k, null, screen)
       // A trigger no scroll position brings wholly into the window and on top opens nothing an operator could open:
       // a counted skip.
       if (r.unreachable) {
-        skipped.push(`${win.name} "${r.name}"`)
-        console.log(`menustop-probe: SKIP ${win.name} "${r.name}": no scroll position brings it into the window, on top`)
+        skipped.push(`${screen} ${win.name} "${r.name}"`)
+        console.log(`menustop-probe: SKIP ${screen} ${win.name} "${r.name}": no scroll position brings it into the window, on top`)
         continue
       }
       if (r.error || r.absent) {
-        console.error(`menustop-probe: coverage at ${win.name} trigger ${k}: ${r.error ?? 'absent'}`)
+        console.error(`menustop-probe: coverage at ${screen} ${win.name} trigger ${k}: ${r.error ?? 'absent'}`)
         code = code || 1
         continue
       }
-      console.log(`menustop-probe: COVER ${win.name} "${r.name}" opened=${r.opened}: ${JSON.stringify(r.stops)}`)
+      console.log(`menustop-probe: COVER ${screen} ${win.name} "${r.name}" opened=${r.opened}: ${JSON.stringify(r.stops)}`)
       // A trigger that opened nothing measured nothing: that is a red, never a clear case.
       if (!r.opened) {
-        console.error(`menustop-probe: RED at ${win.name} — "${r.name}" opened nothing, so its overlay was never measured`)
+        console.error(`menustop-probe: RED at ${screen} ${win.name} — "${r.name}" opened nothing, so its overlay was never measured`)
         code = code || 1
         continue
       }
       covered += 1
       const bad = r.stops.filter((s) => !clear(s))
       if (bad.length) {
-        console.error(`menustop-probe: RED at ${win.name} with "${r.name}" open — ${bad.map((s) => `${s.stop} ${s.eff} % its own, centre ${s.centreEff ? 'its own' : 'lost'}`).join('; ')}`)
+        console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — ${bad.map((s) => `${s.stop} ${s.eff} % its own, centre ${s.centreEff ? 'its own' : 'lost'}`).join('; ')}`)
         code = code || 1
       }
     }
-    const p = await cover(win, 0, 'part')
-    console.log(`menustop-probe: PLANT part ${win.name}: ${JSON.stringify(p)}`)
+    const p = await cover(win, 0, 'part', screen)
+    console.log(`menustop-probe: PLANT part ${screen} ${win.name}: ${JSON.stringify(p)}`)
     const tx = p.stops?.find((s) => s.stop === 'stop-tx' && s.raw < 90)
     if (p.error || !tx) {
-      console.error(`menustop-probe: plant at ${win.name}: ${p.error ?? 'the planted menu covers no Stop TX'}`)
+      console.error(`menustop-probe: plant at ${screen} ${win.name}: ${p.error ?? 'the planted menu covers no Stop TX'}`)
       code = code || 1
     } else {
       const red = []
@@ -434,15 +440,15 @@ try {
       if (p.halts !== 1) red.push(`one click on the covered part stopped ${p.halts} times, not once`)
       if (!p.open) red.push('the click on the covered part closed the menu')
       if (red.length) {
-        console.error(`menustop-probe: RED at ${win.name}, a menu over part of Stop TX — ${red.join('; ')}`)
+        console.error(`menustop-probe: RED at ${screen} ${win.name}, a menu over part of Stop TX — ${red.join('; ')}`)
         code = code || 1
       }
     }
-    const c = await cover(win, 0, 'part-nolayer')
-    console.log(`menustop-probe: CONTROL part-nolayer ${win.name}: ${JSON.stringify(c)}`)
+    const c = await cover(win, 0, 'part-nolayer', screen)
+    console.log(`menustop-probe: CONTROL part-nolayer ${screen} ${win.name}: ${JSON.stringify(c)}`)
     const ctx = c.stops?.find((s) => s.stop === 'stop-tx' && s.raw < 90)
     if (!ctx || clear(ctx)) {
-      console.error(`menustop-probe: CONTROL FAILED at ${win.name} — without the stop layer, a menu over 40 % of Stop TX was not caught; check 5 cannot fail`)
+      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — without the stop layer, a menu over 40 % of Stop TX was not caught; check 5 cannot fail`)
       code = code || 1
     }
   }
@@ -452,7 +458,7 @@ try {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on FT at ${COVER_SIZES.map((w) => w.name).join(', ')} left every stop control clear (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} left every stop control clear (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

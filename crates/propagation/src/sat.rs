@@ -312,6 +312,66 @@ pub fn pass_track(
     out
 }
 
+/// The range rate (km/s, positive while the bird recedes: [`range_rate`]'s convention) at the
+/// three instants a pass is planned by: its rise (`aos_unix`), its closest approach, and its set
+/// (`los_unix`), each as `(unix, km/s)`.
+///
+/// The closest approach is the whole second of the pass at which the range is smallest, found
+/// on a 5 s walk refined to 1 s round its minimum: it is where the Doppler shift passes
+/// through zero, and it need not be the instant of peak elevation's sample on a coarser track. `None` when the window is empty or
+/// the element set cannot be propagated across it.
+///
+/// For PLANNING a pass (a frequency table). Steering a radio through one reads
+/// [`range_rate_at`] every tick, never this.
+pub fn pass_rates(
+    tle: &Tle,
+    observer: (f64, f64),
+    aos_unix: i64,
+    los_unix: i64,
+) -> Option<[(i64, f64); 3]> {
+    if los_unix <= aos_unix {
+        return None;
+    }
+    // The elements are parsed ONCE for the whole walk (a pass is hundreds of samples, a
+    // high bird's thousands). The line-of-sight math is [`range_rate_at`]'s own, restated
+    // on the parsed constants; the test holds the two equal to the bit.
+    let (constants, epoch_unix) = prepare(tle)?;
+    let obs = geodetic_to_ecef(observer.0, observer.1, 0.0);
+    let at = |t: i64| -> Option<(f64, f64)> {
+        let (sat, vel) = sat_ecef_with_velocity(&constants, epoch_unix, t as f64)?;
+        let d = [sat[0] - obs[0], sat[1] - obs[1], sat[2] - obs[2]];
+        let range = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if !(range.is_finite() && range > 0.0) {
+            return None;
+        }
+        let rate = (d[0] * vel[0] + d[1] * vel[1] + d[2] * vel[2]) / range;
+        rate.is_finite().then_some((range, rate))
+    };
+    let (_, rise) = at(aos_unix)?;
+    let (_, set) = at(los_unix)?;
+    // Coarse, then to the second round the coarse minimum.
+    const COARSE_SECS: i64 = 5;
+    let mut near = (aos_unix, f64::INFINITY);
+    let mut t = aos_unix;
+    while t <= los_unix {
+        let (range, _) = at(t)?;
+        if range < near.1 {
+            near = (t, range);
+        }
+        t += COARSE_SECS;
+    }
+    let lo = (near.0 - COARSE_SECS).max(aos_unix);
+    let hi = (near.0 + COARSE_SECS).min(los_unix);
+    for t in lo..=hi {
+        let (range, _) = at(t)?;
+        if range < near.1 {
+            near = (t, range);
+        }
+    }
+    let (_, at_tca) = at(near.0)?;
+    Some([(aos_unix, rise), (near.0, at_tca), (los_unix, set)])
+}
+
 /// The epoch of a TLE (unix seconds, fractional) from line 1's columns 19–32:
 /// a two-digit year (57–99 ⇒ 19xx, 00–56 ⇒ 20xx, the conventional window) and
 /// a fractional day-of-year. `None` if the line is too short or the columns
@@ -810,6 +870,53 @@ mod tests {
         // step_secs is clamped to ≥ 5 s: a zero step must neither spin nor divide.
         let clamped = pass_track(&iss(), observer, p.aos_unix, p.aos_unix + 20, 0);
         assert_eq!(clamped[1].0 - clamped[0].0, 5, "step floored to 5 s");
+    }
+
+    #[test]
+    fn pass_rates_are_the_rise_the_closest_approach_and_the_set() {
+        let observer = (42.5, -89.0);
+        let ps = passes(&iss(), observer, ISS_EPOCH_UNIX, 24);
+        let p = ps
+            .iter()
+            .max_by(|a, b| a.max_el_deg.total_cmp(&b.max_el_deg))
+            .expect("at least one pass");
+        let r = pass_rates(&iss(), observer, p.aos_unix, p.los_unix).expect("a usable pass");
+        // Three instants, in order: the rise, the closest approach, the set.
+        assert_eq!(r[0].0, p.aos_unix);
+        assert_eq!(r[2].0, p.los_unix);
+        assert!(r[0].0 < r[1].0 && r[1].0 < r[2].0);
+        // Approaching at the rise, receding at the set (positive = receding), each a real
+        // fraction of orbital speed; and next to nothing at the closest approach.
+        assert!(r[0].1 < -2.0, "approaching at AOS: {}", r[0].1);
+        assert!(r[2].1 > 2.0, "receding at LOS: {}", r[2].1);
+        assert!(
+            r[1].1.abs() < 0.1,
+            "about zero at closest approach: {}",
+            r[1].1
+        );
+        // The middle instant IS the closest approach: no sample of the pass is nearer.
+        let (near, _) = range_rate(&iss(), observer, r[1].0).unwrap();
+        let mut t = p.aos_unix;
+        while t <= p.los_unix {
+            let (range, _) = range_rate(&iss(), observer, t).unwrap();
+            assert!(
+                range >= near - 0.5,
+                "t={t}: {range:.1} km is nearer than {near:.1} km"
+            );
+            t += 7;
+        }
+        // Each rate is the one-shot path's, to the bit.
+        for (t, rate) in r {
+            assert_eq!(range_rate(&iss(), observer, t).unwrap().1, rate);
+        }
+        // A window with nothing in it, and an unusable element set, give nothing.
+        assert!(pass_rates(&iss(), observer, p.los_unix, p.aos_unix).is_none());
+        let junk = Tle {
+            name: "X".into(),
+            line1: "1".into(),
+            line2: "2".into(),
+        };
+        assert!(pass_rates(&junk, observer, p.aos_unix, p.los_unix).is_none());
     }
 
     #[test]

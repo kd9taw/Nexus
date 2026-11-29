@@ -1,6 +1,6 @@
 # Settings reference
 
-Settings is organized into thirteen tabs. Only the active tab renders, so typing in
+Settings is organized into eighteen tabs. Only the active tab renders, so typing in
 one field doesn't lag the whole panel. **Save** at the bottom applies your
 changes; most take effect live (a few say "takes effect on restart", and a few
 apply the instant you touch them — those say so too).
@@ -13,7 +13,9 @@ The tabs, in the order they appear:
 
 [Station](#station) · [Remote](#remote) · [Radio](#radio) ·
 [Satellites](#satellites) · [Phone](#phone) · [CW](#cw) ·
-[Digital](#digital) · [Spots & Alerts](#spots--alerts) · [Logbook](#logbook) ·
+[FT8 / FT4](#ft8--ft4) · [Weak-signal](#weak-signal) ·
+[Keyboard modes](#keyboard-modes) · [JS8](#js8) · [SSTV](#sstv) ·
+[APRS](#aprs) · [Spots & Alerts](#spots--alerts) · [Logbook](#logbook) ·
 [Services](#services) · [Contesting](#contesting) ·
 [Appearance](#appearance) · [App](#app)
 
@@ -878,8 +880,8 @@ full power on every mode.*
   by that would take you off the air for nothing.
 - **Tune timeout (s)** — "Auto-release the tune carrier after this many seconds, on
   every screen: never leave a key-down unattended." Empty means the default, 12 s.
-  It applies to Tune on FT8, CW, Phone and every other screen. It used to sit on the
-  Digital tab, under Transmit & Sequencing; settings search finds it under "tune
+  It applies to Tune on FT8, CW, Phone and every other screen. It used to sit with
+  FT8 and FT4, under Transmit & Sequencing; settings search finds it under "tune
   timeout" or "tuner".
 - **Stop latched transmissions if my Parsec session drops** — off by default,
   and on Windows only. It is for running the shack remotely over Parsec. Nexus
@@ -1116,13 +1118,13 @@ above.*
 
 ---
 
-## Digital
+## FT8 / FT4
 
-One fieldset per digital mode, plus the working frequencies they call on.
-Anything that changes the on-air signal or the decode frame lives here, not with
-the radio.
+FT8 and FT4: how the two send and sequence, how they decode and log, the quick
+replies, and the working frequencies they call on. Anything that changes the
+on-air signal or the decode frame lives here, not with the radio.
 
-### Digital (FT8/FT4)
+### FT8 and FT4
 
 **Transmit & Sequencing**
 
@@ -1143,9 +1145,9 @@ the radio.
   at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind
   to a loop.
 
-![The Digital tab's left-hand columns, four groups stacked: Transmit & sequencing with a TX watchdog of 6 minutes and Disable TX after sending 73 on; Auto-CQ & caller selection with Wait before calling CQ again set to 180 and an empty Blocked callsigns box; Logging behavior with Auto-log QSOs on and Prompt before logging off; and Decoder with Decode depth on Deep and the passband reading F low 200, F high 2900.](../img/manual/settings-digital.webp)
+![The FT8 and FT4 settings' left-hand columns, four groups stacked: Transmit & sequencing with a TX watchdog of 6 minutes and Disable TX after sending 73 on; Auto-CQ & caller selection with Wait before calling CQ again set to 180 and an empty Blocked callsigns box; Logging behavior with Auto-log QSOs on and Prompt before logging off; and Decoder with Decode depth on Deep and the passband reading F low 200, F high 2900.](../img/manual/settings-digital.webp)
 
-*Four of the Digital tab's five groups in Nexus 1.10.3. Each group continues to
+*Four of the FT8 and FT4 section's five groups in Nexus 1.10.3. Each group continues to
 the right — Tune power finishes the first row, Best caller the second. The Tune
 timeout beside Tune power in this picture is now on the Radio tab. Every value
 shown is one station's.*
@@ -1193,7 +1195,17 @@ shown is one station's.*
   you press Log.
 - **Roger with RRR (not RR73)** — "Acknowledge the final report with a bare RRR
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
-  practice)."
+  practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not
+  on WSJT-X's short list of prefixes and suffixes (`KD9TAW/MM`, for example; `/P`
+  and `/1`–`/9` are on it) always sends RRR, whatever this switch says. The switch
+  shows that: with such a call it reads on and cannot be changed. A change to this
+  switch (or Alt+R / Ctrl+R, or a switch between FT8 and FT4) in the middle of a
+  contact applies at once, as in WSJT-X: the next RR73 or RRR you send follows it,
+  a repeat included (an RRR on the air is followed by RR73), unless you queued it
+  yourself by clicking its Tx row. An over already on the air finishes as it is. One deliberate difference from WSJT-X: Nexus keeps your own choice. WSJT-X
+  rewrites and saves its RR73 choice when it forces it (on entering FT4, and on
+  start-up for such a call), so it stays forced after you leave FT4 or change your
+  call; Nexus applies the rule each time it sends, and your choice comes back.
 - **Clear DX call after logging** — wipe the DX Call / DX Grid fields once a
   contact is logged. Off by default.
 
@@ -1267,6 +1279,38 @@ Units used to be the last field in this row; it is now on the Station tab under
 *The same row's right half in Nexus 1.10.3, before Units moved to the Station
 tab. 1000 W is one station's figure, recorded so the Journey miles-per-watt
 maths is right — not a setting that changes the rig.*
+
+### Quick-reply macros
+
+Comma-separated chip lists for the quick text you fire from each surface:
+
+- **Chat** — chips for Chat.
+- **QSO** — chips for sequenced QSOs.
+- **Band / CQ** — open broadcasts: the Call CQ launchpad and band feed.
+
+### Working Frequencies
+
+The dial frequency used when a band/mode is selected. These are **overrides** of
+the stock WSJT-X working-frequency table — "leave the list empty to use stock
+everywhere. An override replaces the stock row for its band + mode."
+
+![The last rows of the read-only WSJT-X frequency table — 23cm FT8 1296.174000 down to 2m FT4 144.170000 — above a "Your overrides" heading reading "None — the stock table is in effect", with Add override and a greyed Reset to standard button.](../img/manual/settings-working-frequencies.webp)
+
+*Working Frequencies in Nexus 1.10.3 with no overrides set, which is how it ships.*
+
+- **Standard table (read-only)** — the stock WSJT-X dial frequencies. A row with
+  an active override shows your value, highlighted.
+- **Your overrides** — rows of band + mode + dial MHz. **Add override** adds a
+  row, **Reset to standard** clears them all, **✕** removes one. "MHz is the dial
+  (suppressed-carrier) frequency." A duplicate band+mode is flagged inline and
+  the last row wins. Save to apply — band switches then use your value.
+
+---
+
+## Weak-signal
+
+The modes for weak and unusual paths, and the beacons: JT65, MSK144, WSPR and
+FST4W, FST4 and Q65, each in its own box under one heading.
 
 ### Weak-signal and beacons
 
@@ -1359,13 +1403,12 @@ a different period or submode will not decode you.
 
 *Q65 in Nexus 1.10.3. Both boxes have to match the station you are working.*
 
-### Quick-reply macros
+---
 
-Comma-separated chip lists for the quick text you fire from each surface:
+## Keyboard modes
 
-- **Chat** — chips for Chat.
-- **QSO** — chips for sequenced QSOs.
-- **Band / CQ** — open broadcasts: the Call CQ launchpad and band feed.
+The keyboard-to-keyboard modes: RTTY, and PSK with JTTY. What you type is what
+goes out.
 
 ### RTTY
 
@@ -1493,6 +1536,14 @@ in WSJT-X.
 *The whole of the PSK tab in Nexus 1.10.3 — one receive control. Transmitting is
 done from the PSK cockpit, not from here.*
 
+---
+
+## JS8
+
+Everything JS8 keeps: the speeds it sends and decodes, its frequencies, the
+heartbeat and the automatic replies, your station text, the lists, the sounds,
+the colours and the JS8Call API.
+
 ### JS8
 
 JS8 is the JS8Call-compatible keyboard mode; the [JS8 chapter](js8.md) is the tour. What
@@ -1592,7 +1643,7 @@ nothing until you enable TX in the cockpit, every session.
   auto-replies and relaying all switch off and the cockpit says so (the JS8Call rule, so
   an unattended station goes quiet). 60 by default; 0 turns it off; anything below 5
   counts as 5. TX enable is left as it was — this is separate from the six-minute
-  transmit watchdog in [Digital (FT8/FT4)](#digital-ft8ft4), which JS8 also obeys for
+  transmit watchdog in [FT8 and FT4](#ft8-and-ft4), which JS8 also obeys for
   everything but heartbeats.
 
 **Station text**
@@ -1730,6 +1781,13 @@ seen or changed from the Remote page.
   program on that side gets what Nexus hears and sends, and its requests get no answer. On, Nexus
   answers its requests to read; a request to send, tune or change a setting is never answered.
 
+---
+
+## SSTV
+
+Slow-scan TV: what it receives and decodes automatically, and how it sends a
+picture, including the callsign ID after it.
+
 ### SSTV
 
 ![The SSTV group: "Start receiving when SSTV opens" on, ISS SSTV auto-arm off, Transmit mode set to "Automatic — Scottie 1 on HF, PD-120 on 2 m (ARISS)", and an empty Transmit power percentage box.](../img/manual/settings-sstv.webp)
@@ -1769,6 +1827,12 @@ the picture is the identification (§97.119(b)(4)). Send is refused until you ha
 set a callsign in [Station](#station). If a picture already shows your call — a
 pre-made QSO card — tick "My picture already shows my callsign" in the SSTV
 screen; that one is per-picture on purpose and resets with every new image.
+
+---
+
+## APRS
+
+APRS over the air through your radio, and the APRS-IS internet feed.
 
 ### APRS
 
@@ -1844,23 +1908,6 @@ the internet.*
   feed, and it needs the APRS decoder running to have anything to send. **Nexus
   never sends the other way**: gating the internet back onto the air means
   transmitting unattended.
-
-### Working Frequencies
-
-The dial frequency used when a band/mode is selected. These are **overrides** of
-the stock WSJT-X working-frequency table — "leave the list empty to use stock
-everywhere. An override replaces the stock row for its band + mode."
-
-![The last rows of the read-only WSJT-X frequency table — 23cm FT8 1296.174000 down to 2m FT4 144.170000 — above a "Your overrides" heading reading "None — the stock table is in effect", with Add override and a greyed Reset to standard button.](../img/manual/settings-working-frequencies.webp)
-
-*Working Frequencies in Nexus 1.10.3 with no overrides set, which is how it ships.*
-
-- **Standard table (read-only)** — the stock WSJT-X dial frequencies. A row with
-  an active override shows your value, highlighted.
-- **Your overrides** — rows of band + mode + dial MHz. **Add override** adds a
-  row, **Reset to standard** clears them all, **✕** removes one. "MHz is the dial
-  (suppressed-carrier) frequency." A duplicate band+mode is flagged inline and
-  the last row wins. Save to apply — band switches then use your value.
 
 ---
 
@@ -2987,6 +3034,26 @@ remembered per computer, like the theme.
 colour already is. The transmit red (including the ON AIR sign), the alert
 orange and the Needed colours stay fixed and have no setting, so a keyed
 transmitter and an alert always look the same.
+
+### Decode highlighting
+
+Which meanings colour a decode row, in what colour, and which one wins when
+several apply, the way WSJT-X's own highlighting list works. Start from a
+preset: **Nexus standard** (CQ green, a message to your call red, your own
+transmission yellow, a new DXCC magenta, a new CQ zone violet, a new grid
+orange, a new US state teal), **WSJT-X** and **WSJT-X Default 2** (WSJT-X's two
+factory tables, colour for colour), **GridTracker** (its roster colours) or
+**Nexus classic** (the colours Nexus used before). Then switch any meaning on or
+off, pick its colour, and move it up or down with the arrows: a row takes the
+colour of the highest meaning that applies to it, and every other one still
+shows as its text tag. A paler shade is the same meaning on this band or mode.
+A row says so when its colour cannot be made readable in the theme you use.
+Picking a preset again starts over from it. By default a row shows its colour
+as a bar at its left edge and a faint wash, with the text in the theme's own
+ink; **Classic highlighting** fills the whole row in the colour instead, as
+WSJT-X does (Needed on this band keeps its bars). The FT screen's Band
+Activity, Rx Frequency, Call Roster, Stations and Needed on this band follow
+this list. Remembered per computer.
 
 ### Waterfall & scopes
 

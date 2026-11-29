@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { Activity, PanelRight, Radio, SignalHigh, Target } from 'lucide-react'
 import { t } from '../i18n'
 import type { AppSnapshot, FeedHealth, FeedStatus, PropagationSnapshot } from '../types'
-import type { View } from './ModeNav'
+import type { View } from '../features/registry'
 import { azimuthLabel, backendAzimuth } from '../grid'
 import { useBandConditions } from '../bandConditions'
 
@@ -32,9 +32,13 @@ interface Props {
    *  beside an operating cockpit and only where the window can show the rail (`lg` and up), so the
    *  bar never offers a button that changes nothing. Omitted = no button. */
   rail?: { on: boolean; onToggle: () => void }
-  /** Ridden inside the top bar (md and up, the 1080p pass): the bar draws the frame, so this one
-   *  draws none of its own (`.now-bar-inbar`, cockpit-panes.css). */
+  /** Drawn inside the global bar (or the panel its Now button opens): the bar draws the frame, so
+   *  this one draws none of its own (`.now-bar-inbar`, cockpit-panes.css). */
   inBar?: boolean
+  /** Which chips to draw, for a bar whose line cannot hold them all (shell/useBarFit): `verdicts` is
+   *  the three answers (band, getting out, need); `rest` is everything else (the propagation source,
+   *  the feed pills, the dashboard rail's switch). Default: all of them, in that order. */
+  show?: 'all' | 'verdicts' | 'rest'
 }
 
 /** Compact relative age, e.g. "12s" / "4m" / "2h". The unit letter rides inside the message
@@ -163,7 +167,7 @@ function NbChip({
 // English word in every language (operator, 2026-09-29), so there is no catalog entry for them.
 const BAND_CLASS: Record<string, string> = { 'var(--band-open)': 'good', 'var(--band-marginal)': 'ok' }
 
-export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, onNavigate, emphasis, needsAvailable = true, rail, inBar = false }: Props) {
+export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, onNavigate, emphasis, needsAvailable = true, rail, inBar = false, show = 'all' }: Props) {
   const band = snap.radio.band
   const report = prop?.advisory.bands.find((b) => b.band === band) ?? null
   const condition = useBandConditions()(band)
@@ -278,9 +282,9 @@ export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, o
   return (
     <div className={`now-bar${inBar ? ' now-bar-inbar' : ''}`} role="status" aria-label={t('nowbar.aria')}>
       <span className="nb-label">{t('nowbar.label')}</span>
-      {order.map((k) => chips[k])}
+      {show !== 'rest' && order.map((k) => chips[k])}
 
-      {prop && (
+      {show !== 'verdicts' && prop && (
         <span
           className={`nb-src ${prop.source}`}
           title={t('nowbar.prop.title', { source: prop.source })}
@@ -295,7 +299,7 @@ export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, o
         </span>
       )}
 
-      {feedHealth && (
+      {show !== 'verdicts' && feedHealth && (
         <>
           <FeedPill name="Cluster" status={feedHealth.cluster} via={feedHealth.clusterViaOtherWindow} />
           {/* The SSB/phone source on its own — RBN keeps the Cluster pill green even when
@@ -310,20 +314,28 @@ export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, o
         </>
       )}
 
-      {rail && (
-        // The bar's last chip, so it sits over the column it opens. A toggle, not a status: it says
-        // whether the rail is on, and the press is the whole of it.
-        <button
-          type="button"
-          className="nb-chip nb-rail"
-          aria-pressed={rail.on}
-          onClick={rail.onToggle}
-          title={rail.on ? t('nowbar.rail.on.title') : t('nowbar.rail.off.title')}
-        >
-          <PanelRight size={13} aria-hidden="true" />
-          <span className="nb-k">{t('dashRail.title')}</span>
-        </button>
-      )}
+      {/* The bar's last chip, so it sits over the column it opens. */}
+      {show !== 'verdicts' && rail && <DashboardSwitch rail={rail} />}
     </div>
+  )
+}
+
+/** THE DASHBOARD RAIL'S SWITCH. A toggle, not a status: it says whether the rail is on, and the press
+ *  is the whole of it. The shell's global bar draws it as a thing of its own, outside the NOW chips,
+ *  because it never folds away with them; `compact` is its tight form there, the icon alone. Its name
+ *  is the same either way ("Dashboard"), and its tooltip says what the press will do. */
+export function DashboardSwitch({ rail, compact = false, className = '' }: { rail: { on: boolean; onToggle: () => void }; compact?: boolean; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={`nb-chip nb-rail${compact ? ' nb-rail-compact' : ''}${className ? ` ${className}` : ''}`}
+      aria-pressed={rail.on}
+      aria-label={t('dashRail.title')}
+      onClick={rail.onToggle}
+      title={rail.on ? t('nowbar.rail.on.title') : t('nowbar.rail.off.title')}
+    >
+      <PanelRight size={13} aria-hidden="true" />
+      {!compact && <span className="nb-k">{t('dashRail.title')}</span>}
+    </button>
   )
 }

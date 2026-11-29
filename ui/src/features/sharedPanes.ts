@@ -49,7 +49,7 @@ export type SharedPane =
   | (SharedPaneBase & { readonly role: 'fill'; readonly weight: number })
 
 /** Every Conditions box once, in the registry's id order. */
-export const SHARED_PANES: readonly SharedPane[] = [
+export const SHARED_PANES = [
   { id: 'advisory', pane: 'advisory', role: 'content', remote: true },
   { id: 'bandAdvisor', pane: 'bandAdvisor', role: 'content', remote: true },
   { id: 'selection', pane: 'selection', role: 'content', remote: true },
@@ -98,7 +98,33 @@ export const SHARED_PANES: readonly SharedPane[] = [
   // Best times to work a call: its answer and chart grow with the call asked and scroll in their box.
   // Not on the hosted page until it is checked there.
   { id: 'bestTimes', pane: 'bestTimes', role: 'fill', weight: 1, remote: false },
-]
+  // Reach by band: ten bars of fixed rows, from the ionosondes the hosted page's Conditions feeds carry.
+  { id: 'reach', pane: 'reach', role: 'content', remote: true },
+  // The running contest's rate: a sentence, three figures and twelve bars of fixed height. Not on the hosted
+  // page until the contest status it reads is checked there.
+  { id: 'contestRate', pane: 'contestRate', role: 'content', remote: false },
+  // Available now: a small table and at most eight stations that would add a multiplier, so it is its own
+  // height: one line with no contest running, and the spot table under it takes the column. Not on the hosted
+  // page until the contest status it reads is checked there.
+  { id: 'contestMults', pane: 'contestMults', role: 'content', remote: false },
+  // The pass time line: one row per pass, a list that grows and scrolls in its box. Not on the hosted page, like
+  // Satellite Passes: the satellite view is a question to the station.
+  { id: 'satTimeline', pane: 'satTimeline', role: 'fill', weight: 1, remote: false },
+  // The next pass: a sentence, a sky plot and four figures of fixed height. Not on the hosted page, like Satellite
+  // Passes: the satellite view is a question to the station.
+  { id: 'satNext', pane: 'satNext', role: 'content', remote: false },
+  // Coming up: one row per band at most and a note, a list that scrolls in its box (a row under a map is
+  // shorter than eleven bands). Not on the hosted page until it is checked there.
+  { id: 'coming', pane: 'coming', role: 'fill', weight: 1, remote: false },
+  // The band ladder: four fixed rows and a note. Not on the hosted page until it is checked there.
+  { id: 'bandLadder', pane: 'bandLadder', role: 'content', remote: false },
+  // Frequencies with Doppler: a sentence and a table of a few fixed rows. Not on the hosted page, like Satellite
+  // Passes: the bird's detail is a question to the station.
+  { id: 'satDoppler', pane: 'satDoppler', role: 'content', remote: false },
+  // Heard near you: one row per station, a list that grows and scrolls in its box. Not on the hosted page until
+  // it is checked there.
+  { id: 'heardNear', pane: 'heardNear', role: 'fill', weight: 1, remote: false },
+] as const satisfies readonly SharedPane[]
 
 const BY_ID = new Map<string, SharedPane>(SHARED_PANES.map((e) => [e.id, e]))
 const BY_PANE = new Map<PaneId, SharedPane>(SHARED_PANES.map((e) => [e.pane, e]))

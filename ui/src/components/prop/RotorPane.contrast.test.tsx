@@ -72,7 +72,19 @@ const sheet = (name: string) =>
  *  naming that state as an attribute on the button's own chain. */
 const withHover = (rules: Rule[]) =>
   rules.map((r) => (r.selector.includes(':hover') ? { ...r, selector: r.selector.replace(/:hover/g, '[data-hover]') } : r))
-const DESKTOP = withHover(parseRules(sheet('styles.css') + '\n' + sheet('cockpit-panes.css')))
+// The rose is the shared compass dial: its own sheet, and the pane's sheet for the dial in the pane, after
+// the desktop's, as the app loads them.
+const DESKTOP = withHover(
+  parseRules(
+    sheet('styles.css') +
+      '\n' +
+      sheet('cockpit-panes.css') +
+      '\n' +
+      sheet('features/widgets/radio/radio.css') +
+      '\n' +
+      sheet('components/prop/RotorPane.css'),
+  ),
+)
 
 const TEXT_MIN = 4.5
 const CONTROL_MIN = 3
@@ -85,10 +97,12 @@ const MODES: Mode[] = [
 afterEach(cleanup)
 
 let stop: El[] = []
-/** The station's line and its bug (line 2's bearing, so a call in the entry), and the antenna's needle. */
+/** The station's line and its marker on the rim (line 2's bearing, so a call in the entry), the antenna's
+ *  needle, and the compass face they are all drawn on. */
 let bearing: El[] = []
 let bug: El[] = []
 let needle: El[] = []
+let face: El[] = []
 beforeAll(async () => {
   // The Connect pane's host chain: the app, the pane frame and its body, then the pane itself.
   const r = render(
@@ -117,13 +131,14 @@ beforeAll(async () => {
     </div>,
   )
   const drawn = await waitFor(() => {
-    const l = withCall.container.querySelector('.rotor-bearing-line')
+    const l = withCall.container.querySelector('.rw-compass-station')
     if (!l) throw new Error('the Rotor pane drew no station line for the call in the entry')
     return l
   })
   bearing = chainOf(drawn)
-  bug = chainOf(withCall.container.querySelector('.rotor-bearing-bug')!)
-  needle = chainOf(withCall.container.querySelector('.rotor-needle:not(.target)')!)
+  bug = chainOf(withCall.container.querySelector('.rw-compass-target')!)
+  needle = chainOf(withCall.container.querySelector('.rw-compass-needle')!)
+  face = chainOf(withCall.container.querySelector('.rw-compass-face')!)
   cleanup()
 })
 
@@ -261,11 +276,12 @@ describe("the Rotor pane's STOP reads in every built-in theme", () => {
   }, 20_000)
 })
 
-// THE STATION'S LINE (line 2's bearing on the rose) IS DRAWN IN ONE THEME COLOUR, the amber role: a
-// variable both themes define, never a raw colour and never a locked one (features/paletteRoles), and so
-// whatever the operator picks for Amber. A line a reading depends on keeps the 3:1 a graphical object needs
-// (WCAG 1.4.11) on the surface under the rose, and it is never the antenna needle's own colour — though its
-// shape, dotted with a bug on the rim, is what tells the two apart, never the colour alone.
+// THE STATION'S LINE (line 2's bearing on the rose) AND ITS MARKER ARE EACH DRAWN IN ONE THEME COLOUR: a
+// variable both themes define, never a raw colour and never a locked one (features/paletteRoles), so they
+// follow whatever the operator picks (the marker is the Amber role's, a pending target). Each keeps the 3:1 a
+// graphical object needs (WCAG 1.4.11) on the compass face it is drawn on, and neither is the antenna
+// needle's own colour — though the line's shape, dotted from the hub with the marker on the rim, is what tells
+// it from the needle, never the colour alone.
 const GRAPHIC_MIN = 3
 /** Every base mode under every colour-role set, and every skin in each of its base modes, bare and under
  *  every set: the Amber role drives the line, so each of its presets is drawn. */
@@ -275,7 +291,10 @@ const LINE_MODES: Mode[] = [...new Set<Mode>([...CASCADE_MODES, ...SKIN_MODES])]
 function lineFailures(rules: Rule[], modes: readonly Mode[] = LINE_MODES): string[] {
   const out: string[] = []
   for (const mode of modes) {
-    const under = surfaceUnder(rules, mode, bearing)
+    // The face is filled: what lies under the line is the face's own fill over the pane's surface.
+    const pane = surfaceUnder(rules, mode, bearing)
+    const fill = win(rules, mode, face, 'fill')
+    const under = fill ? colour(tokensFor(rules, mode, face), fill.value, pane) : pane
     const n = win(rules, mode, needle, 'stroke')
     const needleInk = n ? colour(tokensFor(rules, mode, needle), n.value, under) : null
     for (const [what, chain, prop] of [['line', bearing, 'stroke'], ['bug', bug, 'fill']] as const) {
@@ -306,21 +325,24 @@ function lineFailures(rules: Rule[], modes: readonly Mode[] = LINE_MODES): strin
 /** The sheet with the station line's stroke written as `stroke`. */
 const lineStroked = (stroke: string) =>
   DESKTOP.map((r) =>
-    r.selector.trim() === '.rotor-bearing-line'
+    r.selector.trim() === '.rw-compass-station'
       ? { ...r, decls: r.decls.map((d) => (d.prop === 'stroke' ? { ...d, value: stroke } : d)) }
       : r,
   )
 
 describe("the station's line on the rose is drawn in a theme colour of its own, in every built-in theme", () => {
-  it('measures the real line, its bug and the needle, in both themes, every skin and every Amber preset', () => {
-    expect(bearing[bearing.length - 1]?.classes).toContain('rotor-bearing-line')
-    expect(bug[bug.length - 1]?.classes).toContain('rotor-bearing-bug')
-    expect(needle[needle.length - 1]?.classes).toEqual(['rotor-needle'])
+  it('measures the real line, its marker, the needle and the face, in both themes, every skin and every Amber preset', () => {
+    expect(bearing[bearing.length - 1]?.classes).toContain('rw-compass-station')
+    expect(bug[bug.length - 1]?.classes).toContain('rw-compass-target')
+    expect(needle[needle.length - 1]?.classes).toEqual(['rw-compass-needle'])
+    expect(face[face.length - 1]?.classes).toEqual(['rw-compass-face'])
+    // All four inside the pane's rose: the chains are the pane's, not a dial drawn somewhere else.
+    for (const chain of [bearing, bug, needle, face]) expect(chain.some((e) => e.classes.includes('rotor-rose'))).toBe(true)
     expect(LINE_MODES.filter((m) => m.startsWith('light')).length).toBeGreaterThan(4)
     expect(LINE_MODES.filter((m) => m.includes('amber=')).length).toBeGreaterThan(0)
   })
 
-  it('is one unlocked theme variable defined in every mode, keeps 3:1 on the rose, and is not the needle', () => {
+  it('is one unlocked theme variable defined in every mode, keeps 3:1 on the face, and is not the needle', () => {
     expect(lineFailures(DESKTOP)).toEqual([])
   }, 20_000)
 
@@ -328,8 +350,9 @@ describe("the station's line on the rose is drawn in a theme colour of its own, 
     // Over the base modes only: each rule has to be seen to fire once, not swept again.
     const raw = lineFailures(lineStroked('#ffb000'), BASE_MODES)
     expect(raw.some((m) => m.endsWith('the line is drawn in #ffb000, not one theme colour')), raw[0]).toBe(true)
-    const accent = lineFailures(lineStroked('var(--accent)'), BASE_MODES)
-    expect(accent.some((m) => m.startsWith("dark: the line is the needle's own")), accent[0]).toBe(true)
+    // The needle is drawn in the readout colour (the dial's caret's).
+    const needleInk = lineFailures(lineStroked('var(--readout)'), BASE_MODES)
+    expect(needleInk.some((m) => m.startsWith("dark: the line is the needle's own")), needleInk[0]).toBe(true)
     const locked = lineFailures(lineStroked('var(--tx)'), BASE_MODES)
     expect(locked.some((m) => m.endsWith('the line is drawn in the locked --tx')), locked[0]).toBe(true)
     const missing = lineFailures(lineStroked('var(--rotor-bearing-ink)'), BASE_MODES)

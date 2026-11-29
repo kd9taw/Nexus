@@ -665,7 +665,8 @@ describe('the transmitter alarm stands under Stop TX on every cockpit', () => {
   it.each(CASES.map((c) => [c.cockpit, c] as const))('%s', async (_name, c) => {
     c.render(panelsWith<string>([]))
     await settle()
-    const alarms = [...document.querySelectorAll('.ch-txalarm')]
+    // FT's strip says it in its note cell (`.ftstrip-note`); every other screen's in its alarm cell.
+    const alarms = [...document.querySelectorAll('.ch-txalarm, .ftstrip-note')]
     expect(alarms.length, `${c.cockpit} draws the alarm once`).toBe(1)
     const strip = alarms[0].closest('.cockpit-txstrip, .cockpit-qso')
     expect(strip, `${c.cockpit}: the alarm is not in the TX strip`).not.toBeNull()
@@ -673,16 +674,11 @@ describe('the transmitter alarm stands under Stop TX on every cockpit', () => {
     const stop = [...strip!.querySelectorAll('button')].find((b) => /^stop tx$/i.test(b.textContent?.trim() ?? ''))
     expect(stop, `${c.cockpit}: no Stop TX in the strip the alarm is in`).toBeDefined()
     expect(stop!.compareDocumentPosition(alarms[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // FT's strip has two lines; the cell is on the second, after the break, right after the next-over box, Free
-    // text, Send and Log (the form). As the row's last cell it was below the fold where the strip is taller than its
-    // room (FT, ru, 900x600 pinned: on screen nowhere); at the end of the first line, that line's changing words
-    // pushed it off and grew the strip; FIRST on the second line, empty, it stood before the next-over box and moved
-    // it 600 px right at 2560x1440 (1.24.0; ui/probe/ftline-probe.mjs measures it).
+    // FT's note cell stands on one of the strip's fixed lines (never loose, never before the ARM cell, never a line of
+    // its own that an alarm could add), and it holds the alarm's words.
     if (strip!.classList.contains('cockpit-qso')) {
-      const kids = [...strip!.children]
-      const at = kids.indexOf(alarms[0])
-      expect(kids.indexOf(strip!.querySelector(':scope > .cq-break')!), `${c.cockpit}: the cell is not after the break`).toBeLessThan(at)
-      expect(alarms[0].previousElementSibling?.classList.contains('cq-free'), `${c.cockpit}: the cell does not follow Free text, Send and Log`).toBe(true)
+      expect(alarms[0].parentElement?.classList.contains('ftstrip-line'), `${c.cockpit}: the note cell is not on a line of the strip`).toBe(true)
+      expect(alarms[0].textContent, `${c.cockpit}: the note cell does not say the alarm`).toContain(ALARM.text)
     }
   })
 })

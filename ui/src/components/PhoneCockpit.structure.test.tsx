@@ -32,6 +32,7 @@ import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { PHONE_PANEL_IDS, PHONE_PANELS, panelStorageKey, usePanelLayout } from '../features/panelState'
 import type { PanelLayoutApi, PhonePanelId } from '../features/panelState'
+import { publishFeedBoards } from '../features/selfFed/feeds'
 
 // THE BUDGET (2026-10-09). The slowest case here, "hiding ANY panel in the vocabulary leaves every…", takes 0.36 s
 // and 0.36 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -634,9 +635,11 @@ describe('PhoneCockpit Spots and Needed feeds', () => {
     spotsBoard: { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} },
     neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} },
   }
-  const withFeeds = (panels = fakePanels()) => (
-    <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} {...wiring} />
-  )
+  // The two boards are self-fed (features/selfFed/feeds): published as App would stage them.
+  const withFeeds = (panels = fakePanels()) => {
+    publishFeedBoards({ spotsFeed: { rows: [], board: wiring.spotsBoard }, neededBoard: wiring.neededBoard })
+    return <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} />
+  }
   const framesIn = (col: Element) =>
     [...col.querySelectorAll(':scope > .pane-frame')].map((f) => (f as HTMLElement).dataset.pane)
   async function tier(region: Element, width: number) {
@@ -1160,7 +1163,8 @@ describe('the large TX meters pane', () => {
   })
 
   it('with a feed directly under it, shares a divider with that feed', async () => {
-    renderCockpit({ panels: ticked(), neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } as never })
+    publishFeedBoards({ neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } })
+    renderCockpit({ panels: ticked() })
     stubWidth(document.querySelector('.cockpit-panes')!, 1800)
     act(() => fire!())
     await frame()

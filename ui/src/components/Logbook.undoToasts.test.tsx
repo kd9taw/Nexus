@@ -7,7 +7,8 @@
 // after the purge. That contact was taken out, the import or the purge stayed, and the toast said
 // "undone".
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react'
+import { render, waitFor, fireEvent, cleanup, screen, within } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import { Toasts } from './Toasts'
 import { t } from '../i18n'
@@ -92,8 +93,9 @@ describe('the Undo on the import and purge toasts', () => {
     fireEvent.change(document.querySelector('.log-actions input[type="file"]') as HTMLInputElement, {
       target: { files: [new File(['<CALL:5>N4GHI<EOR>'], 'log.adi')] },
     })
-    // The preview first; the import is the operator's pick.
-    fireEvent.click(await screen.findByRole('button', { name: t('logbook.import.preview.import') }))
+    // The preview first; the import is the operator's pick (its own button, in the preview: the
+    // toolbar's Import group shares the word).
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('logbook.import.preview.import') }))
     await waitFor(() => expect(toastSaying(t('logbook.import.imported', { count: 3 }))).toBeTruthy())
     const toast = toastSaying(t('logbook.import.imported', { count: 3 }))!
     expect(toast.actionLabel).toBe(t('logbook.undo'))
@@ -105,6 +107,7 @@ describe('the Undo on the import and purge toasts', () => {
 
   it("undoes the purge's own run, whatever was logged since", async () => {
     await openLogbook()
+    await openLogGroup('Tools')
     fireEvent.click(screen.getByRole('button', { name: t('logbook.purge.label') }))
     fireEvent.change(document.querySelector('.purge-field input') as HTMLInputElement, {
       target: { value: 'DELETE' },
@@ -129,6 +132,7 @@ describe('the Undo on the import and purge toasts', () => {
       </>,
     )
     await waitFor(() => expect(document.querySelectorAll('.logbook-row:not(.head)').length).toBe(3))
+    await openLogGroup('Tools')
     fireEvent.click(screen.getByRole('button', { name: t('logbook.purge.label') }))
     fireEvent.change(document.querySelector('.purge-field input') as HTMLInputElement, {
       target: { value: 'DELETE' },

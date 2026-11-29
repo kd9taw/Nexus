@@ -1,0 +1,35 @@
+// THE RADIO LINE'S TOOL HOMES (features/widgets/ft/toolHomes), as the design's table: every width class,
+// with and without a waterfall on the board, with and without the shell's slot. One home per group, always.
+import { describe, expect, it } from 'vitest'
+import { BOARD_TIERS } from '../../boards/boardGrid'
+import { toolHomes } from './toolHomes'
+
+const WF = new Set(['radioLine', 'waterfall', 'callRoster'])
+const NO_WF = new Set(['radioLine', 'callRoster'])
+
+describe('toolHomes', () => {
+  it('the table, row by row', () => {
+    const rows = BOARD_TIERS.flatMap((tier) =>
+      [true, false].flatMap((wf) => [true, false].map((slot) => ({ tier, wf, slot, ...toolHomes(tier, wf ? WF : NO_WF, slot) }))),
+    )
+    for (const r of rows) {
+      const wide = ['lg', 'xl', 'xxl', 'xxxl'].includes(r.tier)
+      const at = JSON.stringify(r)
+      expect(r.decode, at).toBe(wide ? 'line' : r.wf ? 'waterfall' : 'more')
+      const widest = ['xl', 'xxl', 'xxxl'].includes(r.tier)
+      expect(r.station, at).toBe(widest ? 'line' : (r.tier === 'md' || r.tier === 'lg') && r.slot ? 'shell' : 'more')
+      expect(r.clarifiers, at).toBe(r.tier === 'md' || r.tier === 'lg' ? 'more' : 'line')
+    }
+    // Spot checks of the design's own rows.
+    expect(toolHomes('md', WF, true)).toEqual({ decode: 'waterfall', station: 'shell', clarifiers: 'more' })
+    expect(toolHomes('md', WF, false)).toEqual({ decode: 'waterfall', station: 'more', clarifiers: 'more' })
+    expect(toolHomes('sm', NO_WF, true)).toEqual({ decode: 'more', station: 'more', clarifiers: 'line' })
+    expect(toolHomes('lg', NO_WF, false)).toEqual({ decode: 'line', station: 'more', clarifiers: 'more' })
+    expect(toolHomes('lg', WF, true)).toEqual({ decode: 'line', station: 'shell', clarifiers: 'more' })
+    expect(toolHomes('xl', NO_WF, false)).toEqual({ decode: 'line', station: 'line', clarifiers: 'line' })
+  })
+
+  it('an unknown width class places nothing on the line', () => {
+    expect(toolHomes(null, WF, true)).toEqual({ decode: 'waterfall', station: 'more', clarifiers: 'line' })
+  })
+})

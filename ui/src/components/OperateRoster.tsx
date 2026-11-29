@@ -40,6 +40,8 @@ import { WorkedWindowSelect, workedWithin } from './WorkedWindowSelect'
 import { useWatchMatch, watchLabel } from '../watchlist'
 import { PaneCloseButton } from './panes/PaneCloseButton'
 import { CallRowMenu, isMenuKey, useMenuFocusReturn } from './CallRowMenu'
+import { useSignalOrder } from '../features/signalOrder'
+import { leadSignal, stationSignals } from '../features/needSignals'
 
 interface Props {
   /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels tick
@@ -247,6 +249,8 @@ export function OperateRoster({
   // The operator's watch list (Settings ▸ Spots & Alerts), live: a row it names wears the WATCH
   // tile and counts as a need under the filters below.
   const watchOf = useWatchMatch()
+  // The frame's colour order, where it colours rows by the signals (FT's board frame); null elsewhere.
+  const signalOrder = useSignalOrder()
   // Entity centroids, so Brg stops reading "—" for a station heard only in traffic
   // that carried no grid — which was most of the column on a busy band.
   const centroids = useEntityCentroids()
@@ -685,12 +689,14 @@ export function OperateRoster({
             // the Needed board); where the WATCH tile says so, a chip saying it again is noise.
             const chips = watch ? needAll.filter((t) => t !== 'Wanted') : needAll
             const ignoredRow = isIgnored(ignoredCalls ?? EMPTY_IGNORES, s.call)
+            const signal = signalOrder ? leadSignal(stationSignals(needAll, watch != null, s.lotwUser), signalOrder) : null
             const rp = roving.rowProps(i)
             return (
               <div
                 key={s.call}
                 {...firstClickRow(s.call)}
                 role="row"
+                data-signal={signal ?? undefined}
                 aria-selected={s.call === selectedCall}
                 // Five optional clauses, each interpolated WHOLE with its own separator —
                 // never a sentence glued from fragments. `{{need}}` is a need TAG, a token.

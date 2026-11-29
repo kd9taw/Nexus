@@ -402,6 +402,7 @@ describe('an edit made in any section of Settings is saved', () => {
     workspace: 'display preferences kept on this computer',
     theme: 'display preferences kept on this computer',
     colours: 'display preferences kept on this computer',
+    highlighting: 'the decode highlighting list, a display preference kept on this computer',
     'waterfall-scopes': 'display preferences kept on this computer',
     'map-globe': 'display preferences kept on this computer',
     'logbook-display': 'the Logbook columns’ one writer, and the station card kept on this computer',

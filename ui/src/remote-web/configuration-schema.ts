@@ -278,6 +278,7 @@ export const SETTINGS_KEYS = [
   'soundDecodeTick',
   'soundCwTurn',
   'soundLogPrompt',
+  'dateFormat',
   'bestCaller',
   'bestCallerMinSnr',
   'blockedCalls',
@@ -396,6 +397,8 @@ export const NEWER_SETTINGS = {
   soundCwTurn: false,
   // …and one that predates the log prompt's sound plays none.
   soundLogPrompt: false,
+  // …and one that predates the date format setting shows every date as it always did: Automatic.
+  dateFormat: '',
   // A station that predates the Needed board's WPX and WAE chips shows neither: both settings off.
   showWpxNeeds: false,
   showWaeNeeds: false,
@@ -726,6 +729,7 @@ export const SETTINGS_SHAPES = {
   "soundDecodeTick": "boolean",
   "soundCwTurn": "boolean",
   "soundLogPrompt": "boolean",
+  "dateFormat": "string",
   "bestCaller": "string",
   "bestCallerMinSnr": "nullable-number",
   "blockedCalls": "array",

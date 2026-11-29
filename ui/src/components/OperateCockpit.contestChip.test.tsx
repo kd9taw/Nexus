@@ -146,19 +146,21 @@ function renderCockpit(over: { fdActive?: boolean; fdEvent?: string; onOpenConte
   )
 }
 
-const chips = () => document.querySelectorAll('.cockpit-header .cockpit-contest-chip')
+const chips = () => document.querySelectorAll('.cockpit-contest-chip')
 
 afterEach(() => {
   cleanup()
   saved.value = {}
 })
 
-describe('the FT header names the contest while the contest switch is on', () => {
-  it('reads "Contest: NYQP" with the New York QSO Party picked, in the header, and a click opens the Contest screen', () => {
+describe('the FT screen names the contest while the contest switch is on (the transmit strip’s note cell)', () => {
+  it('reads "Contest: NYQP" with the New York QSO Party picked, in the strip’s note cell, and a click opens the Contest screen', () => {
     const open = vi.fn()
     renderCockpit({ fdActive: true, fdEvent: 'nyqp', onOpenContest: open })
     const chip = screen.getByRole('button', { name: 'Contest: NYQP' })
-    expect(chip.closest('.cockpit-header')).not.toBeNull()
+    // Nothing drawn by state stands in the header, above Stop TX: the chip is a note of the transmit strip.
+    expect(chip.closest('.cockpit-ftstrip .ftstrip-note')).not.toBeNull()
+    expect(chip.closest('.cockpit-header')).toBeNull()
     // The full name, and what the switch means, on hover.
     expect(chip.getAttribute('title')).toContain('New York QSO Party')
     fireEvent.click(chip)

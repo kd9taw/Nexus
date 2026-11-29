@@ -285,7 +285,10 @@ describe('the fence: styles.css never names a structural class', () => {
     'sstv-compose-row', 'sstv-compose-stage', 'sstv-compose-stage-packed', 'sstv-compose-opts',
     // SSTV's bar and FT's parked strip (2026-11-08): stop surfaces parked in the scrollport, and squeezed or parked
     // short so that nothing covers Stop TX. A styles.css offset, height or overflow on one would undo that.
-    'sstv-tx-bar', 'cockpit-ftstrip']) {
+    'sstv-tx-bar', 'cockpit-ftstrip',
+    // The board grid (features/boards): the frame, the head, the canvas, a cell, the widget frame and the pane box, one
+    // class each. A styles.css rule naming one could size a widget, or lift the canvas over the transmit strip or the dock.
+    'board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane']) {
     it(`styles.css declares no .${cls} rule`, () => {
       const hits = STYLES_RULES
         .map((r) => r.selector)
@@ -912,6 +915,9 @@ describe('panes are sized by the grid, never by themselves', () => {
         // viewport-capped floor is paired with computed overflow guards in
         // cockpit-shells.test.ts and real compiled-browser reachability tests.
         if (r.selector === '.remote-cockpit-lower' && v === 'min(18em, calc(0.35 * var(--vh-eff)))') continue
+        // The board canvas (features/boards): the region's stock floor, always yielding. Its ancestor is the board
+        // frame, whose own `overflow-y: auto` is the valve (computed in features/boards/boardSheet.test.ts).
+        if (r.selector === '.board-canvas' && v === 'min(18em, calc(0.25 * var(--vh-eff)))') continue
         offenders.push(`${r.selector} { min-height: ${v} }`)
       }
     }
@@ -1419,12 +1425,15 @@ describe('styles.css cannot size a pane frame either (the fence has two sides)',
     // columns (2026-10-07), the same: `.op-stack` scrolls (computed in its block above). So does FT's stock
     // rail while it holds the Recent contacts pane (`.op-rail-floor`, computed in its block above).
     const ALLOWED_REGION = new Set([".cockpit-panes[data-flow='fill']", '.cockpit-left-col', '.op-stack', '.op-rail-floor'])
+    // The board canvas (features/boards) RESETS the knob (`initial`: not set), so that a canvas inside something
+    // that sets it inherits no floor. A reset is the opposite of an owner: it is admitted by its value alone.
+    const isReset = (r: Rule) => r.selector === '.board-canvas' && /--cockpit-fill-min\s*:\s*initial\s*(;|$)/.test(r.body)
     const offenders = [
       ...STYLES_RULES.filter(
         (r) => /--cockpit-fill-min\s*:/.test(r.body) && !ALLOWED_KNOB.has(r.selector),
       ).map((r) => `styles.css: ${r.selector}`),
       ...RULES.filter(
-        (r) => /--cockpit-fill-min\s*:/.test(r.body) && !ALLOWED_REGION.has(r.selector),
+        (r) => /--cockpit-fill-min\s*:/.test(r.body) && !ALLOWED_REGION.has(r.selector) && !isReset(r),
       ).map((r) => `cockpit-panes.css: ${r.selector}`),
     ]
     expect(
@@ -1577,7 +1586,7 @@ describe('a dock of 12 or 16 macro keys is the keyboard: groups of four, wrappin
   // row, a narrower one two or more, a phone-width one a group per row. Width-driven, so it follows
   // the dock at any zoom and needs no viewport rule. The keys are senders; Esc/Stop and the latch are
   // never in the bank.
-  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
   const html = (vp: string) => new Set([`[data-viewport='${vp}']`])
   const shell = (cockpit: string) => [new Set(['app']), new Set(['shell']), new Set(['layout', 'single', cockpit])]
   const dock = new Set(['cockpit-txdock'])
@@ -1703,16 +1712,11 @@ describe('THE SHORT-WINDOW TIER (1080p pass): the chrome tightens at an effectiv
     ['the TX dock', [['cockpit-txdock']], 'gap', [4], [8]],
     ['the TX dock', [['cockpit-txdock']], 'padding', [4, 8], [8, 8]],
     ['the TX strip', [['cockpit-txstrip']], 'padding', [1, 10], [3, 10]],
-    // The bar and the header keep their rules in styles.css and read the tier's custom properties from
-    // `.app` (cockpit-panes.css), so their winner is styles.css's and the value resolves through `.app`.
-    ['the top bar', [['app'], ['topbar', 'topbar--ft']], 'padding', [4, 14], [10, 14]],
-    ['the top bar', [['app'], ['topbar', 'topbar--ft']], 'gap', [12], [18]],
+    // The header keeps its rules in styles.css and reads the tier's custom properties from `.app`
+    // (cockpit-panes.css), so its winner is styles.css's and the value resolves through `.app`. (The
+    // global bar and its second row do not step: they are 44 and 34 px at every height, shell/shell.css.)
     ['the cockpit header', [['app'], ['cockpit-header']], 'gap', [8], [12]],
     ['the header’s mode controls', [['app'], ['cockpit-header'], ['ch-mode-extras']], 'gap', [8], [12]],
-    // The left rail's section list: on a laptop it holds more sections than fit, so its spacing steps too.
-    ['the rail’s section list', [['app'], ['mode-nav'], ['mode-nav-top']], 'gap', [2], [6]],
-    ['a rail section', [['app'], ['mode-nav'], ['mode-nav-top'], ['mode-btn']], 'padding', [3, 4], [8, 4]],
-    ['a Digital mode in the rail', [['app'], ['mode-nav'], ['mode-nav-top'], ['mode-nav-group'], ['mode-btn', 'sub']], 'padding', [3, 4], [6, 4]],
   ]
   it.each(CASES)('%s: %s steps from STOCK above 1100 to TIGHT at 1100 and below', (name, chain, prop, tight, stock) => {
     const w = classChainWinner(chain, prop)
@@ -1725,15 +1729,45 @@ describe('THE SHORT-WINDOW TIER (1080p pass): the chrome tightens at an effectiv
     for (const vh of [1101, 1200, 1440, 2160]) expect(lengthsAt(w!.value, vh), `${name} ${prop} at an effective ${vh} px`).toEqual(stock)
   })
 
-  it('outside `.app` (a probe page, a test) the bar and the header keep their stock spacing', () => {
-    const bar = classChainWinner([['topbar']], 'padding')
-    expect(lengthsAt(bar!.value.replace(/var\(--chrome-bar-pad,\s*([^)]*)\)/, '$1'), 900)).toEqual([10, 14])
-  })
-
   it('the evaluator bites: a stock-only value does not step (control)', () => {
     expect(lengthsAt('var(--space-2)', 900)).toEqual([8])
     expect(lengthsAt('max(var(--space-1), min(var(--space-2), (var(--vh-eff, 100vh) - 1100px) * 100))', 1100.5)).toEqual([8])
     expect(() => lengthsAt('var(--unknown)', 900)).toThrow()
+  })
+})
+
+describe('THE DIGITAL SCREENS’ GUTTERS: a wrapper that is no box hands the frame, the strip and the dock their tight inputs', () => {
+  it('the wrapper is no box, so the frame stays the shell’s own child', () => {
+    expect(classWinner('digital-screen', blockDecl('display'))?.value).toBe('contents')
+  })
+
+  it('hands the frame an 8 px side inset and a 4 px gap, through the two inputs the frame reads', () => {
+    expect(classWinner('digital-screen', blockDecl('--free-board-inset'))?.value).toBe('8px')
+    expect(classWinner('digital-screen', blockDecl('--free-board-gap'))?.value).toBe('4px')
+    expect(classWinner('board-frame', blockDecl('--board-inset'))?.value, 'control: the frame reads the handed inset').toBe('var(--free-board-inset, 8px)')
+  })
+
+  it('hands the strip its TIGHT padding on every window, through the input the strip’s own rule reads', () => {
+    const handed = classWinner('digital-screen', blockDecl('--chrome-txstrip-pad'))?.value
+    expect(handed).toBe('1px')
+    const strip = classChainWinner([['cockpit-txstrip']], 'padding')!.value
+    expect(strip.startsWith('var(--chrome-txstrip-pad, '), 'the strip reads it, with its stepped padding as the fallback').toBe(true)
+    // The handed value is the strip's own tight step, never a smaller one.
+    expect(lengthsAt(strip, 1040)[0]).toBe(1)
+  })
+
+  it('the keyboard dock keeps the small padding above and below on every window, after the dock’s stepped rule', () => {
+    const w = classChainWinner([['cockpit-txdock', 'kbd-dock']], 'padding-block')
+    expect(w?.value).toBe('var(--space-1)')
+    expect(w?.sheet).toBe('cockpit-panes.css')
+    const order = (cls: string) => RULES.find((r) => r.selector === `.${cls}`)!.order
+    expect(order('kbd-dock'), 'later than .cockpit-txdock: equal specificity, so order decides').toBeGreaterThan(order('cockpit-txdock'))
+  })
+
+  it('the picture box fills its widget frame and takes nothing from the picture', () => {
+    expect(classWinner('digital-pane-box', blockDecl('display'))?.value).toBe('grid')
+    expect(classWinner('digital-pane-box', blockDecl('grid-template-rows'))?.value).toBe('minmax(0, 1fr)')
+    expect(classWinner('digital-pane-box', blockDecl('padding')), 'no padding of its own').toBeNull()
   })
 })
 
@@ -1827,13 +1861,10 @@ describe('THE ONE-ROW TOP BAR AND HEADER (1080p pass): what the folds show and h
     expect(classChainWinner([['topbar'], ['tier-toggle'], ['tier-btn', 'active', 'tier-menu-btn']], 'display')?.value).toBe('none')
   })
 
-  it('the now-bar in the bar always takes a whole second line of it (no state or chip decides the bar’s height), and draws no frame', () => {
-    const slot = [['topbar'], ['topbar-now']]
-    // A content-width now-bar stood on the first line where it fit: "TX" fit and "RX" did not at 1920×1080 at 150 %,
-    // and every transmit moved the cockpit 18.9 px (topbarnow-probe holds it in Chrome).
-    expect(classChainWinner(slot, 'flex')?.value, 'the whole line, whatever the first line or its chips hold').toBe('0 0 100%')
-    expect(classChainWinner(slot, 'min-width'), 'no floor to share a line with').toBeNull()
-    const bar = [['topbar'], ['topbar-now'], ['now-bar', 'now-bar-inbar']]
+  it('the NOW chips in the global bar draw no frame of their own (the bar is the frame)', () => {
+    // Whether they are on the bar's line or behind its Now button is the bar's fit level (shell/useBarFit),
+    // never their own width: no state or chip decides the bar's height (the topbarnow probe holds it in Chrome).
+    const bar = [['shell-bar'], ['shell-now'], ['now-bar', 'now-bar-inbar']]
     expect(classChainWinner(bar, 'padding')?.value).toBe('0')
     expect(classChainWinner(bar, 'background')?.value).toBe('transparent')
     expect(classChainWinner(bar, 'border-bottom')?.value).toBe('0')
@@ -1842,17 +1873,16 @@ describe('THE ONE-ROW TOP BAR AND HEADER (1080p pass): what the folds show and h
   })
 
   it('the My station picker adds no width to the bar’s line: it stands over the callsign, out of flow', () => {
-    // The bar is one flex-wrap line with a few px of slack at 1920×1080 on Operate. A picker in the line
-    // (its old 9.5em beside the callsign) wrapped the now-bar to a second line there and, on the Logbook,
-    // pushed Stop TX and Tune 113 px along. So the callsign block IS the picker: the select covers it.
-    const id = [['topbar'], ['topbar-group', 'brand'], ['mycall', 'mycall-picker']]
+    // The bar is one line with little slack at 1366×768. A picker in the line (its old 9.5em beside the
+    // callsign) wrapped the bar there. So the callsign block IS the picker: the select covers it.
+    const id = [['shell-bar'], ['mycall', 'mycall-picker']]
     expect(classChainWinner(id, 'position')?.value, 'the callsign block is the picker’s containing block').toBe('relative')
     const sel = [...id, ['station-profile-picker']]
     expect(classChainWinner(sel, 'position')?.value, 'out of the bar’s line').toBe('absolute')
     expect(classChainWinner(sel, 'margin-left'), 'no margin in the line').toBeNull()
     expect(classChainWinner(sel, 'height')?.value).toBe('100%')
-    // It reaches 10 px past the call, the brand group's own gap, and draws its arrow there, clear of the call.
-    expect(classChainWinner([['topbar-group']], 'gap')?.value, 'the overhang is the gap').toBe('10px')
+    // It reaches 10 px past the call, into the bar's own gap (shell/shell.css `--chrome-bar-gap`, held
+    // to 10 px in shell/shell-sheet.test.ts), and draws its arrow there, clear of the call.
     expect(classChainWinner(sel, 'width')?.value).toBe('calc(100% + 10px)')
     expect(classChainWinner(sel, 'background-position')?.value).toBe('right 5px center, right 0 center !important')
     expect(classChainWinner(sel, 'max-width')?.value, 'nothing caps it short of the callsign').toBe('none')
@@ -1860,7 +1890,7 @@ describe('THE ONE-ROW TOP BAR AND HEADER (1080p pass): what the folds show and h
     expect(classChainWinner(sel, 'forced-color-adjust')?.value).toBe('none')
     expect(classChainWinner(sel, 'color')?.value).toBe('transparent')
     // Control: the callsign block without profiles is the plain block, no containing block of its own.
-    expect(classChainWinner([['topbar'], ['topbar-group', 'brand'], ['mycall']], 'position')).toBeNull()
+    expect(classChainWinner([['shell-bar'], ['mycall']], 'position')).toBeNull()
   })
 
   it('the header’s ⋯ group is not drawn while closed (out of the tab order too), and is a wrapping row while open', () => {
@@ -1934,11 +1964,9 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
   // leaves every line of the strip where it was. (Padding is counted: the CAT words leaked 8 px of it.)
   // Where the floor does not fit beside the TX state the cell stands on a line of its own, so it has ONE
   // HEIGHT whatever it holds: an empty cell's own line was 0 px tall and an alarm grew the strip (Stop TX
-  // -26.5 px, Russian at 900x600 175 %). FT's cell stands on a line of its own by design (`ch-txalarm-own`).
-  const STRIPS: Array<[string, string[][], string[]]> = [
-    ['the TX strip', [['cockpit-txstrip']], ['ch-txalarm']],
-    ['FT’s QSO strip', [['cockpit-qso', 'panel']], ['ch-txalarm', 'ch-txalarm-own']],
-  ]
+  // -26.5 px, Russian at 900x600 175 %). FT's strip has no such cell: its note cell holds the alarms, on a line of
+  // fixed cells (components/OperateQsoStrip.sheet.test.tsx computes it).
+  const STRIPS: Array<[string, string[][], string[]]> = [['the TX strip', [['cockpit-txstrip']], ['ch-txalarm']]]
   const columnGap = (gap: string) => {
     const parts = gap.trim().split(/\s+(?![^(]*\))/)
     return parts[parts.length - 1]
@@ -1946,7 +1974,6 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
   const first = (v: string, vh: number) => lengthsAt(v.replace(/\bcalc\(/g, '('), vh)
   it.each(STRIPS)('in %s: gap + margin + padding + border is 0, and the rest is a fixed em floor', (_name, strip, classes) => {
     const cell = [...strip, classes]
-    const own = classes.includes('ch-txalarm-own')
     const gap = classChainWinner(strip, 'gap')
     expect(gap, 'the strip has a gap').not.toBeNull()
     expect(classChainWinner(cell, 'flex')?.value).toBe('1 1 0')
@@ -1968,19 +1995,15 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     expect(floorEm).toBeGreaterThan(0)
     const height = classChainWinner(cell, 'height')
     expect(height, 'one height, empty or full: its own line is never 0 px tall').not.toBeNull()
-    if (own) {
-      expect(height!.value).toMatch(/^\d+(\.\d+)?em$/)
-    } else {
-      // Its one height is exactly its content line: line-height-1 words (and "+N") plus the words' padding and
-      // border, top and bottom. So the cell is never taller than what it holds, beside the buttons it is
-      // shorter than they are, and alone on a line that line is the same height alarm or none.
-      expect(height!.value).toBe('calc(1em + 4px)')
-      for (const part of ['ch-txalarm-text', 'ch-txalarm-queue'])
-        expect(classChainWinner([...cell, [part]], 'line-height')?.value, `${part} is line-height 1`).toBe('1')
-      const pad = classChainWinner([...cell, ['ch-txalarm-text']], 'padding')!.value.split(/\s+/)[0]
-      const border = classChainWinner([...cell, ['ch-txalarm-text']], 'border')!.value.match(/(\d+)px/)![1]
-      expect(2 * parseFloat(pad) + 2 * parseFloat(border), 'the words\u2019 padding and border, top and bottom').toBe(4)
-    }
+    // Its one height is exactly its content line: line-height-1 words (and "+N") plus the words' padding and
+    // border, top and bottom. So the cell is never taller than what it holds, beside the buttons it is
+    // shorter than they are, and alone on a line that line is the same height alarm or none.
+    expect(height!.value).toBe('calc(1em + 4px)')
+    for (const part of ['ch-txalarm-text', 'ch-txalarm-queue'])
+      expect(classChainWinner([...cell, [part]], 'line-height')?.value, `${part} is line-height 1`).toBe('1')
+    const pad = classChainWinner([...cell, ['ch-txalarm-text']], 'padding')!.value.split(/\s+/)[0]
+    const border = classChainWinner([...cell, ['ch-txalarm-text']], 'border')!.value.match(/(\d+)px/)![1]
+    expect(2 * parseFloat(pad) + 2 * parseFloat(border), 'the words\u2019 padding and border, top and bottom').toBe(4)
     expect(classChainWinner(cell, 'overflow')?.value).toBe('hidden')
   })
   it('within the floor the words shorten; the count and the ✕ never do', () => {
@@ -2038,13 +2061,13 @@ describe('THE LANE OFF THE OPERATING SCREENS keeps a critical item’s flag', ()
   // No TX strip there, so no alarm cell: the lane is the only place a critical item shows (StatusLane
   // `keepCritical`). Its flag floor must win over the bar's zero floor; on the operating screens it is absent.
   it('`.status-lane-keep` wins the lane’s min-width with the flag’s floor', () => {
-    const keep = classChainWinner([['app'], ['topbar'], ['status-lane', 'status-lane-keep']], 'min-width')
+    const keep = classChainWinner([['app'], ['shell-bar'], ['status-lane', 'status-lane-keep']], 'min-width')
     expect(keep?.sheet).toBe('cockpit-panes.css')
-    // The bar's gap (which the lane's margin cancels: 18 px stock, 12 px on a short window), the 13 px icon,
-    // the chip's 2 x 8 px padding and 2 px border.
-    expect(lengthsAt(keep!.value.replace(/\bcalc\(/g, '('), 1440)).toEqual([18 + 13 + 16 + 2])
-    expect(lengthsAt(keep!.value.replace(/\bcalc\(/g, '('), 900)).toEqual([12 + 13 + 16 + 2])
-    expect(classChainWinner([['topbar'], ['status-lane']], 'min-width')?.value, 'control: no floor without it').toBe('0')
+    // The bar's gap (which the lane's margin cancels: the bar's own `--chrome-bar-gap`, 10 px in the global
+    // bar, the lane's 18 px fallback outside one), the 13 px icon, the chip's 2 x 8 px padding and 2 px border.
+    expect(keep!.value).toContain('var(--chrome-bar-gap, 18px)')
+    for (const vh of [900, 1440]) expect(lengthsAt(keep!.value.replace(/\bcalc\(/g, '('), vh)).toEqual([18 + 13 + 16 + 2])
+    expect(classChainWinner([['shell-bar'], ['status-lane']], 'min-width')?.value, 'control: no floor without it').toBe('0')
   })
 })
 
@@ -2052,12 +2075,15 @@ describe('THE STATUS LANE: zero wide to the bar’s line breaker, and nothing gr
   // It stands right after the brand group, in front of the group with the bar's auto margin, and takes that
   // margin's room. Inside the TX/RX group, which grew while a message was up (`.txrx:has(> .status-lane)`),
   // the margin went to 0 and the bar's own Stop TX slid left 937 → 450 px at 1920x1080 on the Logbook.
-  const lane = [['app'], ['topbar'], ['status-lane']]
+  const lane = [['app'], ['shell-bar'], ['status-lane']]
   const px = (v: string, vh: number) => lengthsAt(v.replace(/\bcalc\(/g, '('), vh)
+  // The bar's gap is ONE custom property (`--chrome-bar-gap`), which the bar spaces its children by and the
+  // lane cancels: the two cannot drift apart. Here it is the lane's own fallback (18 px, a lane outside any
+  // bar); the global bar's value and its tight fit level are held in shell/shell-sheet.test.ts.
   it.each([700, 1040, 1100, 1101, 1440])('the bar’s gap + the lane’s margin + width + padding + border is 0 at an effective %i px', (vh) => {
-    const gap = classChainWinner([['app'], ['topbar']], 'gap')
-    expect(gap).not.toBeNull()
+    const gap = { value: 'var(--chrome-bar-gap, 18px)' }
     const margin = classChainWinner(lane, 'margin')
+    expect(margin?.value, 'the lane cancels the very property the bar spaces by').toContain('var(--chrome-bar-gap, 18px)')
     expect(margin, 'nothing cancels the bar’s gap in front of the lane').not.toBeNull()
     expect(classChainWinner(lane, 'width')?.value).toBe('0')
     expect(classChainWinner(lane, 'flex')?.value).toBe('1 1 0')
@@ -2159,11 +2185,20 @@ describe('NOTHING PARKED COVERS STOP TX: the bottom surface squeezes into the ro
   it('FT’s strip parks at the foot with only its first line in the window, above the dividers, and never at the top', () => {
     const strip = [['app'], ['shell'], ['layout', 'single', 'operate-cockpit'], ['cockpit-body', 'cockpit-flat'], ['cockpit-qso', 'cockpit-ftstrip', 'panel']]
     expect(v(strip, 'position')?.value, 'Stop TX scrolls below the window as FT opens').toBe('sticky')
-    expect(v(strip, 'bottom')?.value, 'parked whole, a strip taller than the scrollport puts Stop TX above the window').toBe('calc(-1 * var(--cockpit-ftstrip-rest, 0px))')
+    // Two inputs only a board frame sets (features/boards/useDockPark, `.board-frame`): the dock's height in the offset and
+    // the strip's level over that dock. HERE, in the cockpit, neither is set, so each reads its fallback: the offset is
+    // `0px − rest`, which is what `-1 × rest` was, and the level is the strip's own.
+    const unset = (value: string | undefined) => (value ?? '').replace(/var\(--board-[a-z-]+, ([^()]+)\)/g, '$1')
+    expect(v(strip, 'bottom')?.value).toBe('calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px))')
+    expect(unset(v(strip, 'bottom')?.value), 'parked whole, a strip taller than the scrollport puts Stop TX above the window').toBe('calc(0px - var(--cockpit-ftstrip-rest, 0px))')
+    for (const name of ['--board-dock-h', '--board-ftstrip-z', '--board-dock-clear']) {
+      const setters = [...RULES, ...STYLES_RULES].filter((r) => new RegExp(`(^|[;\\s])${name}\\s*:`).test(r.body)).map((r) => r.selector)
+      expect(setters.filter((sel) => sel !== '.board-frame'), `${name} is set outside a board frame: today’s FT would park somewhere else`).toEqual([])
+    }
     // Parked at the top, a strip of 300–400 px would cover every pane under it at every scroll position.
     expect(v(strip, 'top'), 'FT’s strip parks at the top').toBeNull()
-    expect(Number(v(strip, 'z-index')?.value)).toBe(STRIP_Z)
-    expect(Number(v(strip, 'z-index')?.value)).toBeGreaterThan(SPLITTER_Z)
+    expect(Number(unset(v(strip, 'z-index')?.value))).toBe(STRIP_Z)
+    expect(Number(unset(v(strip, 'z-index')?.value))).toBeGreaterThan(SPLITTER_Z)
     expect(v(strip, 'background')?.value, 'what scrolls under the parked strip shows through it').toBe('var(--panel)')
     // What parks is cleared by a focus: the shell's scroll padding reads the parked line's height (OperateQsoStrip writes
     // it), as it reads a folded keep row's on the other screens, so Tab never stops on a control behind the parked line.
@@ -2181,7 +2216,7 @@ describe('Settings ▸ Services ▸ Confirmations: the LoTW Sync buttons stay in
   // of its grid track and over the Station Location field beside it — width-driven, worse in a
   // longer language. The row now wraps, and a button may shrink (its text wrapping) rather than
   // stand wider than the column, so neither line can leave the track at any width.
-  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+  const VIEWPORTS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
   const at = (vp: string) => [
     new Set([`[data-viewport='${vp}']`]),
     new Set(['settings-grid']),

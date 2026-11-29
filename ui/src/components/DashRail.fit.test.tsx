@@ -123,6 +123,10 @@ describe('the rail’s head fits its 200 px floor in every language', () => {
     expect(acts.contains(menuBtn) && acts.contains(close), 'the ⊞ and ✕ can wrap apart, leaving ✕ alone on a line').toBe(true)
     expect(acts.contains(head.querySelector('.dash-rail-title')), 'the title is inside the controls’ group').toBe(false)
     expect(css(acts, 'margin-left'), 'on a line of their own the controls leave the rail’s right edge').toBe('auto')
+    // The two lines of a wrapped head stand close: the gap that parts a title from the controls BESIDE it is
+    // height no box gets back when it parts them from the controls UNDER it (the box-head test below has the
+    // measure).
+    expect(css(head, 'row-gap'), 'a wrapped head spends the side-by-side gap between its two lines').toBe('2px')
   })
 
   it('the rail’s ⊞ label may take two lines; a cockpit’s ⊞ keeps its one', () => {
@@ -190,6 +194,12 @@ describe('a box’s head at the rail’s floor', () => {
     const head = document.querySelector<HTMLElement>('.dash-rail .pane-frame > .pane-head')!
     expect(css(head, 'flex-wrap'), 'the title is cut to make room for the controls beside it').toBe('wrap')
     expect(css(head.querySelector('.pane-acts')!, 'margin-left'), 'on a line of their own the controls leave the right edge').toBe('auto')
+    // …and its two lines stand close. Four boxes share the rail's height, so at the smallest window (780×438)
+    // each body is about 35 px, and the Activation box's three-line head line (68 px) can only be scrolled
+    // to where the body is taller than half of it. The side-by-side gap between the lines left the body 32 px
+    // once the small type was 12 px (measured in Chrome, the activation probe); 2 px leaves it 39.
+    expect(css(head, 'row-gap'), 'a wrapped head spends the side-by-side gap between its two lines').toBe('2px')
+    expect(css(head, 'column-gap') ?? css(head, 'gap'), 'the title and the controls beside it lost their gap').toBe('8px')
     cleanup()
     // THE CONTROL: a Connect box keeps one line, so the heads in a row keep one height.
     render(

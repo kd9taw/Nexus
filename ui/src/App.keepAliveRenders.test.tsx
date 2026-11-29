@@ -9,7 +9,8 @@
 // moment anything it is given changes. The cockpit on screen renders on every poll as it always did.
 // The cockpits here are counting stubs, so what is counted is exactly what App hands them.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, waitFor, act, fireEvent } from '@testing-library/react'
+import { render, cleanup, waitFor, act } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 import type { AppSnapshot, Settings } from './types'
 import defaults from './components/__fixtures__/defaultSettings.json'
 
@@ -205,13 +206,10 @@ const send = async (s: AppSnapshot) => {
 const snapOf = (c: string) => last[c].snap as AppSnapshot
 /** Press a section's button in the side nav, by its label. */
 const go = async (label: string) => {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, label).toBeTruthy()
-  await act(async () => {
-    fireEvent.click(btn!)
-  })
+  // Outside `act`: a section in another area takes two presses, and the first must land (the row
+  // must show the area's sections) before the second is aimed.
+  pressNav(label)
+  await act(async () => {})
 }
 
 describe('a snapshot poll renders only what it changed', () => {

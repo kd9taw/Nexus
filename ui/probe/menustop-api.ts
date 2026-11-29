@@ -46,3 +46,39 @@ export async function getScopeFrame(lo: number, hi: number): Promise<any> {
   return { seq: 1, tMs: Date.now(), source: 'audio', loHz: lo, hiHz: hi, scale: { kind: 'relative' }, bins: new Array(512).fill(0.2) }
 }
 export async function getRfFrame(): Promise<any> { return null }
+
+// THE DIGITAL SCREENS' STATES (the waterfalls probe's own, probe/waterfalls-api.ts): the four board frames the probe
+// opens (RTTY, PSK, JTTY, SSTV) draw from them, as the real screens do.
+const rtty: any = { armed: true, afcHz: 0, afcLocked: false, text: '', charConf: [], baud: 45.45, shiftHz: 170, backend: 'afsk',
+  sending: false, latched: false, keyerError: null, markHz: 2125, spaceHz: 2295, auto: false, seqState: 'idle', peer: null, peerExchange: [], heardCq: null }
+const psk: any = { armed: true, afcHz: 0, signal: false, centerHz: 1000, text: '', charConf: [], sending: false, latched: false, keyerError: null }
+const jtty: any = { armed: true, rxHz: 1500, ftolHz: 20, lowHz: 200, highHz: 3000, lines: [], heard: [], notice: null }
+const NO_HEALTH = { armed: false, audioPeak: 0, lastAudioUnix: null, drains: 0, visSeen: 0, lastVisUnix: null, unknownVis: 0,
+  lastUnknownVisCode: null, lastUnknownVisUnix: null, images: 0, lastImageUnix: null }
+const sstv: any = { armed: true, mode: null, linesDone: 0, linesTotal: 0, previewRgbBase64: null, previewWidth: 0, previewHeight: 0, hedrShiftHz: 0,
+  gallery: [], health: NO_HEALTH, sending: false, txMode: null, txProgress: 0, txElapsedSecs: 0, txTotalSecs: 0 }
+export async function getRttyState(): Promise<any> { return rtty }
+export async function rttyAutoArm(): Promise<any> { return rtty }
+export async function rttyArm(): Promise<any> { return rtty }
+export async function getPskState(): Promise<any> { return psk }
+export async function pskAutoArm(): Promise<any> { return psk }
+export async function pskArm(): Promise<any> { return psk }
+export async function getJttyState(): Promise<any> { return { ...jtty, ...(globalThis as any).__jttyOver } }
+export async function jttyAutoArm(): Promise<any> { return jtty }
+export async function jttyArm(): Promise<any> { return jtty }
+export async function jttySetBand(lo: number, hi: number): Promise<any> { return { ...jtty, lowHz: lo, highHz: hi } }
+export async function getSstvState(): Promise<any> { return { ...sstv, ...(globalThis as any).__sstvOver } }
+export async function getMeters(): Promise<any> { return { rxLevel: 0, smeterDb: null, cwToneHz: null } }
+// …and their stops, which answer with the screen's state as the engine does (a generated `[]` would be read as the
+// screen's state after a click on Stop TX, which also calls the screen's own stop).
+export async function rttyStop(): Promise<any> { return rtty }
+export async function pskStop(): Promise<any> { return psk }
+export async function jttyStop(): Promise<any> { return jtty }
+// JS8: its state, whole (the cockpit reads its lists, its queue and its switches on every render), so its Saved ▾, HB ▾,
+// ⊞ and the panes' ⋯ menus can be opened over its frame.
+const js8: any = { speed: 'normal', rxSpeeds: 15, txEnabled: true, sending: false, hbOn: false, hbNextAtMs: null, hbIntervalMin: 0,
+  cqOn: false, cqNextAtMs: null, cqIntervalMin: 0, autoreply: true, relay: true, hbAck: false,
+  armed: { autoreply: false, relay: false, hbAck: false, hb: false, cq: false }, idleMinutes: 0, idleLimitMin: 60, idleTripped: false,
+  activity: [], stations: [], inbox: [], queue: [], pendingReply: null, lastError: null }
+export async function getJs8State(): Promise<any> { return js8 }
+export async function js8Enter(): Promise<any> { return js8 }

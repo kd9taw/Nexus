@@ -32,7 +32,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR as SCREEN_FLOOR, QHD, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR as SCREEN_FLOOR, FHD, QHD, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 // The window's own floor and a small one are pop-out sizes, off the screen matrix on purpose.

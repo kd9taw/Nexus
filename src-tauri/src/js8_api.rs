@@ -1,6 +1,6 @@
 //! JS8Call's API for other programs on THIS computer: the listeners. TCP on 127.0.0.1 (JS8Call's
 //! port 2442) and UDP datagrams from 127.0.0.1 to 127.0.0.1 (JS8Call's 2242), both OFF until the
-//! operator turns one on (Settings ▸ Digital ▸ JS8). What each line says is
+//! operator turns one on (Settings ▸ JS8). What each line says is
 //! `tempo_app::engine::js8_api`; this file moves lines, and holds the limits.
 //!
 //! WHY IT IS SHAPED THIS WAY (a listener is a door; these are the locks):

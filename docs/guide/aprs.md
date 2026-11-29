@@ -37,7 +37,7 @@ controls.
   is gated. The channel is **derived from your grid square the first time and
   then remembered** — a European station opens APRS on 144.800 with nothing to
   configure — and a pick you make here is pinned for good, in the same setting
-  [Settings ▸ Digital ▸ APRS](settings-reference.md#aprs) shows.
+  [Settings ▸ APRS](settings-reference.md#aprs) shows.
 - **Re-tune** puts the rig back on the selected channel after you have been
   elsewhere. It is disabled, with the reason in its tooltip, when the radio
   provably cannot receive that frequency — *"This radio doesn't cover 144.390
@@ -92,7 +92,7 @@ controls.
   feed's controls in place: the on/off switch, **Radius (km)**, and **Watched
   calls** (committed on blur, not per keystroke, because each write reconnects
   the feed). Server, port, traffic types and the iGate live in
-  [Settings ▸ Digital ▸ APRS](settings-reference.md#aprs), and the panel says so.
+  [Settings ▸ APRS](settings-reference.md#aprs), and the panel says so.
 - **Internet N** / **Internet N hidden** appears once the feed has contributed
   stations your own antenna has not heard. One click hides them, leaving the
   honest picture of what this radio can actually reach. The count is in the
@@ -335,7 +335,7 @@ strip above holds the queue.*
 3. Pick a **Symbol**, set the **Comment** (43 characters) and the digipeater
    **Path** — `WIDE1-1, WIDE2-1` by default. All three are **remembered**, so
    this is a once-and-done step rather than something to retype each session;
-   they are the same settings [Settings ▸ Digital ▸ APRS ▸ Over the
+   they are the same settings [Settings ▸ APRS ▸ Over the
    air](settings-reference.md#aprs) edits, along with your beacon **SSID**,
    which has no control on this screen.
 4. Press **Send beacon**. The frame is rendered to AFSK-1200 audio up front and
@@ -373,7 +373,7 @@ are Nexus's own counters of what it sent upstream. **No APRS-IS server confirmed
 anything**, and nothing was uploaded to make this picture — the figures are a fixture.*
 
 1. Switch **Receive-only iGate** on in
-   [Settings ▸ Digital ▸ APRS](settings-reference.md#aprs) (it sits under the
+   [Settings ▸ APRS](settings-reference.md#aprs) (it sits under the
    APRS-IS feed and needs it on). It publishes under your callsign, which is why
    it is a separate choice from watching the feed.
 2. Keep the RF decoder armed — the iGate contributes only what your own antenna

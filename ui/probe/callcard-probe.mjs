@@ -1,7 +1,7 @@
 // The station card in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop callcard`.
 //
 // The card (ui/src/components/CallCard.tsx) must never cover a transmit control. The probe serves
-// src/probe/callcard.tsx with the app's own Vite config at 1366×768 and at the floor (1366×768 at 175 %, a
+// src/probe/callcard.tsx with the app's own Vite config at 1366×768 and at the smallest window (1366×768 at 175 %, a
 // 780×438 window; probe/sizes.mjs): a call just above the TX strip with the TX dock under it, and a call
 // with FT's QSO strip and its Stop TX directly under it. The page's boxes stand at fixed px for a 768-tall
 // window, so a window under 700 px tall (the floor, or the app at 175 %) draws only the QSO strip case and the
@@ -35,10 +35,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, LAPTOP, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, LAPTOP, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = [LAPTOP, FLOOR]
+const SIZES = [LAPTOP, BELOW_FLOOR]
 const CASES = ['strip', 'qso', 'folded']
 /** The station card, then the Best times card (`&card=best`), each against the same boxes. */
 const CARDS = [{ name: 'station card', q: '' }, { name: 'Best times card', q: '&card=best' }]
@@ -167,7 +167,7 @@ try {
   }
   // Not 900×600 at 175 % (xs): the page's Card button stands at a fixed top 300 px, which the app's 175 % puts
   // under the 90 px TX dock in a 600 px window, so the click lands on the dock (measured: no card drawn).
-  for (const size of [LAPTOP, { ...LAPTOP, zoom: 1.75 }, FLOOR, QHD, UHD_200]) {
+  for (const size of [LAPTOP, { ...LAPTOP, zoom: 1.75 }, BELOW_FLOOR, QHD, UHD_200]) {
     const { zoom } = size
     const m = await measure(size, 'phone', true, zoom ? `&zoom=${zoom}` : '', MEASURE_PHONE)
     const at = `${size.name}${zoom ? ` at ${zoom * 100}%` : ''}`

@@ -703,11 +703,21 @@ export interface CalendarEntry {
   /** The operation's own website when the calendar source published one (about a
    * third do). Absent → the UI falls back to the callsign's QRZ page. */
   website?: string | null
+  /** What the operation is for this operator: the strongest need over every band it announced
+   * (`Satisfied` = worked on all of them). Null = not judged (no announced band, or not a DXCC
+   * entity); absent from an older station. */
+  need?: NeedKind | null
+  /** Club Log's most-wanted rank of the entity (1 = rarest), when the source carried one. */
+  mostWantedRank?: number | null
 }
 export interface DxpedDashboard {
   workableNow: WorkableCard[]
   active: string[]
   upcoming: CalendarEntry[]
+  /** Every operation on the air now with what its announcement said (dates, bands, modes, page):
+   * the calls of `active`, in that order. Absent from an older station, where an operation on
+   * the air is known only by its call and its work-now cards. */
+  onAir?: CalendarEntry[]
 }
 
 /** One DXpedition's modelled contact windows from YOUR grid ("Your Window") —
@@ -1006,6 +1016,11 @@ export interface SatDetail {
   pass: SatPass | null
   /** (unix, az°, el°) samples across `pass` for the polar plot; empty without a pass. */
   passTrack: [number, number, number][]
+  /** The range rate (km/s, positive while the bird recedes) at `pass`'s rise, its closest approach and its
+   *  set, each `[unix, km/s]`: what a planning table shifts the bird's frequencies by. Empty without a pass;
+   *  absent from a station that predates the field. For planning only: the tracker reads the range rate
+   *  itself on every tick. */
+  passRates?: [number, number][]
 }
 
 /** Live pass auto-track state (sat_track_status); null = not tracking. */
@@ -1309,6 +1324,42 @@ export interface PropagationSnapshot {
   bestToRegion?: RegionBest[]
   /** The operator-anchored (region, band) activity matrix. */
   regionBand?: RegionBandCell[]
+  /** The stations a receiver near the operator is copying right now (the last 15 minutes). Empty with no
+   *  grid set; absent from a station that predates the field. */
+  heardNear?: HeardNearList
+}
+
+/** Heard near you, as the station sends it (`propagation::heardnear`). Near is decided there, per band
+ *  group: 500 km on HF, 400 km on 6 m and up. `rows` is freshest first and holds at most 40 of each group,
+ *  so a busy HF window never pushes a 6 m station out; the totals count every station of each group. */
+export interface HeardNearList {
+  rows: HeardNear[]
+  hfTotal: number
+  vhfTotal: number
+}
+
+/** One station a receiver near the operator is copying (`propagation::heardnear`). A measurement: the
+ *  receiver has a known place (a PSK Reporter monitor's own grid, an RBN skimmer's from the published
+ *  table), and the operator's own decodes are not in it. */
+export interface HeardNear {
+  call: string
+  /** Band label ('20m'). */
+  band: string
+  /** The freshest report's mode, when its source named one. */
+  mode?: string | null
+  /** The freshest report's frequency (MHz), when its source carried one. */
+  freqMhz?: number | null
+  /** The station's own grid, when a report carried it. */
+  grid?: string | null
+  /** The NEAREST receiver copying it, and how far that receiver is from the operator (km). */
+  rxCall: string
+  rxKm: number
+  /** How many distinct receivers inside the band group's distance have it. */
+  receivers: number
+  /** The best signal report among them (dB), when any carried one. */
+  snr?: number | null
+  /** Seconds since the freshest report. */
+  ageSecs: number
 }
 
 /** One located spot for the map (placed by grid, or DXCC centroid if grid-less). */
@@ -2602,6 +2653,15 @@ export interface PskState {
   latched: boolean
   /** The last TX failure to surface (PTT refused, the ceiling note). */
   keyerError: string | null
+  /** THE TX LINE: the over going out now — or the last one — then anything still waiting
+   * behind it. RttyState's `txText` contract; optional for the same reason (an older station
+   * sends none, and the line stays empty). */
+  txText?: string
+  /** How many characters at the start of `txText` have gone to the air (code points — PSK
+   * sends ASCII only, so they are also UTF-16 units). */
+  txKeyed?: number
+  /** The over was stopped before its end: `txText` past `txKeyed` was never keyed. */
+  txCut?: boolean
 }
 
 // ---- JTTY (the `get_jtty_state` poll; mirrors tempo_app::dto::JttyState field for field) ----
@@ -6390,6 +6450,10 @@ export interface Settings {
   /** A short falling two-tone when the log prompt comes up, or Auto-log writes a contact with no
    *  prompt to show it (`useLogPromptSound`). Off by default. */
   soundLogPrompt?: boolean
+  /** How a calendar date is DISPLAYED (`features/dateFormat.ts`): '' or 'auto' = every screen as
+   *  it always showed it, 'iso' = YYYY-MM-DD, 'dmy' = DD-MM-YYYY, 'mdy' = MM-DD-YYYY. Display
+   *  only; the log, ADIF and file names keep their own formats. */
+  dateFormat?: string
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */
@@ -6963,6 +7027,10 @@ export interface AppSnapshot {
    *  its direction to that Running. Absent everywhere else, from the Remote, and from an older
    *  station. */
   contestCqTyped?: boolean
+  /** The CQ word Tx6 carries ("DX", "POTA", "040"), WSJT-X's `m_CQtype`, as the engine holds it
+   *  (`Engine::set_cq_type`, and a POTA or SOTA activation's): the dock's CQ chip follows it.
+   *  Absent for a plain CQ, and from an older station. */
+  cqType?: string | null
   /** The over the contest's sequencer sends next while a contest runs (`Engine::contest_tx_now`):
    *  the Operate strip's TX line there, as `qso.txNow` is outside one. Absent everywhere else, from
    *  the Remote, and from an older station. */

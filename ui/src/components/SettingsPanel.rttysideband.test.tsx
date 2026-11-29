@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings ▸ Digital ▸ RTTY ▸ AFSK sideband: LSB (standard, the default) or USB. USB makes the
+// Settings ▸ Keyboard modes ▸ RTTY ▸ AFSK sideband: LSB (standard, the default) or USB. USB makes the
 // backend command the upper DATA submode and swap the tones itself (Rust: `Settings::rig_mode`,
 // `Settings::rtty_tone_swap`); this file pins the control's half: what it reads, what it saves,
 // and that it is gone for true FSK.
@@ -84,7 +84,7 @@ async function openRtty(stored: Record<string, unknown>): Promise<HTMLElement> {
     Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', ...stored } as never),
   )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Keyboard modes' }))
   await screen.findByText('Keying backend')
   return document.getElementById('settings-rtty') as HTMLElement
 }
@@ -104,7 +104,7 @@ async function clickSave() {
   fireEvent.click(save)
 }
 
-describe('Settings ▸ Digital ▸ RTTY ▸ AFSK sideband', () => {
+describe('Settings ▸ Keyboard modes ▸ RTTY ▸ AFSK sideband', () => {
   it('reads LSB by default, and a USB pick saves under the wire key', async () => {
     const fs = await openRtty({})
     const sel = selectFor(fs, 'AFSK sideband')!

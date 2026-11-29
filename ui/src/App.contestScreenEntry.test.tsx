@@ -276,6 +276,8 @@ async function typeContact(root: Element): Promise<HTMLInputElement[]> {
 describe('the main window’s Contest screen takes contacts', () => {
   it('the entry first — the boxes, the dupe warning right under them — then the last contacts, then the screen', async () => {
     const host = await contestScreen()
+    // While a contest runs the page is marked for the wide window's layout (Last contacts beside the screen, from xl).
+    expect(host.classList.contains('contest-screen-beside')).toBe(true)
     const tagged = (el: Element) => `${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`
     expect([...host.children].map(tagged)).toEqual([
       'section.contest-logger-entry',
@@ -318,6 +320,7 @@ describe('the main window’s Contest screen takes contacts', () => {
       return h!
     })
     expect([...host.children].map((c) => c.tagName.toLowerCase() + '.' + [...c.classList].join('.'))).toEqual(['main.layout.single'])
+    expect(host.classList.contains('contest-screen-beside')).toBe(false)
     expect(document.querySelector('.contest-logger-entry, .contest-logger-recent, .le-fd-input-call')).toBeNull()
   })
 })
@@ -412,52 +415,53 @@ describe('a mode the contest does not permit', () => {
 // ── the FT screen's header ──────────────────────────────────────────────────────────────────
 //
 // The FT screen is where an FT8 contact is made, and its header drew the same amber sentence while the
-// contest ran. It says it with the log line's chip, right after Hound, where the line stood.
+// contest ran. It says it with the log line's chip, now in the transmit strip's note cell: nothing drawn by
+// state stands in the header, above Stop TX.
 
-describe('the FT screen’s header: a mode the contest does not permit', () => {
+describe('the FT screen’s transmit strip: a mode the contest does not permit', () => {
   const banned = (mode: string) =>
     t('fieldDay.advisory.banned', { mode, event: contestName('ilqp'), year: 2026 })
-  /** The FT screen's header, in the real App. */
+  /** The FT screen's header — the head of its board frame, the radio line in it — in the real App. */
   async function ftHeader(): Promise<HTMLElement> {
     await mountOn('operate')
     return waitFor(
       () => {
-        const h = document.querySelector<HTMLElement>('.operate-cockpit .cockpit-header')
-        expect(h?.querySelector('.cockpit-specialop'), 'control: the FT screen’s header is on show').toBeTruthy()
+        const h = document.querySelector<HTMLElement>('main.board-frame[data-frame="ft"] > .board-head')
+        expect(h?.querySelector('.radio-line'), 'control: the FT screen’s header is on show').toBeTruthy()
         return h!
       },
       { timeout: 15_000 },
     )
   }
-  /** What the header shows right after Hound. */
-  const afterHound = (header: Element) => header.querySelector('.cockpit-specialop')!.nextElementSibling!
+  /** The chip in the strip's note cell (null where there is none). */
+  const noteChip = () => document.querySelector<HTMLElement>('[data-frame="ft"] .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')
 
   it('on FT8 it says "FT8 · no credit", the sentence on hover; the amber line is gone', async () => {
     operatingMode = 'digital'
     const header = await ftHeader()
-    await waitFor(() => expect(afterHound(header).textContent).toBe('FT8 · no credit'))
-    expect(afterHound(header).getAttribute('title')).toBe(banned('FT8'))
-    expect(within(header).getByRole('status', { name: 'FT8 · no credit', description: banned('FT8') })).toBe(afterHound(header))
-    expect(header.querySelector('.fd-advisory')).toBeNull()
+    await waitFor(() => expect(noteChip()?.textContent).toBe('FT8 · no credit'))
+    expect(noteChip()!.getAttribute('title')).toBe(banned('FT8'))
+    const strip = noteChip()!.closest<HTMLElement>('.cockpit-ftstrip')!
+    expect(within(strip).getByRole('status', { name: 'FT8 · no credit', description: banned('FT8') })).toBe(noteChip())
+    expect(header.querySelector('.fd-advisory, .le-fd-nocredit'), 'no longer in the header').toBeNull()
     expect(header.textContent).not.toContain(banned('FT8'))
   })
 
   it('on FT4 the chip names FT4', async () => {
     operatingMode = 'digital'
     tier = 'Ft4'
-    const header = await ftHeader()
-    await waitFor(() => expect(afterHound(header).textContent).toBe('FT4 · no credit'))
-    expect(afterHound(header).getAttribute('title')).toBe(banned('FT4'))
+    await ftHeader()
+    await waitFor(() => expect(noteChip()?.textContent).toBe('FT4 · no credit'))
+    expect(noteChip()!.getAttribute('title')).toBe(banned('FT4'))
   })
 
   it('at a contest that credits FT8 there is none', async () => {
     operatingMode = 'digital'
     rules = { ...ILQP_RULES, bannedModes: [] }
-    const header = await ftHeader()
+    await ftHeader()
     // The ruleset is in, so nothing here is a ruleset not yet read.
     await waitFor(() => expect(bridgeCalls.map((c) => c.cmd)).toContain('get_fd_ruleset'))
     await settle()
-    expect(afterHound(header).className).toBe('cockpit-meta')
     expect(document.querySelector('.fd-advisory, .le-fd-nocredit')).toBeNull()
   })
 })
@@ -572,10 +576,10 @@ describe('the entry transmits nothing, and Esc is still the stop', () => {
     expect(keyingSince(from)).toEqual([])
   })
 
-  it('control: the sweep sees a transmit command — the top bar’s Stop TX, and the screen’s Running', async () => {
+  it('control: the sweep sees a transmit command — the second row’s Stop TX, and the screen’s Running', async () => {
     const host = await contestScreen()
     const from = mark()
-    fireEvent.click(within(document.querySelector('header.topbar') as HTMLElement).getByRole('button', { name: /^stop tx$/i }))
+    fireEvent.click(within(document.querySelector('.shell-row') as HTMLElement).getByRole('button', { name: /^stop tx$/i }))
     fireEvent.click(within(host.querySelector('main.layout.single') as HTMLElement).getByRole('button', { name: t('fieldDay.role.running') }))
     await waitFor(() => expect(keyingSince(from)).toEqual(['halt_tx', 'set_mode']))
   })
@@ -789,7 +793,7 @@ describe('a contact logged here is the Phone screen’s contact, byte for byte',
   it('the same keystrokes send the same contest_log_manual from the Phone LOG pane and from here', async () => {
     await mountOn('phone')
     const phoneStrip = () => {
-      const s = document.querySelector('main.phone-cockpit .log-entry-fd')
+      const s = document.querySelector('main.board-frame[data-frame="phone"] .log-entry-fd')
       expect(s, 'control: the Phone LOG pane is the contest strip').toBeTruthy()
       return boxesIn(s!)
     }
@@ -1091,13 +1095,13 @@ describe('the chip in the screen’s banner and the FT screen’s header: its lo
       },
     ],
     [
-      'the FT screen’s header',
+      'the FT screen’s transmit strip',
       async () => {
         operatingMode = 'digital'
         await mountOn('operate')
         return waitFor(
           () => {
-            const c = document.querySelector('.operate-cockpit .cockpit-header .cockpit-specialop')!.nextElementSibling!
+            const c = document.querySelector('[data-frame="ft"] .cockpit-ftstrip .ftstrip-note .le-fd-nocredit')!
             expect(c.textContent, 'control: the chip is on show').toBe('FT8 · no credit')
             return c
           },

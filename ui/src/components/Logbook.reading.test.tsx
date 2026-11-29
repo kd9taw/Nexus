@@ -69,7 +69,7 @@ const said = () =>
 const retry = () =>
   [...document.querySelectorAll<HTMLButtonElement>('.log-scroll > p.empty button')].find((b) => b.textContent === 'Retry') ?? null
 /** The count badge's tooltip, or null. */
-const badgeTitle = () => document.querySelector('.log-title .count-badge')?.getAttribute('title') ?? null
+const badgeTitle = () => document.querySelector('.log-summary .count-badge')?.getAttribute('title') ?? null
 const answerHeld = () =>
   act(async () => {
     for (const answer of engine.held.splice(0)) answer()
@@ -78,7 +78,7 @@ const answerHeld = () =>
 const rows = () =>
   [...document.querySelectorAll('.log-rows .logbook-row')].map((r) => r.querySelector('.qrz-link-call')?.textContent ?? '…')
 /** The count beside the title, or null when it shows none. */
-const badge = () => document.querySelector('.log-title .count-badge')?.textContent ?? null
+const badge = () => document.querySelector('.log-summary .count-badge')?.textContent ?? null
 /** The asks of the log's size. */
 const sizeAsks = () => vi.mocked(askLog).mock.calls.filter(([q]) => q.kind === 'logSize').length
 const settle = () => act(async () => {})

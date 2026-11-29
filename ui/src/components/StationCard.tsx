@@ -19,6 +19,8 @@ import type { WatchFilter } from '../watchlist'
 import { PATH_OUTLOOK, useKeyedFeed } from '../features/connectFeeds'
 import { PathRoute } from './prop/PathRoute'
 import { pathWhyDetail, pathWhyFacts, pathWhyLine } from '../features/pathWhy'
+import { useSignalOrder } from '../features/signalOrder'
+import { leadSignal, stationSignals } from '../features/needSignals'
 import { firstClickRow, type FirstClick } from '../useFirstClick'
 
 interface Props {
@@ -108,6 +110,9 @@ export function StationCard({
   const az = azimuthTo(myGrid, station.grid, station.country, centroids)
   // Top need drives the row's dominant colour; needAll drives the chips.
   const chip = need ? NEED_CHIP[need] : null
+  // Where the frame colours rows by the signals (FT's board frame), the meaning that colours this card.
+  const signalOrder = useSignalOrder()
+  const signal = signalOrder ? leadSignal(stationSignals(needAll, watch != null, station.lotwUser), signalOrder) : null
   // The path "why" line, on the SELECTED card only: one outlook request for the station the
   // operator is looking at (the same keyed feed the Path card reads), never one per row.
   const pathPred = useKeyedFeed(PATH_OUTLOOK, selected && station.grid ? station.grid : null).value
@@ -123,6 +128,7 @@ export function StationCard({
       className={`station-card${selected ? ' selected' : ''}${station.worked ? ' worked' : ''}${
         chip ? ` needed need-${chip.cls}` : ''
       }`}
+      data-signal={signal ?? undefined}
       {...firstClickRow(station.call)}
       onDoubleClick={() => {
         const st = gesture ? gesture.double(station.call) : station

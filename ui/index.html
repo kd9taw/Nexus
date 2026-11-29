@@ -59,7 +59,7 @@
           // table knows. The standard themes are NO attribute. These ids mirror features/skins.ts by
           // base; index-preseed.test.ts holds the two copies together theme by theme.
           var SKINS = {
-            dark: ['amber-lcd', 'green-lcd', 'blue-vfd', 'midnight', 'slate', 'lagoon', 'ember', 'nebula'],
+            dark: ['amber-lcd', 'green-lcd', 'blue-vfd', 'midnight', 'slate', 'lagoon', 'ember', 'nebula', 'console'],
             light: ['paper', 'bright'],
           }
           var base = d.getAttribute('data-theme') || 'dark'
@@ -69,7 +69,8 @@
           // per-surface natural fit model, keys nexus-ui-scale-mode /
           // nexus-ui-scale-cap): a pinned Manual scale applies directly (capped in a
           // pop-out, see below); otherwise auto-fit to the window (min(w/natW, h/natH),
-          // snapped DOWN to a step, capped, floor 65).
+          // snapped DOWN to a step, capped, floor 65; floor 100 in a main window 1280 or
+          // more wide unless Shrink to fit is on).
           var STEPS = [65, 70, 75, 80, 85, 90, 100, 110, 125, 150, 175]
           // Per-surface mode key (mirror windowScope surfaceKey/surfaceGet, incl. the
           // instance-token grammar): a pop-out (?panel=) may carry its own pin under
@@ -120,6 +121,9 @@
             if (STEPS.indexOf(cap) === -1) cap = 100
             if (fieldOn) cap = STEPS[STEPS.length - 1]
             z = Math.min(cap, fitCeil)
+            // The main window's Auto holds 100 from 1280 CSS px wide unless Shrink to fit is on (mirror of
+            // autoFloor / MAIN_AUTO_FLOOR in src/useScale.ts): such a window lays out for its own size.
+            if (!panel && z < 100 && window.innerWidth >= 1280 && localStorage.getItem('nexus-ui-scale-shrink') !== 'on') z = 100
           }
           var zoom = z / 100
           d.style.setProperty('--ui-zoom', String(zoom))
@@ -133,58 +137,7 @@
           d.style.setProperty('--vw-eff', ew + 'px')
           // Initial size class from EFFECTIVE width (mirror classifyViewport() in
           // src/useViewport.ts) so the first paint is already at the right breakpoint.
-          d.setAttribute('data-viewport', ew < 768 ? 'xs' : ew < 1100 ? 'sm' : ew < 1600 ? 'md' : ew < 2400 ? 'lg' : 'xl')
-          // Rail preseed: a copy of usePaneWidths' fitRails, held to it by
-          // index-preseed.test.ts. Each rail within its own bounds (left ≥220 ≤40% effW,
-          // right ≥260 ≤60% effW), then the PAIR within what the conversation between
-          // them leaves (effW less 160 px of chrome and its 360 px floor, rounded down):
-          // the stored px may come from a bigger monitor, and two rails clamped only
-          // one by one could add up to the whole window. If the pair does not fit, the
-          // rail set last (tempo-rail-last) keeps its width, else both shrink in
-          // proportion; below the floors both hold 220/260. Nothing stored (a
-          // never-dragged install) seeds the hook's proportional default (0.18/0.22 ·
-          // effW) — skipping the seed left the :root 300/360px fallbacks up for the first
-          // paint, so EVERY launch jumped when React published the real default (~319px
-          // wider at 3440w). Storage itself stays untouched either way (writes happen
-          // only on operator commit/reset).
-          var lp = Number(localStorage.getItem('tempo-left-rail-w'))
-          var rp = Number(localStorage.getItem('tempo-right-rail-w'))
-          var ls = isFinite(lp) && lp > 0
-          var rs = isFinite(rp) && rp > 0
-          var rlast = localStorage.getItem('tempo-rail-last')
-          var lw = Math.max(220, Math.min(Math.round(ew * 0.4), ls ? lp : Math.round(ew * 0.18)))
-          var rw = Math.max(260, Math.min(Math.round(ew * 0.6), rs ? rp : Math.round(ew * 0.22)))
-          var room = Math.floor(ew - 160 - 360)
-          if (lw + rw > room) {
-            if (room < 480) {
-              lw = 220
-              rw = 260
-            } else {
-              var ranchor = (rlast === 'left' && ls) || (rlast === 'right' && rs) ? rlast : ls && !rs ? 'left' : rs && !ls ? 'right' : null
-              if (ranchor === 'left') {
-                lw = Math.min(lw, room - 260)
-                rw = Math.max(260, Math.min(rw, room - lw))
-              } else if (ranchor === 'right') {
-                rw = Math.min(rw, room - 220)
-                lw = Math.max(220, Math.min(lw, room - rw))
-              } else {
-                var rk = room / (lw + rw)
-                var sl = Math.floor(lw * rk)
-                var sr = Math.floor(rw * rk)
-                if (sl < 220) {
-                  sl = 220
-                  sr = Math.min(rw, room - 220)
-                } else if (sr < 260) {
-                  sr = 260
-                  sl = Math.min(lw, room - 260)
-                }
-                lw = sl
-                rw = sr
-              }
-            }
-          }
-          d.style.setProperty('--left-rail-w', lw + 'px')
-          d.style.setProperty('--right-rail-w', rw + 'px')
+          d.setAttribute('data-viewport', ew < 768 ? 'xs' : ew < 1100 ? 'sm' : ew < 1600 ? 'md' : ew < 2400 ? 'lg' : ew < 3200 ? 'xl' : ew < 4400 ? 'xxl' : 'xxxl')
         } catch (e) {}
       })()
     </script>

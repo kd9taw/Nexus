@@ -26,7 +26,7 @@ import { RadioPicker } from './RadioPicker'
 import { BandMenu } from './BandMenu'
 import type { LoggedQso } from '../types'
 import type { RadioLaunchInfo } from '../api'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from '../shell/chrome.testkit'
 import { useEscStop } from '../useEscStop'
 import type { RadioStatus } from '../types'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -671,7 +671,7 @@ describe('3. only stop controls carry the marker', () => {
       'components/RttyCockpit.tsx RttyCockpit <button class="cw-macro rtty-auto-stop"> = sequencer-abort',
       'components/RttyCockpit.tsx RttyCockpit <button class="cw-macro rtty-stop send-row-stop"> = esc-stop',
       'components/SstvView.tsx SstvView <button class="sstv-tx-stop"> = sstv-stop',
-      'components/TopBar.tsx TopBar <button class="op-btn stop"> = stop-tx',
+      'shell/ShellBars.tsx TxCluster <button class="op-btn stop"> = stop-tx',
     ])
   })
 })

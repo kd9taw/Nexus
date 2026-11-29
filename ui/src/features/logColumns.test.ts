@@ -55,6 +55,19 @@ const withQslFloor = (old: string, i: number) => {
   return tracks.join(' ')
 }
 
+/** And the date and time pair's: the 1.6fr the two share is divided evenly now, and the time's floor is
+ *  its header's width ("TIME (UTC)" with the sort mark was cut at the 64px its figures need). The pair's
+ *  total share is what it was, so no other track moved. `old`'s pair, wherever it is, as it is now. */
+const withTimeFloor = (old: string) => {
+  const tracks = old.split(/ (?![^(]*\))/)
+  const i = tracks.indexOf('minmax(84px, 1fr)')
+  expect(i).toBeGreaterThan(-1)
+  expect(tracks[i + 1]).toBe('minmax(64px, 0.6fr)')
+  tracks[i] = 'minmax(84px, 0.8fr)'
+  tracks[i + 1] = 'minmax(84px, 0.8fr)'
+  return tracks.join(' ')
+}
+
 const template = (saved: LogColumnsSaved, narrow = false) =>
   logGridTemplate(renderedColumns(saved, narrow), saved, narrow)
 /** A template's tracks: split on the spaces outside `minmax(…)`. */
@@ -75,7 +88,7 @@ const ids = (saved: LogColumnsSaved, narrow = false) => renderedColumns(saved, n
 
 describe('the defaults are the table the Logbook had', () => {
   it('nothing saved: the compact template, track for track', () => {
-    expect(template(DEFAULT_LOG_COLUMNS)).toBe(withActions(withQslFloor(OLD_COMPACT, 10)))
+    expect(template(DEFAULT_LOG_COLUMNS)).toBe(withActions(withTimeFloor(withQslFloor(OLD_COMPACT, 10))))
     expect(logTableMinWidth(renderedColumns(DEFAULT_LOG_COLUMNS, false), DEFAULT_LOG_COLUMNS)).toBeNull()
   })
 
@@ -86,9 +99,9 @@ describe('the defaults are the table the Logbook had', () => {
 
   it('"More columns" on in this browser: the wide table, at the width it always had', () => {
     const more = legacyLogColumns(true)
-    expect(template(more)).toBe(withActions(withQslFloor(OLD_WIDE, 10)))
+    expect(template(more)).toBe(withActions(withTimeFloor(withQslFloor(OLD_WIDE, 10))))
     // …and at a narrow window it still shows every column, scrolling sideways.
-    expect(template(more, true)).toBe(withActions(withQslFloor(OLD_WIDE, 10)))
+    expect(template(more, true)).toBe(withActions(withTimeFloor(withQslFloor(OLD_WIDE, 10))))
     expect(logTableMinWidth(renderedColumns(more, false), more)).toBe('calc(117.53rem + 80px)')
     expect(legacyLogColumns(false)).toEqual(DEFAULT_LOG_COLUMNS)
   })

@@ -5,6 +5,7 @@
 // which reads the log from the station, is not offered it.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, cleanup, fireEvent, screen } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import type { LogQuestion } from '../features/logAnswers'
 import { confirmationCheck } from '../api'
@@ -69,6 +70,7 @@ describe('Check confirmations in the Logbook', () => {
     const { container } = render(<Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />)
     await waitFor(() => expect(container.querySelector('.logbook-row:not(.head):not(.placeholder)')).not.toBeNull())
     expect(screen.queryByRole('dialog', { name: t('logbook.confirmations.title') })).toBeNull()
+    await openLogGroup('Sync')
     fireEvent.click(screen.getByRole('button', { name: t('logbook.confirmations.button') }))
     const dialog = await screen.findByRole('dialog', { name: t('logbook.confirmations.title') })
     expect(dialog.textContent).toContain(t('logbook.confirmations.intro'))

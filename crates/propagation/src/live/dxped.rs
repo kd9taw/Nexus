@@ -362,7 +362,7 @@ impl Feeds {
                     if p.start_unix > now {
                         p.start_unix = now - 3600;
                     }
-                    if p.end_unix < now {
+                    if p.end_unix <= now {
                         p.end_unix = now + 3600;
                     }
                 }
@@ -479,7 +479,7 @@ fn get_clublog_json(c: &reqwest::blocking::Client, url: &str) -> Result<serde_js
 pub fn cached_active_calls(now_unix: i64) -> Vec<String> {
     lock(&FEEDS.merged)
         .iter()
-        .filter(|p| p.start_unix <= now_unix && now_unix <= p.end_unix)
+        .filter(|p| p.active(now_unix))
         .map(|p| p.call.to_uppercase())
         .collect()
 }
@@ -704,7 +704,8 @@ fn plan_from_cells(cells: &[Cell]) -> Option<DxpeditionPlan> {
         return None;
     }
     let start = parse_date(&cells[0].text)?;
-    let end = parse_date(&cells[1].text)?;
+    // The end cell is the LAST DAY on the air. The plan's end is exclusive: the instant after it.
+    let end = parse_date(&cells[1].text)? + 86_400;
     let entity = cells[2].text.trim().to_string();
     let call = cells[3].text.split_whitespace().next()?.to_uppercase();
     if entity.is_empty() || call.is_empty() {
@@ -996,6 +997,31 @@ mod tests {
                 Err("clublog refused".into())
             }
         }
+    }
+
+    /// Club Log says an operation is on the air: its window is made to include now. The plan's
+    /// end is exclusive, so the instant of the end itself is already "over" and must be bumped
+    /// too, while the last second before it is inside the announced dates and is left as it was.
+    #[test]
+    fn club_log_keeps_an_active_operation_on_the_air_at_and_past_its_announced_end() {
+        let end = ymd_to_unix(2026, 6, 8); // the instant after its last day, Jun 7
+        for (now, bumped) in [(end - 1, false), (end, true), (end + 3 * 86_400, true)] {
+            let plans = Feeds::new()
+                .plans(&Fake::new(true, true, true), now)
+                .expect("the calendar answered");
+            let p = plans.iter().find(|p| p.call == "C91RU").unwrap();
+            assert!(p.active(now), "Club Log has it on the air at {now}");
+            assert_eq!(p.end_unix != end, bumped, "end at {now}: {}", p.end_unix);
+        }
+        // CONTROL: with Club Log silent, the announced end stands and it is over.
+        let plans = Feeds::new()
+            .plans(&Fake::new(true, false, true), end)
+            .expect("the calendar answered");
+        assert!(!plans
+            .iter()
+            .find(|p| p.call == "C91RU")
+            .unwrap()
+            .active(end));
     }
 
     /// THE REPORTED BUG. `fetch_plans` runs on every propagation snapshot. With NG3K failing
@@ -1746,6 +1772,36 @@ mod tests {
         assert_eq!(c9.entity, "Mozambique");
         assert_eq!(c9.ft8_mode, Some(Ft8DxpMode::SuperFox));
         assert!(c9.bands.contains(&Band::B20)); // HF expands
+    }
+
+    /// NG3K's end date is the LAST DAY on the air, the whole of it. Stored as that day's 00:00Z,
+    /// an operation left the list as its announced last day began, and one announced for a single
+    /// day was never on the air at all. The plan's end is the instant after that day.
+    #[test]
+    fn an_operation_is_on_the_air_through_the_whole_of_its_announced_last_day() {
+        let html = r#"<table>
+<tr><td>2026 Jun01</td><td>2026 Jun07</td><td>Mozambique</td><td>C91RU</td><td>[spots]</td><td>OQRS</td><td>NG3K</td><td>By team; HF; CW</td></tr>
+<tr><td>2026 Jun03</td><td>2026 Jun03</td><td>Mauritius</td><td>3B8XX</td><td>[spots]</td><td>OQRS</td><td>NG3K</td><td>By team; 20m; CW</td></tr>
+</table>"#;
+        let plans = parse_adxo(html);
+        let (c9, one_day) = (&plans[0], &plans[1]);
+        let jun = |d: u32| ymd_to_unix(2026, 6, d);
+        assert_eq!(c9.start_unix, jun(1));
+        assert_eq!(
+            c9.end_unix,
+            jun(8),
+            "the end is the instant after the last day"
+        );
+        // "Ends today": on the air at the start of the last day, at its noon and in its last second.
+        for now in [jun(7), jun(7) + 43_200, jun(8) - 1] {
+            assert!(c9.active(now), "on the air at {now}, during its last day");
+        }
+        assert!(!c9.active(jun(8)), "and off it as the next day begins");
+        assert!(!c9.active(jun(1) - 1));
+        // A one-day operation is on the air for that day, not for no time at all.
+        assert_eq!(one_day.end_unix - one_day.start_unix, 86_400);
+        assert!(one_day.active(jun(3)) && one_day.active(jun(3) + 80_000));
+        assert!(!one_day.active(jun(4)));
     }
 
     /// NG3K's page is third-party HTML. A date cell with a multi-byte character across the

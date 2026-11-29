@@ -1,0 +1,120 @@
+/* FT'S RADIO LINE — the widget at the top of FT's head (features/widgets/ft/RadioLine), which imports it, so
+   it is loaded wherever the line is drawn. Every rule is under the line's own classes.
+
+   THE CONTRACT
+   1. ITS HEIGHT IS ITS WIDTH CLASS'S. One row from md, two below (`data-rows`, written from the frame's
+      own width class), each at least 32 px. A row never wraps (`flex-wrap: nowrap`): a row that cannot
+      hold its groups clips at its right end (`clip`, which makes no scroller), it does not grow a line,
+      because Stop TX stands right under the head. Nothing here hides or shows a control by state.
+   2. THE DIAL is the readout's own colour role (`--readout`, the accent by default) in the monospace
+      face, tabular, 26 px at the stock text size (22 px on two rows).
+   3. COLOUR IS TOKENS ONLY, and decoration is neutral: selection is the calm look the pills already have. */
+.radio-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px;
+  min-width: 0;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+.rl-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  min-width: 0;
+  overflow-x: clip;
+}
+.rl-row > * {
+  flex: none;
+}
+.rl-spring {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rl-decode,
+.rl-station {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rl-dial .readout-val {
+  font-family: var(--font-mono);
+  font-size: calc(26px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+.radio-line[data-rows='2'] .rl-dial .readout-val {
+  font-size: calc(22px * var(--text-scale));
+}
+/* The 1366-class frame (1280 and 1366 at 100 %): the two-row size on its one row, so the line holds its groups
+   (Tempo's needed 15 px more at 1280, measured; FT's clarifiers also move to its More ▾ there, toolHomes). */
+.radio-line[data-frame-tier='md'] .rl-dial .readout-val {
+  font-size: calc(22px * var(--text-scale));
+}
+/* MSK144's period keeps its place in the tier group on every tier, so the dial never moves. */
+.rl-period-slot {
+  display: inline-flex;
+  min-width: 4.5em;
+}
+.rl-more-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+/* The menu's rows (StationMenuItems, DecodeMenuItems): a group per tool set, a tick column every row lines up on. */
+.rl-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+.rl-menu-tick {
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+}
+/* A clarifier that is on, on the More ▾ trigger that holds it (md and lg): a lit dot in the accent, its name and offset in
+   the trigger's name and title; a dot, so the line still holds every control at 1280 and 1366. The dot's place is
+   kept while it is dark, so the row never moves sideways when one comes on. */
+.rl-more-clar {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+}
+.rl-more-clar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.rl-more-clar[data-on='false'] > .rl-more-clar-dot {
+  visibility: hidden;
+}
+/* The dial's caption at md and lg (RadioLine `dialCaption`): inside the display well, under the number, one reserved line
+   that reads the clarifiers that are on, in the well's own ink (`.well` redefines --text light on its dark face in
+   every theme). The line is always there, empty or not, so the number never moves when one comes on. The number's
+   line box is its own font size, so the number and the line together stand inside the row's height at every text
+   size (measured): the well's bezel is paint, not layout (styles.css `.ch-readout.well`). */
+.rl-dial .ch-readout.well:has(> .rl-dial-clar) {
+  flex-direction: column;
+  justify-content: center;
+}
+.rl-dial .ch-readout.well:has(> .rl-dial-clar) .readout-val {
+  line-height: 1;
+}
+.rl-dial-clar {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  font-size: calc(9px * var(--text-scale));
+  line-height: 1;
+  min-height: calc(9px * var(--text-scale));
+  white-space: nowrap;
+  color: var(--text);
+}
+.rl-dial-clar-item + .rl-dial-clar-item::before {
+  content: '·';
+  margin-right: 4px;
+  color: var(--text-dim);
+}

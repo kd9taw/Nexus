@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings ▸ Digital ▸ JS8 ▸ Composing — the compose box's settings as JS8Call 3.0.3 keeps them, at
+// Settings ▸ JS8 ▸ Composing — the compose box's settings as JS8Call 3.0.3 keeps them, at
 // its defaults (`CQMessage` CQ CQ CQ <MYGRID4>, `Reply` HW CPY?, `Macros` TNX 73 GL,
 // `TransmitDirected`, `PillsEnabled` and `Spellcheck` on), each saved by the panel's Save, and the
 // Save refused for a CQ message JS8Call's Settings would refuse (Configuration.cpp:3003-3008).
@@ -82,7 +82,7 @@ async function openComposing(): Promise<HTMLElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
   await screen.findByText(t('settings.js8.cqText.label'))
   const group = document.querySelector('#settings-js8 .js8-compose-settings') as HTMLElement
   expect(group, 'the Composing group sits in the JS8 fieldset').not.toBeNull()
@@ -107,7 +107,7 @@ async function clickSave() {
 const saved = () => api.get('setSettings').mock.lastCall?.[0] as Settings | undefined
 const rows = (group: HTMLElement) => [...group.querySelectorAll<HTMLInputElement>('.js8-saved-row input')].map((i) => i.value)
 
-describe('Settings ▸ Digital ▸ JS8 ▸ Composing', () => {
+describe('Settings ▸ JS8 ▸ Composing', () => {
   it("shows JS8Call 3.0.3's defaults to a settings file from before these keys", async () => {
     const group = await openComposing()
     expect((control(group, t('settings.js8.cqText.label')) as HTMLInputElement).value).toBe('CQ CQ CQ <MYGRID4>')

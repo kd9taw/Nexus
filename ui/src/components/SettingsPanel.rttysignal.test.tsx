@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Settings ▸ Digital ▸ RTTY ▸ Signal: the 50 baud choice and the saved tone pair (its low tone).
+// Settings ▸ Keyboard modes ▸ RTTY ▸ Signal: the 50 baud choice and the saved tone pair (its low tone).
 // The modem's half — 50 Bd keyed and copied, the pair the decoder, transmitter and privilege gate
 // use — is pinned in Rust (`rttyrx.rs`, `engine/rtty_sideband_tests.rs`); this file pins the
 // controls: what they offer, read and save.
@@ -86,7 +86,7 @@ async function openRtty(stored: Record<string, unknown>): Promise<HTMLElement> {
     Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', ...stored } as never),
   )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Keyboard modes' }))
   await screen.findByText('Keying backend')
   return document.getElementById('settings-rtty') as HTMLElement
 }
@@ -114,7 +114,7 @@ function inputFor(fs: HTMLElement, label: string): HTMLInputElement | null {
   return (span?.closest('label')?.querySelector('input') as HTMLInputElement | null) ?? null
 }
 
-describe('Settings ▸ Digital ▸ RTTY ▸ baud rate', () => {
+describe('Settings ▸ Keyboard modes ▸ RTTY ▸ baud rate', () => {
   it('offers 45.45, 50 and 75, and a 50 pick saves under the wire key', async () => {
     const fs = await openRtty({})
     const sel = selectFor(fs, 'Baud rate')!
@@ -133,7 +133,7 @@ describe('Settings ▸ Digital ▸ RTTY ▸ baud rate', () => {
   })
 })
 
-describe('Settings ▸ Digital ▸ RTTY ▸ the saved tone pair', () => {
+describe('Settings ▸ Keyboard modes ▸ RTTY ▸ the saved tone pair', () => {
   it('reads the 2125 standard when nothing is stored, and a 1275 entry saves under the wire key', async () => {
     // A settings file from before the key: absent, so the box shows the standard.
     const fs = await openRtty({ rttyLowToneHz: undefined })
@@ -163,7 +163,7 @@ function lastSaved(): unknown {
   return calls[calls.length - 1][0]
 }
 
-describe('Settings ▸ Digital ▸ RTTY ▸ Low tone — never saves junk', () => {
+describe('Settings ▸ Keyboard modes ▸ RTTY ▸ Low tone — never saves junk', () => {
   async function saveAfter(stored: Record<string, unknown>, ...typed: string[]) {
     const fs = await openRtty(stored)
     const box = inputFor(fs, 'Low tone (Hz)')!

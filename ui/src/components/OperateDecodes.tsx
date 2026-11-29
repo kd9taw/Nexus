@@ -43,6 +43,9 @@ import { callCardTrigger, qrzPageOf } from './CallCard'
 import { CallRowMenu, isMenuKey, useMenuFocusReturn } from './CallRowMenu'
 import { firstClickRow, useFirstClick } from '../useFirstClick'
 import { useWatchMatch, watchColorStyle, type WatchColor } from '../watchlist'
+import { useSignalOrder } from '../features/signalOrder'
+import { decodeSignals, leadSignal } from '../features/needSignals'
+import type { SignalId } from '../tokens/signals'
 
 /**
  * The pane's invariant vocabulary — never translated, never locale-formatted.
@@ -442,6 +445,8 @@ export function OperateDecodes({
   // #299 — the watch list, live, for the colour an entry gives its station's row. Which rows are
   // watched is still the station's call (the `Wanted` need); this only says in what colour.
   const watchOf = useWatchMatch()
+  // The frame's colour order, where it colours rows by the signals (FT's board frame); null elsewhere.
+  const signalOrder = useSignalOrder()
   // Entity centroids for the azimuth beside the country. Most decodes carry no grid
   // (only CQ/grid messages do), so without this the heading would appear on a
   // minority of rows and read as a glitch rather than a feature.
@@ -1099,6 +1104,7 @@ export function OperateDecodes({
                 actions={rowActions}
                 watchColor={watchOf({ call: d.from, entity: d.country, grid: d.grid })?.color}
                 menuOpen={menu?.id === d.id}
+                signalOrder={signalOrder}
               />
             </Fragment>
           )
@@ -1140,6 +1146,9 @@ interface DecodeRowViewProps {
   /** Not read: a locale switch must redraw rows whose data did not change. */
   locale: string
   actions: RowActions
+  /** The highlight list's colour order where the frame colours rows by the signals (features/signalOrder): the row
+   *  is marked with the meaning that colours it. Null elsewhere: no mark, the row's own look. */
+  signalOrder: readonly SignalId[] | null
   /** #299 — the colour the operator gave the watch entry naming this station, if any: its watch
    *  mark (row tint and WATCH chip) paints in it instead of the lime. A string, so the memo holds. */
   watchColor?: WatchColor
@@ -1169,6 +1178,7 @@ const DecodeRowView = memo(function DecodeRowView({
   actions,
   watchColor,
   menuOpen,
+  signalOrder,
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
     ? {
@@ -1187,6 +1197,7 @@ const DecodeRowView = memo(function DecodeRowView({
   // surface's mode is the tier, the mode every row here is decoded in: a "new mode" need
   // is for one mode, so an FT4 need never marks a row on the FT8 feed.
   const needs = resolveDecodeNeeds(d, band, alerts, tier, needScopes)
+  const signal = signalOrder ? leadSignal(decodeSignals(d, needs.cats), signalOrder) : null
   // Beam heading for this row: the decode's own grid when it sent one, else
   // the centre of its entity (marked `~`), else nothing at all.
   const az = azimuthTo(myGrid, d.grid, d.country, centroids)
@@ -1196,6 +1207,7 @@ const DecodeRowView = memo(function DecodeRowView({
         className={`decode-row ${rowClass(d, needs.rowNeed)}${selected ? ' selected' : ''}${ignored ? ' ignored' : ''}${d.refilled ? ' refilled' : ''}`}
         role="option"
         data-pin-key={d.id}
+        data-signal={signal ?? undefined}
         {...firstClickRow(d.id)}
         aria-selected={selected}
         aria-label={

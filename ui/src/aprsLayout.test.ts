@@ -88,7 +88,7 @@ describe('APRS layout invariants', () => {
     // because the selector was dead and the stacking never happened. Assert the live
     // 'xs' bucket, and fail on any vocabulary outside the emitted set.
     expect(css).toMatch(/\[data-viewport='xs'\]\s*\.aprs-body/)
-    const LIVE = new Set(['xs', 'sm', 'md', 'lg', 'xl'])
+    const LIVE = new Set(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])
     const re = /\[data-viewport='([^']*)'\][^{,]*\.aprs-/g
     let m: RegExpExecArray | null
     const dead: string[] = []

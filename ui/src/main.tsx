@@ -27,6 +27,8 @@ import './styles.css'
 // resolve in the structural sheet's favour (source order breaks the tie). See the header
 // of cockpit-panes.css; cockpit-panes.test.ts guards both the order and the isolation.
 import './cockpit-panes.css'
+// The shell's sheet (the global bar and its second row), last: on a tie it wins (shell/shell.css).
+import './shell/shell.css'
 
 // A torn-off window (created by open_panel_window) loads the app at `?panel=<name>`
 // and renders just that panel for multi-monitor use.

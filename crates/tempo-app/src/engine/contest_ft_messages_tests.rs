@@ -3167,8 +3167,10 @@ fn the_transmit_guards_hold_for_the_cockpits_gestures() {
 }
 
 /// Where a running contest's own FT8/FT4 messages do not apply (the contest switch off, FT2, a
-/// contest whose rules ban FT8), Call CQ is the plain CQ run it always was. And like any Call CQ
-/// it clears a directed-CQ token the Tx6 row left, so no later run inherits "CQ DX".
+/// contest whose rules ban FT8), Call CQ is the plain CQ run it always was. In a contest WSJT-X has
+/// an activity for, the contest's word stands in for the Tx6 row's CQ word, which waits underneath
+/// and is back when the contest is switched off, as WSJT-X's `genCQMsg` (mainwindow.cpp 9507-9526)
+/// leaves `m_CQtype` alone (the CQ picker's design, signed by the operator).
 #[test]
 fn call_cq_outside_the_contests_messages_is_a_plain_run() {
     let plain = |e: &mut Engine, what: &str| {
@@ -3191,19 +3193,24 @@ fn call_cq_outside_the_contests_messages_is_a_plain_run() {
     let mut e = engine_for("ilqp", MY_GRID);
     e.set_tier(Tier::Ft8);
     plain(&mut e, "a contest that bans FT8");
-    // The token: Tx6's "CQ DX", then Call CQ in the contest, then the contest switched off.
+    // The word: Tx6's "CQ DX", then Call CQ in the contest (its own CQ), then the contest switched off.
     let mut e = engine_for("arrlvhf_jan", MY_GRID);
     e.set_tier(Tier::Ft8);
     e.start_cq(Some("DX")).expect("Tx6");
     e.start_running().expect("Call CQ");
+    assert_eq!(
+        keyed(&mut e, 0).as_deref(),
+        Some("CQ TEST K1ABC FN42"),
+        "the contest's CQ"
+    );
     let mut s = e.settings().clone();
     s.fd_active = false;
     e.apply_settings(s);
     e.set_mode("qso-run").expect("a run");
     assert_eq!(
         keyed(&mut e, 2).as_deref(),
-        Some("CQ K1ABC FN42"),
-        "no CQ DX left behind"
+        Some("CQ DX K1ABC FN42"),
+        "the CQ word is back after the contest"
     );
 }
 

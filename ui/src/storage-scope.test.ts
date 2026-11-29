@@ -44,6 +44,37 @@ export const PER_SURFACE = [
   'nexus.aprs.map.layers',
   'nexus.aprs.mapSide',
   'nexus.aprs.railWidth',
+  // The boards each frame keeps and which one it shows (features/boards/boardStore): what THIS window is
+  // arranged as. A pop-out opens on the main window's boards and keeps its own from its first change.
+  'nexus.boards',
+  // Conditions' board record (features/conditions/conditionsBoardState): the board THIS window shows, the
+  // operator's changes beside each factory board and the personal board migrated from its old layout.
+  'nexus.conditions.boards',
+  // Which tab each tabbed cell of a board shows (features/boards/boardTabs): UI state of THIS window, never
+  // the board's, like the Awards view's tab below.
+  'nexus.boards.tabs',
+  // FT's radio line: the last other mode used, pinned as a fourth pill (features/widgets/ft/RadioLine) — what
+  // THIS window was last switched to, like its tabs.
+  'nexus.ft.lastOtherTier',
+  // FT's board head's height per width class (components/ftScreen): the divider under THIS window's head. Each
+  // digital screen in its board frame keeps its own, the same kind.
+  'nexus.ft.headFill',
+  'nexus.rtty.headFill',
+  'nexus.psk.headFill',
+  'nexus.jtty.headFill',
+  'nexus.sstv.headFill',
+  'nexus.tempo.headFill',
+  'nexus.js8.headFill',
+  // …and Phone's and CW's (components/PhoneCockpit, CwCockpit through ftScreen `useHeadFill`), the same kind.
+  'nexus.phone.headFill',
+  'nexus.cw.headFill',
+  // Phone's and CW's board arrangement (components/radioScreen `useRadioArrangement`): Auto, Console or Strip, what
+  // THIS window's screen was last set to, like FT's layout.
+  'nexus.phone.arrangement',
+  'nexus.cw.arrangement',
+  // …and the readouts THIS window's ⊞ Panels has hidden on them (`useRadioReadouts`).
+  'nexus.phone.readouts',
+  'nexus.cw.readouts',
   'nexus.awardsTab',
   // The Awards and Satellites views' column split (layout L7): a proportion of THIS window's grid.
   'nexus.awards.columns',
@@ -112,6 +143,11 @@ export const PER_SURFACE = [
   'nexus.dashrail.config',
   'nexus.dashrail.sections',
   'nexus.dashrail.width',
+  // The side stage the rail stands on (features/dashRail, features/conditions/conditionsBoardState): the full
+  // stage's width, the board it shows, and its own Conditions record — statements about THIS window.
+  'nexus.stage.board',
+  'nexus.stage.conditions',
+  'nexus.stage.width',
   'nexus.decodes.filter',
   // The Phone cockpit's Needed pane's own filter record (#345). The board's `neededFilters`
   // under another name, for the same reason: what THIS board shows. Never that key — a chip in
@@ -198,8 +234,14 @@ export const PER_SURFACE = [
   'nexus.split.psk.waterfall',
   'nexus.split.rtty.waterfall',
   'nexus.split.sstv.stage',
-  // Tempo's waterfall strip (2026-10-26): a % of THIS window's workspace grid, the same kind.
+  // Tempo's three-pane waterfall height (2026-10-26): read once, to carry it into Tempo's head height (TempoFrame
+  // `migrateTempoWaterfall`), a % of THIS window's workspace, the same kind.
   'nexus.split.tempo.waterfall',
+  // …and whether THIS window was offered it (TempoFrame `tempoWaterfallMigration`'s once-per-window marker).
+  'nexus.tempo.headFillFromThreePane',
+  // The section each area was last on (shell/shellPrefs): where THIS window left each area, as
+  // `nexus.view` is where it left off.
+  'nexus.shell.last',
   'nexus.view',
   'nexus.waterfall.dss',
   'nexus.waterfall.flow',
@@ -214,8 +256,8 @@ export const PER_SURFACE = [
   'nexus.waterfall.js8.zoom',
   'nexus.waterfall.jtty.zoom',
   'tempo-left-rail-w',
-  // Which Tempo rail the operator set last — the one that keeps its width when the pair must give
-  // (usePaneWidths.fitRails). A statement about THIS window's two widths, like them.
+  // Which Tempo rail the operator set last (usePaneWidths; the rails went with Tempo's three-pane screen, and
+  // Settings' Reset pane sizes still clears it). A statement about THIS window's two widths, like them.
   'tempo-rail-last',
   'tempo-right-rail-w',
 ]
@@ -237,6 +279,9 @@ const SHARED = [
   'nexus.contestLogger.layout',
   // Display units: one preference the whole station shares, like the country exclude.
   'nexus.units',
+  // The date format (features/dateFormat): mirrored from settings exactly as units are, one
+  // preference every window shares.
+  'nexus.dateFormat',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',
@@ -295,11 +340,20 @@ const SHARED = [
   // The built-in theme (Settings ▸ Appearance ▸ Theme; useSkin.ts): part of the theme, the same
   // class, so a pop-out paints the theme the window that opened it paints.
   'nexus-skin',
+  // The decode highlighting list (Settings ▸ Appearance ▸ Colours; features/signalHighlights.ts): a
+  // preference about this screen and the eyes in front of it, like the colour roles, so every window agrees.
+  'nexus-signal-highlights',
   'nexus-motion',
   'nexus-ui-scale-cap',
   // The answer to the one-time scaled-display prompt (useScale.ts): about the station's screen
   // and the eyes in front of it, like the cap; only the main window ever asks or reads it.
   'nexus-ui-scale-fit-rule',
+  // Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): whether Auto may take the main window below 100 %. About
+  // the station's screen and the eyes in front of it, like the cap; only the main window reads it.
+  'nexus-ui-scale-shrink',
+  // The screen and scaling the below-floor hint was last said for (useBelowFloorHint.ts): about the
+  // station's screen, so every window agrees it was said; only the main window says it.
+  'nexus-below-floor-seen',
   'nexus.connect.chaseDefault.v1',
   // See full day's hand-off to the Conditions window (features/bestTimesAsk): written by one window for
   // ANOTHER to read, so it cannot be scoped to either.
@@ -328,6 +382,8 @@ const SHARED = [
   'nexus.dxped.chasing',
   'nexus.features.v1',
   'nexus.features.wizardSeen',
+  // The "what moved" guide has been read (shell/whatMoved): once per person, like the wizard's mark.
+  'nexus.shell.movedSeen',
   // ★-pinned JS8 calls. SHARED, and NOT durable: which calls this operator is holding at the
   // top of the roster is a fact about the operator rather than a window, but it is about who is
   // on the band right now — one click to remake, meaningless tomorrow — so it does not join the
@@ -375,6 +431,9 @@ const SHARED = [
   // is: per-surface, a second window would find "never seeded" and star ten
   // birds on top of whatever the operator had settled on.
   'nexus.sats.seeded',
+  // Whether the operator has set or cleared a satellite star themselves (the shell gives Satellites its own
+  // place in the bar for that). SHARED like the ★ set it speaks of: it is the station's, not a window's.
+  'nexus.sats.starredByHand',
   // The transponder picked last on each bird and its ★ favorite (features/satTransponderPref).
   // SHARED and durable, like the ★ set: which one this operator works on a bird is the station's,
   // not a window's.
@@ -564,6 +623,8 @@ function sources(dir: string, out: string[] = []): string[] {
 const INDIRECT: Record<string, string[]> = {
   'usePaneWidths.ts:key': ['tempo-right-rail-w', 'tempo-left-rail-w'],
   'components/ConnectView.tsx:key': ['nexus.connect.intent'],
+  // Conditions' board record: the screen's own, or the side stage's (components/ConditionsScreen `stage`).
+  'features/conditions/conditionsBoardState.ts:key': ['nexus.conditions.boards', 'nexus.stage.conditions'],
   // The Spots view's remembered modes and bands: the hook that keeps them, and the Pop out's hand-off
   // (SpotsPanel's REMEMBERED_FILTERS), which reads the view's copy and writes the window's.
   'useRememberedList.ts:key': ['nexus.spots.hiddenModes', 'nexus.spots.bands'],
@@ -575,6 +636,11 @@ const INDIRECT: Record<string, string[]> = {
   // unscoped layout key — which no test could catch, since its literal would not be in the
   // classification either.
   'features/paneLayout.ts:spec': [],
+  // A board head's divider (components/ftScreen useHeadFill): each framed screen's own record.
+  'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill', 'nexus.rtty.headFill', 'nexus.psk.headFill', 'nexus.jtty.headFill', 'nexus.sstv.headFill', 'nexus.tempo.headFill', 'nexus.js8.headFill'],
+  // Phone's and CW's board arrangement and hidden readouts (radioScreen `useRadioArrangement`, `useRadioReadouts`),
+  // one key of each per screen.
+  'components/radioScreen.tsx:key': ['nexus.phone.arrangement', 'nexus.cw.arrangement', 'nexus.phone.readouts', 'nexus.cw.readouts'],
   'components/PaneSeam.tsx:storageKey': [
     'nexus.split.operate.waterfall',
     'nexus.split.cw.scope',
@@ -589,7 +655,6 @@ const INDIRECT: Record<string, string[]> = {
     'nexus.split.logbook.globe',
     'nexus.split.contest.log',
     'nexus.split.contest.recent',
-    'nexus.split.tempo.waterfall',
   ],
   // The waterfall's span: FT's when the host passes no `zoomKey`, else the mode's own.
   'components/Waterfall.tsx:zoomKey': [
@@ -835,6 +900,11 @@ describe('call sites agree with the classification', () => {
     ]) {
       expect(readFileSync(join(SRC, file), 'utf8')).toContain(`storageKey="${key}"`)
     }
+    // Conditions' board record: the default is the screen's key, and the stage's is the one other.
+    const cond = readFileSync(join(SRC, 'features/conditions/conditionsBoardState.ts'), 'utf8')
+    expect(cond).toContain("const KEY = 'nexus.conditions.boards'")
+    expect(cond).toContain("export const STAGE_RECORD_KEY = 'nexus.stage.conditions'")
+    expect(cond).toContain('export type RecordKey = typeof KEY | typeof STAGE_RECORD_KEY')
     // The Spots view's remembered lists: each key is passed to the hook, and named in the hand-off's list.
     const spotsBoard = readFileSync(join(SRC, 'components/SpotsPanel.tsx'), 'utf8')
     for (const k of INDIRECT['useRememberedList.ts:key']) {

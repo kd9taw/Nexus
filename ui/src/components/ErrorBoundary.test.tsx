@@ -132,21 +132,28 @@ function boundaryBody(source: string, nth = 0): string {
 }
 
 describe('the boundary is actually mounted', () => {
-  it('App wraps the workspace and the keep-alive hosts, but not the nav rail', () => {
+  it('App wraps the workspace and the keep-alive hosts, but not the navigation', () => {
     const app = src('../App.tsx')
     const body = boundaryBody(app)
     expect(body).toContain('{workspace}')
     expect(body).toContain('className="operate-host"')
-    // The rail must stay OUTSIDE — it is the operator's only way out of a crash.
-    expect(body).not.toContain('<ModeNav')
+    // The navigation must stay OUTSIDE — it is the operator's only way out of a crash. It is the
+    // shell's (shell/AppShell): App hands the shell its screen, and the boundary is inside that.
+    expect(body).not.toContain('<AppShell')
+    expect(body).not.toContain('<GlobalBar')
     // The dashboard rail beside the cockpit is outside it too: it carries a boundary of its own
     // (components/DashRail), so a crashing box costs the rail and never the cockpit, and back.
     expect(body).not.toContain('<DashRail')
-    // Inside `.shell`: everything between the shell's opening tag and the boundary
-    // is the rail, nothing else. (The shell's tag carries the dashboard rail's marker.)
-    const shell = app.search(/<div className="shell"[\s>]/)
-    expect(shell).toBeGreaterThan(-1)
-    expect(app.indexOf('<ErrorBoundary')).toBeGreaterThan(shell)
+    const shellAt = app.indexOf('<AppShell')
+    expect(shellAt).toBeGreaterThan(-1)
+    expect(app.indexOf('<ErrorBoundary'), 'the boundary is the shell’s child').toBeGreaterThan(shellAt)
+    // …and the shell draws both bars BEFORE the screen it is handed, outside anything App wraps.
+    const shell = src('../shell/AppShell.tsx')
+    const bars = [shell.indexOf('<GlobalBar />'), shell.indexOf('<SectionRow ')]
+    const screenAt = shell.indexOf('{children}')
+    expect(bars.every((i) => i > -1) && screenAt > -1, 'AppShell draws the bars and the screen').toBe(true)
+    expect(Math.max(...bars)).toBeLessThan(screenAt)
+    expect(shell).not.toContain('<ErrorBoundary')
   })
 
   it('main.tsx wraps BOTH React roots (the pop-out gets nothing from App\'s boundary)', () => {

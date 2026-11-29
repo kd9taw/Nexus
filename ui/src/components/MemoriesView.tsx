@@ -56,7 +56,7 @@ import { confirmDialog } from '../confirm'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
-import { modChord } from '../platform'
+import { memoryChord } from '../platform'
 import { parseOperatorNumber } from '../numInput'
 
 export interface MemoriesViewProps {
@@ -418,7 +418,7 @@ function MemoriesContent({
     )
   })
   // ★ Favorites (in the LIST) is the cockpit MEM strip written down: row n is chip n. Its
-  // order therefore has to be the MASTER order the strip and Ctrl+1..9 read — no column
+  // order therefore has to be the MASTER order the strip and Ctrl+Shift+1..9 read — no column
   // sort, no band sections, both of which would show a truthful set in a misleading order.
   // Ranking is what makes the strip's cap legible and its ▲▼ meaningful. The Grid stays
   // the CHIRP spreadsheet under every selection, sortable and sectioned as before.
@@ -1045,7 +1045,9 @@ function MemoriesContent({
   )
 
   return (
-    <section className="memories-view" aria-label={t('memories.aria')}>
+    // THE PAGE (the sections' restyle, components/sections.css): the groups and the list are two panes; the list's
+    // toolbar names the section. From 2400 px the HF and VHF/UHF groups of the list stand side by side.
+    <section className="memories-view section-memories" aria-label={t('memories.aria')}>
       {!observation && showPacks && (
         <div className="mv-packs-overlay" onClick={() => setShowPacks(false)}>
           <div
@@ -1095,7 +1097,7 @@ function MemoriesContent({
         </div>
       )}
 
-      <aside className="mv-side">
+      <aside className="mv-side panel">
         {sideItem('all', t('memories.side.all'), bank.memories.length)}
         {sideItem('fav', t('memories.side.fav'), bank.memories.filter((m) => m.favorite).length)}
         {sideItem('nets', t('memories.side.nets'), bank.memories.filter((m) => m.kind === 'hfnet').length)}
@@ -1160,8 +1162,9 @@ function MemoriesContent({
         </form>}
       </aside>
 
-      <div className="mv-main">
+      <div className="mv-main panel">
         <div className="mv-toolbar">
+          <h2 className="section-name">{t('features.memories.label')}</h2>
           <input
             className="mv-search"
             value={q}
@@ -1470,11 +1473,11 @@ function MemoriesContent({
             </table>
           </div>
         ) : (
-          <ul className="mv-list mv-scroll">
+          <ul className="mv-list mv-scroll" data-bands={bandSections.length}>
             {bandSections.map((sec) => (
               <Fragment key={sec.key}>
                 {showSectionHeaders && (
-                  <li className="mv-section" aria-hidden="true">
+                  <li className="mv-section" aria-hidden="true" data-band={sec.key}>
                     {sec.label} <span className="mv-section-count">{sec.rows.length}</span>
                   </li>
                 )}
@@ -1484,6 +1487,8 @@ function MemoriesContent({
               return (
               <li
                 key={m.id}
+                data-kind={m.kind}
+                data-band={sec.key}
                 className={`mv-row${invalidRow(m) ? ' invalid' : ''}${
                   m.id === addingId ? ' adding' : ''
                 }${selected.has(m.id) ? ' picked' : ''}`}
@@ -1507,8 +1512,8 @@ function MemoriesContent({
                             })
                           : t('memories.rank.on.title', {
                               rank,
-                              // A keyboard chord, not prose — `modChord` names the key.
-                              hotkey: rank <= 9 ? ` · ${modChord(rank)}` : '',
+                              // A keyboard chord, not prose — `memoryChord` names the key.
+                              hotkey: rank <= 9 ? ` · ${memoryChord(rank)}` : '',
                             })
                       }
                     >

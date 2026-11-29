@@ -52,6 +52,14 @@ function buildId(): string {
   return `${now}Z · ${where}@${hash}${dirty}`
 }
 
+// The fonts the interface can bundle, by their folder under src/assets/fonts/, each with the title its
+// licence goes under in THIRD-PARTY.txt. A font file from a folder this table does not name stops the
+// build, so a font cannot reach an installer without its licence text being placed deliberately.
+const BUNDLED_FONTS: Record<string, string> = {
+  'inter': 'Font: Inter 4.1 (inter/InterVariable.woff2, subset), from https://github.com/rsms/inter',
+  'jetbrains-mono': 'Font: JetBrains Mono 2.304 (jetbrains-mono/JetBrainsMono.woff2, subset), from https://github.com/JetBrains/JetBrainsMono',
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), {
@@ -68,6 +76,16 @@ export default defineConfig({
     name: 'desktop-license-texts',
     generateBundle(_options, bundle) {
       const modules = new Set(Object.values(bundle).flatMap(chunk => chunk.type === 'chunk' ? Object.keys(chunk.modules) : []))
+      // The fonts in the bundle (src/fonts.css imports them from src/assets/fonts/<font>/), each followed
+      // by the OFL.txt beside its file. None while nothing imports src/fonts.css.
+      const fontNotices = [...new Set(Object.values(bundle)
+        .flatMap(file => file.type === 'asset' ? file.originalFileNames : [])
+        .map(name => /^src\/assets\/fonts\/([^/]+)\//.exec(name)?.[1])
+        .filter((folder): folder is string => folder !== undefined))].sort().map(folder => {
+        const title = BUNDLED_FONTS[folder]
+        if (!title) throw new Error(`The bundle carries a font from src/assets/fonts/${folder}/, which BUNDLED_FONTS does not name`)
+        return title + '\n' + readFileSync(new URL(`./src/assets/fonts/${folder}/OFL.txt`, import.meta.url), 'utf8') + '\n'
+      }).join('')
       this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY.txt', source:
         'Nexus — third-party notices for the app\'s interface\n\n' +
         'The interface bundles the npm packages below. Each is followed by the license files its\n' +
@@ -75,7 +93,7 @@ export default defineConfig({
         'that NOTICE names for it. The CQ-zone data the interface also bundles comes first.\n' +
         'These notices supplement Nexus COPYING and NOTICE.\n\n' +
         'CQ zone boundaries (cqzones.geojson), from HB9HIL hamradio-zones-geojson\n' +
-        readFileSync(new URL('./src/data/cqzones.LICENSE.txt', import.meta.url), 'utf8') + '\n' + bundledLicenses(modules) })
+        readFileSync(new URL('./src/data/cqzones.LICENSE.txt', import.meta.url), 'utf8') + '\n' + fontNotices + bundledLicenses(modules) })
       this.emitFile({ type: 'asset', fileName: 'rust/THIRD-PARTY.txt',
         source: readFileSync(new URL('../licenses/rust/THIRD-PARTY.txt', import.meta.url), 'utf8') })
       this.emitFile({ type: 'asset', fileName: 'NOTICE.txt',

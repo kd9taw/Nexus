@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ JS8 ▸ Colours and fonts: JS8Call 3.0.3's UI settings for its RX pane, its two
+// Settings ▸ JS8 ▸ Colours and fonts: JS8Call 3.0.3's UI settings for its RX pane, its two
 // lists and its compose box (Configuration ▸ UI: the Messages, Band && Call Activity and Composition
 // tabs, Configuration.ui:3250-4060) — a free colour picker for each of JS8Call's colours and a font
 // for each pane. Each colour starts as the theme's; what is picked here is kept for the theme the page

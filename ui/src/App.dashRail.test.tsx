@@ -4,7 +4,10 @@
 //   · OFF in every operating cockpit until the operator turns it on ("nobody's cockpit narrows on
 //     update");
 //   · one click from ⊞ Panels or the NOW bar, remembered PER SECTION, across a relaunch;
-//   · never on a small window: below `lg` there is no rail and the NOW bar offers no switch that
+//   · at every size down to the supported floor (the operator's "one click at EVERY size", 2026-11-20): from
+//     `md` it stands on the shell's side stage, the narrow column below xxl and the full stage from xxl, where
+//     the Conditions boards can be picked in its place;
+//   · never on a smaller window (`sm`, a pinned UI scale on a small screen): no rail and no NOW bar switch that
 //     would change nothing, while the ⊞ row keeps the choice and says why nothing appears;
 //   · never beside a view that is not an operating cockpit (Connect already is these boxes; Tempo's
 //     conversation fits its own two rails against the whole window);
@@ -14,6 +17,7 @@
 // DashRail.stopLine.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -46,6 +50,11 @@ function windowOf(w: number, h: number): void {
   Object.defineProperty(window, 'innerWidth', { value: w, configurable: true })
   Object.defineProperty(window, 'innerHeight', { value: h, configurable: true })
 }
+/** The UI scale pinned at 100 %: auto zoom never takes a window under `md`, a pin on a small screen does
+ *  (1024×768 at 100 % is 1024 effective px, `sm`; 1366×768 at 100 % is `md`). */
+function pinScale100(): void {
+  localStorage.setItem('nexus-ui-scale-mode', '100')
+}
 
 async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
   localStorage.setItem('nexus.workspace', area)
@@ -59,7 +68,8 @@ async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
 
 const railEl = () => document.querySelector<HTMLElement>('.dash-rail')
 const shellMarked = () => document.querySelector('.shell')?.hasAttribute('data-dash-rail') ?? false
-const nowSwitch = () => within(document.querySelector<HTMLElement>('.now-bar')!).queryByRole('button', { name: 'Dashboard' })
+// The Dashboard switch is the global bar's own, beside the NOW chips (it never folds away with them).
+const nowSwitch = () => within(document.querySelector<HTMLElement>('header.shell-bar')!).queryByRole('button', { name: 'Dashboard' })
 /** The visible cockpit's ⊞ Panels menu, opened. Hidden keep-alive cockpits are out of the a11y tree. */
 function openPanels(): HTMLElement {
   const buttons = screen.getAllByRole('button', { name: /^⊞ Panels/ }).filter((b) => !railEl()?.contains(b))
@@ -69,11 +79,7 @@ function openPanels(): HTMLElement {
 }
 /** ModeNav's button for a section, by its visible label. */
 function navTo(label: string): void {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, `no navigation button labelled ${label}`).toBeTruthy()
-  fireEvent.click(btn!)
+    pressNav(label)
 }
 
 beforeEach(() => {
@@ -165,7 +171,7 @@ describe('each cockpit keeps its own rail, and each starts from today’s', () =
     await act(async () => {})
     expect(railBoxes()).toEqual(['clock', 'selection', 'needed'])
     navTo('CW')
-    await waitFor(() => expect(document.querySelector('main.cw-cockpit')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('main.board-frame[data-frame="cw"]')).not.toBeNull())
     await waitFor(() => expect(railBoxes()).toEqual(['clock', 'spacewx', 'needed', 'getout']))
     cleanup()
     await mountOn('phone')
@@ -174,13 +180,122 @@ describe('each cockpit keeps its own rail, and each starts from today’s', () =
   })
 })
 
-describe('never on a small window', () => {
-  it('below lg: no rail, no NOW bar switch, and the ⊞ row keeps the choice and says why (a cockpit with no box columns)', async () => {
+describe('at every size down to the supported floor, on the side stage', () => {
+  const stage = () => document.querySelector<HTMLElement>('.shell > .shell-stage')
+  it('md (a 1366-class window): the narrow column, in the shell’s side stage after the cockpit', async () => {
     localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ rtty: true }))
     windowOf(1280, 800) // 85 % → 1506 effective px: md
     await mountOn('rtty')
     expect(document.documentElement.getAttribute('data-viewport')).toBe('md')
-    expect(railEl(), 'the rail rendered below lg').toBeNull()
+    await waitFor(() => expect(railEl(), 'no dashboard on a 1366-class window').not.toBeNull())
+    expect(railEl()!.parentElement, 'the rail is not on the side stage').toBe(stage())
+    expect(stage()!.dataset.stage).toBe('narrow')
+    expect(stage()!.hidden).toBe(false)
+    expect(document.querySelector('.shell')!.lastElementChild, 'the stage is not the shell’s last child').toBe(stage())
+    expect(shellMarked()).toBe(true)
+    expect(nowSwitch()?.getAttribute('aria-pressed')).toBe('true')
+    // The narrow column's head is the rail's: its title, its ⊞ and its ✕; no board choice below xxl.
+    expect(within(railEl()!).queryByRole('group', { name: 'Board on the side stage' })).toBeNull()
+    expect(within(railEl()!).getByRole('button', { name: /^⊞ Panels/ })).toBeTruthy()
+  })
+
+  it('shut, the stage is there and hidden: no room taken', async () => {
+    await mountOn('rtty')
+    expect(stage()?.hidden).toBe(true)
+    expect(railEl()).toBeNull()
+  })
+})
+
+describe('the full stage from xxl', () => {
+  const stage = () => document.querySelector<HTMLElement>('.shell > .shell-stage')
+  const boards = () => within(railEl()!).getByRole('group', { name: 'Board on the side stage' })
+  const pressed = () => within(boards()).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+  const resize = async (w: number, h: number) => {
+    windowOf(w, h)
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'))
+    })
+  }
+
+  it('the Dashboard first, then the Conditions boards in its place, remembered; below xxl the column shows the Dashboard', async () => {
+    localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ cw: true }))
+    windowOf(3440, 1440)
+    await mountOn('cw')
+    expect(document.documentElement.getAttribute('data-viewport')).toBe('xxl')
+    await waitFor(() => expect(railEl()).not.toBeNull())
+    expect(stage()!.dataset.stage).toBe('full')
+    expect(pressed()).toEqual(['Dashboard'])
+    expect(railEl()!.querySelectorAll('.dash-rail-col > .pane-frame')).toHaveLength(4)
+    fireEvent.click(within(boards()).getByRole('button', { name: 'Conditions' }))
+    await waitFor(() => expect(railEl()!.querySelector('.conditions-screen')).not.toBeNull())
+    expect(pressed()).toEqual(['Conditions'])
+    expect(railEl()!.querySelector('.dash-rail-col'), 'the Dashboard column stayed beside the Conditions board').toBeNull()
+    // A free board, and not the page's main: the cockpit's frame is the one <main> on screen.
+    const frame = railEl()!.querySelector<HTMLElement>('.conditions-screen .board-frame')!
+    expect(frame.dataset.frame).toBe('free')
+    expect(frame.tagName).toBe('DIV')
+    expect(railEl()!.querySelector('main'), 'a <main> on the stage').toBeNull()
+    expect(localStorage.getItem('nexus.stage.board')).toBe('conditions')
+    // The Conditions screen's own record is untouched by the stage.
+    expect(localStorage.getItem('nexus.conditions.boards'), 'the stage wrote the Conditions screen’s record').toBeNull()
+    // Below xxl the narrow column shows the Dashboard; the pick waits for a wide window.
+    await resize(1920, 1080)
+    await waitFor(() => expect(stage()!.dataset.stage).toBe('narrow'))
+    await waitFor(() => expect(railEl()!.querySelectorAll('.dash-rail-col > .pane-frame')).toHaveLength(4))
+    expect(railEl()!.querySelector('.conditions-screen')).toBeNull()
+    expect(localStorage.getItem('nexus.stage.board')).toBe('conditions')
+    await resize(3440, 1440)
+    await waitFor(() => expect(railEl()!.querySelector('.conditions-screen')).not.toBeNull())
+    cleanup()
+    await mountOn('cw')
+    await waitFor(() => expect(railEl()!.querySelector('.conditions-screen'), 'the pick did not survive a relaunch').not.toBeNull())
+  })
+
+  it('a width of its own, apart from the narrow column’s, fitted into the window on load', async () => {
+    localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ phone: true }))
+    localStorage.setItem('nexus.dashrail.width', '340')
+    windowOf(3440, 1440)
+    await mountOn('phone')
+    await waitFor(() => expect(railEl()).not.toBeNull())
+    // Unsized, the full stage is 32 % of the window.
+    await waitFor(() => expect(railEl()!.style.getPropertyValue('--dash-rail-w')).toBe(`${Math.round(3440 * 0.32)}px`))
+    await resize(1920, 1080)
+    await waitFor(() => expect(railEl()!.style.getPropertyValue('--dash-rail-w')).toBe('340px'))
+    cleanup()
+    // A stored width past half the window is fitted to half, and the stored value is kept.
+    localStorage.setItem('nexus.stage.width', '3000')
+    windowOf(3440, 1440)
+    await mountOn('phone')
+    await waitFor(() => expect(railEl()!.style.getPropertyValue('--dash-rail-w')).toBe('1720px'))
+    expect(localStorage.getItem('nexus.stage.width'), 'the fit rewrote the stored preference').toBe('3000')
+  })
+
+  it('a click on the stage’s Conditions board never selects a station app-wide', async () => {
+    localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ cw: true }))
+    localStorage.setItem('nexus.stage.board', 'conditions')
+    windowOf(3440, 1440)
+    await mountOn('cw')
+    await waitFor(() => expect(railEl()!.querySelector('.conditions-screen')).not.toBeNull())
+    const getout = await waitFor(() => {
+      const r = [...railEl()!.querySelectorAll<HTMLElement>('.conditions-screen *')].find((x) => x.childElementCount === 0 && x.textContent === 'K1ABC')
+      if (!r) throw new Error('no K1ABC row on the stage’s board')
+      return r
+    })
+    vi.mocked(api.selectPeer).mockClear()
+    fireEvent.click(getout)
+    await act(async () => {})
+    expect(api.selectPeer, 'a click on the stage selected a station app-wide').not.toHaveBeenCalled()
+  })
+})
+
+describe('never on a window under the supported floor', () => {
+  it('below md: no rail, no NOW bar switch, and the ⊞ row keeps the choice and says why (a cockpit with no box columns)', async () => {
+    localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ rtty: true }))
+    pinScale100()
+    windowOf(1024, 768) // pinned 100 % → 1024 effective px: sm
+    await mountOn('rtty')
+    expect(document.documentElement.getAttribute('data-viewport')).toBe('sm')
+    expect(railEl(), 'the rail rendered below md').toBeNull()
     expect(shellMarked()).toBe(false)
     expect(nowSwitch(), 'the NOW bar offers a switch that would change nothing').toBeNull()
     const menu = openPanels()
@@ -192,7 +307,7 @@ describe('never on a small window', () => {
 })
 
 describe('on a window too small for the rail, its boxes stand in the cockpit’s columns', () => {
-  // The operator's "They move into the columns" (2026-10-07): beside FT, Phone, CW and JS8, below `lg` the rail's
+  // The operator's "They move into the columns" (2026-10-07): beside Phone, CW and JS8 (not FT, a board frame), below `md` the rail's
   // boxes stand at the foot of the column the cockpit's own boxes stand in until placed, until the window is wide
   // enough again; the record is never rewritten by a width. Their picker is the rail's; they carry no ✕ (a slot
   // closed there could come back only from the rail's own ⊞, which a window this size does not show).
@@ -208,19 +323,21 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     })
   }
 
-  it('CW: at the foot of the leading column, with no ✕; the NOW bar and the ⊞ row say so; the rail comes back on a larger window and folds again', async () => {
+  it('CW: at the foot of its board’s boxes, with no ✕; the NOW bar and the ⊞ row say so; the rail comes back on a larger window and folds again', async () => {
     localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ cw: true }))
     localStorage.setItem('nexus.dashrail.config', JSON.stringify({ slots: SLOTS }))
-    windowOf(1280, 800)
+    pinScale100()
+    windowOf(1024, 768)
     await mountOn('cw')
-    expect(document.documentElement.getAttribute('data-viewport')).toBe('md')
-    expect(railEl(), 'the rail rendered below lg').toBeNull()
-    await waitFor(() => expect(foldedIn('main.cw-cockpit')).toEqual(['rail1:clock', 'rail2:spacewx', 'rail3:neededBoard', 'rail4:getout']))
-    const frames = [...document.querySelectorAll<HTMLElement>('main.cw-cockpit .pane-frame[data-pane^="rail"]')]
-    const lead = frames[0].closest('.cockpit-col')!
-    expect(lead, 'not in the leading column').toBe(document.querySelector('main.cw-cockpit .cockpit-panes > .cockpit-col'))
-    expect(frames.every((f) => f.parentElement === lead), 'the boxes are spread over the columns').toBe(true)
-    expect([...lead.children].slice(-4), 'not at the foot of the column').toEqual(frames)
+    expect(document.documentElement.getAttribute('data-viewport')).toBe('sm')
+    expect(railEl(), 'the rail rendered below md').toBeNull()
+    await waitFor(() => expect(foldedIn('main.board-frame[data-frame="cw"]')).toEqual(['rail1:clock', 'rail2:spacewx', 'rail3:neededBoard', 'rail4:getout']))
+    const frames = [...document.querySelectorAll<HTMLElement>('main.board-frame[data-frame="cw"] .pane-frame[data-pane^="rail"]')]
+    // CW stands in its board frame: the rail's boxes are at the foot of the board's boxes (the cockpitBoxes widget).
+    const lead = frames[0].closest('.radio-frame-boxes')!
+    expect(lead?.closest('[data-widget="cockpitBoxes"]'), 'not in the board’s boxes').not.toBeNull()
+    expect(frames.every((f) => f.parentElement === lead), 'the boxes are spread over the board').toBe(true)
+    expect([...lead.children].slice(-4), 'not at the foot of the boxes').toEqual(frames)
     for (const f of frames) expect(within(f).queryByRole('button', { name: /^Hide/ }), 'a folded box offers a ✕').toBeNull()
     expect(nowSwitch()?.getAttribute('aria-pressed'), 'the NOW bar does not offer the switch that moves them').toBe('true')
     const menu = openPanels()
@@ -230,42 +347,35 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     // A larger window: the rail stands beside the cockpit again, and the columns let them go.
     await resize(1366, 768)
     await waitFor(() => expect(railEl()).not.toBeNull())
-    expect(foldedIn('main.cw-cockpit')).toEqual([])
+    expect(foldedIn('main.board-frame[data-frame="cw"]')).toEqual([])
     expect([...railEl()!.querySelectorAll<HTMLElement>('.dash-rail-col > .pane-frame')].map((f) => f.dataset.pane)).toEqual(['clock', 'spacewx', 'needed', 'getout'])
-    await resize(1280, 800)
+    await resize(1024, 768)
     await waitFor(() => expect(railEl()).toBeNull())
-    expect(foldedIn('main.cw-cockpit')).toHaveLength(4)
+    expect(foldedIn('main.board-frame[data-frame="cw"]')).toHaveLength(4)
     expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!), 'a width rewrote the rail’s record').toEqual({ slots: SLOTS })
   })
 
-  it('FT: at the foot of the side rail, in FT’s arranged columns; turned off, FT draws today’s tree again', async () => {
+  it('FT: its board takes no boxes, so below md the rail stays hidden beside it and none of its boxes stands in FT’s board', async () => {
     localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ operate: true }))
     localStorage.setItem('nexus.dashrail.config', JSON.stringify({ slots: SLOTS }))
-    windowOf(1280, 800)
+    pinScale100()
+    windowOf(1024, 768)
     await mountOn('operate')
-    const lower = () => document.querySelector<HTMLElement>('.operate-host:not([hidden]) main.operate-cockpit .cockpit-lower')!
-    await waitFor(() => expect(foldedIn('.operate-host:not([hidden]) main.operate-cockpit')).toHaveLength(4))
-    expect(lower().hasAttribute('data-arranged')).toBe(true)
-    const side = lower().querySelector<HTMLElement>(':scope > aside.op-stack')!
-    expect(side, 'FT’s side rail is not drawn').not.toBeNull()
-    expect([...side.querySelectorAll<HTMLElement>(':scope > .pane-frame[data-pane^="rail"]')].map((f) => f.dataset.pane)).toEqual(['rail1', 'rail2', 'rail3', 'rail4'])
-    // A pick in a folded box is the rail's: its slot takes it.
-    const pick = side.querySelector<HTMLSelectElement>('.pane-frame[data-pane="rail2"] select.pane-pick')!
-    fireEvent.change(pick, { target: { value: 'bandTiles' } })
-    await act(async () => {})
-    expect(foldedIn('.operate-host:not([hidden]) main.operate-cockpit')[1]).toBe('rail2:bandTiles')
-    expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!).sections.operate.rail2).toBe('bandTiles')
-    // Off from the NOW bar: the boxes go, and with nothing else arranged FT is today's tree.
-    fireEvent.click(nowSwitch()!)
-    await act(async () => {})
-    expect(foldedIn('.operate-host:not([hidden]) main.operate-cockpit')).toEqual([])
-    expect(lower().hasAttribute('data-arranged')).toBe(false)
+    const FT = '.operate-host:not([hidden]) main.board-frame[data-frame="ft"]'
+    await waitFor(() => expect(document.querySelector(FT), 'the FT screen did not render').not.toBeNull())
+    expect(document.documentElement.getAttribute('data-viewport')).toBe('sm')
+    expect(railEl(), 'the rail rendered below md').toBeNull()
+    expect(foldedIn(FT), 'a rail box stands in FT’s board').toEqual([])
+    // A larger window: the rail stands beside FT again, its record as it was.
+    await resize(1366, 768)
+    await waitFor(() => expect(railEl()).not.toBeNull())
+    expect(JSON.parse(localStorage.getItem('nexus.dashrail.config')!), 'a width rewrote the rail’s record').toEqual({ slots: SLOTS })
   })
 
-  // FT draws today's tree while the rail stands beside it and its arranged columns while the rail's boxes stand in it, so
-  // crossing the line remounts FT's panes, once each way. What the operator set in them must be what they set, by value,
-  // on both sides — none of it the pane's default, or a reset would look the same.
-  describe('FT keeps what the operator set in its panes, each way across the line', () => {
+  // The stage coming and going beside FT changes the FT frame's width (FT's board takes none of its boxes). What the
+  // operator set in FT's panes must be what they set, by value, on both sides — none of it the pane's default, or a
+  // reset would look the same.
+  describe('FT keeps what the operator set in its panes, with the stage beside it and without', () => {
     const station = (call: string, snr: number, heardCount: number) => ({
       call, grid: 'EN52', snr, lastHeardSlot: 0, heardCount, presence: 'heard', worked: false,
     })
@@ -278,9 +388,8 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
       // Heard in this order, so Time (the default) reads K1AAA, W2BBB, N3CCC.
       recentDecodes: [decode('K1AAA', -20, 900), decode('W2BBB', -5, 1700), decode('N3CCC', -12, 1300)],
     }
-    const FT = '.operate-host:not([hidden]) main.operate-cockpit'
+    const FT = '.operate-host:not([hidden]) main.board-frame[data-frame="ft"]'
     const ft = () => document.querySelector<HTMLElement>(FT)!
-    const arranged = () => ft().querySelector('.cockpit-lower')!.hasAttribute('data-arranged')
     const firstWord = (el: Element) => el.getAttribute('aria-label')?.split(/[ ,]/)[0]
     // Band Activity is the full decode window; Rx Frequency is the compact one, with no sort.
     const bandSort = () => ft().querySelector<HTMLSelectElement>('.operate-decodes:not(.compact) .od-sort select')!
@@ -292,16 +401,15 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
     const stationsSearch = () => within(stations()).getByRole('searchbox', { name: 'Search stations' }) as HTMLInputElement
     const stationsRows = () =>
       within(stations()).queryAllByTitle(/^Double-click to work /).map((el) => el.getAttribute('title')!.replace('Double-click to work ', ''))
-    /** Across the line to 1280×800 and back to 1366×768, checking `seen()` against what the operator set at each stop. */
+    /** The stage shut and opened again from the global bar, checking `seen()` against what the operator set at each stop. */
     const across = async (seen: () => unknown, set: unknown) => {
-      await resize(1280, 800)
-      await waitFor(() => expect(foldedIn(FT)).toHaveLength(4))
-      expect(arranged(), 'below lg FT draws its arranged columns').toBe(true)
-      expect(seen(), 'below lg').toEqual(set)
-      await resize(1366, 768)
+      fireEvent.click(nowSwitch()!)
+      await waitFor(() => expect(railEl()).toBeNull())
+      expect(foldedIn(FT), 'with the stage shut').toEqual([])
+      expect(seen(), 'with the stage shut').toEqual(set)
+      fireEvent.click(nowSwitch()!)
       await waitFor(() => expect(railEl()).not.toBeNull())
-      expect(arranged(), 'beside the rail FT draws today’s tree').toBe(false)
-      expect(seen(), 'back beside the rail').toEqual(set)
+      expect(seen(), 'back beside the stage').toEqual(set)
     }
 
     // App takes its snapshot from each of these, and the area sync and the mode assert run on load.
@@ -321,7 +429,6 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
       localStorage.setItem('nexus.operateLayout', 'roster')
       await mountOn('operate')
       await waitFor(() => expect(railEl()).not.toBeNull())
-      expect(arranged()).toBe(false)
       await waitFor(() => expect(rosterRows()).toHaveLength(3))
       expect(rosterSort(), 'the Call Roster’s default').toBe('Need ▼')
       expect(bandSort().value, 'Band Activity’s default').toBe('time')
@@ -339,7 +446,6 @@ describe('on a window too small for the rail, its boxes stand in the cockpit’s
       localStorage.setItem('nexus.operateLayout', 'classic')
       await mountOn('operate')
       await waitFor(() => expect(railEl()).not.toBeNull())
-      expect(arranged()).toBe(false)
       await waitFor(() => expect(stationsRows()).toHaveLength(3))
       expect(stationsChip(), 'the Stations list’s default').toBe('All')
       fireEvent.change(bandSort(), { target: { value: 'freq' } })

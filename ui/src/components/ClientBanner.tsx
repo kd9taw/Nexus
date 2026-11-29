@@ -54,6 +54,7 @@ import {
 import { t } from '../i18n'
 import { lanReachLine } from '../remote-native/lanReach'
 import { heldLine } from '../features/txOnHeld'
+import { displayUtcDay } from '../features/dateFormat'
 
 /** How often the banner asks after the link while this computer drives a station. */
 export const CLIENT_STATUS_EVERY_MS = 500
@@ -346,7 +347,7 @@ export function ClientBanner() {
       {status.signingAgain
         ? <span className="client-banner-over">{t('client.banner.signingAgain')}</span>
         : status.signInBy != null && <span className="client-banner-over">
-          {t('client.banner.signInBy', { date: new Date(status.signInBy * 1000).toISOString().slice(0, 10) })}</span>}
+          {t('client.banner.signInBy', { date: displayUtcDay(new Date(status.signInBy * 1000)) })}</span>}
       {status.stillThere && <span className="client-banner-over">{t('client.banner.stillThere')}</span>}
       {(status.stillThere || idleEnded) && (
         <button type="button" className="client-banner-leave" onClick={() => void clientStillHere().catch(() => undefined)}>

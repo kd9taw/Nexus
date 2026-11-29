@@ -225,8 +225,8 @@ describe('#215 text size: the three picks resolve on the root', () => {
     }
   })
 
-  it('--fs-body / --fs-label / --fs-micro / --fs-title are the Normal size times the pick', () => {
-    const NORMAL = { '--fs-title': 18, '--fs-body': 14, '--fs-label': 12, '--fs-micro': 11 }
+  it('--fs-body / --fs-label / --fs-micro / --fs-feed / --fs-title are the Normal size times the pick', () => {
+    const NORMAL = { '--fs-title': 18, '--fs-body': 14, '--fs-label': 12, '--fs-micro': 12, '--fs-feed': 13 }
     for (const size of SIZES) {
       const { tokens, remPx } = context(size)
       for (const [name, base] of Object.entries(NORMAL)) {
@@ -358,7 +358,18 @@ describe('#215 text size: EVERY font size in the sheet scales with the pick', ()
     // someone put it on an SVG <text>, and it should be read before it is accepted.
     expect([...SVG_TEXT_CLASSES].sort()).toEqual([
       'rose-label',
-      'rotor-cardinal',
+      // The Phone/CW radio widgets' faces (features/widgets/radio): the compass dial's and the needle
+      // face's labels, in the drawing's own units, scaled with the face.
+      'rw-compass-az',
+      'rw-compass-card',
+      'rw-compass-label',
+      'rw-compass-num',
+      'rw-compass-sub',
+      'rw-needle-peaktext',
+      'rw-needle-po',
+      'rw-needle-reading',
+      'rw-needle-s',
+      'rw-needle-scale',
       'sat-dome-compass',
       'sat-dome-rimtag-line',
       'sat-dome-ringlabel',
@@ -367,6 +378,8 @@ describe('#215 text size: EVERY font size in the sheet scales with the pick', ()
       'sat-pb-label',
       'sat-pb-shift',
       'sat-pb-ticklabel',
+      // The Next pass box's sky plot (components/prop/SatNextPane): its north mark, in the plot's own units.
+      'satnext-compass',
       'txmeters-pane-label',
       'txmeters-pane-scale',
       'txmeters-pane-value',

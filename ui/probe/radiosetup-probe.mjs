@@ -3,7 +3,7 @@
 //
 // The probe serves the REAL app with the app's own Vite config and src/api.ts swapped for
 // probe/radiosetup-api.ts: the radio switch probe's three-radio station. At the representative
-// screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark theme, it reaches Settings ▸ Radio ▸ Radios the way an operator does after a
+// screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in the dark theme, it reaches Settings ▸ Radio ▸ Radios the way an operator does after a
 // switch (the notice's Why?), presses "Set up radios…", and on EVERY step of the setup asserts:
 //   1. the dialog is inside the window and nothing in it or the page scrolls sideways (the band grid
 //      included: three radios fit);
@@ -21,14 +21,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, metrics } from './sizes.mjs'
+import { SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'radiosetup-api.ts')
 // Served under a name with no file behind it, beside the source, as the waterfalls probe does.
 const STUB_API = join(UI, 'probe', '__radiosetup-api.ts')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const HELPERS = `
@@ -159,7 +159,7 @@ async function run(size, control) {
     await call('Emulation.setDeviceMetricsOverride', metrics(size))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); 1`)
     // The first-run wizard is marked seen: this is a station that has been set up.
     await call('Page.navigate', { url: `${origin}/#operate` })
     // The app has drawn and read the settings once the radio switcher lists the three radios.

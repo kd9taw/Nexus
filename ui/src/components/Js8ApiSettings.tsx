@@ -1,5 +1,5 @@
 /**
- * Settings ▸ Digital ▸ JS8 ▸ JS8Call API: JS8Call's API for other programs on THIS computer, two
+ * Settings ▸ JS8 ▸ JS8Call API: JS8Call's API for other programs on THIS computer, two
  * switches and their ports, and each side's "Accept requests", with JS8Call's own defaults (all
  * off; TCP 2442, UDP 2242).
  *

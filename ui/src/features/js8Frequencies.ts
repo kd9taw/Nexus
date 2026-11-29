@@ -1,5 +1,5 @@
 // JS8 frequencies, the band schedule and the decode filter: the pure halves of their editors
-// (Settings ▸ Digital ▸ JS8, and the JS8 cockpit's waterfall controls). JS8Call 3.0.3 keeps
+// (Settings ▸ JS8, and the JS8 cockpit's waterfall controls). JS8Call 3.0.3 keeps
 // the same three in its Settings ▸ Frequencies tab and its waterfall controls.
 import type { Js8Filter, Js8Freq, Js8Hop } from '../types'
 

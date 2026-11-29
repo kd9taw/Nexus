@@ -3,8 +3,8 @@
 //
 // The probe serves src/probe/contestsetup.tsx (the real `ContestSetupWizard`, the station answered at the
 // IPC bridge: every shipped contest on the pick list plus three of the operator's own, one with a long
-// name) with the app's own Vite config, in the dark theme at the app's 100 %, at the floor (1366×768 at
-// 175 %, a 780×438 window), 1366×768 and 2560×1440 (probe/sizes.mjs). On the pick step and on EVERY step
+// name) with the app's own Vite config, in the dark theme at the app's 100 %, at 1366×768 at
+// 175 % (a 780×438 window, under the comfort floor), 1366×768 and 2560×1440 (probe/sizes.mjs). On the pick step and on EVERY step
 // of the builder (Basics; Exchange with the RTTY Roundup question, then with five fields; Rules; Check
 // with a wide Cabrillo line) it asserts:
 //   1. the dialog is inside the window, and nothing in it or the page scrolls sideways;
@@ -18,8 +18,8 @@
 //      every enabled control, focused from the top and then scrolled to with block 'nearest', stops
 //      clear of the pinned buttons (the dialog's scroll-padding-bottom).
 // THE CONTROLS, run at every size: a 2400 px unbreakable line planted in the dialog's heading must be
-// seen to overflow; at the floor, the dialog without its scroll padding must leave a focused control
-// under the buttons; and at the floor the step buttons un-pinned (`position: static`) must leave Next
+// seen to overflow; at 1366×768 at 175 %, the dialog without its scroll padding must leave a focused control
+// under the buttons; and there the step buttons un-pinned (`position: static`) must leave Next
 // OFF screen on the pick step. If a control is not caught, the check cannot fail and the probe says so.
 //
 // CONTESTSETUP_PICK_ONLY=1 measures the pick step alone, for a tree with no builder (the two-sided run
@@ -32,10 +32,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, LAPTOP, QHD, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, LAPTOP, QHD, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = [FLOOR, LAPTOP, QHD]
+const SIZES = [BELOW_FLOOR, LAPTOP, QHD]
 const PICK_ONLY = process.env.CONTESTSETUP_PICK_ONLY === '1'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -291,7 +291,7 @@ try {
       console.error(`contestsetup-probe: CONTROL FAILED at ${tag} — a planted overflow was not seen; the check cannot fail`)
       code = code || 1
     }
-    if (size === FLOOR && !PICK_ONLY) {
+    if (size === BELOW_FLOOR && !PICK_ONLY) {
       const bare = await run(size, 'unpadded')
       const f = bare.focus?.[0]
       console.log(`contestsetup-probe: CONTROL unpadded ${tag}: ${JSON.stringify(f)}`)
@@ -300,7 +300,7 @@ try {
         code = code || 1
       }
     }
-    if (size === FLOOR) {
+    if (size === BELOW_FLOOR) {
       const loose = await run(size, 'unpinned')
       const pick = loose.steps?.[0]
       console.log(`contestsetup-probe: CONTROL unpinned ${tag}: ${JSON.stringify(pick)}`)

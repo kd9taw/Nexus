@@ -11,7 +11,8 @@
 // (App.contestScreenPopOut.test.tsx).
 //
 // AT THE WIRE, IN THE REAL APP: the real `./api` under a recording bridge, the real Operate cockpit with its
-// stored panel record, and Tauri's event bridge, which is what says a window is gone.
+// stored panel record, and Tauri's event bridge, which is what says a window is gone. The FT screen stands in
+// its board frame, the waterfall a widget in its head that the cockpit hands the record and the two moves.
 //   · The window's close brings the waterfall back with its flag still set (no `beforeunload`, no `storage`
 //     event), and the record says docked.
 //   · Another window's close leaves it out.
@@ -161,7 +162,7 @@ const storedWaterfall = (): string | undefined =>
 const operateHost = (): HTMLElement => document.querySelector<HTMLElement>('.operate-host')!
 /** The docked waterfall's ⧉, by its title: four buttons in the waterfall's header share its class. */
 const dockedWaterfall = () =>
-  [...operateHost().querySelectorAll<HTMLButtonElement>('.cockpit-waterfall button')].find((b) => b.title === t('waterfall.popOut.title')) ??
+  [...operateHost().querySelectorAll<HTMLButtonElement>('[data-widget="waterfall"] .waterfall-wrap button')].find((b) => b.title === t('waterfall.popOut.title')) ??
   null
 const redockBar = () => operateHost().querySelector<HTMLButtonElement>('.wf-redock')
 
@@ -171,7 +172,7 @@ async function mountOn(view: string): Promise<void> {
   window.location.hash = `#${view}`
   render(<App />)
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), { timeout: 15_000 })
-  await waitFor(() => expect(document.querySelector('.operate-host .cockpit-body'), 'control: the Operate cockpit is mounted').toBeTruthy(), {
+  await waitFor(() => expect(document.querySelector('.operate-host main.board-frame[data-frame="ft"]'), 'control: the Operate cockpit is mounted').toBeTruthy(), {
     timeout: 15_000,
   })
 }
@@ -224,9 +225,9 @@ describe('the torn-off waterfall comes back when its window closes', () => {
     localStorage.setItem(OPERATE_RECORD, JSON.stringify({ v: 1, state: { waterfall: 'removed' }, share: {} }))
     localStorage.setItem(WATERFALL_DETACHED_KEY, '1')
     await mountOn('operate')
-    expect(operateHost().querySelector('.cockpit-waterfall'), 'control: the waterfall starts removed').toBeNull()
+    expect(operateHost().querySelector('[data-widget="waterfall"] .waterfall-wrap'), 'control: the waterfall starts removed').toBeNull()
     await windowDestroyed('panel-waterfall')
-    expect(operateHost().querySelector('.cockpit-waterfall'), 'the window’s close brought back a removed waterfall').toBeNull()
+    expect(operateHost().querySelector('[data-widget="waterfall"] .waterfall-wrap'), 'the window’s close brought back a removed waterfall').toBeNull()
     expect(redockBar()).toBeNull()
     expect(storedWaterfall()).toBe('removed')
   })

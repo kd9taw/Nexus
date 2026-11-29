@@ -8,9 +8,9 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/toastcorner-api.ts. For each screen (FT, Phone, CW, PSK: the docks and strips the corners meet), at the ends of
-// the screens (probe/sizes.mjs: the floor, 1366×768 at 175 %; 1920×1080; 4K at 200 %; a page per corner per screen is this probe's
-// cost, so not the whole representative set), and Phone and CW again at the app's pinned 65 % and 175 % zooms on 1366×768 and
-// 1920×1080 and at 175 % on 900×600 (xs), in each of the four corners, with a burst of nine (its newest toast stands where a lone
+// the screens (probe/sizes.mjs: BELOW_FLOOR, 1366×768 at 175 %; 1920×1080; 4K at 200 %; a page per corner per screen is this probe's
+// cost, so not the whole representative set), and Phone and CW again at the app's pinned 65 % on 1366×768 and 1920×1080, at
+// the effective windows of 175 % on 1366×768, 1920×1080 and 900×600 (xs) at 100 %, and at 175 % on 2560×1440, in each of the four corners, with a burst of nine (its newest toast stands where a lone
 // toast would, so the burst covers the one-toast case too; PROBE_BURSTS=1,9 runs both), it pushes the
 // toasts through the real toast bus and asserts:
 //   1. NO TOAST COVERS A TRANSMIT CONTROL: no toast's box (inside the column's box) meets any button of the
@@ -18,7 +18,7 @@
 //      cluster, any Stop button);
 //   2. the column is inside the window, stands in the corner chosen, and is never shorter than one toast.
 // Then the first visits: FT with a burst of twenty up, switched to PSK and to JTTY, in each corner at each size.
-// Then THE FOLDED DOCK: RTTY at 900×600 and 700×800 and JTTY at 1280×720, all at 175 %, where the dock folds
+// Then THE FOLDED DOCK: RTTY at 900×600 and 700×800 and JTTY at 900×600, all at 175 % (drawn at their effective windows), where the dock folds
 // (cockpit-panes.css `.cockpit-txdock[data-fold='on']`: the dock has no box and only its keep row — Send, PTT,
 // Esc/Stop and the TX latch — stays parked at the foot). One LARGE sticky notice with a long action label, in each
 // corner: check 1 holds for the keep row's buttons too, and a page whose dock did not fold is a red (the case
@@ -38,14 +38,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, LAPTOP, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'toastcorner-api.ts')
 // Served under a name with no file behind it, beside the source, as the other desktop probes do.
 const STUB_API = join(UI, 'probe', '__toastcorner-api.ts')
-const SIZES = [FLOOR, FHD, UHD_200]
+const SIZES = [BELOW_FLOOR, FHD, UHD_200]
 const SCREENS = ['operate', 'phone', 'cw', 'psk']
 const CORNERS = ['bottom-right', 'bottom-left', 'top-right', 'top-left']
 const BURSTS = (process.env.PROBE_BURSTS ?? '9').split(',').map(Number)
@@ -53,9 +53,11 @@ const BURSTS = (process.env.PROBE_BURSTS ?? '9').split(',').map(Number)
 // corner meets (Phone's PTT, CW's Send): the column's room is window px divided by the zoom, and a wrong
 // division is exactly a toast on PTT at 65 %. PROBE_SET=base, =zoom or =switch runs one part (a loaded
 // box's foreground budget); =fold runs the folded-dock pages alone. Unset, all four.
-// xs: 900×600 (the shell's own minimum window, off the matrix) at the app's 175 % is 514×343 effective — the
-// row that keeps the xs layout here; 1366×768 at 175 % is 780 px, sm.
-const ZOOMED = [[LAPTOP, '65'], [FHD, '65'], [LAPTOP, '175'], [FHD, '175'], [offMatrix(900, 600), '175']]
+// The app's own 175 % now stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`: 100 % on 1366×768 and
+// 900×600, 125 % on 1920×1080), so those rows are drawn at their EFFECTIVE windows at the app's 100 %: 1366×768 at 175 %
+// is 780×438 (sm), 1920×1080 at 175 % is 1097×617, and 900×600 at 175 % is 514×342 — the row that keeps the xs layout
+// here. 2560×1440 at 175 % keeps one real zoom above 100 %, where the ceiling still allows it.
+const ZOOMED = [[LAPTOP, '65'], [FHD, '65'], [offMatrix(780, 438), '100'], [offMatrix(1097, 617), '100'], [offMatrix(514, 342), '100'], [QHD, '175']]
 const SET = process.env.PROBE_SET ?? 'all'
 const PAGES = [
   ...(SET === 'all' || SET === 'base' ? SIZES.map((size) => [size, 'auto', SCREENS]) : []),
@@ -65,8 +67,12 @@ const PAGES = [
 // The fourth field, where there is one, is RTTY's state over the stub's idle one: an auto QSO calling CQ, so the
 // sequencer's Abort (a stop control in a dock row OUTSIDE the keep row) is drawn and scrolls with the panes.
 const AUTO_QSO = { auto: true, seqState: 'calling_cq' }
-const FOLDED = [['rtty', offMatrix(900, 600), '175'], ['rtty', offMatrix(700, 800), '175'], ['jtty', offMatrix(1280, 720), '175'],
-  ['rtty', offMatrix(900, 600), '175', AUTO_QSO], ['rtty', offMatrix(700, 800), '175', AUTO_QSO]]
+// Each at its EFFECTIVE window at the app's 100 % (the app's own 175 % stops at the comfort-floor ceiling on these
+// windows): 900×600 at 175 % is 514×342, 700×800 at 175 % is 400×457. JTTY at 514×342: under the shell's two bars JTTY's
+// dock fits whole at 1280×720 at 175 % (strip 38 + dock 216 + 2em of room in a 291 px scrollport) and rightly does not
+// fold there, so its folded case is held where it folds.
+const FOLDED = [['rtty', offMatrix(514, 342), '100'], ['rtty', offMatrix(400, 457), '100'], ['jtty', offMatrix(514, 342), '100'],
+  ['rtty', offMatrix(514, 342), '100', AUTO_QSO], ['rtty', offMatrix(400, 457), '100', AUTO_QSO]]
 // A notice as large as the app raises: a sentence that wraps over several lines and a long action label.
 const BIG_MESSAGE =
   'The radio stopped answering CAT on COM7 at 9600 baud. Nexus tried the other speeds and the second port and got no reply, so the dial and the band shown here may be stale until it answers again.'
@@ -96,7 +102,7 @@ const MEASURE = (n, control, then = null, big = false) => `(async () => {
     ? `T.pushToast(${JSON.stringify(BIG_MESSAGE)}, 'error', 0, { action: () => {}, actionLabel: ${JSON.stringify(BIG_LABEL)} })`
     : `T.pushToast('Toast ' + i + ': W1AW is calling you on 20m at -05 dB', 'info', 0, { action: () => {}, actionLabel: 'Work' })`}
   await new Promise((r) => setTimeout(r, 900))
-  ${then ? `const go = [...document.querySelectorAll('.mode-btn')].find((b) => b.textContent.trim() === ${JSON.stringify(then)})
+  ${then ? `const go = [...document.querySelectorAll('.shell-sections > .shell-section')].find((b) => b.textContent.trim() === ${JSON.stringify(then)})
   if (!go) return { error: 'no ${then} mode button' }
   go.click()
   await new Promise((r) => setTimeout(r, 1500))` : ''}
@@ -222,6 +228,8 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       'nexus.features.v1': FEATURES,
       'tempo-theme': 'dark',
       'nexus.features.wizardSeen': '1',
+      // …and has read the "what moved" guide: no dialog over the screens under test.
+      'nexus.shell.movedSeen': '1',
       'probe.settings': JSON.stringify({ popupCorner: corner }),
       'nexus-ui-scale-mode': scale,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),

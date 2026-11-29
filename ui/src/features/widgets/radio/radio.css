@@ -1,0 +1,495 @@
+/* THE PHONE/CW RADIO WIDGETS (features/widgets/radio): the needle face, the bar stack, the filter shape,
+   the band-plan bar, the band buttons and the compass dial.
+
+   RULES THIS SHEET KEEPS
+   · A WIDGET NEVER SIZES ITSELF. Each fills the width its cell gives it and is its content's height; no
+     height, no window unit, no size-based @media here. Structural size lives in cockpit-panes.css.
+   · COLOUR ONLY WHERE IT MEANS SOMETHING. Tracks, rails, faces, ticks and labels are neutral tokens. The
+     meaning colours are set inline from the zone rules (meterZones) or by data attributes below:
+     a bar's zone, a band's forecast, the band plan's categories (--plan-*), the transmit caret.
+   · Every token used here exists in both themes. */
+
+/* ── The bar stack ─────────────────────────────────────────────────────────────────────────── */
+.rw-bars {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 0.6em;
+  row-gap: 0.15em;
+  align-items: end;
+  font-size: var(--fs-label, 12px);
+  min-width: 0;
+}
+.rw-bar-row {
+  display: contents;
+}
+.rw-bar-name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text-dim);
+  line-height: 1.6;
+}
+.rw-bar-track {
+  position: relative;
+  display: block;
+  min-width: 0;
+  height: 1.8em;
+}
+.rw-bar-scale {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1em;
+  font-family: var(--font-mono);
+  font-size: 1em;
+  line-height: 1;
+  color: var(--text-faint);
+}
+.rw-bar-mark {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.rw-bar-mark:first-child {
+  transform: none;
+}
+.rw-bar-mark:last-child {
+  transform: translateX(-100%);
+}
+/* The track: a neutral rail. An empty bar is this and nothing else. */
+.rw-bar-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.15em;
+  height: 0.55em;
+  border-radius: 2px;
+  background: var(--bg-elev-2);
+  overflow: hidden;
+}
+/* The fill: neutral unless the zone rule colours it inline. */
+.rw-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background-color: var(--text-dim);
+}
+.rw-bar-value {
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+  text-align: right;
+  min-width: 4.5em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.rw-bar-row[data-off] > * {
+  opacity: 0.45;
+}
+
+/* ── The needle face ───────────────────────────────────────────────────────────────────────── */
+.rw-needle {
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 4px);
+}
+.rw-needle svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* The PO arc with no set power to judge against: a neutral arc. */
+.rw-needle-arc[data-scale='po']:not([data-zoned]) {
+  stroke: var(--border);
+}
+.rw-needle-tick {
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+}
+.rw-needle-s {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--text);
+}
+.rw-needle-po,
+.rw-needle-scale,
+.rw-needle-peaktext {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  fill: var(--text-faint);
+}
+.rw-needle-hand {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.rw-needle-peak {
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+.rw-needle-reading {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  fill: var(--text);
+}
+/* On the air the reading is the transmit red: it means "transmitting". */
+.rw-needle[data-on-air] .rw-needle-reading {
+  fill: var(--tx);
+}
+
+/* ── The filter shape ──────────────────────────────────────────────────────────────────────── */
+.rw-filter {
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 4px);
+}
+.rw-filter svg {
+  display: block;
+  width: 100%;
+  height: 4em;
+}
+.rw-filter-pass {
+  fill: var(--bg-elev-2);
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.rw-filter-centre {
+  stroke: var(--text-faint);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+/* The notch is a position on the passband, not a state: full ink, no colour. */
+.rw-filter-notch {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+/* ── The band-plan bar ─────────────────────────────────────────────────────────────────────── */
+.rw-plan {
+  position: relative;
+  min-width: 0;
+  padding-top: 0.25em;
+  font-size: var(--fs-label, 12px);
+}
+.rw-plan-segs {
+  position: relative;
+  height: 1.4em;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+}
+.rw-plan-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  font-family: var(--font-sans);
+  font-size: 1em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  color: var(--plan-ink);
+}
+/* The name rides above the hatching, so a segment you may not transmit on still says what it is. */
+.rw-plan-name {
+  position: relative;
+  z-index: 1;
+  padding: 0 0.35em;
+  background: inherit;
+}
+.rw-plan-seg[data-kind='cw'] {
+  background: var(--plan-cw);
+}
+.rw-plan-seg[data-kind='data'] {
+  background: var(--plan-data);
+}
+.rw-plan-seg[data-kind='phone'] {
+  background: var(--plan-phone);
+}
+/* Not yours to transmit on in this mode: hatching over whatever lies beneath. Each stripe is two inks,
+   the plan's dark ink and the theme's text, so it shows over the light tints and over the bare track. */
+.rw-plan-hatch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, var(--plan-ink) 0 1.5px, var(--text) 1.5px 3px, transparent 3px 7px);
+}
+.rw-plan-caret {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 1.9em;
+  margin-left: -1px;
+  background: var(--readout, var(--text));
+}
+/* The transmit caret in split: the transmit red, because that is where you will transmit. */
+.rw-plan-caret[data-tx] {
+  background: var(--tx);
+}
+.rw-plan-ticks {
+  position: relative;
+  height: 1.3em;
+  margin-top: 0.2em;
+  font-family: var(--font-mono);
+  font-size: 1em;
+  color: var(--text-faint);
+}
+
+/* ── The band buttons ──────────────────────────────────────────────────────────────────────── */
+.rw-bands {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3em;
+  min-width: 0;
+}
+.rw-band {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  font: inherit;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  padding: 0 0.3em;
+}
+/* The forecast tint: green open, amber fair, neutral grey closed, an untinted dashed outline for no
+   data. Never red. The word rides on the title, so the tint is never the only carrier. */
+.rw-band[data-cond='open'] {
+  background: color-mix(in srgb, var(--band-open) 32%, var(--bg-elev));
+}
+.rw-band[data-cond='marginal'] {
+  background: color-mix(in srgb, var(--band-marginal) 30%, var(--bg-elev));
+}
+.rw-band[data-cond='closed'] {
+  background: var(--bg-elev-2);
+  color: var(--text-faint);
+}
+.rw-band[data-cond='unknown'] {
+  background: transparent;
+  border-style: dashed;
+}
+/* The band you are on: THE WHOLE BUTTON is the selection's, so it is found at a glance among twelve tinted cells (a
+   line along the foot was lost against the tints). An accent-tinted fill inside a full accent ring (the edge and an
+   inset ring: a shape, so it never rests on hue alone and costs no size), bold full ink. The accent is selection
+   and nothing else; the forecast for this band stays in its title and its spoken words. Over every tint: the same
+   weight as the tints' rules and later in the sheet. */
+.rw-band[aria-current='true'] {
+  color: var(--text);
+  font-weight: 800;
+  background: color-mix(in srgb, var(--accent) 35%, var(--bg-elev));
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ── The compass dial ──────────────────────────────────────────────────────────────────────── */
+.rw-plan-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.rw-plan-tick:first-child {
+  transform: none;
+}
+.rw-plan-tick:last-child {
+  transform: translateX(-100%);
+}
+
+.rw-compass {
+  min-width: 0;
+}
+.rw-compass-caption {
+  font-size: var(--fs-micro, 11px);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.rw-compass svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.rw-compass-face {
+  fill: var(--bg);
+  stroke: var(--border);
+}
+.rw-compass-hub {
+  fill: var(--panel);
+  stroke: var(--border);
+}
+.rw-compass-tick {
+  stroke: var(--text-faint);
+}
+.rw-compass-tick[data-major] {
+  stroke: var(--text-dim);
+}
+.rw-compass-num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  fill: var(--text-dim);
+}
+.rw-compass-card {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 700;
+  fill: var(--text);
+}
+/* The live heading: the readout colour, as the dial's frequency caret. */
+.rw-compass-needle {
+  stroke: var(--readout, var(--text));
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.rw-compass-beam {
+  fill: color-mix(in srgb, var(--readout, var(--text)) 18%, transparent);
+  stroke: color-mix(in srgb, var(--readout, var(--text)) 45%, transparent);
+}
+/* A heading that is the last one read, not a live one: dimmed, as the rotor pane dims its stale readings. */
+.rw-compass[data-stale] .rw-compass-needle,
+.rw-compass[data-stale] .rw-compass-beam,
+.rw-compass[data-stale] .rw-compass-az {
+  opacity: 0.45;
+}
+/* Where the rotator was commanded and is still on its way to: pending, so amber, and dashed. */
+.rw-compass-commanded {
+  stroke: var(--alert-warning);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+/* The station's bearing as a line from the hub: under the needles, quiet ink, dotted. */
+.rw-compass-station {
+  stroke: var(--text-dim);
+  stroke-width: 1.5;
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+/* The target: where the antenna is going, a pending state. */
+.rw-compass-target {
+  fill: var(--alert-warning);
+}
+.rw-compass-path {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.rw-compass-path[data-path='lp'] {
+  stroke: var(--text-dim);
+  stroke-dasharray: 5 4;
+}
+/* The target's call and bearing, and the path marks, printed on the face over a halo of the face. */
+.rw-compass-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  fill: var(--text-dim);
+  stroke: var(--bg);
+  stroke-width: 4px;
+  paint-order: stroke;
+}
+.rw-compass-label[data-for='sp'] {
+  fill: var(--text);
+}
+.rw-compass-label[data-for='target'] {
+  fill: var(--alert-warning);
+}
+.rw-compass-az {
+  font-family: var(--font-mono);
+  font-size: 25px;
+  font-weight: 600;
+  fill: var(--text);
+}
+.rw-compass-sub {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  fill: var(--text-faint);
+}
+.rw-compass-reads {
+  display: grid;
+  /* Four in a row where four fit at 8em each, else two: never three and one. The 999 multiplier flips
+     the clamp between its quarter and its half at that width (no size-based @media). */
+  grid-template-columns: repeat(auto-fit, minmax(clamp(calc((100% - 1.2em) / 4), calc((33.2em - 100%) * 999), calc((100% - 0.4em) / 2)), 1fr));
+  gap: 0.4em;
+  margin-top: 0.4em;
+  font-size: var(--fs-label, 12px);
+}
+.rw-compass-read {
+  min-width: 0;
+  padding: 0.3em 0.5em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg);
+}
+.rw-compass-read dt {
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rw-compass-read dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rw-compass-read[data-target] dd {
+  color: var(--alert-warning);
+}
+
+/* The compact face: the same rose at a strip's size, in its host's text colour (it is a readout there,
+   beside the azimuth in words). Strokes keep their pixel width at any size. */
+.rw-compass-compact {
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: middle;
+}
+.rw-compass-compact .rw-compass-face {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.35;
+}
+.rw-compass-compact .rw-compass-beam {
+  fill: currentColor;
+  fill-opacity: 0.18;
+  stroke: none;
+}
+.rw-compass-compact .rw-compass-tick {
+  stroke: currentColor;
+  stroke-opacity: 0.45;
+  stroke-width: 0.8px;
+}
+.rw-compass-compact .rw-compass-tick[data-major] {
+  stroke-width: 1.2px;
+}
+.rw-compass-compact .rw-compass-tick[data-north] {
+  stroke-opacity: 0.9;
+}
+.rw-compass-compact .rw-compass-needle {
+  stroke: currentColor;
+  stroke-width: 1.6px;
+}
+.rw-compass-compact .rw-compass-hub {
+  fill: currentColor;
+  stroke: none;
+}
+.rw-compass-compact * {
+  vector-effect: non-scaling-stroke;
+}

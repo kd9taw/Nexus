@@ -11,7 +11,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { AppSnapshot, BandChannel, KeyboardMacroProfile, RttyState, Settings } from '../types'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { RTTY_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalMeters, DigitalStrip } from './DigitalStrip'
+import { KeyboardTxLine } from './KeyboardTxLine'
+import { DockLog, KeyboardDock } from './KeyboardDock'
+import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import type { ModeClass } from '../neededFilters'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters } from './TxMeters'
@@ -142,6 +155,9 @@ interface Props {
   onOpenSettings?: (target: string) => void
   /** Enter Sends Message's switch for this cockpit (App, from Settings). Absent on the hosted page. */
   esmSetting?: EsmSetting
+  /** Draw RTTY in its board frame (the main window's screen): the board's head and canvas, the cockpit's own strip and
+   *  dock round them. Absent: the cockpit as it always was (the pop-out, the hosted page, the tests that mount it). */
+  framed?: boolean
 }
 
 /** This cockpit's INVARIANT vocabulary — the words that are the mode's own technical
@@ -156,15 +172,27 @@ const RTTY_WF_SPEED_KEY = 'nexus.rtty.waterfall.speed'
 const DEFAULT_TONES = '45.45 · 170 Hz'
 const RX_PLATE = 'RX ▼'
 const TX_PLATE = 'TX ▲'
-/** The TX line's plate before anything has gone out this session — the direction token
- *  without the on-air arrow. */
-const TX_IDLE = 'TX'
-/** How the TX line draws an on-air line break: RTTY's CR LF take air time (every over opens
- *  and closes with them unless Settings ▸ RTTY says otherwise), so a one-line field has to show
- *  where they are. The transcript above is pre-wrap and shows them as the line break they are. LF is drawn as this
- *  glyph and the CR that travels with it as nothing. */
-const LINE_BREAK = '↵'
 const CQ = 'CQ'
+/** The board widget each of RTTY's ⊞ Panels ids shows (the panel record keeps the cockpit's own ids). */
+const RTTY_WIDGET_OF: Readonly<Record<RttyPanelId, string>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  tuning: 'rttyTuning',
+  stream: 'rttyStream',
+  recent: 'recent',
+  stats: 'stats',
+}
+/** RTTY's Spots pane in its frame: the spots on the radio's band a keyboard operator works, a skimmer's RTTY decode
+ *  ('RTTY') and a human spot in a data segment, which names only its class ('Digital'); the board filters on
+ *  `submode ?? mode`, so a skimmer's FT8 decode does not show. Its own copy of the board's session filters; its chips
+ *  widen it. */
+const RTTY_SPOTS_SCOPE = 'rtty'
+const RTTY_SPOT_MODES: readonly string[] = ['RTTY', 'Digital']
+/** RTTY's Needed pane's own filter record, and what it opens on while that record is empty: the digital needs. */
+const RTTY_NEEDED_FILTERS = 'nexus.rtty.neededFilters'
+const RTTY_NEEDED_MODES: readonly ModeClass[] = ['Digital']
+/** Where RTTY's head heights are kept, per window. */
+const RTTY_HEAD_FILL_KEY = 'nexus.rtty.headFill'
 /** The grow a share of 1 stands for in the transcript | log strip pair (layout L6): the mean of
  *  their stock weights, 1 and 1.5. */
 const STREAM_LOG_SPLIT = 1.25
@@ -246,84 +274,6 @@ function seqLabel(s: string): string {
   }
 }
 
-/** One keyed character as the TX line draws it — see `LINE_BREAK`. */
-const txGlyph = (c: string) => (c === '\n' ? LINE_BREAK : c === '\r' ? '' : c)
-
-/** How many already-keyed characters the TX line keeps in front of the keying point: the recent
- *  past of the over, enough to read the call and exchange just sent. The transcript holds all
- *  of it. */
-const TX_LINE_KEYED_TAIL = 32
-
-/**
- * THE TX LINE (#379) — "the field that shows what I'm transmitting", at the bottom of the
- * cockpit: the over going out now, or the last one, and how much of it has gone. The report
- * came from a CQ WW RTTY weekend: F-key overs keyed with nothing on screen saying what they
- * said, which is the uncertainty an unanswered call leaves.
- *
- * WHAT IT SHOWS, all of it the engine's (`txText` / `txKeyed` / `txCut`, advanced by the radio
- * loop as each stop bit goes out): the keyed part underlined, whatever is still to go after it
- * — the rest of the over, then continuous TX's type-ahead or queued overs — and, when an over
- * was stopped, what never went out struck through. Underline and strike carry the fact; colour
- * only repeats it. The keyed part is its recent tail (`TX_LINE_KEYED_TAIL`); the rest ellipsizes
- * at the end of the line.
- *
- * ⚠️ NOT A CONTROL. It starts nothing and stops nothing, has no ⊞ id, and sits in the compose
- * row beside the field — sharing a row that is already there, so the dock is no taller.
- * Continuous-TX typing still goes through the compose field alone.
- */
-function RttyTxLine({ rtty }: { rtty: RttyState | null }) {
-  const chars = Array.from(rtty?.txText ?? '')
-  const keyed = Math.min(Math.max(rtty?.txKeyed ?? 0, 0), chars.length)
-  const live = rtty?.sending === true || rtty?.latched === true
-  const state = live ? 'live' : rtty?.txCut === true ? 'cut' : chars.length > 0 ? 'sent' : 'idle'
-  const gone = chars.slice(0, keyed)
-  const shown = gone.slice(-TX_LINE_KEYED_TAIL)
-  const rest = chars.slice(keyed)
-  // Sending → Sent, or Stopped. The header's TX ▲ pill stays THE on-air plate; this one names
-  // the line's state, in the on-air red while it is live.
-  const plate =
-    state === 'live'
-      ? t('rtty.txline.sending')
-      : state === 'cut'
-        ? t('rtty.txline.stopped')
-        : state === 'sent'
-          ? t('rtty.txline.sent')
-          : TX_IDLE
-  return (
-    <div
-      className={`rtty-txline ${state}`}
-      role="group"
-      aria-label={t('rtty.txline.aria')}
-      title={t('rtty.txline.title')}
-    >
-      <span className="rtty-txline-plate">{plate}</span>
-      <span className="rtty-txline-text">
-        {state === 'idle' ? (
-          <span className="rtty-txline-empty">{t('rtty.txline.empty')}</span>
-        ) : (
-          <>
-            {gone.length > 0 && (
-              <span className="rtty-txline-keyed">
-                <span className="sr-only">{t('rtty.txline.keyed.sr')} </span>
-                {gone.length > shown.length ? '…' : ''}
-                {shown.map(txGlyph).join('')}
-              </span>
-            )}
-            {rest.length > 0 && (
-              <span className={state === 'cut' ? 'rtty-txline-unsent' : 'rtty-txline-pending'}>
-                <span className="sr-only">
-                  {state === 'cut' ? t('rtty.txline.unsent.sr') : t('rtty.txline.pending.sr')}{' '}
-                </span>
-                {rest.map(txGlyph).join('')}
-              </span>
-            )}
-          </>
-        )}
-      </span>
-    </div>
-  )
-}
-
 /**
  * Does the build KNOW this value to be a member of that domain? The grab's enum test.
  *
@@ -347,7 +297,7 @@ function knownCode(domain: string | undefined, value: string): boolean {
  * host (like Operate) so the decoded stream keeps accumulating while the
  * operator is on another section.
  */
-export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, macros, opName, onMacrosSaved, onOpenSettings, esmSetting }: Props) {
+export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, macros, opName, onMacrosSaved, onOpenSettings, esmSetting, framed = false }: Props) {
   // md and up, the read-only TX meters in the strip's meters cell (SSTV's, JS8's and Phone's
   // arrangement, #489): the audio drive is set against the radio's ALC, and Po shows the carrier.
   const chrome = useCompactChrome()
@@ -679,7 +629,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   // The tuning scope (⊞ `tuning`). `keyed` is the waterfall's own: our over, a latched stream or a
   // tune. Its nudges net through `rtty_net`, which moves the AFSK transmit tone as well as the
   // decoder, so they are off while keyed (RttyTuningScope.tsx).
-  const tuningScope = (close?: { onRemove?: () => void; hideNote?: string }) => (
+  const tuningScope = (close?: { onRemove?: () => void; hideNote?: string }, free = false) => (
     <RttyTuningScope
       active={active}
       armed={armed}
@@ -690,6 +640,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
         void rttyNet(hz).then(setRtty).catch(() => {})
       }}
       closeProps={close}
+      free={free}
     />
   )
   const latchedRef = useRef(latched)
@@ -858,7 +809,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const [editorLeft, setEditorLeft] = useState(0)
   const [confirmSetReset, setConfirmSetReset] = useState(false)
   const [savingMacros, setSavingMacros] = useState(false)
-  const dockRef = useRef<HTMLDivElement | null>(null)
+  const dockRef = useRef<HTMLElement | null>(null)
   const openEditor = (key: RttyMacroKey, focus: MacroEditorFocus = 'title') => {
     // Layout units (`offsetLeft`, against the dock — the key's nearest positioned ancestor), so
     // the app's zoom cancels out; the editor clamps itself against the dock's right edge.
@@ -1040,15 +991,143 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
   const streamPin = usePinnedScroll<HTMLDivElement>()
   // The one pane region: one column group, so it fills at every width (see the region below).
   const { ref: panesRef } = useRegionCols<HTMLDivElement>(1, true)
+  // THE BOARD FRAME's own state (`framed`): where the log form draws its card, the head's stored heights, and the
+  // factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by RTTY's pane ids).
+  const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
+  // The Spots and Needed boards, self-fed (App stages them for every screen): RTTY's own copies in its frame.
+  const spotsFeed = useSpotsFeed()
+  const neededBoard = useNeededBoard()
+  const [headFill, setHeadFill] = useHeadFill(RTTY_HEAD_FILL_KEY)
+  const shownKey = RTTY_PANEL_IDS.filter((id) => shown(id)).join(',')
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    const hidden = new Set(RTTY_PANEL_IDS.filter((id) => !on.has(id)).map((id) => RTTY_WIDGET_OF[id]))
+    return withHeadFill(digitalBoardShown(RTTY_BOARD, (w) => !hidden.has(w)), headFill)
+  }, [shownKey, headFill])
 
-  return (
-    <main className="layout single rtty-cockpit">
-      {snap && (
-        <CockpitHeader
-          pinned
-          snap={snap}
-          onSnap={onSnap}
-          power={{
+  // THE DECODED TEXT'S PARTS, for the cockpit's pane and the board frame's alike (the frame's head has no Auto and
+  // no baud: those stand in the strip and the radio line).
+  const armBtn = <>
+          <button
+            type="button"
+            className={`rtty-arm${armed ? ' on' : ''}`}
+            aria-pressed={armed}
+            onClick={toggleArm}
+            title={armed ? t('rtty.arm.on.title') : t('rtty.arm.off.title')}
+          >
+            {armed ? t('rtty.arm.on.label') : t('rtty.arm.off.label')}
+          </button>
+    </>
+  const autoBtn = <>
+          {/* ⚠️ NOT MIGRATED, and deliberately: clicking this toggle OFF is
+              rttySetAuto(false) → seq.abort() + Engine::rtty_stop() — the queue is cleared
+              and the rig unkeyed. It is a real stop control (a pane-resident one, which is
+              why no sweep lists it), and this batch moves no control that stops a
+              transmission. Its label and both tooltips move with the rest of them. */}
+          <button
+            type="button"
+            className={`rtty-arm${auto ? ' on' : ''}`}
+            aria-pressed={auto}
+            onClick={toggleAuto}
+            title={
+              auto
+                ? 'Auto-sequencer ON — the RTTY QSO machine runs the exchange for you. It NEVER keys on its own; you start each QSO with CQ or Answer below. Click to turn off.'
+                : 'Auto — arm the RTTY auto-sequencer. It runs the QSO after you click CQ (run) or answer a heard CQ (search & pounce); it never transmits on its own.'
+            }
+          >
+            {auto ? 'Auto on' : 'Auto'}
+          </button>
+    </>
+  const baudPicker = <>
+          {/* #488: the baud, picked on this screen (the same setting as Settings ▸ RTTY). In this
+              pane's head, not the cockpit header: the header is at its wrap point at 1366×768, and
+              a wider header moves the TX dock. Disabled while an over or the latch is up: the baud
+              is the transmitter's bit clock. */}
+          {rtty && (
+            <RttyBaudPicker
+              baud={rtty.baud}
+              disabled={sending || latched}
+              onPick={(b) =>
+                void withErrorToast(() => patchSettings(() => ({ rttyBaud: b })), t('settings.save.failed')).then((s) => {
+                  if (s) onSnap?.(s)
+                })
+              }
+            />
+          )}
+    </>
+  const afcBits = <>
+          {armed && rtty && (
+            <span
+              className={`rtty-afc-pill${rtty.afcLocked ? ' locked' : ''}`}
+              title={rtty.afcLocked ? t('rtty.afc.locked.title') : t('rtty.afc.title')}
+            >
+              {fmtAfc(rtty.afcHz)}
+              {rtty.afcLocked ? ' 🔒' : ''}
+            </span>
+          )}
+          {armed && (
+            <button
+              type="button"
+              className="rtty-arm"
+              onClick={() => {
+                void rttyAfcReset()
+                  .then(setRtty)
+                  .catch(() => {})
+              }}
+              title={t('rtty.afcReset.title')}
+            >
+              {t('rtty.afcReset.label')}
+            </button>
+          )}
+    </>
+  const clearBtn = <>
+          <button
+            className="cw-decode-clear"
+            onClick={() => {
+              void rttyClear()
+                .then(setRtty)
+                .catch(() => {})
+              // A wipe re-pins (same as Operate's Erase): the emptied pane must
+              // follow the next copy even if the operator had scrolled up.
+              streamPin.repin()
+            }}
+            title={t('rtty.clear.title')}
+          >
+            {t('rtty.clear.label')}
+          </button>
+    </>
+  const streamText = <>
+        <div
+          className="cw-decode-text"
+          ref={streamPin.ref}
+          onScroll={streamPin.onScroll}
+          onMouseDown={onStreamMouseDown}
+          onDoubleClick={onStreamDoubleClick}
+        >
+          {text_rx ? (
+            runs.map((run, i) => (
+              // ⭐ OUR OVER IS MARKED, not merely coloured. `.rtty-sent` carries the visual
+              // difference, and the title says it in words for anyone who cannot use the
+              // colour — the project's rule is that colour never carries a fact alone.
+              <span
+                key={i}
+                className={run.tx ? 'rtty-sent' : undefined}
+                title={run.tx ? t('rtty.stream.sent.title') : undefined}
+                style={run.opacity < 1 ? { opacity: run.opacity } : undefined}
+              >
+                {run.text}
+              </span>
+            ))
+          ) : (
+            <span className="cw-decode-idle">
+              {armed ? t('rtty.stream.listening') : t('rtty.stream.idle')}
+            </span>
+          )}
+        </div>
+    </>
+
+  // THE PARTS THE COCKPIT AND ITS BOARD FRAME BOTH DRAW: one element each, so the two forms share every handler.
+  const rttyPower = (snap: AppSnapshot): CockpitHeaderPower => ({
             value: power,
             unit: '%',
             onChange: (pct: number) => {
@@ -1068,7 +1147,530 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
             onPointerUp: () => {
               powerDrag.current = false
             },
+          })
+  const logEntry = (snap: AppSnapshot, recallHost?: HTMLElement | null) => (
+          <LogEntry
+            clearCallOnBandChange
+            onOpenLogbook={onOpenLogbook}
+            onEntryCall={(c) => {
+              setStatsCall(c)
+              onEntryCall?.(c)
+            }}
+            onMacroFields={(f) => {
+              logFields.current = f
+            }}
+            snap={snap}
+            mode={RTTY}
+            defaultRst="599"
+            exchange="terrestrial"
+            titled={false}
+            // The dock's Call box, settled, and the strip's call back into it — one field. See
+            // `settledHisCall`. `confirmed: true` because the operator typed or grabbed it.
+            cwLive={
+              settledHisCall
+                ? { call: settledHisCall, rst: null, name: null, confirmed: true }
+                : null
+            }
+            onCallChange={setCallNow}
+            // The grab's exchange half: one box, refilled on every new `ts`. See the grab.
+            fillExchange={fillExchange}
+            onSnap={onSnap}
+            fieldDay={snap.fieldDay ?? null}
+            scoreChip={false}
+            active={active}
+            fdMode="DIG"
+            fdSubmode={RTTY}
+            esm={esm.host}
+            recallHost={recallHost}
+          />
+  )
+  const hisCallInput = (
+        <input
+          className="settings-input rtty-hiscall"
+          value={hisCall}
+          onChange={(e) => setHisCall(upperTyped(e.target))}
+          placeholder={t('rtty.hisCall.placeholder')}
+          aria-label={t('rtty.hisCall.aria')}
+          autoComplete="off"
+          spellCheck={false}
+        />
+  )
+  const fixedControls = (
+    <>
+        <RttyMacroSetSwitch
+          set={macroSet}
+          customized={slots.some((s) => s.custom)}
+          confirming={confirmSetReset}
+          onConfirming={setConfirmSetReset}
+          onSwitch={switchMacroSet}
+          onReset={resetMacroSet}
+        />
+        {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs. */}
+        {esmSetting && snap?.fieldDay && (
+          <EsmPlate
+            on={esmSetting.on}
+            onSwitch={esmSetting.onSwitch}
+            mode={esm.host.state.mode}
+            onToggle={esm.toggle}
+            preview={esm.preview}
+          />
+        )}
+    </>
+  )
+  const macroKeys = (
+      <MacroBank
+        label={t('rtty.macros.aria')}
+        gridClass="cw-macros rtty-macros dock-fkeys"
+        bankClass={`cw-macros macro-bank macro-bank-shared-${slots.length}`}
+        quadClass="rtty-macros"
+      >
+        {slots.map((slot) => (
+          <RttyMacroButton
+            key={slot.key}
+            slot={slot}
+            editing={editing === slot.key}
+            lit={esmLit.includes(slot.key)}
+            title={macroTitle(slot.text, slot.key)}
+            onSend={() => sendMacro(slot)}
+            onEdit={(focus) => openEditor(slot.key, focus)}
+          />
+        ))}
+      </MacroBank>
+  )
+  const editorEl = editing ? (
+        <RttyMacroEditor
+          key={editing}
+          slot={slots.find((s) => s.key === editing)!}
+          left={editorLeft}
+          saving={savingMacros}
+          focus={editorFocus}
+          onSave={(label, message) =>
+            void saveMacro(slots.find((s) => s.key === editing)!, label, message)
+          }
+          onSendOnce={(message) => sendOnce(editing, message)}
+          onCancel={closeEditor}
+          onReset={() => void resetMacro(editing)}
+        />
+  ) : null
+  const composeAndSend = (
+    <>
+        <input
+          ref={composeRef}
+          className="settings-input cw-type"
+          value={text}
+          // Unlatched this is an ordinary field: type a line, press Enter, one
+          // keyed over. Latched, every insertion is intercepted in `beforeinput`
+          // above and this never fires — but it stays wired so nothing depends on
+          // the interception to keep the field consistent.
+          onChange={(e) => {
+            if (!latched) setText(e.target.value)
           }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            if (latched) {
+              // Latched, Enter is a NEW LINE on the air (CR LF — both live in
+              // both ITA2 planes), not a send: the transmitter is already up.
+              setText('')
+              void withErrorToast(() => rttyType('\r\n'), t('rtty.type.failed')).then((s) => {
+                if (s) setRtty(s)
+              })
+            } else {
+              sendTyped()
+            }
+          }}
+          placeholder={
+            latched ? t('rtty.compose.placeholder.latched') : t('rtty.compose.placeholder')
+          }
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={t('rtty.compose.aria')}
+        />
+        <button
+          type="button"
+          className="cw-send-btn"
+          onClick={sendTyped}
+          // Latched, there is nothing to "send": characters go out as they are
+          // typed and the macros type into the live transmission too.
+          disabled={latched || !text.trim()}
+        >
+          {t('rtty.compose.send.label')}
+        </button>
+    </>
+  )
+  const sendStops = (
+        <span className="rtty-send-stops">
+          {/* ⚠️ NOT MIGRATED — the continuous-TX latch is a transmit-path control, and its
+              tooltip is the wording that states what clicking it off does NOT do (it lets
+              what was typed finish keying). Label and tooltips move with the stop line. */}
+          <button
+            type="button"
+            className={`cw-macro rtty-tx-latch send-row-stop${latched ? ' on' : ''}`}
+            aria-pressed={latched}
+            onClick={toggleLatch}
+            title={
+              latched
+                ? 'Continuous TX ON — the transmitter stays keyed and idles on diddle; type and it goes out as you type. Click to stop transmitting once what you have typed has gone out. (Stop TX or Esc cuts immediately.)'
+                : 'Continuous TX — key up and stay keyed, then type into the live transmission, instead of pressing Enter for every line'
+            }
+          >
+            <span className="cw-macro-key">TX</span>
+            <span className="cw-macro-label">{latched ? 'On air' : 'Continuous'}</span>
+          </button>
+          {/* ⚠️ NOT MIGRATED — the Esc/Stop macro is on RTTY's stop-line census and is found
+              by ACCESSIBLE NAME by components/stop-line.test.tsx (/^esc\s*stop$/i). Both spans
+              and the tooltip move in the transmit-path batch, with that sweep re-run. */}
+          <button
+            type="button"
+            className="cw-macro rtty-stop send-row-stop"
+            data-stop-control="esc-stop"
+            onClick={stop}
+            // `sending || latched`, NOT `sending` alone. `sending` is stamped by the
+            // radio loop from the audio actually in flight, so it is false for the
+            // tick between the latch going up and the first chunk being keyed — and
+            // false for good if the FSK keyline never opens. This control is on
+            // RTTY's stop-line census; a census stop control that is mounted and
+            // disabled is the same loss as one that is gone.
+            disabled={!(sending || latched)}
+            title="Stop RTTY — abort the transmission in progress, drop anything queued, unkey"
+          >
+            <span className="cw-macro-key">Esc</span>
+            <span className="cw-macro-label">Stop</span>
+          </button>
+        </span>
+  )
+  const rfScopeEl = (
+        <RfScopePane
+          closeProps={closeProps('rfScope')}
+          dialMhz={snap?.radio.dialMhz ?? 0}
+          keyed={sending || latched || (snap?.radio.tuning ?? false)}
+          theme={theme}
+          active={active}
+          privilegeMode={snap?.radio.operatingMode}
+        />
+  )
+
+  // ⚠️ NOT MIGRATED — THE SEQUENCER'S ABORT, on RTTY's stop-line census (features/panelState.ts); it moves in the
+  // transmit-path batch. ONE element for the cockpit's dock row (drawn only while a sequence runs) and the board frame's
+  // strip (always drawn), so the stop layer's marker stands on one control. Live exactly while a sequence runs.
+  const abortBtn = (
+    <button
+      type="button"
+      className="cw-macro rtty-auto-stop"
+      data-stop-control="sequencer-abort"
+      onClick={autoAbort}
+      disabled={!(auto && seqState !== 'idle')}
+      title="Abort the auto QSO — stop the sequencer, drop the queue, unkey"
+    >
+      <span className="cw-macro-key">Esc</span>
+      <span className="cw-macro-label">Abort</span>
+    </button>
+  )
+
+  // THE BAND WATERFALL's element, for the cockpit's waterfall row and the board frame's head alike.
+  const waterfallEl = rtty ? (
+        <Waterfall
+          {...closeProps('scope')}
+          paneTitle={rttyPanelLabels().scope}
+          theme={theme}
+          active={active}
+          // Live band instrument: Fast (50 ms) is the rig-scope cadence, not the FT slot default;
+          // the operator may slow it down (RTTY_WATERFALL_SPEEDS).
+          rowMs={RTTY_WATERFALL_SPEEDS.find((x) => x.id === wfSpeed)?.rowMs ?? 50}
+          keepRowRemainder
+          spanChoices={RTTY_WATERFALL_SPANS}
+          zoomKey="nexus.waterfall.rtty.zoom"
+          contrastCurve={traceContrast}
+          tags={wfTags}
+          // A tag nets exactly as a click on the picture does, refused while keyed.
+          onTag={(hz) => void netUnlessKeyed(hz).catch(() => {})}
+          // NO `txBlanks` — deliberately, do not add it. An RTTY over has no fixed length and
+          // a latched one runs to the 10-minute ceiling; the FT surfaces' dark band would
+          // scroll solid black for all of it, which field reports (2026-08-17) read as a dead
+          // waterfall. See the prop's doc in Waterfall.tsx.
+          transmitting={snap?.radio.transmitting ?? false}
+          passbandHz={snap?.radio.filterWidthHz ?? null}
+          passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
+          // #230: our OWN keyed state — `radio.transmitting` is the slot-TX indicator and stays
+          // false through an RTTY over, including a latched one.
+          // …and a TUNE carrier holds it just the same: the backend's hold is
+          // `tx_until_ms.is_some() || tuning_keyed || manual_ptt_applied` (service.rs), so a
+          // tune froze this waterfall with nothing on screen saying so — the #230 symptom on
+          // the #230 surface. Tune reached the keyboard cockpits after the label was written.
+          keyed={rttyKeyed}
+          rxOffsetHz={(rtty.markHz + rtty.spaceHz) / 2}
+          txOffsetHz={0}
+          cursors={[
+            { hz: rtty.markHz, color: 'var(--rx)', label: 'M' },
+            { hz: rtty.spaceHz, color: '#ffb347', label: 'S' },
+          ]}
+          // Where the decoder listens: the netted tones moved by the AFC (the cursors stay on
+          // the netted pair, the TX tones). Tinted while we are keyed.
+          toneBand={{ loHz: rtty.markHz + rtty.afcHz, hiHz: rtty.spaceHz + rtty.afcHz }}
+          hint={rttyKeyed ? t('rtty.waterfall.hint.keyed') : t('rtty.waterfall.hint')}
+          headerExtra={
+            <>
+              <button
+                type="button"
+                className="wf-popout rtty-autotune"
+                disabled={rttyKeyed || autoTuning}
+                aria-busy={autoTuning}
+                onClick={() => void autoTune()}
+                title={rttyKeyed ? t('rtty.autoTune.keyed.title') : t('rtty.autoTune.title')}
+              >
+                {t('rtty.autoTune.label')}
+              </button>
+              <div className="wf-seg" role="group" aria-label={t('rtty.wf.speed.aria')}>
+                {RTTY_WATERFALL_SPEEDS.map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    className={wfSpeed === sp.id ? 'on' : undefined}
+                    aria-pressed={wfSpeed === sp.id}
+                    title={t('rtty.wf.speed.title', { ms: sp.rowMs })}
+                    onClick={() => {
+                      setWfSpeed(sp.id)
+                      surfaceSet(RTTY_WF_SPEED_KEY, sp.id)
+                    }}
+                  >
+                    {sp.id === 'fast' ? t('rtty.wf.speed.fast') : sp.id === 'med' ? t('rtty.wf.speed.med') : t('rtty.wf.speed.slow')}
+                  </button>
+                ))}
+              </div>
+            </>
+          }
+          onTune={(hz) => void netUnlessKeyed(hz).catch(() => {})}
+        />
+  ) : null
+
+  // ── RTTY IN ITS BOARD FRAME (`framed`: the main window's RTTY screen) ───────────────────────────────────────────
+  // The head (the radio line, the waterfall, the tuning scope) and the canvas (the decoded text, the callsign card,
+  // Spots, Needed, the ticked panes) are the board's; the strip and the dock are this cockpit's own, on the same
+  // handlers as the cockpit above. What moved, and only moved: Auto, Run CQ and Answer to the strip's MODE cell, always
+  // drawn (greyed while Auto is off or a sequence runs, as they were absent then); the sequencer's status and its Abort
+  // to the STATE cell, Abort always drawn and live exactly while a sequence runs; the TX line to GOING OUT; the keyer
+  // error to NOTE; RF power and the meters to METERS; the rotor to ROTOR; the baud and the backend to the radio line;
+  // the log form to the dock's log box. The latch, Esc Stop, Send, the keys and every handler are where and what they
+  // were.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="rtty"
+          band={
+            onSetFrequency ? (
+              <FrequencyControl channels={plan} dialMhz={snap.radio.dialMhz} band={snap.radio.band} mode={snap.radio.sideband} variant="compact" showReadout={false} showModeToggle={false} onSet={onSetFrequency} />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('rtty.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
+              </span>
+            )
+          }
+          mode={
+            <>
+              <span className="cw-mode-badge" title={t('rtty.header.mode.title')}>
+                {RTTY} {tones}
+              </span>
+              {baudPicker}
+              <span className="rtty-backend-pill" title={backend === 'FSK' ? t('rtty.header.backend.fsk.title') : t('rtty.header.backend.afsk.title')}>
+                {backend}
+              </span>
+            </>
+          }
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+        />
+      ) : null,
+      waterfall: shown('scope') ? waterfallEl : null,
+      rttyTuning: shown('tuning') ? <div className="rtty-tuning-cell">{tuningScope(closeProps('tuning'), true)}</div> : null,
+      rfScope: shown('rfScope') ? rfScopeEl : null,
+      rttyStream: shown('stream') ? (
+        <CockpitPaneFrame title={t('rtty.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
+          <div className="cw-decode rtty-stream" title={t('rtty.stream.title')}>
+            <div className="cw-decode-head">
+              <span className="cw-decode-label">{RX_PLATE}</span>
+              {armBtn}
+              {afcBits}
+              {clearBtn}
+            </div>
+            {streamText}
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      // The log form's own card (LogEntry `recallHost`): the same card from the same state, drawn here.
+      recall: (
+        <CockpitPaneFrame title={t('operate.panel.recall')} paneId="recall" fit="content">
+          <div className="digital-card-host" ref={setCardHost} />
+        </CockpitPaneFrame>
+      ),
+      spotsBoard:
+        snap && spotsFeed ? (
+          <CockpitPaneFrame title={t('phone.pane.spots.title')} paneId="spotsBoard">
+            <div className="np-pane">
+              <SpotsPanel {...spotsFeed.board} spots={spotsFeed.rows} pane={{ scope: RTTY_SPOTS_SCOPE, modes: RTTY_SPOT_MODES, band: snap.radio.band }} fieldDay={snap.fieldDay ?? null} />
+            </div>
+          </CockpitPaneFrame>
+        ) : null,
+      neededBoard: neededBoard ? (
+        <CockpitPaneFrame title={t('phone.pane.needed.title')} paneId="neededBoard">
+          <div className="np-pane">
+            <NeededPanel {...neededBoard} pane={{ filterKey: RTTY_NEEDED_FILTERS, modes: RTTY_NEEDED_MODES }} />
+          </div>
+        </CockpitPaneFrame>
+      ) : null,
+      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={RTTY} logTick={snap.logTick} /> : null,
+    }
+    const strip = snap ? (
+      <DigitalStrip
+        screen="rtty"
+        narrowExtras="dock"
+        active={active}
+        radio={snap.radio}
+        onStopTx={stop}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on).then((s) => onSnap?.(s)).catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((s) => onSnap?.(s))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        mode={
+          <div className="rtty-seq-arm" role="group" aria-label={t('rtty.seq.aria')}>
+            {/* ⚠️ NOT MIGRATED, as in the cockpit's pane: clicking this toggle OFF is a real stop
+                (rttySetAuto(false) → seq.abort() + Engine::rtty_stop()). Its faces stack, so its width never
+                changes with its label. */}
+            <button
+              type="button"
+              className={`op-btn rtty-arm${auto ? ' on' : ''}`}
+              aria-pressed={auto}
+              onClick={toggleAuto}
+              title={
+                auto
+                  ? 'Auto-sequencer ON — the RTTY QSO machine runs the exchange for you. It NEVER keys on its own; you start each QSO with CQ or Answer below. Click to turn off.'
+                  : 'Auto — arm the RTTY auto-sequencer. It runs the QSO after you click CQ (run) or answer a heard CQ (search & pounce); it never transmits on its own.'
+              }
+            >
+              <span className="txstrip-faces">
+                <span className="txstrip-face" data-shown={auto ? undefined : ''} aria-hidden={auto ? true : undefined}>
+                  Auto
+                </span>
+                <span className="txstrip-face" data-shown={auto ? '' : undefined} aria-hidden={auto ? undefined : true}>
+                  Auto on
+                </span>
+              </span>
+            </button>
+            <button type="button" className="op-btn rtty-auto-cq" onClick={autoCq} disabled={!auto || seqState !== 'idle'} title={auto ? t('rtty.autoCq.title') : t('rtty.strip.autoOff.title')}>
+              {t('rtty.strip.runCq.label')}
+            </button>
+            <button
+              type="button"
+              className="op-btn rtty-auto-answer"
+              onClick={autoAnswer}
+              disabled={!auto || seqState !== 'idle' || !heardCq}
+              title={!auto ? t('rtty.strip.autoOff.title') : heardCq ? t('rtty.autoAnswer.title', { call: heardCq }) : t('rtty.autoAnswer.none.title')}
+            >
+              {t('rtty.autoAnswer.label')}
+              <span className="rtty-answer-call"> {heardCq ?? '—'}</span>
+            </button>
+          </div>
+        }
+        state={
+          <>
+            <span className="rtty-auto-status" aria-live="polite">
+              <span className="rtty-auto-state">{seqLabel(seqState)}</span>
+              {peer && <span className="rtty-auto-peer">{peer}</span>}
+              {peerExchange.length > 0 && <span className="rtty-auto-exch">{peerExchange.map(([k, v]) => `${k} ${v}`).join('  ')}</span>}
+            </span>
+            {/* Always drawn here, live exactly while a sequence runs (when the cockpit drew it at all). */}
+            {abortBtn}
+          </>
+        }
+        out={<KeyboardTxLine tx={rtty} />}
+        note={rtty?.keyerError ? <span role="alert">⚠ {rtty.keyerError}</span> : snap.fieldDay ? <ContestScoreChip place="head" fieldDay={snap.fieldDay} /> : undefined}
+        power={<CockpitPower power={rttyPower(snap)} />}
+        meters={<TxMeters radio={snap.radio} strip digital />}
+        rotor={<RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    return (
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="rtty"
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'rtty')}
+          tabLabel={digitalTabLabel}
+          onHeadFill={setHeadFill}
+          strip={strip}
+          dock={
+            <KeyboardDock
+              screen="rtty"
+              narrow={
+                snap ? (
+                <>
+                  <DigitalMeters radio={snap.radio} power={<CockpitPower power={rttyPower(snap)} />} meters={<TxMeters radio={snap.radio} strip digital />} />
+                  <RotorStrip active={active} onOpenSettings={onOpenSettings} targetCall={settledHisCall || null} onPointAt={rotorPointAt()} />
+                </>
+                ) : undefined
+              }
+              keys={macroKeys}
+              keyCount={slots.length}
+              fixed={fixedControls}
+              send={
+                <>
+                  {hisCallInput}
+                  {composeAndSend}
+                  {sendStops}
+                </>
+              }
+              sendClass="cw-send cw-send-wrap"
+              log={snap ? <DockLog pinned={snap.fieldDay != null}>{logEntry(snap, cardHost)}</DockLog> : undefined}
+              editor={editorEl}
+              editing={editing != null}
+              dockRef={(el) => {
+                dockRef.current = el
+              }}
+            />
+          }
+        />
+        <DigitalBoardTools
+          active={active}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as RttyPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+                stopRoot='main.board-frame[data-frame="rtty"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+    )
+  }
+
+  return (
+    <main className="layout single rtty-cockpit">
+      {snap && (
+        <CockpitHeader
+          pinned
+          snap={snap}
+          onSnap={onSnap}
+          power={rttyPower(snap)}
           modeIndicator={
             <>
               <span className="cw-mode-badge" title={t('rtty.header.mode.title')}>
@@ -1161,80 +1763,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       {((rtty && shown('scope')) || shown('tuning')) && (
         <>
         <div className="rtty-wf-row" ref={wfRef}>
-        {rtty && shown('scope') && (
-        <Waterfall
-          {...closeProps('scope')}
-          paneTitle={rttyPanelLabels().scope}
-          theme={theme}
-          active={active}
-          // Live band instrument: Fast (50 ms) is the rig-scope cadence, not the FT slot default;
-          // the operator may slow it down (RTTY_WATERFALL_SPEEDS).
-          rowMs={RTTY_WATERFALL_SPEEDS.find((x) => x.id === wfSpeed)?.rowMs ?? 50}
-          keepRowRemainder
-          spanChoices={RTTY_WATERFALL_SPANS}
-          zoomKey="nexus.waterfall.rtty.zoom"
-          contrastCurve={traceContrast}
-          tags={wfTags}
-          // A tag nets exactly as a click on the picture does, refused while keyed.
-          onTag={(hz) => void netUnlessKeyed(hz).catch(() => {})}
-          // NO `txBlanks` — deliberately, do not add it. An RTTY over has no fixed length and
-          // a latched one runs to the 10-minute ceiling; the FT surfaces' dark band would
-          // scroll solid black for all of it, which field reports (2026-08-17) read as a dead
-          // waterfall. See the prop's doc in Waterfall.tsx.
-          transmitting={snap?.radio.transmitting ?? false}
-          passbandHz={snap?.radio.filterWidthHz ?? null}
-          passbandMode={snap?.radio.rigMode || snap?.radio.sideband}
-          // #230: our OWN keyed state — `radio.transmitting` is the slot-TX indicator and stays
-          // false through an RTTY over, including a latched one.
-          // …and a TUNE carrier holds it just the same: the backend's hold is
-          // `tx_until_ms.is_some() || tuning_keyed || manual_ptt_applied` (service.rs), so a
-          // tune froze this waterfall with nothing on screen saying so — the #230 symptom on
-          // the #230 surface. Tune reached the keyboard cockpits after the label was written.
-          keyed={rttyKeyed}
-          rxOffsetHz={(rtty.markHz + rtty.spaceHz) / 2}
-          txOffsetHz={0}
-          cursors={[
-            { hz: rtty.markHz, color: 'var(--rx)', label: 'M' },
-            { hz: rtty.spaceHz, color: '#ffb347', label: 'S' },
-          ]}
-          // Where the decoder listens: the netted tones moved by the AFC (the cursors stay on
-          // the netted pair, the TX tones). Tinted while we are keyed.
-          toneBand={{ loHz: rtty.markHz + rtty.afcHz, hiHz: rtty.spaceHz + rtty.afcHz }}
-          hint={rttyKeyed ? t('rtty.waterfall.hint.keyed') : t('rtty.waterfall.hint')}
-          headerExtra={
-            <>
-              <button
-                type="button"
-                className="wf-popout rtty-autotune"
-                disabled={rttyKeyed || autoTuning}
-                aria-busy={autoTuning}
-                onClick={() => void autoTune()}
-                title={rttyKeyed ? t('rtty.autoTune.keyed.title') : t('rtty.autoTune.title')}
-              >
-                {t('rtty.autoTune.label')}
-              </button>
-              <div className="wf-seg" role="group" aria-label={t('rtty.wf.speed.aria')}>
-                {RTTY_WATERFALL_SPEEDS.map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    className={wfSpeed === sp.id ? 'on' : undefined}
-                    aria-pressed={wfSpeed === sp.id}
-                    title={t('rtty.wf.speed.title', { ms: sp.rowMs })}
-                    onClick={() => {
-                      setWfSpeed(sp.id)
-                      surfaceSet(RTTY_WF_SPEED_KEY, sp.id)
-                    }}
-                  >
-                    {sp.id === 'fast' ? t('rtty.wf.speed.fast') : sp.id === 'med' ? t('rtty.wf.speed.med') : t('rtty.wf.speed.slow')}
-                  </button>
-                ))}
-              </div>
-            </>
-          }
-          onTune={(hz) => void netUnlessKeyed(hz).catch(() => {})}
-        />
-        )}
+        {rtty && shown('scope') && waterfallEl}
         {shown('tuning') && tuningScope(closeProps('tuning'))}
         </div>
         <PaneSeam
@@ -1275,7 +1804,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
               .then((s) => onSnap?.(s))
               .catch((e) => pushToast(String(e), 'error'))
           }
-          meters={chrome.wide ? <TxMeters radio={snap.radio} strip /> : undefined}
+          meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
         />
       )}
 
@@ -1296,16 +1825,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       {/* THE RF SCOPE PANE — the radio's own panadapter, hidden until ticked (RF_SCOPE_PANEL_ID).
           A fill frame like the transcript's, the first in the region under the TX strip, so it can
           never push the strip down; display only, it hosts no stop control and no sender (THE STOP LINE). */}
-      {shown('rfScope') && (
-        <RfScopePane
-          closeProps={closeProps('rfScope')}
-          dialMhz={snap?.radio.dialMhz ?? 0}
-          keyed={sending || latched || (snap?.radio.tuning ?? false)}
-          theme={theme}
-          active={active}
-          privilegeMode={snap?.radio.operatingMode}
-        />
-      )}
+      {shown('rfScope') && rfScopeEl}
 
       {/* THE TRANSCRIPT. A fill frame in the region's one column (per-pane scroll, the shipped
           thin scrollbar); it shares the column's height with the log strip by weight and the
@@ -1341,113 +1861,13 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       <div className="cw-decode rtty-stream" title={t('rtty.stream.title')}>
         <div className="cw-decode-head">
           <span className="cw-decode-label">{RX_PLATE}</span>
-          <button
-            type="button"
-            className={`rtty-arm${armed ? ' on' : ''}`}
-            aria-pressed={armed}
-            onClick={toggleArm}
-            title={armed ? t('rtty.arm.on.title') : t('rtty.arm.off.title')}
-          >
-            {armed ? t('rtty.arm.on.label') : t('rtty.arm.off.label')}
-          </button>
-          {/* ⚠️ NOT MIGRATED, and deliberately: clicking this toggle OFF is
-              rttySetAuto(false) → seq.abort() + Engine::rtty_stop() — the queue is cleared
-              and the rig unkeyed. It is a real stop control (a pane-resident one, which is
-              why no sweep lists it), and this batch moves no control that stops a
-              transmission. Its label and both tooltips move with the rest of them. */}
-          <button
-            type="button"
-            className={`rtty-arm${auto ? ' on' : ''}`}
-            aria-pressed={auto}
-            onClick={toggleAuto}
-            title={
-              auto
-                ? 'Auto-sequencer ON — the RTTY QSO machine runs the exchange for you. It NEVER keys on its own; you start each QSO with CQ or Answer below. Click to turn off.'
-                : 'Auto — arm the RTTY auto-sequencer. It runs the QSO after you click CQ (run) or answer a heard CQ (search & pounce); it never transmits on its own.'
-            }
-          >
-            {auto ? 'Auto on' : 'Auto'}
-          </button>
-          {/* #488: the baud, picked on this screen (the same setting as Settings ▸ RTTY). In this
-              pane's head, not the cockpit header: the header is at its wrap point at 1366×768, and
-              a wider header moves the TX dock. Disabled while an over or the latch is up: the baud
-              is the transmitter's bit clock. */}
-          {rtty && (
-            <RttyBaudPicker
-              baud={rtty.baud}
-              disabled={sending || latched}
-              onPick={(b) =>
-                void withErrorToast(() => patchSettings(() => ({ rttyBaud: b })), t('settings.save.failed')).then((s) => {
-                  if (s) onSnap?.(s)
-                })
-              }
-            />
-          )}
-          {armed && rtty && (
-            <span
-              className={`rtty-afc-pill${rtty.afcLocked ? ' locked' : ''}`}
-              title={rtty.afcLocked ? t('rtty.afc.locked.title') : t('rtty.afc.title')}
-            >
-              {fmtAfc(rtty.afcHz)}
-              {rtty.afcLocked ? ' 🔒' : ''}
-            </span>
-          )}
-          {armed && (
-            <button
-              type="button"
-              className="rtty-arm"
-              onClick={() => {
-                void rttyAfcReset()
-                  .then(setRtty)
-                  .catch(() => {})
-              }}
-              title={t('rtty.afcReset.title')}
-            >
-              {t('rtty.afcReset.label')}
-            </button>
-          )}
-          <button
-            className="cw-decode-clear"
-            onClick={() => {
-              void rttyClear()
-                .then(setRtty)
-                .catch(() => {})
-              // A wipe re-pins (same as Operate's Erase): the emptied pane must
-              // follow the next copy even if the operator had scrolled up.
-              streamPin.repin()
-            }}
-            title={t('rtty.clear.title')}
-          >
-            {t('rtty.clear.label')}
-          </button>
+          {armBtn}
+          {autoBtn}
+          {baudPicker}
+          {afcBits}
+          {clearBtn}
         </div>
-        <div
-          className="cw-decode-text"
-          ref={streamPin.ref}
-          onScroll={streamPin.onScroll}
-          onMouseDown={onStreamMouseDown}
-          onDoubleClick={onStreamDoubleClick}
-        >
-          {text_rx ? (
-            runs.map((run, i) => (
-              // ⭐ OUR OVER IS MARKED, not merely coloured. `.rtty-sent` carries the visual
-              // difference, and the title says it in words for anyone who cannot use the
-              // colour — the project's rule is that colour never carries a fact alone.
-              <span
-                key={i}
-                className={run.tx ? 'rtty-sent' : undefined}
-                title={run.tx ? t('rtty.stream.sent.title') : undefined}
-                style={run.opacity < 1 ? { opacity: run.opacity } : undefined}
-              >
-                {run.text}
-              </span>
-            ))
-          ) : (
-            <span className="cw-decode-idle">
-              {armed ? t('rtty.stream.listening') : t('rtty.stream.idle')}
-            </span>
-          )}
-        </div>
+        {streamText}
       </div>
       </CockpitPaneFrame>
       )}
@@ -1514,39 +1934,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           share={streamShare != null ? (2 - streamShare) * STREAM_LOG_SPLIT : undefined}
           paneRef={logFrameRef}
         >
-          <LogEntry
-            clearCallOnBandChange
-            onOpenLogbook={onOpenLogbook}
-            onEntryCall={(c) => {
-              setStatsCall(c)
-              onEntryCall?.(c)
-            }}
-            onMacroFields={(f) => {
-              logFields.current = f
-            }}
-            snap={snap}
-            mode={RTTY}
-            defaultRst="599"
-            exchange="terrestrial"
-            titled={false}
-            // The dock's Call box, settled, and the strip's call back into it — one field. See
-            // `settledHisCall`. `confirmed: true` because the operator typed or grabbed it.
-            cwLive={
-              settledHisCall
-                ? { call: settledHisCall, rst: null, name: null, confirmed: true }
-                : null
-            }
-            onCallChange={setCallNow}
-            // The grab's exchange half: one box, refilled on every new `ts`. See the grab.
-            fillExchange={fillExchange}
-            onSnap={onSnap}
-            fieldDay={snap.fieldDay ?? null}
-            scoreChip={false}
-            active={active}
-            fdMode="DIG"
-            fdSubmode={RTTY}
-            esm={esm.host}
-          />
+          {logEntry(snap)}
           {/* THE RECENT CONTACTS PANE (RecentQsosPane), inside the log strip's frame under the form: the
               last few contacts, a row a click into the Logbook's editor. It takes only the room the form
               leaves. No stop control, nothing sent. */}
@@ -1592,7 +1980,9 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           over: the engine's per-tick gate re-check, which unkeys within one tick on a section
           change, a QSY out of privileges, a tune, or a radio handoff — none of which is a
           control the operator pressed. */}
-      <div className="cockpit-txdock" ref={dockRef}>
+      <div className="cockpit-txdock" ref={(el) => {
+        dockRef.current = el
+      }}>
       {auto && (
         <div className="cw-macros rtty-auto-row" role="group" aria-label={t('rtty.seq.aria')}>
           {seqState === 'idle' ? (
@@ -1632,18 +2022,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
                   </span>
                 )}
               </span>
-              {/* ⚠️ NOT MIGRATED — the sequencer's Abort is on RTTY's stop-line census
-                  (features/panelState.ts). It moves in the transmit-path batch. */}
-              <button
-                type="button"
-                className="cw-macro rtty-auto-stop"
-                data-stop-control="sequencer-abort"
-                onClick={autoAbort}
-                title="Abort the auto QSO — stop the sequencer, drop the queue, unkey"
-              >
-                <span className="cw-macro-key">Esc</span>
-                <span className="cw-macro-label">Abort</span>
-              </button>
+              {abortBtn}
             </>
           )}
         </div>
@@ -1657,168 +2036,33 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
           Senders, every one — the rule is indifferent to senders, and none of them may be
           captioned as a stop (the editor refuses it). Default Mac keyboards eat bare F-keys as
           media keys, so each key's tooltip carries the cure there. */}
-      <MacroBank
-        label={t('rtty.macros.aria')}
-        gridClass="cw-macros rtty-macros dock-fkeys"
-        bankClass={`cw-macros macro-bank macro-bank-shared-${slots.length}`}
-        quadClass="rtty-macros"
-      >
-        {slots.map((slot) => (
-          <RttyMacroButton
-            key={slot.key}
-            slot={slot}
-            editing={editing === slot.key}
-            lit={esmLit.includes(slot.key)}
-            title={macroTitle(slot.text, slot.key)}
-            onSend={() => sendMacro(slot)}
-            onEdit={(focus) => openEditor(slot.key, focus)}
-          />
-        ))}
-      </MacroBank>
+      {macroKeys}
 
       {/* THE FIXED ROW: the Call box and the set switch (the latch and Esc/Stop stand in the send
           row below, the dock's keep row). */}
       <div className="rtty-dock-row">
-        <input
-          className="settings-input rtty-hiscall"
-          value={hisCall}
-          onChange={(e) => setHisCall(upperTyped(e.target))}
-          placeholder={t('rtty.hisCall.placeholder')}
-          aria-label={t('rtty.hisCall.aria')}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <RttyMacroSetSwitch
-          set={macroSet}
-          customized={slots.some((s) => s.custom)}
-          confirming={confirmSetReset}
-          onConfirming={setConfirmSetReset}
-          onSwitch={switchMacroSet}
-          onReset={resetMacroSet}
-        />
-        {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs. */}
-        {esmSetting && snap?.fieldDay && (
-          <EsmPlate
-            on={esmSetting.on}
-            onSwitch={esmSetting.onSwitch}
-            mode={esm.host.state.mode}
-            onToggle={esm.toggle}
-            preview={esm.preview}
-          />
-        )}
+        {hisCallInput}
+        {fixedControls}
       </div>
       </div>
 
       {/* THE EDITOR — out of flow, standing on the dock's top edge over the key it edits, so it
           moves and covers no control in the dock; non-modal, so Stop TX in the TX strip stays one
           click away. Esc is decided by the cockpit's keyboard handler above, never here. */}
-      {editing && (
-        <RttyMacroEditor
-          key={editing}
-          slot={slots.find((s) => s.key === editing)!}
-          left={editorLeft}
-          saving={savingMacros}
-          focus={editorFocus}
-          onSave={(label, message) =>
-            void saveMacro(slots.find((s) => s.key === editing)!, label, message)
-          }
-          onSendOnce={(message) => sendOnce(editing, message)}
-          onCancel={closeEditor}
-          onReset={() => void resetMacro(editing)}
-        />
-      )}
+      {editorEl}
 
       <div className="cw-send cw-send-wrap cockpit-txdock-keep">
         {/* THE TX LINE (#379): what this station is sending, at the bottom of the cockpit —
-            in the compose row, so the dock gains no height. Display only; see RttyTxLine. */}
-        <RttyTxLine rtty={rtty} />
-        <input
-          ref={composeRef}
-          className="settings-input cw-type"
-          value={text}
-          // Unlatched this is an ordinary field: type a line, press Enter, one
-          // keyed over. Latched, every insertion is intercepted in `beforeinput`
-          // above and this never fires — but it stays wired so nothing depends on
-          // the interception to keep the field consistent.
-          onChange={(e) => {
-            if (!latched) setText(e.target.value)
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return
-            e.preventDefault()
-            if (latched) {
-              // Latched, Enter is a NEW LINE on the air (CR LF — both live in
-              // both ITA2 planes), not a send: the transmitter is already up.
-              setText('')
-              void withErrorToast(() => rttyType('\r\n'), t('rtty.type.failed')).then((s) => {
-                if (s) setRtty(s)
-              })
-            } else {
-              sendTyped()
-            }
-          }}
-          placeholder={
-            latched ? t('rtty.compose.placeholder.latched') : t('rtty.compose.placeholder')
-          }
-          autoComplete="off"
-          spellCheck={false}
-          aria-label={t('rtty.compose.aria')}
-        />
-        <button
-          type="button"
-          className="cw-send-btn"
-          onClick={sendTyped}
-          // Latched, there is nothing to "send": characters go out as they are
-          // typed and the macros type into the live transmission too.
-          disabled={latched || !text.trim()}
-        >
-          {t('rtty.compose.send.label')}
-        </button>
+            in the compose row, so the dock gains no height. Display only; see KeyboardTxLine. */}
+        <KeyboardTxLine tx={rtty} />
+        {composeAndSend}
         {/* THE STOPS — the continuous-TX latch and Esc/Stop, together at the right end of the send row,
             outside every pane and outside the editable set. In the send row, not beside the keys,
             because this is the dock's KEEP ROW: on a small window at a large zoom the dock folds and
             this row alone stays parked at the bottom (cockpit-panes.css `.cockpit-txdock[data-fold]`),
             so Esc/Stop and the latch must be in it. The row wraps them onto a line of their own where
             it is narrow. */}
-        <span className="rtty-send-stops">
-          {/* ⚠️ NOT MIGRATED — the continuous-TX latch is a transmit-path control, and its
-              tooltip is the wording that states what clicking it off does NOT do (it lets
-              what was typed finish keying). Label and tooltips move with the stop line. */}
-          <button
-            type="button"
-            className={`cw-macro rtty-tx-latch send-row-stop${latched ? ' on' : ''}`}
-            aria-pressed={latched}
-            onClick={toggleLatch}
-            title={
-              latched
-                ? 'Continuous TX ON — the transmitter stays keyed and idles on diddle; type and it goes out as you type. Click to stop transmitting once what you have typed has gone out. (Stop TX or Esc cuts immediately.)'
-                : 'Continuous TX — key up and stay keyed, then type into the live transmission, instead of pressing Enter for every line'
-            }
-          >
-            <span className="cw-macro-key">TX</span>
-            <span className="cw-macro-label">{latched ? 'On air' : 'Continuous'}</span>
-          </button>
-          {/* ⚠️ NOT MIGRATED — the Esc/Stop macro is on RTTY's stop-line census and is found
-              by ACCESSIBLE NAME by components/stop-line.test.tsx (/^esc\s*stop$/i). Both spans
-              and the tooltip move in the transmit-path batch, with that sweep re-run. */}
-          <button
-            type="button"
-            className="cw-macro rtty-stop send-row-stop"
-            data-stop-control="esc-stop"
-            onClick={stop}
-            // `sending || latched`, NOT `sending` alone. `sending` is stamped by the
-            // radio loop from the audio actually in flight, so it is false for the
-            // tick between the latch going up and the first chunk being keyed — and
-            // false for good if the FSK keyline never opens. This control is on
-            // RTTY's stop-line census; a census stop control that is mounted and
-            // disabled is the same loss as one that is gone.
-            disabled={!(sending || latched)}
-            title="Stop RTTY — abort the transmission in progress, drop anything queued, unkey"
-          >
-            <span className="cw-macro-key">Esc</span>
-            <span className="cw-macro-label">Stop</span>
-          </button>
-        </span>
+        {sendStops}
       </div>
       </div>
     </main>

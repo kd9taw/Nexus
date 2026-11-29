@@ -27,6 +27,8 @@ import { CwCockpit } from './CwCockpit'
 import { SpotsPanel } from './SpotsPanel'
 import { CW_PANELS, panelStorageKey, seamShares, usePanelLayout } from '../features/panelState'
 import type { AppSnapshot, BandChannel, FieldDayStatus, NeedAlert, SpotRow } from '../types'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "a tick docks the real board as a fill feed with its own…", takes
 // 0.61 s and 0.38 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -193,6 +195,9 @@ function Live({
   fieldDay?: FieldDayStatus
 }) {
   const panels = usePanelLayout(CW_PANELS)
+  // The feed boards as App wires them, self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards({ spotsFeed: { rows: SPOTS, board: wiring.spotsBoard }, neededBoard: wiring.neededBoard })
   return (
     <CwCockpit
       snap={makeSnap(band, band === '40m' ? 7.03 : 14.05)}
@@ -200,8 +205,6 @@ function Live({
       onWorkSpot={() => {}}
       spots={SPOTS}
       panels={panels}
-      spotsBoard={wiring.spotsBoard}
-      neededBoard={wiring.neededBoard}
       fieldDay={fieldDay}
     />
   )

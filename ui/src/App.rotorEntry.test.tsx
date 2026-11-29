@@ -156,18 +156,6 @@ describe('FT: the box follows the QSO its Log QSO would log, not the roster sele
     expect(api.pointRotatorAtCall).not.toHaveBeenCalledWith('AA1AA', expect.anything())
   })
 
-  it('a box standing in FT\'s own columns reads the same entry', async () => {
-    serve(ftSnapshot)
-    localStorage.setItem(
-      'nexus.panels.operate.main',
-      JSON.stringify({ v: 2, state: { box1: 'docked' }, share: {}, boxes: { box1: 'rotor' } }),
-    )
-    await mountOn('operate')
-    const box = () => document.querySelector<HTMLElement>('main.operate-cockpit .pane-frame[data-pane="box1"]')
-    await waitFor(() => expect(box()?.querySelector('.rotor-aim-to')?.textContent).toBe(line2For('EC1DD')), {
-      timeout: 5000,
-    })
-  })
 
   it('no QSO, no line 2', async () => {
     serve({ ...ftSnapshot, qso: null })

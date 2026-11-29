@@ -1,0 +1,1107 @@
+/* THE PHONE AND CW SCREENS IN THEIR BOARD FRAMES (components/radioScreen, PhoneCockpit, CwCockpit `framed`): the look
+   of the Console and the Strip. Content only: what a pane holds and how it is drawn. Sizes that place a part in
+   the frame (the dock's row, the strip's cells, the scope's cell) are cockpit-panes.css's.
+
+   RULES THIS SHEET KEEPS
+   · COLOUR ONLY WHERE IT MEANS SOMETHING. Panels, tracks, tags, sliders and buttons at rest are neutral tokens.
+     Colour here is: the accent underline on what is selected (the VFO in use, a mode, a switch that is on); RX
+     green and the transmit red on the dial's state plate; the transmit red on a keyed PTT. Nothing else.
+   · NOTHING HERE DEPENDS ON THE WINDOW'S SIZE BY A MEDIA QUERY. A form that differs by width reads the frame's
+     own width class (`data-frame-tier`, features/boards/BoardFrame), which follows the app's scale.
+   · THE LOG'S ONE-LINE FORM HIDES, IT NEVER REMOVES: every field of the form is in the DOM in every form, so a
+     half-typed contact is never lost to a fold, a resize or Form ▴.
+   · Every token used here exists in both themes.
+   · THIS SHEET LOADS BEFORE styles.css (a component's import), so a rule here that restyles a class styles.css
+     also styles is written one class heavier than the rule it replaces; a tie would be styles.css's. */
+
+/* ── A dial's panel ────────────────────────────────────────────────────────────────────────── */
+/* Both are panels (styles.css `.panel`: the surface, the edge, the corners); what differs is written with both
+   classes, so it outranks the panel's own column and its clip. */
+.radio-vfo.panel,
+.radio-tune.panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: visible;
+}
+.radio-vfo.panel {
+  justify-content: space-between;
+  gap: 0;
+  padding: 4px 10px 2px;
+}
+.radio-vfo-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 30px;
+}
+.radio-vfo-name,
+.radio-vfo-tag,
+.radio-vfo-state {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  border: 1px solid transparent;
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+/* The dial in use: the selection look, full ink over a thin accent underline. */
+.radio-vfo-name {
+  background: var(--bg-elev-2);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.radio-vfo-sub .radio-vfo-name {
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  box-shadow: none;
+}
+/* Receiving: the good-state green, an outline. On the air: the transmit plate, solid. */
+.radio-vfo-state {
+  background: transparent;
+  color: var(--state-good);
+  border-color: var(--state-good);
+}
+.radio-vfo-state.tx {
+  color: var(--on-air-ink);
+  background: var(--on-air-bg);
+  border-color: var(--on-air-rim);
+}
+.radio-vfo-note {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+}
+.radio-vfo .ch-statecell {
+  margin-left: auto;
+}
+/* The band menu as one flush tag of the row (the band grid carries the forecast; the dot repeats it). */
+.radio-vfo .band-picker {
+  gap: 6px;
+}
+.radio-vfo .band-picker-dot {
+  display: none;
+}
+.radio-vfo .band-picker-trigger {
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: var(--fs-label);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+}
+/* The digits: the hero readout at the panel's width. */
+.radio-vfo .ch-readout {
+  align-self: flex-start;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.radio-vfo .readout.hero .readout-val,
+.radio-vfo .readout.hero .readout-input {
+  font-size: calc(34px * var(--text-scale));
+  line-height: 1.15;
+}
+/* A narrow frame: the digits one step smaller, so the dial is no taller than the room a parked strip leaves a
+   focused control. */
+.board-frame[data-frame-tier='xs'] .radio-vfo .readout.hero .readout-val,
+.board-frame[data-frame-tier='sm'] .radio-vfo .readout.hero .readout-val {
+  font-size: calc(26px * var(--text-scale));
+}
+.board-frame[data-frame-tier='lg'] .radio-vfo .readout.hero .readout-val,
+.board-frame[data-frame-tier='xl'] .radio-vfo .readout.hero .readout-val,
+.board-frame[data-frame-tier='xxl'] .radio-vfo .readout.hero .readout-val,
+.board-frame[data-frame-tier='xxxl'] .radio-vfo .readout.hero .readout-val {
+  font-size: calc(44px * var(--text-scale));
+}
+.radio-vfo-read {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3em;
+  font-size: calc(30px * var(--text-scale));
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.radio-vfo-read[data-off] {
+  color: var(--text-faint);
+}
+.radio-vfo-unit {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--text-faint);
+}
+.radio-vfo .rw-plan {
+  padding-top: 0;
+}
+
+/* ── The tuning row ────────────────────────────────────────────────────────────────────────── */
+.radio-tune.panel {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 4px 8px;
+}
+/* The row is ONE group, packed from its start: the occasional controls (the amplifier, the memories, Rec) follow
+   the tuning strip behind a hairline, each group behind its own, so a wide window's spare width is all at the row's
+   end and never between two groups. */
+.radio-tune-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-soft);
+}
+.radio-tune-end > * + * {
+  padding-left: 10px;
+  border-left: 1px solid var(--border-soft);
+}
+/* Spot's button carries the old header's push to the far end; in this group it stands in its place. */
+.radio-tune-end > .cockpit-popout {
+  margin-left: 0;
+}
+/* The amplifier's name in the row (components/AmpStrip `caption`): the memories' own label's look. */
+.amp-strip-cap {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* ── The side columns: Band, Mode, Filter and DSP, Levels ──────────────────────────────────── */
+/* A column's body, out of the flow of the box that holds it: a column taller than the head scrolls inside its
+   pane and never makes the head taller (its panes are feeds to the board; their floor is the board's). */
+.radio-col {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  accent-color: var(--text-dim);
+}
+.pane-frame[data-pane='filterDsp'] > .pane-body,
+.pane-frame[data-pane='levels'] > .pane-body {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+.radio-col .rw-filter svg {
+  height: 3.6em;
+}
+.radio-col .ph-chain {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 6px;
+  padding: 0;
+}
+.radio-col-cap {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 20px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border-soft);
+}
+/* A level: its name and its value on one line, the slider the column's whole width under them. */
+.radio-col .ph-chain-item[data-chain='AF'],
+.radio-col .ph-chain-item[data-chain='RF'],
+.radio-col .ph-chain-item[data-chain='SQL'],
+.radio-col .ph-chain-item[data-chain='NRLVL'],
+.radio-col .ph-chain-item[data-chain='NOTCHF'],
+.radio-col .ph-chain-item[data-chain='MIC'],
+.radio-col .ph-chain-item[data-chain='COMPLVL'],
+.radio-col .ph-chain-item[data-chain='MON'],
+.radio-col .ph-chain-item[data-chain='RFPOWER'],
+.radio-col .ph-chain-item[data-chain='BW'],
+.radio-col .ph-chain-item[data-chain='AGC'],
+.radio-col .ph-chain-item[data-chain='ATT'],
+.radio-col .ph-chain-item[data-chain='PRE'],
+.radio-col .ph-chain-item[data-level] {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+}
+.radio-col .ph-dsplev,
+.radio-col .cockpit-pwr {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name value' 'range range' 'warn warn';
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.radio-col .ph-dsplev > span:first-child,
+.radio-col .cockpit-pwr > span:first-child {
+  grid-area: name;
+  color: var(--text);
+}
+.radio-col .ph-dsplev > input[type='range'],
+.radio-col .cockpit-pwr > input[type='range'] {
+  grid-area: range;
+  width: 100%;
+  min-height: 22px;
+  margin: 0;
+  accent-color: inherit;
+}
+.radio-col .ph-power-val,
+.radio-col .cockpit-pwr-val {
+  grid-area: value;
+  min-width: 0;
+  text-align: right;
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.radio-col .ph-lvl-warn {
+  grid-area: warn;
+}
+/* The passband stepper: − · width · + across the column. */
+.radio-col .ph-filter {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: auto 28px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 6px;
+}
+.radio-col .ph-filter-step {
+  min-height: 28px;
+}
+.radio-col .ph-filter-val {
+  text-align: center;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+/* The switches and the stepped pads: equal cells across the column, 28 px tall. */
+.radio-col .ph-dsp-btn {
+  min-height: 28px;
+  min-width: 3.4em;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+}
+.radio-col .ph-dsp-btn.on {
+  background: var(--bg-elev-2);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.radio-col .ph-agc,
+.radio-col .ph-steps {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.radio-col .ph-agc .theme-chip,
+.radio-col .ph-steps .theme-chip {
+  flex: 1 1 0;
+  min-height: 28px;
+  min-width: 2.6em;
+}
+.radio-col .ph-dsplev-lbl {
+  flex: 0 0 2.6em;
+  align-self: center;
+}
+
+/* ── The mode buttons, in their own pane: a grid of equal cells ────────────────────────────── */
+.pane-frame[data-pane='modeGrid'] .ph-mode-pick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3em;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.pane-frame[data-pane='modeGrid'] .ph-mode-btn {
+  min-height: 28px;
+  padding: 3px 2px;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  border-radius: var(--radius-pill, var(--radius-sm));
+  border: 0;
+}
+/* In the Strip's row the band grid is six cells across and the modes one row, so band and mode together are no
+   taller than the dials beside them. */
+.radio-arranged {
+  display: contents;
+}
+.radio-arranged[data-arranged='strip'] .rw-bands {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.radio-arranged[data-arranged='strip'] .ph-mode-pick {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.radio-arranged[data-arranged='strip'] .ph-mode-btn:first-child {
+  grid-column: span 2;
+}
+/* …and neither pane draws its title bar there: band then mode read as one block, top left (each pane keeps its
+   name for a screen reader). */
+.pane-frame:has(> .pane-body > .radio-arranged[data-arranged='strip']) > .pane-head {
+  display: none;
+}
+/* A band outside the licence's plan for the mode: a plain cell, dimmed; its title says why. */
+.rw-band[data-off] {
+  opacity: 0.45;
+}
+button.rw-band {
+  cursor: pointer;
+}
+
+/* ── The Contact pane ──────────────────────────────────────────────────────────────────────── */
+.radio-contact:not(:empty) + .radio-contact-empty {
+  display: none;
+}
+.radio-contact-empty {
+  margin: 0;
+  padding: 6px 4px;
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+}
+
+/* ── The strip's readout and the rotator ───────────────────────────────────────────────────── */
+.cockpit-txstrip-readout .ph-txcontract {
+  padding: 0;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+/* An empty cell (a narrow frame draws the contract and the rotator elsewhere) takes no room and no gap. */
+.cockpit-txstrip-readout:empty,
+.cockpit-txstrip-tail:empty,
+.radio-dock-meters:empty {
+  display: none;
+}
+
+/* ── The dock ──────────────────────────────────────────────────────────────────────────────── */
+/* The keys: PTT and Lock, one panel. PTT at rest is a neutral key with a strong edge (it is not a selection);
+   keyed, it is the transmit red (styles.css `.ph-ptt.keyed`), and switched off it says so (`.txoff`). */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys.ph-ptt-row {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+  overflow: hidden;
+}
+.radio-dock-keys .ph-ptt {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 9em;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: calc(13px * var(--text-scale));
+  letter-spacing: 0.08em;
+  border: 1px solid var(--text-faint);
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.radio-dock-keys .ph-ptt.keyed {
+  color: var(--on-air-ink);
+  background: var(--on-air-bg);
+  border-color: var(--on-air-rim);
+}
+.radio-dock-keys .ph-lock {
+  flex: none;
+  align-self: stretch;
+  padding: 0 10px;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+  color: var(--text);
+}
+/* The voice keyer's cell: its fold button a narrow tab at the left, the keys in one row beside it. */
+.ph-keyer-dock {
+  display: flex;
+  flex-direction: var(--radio-dock-celldir, row);
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+}
+.ph-keyer-fold {
+  flex: none;
+  align-self: stretch;
+  min-width: 28px;
+  padding: 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock[data-open='on'] .ph-keyer-fold {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.ph-keyer-dock[data-open='off'] .ph-keyer-fold {
+  padding: 0 12px;
+  color: var(--text);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* The hint's line, ■ Stop at its right end: the transmit-control floor tall (`--tx-hit`, 36 px), and the dock's row
+   is tall enough for it over the keys (cockpit-panes.css `--radio-dock-row`), so the keys keep the keyer's whole width
+   and every label reads in full (operator, 2026-11-28: a taller dock, not a column of Stop's own beside the keys,
+   which cut CQ and 73 to "C." and "7." at 1366×768). */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-head {
+  position: static;
+  margin: 0;
+  gap: 8px;
+  align-items: center;
+  min-height: var(--tx-hit);
+  background: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-stop {
+  min-height: var(--tx-hit);
+  padding: 0 8px;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-grid {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-play {
+  min-height: 32px;
+  padding: 0 6px;
+  gap: 4px;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+  min-width: 0;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-state {
+  display: none;
+}
+/* A slot's own tools (record, rename, delete): shown while the slot is pointed at or holds the focus, over the
+   slot's right end, so six slots stand in one row. Always in the tab order. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools {
+  position: absolute;
+  inset: 0 0 0 auto;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev-2);
+  opacity: 0;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:hover .vk-tools,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:focus-within .vk-tools,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec .vk-tools {
+  opacity: 1;
+}
+
+/* The log: one line, the whole form upward behind Form ▴, or (folded) the whole form in the flow. */
+.radio-dock-log {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+}
+.radio-dock-form {
+  flex: 1 1 0;
+  min-width: 0;
+  --cockpit-pane-flex: 0 1 auto;
+}
+.radio-dock-formbtn {
+  flex: none;
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+}
+.radio-dock-formbtn[aria-expanded='true'] {
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.radio-dock-formnote {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+}
+/* ONE LINE: the form's own fields, placed on one grid row; everything else of the form is not drawn. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .pane-head,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .log-entry > *,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > *,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-actions > * {
+  display: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .pane-frame,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .pane-body,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .log-entry > .le-row,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-commit,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-actions {
+  display: contents;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .log-entry {
+  display: grid;
+  grid-template-columns: minmax(5.5em, 1.5fr) auto auto auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 3px 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-call,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-rst-field,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-grid,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-name,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-qth,
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-actions > .le-log-btn {
+  display: revert;
+  grid-row: 1;
+  min-width: 0;
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-rst-field {
+  display: inline-flex;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-call {
+  grid-column: 1;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-rst-field {
+  grid-column: 2;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-rst-field ~ .le-rst-field {
+  grid-column: 3;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-grid {
+  grid-column: 4;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-name {
+  grid-column: 5;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-qth {
+  grid-column: 6;
+}
+/* The reports: two short boxes, their captions beside them. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-rst {
+  width: 3.4em;
+  min-width: 0;
+}
+/* Log, in the line: a plain key (it logs; it selects nothing and it sends nothing). */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-log-btn {
+  grid-column: 7;
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--bg-elev-2);
+  border-color: transparent;
+}
+/* What will be written (or why Log is dead), under the line. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-commit > .le-hint {
+  display: block;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The 1366-class frame: the name stays in the line, the QTH is in the form. */
+.board-frame[data-frame-tier='md'] .radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='line'] .le-row > .le-qth {
+  display: none;
+}
+/* THE WHOLE FORM, OPEN: on the dock's top edge, over the canvas, no taller than the room under the transmit strip
+   (`--radio-form-room`, measured; with no measurement it has no height at all). It scrolls its own overflow. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-log[data-form='open'] .radio-dock-form {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--board-gap, 6px));
+  width: max(100%, min(46em, calc(0.5 * var(--vw-eff, 100vw))));
+  max-height: var(--radio-form-room, 0px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-panel, var(--radius));
+  background: var(--panel);
+  box-shadow: 0 -6px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+/* FOLDED: the whole form in the frame's flow, no button. */
+.radio-dock[data-fold='on'] .radio-dock-log,
+.radio-dock-stack .radio-dock-log {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.radio-dock[data-fold='on'] .radio-dock-form,
+.radio-dock-stack .radio-dock-form {
+  --cockpit-pane-flex: 0 0 auto;
+}
+.radio-dock[data-fold='on'] .radio-dock-formbtn,
+.radio-dock-stack .radio-dock-formbtn,
+.radio-dock[data-fold='on'] .radio-dock-formnote,
+.radio-dock-stack .radio-dock-formnote {
+  display: none;
+}
+
+/* ── CW's levels: the same form as a Phone level (name and value over the slider) ───────────── */
+.radio-col .cw-wpm {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+  color: var(--text);
+}
+.radio-col .cw-wpm > input[type='range'] {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-height: 22px;
+  margin: 0;
+  accent-color: inherit;
+}
+.radio-col .cw-wpm-val {
+  grid-row: 1;
+  grid-column: 2;
+  min-width: 0;
+  text-align: right;
+}
+.radio-col .cw-wpm > .cw-pitch {
+  grid-column: 2;
+  width: 6em;
+  min-height: 28px;
+}
+/* The CW plate in the Mode pane: the mode in use, in the selection look. */
+.pane-frame[data-pane='modeGrid'] .cw-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--bg-elev-2);
+  border-radius: var(--radius-pill, var(--radius-sm));
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+/* ── CW's dock ─────────────────────────────────────────────────────────────────────────────── */
+/* The keys' cell: the macro keys in one row, the keyer back-end and the macro profile after them. */
+.cw-dock-keys {
+  display: flex;
+  flex-direction: var(--radio-dock-celldir, row);
+  align-items: var(--radio-dock-cellalign, center);
+  gap: 8px;
+  padding: var(--radio-dock-cellpad, 0 8px);
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+}
+/* The keys in one row at the half row's height: each key one line (its F-key, then its caption). */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macros {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macros.macro-bank {
+  display: flex;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .cw-dock-keys .cw-macro {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cw-dock-settings .cw-wpm > select {
+  min-height: 28px;
+}
+/* Send at rest: a neutral key with a strong edge, as PTT is (it is not a selection). */
+.radio-dock-send .cw-send-btn {
+  min-height: 28px;
+  padding: 0 18px;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--text-faint);
+  border-radius: var(--radius-pill, var(--radius-sm));
+}
+.radio-dock-send .cw-type,
+.radio-dock-send .cw-hiscall-input {
+  min-height: 28px;
+}
+.cw-dock-settings {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 6px);
+}
+/* The send line: the turn lamp, His call, the box, Send, one panel. */
+.radio-dock-send.cw-send {
+  flex-wrap: var(--radio-dock-sendwrap, nowrap);
+  align-items: center;
+  padding: var(--radio-dock-cellpad, 0 8px);
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+}
+/* The keyer's notices: on the dock's top edge, out of its flow, over the foot of the canvas while one stands. */
+.cw-dock-notes {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 2px);
+  max-width: 60%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cw-dock-notes:empty {
+  display: none;
+}
+.radio-dock[data-fold='on'] .cw-dock-notes,
+.radio-dock-stack .cw-dock-notes {
+  position: static;
+  max-width: none;
+}
+
+/* ── The large TX meters pane's height in these frames ─────────────────────────────────────── */
+/* The pane spans two columns of the canvas, so its dials are sized by its HEIGHT. Its row stands at this floor (the
+   board gives the row no more: features/widgets/radio/radioBoards METER_ROWS): a function of the window's width, which
+   is what the operator's half-size dial follows from one screen to the next (a wider screen drew a wider dial; the two
+   width terms are fitted to the half-size dial at 1366, 1920 and 2560 px, measured by the txmeterspane probe), never
+   more than a share of its height. Only the frame's knob for the pane's floor; the pane and the row are the board's. */
+.board-frame[data-frame='phone'] {
+  --txmeters-pane-floor-ft: min(calc(0.112 * var(--vw-eff, 100vw) - 89px), calc(0.0665 * var(--vw-eff, 100vw)), calc(0.2 * var(--vh-eff, 100vh)));
+}
+/* CW's dial was smaller than Phone's on a 1080-tall screen (its decode took the height), so its half is too: the same
+   width terms under a tighter share of the height. */
+.board-frame[data-frame='cw'] {
+  --txmeters-pane-floor-ft: min(calc(0.112 * var(--vw-eff, 100vw) - 89px), calc(0.0665 * var(--vw-eff, 100vw)), calc(0.14 * var(--vh-eff, 100vh) - 31px));
+}
+
+/* ── The meters and the scope in the head ──────────────────────────────────────────────────── */
+/* The needle is no wider than its labels need to stay 12 px: in a wider column it stands centred. Its box is ONE
+   HEIGHT (the face's height at that width), and the face is drawn whole inside it: in a column a little narrower
+   (the Dashboard open beside the frame) the face is a little smaller in the same box, so the meters' row, and
+   Stop TX under the head, do not move. */
+.board-head .rw-needle {
+  width: 100%;
+  max-width: calc(350px * var(--text-scale));
+  height: calc(140px * var(--text-scale));
+  margin: auto;
+}
+.board-head .rw-needle svg {
+  width: 100%;
+  height: 100%;
+}
+/* The scope's title row holds its span controls and its toolbar (one row of chrome over the picture); it wraps
+   on a frame too narrow for one row. Its cell is the head's fill row, a fixed height, so a wrap takes from the
+   picture and moves nothing outside the scope. */
+.radio-scope-cell .ph-scope-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.radio-scope-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.radio-scope-tools .ph-scope-smeter {
+  flex-wrap: nowrap;
+}
+.radio-scope-cell .ph-scope-head .ph-span {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+/* Where the span controls follow the title, they take the row's free room (the title's own auto margin would). */
+.radio-scope-cell .ph-scope-head .ph-scope-title:has(+ .ph-span) {
+  flex: none;
+  margin-right: 0;
+}
+.radio-scope-cell .ph-scope-head .ph-span > button,
+.radio-scope-cell .ph-scope-head .ph-span > select {
+  flex: none;
+}
+.radio-scope-cell .ph-scope-head .ph-scope-sub {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── The dock stacked (a narrow frame) or folded: its cells are columns again ──────────────── */
+.radio-dock-stack,
+.radio-dock[data-fold='on'] {
+  --radio-dock-celldir: column;
+  --radio-dock-cellalign: stretch;
+  --radio-dock-cellpad: 6px 8px;
+  --radio-dock-sendwrap: wrap;
+}
+
+/* ── Band activity on a dial's band display (components/VfoBandActivity) ───────────────────────
+   The band's spotted stations, as markers in a lane of their own on top of the band-plan bar, so the bar's three
+   tints and printed names stay as they are. COLOUR HERE MEANS THE NEED: a marker is the colour the Band activity
+   strip gave that station (the `need-*` classes set --need-color). A station nothing colours is the dim text
+   colour: neutral, and never the readout colour of the dial's caret beside it. The lane, the line under the bar
+   and its two buttons are neutral. */
+.vfo-act {
+  position: relative;
+  min-width: 0;
+}
+.vfo-act-lane {
+  position: relative;
+  /* Over the dial's carets, so a caret never hides a marker's count; the carets still show in the bar and below it. */
+  z-index: 1;
+  height: 16px;
+  font-size: var(--fs-micro, 11px);
+}
+.vfo-act-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  margin-left: -7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  --mark-color: var(--need-color, var(--text-dim));
+}
+/* The pin: a bar from the lane's top down to the band-plan bar; wider for a station that is needed. */
+.vfo-act-pin {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  bottom: 0;
+  width: 3px;
+  transform: translateX(-50%);
+  border-radius: 1.5px 1.5px 0 0;
+  background: var(--mark-color);
+}
+.vfo-act-mark.is-need .vfo-act-pin {
+  width: 5px;
+}
+/* A program's spot: outlined, as the strip drew it dotted. */
+.vfo-act-mark.from-tci .vfo-act-pin {
+  background: transparent;
+  border: 1px dotted var(--mark-color);
+  border-bottom: 0;
+}
+/* A dupe is worth nothing: the faint ink. A new multiplier: ringed in the accent. */
+.vfo-act-mark.contest-dupe .vfo-act-pin {
+  background: var(--text-faint);
+  opacity: 0.5;
+}
+.vfo-act-mark.is-mult .vfo-act-pin {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+/* Several stations in one marker's width: their count on the most wanted one's colour. */
+.vfo-act-mark.is-cluster {
+  width: 18px;
+  margin-left: -9px;
+}
+.vfo-act-mark.is-cluster .vfo-act-pin {
+  top: 1px;
+  bottom: 1px;
+  /* Two digits fit the round marker; three widen it. */
+  width: auto;
+  min-width: 16px;
+  padding: 0 2px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  color: var(--bg);
+}
+.vfo-act-mark.is-cluster[class*='need-'] .vfo-act-pin,
+.vfo-act-mark.is-cluster.pota-dim .vfo-act-pin {
+  color: var(--need-ink);
+}
+/* The activity type (POTA, SOTA, DXpedition) and a beacon's letter, at the pin's head. */
+.vfo-act-type {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+}
+.vfo-act-mark:hover,
+.vfo-act-mark:focus-visible {
+  z-index: 3;
+}
+.vfo-act-mark:hover .vfo-act-pin,
+.vfo-act-mark:focus-visible .vfo-act-pin {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.vfo-act-mark:focus-visible {
+  outline: none;
+}
+/* The call of the marker under the pointer or the keyboard: under the bar, over its frequencies, so it never
+   covers the dial's digits above the lane. */
+.vfo-act-call {
+  display: none;
+  position: absolute;
+  top: calc(100% + 19px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-label);
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.vfo-act-call .spot-type-badge.type-tci {
+  margin-left: var(--space-1);
+  border-color: currentColor;
+  color: inherit;
+}
+.vfo-act-mark.lean-left .vfo-act-call {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.vfo-act-mark.lean-right .vfo-act-call {
+  left: 0;
+  transform: none;
+}
+.vfo-act-mark:hover .vfo-act-call,
+.vfo-act-mark:focus-visible .vfo-act-call {
+  display: block;
+}
+/* The dial's caret runs up through the lane, so the dial reads against the markers too. */
+.vfo-act[data-lane] .rw-plan-caret {
+  top: -16px;
+  height: calc(1.9em + 16px);
+  pointer-events: none;
+}
+/* A band with no plan and no edges (off the ham bands): the words stand where the bar and its frequencies do,
+   at their height, so the display is one height on every band. */
+.vfo-act .rw-plan-none {
+  min-height: 2.9em;
+}
+.vfo-act .rw-plan-caret[data-blocked] {
+  background: var(--state-weak);
+}
+/* The line under the bar: how many stations, or the one under the pointer; then the key and the band map. */
+.vfo-act-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+}
+.vfo-act-read {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-micro, 11px);
+  color: var(--text-faint);
+}
+.vfo-act-read[data-hot] {
+  color: var(--text);
+}
+.vfo-act-foot .bandstrip-legend-toggle,
+.vfo-act-foot .bandstrip-popout {
+  flex: none;
+  margin-left: 0;
+}
+/* The colour key: portaled to the document (VfoBandActivity `LegendPopover`), on the menu's surface. */
+.ui-menu.vfo-act-legend {
+  min-width: 0;
+}
+.vfo-act-legend .spot-legend {
+  margin: 0;
+  border: 0;
+}
+/* The list of a marker of several stations: no taller than the room the window has for it; it scrolls. */
+.ui-menu.vfo-act-menu {
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+}
+/* A row's need colour, beside its call; a station nothing colours has an empty place there. */
+.vfo-act-dot {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--need-color, transparent);
+}

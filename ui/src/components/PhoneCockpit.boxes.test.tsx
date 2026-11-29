@@ -18,6 +18,8 @@ import { arrangeIds, placedColumns, regionGroups, type PaneMove } from '../featu
 import { SHARED_PANES } from '../features/sharedPanes'
 import type { BoxSource } from './panes/CockpitBox'
 import { t } from '../i18n'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "80 random box and pane acts, with window and tier flips…", takes
 // 0.93 s and 0.96 s on one core (two runs), nearly all of it CPU work (3.35 s at a third of a CPU); a loaded full
@@ -124,6 +126,9 @@ let api: PanelLayoutApi<PhonePanelId> | null = null
 function Live({ lend = true, feeds = false, source = SOURCE }: { lend?: boolean; feeds?: boolean; source?: BoxSource }) {
   const panels = usePanelLayout(PHONE_PANELS)
   api = panels
+  // The two boards are self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards(feeds ? { spotsFeed: { rows: [], board: BOARDS.spotsBoard }, neededBoard: BOARDS.neededBoard } : {})
   return (
     <PhoneCockpit
       snap={makeSnap()}
@@ -132,7 +137,6 @@ function Live({ lend = true, feeds = false, source = SOURCE }: { lend?: boolean;
       spots={[]}
       panels={panels}
       boxes={lend ? source : undefined}
-      {...(feeds ? BOARDS : {})}
     />
   )
 }

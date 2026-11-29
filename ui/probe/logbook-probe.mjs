@@ -2,10 +2,10 @@
 // `scripts/browser-probe --desktop logbook`.
 //
 // The probe serves src/probe/logbook.tsx (the real Logbook in the app's `.app` > `main.layout single`, at
-// the zoom the app picks for the window) at the representative screens (probe/sizes.mjs CORE: 1366×768 at
-// 175 %, the floor, to 4K at 200 %) and asserts, at each:
+// the zoom the app picks for the window) at the representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at
+// 175 % and the comfort floor up, to 4K at 200 %) and asserts, at each:
 //   · the Logbook's panel spans the content box of the window it is in — no gutter beside it wider than
-//     the layout's own padding — and its table spans the panel;
+//     the layout's own padding — and its table (with the docked card, where there is one) spans the panel;
 //   · nothing scrolls sideways at the page: not the document, not the view's host, not the panel;
 //   · with the default columns the table fits and does not scroll sideways; with every column the
 //     chooser offers (`?cols=wide`) it is wider than the window, and it is the table's OWN scroller that
@@ -13,27 +13,39 @@
 //   · a real mouse drag of the Notes header onto the Call header's left half puts Notes first, saves
 //     that order, and sorts nothing; a press with no travel on Country then still sorts by Country.
 //
+//   · a row is as tall as its targets and its rule, no taller (33 px with the 32 px targets), and each target
+//     is whole inside its own row;
 //   · a row shows two buttons, ✎ Edit and ⋯, each a target of at least 32×32 px in the app's own px,
 //     at least 24 px on screen at any zoom, at least 6 px apart, wholly inside its cell and the one
 //     thing under its own centre; no row text is cut short without a tooltip to read it in full; the
 //     callsign, date and time are never cut where the window is at least 1024 px of the app's own
 //     width; nothing a click or a tap can reach in a row is invisible (a sweep across every row on
 //     screen, every 4 px), and a real click on the empty end of the action cell and a real touch tap
-//     on the middle of a row send the station nothing; the ⋯ menu, opened by a real click on the LAST row on screen, lies
+//     on the middle of a row send the station nothing but the docked card's own READS of the contact it then
+//     shows (CARD_READS, on a window wide enough for the full card in the dock: its history, the call's other
+//     contacts and its path; never a write, an upload or a delete); the ⋯ menu, opened by a real click on the LAST row on screen, lies
 //     wholly inside the window with 32 px items (scrolling inside itself where the window is too short for
 //     them, its satellite item then reached with the wheel), its satellite submenu too, opening it sends nothing,
-//     and Escape closes it with the keyboard back on the ⋯ — at the floor, 2560×1440 and 4K at 200 % at the
-//     window's own zoom; the floor at 100 %; 1366×768 at the OS's 125 % (1092 px, nearest the 1024 edge);
-//     1366×768 at 150 %; and 1920×1200 at 150 % (a 1280×800 window) and 1920×1080, each at the app's 100%
-//     and 150%; in both themes;
-//   · a 10,000-contact log renders only the rows in view (it stays virtualised), measured while
+//     and Escape closes it with the keyboard back on the ⋯ — at 1366×768 at 175 %, 2560×1440 and 4K at 200 % at the
+//     window's own zoom; 1366×768 at 175 % and unscaled at 100 %; 1366×768 at the OS's 125 % (1092 px, nearest the
+//     1024 edge); 1366×768 at 150 %; 1920×1200 at 150 % (a 1280×800 window); and 1920×1080 at 100, 125 and 150 %;
+//     in both themes;
+//   · where the contact card docks, the table stands at exactly its useful width and the card takes the
+//     rest of the row to the panel's edge; with no card the table spans the panel;
+//   · at Normal and at Larger text, across the windows either side of where the card docks (1880 to 2560 px
+//     at 100 %): a docked card is never under its least width and never squeezes the table under its useful
+//     width, a window that holds both docks it, and one that does not keeps the table alone;
+//   · a 20,000-contact log renders only the rows in view (it stays virtualised), measured while
 //     scrolling.
 //
 // THE CONTROL, run every time: at 1920×1080 the old centred measure put back on the panel
 // (`?control=cap`). There the panel must come back NARROWER than the content box; if it does not, the
 // width check cannot fail and the probe says so instead of passing. And the row sweep's own: the old
-// 22 px row buttons put back (`?control=thin`), which the target-size check must catch, and a row
-// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch.
+// 22 px row buttons put back (`?control=thin`), which the target-size check must catch by name, the row's
+// padding put back round its buttons (`?control=padded`), which the row-height check must catch, and a row
+// button hidden the way the old rows hid theirs (`?control=blind`), which the blind sweep must catch. And the
+// dock sweep's: the card's least width in the sheet put out of step with the dock decision
+// (`?control=widecard`), which must squeeze the table beside the card and be caught.
 //
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
 //
@@ -44,11 +56,16 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, FLOOR, FLOOR_125, LAPTOP, QHD, UHD_200, at as screenAt, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, FLOOR_125, LAPTOP, QHD, SAFETY_CORE, UHD_200, at as screenAt, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** What the full card asks the station when the dock shows a contact (a wide window): each a read of that
+ *  contact, none a change. A click or a tap on a row may send these and nothing else. */
+const CARD_READS = new Set(['qso_history', 'ask_log', 'log_path_grades', 'contact_path_day'])
+/** How many commands the page has sent that are not one of the docked card's reads. */
+const NOT_READS = `window.__calls().filter((c) => !${JSON.stringify([...CARD_READS])}.includes(c)).length`
 
 /** The view's boxes, in window px, and every sideways scroll that could be the page's or the table's. */
 const MEASURE = `(() => {
@@ -60,7 +77,9 @@ const MEASURE = `(() => {
   if (!main || !panel || !table || !scroll || !head || !table.querySelector('.logbook-row:not(.head):not(.placeholder)')) return null
   const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1
   const box = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) } }
-  const m = box(main), p = box(panel), t = box(table)
+  const body = panel.querySelector(':scope > .log-body')
+  const dock = body?.querySelector(':scope > .log-dock') ?? null
+  const m = box(main), p = box(panel), t = box(table), b = box(body ?? table)
   const pad = parseFloat(getComputedStyle(main).paddingLeft) * z
   const side = (el) => el.scrollWidth > el.clientWidth + 1
   return {
@@ -70,7 +89,27 @@ const MEASURE = `(() => {
     main: m, panel: p, table: t,
     pad: Math.round(pad),
     gutter: { left: p.left - m.left, right: m.right - p.right },
-    tableInset: { left: t.left - p.left, right: p.right - t.right },
+    // The table and the docked card share the body, which spans the panel; without a card the table does.
+    tableInset: { left: b.left - p.left, right: p.right - b.right },
+    docked: !!dock,
+    body: b,
+    dock: dock ? box(dock) : null,
+    // The card's least width as the sheet resolves it (--log-dock-min, at this text size), and the gap
+    // between table and card, in window px: what a window must hold beside the table for the card.
+    dockMin: (() => {
+      if (!body) return null
+      const t = document.createElement('div')
+      t.style.cssText = 'position:absolute;visibility:hidden;width:var(--log-dock-min)'
+      body.appendChild(t)
+      const w = t.getBoundingClientRect().width
+      t.remove()
+      return Math.round(w)
+    })(),
+    dockCssMin: dock ? Math.round(parseFloat(getComputedStyle(dock).minWidth) * z) : null,
+    gap: body ? Math.round((parseFloat(getComputedStyle(body).columnGap) || 0) * z) : 0,
+    rootFont: getComputedStyle(document.documentElement).fontSize,
+    // The table's useful width as the Logbook set it, in window px.
+    usefulPx: Math.round((parseFloat(table.style.getPropertyValue('--log-useful-w')) || 0) * z),
     panelMaxWidth: getComputedStyle(panel).maxWidth,
     pageSideways: document.scrollingElement.scrollWidth > innerWidth + 1,
     hostSideways: side(main),
@@ -91,6 +130,7 @@ const ROW = `(() => {
   if (!row || !cell) return null
   const z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1
   const cr = cell.getBoundingClientRect()
+  const rr = row.getBoundingClientRect()
   const ctrls = [...cell.children].map((el) => {
     const r = el.getBoundingClientRect()
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
@@ -101,6 +141,7 @@ const ROW = `(() => {
       w: +(r.width / z).toFixed(1), h: +(r.height / z).toFixed(1),
       screenW: +r.width.toFixed(1), screenH: +r.height.toFixed(1),
       inCell: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 && r.top >= cr.top - 0.5 && r.bottom <= cr.bottom + 0.5,
+      inRow: r.top >= rr.top - 0.5 && r.bottom <= rr.bottom + 0.5,
       inWindow: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
       hit: !!hit && (hit === el || el.contains(hit)),
     }
@@ -116,20 +157,25 @@ const ROW = `(() => {
     vp: document.documentElement.getAttribute('data-viewport') ?? 'UNSET',
     zoom: z,
     rowH: +(row.getBoundingClientRect().height / z).toFixed(1),
+    // A row with no day band (the first contact of a UTC day carries one above its cells, so the first row
+    // is taller by the band): the first such row drawn, whose height is the row's own.
+    cellsH: +(([...table.querySelectorAll('.logbook-row:not(.head):not(.placeholder)')].find((r) => !r.dataset.day) ?? row).getBoundingClientRect().height / z).toFixed(1),
     controls: ctrls.map(({ left, right, ...c }) => c),
     gaps,
     cut,
     tableSideways: table.querySelector('.log-scroll').scrollWidth > table.querySelector('.log-scroll').clientWidth + 1,
   }
 })()`
-/** The row sweep: the window's own zoom at the floor and the top, the app's 100% and 150% between. */
+/** The row sweep: the window's own zoom at 1366×768 at 175 % and at the top, the app's 100 % at both ends of the
+ *  floor screen, and 1366×768 at the OS's 125 % (1092 px, the row nearest the 1024 px edge of the call/date/time
+ *  contract, scanFaults). The 150 % rows are the effective windows of the OS's (or, before the comfort-floor ceiling,
+ *  the app's) 150 % on those screens: the row's buttons and menu must stay reachable there too. 1920×1080 also at the
+ *  app's 125 %, its ceiling there. */
 const WUXGA_150 = screenAt(1920, 1200, 150) // a 1280×800 window
 const ROW_SIZES = [
-  // 1366×768 at the OS's 125 % at the app's 100 % is 1092 px: the row nearest the 1024 px edge of the
-  // call/date/time contract (scanFaults), where a cut would show first.
-  { ...FLOOR, zoom: null }, { ...FLOOR, zoom: 1 }, { ...FLOOR_125, zoom: 1 }, { ...LAPTOP, zoom: 1.5 },
-  { ...WUXGA_150, zoom: 1 }, { ...WUXGA_150, zoom: 1.5 },
-  { ...FHD, zoom: 1 }, { ...FHD, zoom: 1.5 }, { ...QHD, zoom: null }, { ...UHD_200, zoom: null },
+  { ...BELOW_FLOOR, zoom: null }, { ...BELOW_FLOOR, zoom: 1 }, { ...FLOOR_125, zoom: 1 }, { ...LAPTOP, zoom: 1.5 },
+  { ...FLOOR, zoom: 1 }, { ...WUXGA_150, zoom: 1 }, { ...WUXGA_150, zoom: 1.5 },
+  { ...FHD, zoom: 1 }, { ...FHD, zoom: 1.25 }, { ...FHD, zoom: 1.5 }, { ...QHD, zoom: null }, { ...UHD_200, zoom: null },
 ]
 /** What a whole screen of rows shows: the contacts wholly in view, whether the callsign, date and
  *  time are cut on any of them (and the width each column has, in window px), and every control a
@@ -210,6 +256,16 @@ function scanFaults(m) {
   }
   return out
 }
+/** The row's height against its targets: never shorter than the tallest (a target would be cut or would
+ *  reach into the next row), never more than 2 px taller (the 1 px rule under it, and under a fractional zoom the row's edges snapped to
+ *  whole screen px: 1.6 px at the 65 % the app fits itself to on the smallest screen). */
+function rowHeightFaults(m) {
+  const tallest = Math.max(...m.controls.map((c) => c.h))
+  const out = []
+  if (m.cellsH < tallest - 0.5) out.push(`the row is ${m.cellsH} px, shorter than its ${tallest} px targets`)
+  if (m.cellsH > tallest + 2) out.push(`the row is ${m.cellsH} px, taller than its ${tallest} px targets and its rule`)
+  return out
+}
 /** What the row sweep demands, as one list of reasons (empty when clear). */
 function rowFaults(m) {
   const out = []
@@ -217,10 +273,15 @@ function rowFaults(m) {
     if (c.w < 32 || c.h < 32) out.push(`"${c.text}" is ${c.w}×${c.h} px, under 32×32`)
     if (c.screenW < 24 || c.screenH < 24) out.push(`"${c.text}" is ${c.screenW}×${c.screenH} on screen, under 24×24`)
     if (!c.inCell) out.push(`"${c.text}" is cut by its cell`)
+    if (!c.inRow) out.push(`"${c.text}" reaches out of its own row`)
     // Off the window (the Logbook's own toolbar can fill a small window at a big zoom), nothing is
     // under its centre to ask; that is reported with the screen scan, not as a hit fault.
     if (c.inWindow && !c.hit) out.push(`"${c.text}" is not what is under its own centre`)
   }
+  // THE ROW'S HEIGHT: its targets' height and its 1 px rule, no more (33 px with the 32 px targets, taller
+  // only where the targets are: the zooms under 75 %, where they keep 24 px on screen). Read on a row with
+  // no day band.
+  for (const f of rowHeightFaults(m)) out.push(f)
   m.gaps.forEach((g, i) => { if (g < 6) out.push(`${g} px between "${m.controls[i].text}" and "${m.controls[i + 1].text}"`) })
   for (const c of m.cut) out.push(`row text cut short with no tooltip: ${c}`)
   if (m.tableSideways) out.push('the default table scrolls sideways')
@@ -272,7 +333,54 @@ const red = (msg) => {
 }
 /** The width checks: a gutter no wider than the layout's padding, the table across the panel. */
 const widthOk = (m) => m.gutter.left <= m.pad + 2 && m.gutter.right <= m.pad + 2 && m.tableInset.left <= 2 && m.tableInset.right <= 2
+/** The docked card's checks: the table at exactly its useful width (never wider while the card is
+ *  there, never narrower so the card took a reading width from it), the card taking the rest of the
+ *  body to its right edge; and with no card, the table across the whole body. */
+const dockFaults = (m) => {
+  const out = []
+  if (m.docked) {
+    if (m.table.width > m.usefulPx + 2) out.push(`the table is ${m.table.width} px, wider than its useful ${m.usefulPx} px, beside the card`)
+    if (m.table.width < m.usefulPx - 2) out.push(`the table is ${m.table.width} px, narrower than its useful ${m.usefulPx} px: the card took a reading width`)
+    if (Math.abs(m.dock.right - m.body.right) > 2) out.push(`the card ends ${m.body.right - m.dock.right} px short of the body: the surplus is not the card's`)
+  } else if (Math.abs(m.table.width - m.body.width) > 2) out.push(`no card, yet the table (${m.table.width} px) does not span the body (${m.body.width} px)`)
+  return out
+}
+/** The dock sweep's checks, on top of `dockFaults`: a docked card at no less than its least width; and
+ *  where there is no card, a body with no room for one beside the table at its useful width (so the
+ *  card is kept away only where it would not fit). Room is measured on the body, the card's own row; the
+ *  decision keeps a margin for the panel's edges a little wider than this wrapper's (22 px at 100 %), so
+ *  a card kept away is a fault only where the body holds it with DOCK_SLACK_PX to spare. */
+const dockFitFaults = (m) => {
+  const out = [...dockFaults(m)]
+  if (m.dockMin === null || !(m.dockMin > 0)) out.push('the card\'s least width (--log-dock-min) does not resolve')
+  else if (m.docked) {
+    if (m.dock.width < m.dockMin - 2) out.push(`the card is ${m.dock.width} px, under its least ${m.dockMin} px`)
+    if (Math.abs(m.dockCssMin - m.dockMin) > 2) out.push(`the card's min-width (${m.dockCssMin} px) is not its least width (${m.dockMin} px)`)
+  } else if (m.body.width - m.usefulPx - m.gap >= m.dockMin + DOCK_SLACK_PX) out.push(`no card, yet the body (${m.body.width} px) holds the table at ${m.usefulPx} px and the card at ${m.dockMin} px`)
+  return out
+}
+const DOCK_SLACK_PX = 30
+const DOCK_WINDOWS = [1880, 1906, 1920, 1960, 1978, 2000, 2560]
 try {
+  // THE DOCK SWEEP: Normal and Larger text, the windows either side of where the card docks at each.
+  for (const text of ['normal', 'larger']) {
+    let docks = 0
+    for (const w of DOCK_WINDOWS) {
+      const page = await open(screenAt(w, 1000, 100), `?zoom=1&text=${text}`)
+      const m = page.first
+      await page.close()
+      if (!m) {
+        console.error(`logbook-probe: the table never drew at ${w}×1000, ${text} text`)
+        code = 2
+        continue
+      }
+      console.log(`logbook-probe: dock sweep ${w}×1000 ${text} text (root ${m.rootFont}): docked ${m.docked} · table ${m.table.width}/${m.usefulPx} useful · card ${m.dock?.width ?? '-'}/${m.dockMin} least · body ${m.body.width}`)
+      if (m.docked) docks++
+      for (const f of dockFitFaults(m)) red(`${w}×1000, ${text} text: ${f}`)
+    }
+    if (!docks) red(`${text} text: the card docked at none of ${DOCK_WINDOWS.join(', ')} px — the sweep read no card`)
+  }
+
   for (const size of SIZES) {
     // The default columns: the width, no sideways scroll anywhere, then a real drag and a real click.
     const page = await open(size, '')
@@ -288,6 +396,7 @@ try {
     if (!widthOk(m)) red(`${size.name}: the panel does not span the window — gutters ${m.gutter.left}/${m.gutter.right} px against the layout's ${m.pad} px padding (max-width ${m.panelMaxWidth}), table inset ${m.tableInset.left}/${m.tableInset.right}`)
     if (m.pageSideways || m.hostSideways || m.panelSideways) red(`${size.name}: the page scrolls sideways (document ${m.pageSideways}, host ${m.hostSideways}, panel ${m.panelSideways})`)
     if (m.tableSideways) red(`${size.name}: the default table does not fit the window and scrolls sideways`)
+    for (const f of dockFaults(m)) red(`${size.name}: ${f}`)
 
     const from = await page.at('notes')
     const onto = await page.at('call', 0.2)
@@ -322,6 +431,7 @@ try {
       continue
     }
     if (!widthOk(x)) red(`${size.name} wide: the panel does not span the window — gutters ${x.gutter.left}/${x.gutter.right} px`)
+    for (const f of dockFaults(x)) red(`${size.name} wide: ${f}`)
     if (x.pageSideways || x.hostSideways || x.panelSideways) red(`${size.name} wide: the page scrolls sideways (document ${x.pageSideways}, host ${x.hostSideways}, panel ${x.panelSideways})`)
     if (!x.tableSideways || !['auto', 'scroll'].includes(x.tableOverflowX)) red(`${size.name} wide: the table's own scroller does not scroll sideways (overflow-x ${x.tableOverflowX}, overflowing ${x.tableSideways})`)
     const before = await wide.at('call')
@@ -387,8 +497,8 @@ try {
         await page.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.tx, y: spot.y }] })
         await page.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
         await sleep(300)
-        const after = await page.evaluate('window.__calls()')
-        if (after.length !== sent) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(after.slice(sent))}`)
+        const after = (await page.evaluate('window.__calls()')).slice(sent).filter((c) => !CARD_READS.has(c))
+        if (after.length) red(`${tag}: a click on the empty end of the action cell and a tap mid-row sent ${JSON.stringify(after)}`)
       }
 
       // The ⋯ of the LAST row wholly on screen, opened by a real click: the menu must turn to stay
@@ -405,7 +515,7 @@ try {
       if (!more && sc?.effWidth < 1024) console.log(`logbook-probe: ${tag}: no ⋯ on screen to open (the toolbar fills the window)`)
       else if (!more) red(`${tag}: no ⋯ on screen to open`)
       else {
-        const before = await page.evaluate('window.__calls().length')
+        const before = await page.evaluate(NOT_READS)
         await page.mouse('mouseMoved', more.x, more.y)
         await page.mouse('mousePressed', more.x, more.y)
         await page.mouse('mouseReleased', more.x, more.y)
@@ -451,7 +561,7 @@ try {
           if (open2.menus.length !== 2) red(`${tag}: the satellite submenu did not open (${open2.menus.length} menus)`)
           for (const mm of open2.menus) if (!mm.inWindow) red(`${tag}: a menu runs out of the window with the submenu open (${mm.box})`)
         }
-        if ((await page.evaluate('window.__calls().length')) !== before) red(`${tag}: opening the ⋯ menu sent the station something`)
+        if ((await page.evaluate(NOT_READS)) !== before) red(`${tag}: opening the ⋯ menu sent the station something`)
         for (let k = 0; k < 2; k++) {
           await page.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
           await page.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
@@ -474,7 +584,7 @@ try {
   // was virtualised (reproduced here on one core). So the page runs the scroll on its own and the
   // probe asks, in short calls, whether it has finished; two minutes is ample at any frame rate a
   // runner draws.
-  const big = await open(FHD, '?n=10000&zoom=1')
+  const big = await open(FHD, '?n=20000&zoom=1')
   await big.evaluate(`(() => {
     window.__scroll = null
     const s = document.querySelector('.log-scroll')
@@ -495,9 +605,9 @@ try {
     await sleep(250)
     perf = await big.evaluate('window.__scroll')
   }
-  if (!perf) console.error('logbook-probe: the 10,000-contact scroll did not finish its 240 frames in two minutes')
-  console.log(`logbook-probe: 10,000 contacts while scrolling: ${JSON.stringify(perf)}`)
-  if (!perf || perf.maxRows > 80) red(`a 10,000-contact log rendered ${perf?.maxRows} rows at once — it is not virtualised`)
+  if (!perf) console.error('logbook-probe: the 20,000-contact scroll did not finish its 240 frames in two minutes')
+  console.log(`logbook-probe: 20,000 contacts while scrolling: ${JSON.stringify(perf)}`)
+  if (!perf || perf.maxRows > 80) red(`a 20,000-contact log rendered ${perf?.maxRows} rows at once — it is not virtualised`)
   await big.close()
   const thin = await open(FHD, '?sat=1&zoom=1&control=thin')
   const tm = await thin.evaluate(ROW)
@@ -506,7 +616,22 @@ try {
     console.error('logbook-probe: CONTROL FAILED — with the old 22 px row buttons back the target-size check still passed; it cannot fail')
     code = code || 1
   }
+  // The targets themselves, by name: the control must trip the SIZE check, not just any check.
+  if (tm && !rowFaults(tm).some((f) => /under 32×32/.test(f))) {
+    console.error('logbook-probe: CONTROL FAILED — the 22 px row buttons were not reported as under 32×32')
+    code = code || 1
+  }
   await thin.close()
+  // The row height's control: the row's padding back round the buttons' cell (the 41 px row). The height
+  // check must catch it, and the targets must still be whole there (it is the height that is wrong).
+  const padded = await open(FHD, '?sat=1&zoom=1&control=padded')
+  const pm = await padded.evaluate(ROW)
+  console.log(`logbook-probe: CONTROL the row's padding back round its buttons, window 1920×1080: ${JSON.stringify(pm && { cellsH: pm.cellsH, controls: pm.controls.map((c) => `${c.text} ${c.w}×${c.h}`) })}`)
+  if (!pm || rowHeightFaults(pm).length === 0) {
+    console.error('logbook-probe: CONTROL FAILED — with the padding back round the buttons the row-height check still passed; it cannot fail')
+    code = code || 1
+  }
+  await padded.close()
 
   const blindPage = await open(FHD, '?sat=1&zoom=1&control=blind')
   const bm = await blindPage.evaluate(SCAN)
@@ -517,6 +642,26 @@ try {
   }
   await blindPage.close()
 
+  // The card's control: at 3440×1440 (where the card docks) the table's useful cap taken off, so the table
+  // grows past its useful width beside the card. The dock check must catch it.
+  const wideCtl = await open(screenAt(3440, 1440, 100), '?control=uncapped')
+  console.log(`logbook-probe: CONTROL the table uncapped beside the card, window 3440×1440: ${JSON.stringify(wideCtl.first && { docked: wideCtl.first.docked, table: wideCtl.first.table.width, useful: wideCtl.first.usefulPx })}`)
+  if (!wideCtl.first || !wideCtl.first.docked || dockFaults(wideCtl.first).length === 0) {
+    console.error('logbook-probe: CONTROL FAILED — with the table uncapped beside the card the dock check still passed; it cannot fail')
+    code = code || 1
+  }
+  await wideCtl.close()
+  // The dock sweep's control: at 1920×1000, Normal text (where the 18rem card docks) the sheet's card made
+  // 22.5rem wide behind the decision's back, as the old fixed threshold was at Larger text. It must squeeze
+  // the table under its useful width, and the sweep's checks must say so.
+  const cardCtl = await open(screenAt(1920, 1000, 100), '?zoom=1&control=widecard')
+  const cm = cardCtl.first
+  console.log(`logbook-probe: CONTROL the card's least width out of step with the dock decision, window 1920×1000: ${JSON.stringify(cm && { docked: cm.docked, table: cm.table.width, useful: cm.usefulPx, card: cm.dock?.width })}`)
+  if (!cm || !cm.docked || !dockFitFaults(cm).some((f) => /narrower than its useful/.test(f))) {
+    console.error('logbook-probe: CONTROL FAILED — with the card wider than the dock decision allows the dock sweep still passed; it cannot fail')
+    code = code || 1
+  }
+  await cardCtl.close()
   const ctl = await open(FHD, '?control=cap')
   console.log(`logbook-probe: CONTROL the old centred measure, window 1920×1080: ${JSON.stringify(ctl.first)}`)
   if (!ctl.first || widthOk(ctl.first)) {
@@ -524,7 +669,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, a 10,000-contact log stays virtualised; the old measure, the old 22 px buttons and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised; the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

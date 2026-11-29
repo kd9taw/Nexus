@@ -1,0 +1,411 @@
+/* THE KEYBOARD DOCK (components/KeyboardDock): the keyboard and image cockpits' dock in their board frames. Its own
+   look and its inner places; the dock's sticky parking, its level and its fold are `.cockpit-txdock`'s
+   (cockpit-panes.css), unchanged.
+   THE FORMS (`data-dock-form`, the frame's width class, never state): `one` (xl and wider) the keys, the send line
+   and the log box side by side; `two` (lg, md) the keys over the send line with the log box beside both at the two
+   rows' height; `stack` (sm, xs) a column, the keep row last. FOLDED by the strip (`data-fold`), the dock is no box
+   (`display: contents`, cockpit-panes.css) and none of the grids below applies: each rule here is fenced with
+   `:not([data-fold='on'])`, so the fold wins whatever order the two sheets load in.
+   THE KEYS: a twelve-column grid from lg, eight at md, four when stacked. The cockpit's bank (MacroBank) is no box
+   here (`display: contents`): its keys, or its groups of four, are the grid's own items, so eight keys take columns
+   1 to 8 and the mode's fixed controls (`.kbd-fixed`) columns 9 to 12; a group of four spans four columns. Where the
+   fixed controls stand in the send line (`data-fixed='line'`, JTTY), the keys have eight columns and the whole grid.
+   ONE ROW IS ONE LINE TALL: in the `one` form the log box's note ("Logs to…", or why Log is dead) stands in the
+   line, before Log, so the dock is as tall as a key and no taller. */
+.kbd-dock:not([data-fold='on']) {
+  display: grid;
+  align-items: stretch;
+  gap: var(--space-1) var(--space-2);
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='two'] {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  grid-template-areas: 'keys log' 'send log';
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas: 'keys send log';
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='stack'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'keys' 'log' 'send';
+}
+/* One row with the fixed controls in the send line (JTTY): the send line is the widest cell, since it holds them. */
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'][data-fixed='line'] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.55fr) minmax(0, 1fr);
+}
+/* The 1366-class frame with the fixed controls in the send line (JTTY): the send line holds the Call box, the serial,
+   the message style, Edit keys, the compose box, Send and the stops, and at the 1.55 : 1 split above it broke onto a
+   second line at 1280 and 1366 at 100 % (the stops under the compose box, the dock 41 px taller; measured). The log
+   box keeps its one line in the narrower column (its call, the two reports and Log; the name and QTH yield first). */
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'])[data-dock-form='two'][data-fixed='line']:has(> .kbd-log-cell) {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'])[data-fixed='line'] .kbd-fixed-line .rtty-hiscall {
+  width: 7.5em;
+}
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'])[data-fixed='line'] .kbd-fixed-line .jtty-serial-input {
+  width: 4.5em;
+}
+/* No log box (SSTV, APRS, Tempo log nowhere today): the keys and the send line take the width. */
+.kbd-dock:not([data-fold='on'])[data-dock-form='two']:not(:has(> .kbd-log-cell)) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'keys' 'send';
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='one']:not(:has(> .kbd-log-cell)) {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-areas: 'keys send';
+}
+.kbd-keys {
+  grid-area: keys;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-1);
+  align-items: stretch;
+  min-width: 0;
+}
+.board-frame[data-frame-tier='md'] .kbd-keys {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.kbd-dock[data-fixed='line'] .kbd-keys {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.kbd-dock[data-dock-form='stack'] .kbd-keys {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.kbd-keys > .dock-fkeys,
+.kbd-keys > .macro-bank {
+  display: contents;
+}
+.kbd-keys .macro-quad {
+  grid-column: span 4;
+}
+.kbd-fixed {
+  grid-column: 9 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+}
+.kbd-send {
+  grid-area: send;
+  min-width: 0;
+}
+/* The fixed controls in the send line (JTTY): their own width, before the compose box, which takes the rest. */
+.kbd-fixed-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* A key whose caption is the message itself (JTTY's templates): one line, cut at the key's edge, the whole
+   template in its tooltip, as the macro keys' captions are. A caption that wrapped made the keys' row, and so
+   the dock, two lines taller. */
+.kbd-keys > .dock-fkeys > .cw-macro {
+  min-width: 0;
+}
+.kbd-keys > .dock-fkeys > .cw-macro > .cw-macro-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kbd-log-cell {
+  grid-area: log;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.kbd-log-cell > .kbd-log {
+  flex: 1 1 0;
+}
+/* `Set ▾` on the send line, and the fixed controls it shows: out of flow, on the dock's top edge, as the macro editor
+   stands, so opening it moves no control. Folded, the dock is no containing block, and it joins the flow. */
+.kbd-set-btn {
+  flex: none;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+}
+.kbd-set-btn.on {
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.kbd-set-panel {
+  position: var(--cockpit-txdock-float, absolute);
+  left: var(--space-2);
+  bottom: calc(100% + 4px);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-2);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 -6px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+  overflow-y: auto;
+}
+/* Standing on the dock's top edge, no taller than the room under the transmit strip (`--kbd-form-room`, measured as
+   for the open log form; with no measurement it has no height at all): it cannot reach Stop TX. */
+.kbd-dock:not([data-fold='on']) .kbd-set-panel {
+  max-height: var(--kbd-form-room, 0px);
+}
+
+/* The log: one line, the whole form upward behind Form ▴, or (folded) the whole form in the flow. */
+.kbd-log {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel, var(--radius));
+}
+.kbd-log-form {
+  flex: 1 1 0;
+  min-width: 0;
+  --cockpit-pane-flex: 0 1 auto;
+}
+.kbd-log-formbtn {
+  flex: none;
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, var(--radius-sm));
+  background: var(--bg-elev);
+}
+.kbd-log-formbtn[aria-expanded='true'] {
+  background: var(--bg-elev-2);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.kbd-log-formnote {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--fs-label);
+  color: var(--text-faint);
+}
+/* ONE LINE: the form's own fields, placed on one grid row; everything else of the form is not drawn. */
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .pane-head,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .log-entry > *,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > *,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-actions > * {
+  display: none;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .pane-frame,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .pane-body,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .log-entry > .le-row,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-commit,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-actions {
+  display: contents;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .log-entry {
+  display: grid;
+  grid-template-columns: minmax(5.5em, 1.5fr) auto auto auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 3px 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-call,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-rst-field,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-grid,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-name,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-qth,
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-actions > .le-log-btn {
+  display: revert;
+  grid-row: 1;
+  min-width: 0;
+  width: auto;
+  min-height: 32px;
+  margin: 0;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-rst-field {
+  display: inline-flex;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-call {
+  grid-column: 1;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-rst-field {
+  grid-column: 2;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-rst-field ~ .le-rst-field {
+  grid-column: 3;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-grid {
+  grid-column: 4;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-name {
+  grid-column: 5;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-qth {
+  grid-column: 6;
+}
+/* The reports: two short boxes, their captions beside them. */
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-rst {
+  width: 3.4em;
+  min-width: 0;
+}
+/* Log, in the line: a plain key (it logs; it selects nothing and it sends nothing). */
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-log-btn {
+  grid-column: 7;
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--bg-elev-2);
+  border-color: transparent;
+}
+/* What will be written (or why Log is dead), under the line. */
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-commit > .le-hint {
+  display: block;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* ONE ROW (xl and wider): the note stands in the line, before Log, so the box is one line tall. */
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] .kbd-log[data-form='line'] .log-entry {
+  grid-template-columns: minmax(5.5em, 1.5fr) auto auto auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) auto;
+  grid-template-rows: auto;
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] .kbd-log[data-form='line'] .le-commit > .le-hint {
+  grid-row: 1;
+  grid-column: 7;
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='one'] .kbd-log[data-form='line'] .le-log-btn {
+  grid-column: 8;
+}
+/* The 1366-class frame: the name stays in the line, the QTH is in the form. */
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-row > .le-qth {
+  display: none;
+}
+/* THE WHOLE FORM, OPEN: on the dock's top edge, over the canvas, no taller than the room under the transmit strip
+   (`--kbd-form-room`, measured; with no measurement it has no height at all). It scrolls its own overflow. */
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='open'] .kbd-log-form {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--board-gap, 6px));
+  width: max(100%, min(46em, calc(0.5 * var(--vw-eff, 100vw))));
+  max-height: var(--kbd-form-room, 0px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-panel, var(--radius));
+  background: var(--panel);
+  box-shadow: 0 -6px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+/* FOLDED: the whole form in the frame's flow, no button. */
+.kbd-dock[data-fold='on'] .kbd-log,
+.kbd-dock[data-dock-form='stack'] .kbd-log {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.kbd-dock[data-fold='on'] .kbd-log-form,
+.kbd-dock[data-dock-form='stack'] .kbd-log-form {
+  --cockpit-pane-flex: 0 0 auto;
+}
+.kbd-dock[data-fold='on'] .kbd-log-formbtn,
+.kbd-dock[data-dock-form='stack'] .kbd-log-formbtn,
+.kbd-dock[data-fold='on'] .kbd-log-formnote,
+.kbd-dock[data-dock-form='stack'] .kbd-log-formnote {
+  display: none;
+}
+
+
+/* A PROMPT ABOUT THE CONTACT (JTTY's "log this QSO?"), in the log box: over the box's one line, standing on its bottom
+   edge, at least the box's height, so its coming and going moves nothing; a prompt longer than the line wraps and grows
+   UPWARD over the canvas, never clipped (it lost its second row, Log QSO among it, to the clip at 2560x1440). In the
+   whole form, open or folded, the first row of the form. */
+.kbd-log-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 2px var(--space-2);
+  min-width: 0;
+}
+.kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .kbd-log-prompt {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 100%;
+  box-sizing: border-box;
+  z-index: 1;
+  padding: 2px 8px;
+  background: var(--panel);
+  border-radius: inherit;
+}
+/* FOLDED, the dock's rows are items of the frame's own column, which lets its items shrink: none of these may, or the
+   log form shrank to nothing, overflowed under the keep row, and the keep row parked over the strip at the end of the
+   scroll (780x438, measured). Each keeps its whole height and the frame scrolls it. */
+.kbd-dock[data-fold='on'] > .kbd-keys,
+.kbd-dock[data-fold='on'] > .kbd-set-panel,
+.kbd-dock[data-fold='on'] > .kbd-log-cell {
+  flex-shrink: 0;
+  min-height: auto;
+}
+
+/* BELOW MD, THE METERS AND THE ROTOR (`.kbd-narrow`, KeyboardDock `narrow`): the dock's first row, its own height,
+   scrolling with the canvas where the dock folds (never parked: the keep row alone is). */
+.kbd-narrow {
+  grid-area: narrow;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.kbd-dock:not([data-fold='on'])[data-dock-form='stack']:has(> .kbd-narrow) {
+  grid-template-areas: 'narrow' 'keys' 'log' 'send';
+}
+.kbd-dock[data-fold='on'] > .kbd-narrow {
+  flex-shrink: 0;
+}
+
+/* JS8'S KEYS AND SEND LINE (Js8Cockpit `framed`). The quick asks' group (REPLY, SNR?, INFO?, STATUS, Saved) is no box
+   here: each is a key of the grid, then CQ, then HB NET, HB and the three arms, in the order they stood. The "reply?"
+   pair stands before Send on one row; its question takes no room until a reply asks. */
+.js8-keys > .js8-quick-group {
+  display: contents;
+}
+.js8-reply-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.js8-reply-pair > .js8-pending-text:empty {
+  display: none;
+}
+.js8-reply-pair > .js8-pending-text {
+  /* Never squeezed to nothing while a reply asks: Yes must not be pressed on a question the operator cannot read. */
+  min-width: 10em;
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The 1366-class frame: the To box takes 9em before its share of the line, not 14em, so the line's own widths (To,
+   the command, the compose box's 12em, the reply pair and Send) fit the send column at 1280 at 100 %, where Send
+   broke onto a second line and the dock stood 41 px taller (measured). It still grows into any room the line has. */
+.board-frame[data-frame-tier='md'] .kbd-dock:not([data-fold='on']) .js8-compose-row > .js8-to {
+  flex-basis: 9em;
+}

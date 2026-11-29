@@ -266,3 +266,54 @@ describe('the keyboard equivalent reaches the same coalescer', () => {
     expect(mockSetFreq.mock.calls[0][0]).toBeCloseTo(14.084, 6) // +10 kHz
   })
 })
+
+describe('fldigi-style digit clicks reach the same coalescer and the same gates', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockSetFreq.mockClear()
+    mockToast.mockClear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    cleanup()
+  })
+
+  /** Click the top (`up`) or bottom half of `el` — jsdom lays nothing out, so the box is given. */
+  const clickHalf = (el: Element, up: boolean) => {
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 40, height: 40, left: 0, right: 10, width: 10, x: 0, y: 0, toJSON: () => ({}) })
+    fireEvent.click(el, { clientY: up ? 5 : 35 })
+  }
+
+  it('a click on the top half of the 1 kHz digit moves 1 kHz up; the bottom half, down', () => {
+    const { container } = mount({ digitTune: true, wheelTune: true, wheelStepHz: 100 })
+    clickHalf(digit(container, 3), true)
+    vi.advanceTimersByTime(120)
+    expect(mockSetFreq).toHaveBeenCalledTimes(1)
+    expect(mockSetFreq.mock.calls[0][0]).toBeCloseTo(14.075, 6)
+    clickHalf(digit(container, 3), false)
+    clickHalf(digit(container, 3), false)
+    vi.advanceTimersByTime(120)
+    expect(mockSetFreq.mock.calls[mockSetFreq.mock.calls.length - 1][0]).toBeCloseTo(14.073, 6)
+  })
+
+  it('stops at the band edge and names it, exactly as the wheel does', () => {
+    const { container } = mount({ digitTune: true, wheelTune: true, wheelStepHz: 100 })
+    clickHalf(digit(container, 6), true) // +1 MHz from 14.074 → parks at 14.350
+    vi.advanceTimersByTime(120)
+    expect(mockSetFreq.mock.calls[0][0]).toBeCloseTo(14.35, 6)
+    expect(String(mockToast.mock.calls[0][0])).toContain('14.3500')
+  })
+
+  for (const [what, over] of [
+    ['a slot TX is on the air', { transmitting: true }],
+    ['a tune carrier is keyed', { tuning: true }],
+    ['RTTY is transmitting', { txBusyReason: 'RTTY is transmitting — stop it first' }],
+  ] as const) {
+    it(`refuses a digit click while ${what}`, () => {
+      const { container } = mount({ digitTune: true, wheelTune: true, wheelStepHz: 100 }, snapWith(over))
+      clickHalf(digit(container, 3), true)
+      vi.advanceTimersByTime(120)
+      expect(mockSetFreq).not.toHaveBeenCalled()
+    })
+  }
+})

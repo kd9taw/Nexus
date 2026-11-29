@@ -1,0 +1,245 @@
+/* FT'S DOCK, INSIDE (components/FtDock, which imports it). Its parking (sticky at the frame's foot, its level, its
+   fold to `display: contents`) is cockpit-panes.css `.cockpit-txdock`; this sheet is the inside of FT's dock. Every rule is
+   under the dock's own class, so a tie with styles.css is won on specificity, never on order.
+
+   THE CONTRACT
+   1. THE DOCK'S HEIGHT IS A FUNCTION OF ITS FORM (`data-dock-form`, the frame's width class) ONLY. Every row and cell is
+      drawn in every state; a text that does not fit ends in an ellipsis; the waiting count is out of the flow.
+   2. A ROW THAT TRANSMITS IS AT LEAST 32 px TALL, the transmit floor.
+   3. COLOUR MEANS SOMETHING OR IS NOT THERE: the row armed to go next carries the warning colour's underline, the
+      waiting count the warning colour's dot; Log QSO is a neutral raised button. Tokens only.
+   Forms: `one` (xl and wider) one row: keys, the six rows in a row, the log box as one line. `two` (lg, md) two rows:
+   keys in a column, the rows 3×2, the meters (md), the log box. `sm` / `xs` (folded by the frame): each part its full
+   width in the frame's flow, the rows 2×3 / 1×6. */
+.ft-dock.cockpit-txdock {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.ft-dock .ftdock-keys {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ft-dock .ftdock-key,
+.ft-dock .ftdock-fire,
+.ft-dock .ftdock-logbtn,
+.ft-dock .ftdock-qrz,
+.ft-dock .ftdock-form {
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ft-dock button:disabled {
+  opacity: 0.45;
+}
+.ft-dock .ftdock-rows {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: grid;
+  /* Tx 6's column (the third: Tx 3 over Tx 6) is the wider one: its row carries the CQ chip as well as its box, and
+     the box holds its whole message (22 characters) from the comfort floor, 1366×768 at 100 %, up, beside rows
+     whose standard messages fit too (ftdock probe, `tx6Room`). Weights, not a content size: no message's length
+     ever moves a column, and below the floor every column gives way in proportion. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr);
+  grid-auto-rows: 32px;
+  gap: var(--space-1) var(--space-2);
+}
+.ft-dock .ftdock-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  border-bottom: 2px solid transparent;
+}
+.ft-dock .ftdock-row[data-next] {
+  border-bottom-color: var(--state-warn);
+}
+.ft-dock .ftdock-fire {
+  flex: none;
+}
+.ft-dock .ftdock-text {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The Tx 6 row's CQ chip (components/CqWordPicker): ONE width in every state, four characters and the caret, so the row
+   never moves for the word it carries (CQ, DX, POTA, 040). The box beside it takes what is left. */
+.ft-dock .ftdock-cqword {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  box-sizing: border-box;
+  width: calc(5ch + 2 * var(--space-1) + 4px);
+  height: 26px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ft-dock .ftdock-cqword-word {
+  overflow: hidden;
+}
+.ft-dock .ftdock-edit {
+  height: 26px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+.ft-dock .ftdock-meters {
+  flex: none;
+  width: 196px;
+  min-width: 0;
+  overflow: hidden;
+}
+.ft-dock .ftdock-log {
+  flex: none;
+  /* 440, not 480: the 40 px went to the Tx rows, so Tx 6's whole message fits beside the CQ chip at the floor. The log
+     line's own boxes shrink (call, grid) and its lookup line ends in an ellipsis, as before. */
+  width: 440px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+.ft-dock[data-dock-form='two'] .ftdock-meters + .ftdock-log {
+  width: 400px;
+}
+.ft-dock .ftdock-log-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 32px;
+}
+.ft-dock .ftdock-call {
+  flex: 0 1 9em;
+  min-width: 5em;
+  height: 30px;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+.ft-dock .ftdock-grid {
+  flex: 0 1 5em;
+  min-width: 4em;
+  height: 30px;
+}
+.ft-dock .ftdock-call,
+.ft-dock .ftdock-grid {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+}
+.ft-dock .ftdock-rpt {
+  flex: none;
+  display: inline-flex;
+  gap: 3px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+.ft-dock .ftdock-rpt-label,
+.ft-dock .ftdock-log-label {
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.ft-dock .ftdock-logq {
+  flex: none;
+  position: relative;
+  margin-inline-start: auto;
+}
+/* Neutral and raised: the one control in the dock that writes the log. */
+.ft-dock .ftdock-logbtn {
+  box-shadow: 0 1px 0 var(--border);
+}
+.ft-dock .ftdock-waiting {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 var(--space-1);
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--state-warn);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+.ft-dock .ftdock-lookup {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-label);
+}
+/* ONE ROW from xl: the keys inline, the six rows in a row, the log box as one line. */
+.ft-dock[data-dock-form='one'] .ftdock-keys {
+  flex-direction: row;
+  align-items: center;
+}
+.ft-dock[data-dock-form='one'] .ftdock-rows {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.3fr);
+  align-content: center;
+}
+.ft-dock[data-dock-form='one'] .ftdock-log {
+  width: auto;
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: center;
+}
+/* FOLDED (sm, xs): each part in the frame's flow, its full width; the rows 2×3, or 1×6 at xs. */
+.ft-dock[data-dock-form='sm'] .ftdock-rows {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ft-dock[data-dock-form='xs'] .ftdock-rows {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ft-dock[data-dock-form='sm'] .ftdock-keys,
+.ft-dock[data-dock-form='xs'] .ftdock-keys {
+  flex-direction: row;
+}
+.ft-dock[data-dock-form='sm'] .ftdock-meters,
+.ft-dock[data-dock-form='xs'] .ftdock-meters,
+.ft-dock[data-dock-form='sm'] .ftdock-log,
+.ft-dock[data-dock-form='xs'] .ftdock-log {
+  width: auto;
+}
+/* Drive and the amplifier's controls over the bars, in the dock's meters cell (the forms below md). */
+.ft-dock .ftdock-meters .ftdock-power {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+/* THE KEYS ARE NOT TRANSMIT ROWS (Generate fills the rows in, Clear empties them; neither keys anything): smaller
+   type and the control height, so the dock gives its room to the Tx rows' texts. */
+.ft-dock .ftdock-keys .ftdock-key {
+  min-height: 28px;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  padding: 0 var(--space-1);
+}

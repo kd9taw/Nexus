@@ -55,6 +55,7 @@ import {
   satChasingEverSet,
   satChasingNorads,
   satChasingSet,
+  satStarTouchedByOperator,
   toggleSatChasing,
 } from './satChase'
 import { isInOrbitStatus } from './satHealth'
@@ -96,6 +97,25 @@ export function satSeedRecord(): SatSeedRecord | null {
   } catch {
     return null
   }
+}
+
+/** True while the one-time seed is setting its stars. */
+let seeding = false
+
+/** Whether the OPERATOR has set satellites up: a star they SET themselves. The one-time seed's
+ *  stars are the app's suggestion, not the operator's set-up, and do not count; nor does clearing
+ *  one of them. For a station whose stars predate this rule there is no mark to read, so they are
+ *  judged by what is starred: a star with no seed on record, or one the seed did not set, is the
+ *  operator's. */
+export function satSetUpByOperator(): boolean {
+  if (satStarTouchedByOperator()) return true
+  if (seeding) return false
+  const stars = satChasingSet()
+  if (stars.size === 0) return false
+  const seeded = satSeedRecord()
+  if (!seeded) return true
+  const names = new Set(seeded.names.map((n) => n.toUpperCase()))
+  return [...stars].some((s) => !names.has(s))
 }
 
 /** Should the Satellites section show the "we starred these for you" line? */
@@ -252,16 +272,23 @@ export function seedSatFavorites(view: SatView | null, hasGrid: boolean): SatSee
   if (!hasGrid || view == null) return null
   const picks = rankSatSeedCandidates(view)
   if (picks.length === 0) return null
-  for (const p of picks) toggleSatChasing(p.name, p.norad)
   const rec: SatSeedRecord = {
     at: Math.floor(Date.now() / 1000),
     names: picks.map((p) => p.name),
   }
+  // Each star below is heard at once by the shell, before the record of this seed is written:
+  // while it runs, the stars on the list are the seed's, whatever is on record.
+  seeding = true
   try {
-    localStorage.setItem(SEED_KEY, JSON.stringify(rec))
-  } catch {
-    /* storage blocked — the stars above did not persist either, so the next
-       launch is a consistent un-seeded first run, not a double seed */
+    for (const p of picks) toggleSatChasing(p.name, p.norad, 'seed')
+    try {
+      localStorage.setItem(SEED_KEY, JSON.stringify(rec))
+    } catch {
+      /* storage blocked — the stars above did not persist either, so the next
+         launch is a consistent un-seeded first run, not a double seed */
+    }
+  } finally {
+    seeding = false
   }
   return rec
 }

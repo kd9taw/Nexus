@@ -1,4 +1,4 @@
-//! Settings ▸ Digital ▸ JS8 ▸ Sounds: JS8's notification sounds, each its built-in tone or a WAV
+//! Settings ▸ JS8 ▸ Sounds: JS8's notification sounds, each its built-in tone or a WAV
 //! file the operator picked (as JS8Call lets each of its notifications play one: the seven rows,
 //! Configuration.cpp:1996-2002; the "Select" button's "Wave Files (*.wav)" dialog, :2054-2066), on
 //! the output the operator picked (JS8Call's notification audio device, UI_Constructor.cpp:228-233).

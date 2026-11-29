@@ -8,7 +8,7 @@ import { useEscStop } from '../useEscStop'
 // transmit path and move exactly as PTT Method did. WPM, pitch and filter width in Hz, the
 // scope spans and reference levels, the macro TEXTS with their {MYCALL}/{RST}/{NAME}/{EXCH}
 // tokens and every <select> value are invariant tokens and stay in the code.
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppSnapshot, CwTurn, FieldDayStatus, NeedTag, Settings, SpotRow } from '../types'
 import { PhoneScope } from './PhoneScope'
 import { useSmeterDb } from './LiveMeters'
@@ -20,7 +20,8 @@ import { PalettePicker } from './PalettePicker'
 import { BandPicker } from './BandPicker'
 import { BandStrip } from './BandStrip'
 import { TuningStrip } from './TuningStrip'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader } from './CockpitHeader'
+import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { ZeroBeat } from './ZeroBeat'
@@ -56,6 +57,16 @@ import { macroSlotName } from '../features/macroSlotWords'
 import { cwShownProfile, cwStoredBuiltIn, cwVisibleMacros, withCwDockEntry, type CwProfile } from '../features/cwMacros'
 import { PaneCloseButton } from './panes/PaneCloseButton'
 import { MemoryStrip } from './MemoryStrip'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { RadioFrameProvider, isFramePane, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
+import { CW_BOARD, CW_BOARD_RIG_SCOPE, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget } from '../features/widgets/radio/radioBoards'
+import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, useRadioArrangement, useRadioReadouts } from './radioScreen'
+import { FilterShape } from '../features/widgets/radio/FilterShape'
+import { VfoBandActivity } from './VfoBandActivity'
+import { formatDialMhz } from './FrequencyReadout'
+import { isOnAir } from '../types'
+import { useHeadFill, withHeadFill } from './ftScreen'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
 import type { Memory } from '../features/memories'
 import { PaneSeam } from './PaneSeam'
@@ -78,8 +89,8 @@ import { CallStatsFrame, useStatsRoom, withStatsRoom } from './CallStatsPane'
 import { RecentQsosFrame } from './RecentQsosPane'
 import { ContestScoreChip } from './ContestScoreChip'
 import { SpotDialog } from './SpotDialog'
-import { SpotsPanel, type SpotsPanelProps } from './SpotsPanel'
-import { NeededPanel, type NeededPanelProps } from './NeededPanel'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
 import type { ModeClass } from '../neededFilters'
 import {
   getSettings,
@@ -156,6 +167,7 @@ import { showWhenDriving } from '../features/drivingRefusal'
 import { drivesAnotherStation } from '../features/durableStore'
 import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
 
 /** This cockpit's INVARIANT vocabulary — the words that are the mode's own technical tokens
  *  rather than prose, gathered here so the i18n guard reads them as the deliberate constants
@@ -163,6 +175,12 @@ import type { MessageKey } from '../i18n'
  *  group names, the two back-end names that are a protocol and a product, and the split and
  *  record plates. */
 const CW = 'CW'
+/** The transmit and receive plates and the two dials' names: the rig's own vocabulary, the same in every language. */
+const TX = 'TX'
+const RX = 'RX'
+const VFO_A = 'VFO A'
+const VFO_B = 'VFO B'
+const MHZ = 'MHz'
 const WPM = 'WPM'
 const DB = 'dB'
 const DBM = 'dBm'
@@ -392,16 +410,13 @@ interface Props {
   /** Panel visibility/resize record — host-owned (App) so it survives this view's remounts.
    *  Optional: without it every pane shows and there's no ⊞ menu. */
   panels?: PanelLayoutApi<CwPanelId>
-  /** The Spots board exactly as App wires the Spots VIEW — Phone's #345 prop, the same object —
-   *  so working a row from CW's Spots pane is the view's own act. `spots` above is the feed.
-   *  Absent ⇒ there is no Spots pane to show, ticked or not. */
-  spotsBoard?: Omit<SpotsPanelProps, 'spots' | 'pane'>
-  /** The Needed board exactly as App wires the Needed VIEW. Absent ⇒ no Needed pane. */
-  neededBoard?: Omit<NeededPanelProps, 'pane' | 'onPopOut'>
   /** What the window lends this cockpit's BOXES (2026-10-07) — exactly what it lends the dashboard
    *  rail. Absent ⇒ no box is drawn or offered, whatever the record says: the hosted Remote page keeps
    *  its own panes (Phone's rule). */
   boxes?: BoxSource
+  /** Draw the screen in its board frame (features/boards): the main window's CW. Absent: the cockpit as before
+   *  (the hosted page, every test that renders the cockpit on its own). */
+  framed?: boolean
   /** Enter Sends Message's switch for this cockpit (App, from Settings). Absent on the hosted page. */
   esmSetting?: EsmSetting
   /** CW speed match's switch (App, from Settings): an answer to a station keys at its measured
@@ -421,6 +436,11 @@ interface Props {
 /** The ⊞ menu's entries: the cockpit's own panes. A box comes and goes through ⊞ Arrange's "+ Add a
  *  box" and its own ✕, never a tick (Phone's rule). */
 const CW_MENU = CW_PANEL_IDS.filter((id) => !isBoxId(id))
+
+/** Where the board frame's head heights are kept, per window (components/radioScreen). */
+const CW_HEAD_FILL_KEY = 'nexus.cw.headFill'
+/** The panes that ship shown in the frame though the cockpit ships them hidden (PhoneCockpit's, for the same reason). */
+const FRAME_STOCK_ON: readonly CwPanelId[] = ['spots', 'recent']
 
 /** CW's Spots pane: CW spots on the radio's band, Phone's pane with CW for voice (#345).
  *  `mode` is the backend's frequency-derived class and `submode` a skimmer's token (see Phone's
@@ -582,13 +602,23 @@ export function CwCockpit({
   onOpenSatellite,
   onEntryCall,
   panels,
-  spotsBoard,
-  neededBoard,
   boxes,
+  framed = false,
 }: Props) {
+  // The Spots board exactly as App wires the Spots VIEW — Phone's, the same object — so working a row from
+  // CW's Spots pane is the view's own act, and the Needed board as App wires the Needed VIEW: self-fed
+  // (features/selfFed/feeds). `spots` is the feed. Absent ⇒ no Spots (Needed) pane to show, ticked or not.
+  const spotsBoard = useSpotsFeed()?.board
+  const neededBoard = useNeededBoard()
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip, and the
   // header's occasional controls fold behind ⋯ at md and lg.
   const chrome = useCompactChrome()
+  // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
+  const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
+  const [pickedArrangement, setArrangement] = useRadioArrangement('cw')
+  // On Auto, the Console only where the window is tall enough for it (radioBoards `effectiveArrangement`).
+  const arrangement = effectiveArrangement(pickedArrangement, useEffectiveHeightAtLeast(CONSOLE_MIN_HEIGHT_PX))
+  const readouts = useRadioReadouts('cw')
   // Live S-meter (shared 100 ms poll, lock-free backend) — used to arrive via the 300 ms
   // snapshot on top of the backend's own sampling, which read as a laggy needle. smeterDb-only
   // subscription: the cockpit re-renders when the S-meter changes, never on RX-level churn.
@@ -943,6 +973,12 @@ export function CwCockpit({
   // Once per screen across the cockpit and the dashboard rail beside it: a box gives way to the rail (App).
   const entries = panels && boxes ? boxEntries(CW_PANELS, panels.layout, panels.stateOf, boxes.rail?.shows) : {}
   const labels = { ...cwPanelLabels(), ...boxLabels(entries) }
+  // IN THE FRAME THE SPOTS FEED AND THE LAST CONTACTS SHIP SHOWN, where the record says
+  // nothing (PhoneCockpit `withFrameStock`): a tick the operator made is the record's and wins; nothing is written.
+  const withFrameStock = <A extends Pick<PanelLayoutApi<CwPanelId>, 'stateOf' | 'setPanelState' | 'layout'>>(api: A): A =>
+    framed
+      ? { ...api, stateOf: (id: CwPanelId) => (api.layout.state[id] == null && FRAME_STOCK_ON.includes(id) ? 'docked' : api.stateOf(id)) }
+      : api
   // The Stats pane where the record says nothing: on where there is room (CallStatsPane `withStatsRoom`).
   const statsRoom = useStatsRoom()
   // An unassisted contest entry at the station: it decodes no CW, so its read carries no copy,
@@ -954,7 +990,7 @@ export function CwCockpit({
   // as the host below reads it) and no unassisted entry. Its ⊞ entry says so while it cannot.
   const cueHere = (snap.aiCw?.enabled ?? false) && !unassisted && (!panels || panels.stateOf('decode') !== 'removed')
   const host = panels
-    ? panelHost(withStatsRoom(panels, statsRoom), {
+    ? panelHost(withFrameStock(withStatsRoom(panels, statsRoom)), {
         menu: CW_MENU,
         side: [],
         main: 'decode',
@@ -968,7 +1004,7 @@ export function CwCockpit({
           turnCue: cueHere ? undefined : t('cw.panel.turnCue.note'),
         },
         // Spots and Needed ship unticked: the stock ⊞ button must not read "2 hidden" (Phone's rule).
-        shipsHidden: CW_PANELS.defaultRemoved,
+        shipsHidden: framed ? (CW_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)) : CW_PANELS.defaultRemoved,
       })
     : null
   const shown = (id: CwPanelId) => (host ? host.shown(id) : true)
@@ -2081,8 +2117,8 @@ export function CwCockpit({
      an operator's three switches away and giving him one would be a different, worse change.
      The frame itself carries `paneId="rigctl"`, which is NOT in CW_PANEL_IDS — the same
      sanctioned spelling `assist` already uses for a frame the menu does not own. */
-  const rigCtlPane = hasRigCtlPane ? (
-    <CockpitPaneFrame title={t('cw.pane.rigctl.title')} paneId="rigctl" fit="content">
+  const rigCtlBody = hasRigCtlPane ? (
+    <>
       <div className="cw-rigctl">
       {/* MAIN — exactly while the SUB row below is drawn; nothing for any other radio. */}
       {hasSubRow && <MainReceiverPlate radio={snap.radio} catOk={catOk} />}
@@ -2212,8 +2248,14 @@ export function CwCockpit({
       )}
       </div>
       {hasSubRow && <SubReceiverStrip radio={snap.radio} catOk={catOk} onSnap={onSnap} />}
-    </CockpitPaneFrame>
+    </>
   ) : null
+  const rigCtlPane =
+    hasRigCtlPane && !framed ? (
+      <CockpitPaneFrame title={t('cw.pane.rigctl.title')} paneId="rigctl" fit="content">
+        {rigCtlBody}
+      </CockpitPaneFrame>
+    ) : null
 
   // One element per pane (layout L3): ⊞ Arrange places each where the operator put it.
   /* CW spot band-activity strip; ⧉ pops the vertical band map into its own window. */
@@ -2286,7 +2328,7 @@ export function CwCockpit({
   ) : null
 
   // The last few contacts, a row a click into the Logbook's editor (App's handoff).
-  const recentPane = <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
+  const recentPane = <RecentQsosFrame close={closeProps('recent')} stretch={framed} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
   const statsPane = (
     <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode="CW" logTick={snap.logTick} />
   )
@@ -2342,10 +2384,12 @@ export function CwCockpit({
         draft="cw"
         // #438: a long contact whose call went in early restarts its start time here.
         startButton
+        recallHost={framed ? contactHost : undefined}
         onResumeContest={onResumeContest}
       />
-      {/* Inside the log pane, under the form: it takes only the room the form leaves (RecentQsosPane). */}
-      {hasRecentPane && recentPane}
+      {/* Inside the log pane, under the form: it takes only the room the form leaves (RecentQsosPane). In the
+          frame the recent contacts are a board widget of their own, and the log form stands in the dock. */}
+      {hasRecentPane && !framed && recentPane}
     </CockpitPaneFrame>
   )
 
@@ -2455,7 +2499,8 @@ export function CwCockpit({
       <TxMetersPane
         radio={snap.radio}
         paneRef={metersFrameRef}
-        weight={TX_METERS_PANE_WEIGHT.cw}
+        // In the frame the pane fills its own row of the board (radioBoards METER_ROWS); in the cockpit it takes its share of a column.
+        weight={framed ? 1 : TX_METERS_PANE_WEIGHT.cw}
         split={metersWith ? metersSplit : undefined}
         share={metersWith ? timesSplit(panels?.layout.share.txMetersPane, metersSplit) : undefined}
         close={closeProps('txMetersPane')}
@@ -2513,8 +2558,10 @@ export function CwCockpit({
   // Message (which never arms) refuses; one click is one `set_tx_enabled` under every guard the
   // station applies to a start from afar, and a refusal is shown. A shell child with no ⊞ id: under
   // the scope, or after the contact in the hosted Quick presentation (below).
-  const txStrip = (
+  const renderTxStrip = (extras?: ReactNode, more?: { tail?: ReactNode }) => (
     <CockpitTxStrip
+      extras={extras}
+      tail={more?.tail}
       alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
       radio={snap.radio}
       onSetTxEnabled={
@@ -2547,8 +2594,18 @@ export function CwCockpit({
       metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
     />
   )
-  // The header's occasional controls, drawn inline or behind its ⋯ (see the header below).
-  const occasional = (
+  const txStrip = renderTxStrip()
+  const splitEl = (
+    <SplitControl
+      snap={snap}
+      onSnap={onSnap}
+      onError={(m) => pushToast(m, 'error')}
+      unavailable={catOk ? undefined : { title: t('cockpit.header.cat.bad.title') }}
+    />
+  )
+  // The header's occasional controls, each one element: the header draws them inline or behind its ⋯; the frame
+  // stands the memories and Rec in its tuning row and the rotator and Split in its strip.
+  const memoryEl = (
     <>
       {onRecallMemory && (
         <MemoryStrip
@@ -2559,29 +2616,19 @@ export function CwCockpit({
           onManage={onOpenMemories}
         />
       )}
+    </>
+  )
+  const rotorEl = (
+    <>
       <RotorStrip
         onOpenSettings={onOpenSettings}
         targetCall={guide.workedCall}
         onPointAt={rotorPointAt()}
       />
-      {/* ⭐ A REAL SPLIT CONTROL, not a read-only plate. Until 2026-08-26 this header only
-          DISPLAYED that split was on; there was no way to set it from the CW cockpit at all.
-          A General working a DX in the Extra-only CW bottom — RX 14.015, TX 14.026, which is
-          simply how DX is worked — had to reach for the radio's front panel and then found
-          Nexus refusing to key, because the privilege gate had no way to learn where he was
-          transmitting. Fixing the gate without this left the fix unreachable by the operator
-          who reported it, and he was a CW operator.
-  
-          DRAWN WHATEVER CAT SAYS, disabled without it (2026-11-07). It was gated on `catOk`,
-          and this header stands above the TX strip: the control coming and going with CAT
-          re-wrapped the header and moved Stop TX. It costs no width CAT-up did not already pay.
-          NOT a stop control — see SplitControl's header. */}
-      <SplitControl
-        snap={snap}
-        onSnap={onSnap}
-        onError={(m) => pushToast(m, 'error')}
-        unavailable={catOk ? undefined : { title: t('cockpit.header.cat.bad.title') }}
-      />
+    </>
+  )
+  const recEl = (
+    <>
       {/* Dot + "REC", the same `.ph-rec` class Phone uses. This header already carries the band
           picker, tuning strip, Tune, Stop TX, speed, pitch, macros, BW, memories and the rotator,
           and its own density note records that width here is what wraps it at 1024, so this was
@@ -2604,16 +2651,153 @@ export function CwCockpit({
       </button>
     </>
   )
-  return (
-    <main className="layout single cw-cockpit" ref={cockpitRef} data-pane-drag={dropPane ? '' : undefined}>
-      <CockpitHeader
-        snap={snap}
-        onSnap={onSnap}
-        modeIndicator={
+  const occasionalEls = (
+    <>
+      {memoryEl}
+      {rotorEl}
+      {/* ⭐ A REAL SPLIT CONTROL, not a read-only plate. Until 2026-08-26 this header only
+          DISPLAYED that split was on; there was no way to set it from the CW cockpit at all.
+          A General working a DX in the Extra-only CW bottom — RX 14.015, TX 14.026, which is
+          simply how DX is worked — had to reach for the radio's front panel and then found
+          Nexus refusing to key, because the privilege gate had no way to learn where he was
+          transmitting. Fixing the gate without this left the fix unreachable by the operator
+          who reported it, and he was a CW operator.
+  
+          DRAWN WHATEVER CAT SAYS, disabled without it (2026-11-07). It was gated on `catOk`,
+          and this header stands above the TX strip: the control coming and going with CAT
+          re-wrapped the header and moved Stop TX. It costs no width CAT-up did not already pay.
+          NOT a stop control — see SplitControl's header. */}
+      {splitEl}
+      {recEl}
+    </>
+  )
+  // THE KEYER BACK-END AND THE MACRO PROFILE: the header's in the cockpit; the dock's in the frame, beside the keys
+  // they decide (what keys the rig, and what each F-key sends).
+  const keyerSelect = (
+    <label className="cw-wpm" title={keyerHelpText[keyer]}>
+        <span>{t('cw.keyer.label')}</span>
+        <select
+          className="settings-input cw-keyer-select"
+          value={keyer}
+          onChange={(e) => changeKeyer(e.target.value as typeof keyer)}
+          aria-label={t('cw.keyer.aria')}
+        >
+          {/* Every `value` is the stored token. Two of the four LABELS are tokens as well —
+              CAT is a protocol and WinKeyer K1EL's product — and the other two are words. */}
+          <option value="cat" title={keyerHelpText.cat}>
+            {CAT}
+          </option>
+          <option value="serial" title={keyerHelpText.serial}>
+            {t('cw.keyer.serial.label')}
+          </option>
+          <option value="winkeyer" title={keyerHelpText.winkeyer}>
+            {WINKEYER}
+          </option>
+          <option value="soundcard" title={keyerHelpText.soundcard}>
+            {t('cw.keyer.soundcard.label')}
+          </option>
+        </select>
+      </label>
+  )
+  const profileSelect = (
+    <>
+        {profiles.length > 1 && (
+          <label className="cw-wpm" title={t('cw.macroProfile.title')}>
+            <span>{t('cw.macroProfile.label')}</span>
+            <select
+              className="settings-input"
+              value={shownProfile}
+              onChange={(e) => switchProfile(Number(e.target.value))}
+              aria-label={t('cw.macroProfile.aria')}
+            >
+              {profiles.map((p, i) => (
+                <option key={i} value={i}>
+                  {/* The operator's own profile NAME, never translated; only what an unnamed
+                      one is called is prose. */}
+                  {p.name || t('cw.macroProfile.unnamed', { n: i + 1 })}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+    </>
+  )
+  // THE HEADER'S PARTS, each one element: in the cockpit's header, and in the frame's Mode, Filter and DSP and Levels panes.
+  const modeBadge = (
           <span className="cw-mode-badge" title={(snap.radio.catDetail && catDetailText(localizeRefusal(snap.radio.catDetail))) || t('cw.header.mode.title')}>
             {CW}
           </span>
-        }
+  )
+  const speedEl = (
+        <label
+          // The speed slider is shorter where the header folds to one row (`.cw-wpm-compact`).
+          className={`cw-wpm${chrome.fold && !framed ? ' cw-wpm-compact' : ''}`}
+          // Compact Mac keyboards have no PgUp/PgDn keys — Fn+↑/↓ is what sends them, which is
+          // a second statement rather than a tail on the first: one whole sentence each.
+          title={IS_MAC ? t('cw.wpm.title.mac') : t('cw.wpm.title')}
+        >
+          <span>{t('cw.wpm.label')}</span>
+          <input
+            type="range"
+            min={WPM_MIN}
+            max={WPM_MAX}
+            value={wpm}
+            onChange={(e) => {
+              wpmTouched.current = true
+              changeWpm(Number(e.target.value))
+            }}
+            aria-label={t('cw.wpm.aria')}
+          />
+          <span className="cw-wpm-val">
+            {wpm} {WPM}
+          </span>
+        </label>
+  )
+  const pitchEl = (
+        <label className="cw-wpm" title={t('cw.pitch.title')}>
+          <span>{t('cw.pitch.label')}</span>
+          <DraftNumberInput
+            className="settings-input cw-pitch"
+            min={300}
+            max={1200}
+            step={10}
+            value={pitch}
+            onValue={changePitch}
+            aria-label={t('cw.pitch.aria')}
+          />
+        </label>
+  )
+  const bwEl = (
+        <div className="ph-filter" title={catOk ? t('cw.filter.title') : t('cockpit.header.cat.bad.title')}>
+          <span className="ph-filter-lbl">{BW}</span>
+          <button
+            type="button"
+            className="ph-filter-step"
+            disabled={!catOk}
+            onClick={() => bumpFilter(-FILTER_STEP_HZ)}
+            title={catOk ? t('cw.filter.narrower.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
+          >
+            −
+          </button>
+          <span className="ph-filter-val mono">{filterHz ? `${filterHz}` : '—'}</span>
+          <button
+            type="button"
+            className="ph-filter-step"
+            disabled={!catOk}
+            onClick={() => bumpFilter(FILTER_STEP_HZ)}
+            title={catOk ? t('cw.filter.wider.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
+          >
+            +
+          </button>
+        </div>
+  )
+
+  // THE HEADER, the cockpit's own. The frame draws no header: its parts are panes of the board's head (below).
+  const headerEl = framed ? null : (
+      <CockpitHeader
+        snap={snap}
+        onSnap={onSnap}
+        modeIndicator={modeBadge}
         bandControl={<BandPicker snap={snap} mode="cw" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
         onCommitDial={commitDial}
         actions={
@@ -2658,29 +2842,7 @@ export function CwCockpit({
           />
         }
       >
-        <label
-          // The speed slider is shorter where the header folds to one row (`.cw-wpm-compact`).
-          className={`cw-wpm${chrome.fold ? ' cw-wpm-compact' : ''}`}
-          // Compact Mac keyboards have no PgUp/PgDn keys — Fn+↑/↓ is what sends them, which is
-          // a second statement rather than a tail on the first: one whole sentence each.
-          title={IS_MAC ? t('cw.wpm.title.mac') : t('cw.wpm.title')}
-        >
-          <span>{t('cw.wpm.label')}</span>
-          <input
-            type="range"
-            min={WPM_MIN}
-            max={WPM_MAX}
-            value={wpm}
-            onChange={(e) => {
-              wpmTouched.current = true
-              changeWpm(Number(e.target.value))
-            }}
-            aria-label={t('cw.wpm.aria')}
-          />
-          <span className="cw-wpm-val">
-            {wpm} {WPM}
-          </span>
-        </label>
+        {speedEl}
         {/* THE KEYER BACK-END, one select (2026-08-04 density pass — the move Operate's header
             made with its DXped chips). Four always-visible option buttons stood ~292px wide in
             a header that also carries the band picker, the tuning strip, Tune, Stop TX, speed,
@@ -2691,84 +2853,11 @@ export function CwCockpit({
             of the SELECTED back-end is on the select itself, so the one an operator is
             actually keying with is one hover away — including the soundcard warning, which is
             the one that matters on the air (route audio to the rig, keep drive below ALC). */}
-        <label className="cw-wpm" title={keyerHelpText[keyer]}>
-          <span>{t('cw.keyer.label')}</span>
-          <select
-            className="settings-input cw-keyer-select"
-            value={keyer}
-            onChange={(e) => changeKeyer(e.target.value as typeof keyer)}
-            aria-label={t('cw.keyer.aria')}
-          >
-            {/* Every `value` is the stored token. Two of the four LABELS are tokens as well —
-                CAT is a protocol and WinKeyer K1EL's product — and the other two are words. */}
-            <option value="cat" title={keyerHelpText.cat}>
-              {CAT}
-            </option>
-            <option value="serial" title={keyerHelpText.serial}>
-              {t('cw.keyer.serial.label')}
-            </option>
-            <option value="winkeyer" title={keyerHelpText.winkeyer}>
-              {WINKEYER}
-            </option>
-            <option value="soundcard" title={keyerHelpText.soundcard}>
-              {t('cw.keyer.soundcard.label')}
-            </option>
-          </select>
-        </label>
-        <label className="cw-wpm" title={t('cw.pitch.title')}>
-          <span>{t('cw.pitch.label')}</span>
-          <DraftNumberInput
-            className="settings-input cw-pitch"
-            min={300}
-            max={1200}
-            step={10}
-            value={pitch}
-            onValue={changePitch}
-            aria-label={t('cw.pitch.aria')}
-          />
-        </label>
-        {profiles.length > 1 && (
-          <label className="cw-wpm" title={t('cw.macroProfile.title')}>
-            <span>{t('cw.macroProfile.label')}</span>
-            <select
-              className="settings-input"
-              value={shownProfile}
-              onChange={(e) => switchProfile(Number(e.target.value))}
-              aria-label={t('cw.macroProfile.aria')}
-            >
-              {profiles.map((p, i) => (
-                <option key={i} value={i}>
-                  {/* The operator's own profile NAME, never translated; only what an unnamed
-                      one is called is prose. */}
-                  {p.name || t('cw.macroProfile.unnamed', { n: i + 1 })}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {keyerSelect}
+        {pitchEl}
+        {profileSelect}
         {/* Drawn whatever CAT says, disabled without it, for Split's reason just above. */}
-        <div className="ph-filter" title={catOk ? t('cw.filter.title') : t('cockpit.header.cat.bad.title')}>
-          <span className="ph-filter-lbl">{BW}</span>
-          <button
-            type="button"
-            className="ph-filter-step"
-            disabled={!catOk}
-            onClick={() => bumpFilter(-FILTER_STEP_HZ)}
-            title={catOk ? t('cw.filter.narrower.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
-          >
-            −
-          </button>
-          <span className="ph-filter-val mono">{filterHz ? `${filterHz}` : '—'}</span>
-          <button
-            type="button"
-            className="ph-filter-step"
-            disabled={!catOk}
-            onClick={() => bumpFilter(FILTER_STEP_HZ)}
-            title={catOk ? t('cw.filter.wider.title', { step: FILTER_STEP_HZ }) : t('cockpit.header.cat.bad.title')}
-          >
-            +
-          </button>
-        </div>
+        {bwEl}
         {/* THE OCCASIONAL CONTROLS — memories, the rotator, split and REC: inline at xl and below md,
             behind the header's ⋯ at md and lg (components/HeaderOverflow, features/compactChrome),
             so the header is one row on a 1080p window. None of them keys or stops a transmission. */}
@@ -2778,58 +2867,27 @@ export function CwCockpit({
             title={t('cockpit.header.more.title')}
             badges={
               <>
-                {snap.radio.splitTxMhz != null && <span className="ch-overflow-badge">{SPLIT}</span>}
-                {recording && <span className="ch-overflow-badge">● {REC}</span>}
+                {/* Both plates are always drawn, each hidden while it has nothing to say: the ⋯ button is
+                    one width in every state. A plate that came and went with a recording widened the
+                    button, and where the header's last group stood within that width of its line's end
+                    the group took a second line and moved the cockpit, Stop TX with it. */}
+                <span className={`ch-overflow-badge${snap.radio.splitTxMhz != null ? '' : ' ch-overflow-badge-off'}`}>{SPLIT}</span>
+                <span className={`ch-overflow-badge${recording ? '' : ' ch-overflow-badge-off'}`}>● {REC}</span>
               </>
             }
           >
-            {occasional}
+            {occasionalEls}
           </HeaderOverflow>
         ) : (
-          occasional
+          occasionalEls
         )}
       </CockpitHeader>
+  )
 
-      {keyerError && (
-        <div className="cw-keyer-warn" role="alert">
-          ⚠ {keyerError}
-        </div>
-      )}
-
-      {/* The operator's paddle took over from Nexus's CW: what happened, not a fault. The same
-          sanctioned `.cw-keyer-warn` shell-child kind as the caution below, in the information
-          colour, so it adds no shell-child kind and does not read as the error banner. */}
-      {paddleTookOver && (
-        <div className="cw-keyer-warn info" role="status">
-          {t('cw.paddleTookOver')}
-        </div>
-      )}
-
-      {/* The standing caution, BELOW a live error because an error outranks a notice. Same
-          sanctioned `.cw-keyer-warn` shell-child kind (the census admits one alert kind here,
-          not two), warning-toned rather than error-toned via `.caution`: this never blocks and
-          never disables the keyer, which keeps working if it works. The sentence is the SAME
-          catalog string Settings ▸ CW renders. */}
-      {catCwUnprovenHere && (
-        <div className="cw-keyer-warn caution" role="status">
-          ⚠ <T k="settings.cw.keyer.unproven" tags={{ b: <strong /> }} />
-        </div>
-      )}
-
-      {/* THE SCOPE STRIP, ⊞-hideable since 2026-08-16 — the Phone twin of this gate carries the
-          full reasoning. In short: the shell's four-child census is unchanged (one of the four is
-          simply conditional), the gate is at the SHELL CHILD so no empty bordered box is left
-          holding its `flex: 0 1 25%` basis and 8em floor, the Splitter goes with it (it drags
-          --cw-scope-h, which is that basis, and would otherwise strand a seam), and
-          `.cockpit-panes { flex: 1 1 0 }` takes the freed height with no rule change.
-
-          Nothing here stops a transmission: the strip is a display plus click- and scroll-to-tune,
-          and Stop TX / Tune sit in the TX strip, outside every ⊞ id (THE STOP LINE). Scroll-to-tune
-          survives a hide/show because useWheelTune re-attaches on the TARGET's identity, not the
-          hook's mount — which it did not do until this change; see the note there. */}
-      {shown('scope') && (
-        <>
-      <section className="ph-scope-panel" ref={scopeRef} title={t('cw.scope.tuneHint')}>
+  // THE SCOPE, one element for both forms: the shell child below, or the head's scope widget in the frame (where its
+  // cell, not a splitter, gives it its height: `.radio-scope-cell`).
+  const scopeSectionEl = (inFrame: boolean) => (
+      <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopeRef} title={t('cw.scope.tuneHint')}>
         <div className="ph-scope-head">
           {/* When a native panadapter drives the scope, name it honestly (real RF spectrum);
               otherwise it's the CW-narrow audio view for zero-beating. */}
@@ -3040,6 +3098,415 @@ export function CwCockpit({
         />
         )}
       </section>
+  )
+
+  // THE KEYER'S NOTICES (an error, the paddle taking over, the unproven-keyer caution): shell children under the
+  // header in the cockpit; in the frame, at the top of the dock, over the keys they are about.
+  const keyerNotes = (
+    <>
+      {keyerError && (
+        <div className="cw-keyer-warn" role="alert">
+          ⚠ {keyerError}
+        </div>
+      )}
+
+      {/* The operator's paddle took over from Nexus's CW: what happened, not a fault. The same
+          sanctioned `.cw-keyer-warn` shell-child kind as the caution below, in the information
+          colour, so it adds no shell-child kind and does not read as the error banner. */}
+      {paddleTookOver && (
+        <div className="cw-keyer-warn info" role="status">
+          {t('cw.paddleTookOver')}
+        </div>
+      )}
+
+      {/* The standing caution, BELOW a live error because an error outranks a notice. Same
+          sanctioned `.cw-keyer-warn` shell-child kind (the census admits one alert kind here,
+          not two), warning-toned rather than error-toned via `.caution`: this never blocks and
+          never disables the keyer, which keeps working if it works. The sentence is the SAME
+          catalog string Settings ▸ CW renders. */}
+      {catCwUnprovenHere && (
+        <div className="cw-keyer-warn caution" role="status">
+          ⚠ <T k="settings.cw.keyer.unproven" tags={{ b: <strong /> }} />
+        </div>
+      )}
+    </>
+  )
+
+  // THE DOCK'S KEYS AND SEND ROW, one element each for both forms (the cockpit's dock and the frame's).
+  const dockKeys = (
+    <>
+        <MacroBank label={t('cw.macros.aria')} gridClass="cw-macros" bankClass="cw-macros macro-bank">
+          {/* The buttons ADVERTISE their F-keys, and default Mac keyboards eat bare F-keys
+              as media keys — the tooltip carries the cure there (mac QA audit). */}
+          {/* A built-in caption that is a WORD arrives as a key; one that is on-air shorthand
+              (CQ, 73, AGN, TU) and an operator's own profile label are both written as they
+              stand (`slotOf`). The key or keys the next Enter sends glow (Enter Sends Message). */}
+          {macros.map((m) => (
+            <CwMacroButton
+              key={m.key}
+              slot={slotOf(m)}
+              editing={editing === m.key}
+              lit={esmLit.includes(m.key)}
+              cue={cueOn(m.key)}
+              title={`${previews[m.key] || m.text}${IS_MAC && macroKeyCaption(m.key) ? `\n${FN_KEY_HINT}` : ''}`}
+              onSend={() => sendMacro(m)}
+              onEdit={(focus) => openEditor(m.key, focus)}
+            />
+          ))}
+        </MacroBank>
+
+        {/* THE EDITOR — out of flow, standing on the dock's top edge over the key it edits, so
+            it moves and covers no control in the dock; non-modal, so Stop TX in the TX strip
+            stays one click away. Esc is decided by this cockpit's Esc above, never here. */}
+        {editingMacro && (
+          <CwMacroEditor
+            key={editingMacro.key}
+            slot={editorSlotOf(editingMacro)}
+            left={editorLeft}
+            saving={savingMacros}
+            focus={editorFocus}
+            onSave={(label, message) => saveMacro(editingMacro.key, label, message)}
+            onSendOnce={(message) => sendOnce(editingMacro.key, message)}
+            onCancel={closeEditor}
+            onReset={() => resetMacro(editingMacro.key)}
+          />
+        )}
+    </>
+  )
+  const sendRow = (
+        <div className={`cw-send cw-send-wrap cockpit-txdock-keep${framed ? ' radio-dock-send' : ''}`}>
+          {/* THE TURN CUE's lamp, first on the row in a slot of its own width, so what it says
+              never moves His Call or Send. A readout: no click, and it sends nothing. */}
+          {cueLamp && <CwTurnLamp lamp={cueLamp} window={cue?.window ?? null} />}
+          {/* #286: His Call, on the send row so the dock does not grow a row. */}
+          <label className="cw-hiscall" title={t('cw.hisCall.title')}>
+            <span className="cw-hiscall-label">{t('cw.hisCall.label')}</span>
+            <input
+              className="settings-input cw-hiscall-input"
+              aria-label={t('cw.hisCall.label')}
+              value={hisCallDraft}
+              maxLength={15}
+              onChange={(e) => {
+                hisCallEditing.current = true
+                guessing.current = false
+                setHisCallDraft(e.target.value)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void commitHisCall(e.currentTarget.value)
+                }
+              }}
+              onBlur={(e) => {
+                if (hisCallEditing.current) void commitHisCall(e.currentTarget.value)
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <input
+            className="settings-input cw-type"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                sendTyped()
+              }
+            }}
+            placeholder={t('cw.compose.placeholder')}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="button" className="cw-send-btn" onClick={sendTyped} disabled={!text.trim()}>
+            {t('cw.compose.send.label')}
+          </button>
+          {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs: last on the row, so
+              what it says never moves Send or His Call. */}
+          {esmSetting && fieldDay && (
+            <EsmPlate
+              on={esmSetting.on}
+              onSwitch={esmSetting.onSwitch}
+              mode={esm.host.state.mode}
+              onToggle={esm.toggle}
+              preview={esm.preview}
+            />
+          )}
+          {/* CW SPEED MATCH's switch, beside ESM's while a contest runs. */}
+          {speedMatch && fieldDay && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={speedMatch.on}
+              aria-label={t('cw.speedMatch.label')}
+              className={`esm-switch${speedMatch.on ? ' on' : ''}`}
+              onClick={() => speedMatch.onSwitch(!speedMatch.on)}
+              title={t('cw.speedMatch.title')}
+            >
+              {t('cw.speedMatch.short')}
+            </button>
+          )}
+        </div>
+  )
+
+  // ── THE FRAME'S HEAD PANES ──────────────────────────────────────────────────────────────────────────────────────
+  // The same slots as Phone's, slot for slot (PhoneCockpit, where each is described): the band grid on the band
+  // menu's own pick, the mode, the two dials, the tuning row, Filter and DSP, Levels, and the Contact pane. Each is
+  // the header's own element or the Rig controls pane's own body, on the same handlers. None keys or stops anything:
+  // the keys, the send line, the keyer back-end and the macro profile are the dock's, Tune, Stop TX and Split the strip's.
+  const onAir = isOnAir(snap.radio)
+  const splitTxMhz = snap.radio.splitTxMhz ?? null
+  // Built only for the frame: the cockpit draws none of them.
+  const bandGridPane = framed && (
+    <CockpitPaneFrame title={t('radioWidgets.bands.title')} paneId="bandGrid" fit="content">
+      <RadioBandGrid mode="cw" snap={snap} onSnap={onSnap} arrangement={arrangement} />
+    </CockpitPaneFrame>
+  )
+  const modeGridPane = framed && (
+    <CockpitPaneFrame title={t('radio.pane.mode.title')} paneId="modeGrid" fit="content">
+      <RadioArranged arrangement={arrangement}>{modeBadge}</RadioArranged>
+    </CockpitPaneFrame>
+  )
+  const vfoAPane = framed && (
+    <RadioVfo
+      name={VFO_A}
+      tags={
+        <>
+          <span className={`radio-vfo-state${onAir ? ' tx' : ''}`}>{onAir ? TX : RX}</span>
+          <BandPicker snap={snap} mode="cw" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />
+          <span className="radio-vfo-tag">{CW}</span>
+        </>
+      }
+    >
+      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
+      <VfoBandActivity
+        radio={snap.radio}
+        spotMode="CW"
+        markers={hasBandPane}
+        spots={spots ?? []}
+        tciSpots={tciSpots}
+        onTciSpot={onTciSpot}
+        fieldDay={fieldDay}
+        needByCall={needByCall}
+        typeByCall={typeByCall}
+        onWorkSpot={onWorkSpot}
+        onPopOut={() => void openPanelWindow('bandmapCw')}
+        // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
+        tuneEnabled={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        stepHz={tuneStep}
+        wheelSensitivity={wheelSensitivity}
+        onSnap={onSnap}
+      />
+    </RadioVfo>
+  )
+  const vfoBPane = framed && (
+    <RadioVfo
+      name={VFO_B}
+      sub
+      tags={
+        <>
+          <span className="radio-vfo-tag">{CW}</span>
+          <span className="radio-vfo-note">{t('radio.vfo.txWhenSplit')}</span>
+        </>
+      }
+    >
+      <div className="radio-vfo-read mono" data-off={splitTxMhz == null ? '' : undefined} title={splitTxMhz == null ? t('radio.vfo.noSplit') : undefined}>
+        {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
+        <span className="radio-vfo-unit">{MHZ}</span>
+      </div>
+      <VfoBandActivity radio={snap.radio} spotMode="CW" sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
+    </RadioVfo>
+  )
+  const tuningPane = framed && (
+    <div className="radio-tune panel">
+      <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
+      <div className="radio-tune-end">
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
+        {memoryEl}
+        <FrameNarrow>{rotorEl}</FrameNarrow>
+        {recEl}
+      </div>
+    </div>
+  )
+  // FILTER AND DSP: the passband's shape and its stepper, then the Rig controls pane's own body (the rig's scope
+  // reference, the DSP switches, the sub receiver), each group still under its own ⊞ tick.
+  const filterDspPane = framed && (
+    <CockpitPaneFrame title={t('radio.pane.filterDsp.title')} paneId="filterDsp">
+      <div className="radio-col">
+        <FilterShape mode={CW} widthHz={filterHz} shiftHz={null} notchHz={null} pitchHz={pitch} />
+        <div className="ph-chain">
+          <div className="ph-chain-item" data-level="">
+            {bwEl}
+          </div>
+        </div>
+        {rigCtlBody}
+      </div>
+    </CockpitPaneFrame>
+  )
+  // LEVELS: the keying speed and the sidetone pitch.
+  const levelsPane = framed && (
+    <CockpitPaneFrame title={t('radio.pane.levels.title')} paneId="levels">
+      <div className="radio-col">
+        <div className="ph-chain">
+          <div className="ph-chain-item" data-level="">
+            {speedEl}
+          </div>
+          <div className="ph-chain-item" data-level="">
+            {pitchEl}
+          </div>
+        </div>
+      </div>
+    </CockpitPaneFrame>
+  )
+  const contactPane = framed && (
+    <CockpitPaneFrame title={t('radio.pane.contact.title')} paneId="contact">
+      <div className="radio-contact" ref={setContactHost} />
+      <p className="radio-contact-empty">{t('radio.contact.empty')}</p>
+    </CockpitPaneFrame>
+  )
+
+  // ── THE CW SCREEN IN ITS BOARD FRAME ────────────────────────────────────────────────────────────────────────────
+  // The head (the radio's controls, the readouts, the scope) and the panes are the board's widgets; the strip and the
+  // dock are this cockpit's own, on the same handlers as the cockpit below. Each frame pane is the element built above
+  // for the pane region (radioFrame): the same JSX and the same handlers, placed by the board instead of the region.
+  // In the frame Split stands in the strip, and the keyer back-end, the macro profile and the log form in the dock,
+  // beside the keys and the send line, because each decides what keys the rig, where, or what it sends (the log
+  // form's Enter sends a message while a contest runs).
+  const framePanes: RadioFramePanes = {
+    bandGrid: bandGridPane,
+    modeGrid: modeGridPane,
+    vfoA: vfoAPane,
+    vfoB: vfoBPane,
+    tuning: tuningPane,
+    filterDsp: filterDspPane,
+    levels: levelsPane,
+    contact: contactPane,
+    radioScope: shown('scope') ? scopeSectionEl(true) : null,
+    decode: decodePane,
+    sent: sentPane,
+    // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
+    // under the same ⊞ Panels tick.
+    bandSpots: null,
+    copilot: copilotPane,
+    spots: spotsPane,
+    needed: neededPane,
+    lastContacts: hasRecentPane ? recentPane : null,
+    stats: shown('stats') ? statsPane : null,
+    txMetersPane: paneEls.txMetersPane ?? null,
+    // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the
+    // pane region draws (each box's picker, ✕ and body unchanged).
+    cockpitBoxes: (() => {
+      const els = [...BOX_IDS.filter((b) => paneEls[b] != null).map((b) => <Fragment key={b}>{paneEls[b]}</Fragment>), ...foldedRailBoxes(boxes, boxSel, (e) => onScreen.has(e), false)]
+      return els.length > 0 ? <div className="radio-frame-boxes">{els}</div> : null
+    })(),
+  }
+  const [headFill, setHeadFill] = useHeadFill(CW_HEAD_FILL_KEY)
+  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
+  const hiddenReadouts = readouts.hidden
+  const board = useMemo(() => {
+    const on = new Set(shownKey.split(','))
+    // The head's factory height is taller once a radio scope is seen (`tallStrip`, the cockpit's own 40 %); a
+    // height the operator dragged is the window's record and wins either way.
+    return withHeadFill(radioBoardShown(radioBoardArranged(tallStrip ? CW_BOARD_RIG_SCOPE : CW_BOARD, arrangement), (w) => !hiddenReadouts.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
+  }, [shownKey, headFill, arrangement, tallStrip, hiddenReadouts])
+  if (framed) {
+    return (
+      <RadioFrameProvider panes={framePanes}>
+        <BoardFrame
+          frame="cw"
+          // The arrangement is the window's: the Dashboard opening beside the frame narrows it and moves nothing.
+          windowTier
+          board={board}
+          factory
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderRadioWidget(ctx, 'cw')}
+          tabLabel={radioTabLabel}
+          onHeadFill={setHeadFill}
+          strip={renderTxStrip(splitEl, { tail: <FrameWide>{rotorEl}</FrameWide> })}
+          dock={
+            // THE DOCK, TWO HALF ROWS OF ONE HEIGHT (cockpit-panes.css `.radio-dock-cw`): the macro keys over the send
+            // line (the keep row) on the left, the log line on the right at both rows' height. The keyer back-end and
+            // the macro profile stand at the end of the keys' row (they decide what keys the rig and what a key
+            // sends, so they are the dock's, never a pane's). The keyer's notices stand on the dock's top edge,
+            // out of its flow, so one coming or going moves no key and changes no height.
+            <RadioDock form="cw" className={editingMacro ? 'cockpit-txdock-editing' : undefined} dockRef={dockRef}>
+              {!chrome.wide && shown('txmeters') && (
+                <div className="radio-dock-meters">
+                  <TxMeters radio={snap.radio} pinned />
+                </div>
+              )}
+              <div className="cw-dock-notes">{keyerNotes}</div>
+              <div className="radio-dock-cell cw-dock-keys">
+                {dockKeys}
+                <div className="cw-dock-settings">
+                  {keyerSelect}
+                  {profileSelect}
+                </div>
+              </div>
+              {/* The log: the dock's cell in its row; on a narrow frame a box of one height that scrolls
+                  (cockpit-panes.css `.radio-dock-body`). */}
+              <div className="radio-dock-body">
+                <RadioDockLog pinned={!!fieldDay}>{logPane}</RadioDockLog>
+              </div>
+              {sendRow}
+            </RadioDock>
+          }
+        />
+        <RadioBoardTools
+          active={active}
+          arrangement={pickedArrangement}
+          onArrangement={setArrangement}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                // After the panes, the board's readouts (the needle, the bars, VFO B, the Contact pane): display only,
+                // kept per window beside the arrangement; Reset brings them back with the panes.
+                items={[...host.menuItems, ...readouts.items]}
+                onToggle={(id, show) => {
+                  if (!readouts.toggle(id, show)) panels.setPanelState(id as CwPanelId, show ? 'docked' : 'removed')
+                }}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={() => {
+                  panels.reset()
+                  readouts.reset()
+                }}
+                stopRoot='main.board-frame[data-frame="cw"]'
+              />
+            ) : undefined
+          }
+        />
+        <SpotDialog
+          open={spotOpen}
+          onClose={() => setSpotOpen(false)}
+          initialCall={spotCall}
+          freqMhz={snap.radio.dialMhz}
+          defaultComment="CW"
+        />
+      </RadioFrameProvider>
+    )
+  }
+
+  return (
+    <main className="layout single cw-cockpit" ref={cockpitRef} data-pane-drag={dropPane ? '' : undefined}>
+      {headerEl}
+
+      {keyerNotes}
+
+      {/* THE SCOPE STRIP, ⊞-hideable since 2026-08-16 — the Phone twin of this gate carries the
+          full reasoning. In short: the shell's four-child census is unchanged (one of the four is
+          simply conditional), the gate is at the SHELL CHILD so no empty bordered box is left
+          holding its `flex: 0 1 25%` basis and 8em floor, the Splitter goes with it (it drags
+          --cw-scope-h, which is that basis, and would otherwise strand a seam), and
+          `.cockpit-panes { flex: 1 1 0 }` takes the freed height with no rule change.
+
+          Nothing here stops a transmission: the strip is a display plus click- and scroll-to-tune,
+          and Stop TX / Tune sit in the TX strip, outside every ⊞ id (THE STOP LINE). Scroll-to-tune
+          survives a hide/show because useWheelTune re-attaches on the TARGET's identity, not the
+          hook's mount — which it did not do until this change; see the note there. */}
+      {shown('scope') && (
+        <>
+      {scopeSectionEl(false)}
       <PaneSeam
         // Remounted when the default changes, so the new default is read (a stored height still wins).
         key={tallStrip ? 'rig-scope' : 'audio'}
@@ -3161,116 +3628,8 @@ export function CwCockpit({
 
         {/* The keys: the grid CW always drew at 8, groups of four that wrap by width at 12 or 16
             (Settings ▸ CW ▸ Macro keys, `MacroBank`). */}
-        <MacroBank label={t('cw.macros.aria')} gridClass="cw-macros" bankClass="cw-macros macro-bank">
-          {/* The buttons ADVERTISE their F-keys, and default Mac keyboards eat bare F-keys
-              as media keys — the tooltip carries the cure there (mac QA audit). */}
-          {/* A built-in caption that is a WORD arrives as a key; one that is on-air shorthand
-              (CQ, 73, AGN, TU) and an operator's own profile label are both written as they
-              stand (`slotOf`). The key or keys the next Enter sends glow (Enter Sends Message). */}
-          {macros.map((m) => (
-            <CwMacroButton
-              key={m.key}
-              slot={slotOf(m)}
-              editing={editing === m.key}
-              lit={esmLit.includes(m.key)}
-              cue={cueOn(m.key)}
-              title={`${previews[m.key] || m.text}${IS_MAC && macroKeyCaption(m.key) ? `\n${FN_KEY_HINT}` : ''}`}
-              onSend={() => sendMacro(m)}
-              onEdit={(focus) => openEditor(m.key, focus)}
-            />
-          ))}
-        </MacroBank>
-
-        {/* THE EDITOR — out of flow, standing on the dock's top edge over the key it edits, so
-            it moves and covers no control in the dock; non-modal, so Stop TX in the TX strip
-            stays one click away. Esc is decided by this cockpit's Esc above, never here. */}
-        {editingMacro && (
-          <CwMacroEditor
-            key={editingMacro.key}
-            slot={editorSlotOf(editingMacro)}
-            left={editorLeft}
-            saving={savingMacros}
-            focus={editorFocus}
-            onSave={(label, message) => saveMacro(editingMacro.key, label, message)}
-            onSendOnce={(message) => sendOnce(editingMacro.key, message)}
-            onCancel={closeEditor}
-            onReset={() => resetMacro(editingMacro.key)}
-          />
-        )}
-
-        <div className="cw-send cw-send-wrap cockpit-txdock-keep">
-          {/* THE TURN CUE's lamp, first on the row in a slot of its own width, so what it says
-              never moves His Call or Send. A readout: no click, and it sends nothing. */}
-          {cueLamp && <CwTurnLamp lamp={cueLamp} window={cue?.window ?? null} />}
-          {/* #286: His Call, on the send row so the dock does not grow a row. */}
-          <label className="cw-hiscall" title={t('cw.hisCall.title')}>
-            <span className="cw-hiscall-label">{t('cw.hisCall.label')}</span>
-            <input
-              className="settings-input cw-hiscall-input"
-              aria-label={t('cw.hisCall.label')}
-              value={hisCallDraft}
-              maxLength={15}
-              onChange={(e) => {
-                hisCallEditing.current = true
-                guessing.current = false
-                setHisCallDraft(e.target.value)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void commitHisCall(e.currentTarget.value)
-                }
-              }}
-              onBlur={(e) => {
-                if (hisCallEditing.current) void commitHisCall(e.currentTarget.value)
-              }}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </label>
-          <input
-            className="settings-input cw-type"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                sendTyped()
-              }
-            }}
-            placeholder={t('cw.compose.placeholder')}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button type="button" className="cw-send-btn" onClick={sendTyped} disabled={!text.trim()}>
-            {t('cw.compose.send.label')}
-          </button>
-          {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs: last on the row, so
-              what it says never moves Send or His Call. */}
-          {esmSetting && fieldDay && (
-            <EsmPlate
-              on={esmSetting.on}
-              onSwitch={esmSetting.onSwitch}
-              mode={esm.host.state.mode}
-              onToggle={esm.toggle}
-              preview={esm.preview}
-            />
-          )}
-          {/* CW SPEED MATCH's switch, beside ESM's while a contest runs. */}
-          {speedMatch && fieldDay && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={speedMatch.on}
-              aria-label={t('cw.speedMatch.label')}
-              className={`esm-switch${speedMatch.on ? ' on' : ''}`}
-              onClick={() => speedMatch.onSwitch(!speedMatch.on)}
-              title={t('cw.speedMatch.title')}
-            >
-              {t('cw.speedMatch.short')}
-            </button>
-          )}
-        </div>
+        {dockKeys}
+        {sendRow}
       </div>
       <SpotDialog
         open={spotOpen}

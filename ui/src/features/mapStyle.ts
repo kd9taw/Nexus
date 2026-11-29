@@ -3,25 +3,29 @@
 // themes; until this, the only dark map came with a dark built-in theme, which also changes the whole
 // UI. The 3-D globe keeps its photographs of the Earth and never reads this.
 //
-// ## Two styles, and the precedence
+// ## Three styles and Auto, and the precedence
 //
-// Atlas (STANDARD_MAP) and Dark (DARK_MAP, below). The stored PICK is a style or nothing:
-//   - a pick paints its own palette, on every theme (`mapPaletteFor`);
-//   - no pick paints the THEME'S map: Atlas on Dark, Light and the light built-in themes, and a dark
-//     built-in theme's own map (its `map` block in features/skins.ts), read from the sheet's tokens as
-//     before.
-// So a dark theme keeps its map until the operator picks one, and choosing what the theme already
-// paints stores no pick (`mapStylePick`): Atlas chosen on the standard theme is "no pick", so moving to
-// a dark theme later still brings that theme's map. Where the theme brings a map of its own, the
-// control offers it as a third choice (`mapStyleOptions`), which is the way back to it.
+// Atlas (STANDARD_MAP), Dusk (DUSK_MAP, below; it replaced Dark) and Night (NIGHT_MAP: the Console
+// theme's map). The stored PICK is a style the operator pinned, or nothing, which is AUTO:
+//   - a pinned style paints its own palette, on every theme (`mapPaletteFor`), and stays when the
+//     theme changes;
+//   - Auto paints by the UI theme: Atlas on a light theme, Dusk on the dark theme (Console, the
+//     near-black palette, included), and a dark built-in theme's own map where the theme brings one
+//     (its `map` block in features/skins.ts, read from the sheet's tokens).
+// Auto is what every window starts on, and no board chooses a style: the look of the map follows
+// the theme until the operator pins one. A record an older build stored as "dark" reads as Dusk.
 //
-// ## Dark's markers are the dark palette's
+// THE DAYLIGHT SIDE IS ALWAYS THE LIGHTER ONE, in every style: the night shading (MapView
+// `nightShadeFor`) darkens each palette's land and sea by a visible step, and each palette's land
+// stands off its sea on both sides. features/mapStyle.test.ts computes both for every style.
+//
+// ## A dark map's markers are the dark palette's
 //
 // Every marker, arc and label on the 2-D map is painted from the theme's inks, and the light theme's
-// are dark (made to read on white): on a dark map they would vanish. So on a Dark map MapView reads its
+// are dark (made to read on white): on a dark map they would vanish. So on Dusk and Night MapView reads its
 // inks from a display well (styles.css DISPLAY WELLS), which IS the dark palette at the mode's own
 // contrast, Night and colour-role picks included. In the dark themes that changes nothing.
-// features/mapStyle.test.ts holds every overlay over DARK_MAP to its floor, in every mode.
+// features/mapStyle.test.ts holds every overlay over DUSK_MAP to its floor, in every mode.
 //
 // ## Stored per window
 //
@@ -32,28 +36,35 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { STANDARD_MAP, skinOf, type MapToken, type SkinId } from './skins'
 import { surfaceGet, surfaceSet } from './windowScope'
 
-export const MAP_STYLES = ['atlas', 'dark'] as const
+export const MAP_STYLES = ['atlas', 'dusk', 'night'] as const
 export type MapStyle = (typeof MAP_STYLES)[number]
-/** What the control lists: a style, or the theme's own map (only where the theme brings one). */
-export type MapStyleOption = 'theme' | MapStyle
+/** What the control lists: Auto (no pick: the map follows the theme), or a style to pin. */
+export type MapStyleOption = 'auto' | MapStyle
 
-/** The Dark basemap: a deep blue-grey sea, slate land a step above it and pale steel lines, so the
- *  grid, the greyline, the arcs and every marker read on it in either UI theme. Plain hexes: the
- *  canvas reads them as strings. */
-export const DARK_MAP: Readonly<Record<MapToken, string>> = {
-  '--map-ocean': '#0b1520', // the sea and the lakes
-  '--map-land': '#232f3b', // slate land on the flat World and Beam maps
-  '--map-land-globe': '#1e2934', // a step darker on the 2-D globe, so its shading reads as a sphere
-  '--map-coast': '#8aa2b8', // coastlines and borders, the grid and the range rings
-  '--map-state': '#64788c', // US state lines, quieter than the coast
-  '--map-rim': '#3d5a78', // the globe's edge, and the rivers
-  '--map-ocean-lit': '#13243a', // the globe's lit sea, toward the light
-  '--map-ocean-deep': '#050a10', // the globe's limb
+/** The Dusk basemap: a slate-blue sea and sage land with pale steel lines, between Atlas and Night. Its
+ *  grounds are as light as the marker floor allows (every band and need colour holds 3:1 on land, sea and
+ *  the globe's lit sea), about twice Night's land, so the night side is plainly the darker one. Plain hexes: the canvas reads them as strings. */
+export const DUSK_MAP: Readonly<Record<MapToken, string>> = {
+  '--map-ocean': '#0a172a', // the sea and the lakes: slate blue
+  '--map-land': '#223329', // sage land on the flat World and Beam maps
+  '--map-land-globe': '#1f2f26', // a step darker on the 2-D globe, so its shading reads as a sphere
+  '--map-coast': '#b4c6d4', // coastlines and borders, the grid and the range rings
+  '--map-state': '#8296a6', // US state lines, quieter than the coast
+  '--map-rim': '#4a6a8a', // the globe's edge, and the rivers
+  '--map-ocean-lit': '#182a40', // the globe's lit sea, toward the light
+  '--map-ocean-deep': '#050b14', // the globe's limb
 }
+
+/** The Night basemap (the operator's pick of 2026-11-21, "the muted Night map"): a near-black sea and grey-navy
+ *  land with quiet steel lines — the Console palette's own map, so it is one palette, held by the same dark-map
+ *  floors (features/mapStyle.test.ts reads every theme's map), and selectable under any theme. */
+export const NIGHT_MAP: Readonly<Record<MapToken, string>> = skinOf('console')!.map!
 
 /** A stored value as a style, or null for anything else (a store from another build included). */
 export function mapStyleOf(v: unknown): MapStyle | null {
-  return v === 'atlas' || v === 'dark' ? v : null
+  // Dusk replaced Dark: a pick an older build stored as "dark" is the operator's dark-map pick still.
+  if (v === 'dark') return 'dusk'
+  return v === 'atlas' || v === 'dusk' || v === 'night' ? v : null
 }
 
 const STYLE_KEY = 'nexus.map.style'
@@ -96,25 +107,40 @@ export function useMapStyle(): [MapStyle | null, (style: MapStyle | null) => voi
 
 /** The palette a pick paints, or null: no pick, the theme's tokens paint (see the precedence above). */
 export function mapPaletteFor(pick: MapStyle | null): Readonly<Record<MapToken, string>> | null {
-  return pick === 'dark' ? DARK_MAP : pick === 'atlas' ? STANDARD_MAP : null
+  return pick === 'dusk' ? DUSK_MAP : pick === 'night' ? NIGHT_MAP : pick === 'atlas' ? STANDARD_MAP : null
 }
 
-/** Whether the theme painting now brings a map of its own (a dark built-in theme). */
-const themeHasMap = (skin: SkinId | null) => skinOf(skin)?.map !== undefined
+/** Whether the theme painting now brings a map of its own (a dark built-in theme). The Console theme's map IS
+ *  Night, which is a style of its own here: under Console, Auto is Dusk like any dark theme. */
+const themeMap = (skin: SkinId | null) => skinOf(skin)?.map
+const themeIsNight = (skin: SkinId | null) => themeMap(skin) === NIGHT_MAP
+const themeHasMap = (skin: SkinId | null) => themeMap(skin) !== undefined && !themeIsNight(skin)
 
-/** The control's choices under the theme painting now. */
-export function mapStyleOptions(skin: SkinId | null): MapStyleOption[] {
-  return themeHasMap(skin) ? ['theme', 'atlas', 'dark'] : ['atlas', 'dark']
+/** What AUTO paints (the operator's pick of 2026-11-25: Auto by default, Atlas on light and Dusk on dark):
+ *  a dark built-in theme's own map where it brings one (null: the theme's tokens); Dusk on the dark UI theme
+ *  and under Console; Atlas (null: the standard tokens) on the light themes. */
+export function defaultMapStyle(skin: SkinId | null, theme: 'light' | 'dark' = 'light'): MapStyle | null {
+  if (themeHasMap(skin)) return null
+  if (themeIsNight(skin)) return 'dusk'
+  return skinOf(skin) === undefined && theme === 'dark' ? 'dusk' : null
 }
 
-/** The choice the control shows: the pick, or what the theme paints without one. */
-export function mapStyleShown(pick: MapStyle | null, skin: SkinId | null): MapStyleOption {
-  return pick ?? (themeHasMap(skin) ? 'theme' : 'atlas')
+/** The style a 2-D map paints: the window's pinned style, else what Auto paints under its theme. */
+export function effectiveMapStyle(pick: MapStyle | null, skin: SkinId | null, theme: 'light' | 'dark' = 'light'): MapStyle | null {
+  return pick ?? defaultMapStyle(skin, theme)
 }
 
-/** What choosing `option` stores: no pick where it is what the theme paints anyway. */
-export function mapStylePick(option: MapStyleOption, skin: SkinId | null): MapStyle | null {
-  if (option === 'theme') return null
-  if (option === 'atlas' && !themeHasMap(skin)) return null
-  return option
+/** The control's choices: Auto first, then the three styles to pin. The same under every theme. */
+export function mapStyleOptions(): MapStyleOption[] {
+  return ['auto', ...MAP_STYLES]
+}
+
+/** The choice the control shows: the pinned style, or Auto. */
+export function mapStyleShown(pick: MapStyle | null): MapStyleOption {
+  return pick ?? 'auto'
+}
+
+/** What choosing `option` stores: nothing for Auto, the style itself for a pin (kept when the theme changes). */
+export function mapStylePick(option: MapStyleOption): MapStyle | null {
+  return option === 'auto' ? null : option
 }

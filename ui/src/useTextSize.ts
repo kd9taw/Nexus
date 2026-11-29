@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 /**
  * TEXT SIZE (#215) — how big the words are: Normal / Large / Larger, +0 / +12 / +25 %
@@ -48,4 +48,23 @@ export function useTextSize(): [TextSize, (s: TextSize) => void] {
 
   const setSize = useCallback((s: TextSize) => setSizeState(s), [])
   return [size, setSize]
+}
+
+/** What `1rem` is now, in CSS px: the root's font size, which follows Text size (the root is
+ *  `100% * --text-scale`). For a decision the stylesheet cannot make that has to agree with a width
+ *  the sheet writes in rem (the Logbook's docked card). 16 where the browser reports no size. */
+export function useRootFontPx(): number {
+  return useSyncExternalStore(subscribeTextSize, readRootFontPx, () => 16)
+}
+
+function readRootFontPx(): number {
+  const px = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  return Number.isFinite(px) && px > 0 ? px : 16
+}
+
+function subscribeTextSize(onChange: () => void): () => void {
+  if (typeof MutationObserver === 'undefined') return () => {}
+  const mo = new MutationObserver(onChange)
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-text-size'] })
+  return () => mo.disconnect()
 }

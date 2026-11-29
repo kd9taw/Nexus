@@ -6,7 +6,8 @@
 // cockpit only while it is the screen on show, so a key typed in a Settings field, in Tempo's chat
 // or in CW's log line plays no recording, as CW's macros send only from the CW screen.
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest'
-import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -78,13 +79,9 @@ async function mountOn(view: string): Promise<void> {
   await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull(), WAIT)
   await act(async () => {})
 }
-async function openNav(name: string) {
-  const nav = await waitFor(() => {
-    const n = document.querySelector('nav.mode-nav')
-    expect(n).not.toBeNull()
-    return n as HTMLElement
-  }, WAIT)
-  fireEvent.click(within(nav).getByRole('button', { name }))
+async function openNav(label: string) {
+  await waitFor(() => expect(document.querySelector('nav.shell-areas')).not.toBeNull(), WAIT)
+  pressNav(label)
   await act(async () => {})
 }
 /** Press `key` in `el`; true when nothing held it. */
@@ -128,7 +125,7 @@ describe('the voice keyer’s F-keys in the app', () => {
     expect(document.querySelector('.vk'), 'the keyer is still mounted on Settings').toBeNull()
 
     // Tempo's chat box is its conversation's, so the station has a peer to talk to there.
-    await openNav(t('nav.digital.tempo.title'))
+    await openNav('Tempo')
     await act(async () => pushSnapshot({ ...TX_ON, activePeer: 'K1ABC', conversations: [{ peer: 'K1ABC', messages: [] }] }))
     const chatBox = await waitFor(() => {
       const box = [...document.querySelectorAll('.composer-input')].find((x) => !x.closest('[hidden]'))
@@ -139,9 +136,9 @@ describe('the voice keyer’s F-keys in the app', () => {
     expect(played(), 'a recording played from Tempo’s chat').toEqual([2])
     expect(document.querySelector('.vk'), 'the keyer is still mounted on Tempo').toBeNull()
 
-    await openNav(t('nav.cw.title'))
+    await openNav('CW')
     const cwCall = await waitFor(() => {
-      const c = document.querySelector('main.cw-cockpit .le-call')
+      const c = document.querySelector('main.board-frame[data-frame="cw"] .le-call')
       expect(c, 'the CW log line did not render').not.toBeNull()
       return c as HTMLInputElement
     }, WAIT)

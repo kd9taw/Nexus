@@ -496,9 +496,11 @@ describe('RecallPanel — bounded history + compact carcass census (styles.css)'
 
   it('the compact variant CSS is gone, not merely unused', () => {
     // Negative census, the cockpit-shells guard style: compact died with its last caller
-    // (2026-07-31). A resurrected .recall-compact / .recall-line* is how a "one-line recall"
-    // quietly comes back without the operator asking for it.
-    for (const cls of ['recall-compact', 'recall-line']) {
+    // (2026-07-31). A resurrected .recall-compact is how a "one-line recall" quietly comes back
+    // without the operator asking for it. The operator DID ask for one, on FT's board at the
+    // 1366-class width (2026-11-22): `.recall-line`, RecallPanel `line`, with the whole card
+    // behind its ⤢ (RecallPanel.expand.test.tsx holds it), so that one name is no longer banned.
+    for (const cls of ['recall-compact']) {
       const hits = RULES.filter((r) => r.selector.includes(`.${cls}`)).map((r) => r.selector)
       expect(hits, `\`.${cls}\` rules are back in styles.css:\n${hits.join('\n')}`).toEqual([])
     }

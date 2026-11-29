@@ -16,6 +16,7 @@
 //   · the edit form's Cancel (#239), and Download confirmations (#348).
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, waitFor, fireEvent, cleanup, screen, within, act } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import { ConfirmHost } from '../confirm'
 import * as api from '../api'
@@ -466,6 +467,11 @@ describe('the edit form has a Cancel beside Save (#239)', () => {
 
 describe('Download confirmations (#348)', () => {
   const button = () => screen.getByRole('button', { name: t('logbook.confirmations.all.label') })
+  // Its buttons are in the toolbar's Sync group.
+  const mountedSync = async () => {
+    await mounted()
+    await openLogGroup('Sync')
+  }
   const settings = (over: object) => ({ lotwUsername: '', eqslUsername: '', qrzLogbookUpload: false, qrzAutoSync: false, ...over })
 
   it('asks LoTW and eQSL where set up, never the QRZ sync, and says what each did', async () => {
@@ -474,7 +480,7 @@ describe('Download confirmations (#348)', () => {
     )
     vi.mocked(api.downloadLotwReport).mockResolvedValue({ newlyConfirmedAny: 3 } as never)
     vi.mocked(api.downloadEqslReport).mockRejectedValue(new Error('bad password'))
-    await mounted()
+    await mountedSync()
     await act(async () => fireEvent.click(button()))
     await waitFor(() => expect(pushToast).toHaveBeenCalled())
     expect(api.downloadLotwReport).toHaveBeenCalledTimes(1)
@@ -493,7 +499,7 @@ describe('Download confirmations (#348)', () => {
     vi.mocked(api.getSettings).mockResolvedValue(settings({ lotwUsername: 'KD9XXX' }) as never)
     let finish: (v: unknown) => void = () => {}
     vi.mocked(api.downloadLotwReport).mockReset().mockImplementation(() => new Promise((r) => (finish = r)) as never)
-    await mounted()
+    await mountedSync()
     const lotw = () => screen.getByRole('button', { name: t('logbook.fetchLotw.label') }) as HTMLButtonElement
     const all = () => screen.getByRole('button', { name: /^(Download confirmations|Downloading…)$/ }) as HTMLButtonElement
     await act(async () => fireEvent.click(button()))
@@ -511,7 +517,7 @@ describe('Download confirmations (#348)', () => {
   it('with none set up, says where to set one up and asks nothing', async () => {
     vi.mocked(api.getSettings).mockResolvedValue(settings({}) as never)
     vi.mocked(api.downloadLotwReport).mockClear()
-    await mounted()
+    await mountedSync()
     await act(async () => fireEvent.click(button()))
     await waitFor(() => expect(pushToast).toHaveBeenCalledWith(t('logbook.confirmations.all.none'), 'info', 8000))
     expect(api.downloadLotwReport).not.toHaveBeenCalled()

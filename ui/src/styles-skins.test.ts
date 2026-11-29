@@ -72,7 +72,8 @@ import {
   type Rule,
 } from './cssCascade'
 import { PALETTE_ROLES, isLockedToken, type PaletteRole } from './features/paletteRoles'
-import { MAP_TOKENS, SKINS, SKIN_TOKENS, SKY_TOKENS, STANDARD_MAP, STANDARD_SKY, type Skin } from './features/skins'
+import { PENDING_DE, PENDING_DE_BY_ELLIPSIS, pendingFloor } from './tokens/readoutPending'
+import { FINISH_TOKENS, MAP_TOKENS, SKINS, SKIN_TOKENS, SKY_TOKENS, STANDARD_MAP, STANDARD_SKY, type Skin } from './features/skins'
 
 // THE BUDGET (2026-10-09). The slowest case here, "an accent fill its own ink cannot be read on is refused", takes
 // 0.71 s and 0.65 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -95,7 +96,6 @@ const STATUS_MIN = 3
 const WELL_INK_MIN = 7
 const LOCKED_DE = 0.15
 const LOCKED_DE_CVD = 0.06
-const PENDING_DE = 0.1
 const INK_DIM = 0.8
 const WARM = [30, 110] as const
 const NEUTRAL_C = 0.04
@@ -217,8 +217,11 @@ function floorProblems(rules: Rule[], id: string, base: Theme): Problem[] {
       for (const s of surf) floor('--focus-ring', s, STATUS_MIN, 'focus ring')
       for (const s of textSurf) floor('--readout', s, TEXT_MIN, 'frequency digits')
       {
+        // The common floor, or the theme's own where its unconfirmed dial leans on the ellipsis
+        // (tokens/readoutPending.ts says which themes, and what holds the ellipsis there).
         const d = deltaE(rgbOf(tk, '--readout'), rgbOf(tk, '--state-pending'))
-        if (d < PENDING_DE) add('--readout vs --state-pending', `${where}: the digits ${hex(rgbOf(tk, '--readout'))} are ΔE ${d.toFixed(3)} from the unconfirmed ink ${hex(rgbOf(tk, '--state-pending'))} < ${PENDING_DE}`)
+        const min = pendingFloor(id)
+        if (d < min) add('--readout vs --state-pending', `${where}: the digits ${hex(rgbOf(tk, '--readout'))} are ΔE ${d.toFixed(3)} from the unconfirmed ink ${hex(rgbOf(tk, '--state-pending'))} < ${min}`)
       }
       // Clear of the reds, in normal vision and to each colour-blind eye; inside the hue windows.
       for (const t of ['--accent', '--accent-ink', '--focus-ring', '--bubble-mine', '--bubble-mine-text', '--readout']) {
@@ -368,7 +371,8 @@ function blockProblems(rules: Rule[]): string[] {
       }
       for (const d of rule.decls) {
         if (isLockedToken(d.prop)) bad.push(`${rule.selector} { ${d.prop} } — a LOCKED colour`)
-        else if (!SKIN_TOKENS.includes(d.prop) && !(MAP_TOKENS as readonly string[]).includes(d.prop)) bad.push(`${rule.selector} { ${d.prop} } — not a theme's token`)
+        else if (!SKIN_TOKENS.includes(d.prop) && !(MAP_TOKENS as readonly string[]).includes(d.prop) && !(FINISH_TOKENS as readonly string[]).includes(d.prop))
+          bad.push(`${rule.selector} { ${d.prop} } — not a theme's token`)
       }
     }
   }
@@ -391,8 +395,9 @@ function fillsIn(rules: Rule[]): Fill[] {
   const out: Fill[] = []
   for (const rule of rules) {
     const bg = rule.decls.filter((d) => d.prop === 'background' || d.prop === 'background-color').pop()
-    const m = bg && /^var\((--[\w-]+)\)$/.exec(bg.value.trim())
-    if (!m || !owned.has(m[1])) continue
+    // A primitive's fill may sit behind a theme's finish (`var(--pill-sel-bg, var(--accent))`): its role fill is the fallback.
+    const m = bg && /^var\((--[\w-]+)(?:,\s*var\((--[\w-]+)\))?\)$/.exec(bg.value.trim())
+    if (!m || !owned.has(m[2] ?? m[1])) continue
     const base = rule.selector.replace(/\.[\w-]+$/, '')
     const ink = declOf(rule.selector, 'color') ?? (base && base !== rule.selector ? declOf(base, 'color') : undefined)
     // No ink = a dot or a bar, not lettering; an ink that IS the fill is a dot drawn in its colour.
@@ -459,11 +464,12 @@ function fillProblems(rules: Rule[], id: string, base: Theme): string[] {
 // ── The table is well formed ────────────────────────────────────────────────────────────────
 
 describe('the theme table', () => {
-  it('holds the ten themes, the three rig looks first, each id once', () => {
+  it('holds the eleven themes, the three rig looks first, each id once', () => {
     // Silver left the gallery when the standard Light took its look (2026-10-13), and the Light it
-    // replaced joined as Bright (styles-light-is-silver.test.ts).
-    expect(SKINS.map((s) => s.id)).toEqual(['amber-lcd', 'green-lcd', 'blue-vfd', 'midnight', 'slate', 'lagoon', 'ember', 'nebula', 'paper', 'bright'])
-    expect(SKINS.map((s) => s.family)).toEqual(['rig', 'rig', 'rig', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern'])
+    // replaced joined as Bright (styles-light-is-silver.test.ts). Console joined in 2026-11, the first
+    // theme with a finish of its own.
+    expect(SKINS.map((s) => s.id)).toEqual(['amber-lcd', 'green-lcd', 'blue-vfd', 'midnight', 'slate', 'lagoon', 'ember', 'nebula', 'console', 'paper', 'bright'])
+    expect(SKINS.map((s) => s.family)).toEqual(['rig', 'rig', 'rig', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern', 'modern'])
     expect(SKINS.filter((s) => s.base === 'light').map((s) => s.id)).toEqual(['paper', 'bright'])
   })
 
@@ -522,6 +528,90 @@ describe('every theme paints exactly its table values, at <html> and inside a we
   })
 })
 
+// ── The finish ──────────────────────────────────────────────────────────────────────────────
+
+/** A theme's finish is its own: it paints in every one of its modes at <html> and inside a well, and no
+ *  rule but a theme block declares a finish token, so with none set every primitive draws its own
+ *  fallback, which is the look it had before the tokens existed. */
+function finishProblems(rules: Rule[]): string[] {
+  const out: string[] = []
+  const finish = FINISH_TOKENS as readonly string[]
+  for (const rule of rules) {
+    for (const d of rule.decls) {
+      if (finish.includes(d.prop) && !/\[data-skin='[^']*'\]/.test(rule.selector)) out.push(`${rule.selector} { ${d.prop} } — a finish token outside a theme block`)
+    }
+  }
+  for (const s of SKINS) {
+    for (const t of Object.keys(s.finish ?? {})) if (!finish.includes(t)) out.push(`${s.id}: ${t} is not a finish token`)
+    for (const mode of modesOf(s.id, s.base).filter((m) => Object.keys(rolesOf(m)).length === 1)) {
+      for (const scope of SCOPES) {
+        const tk = tokensIn(rules, mode, scope)
+        for (const t of finish) {
+          const want = s.finish?.[t] === undefined ? '' : expandWith(tk, s.finish[t]).trim().toLowerCase()
+          if (valueOf(tk, t) !== want) out.push(`${mode} ${scope}: ${t} paints "${valueOf(tk, t)}", the table says "${want}"`)
+        }
+      }
+    }
+  }
+  return out
+}
+
+describe('the finish', () => {
+  it('is declared by a theme block alone, and every theme paints exactly its own (none on a theme without one)', () => {
+    expect(finishProblems(RULES)).toEqual([])
+  })
+  it("a selected chip's ink reads on its fill in every theme with a finish, every mode and colour-role set, and inside a well", () => {
+    // The finish sets the selected chip's own fill and ink (`--pill-sel-bg`, `--pill-sel-ink`); the role
+    // fill guard sees only the role colour behind it, so this measures the pair the theme actually paints.
+    const bad: string[] = []
+    let measured = 0
+    for (const s of SKINS.filter((x) => x.finish?.['--pill-sel-bg'] && x.finish?.['--pill-sel-ink'])) {
+      for (const mode of modesOf(s.id, s.base)) {
+        for (const scope of SCOPES) {
+          const tk = tokensIn(RULES, mode, scope)
+          const ratio = contrast(rgbOf(tk, '--pill-sel-ink'), rgbOf(tk, '--pill-sel-bg'))
+          const min = isHigh(mode) ? TEXT_MIN_HIGH : TEXT_MIN
+          measured++
+          if (ratio < min) bad.push(`${mode} ${scope}: ${hex(rgbOf(tk, '--pill-sel-ink'))} on ${hex(rgbOf(tk, '--pill-sel-bg'))} = ${ratio.toFixed(2)}:1 < ${min}:1`)
+        }
+      }
+    }
+    expect(measured).toBeGreaterThan(0)
+    expect(bad).toEqual([])
+  })
+  it('the standard themes declare none of it', () => {
+    for (const mode of BASE_MODES) for (const scope of SCOPES) {
+      const tk = tokensIn(RULES, mode, scope)
+      expect((FINISH_TOKENS as readonly string[]).filter((t) => valueOf(tk, t) !== ''), `${mode} ${scope}`).toEqual([])
+    }
+  })
+  it('a finish token outside a theme block is caught (the control)', () => {
+    const at = '/* ---- FIELD MODE: HIGH-CONTRAST TOKENS'
+    const planted = parseRules(blank(RAW.replace(at, `.pane-frame { --radius-panel: 0; }\n${at}`)) + '\n' + PANES)
+    expect(finishProblems(planted)).toEqual(['.pane-frame { --radius-panel } — a finish token outside a theme block'])
+  })
+})
+
+// ── The digits and the unconfirmed dial ─────────────────────────────────────────────────────
+describe('the dial digits against the unconfirmed ink', () => {
+  it('only Console stands closer than the common floor, it needs to, and no theme stands below its own', () => {
+    // The list is closed: a theme joins it by a ruling, with its reason written in tokens/readoutPending.ts.
+    expect(PENDING_DE_BY_ELLIPSIS).toEqual({ console: 0.06 })
+    for (const [id, min] of Object.entries(PENDING_DE_BY_ELLIPSIS)) {
+      const skin = SKINS.find((s) => s.id === id)
+      expect(skin, `${id} is a theme`).toBeDefined()
+      expect(min).toBeLessThan(PENDING_DE)
+      // An exception a theme no longer needs is to be removed, not kept: by day its digits do stand closer.
+      const tk = tokensIn(RULES, `${skin!.base} skin=${id}` as Mode, 'root')
+      const d = deltaE(rgbOf(tk, '--readout'), rgbOf(tk, '--state-pending'))
+      expect(d, `${id} by day`).toBeLessThan(PENDING_DE)
+      expect(d, `${id} by day`).toBeGreaterThanOrEqual(min)
+    }
+    expect(pendingFloor('slate')).toBe(PENDING_DE)
+    expect(pendingFloor(undefined)).toBe(PENDING_DE)
+  })
+})
+
 // ── Readable, visible, clear of the reds ────────────────────────────────────────────────────
 
 describe('every theme clears every floor, in every mode and inside a well', () => {
@@ -532,7 +622,7 @@ describe('every theme clears every floor, in every mode and inside a well', () =
 
 describe('lettering on a role-colour fill', () => {
   it('finds the known fills (the discovery cannot silently empty out)', () => {
-    expect(FILLS.map((f) => f.selector)).toEqual(expect.arrayContaining(['.band-chip.active', '.theme-chip.active', '.bubble.mine', '.decode-tag.me']))
+    expect(FILLS.map((f) => f.selector)).toEqual(expect.arrayContaining(['.cq-btn', '.send-btn', '.bubble.mine', '.decode-tag.me']))
   })
   it.each(SKINS.filter((s) => s.id !== 'bright').map((s) => [s.id, s] as const))('%s keeps it at least as readable as the standard theme', (_n, s) => {
     expect(fillProblems(RULES, s.id, s.base)).toEqual([])
@@ -543,7 +633,7 @@ describe('lettering on a role-colour fill', () => {
   // 4.25:1 as they always did, where the standard Light now reads 5.72:1, so it is held to exactly what
   // it shipped with: no fill may join this list and none on it may read lower.
   it('bright keeps exactly the readability it shipped with as the standard Light, fill for fill', () => {
-    const cutOuts = ['.ba-view-btn.active', '.cq-btn', '.tuning-vfo button.active', '.mv-pack-add:hover', '.mv-empty-packs:hover']
+    const cutOuts = ['.cq-btn']
     const shipped = (mode: string, ink: string, fill: string, ratio: string, standard: string) =>
       cutOuts.map((f) => `${f} ${mode} skin=bright: ink ${ink} on ${fill} = ${ratio}:1, the standard theme ${standard}:1`)
     expect(fillProblems(RULES, 'bright', 'light')).toEqual([

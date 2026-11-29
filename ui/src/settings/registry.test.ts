@@ -172,7 +172,7 @@ describe('the panel rail and the registry agree', () => {
   it('renders exactly the registry tabs, in registry order', () => {
     const decl = panelSrc.match(/const SETTINGS_TABS[^=]*=\s*\[([\s\S]*?)\n\]/)
     expect(decl, 'SettingsPanel.tsx must keep a literal SETTINGS_TABS array').toBeTruthy()
-    const panelTabs = [...decl![1].matchAll(/id:\s*'([a-z]+)',\s*label:\s*'([^']*)'/g)].map((m) => ({
+    const panelTabs = [...decl![1].matchAll(/id:\s*'([a-z0-9]+)',\s*label:\s*'([^']*)'/g)].map((m) => ({
       id: m[1],
       label: decode(m[2]),
     }))
@@ -293,12 +293,12 @@ describe('density — the guard the four prior reorgs lacked', () => {
     // One top-level over fires; so does grouping past the total.
     expect(densityFindings(many(MAX_TOP_LEVEL_PER_TAB + 1))).toHaveLength(1)
     expect(densityFindings(many(2, MAX_SECTIONS_PER_TAB))).toHaveLength(1)
-    // The real Digital tab is the case this exists for: over the top-level ceiling if its
-    // weak-signal modes were not grouped, under it as they are.
-    const digital = SETTINGS_SECTIONS.filter((s) => s.tab === 'digital')
-    expect(digital.filter((s) => s.parent === 'weak-signal').length).toBe(5)
-    expect(densityFindings(digital)).toEqual([])
-    expect(digital.length).toBeGreaterThan(MAX_TOP_LEVEL_PER_TAB)
+    // The real Weak-signal tab: its five modes nest under one heading, so an operator scanning it
+    // passes one top-level section, and the whole tab stays under both ceilings.
+    const weak = SETTINGS_SECTIONS.filter((s) => s.tab === 'weaksignal')
+    expect(weak.filter((s) => s.parent === 'weak-signal').length).toBe(5)
+    expect(weak.filter((s) => !s.parent).map((s) => s.id)).toEqual(['weak-signal'])
+    expect(densityFindings(weak)).toEqual([])
   })
 
   it('gives every section searchable words beyond its own label', () => {
@@ -336,12 +336,28 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
     // "Settings ▸ Modes ▸ X" keep landing exactly — on X's NEW tab, without being rewritten.
     // This is what makes the split safe to ship ahead of the pointer sweep.
     expect(resolveTarget('Settings > Modes > CW')).toEqual({ tab: 'cw', section: 'cw' })
-    expect(resolveTarget('Settings ▸ Modes ▸ APRS')).toEqual({ tab: 'digital', section: 'aprs' })
-    expect(resolveTarget('Settings ▸ Modes ▸ RTTY')).toEqual({ tab: 'digital', section: 'rtty' })
-    // A bare "Modes" can no longer name one page; it lands on Digital, which kept most of it.
-    expect(resolveTarget('Settings ▸ Modes')).toEqual({ tab: 'digital' })
+    expect(resolveTarget('Settings ▸ Modes ▸ APRS')).toEqual({ tab: 'aprs', section: 'aprs' })
+    expect(resolveTarget('Settings ▸ Modes ▸ RTTY')).toEqual({ tab: 'keyboard', section: 'rtty' })
+    // A bare "Modes" can no longer name one page; it lands on FT8 / FT4, as Digital does.
+    expect(resolveTarget('Settings ▸ Modes')).toEqual({ tab: 'ft' })
     // Same for the folded-away Frequencies tab.
-    expect(resolveTarget('Settings ▸ Frequencies')).toEqual({ tab: 'digital' })
+    expect(resolveTarget('Settings ▸ Frequencies')).toEqual({ tab: 'ft' })
+  })
+
+  it('lands a pointer written against the old Digital tab on the section it named, or on FT8 / FT4', () => {
+    // Digital split into six tabs along its section boundaries; every pointer that names a section
+    // lands on it, on its new tab, without being rewritten.
+    expect(resolveTarget('Settings ▸ Digital ▸ JS8')).toEqual({ tab: 'js8', section: 'js8' })
+    expect(resolveTarget('Settings ▸ Digital ▸ SSTV')).toEqual({ tab: 'sstv', section: 'sstv' })
+    expect(resolveTarget('Settings ▸ Digital ▸ PSK')).toEqual({ tab: 'keyboard', section: 'psk' })
+    expect(resolveTarget('Settings ▸ Digital ▸ Q65')).toEqual({ tab: 'weaksignal', section: 'q65' })
+    expect(resolveTarget('Settings ▸ Digital ▸ Working Frequencies')).toEqual({ tab: 'ft', section: 'working-frequencies' })
+    // The section's old label, by its old manual anchor and by its words.
+    expect(resolveTarget('digital-ft8ft4')).toEqual({ tab: 'ft', section: 'digital-ft8-ft4' })
+    expect(resolveTarget('Settings ▸ Digital (FT8/FT4)')).toEqual({ tab: 'ft', section: 'digital-ft8-ft4' })
+    // The bare old tab name, by id and by label.
+    expect(resolveTarget('digital')).toEqual({ tab: 'ft' })
+    expect(resolveTarget('Settings ▸ Digital')).toEqual({ tab: 'ft' })
   })
 
   it('lands every legacy tab name still live in the tree', () => {
@@ -388,9 +404,9 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
     // Prose names a mode the way a ham writes it — "Settings ▸ Q65", "MSK144", "JT65" — not in
     // the lowercase the id happens to use. Case-sensitive lookup silently returned null for
     // every one of those, which is the dead-end this resolver exists to prevent.
-    expect(resolveTarget('Q65')).toEqual({ tab: 'digital', section: 'q65' })
-    expect(resolveTarget('MSK144')).toEqual({ tab: 'digital', section: 'msk144' })
-    expect(resolveTarget('Settings ▸ JT65')).toEqual({ tab: 'digital', section: 'jt65' })
+    expect(resolveTarget('Q65')).toEqual({ tab: 'weaksignal', section: 'q65' })
+    expect(resolveTarget('MSK144')).toEqual({ tab: 'weaksignal', section: 'msk144' })
+    expect(resolveTarget('Settings ▸ JT65')).toEqual({ tab: 'weaksignal', section: 'jt65' })
     expect(sectionById('APRS')?.id).toBe('aprs')
   })
 
@@ -409,7 +425,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
   /** The tab wrapper each anchor renders under: the nearest `{tab === 'x'` before it. */
   function wrapperTabOf(anchorIndex: number): string | undefined {
     const before = panelSrc.slice(0, anchorIndex)
-    const all = [...before.matchAll(/\{tab === '([a-z]+)'/g)]
+    const all = [...before.matchAll(/\{tab === '([a-z0-9]+)'/g)]
     return all[all.length - 1]?.[1]
   }
 
@@ -449,12 +465,53 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     // Remote keeps its own tab.
     expect(tabOf('remote-access')).toBe('remote')
     for (const id of ['jt65', 'msk144', 'beacons-wspr-fst4w', 'fst4', 'q65']) {
-      expect(tabOf(id), id).toBe('digital')
+      expect(tabOf(id), id).toBe('weaksignal')
       expect(sectionById(id)?.parent, id).toBe('weak-signal')
     }
     expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
-      'station', 'remote', 'radio', 'satellites', 'phone', 'cw', 'digital', 'spots', 'logbook',
-      'services', 'contesting', 'appearance', 'app',
+      'station', 'remote', 'radio', 'satellites', 'phone', 'cw', 'ft', 'weaksignal', 'keyboard',
+      'js8', 'sstv', 'aprs', 'spots', 'logbook', 'services', 'contesting', 'appearance', 'app',
+    ])
+  })
+
+  it('puts every section on the tab of the Digital split, in order (the step\'s table of eighteen)', () => {
+    // The whole placement, tab by tab, sections in panel order: a section that drifts to another
+    // tab, or a tab that gains or loses one, is a deliberate edit of this table.
+    const placed = Object.fromEntries(SETTINGS_TABS.map((t) => [t.id, sectionsForTab(t.id).map((s) => s.id)]))
+    expect(placed).toEqual({
+      station: ['operator-radio'],
+      remote: ['remote-access'],
+      radio: ['radios', 'profiles', 'rig-control', 'rig-advanced', 'audio', 'headphone-monitor', 'scope-source',
+        'rotator', 'amplifier', 'transmit-limits'],
+      satellites: ['satellite-doppler', 'orbital-elements'],
+      phone: ['phone'],
+      cw: ['cw'],
+      ft: ['digital-ft8-ft4', 'quick-reply-macros', 'working-frequencies'],
+      weaksignal: ['weak-signal', 'jt65', 'msk144', 'beacons-wspr-fst4w', 'fst4', 'q65'],
+      keyboard: ['rtty', 'psk'],
+      js8: ['js8'],
+      sstv: ['sstv'],
+      aprs: ['aprs'],
+      spots: ['pounce', 'alerts'],
+      logbook: ['logbook-display', 'log-line', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
+        'country-file', 'iota-list'],
+      services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
+      contesting: ['contest-pick', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
+        'field-day', 'field-day-identity', 'field-day-club'],
+      appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'connect-web',
+        'accessibility'],
+      app: ['features', 'app-updates', 'start-at-sign-in', 'this-computer', 'performance', 'data-folder',
+        'configurations'],
+    })
+    // Every section is on one of them: none was dropped by the split.
+    expect(Object.values(placed).flat().sort()).toEqual(SETTINGS_SECTIONS.map((s) => s.id).sort())
+  })
+
+  it('draws the tabs in four groups, in order: station, modes, logging, program', () => {
+    const runs = SETTINGS_TABS.map((t) => t.group).filter((g, i, a) => g !== a[i - 1])
+    expect(runs).toEqual(['station', 'modes', 'logging', 'program'])
+    expect(SETTINGS_TABS.filter((t) => t.group === 'modes').map((t) => t.id)).toEqual([
+      'phone', 'cw', 'ft', 'weaksignal', 'keyboard', 'js8', 'sstv', 'aprs',
     ])
   })
 
@@ -503,6 +560,13 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     expect(ids('services')).toContain('connections')
     expect(ids('app')).toContain('app-updates')
     expect(ids('weak signal')).toContain('weak-signal')
+    // The six tabs of the Digital split, by the names the tab list shows.
+    expect(ids('FT8 / FT4')).toContain('digital-ft8-ft4')
+    expect(ids('Weak-signal')).toContain('weak-signal')
+    expect(ids('Keyboard modes')).toContain('rtty')
+    expect(ids('JS8')[0]).toBe('js8')
+    expect(ids('SSTV')[0]).toBe('sstv')
+    expect(ids('APRS')[0]).toBe('aprs')
   })
 })
 
@@ -510,6 +574,7 @@ describe('slugs agree with the generated manual', () => {
   it('produces the anchor form the docs contract uses', () => {
     expect(sectionSlug('Operator & Radio')).toBe('operator-radio')
     expect(sectionSlug('Digital (FT8/FT4)')).toBe('digital-ft8ft4')
+    expect(sectionSlug('FT8 and FT4')).toBe('ft8-and-ft4')
     expect(sectionSlug('Spots & Alerts')).toBe('spots-alerts')
   })
 
@@ -625,5 +690,27 @@ describe('searchSettings — the operator types their own words', () => {
         expect(t?.section).toBe(h.section.id)
       }
     }
+  })
+})
+
+describe('the named groups: a place to land, and a search result', () => {
+  it('resolves a group by its id, and by its words after its section or tab', () => {
+    expect(resolveTarget('js8--lists-and-marks')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--lists-and-marks' })
+    expect(resolveTarget('Settings ▸ JS8 ▸ Lists and marks')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--lists-and-marks' })
+    expect(resolveTarget('Settings ▸ Services ▸ Confirmations ▸ QRZ')).toEqual({ tab: 'services', section: 'confirmations', group: 'confirmations--qrz' })
+    expect(resolveTarget('Settings ▸ Logbook ▸ QRZ')).toEqual({ tab: 'logbook', section: 'callbook', group: 'callbook--qrz' })
+    // A control's name after a section is still only that section (no group by that name).
+    expect(resolveTarget('Settings ▸ JS8 ▸ Sounds')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--sounds' })
+    expect(resolveTarget('Settings ▸ JS8 ▸ Allow TX offset changes while sending')).toEqual({ tab: 'js8', section: 'js8' })
+    // Control: a group's bare words never hijack a section of the same name.
+    expect(resolveTarget('Propagation')).not.toEqual(expect.objectContaining({ group: expect.anything() }))
+  })
+
+  it('finds a group by its name in search, landing on its card', () => {
+    const hit = searchSettings('Lists and marks')[0]
+    expect(hit.section.id).toBe('js8')
+    expect(hit.group?.id).toBe('js8--lists-and-marks')
+    // A section's own name still outranks a group of the same words.
+    expect(searchSettings('Confirmations')[0].group).toBeUndefined()
   })
 })

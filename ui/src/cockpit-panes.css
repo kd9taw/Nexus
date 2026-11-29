@@ -632,7 +632,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 3px var(--space-2);
-  padding: max(1px, min(3px, (var(--vh-eff, 100vh) - 1100px) * 100)) 10px;
+  padding: var(--chrome-txstrip-pad, max(1px, min(3px, (var(--vh-eff, 100vh) - 1100px) * 100))) 10px;
   background: var(--panel);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
@@ -651,10 +651,31 @@
    rendered height on the shell (`--cockpit-ftstrip-park-h`), which the shells' scroll padding reads. It does not park at the top: a
    strip that tall parked there would cover every pane under it at every scroll position. Above the region's dividers
    (3) at the strip's and the dock's level; opaque (`.panel`). Where the shell does not scroll, this changes nothing. */
+/* …AND IN A BOARD FRAME, ABOVE THE FRAME'S DOCK (features/boards). Today's FT cockpit has no dock, so the foot of the
+   scrollport is the strip's alone. A board frame always has one, parked at `bottom: 0` at this same level and later in
+   the frame, so it painted over the parked line: Stop TX, Tune and TX On under the dock's send box, taking no click
+   (measured in Chrome at 780×438). So the two inputs below, which ONLY a board frame sets: `--board-dock-h`, the dock's
+   height (or, on a frame too short for the dock and the line, the room the line leaves: features/boards/useDockPark
+   measures it, as the other screens' strip measures its own dock), added to the offset so the line parks above the
+   dock, and the two cannot overlap; and `--board-ftstrip-z`, written only on a frame too short for the dock and the
+   line, where the line stands inside the dock's box: there the strip is stacked over the dock, and over a dock lifted
+   for its macro editor, so that it is the dock that is covered and never Stop TX. With room for both the strip keeps the
+   dock's level, and the dock, later in the frame, hides the rest of the strip that waits under the line. Outside a board
+   frame neither is set: the offset and the level compute to exactly what they were. */
 .cockpit-ftstrip {
   position: sticky;
-  bottom: calc(-1 * var(--cockpit-ftstrip-rest, 0px));
-  z-index: 4;
+  bottom: calc(var(--board-dock-h, 0px) - var(--cockpit-ftstrip-rest, 0px));
+  z-index: var(--board-ftstrip-z, 4);
+}
+/* …AND LAST IN A FRAME THAT FOLDS ITS DOCK (`data-fold="on"`, written by the strip from the frame's FrameInfo.fold).
+   Folded, the dock's parts are the frame's flow after the canvas, and nothing of it is parked. Standing where the frame
+   draws it, before the canvas, the strip parks only while its own place is below the foot: scrolled down to the folded
+   dock, its place passed the top and Stop TX went with it (measured in Chrome at 780×438: off the window at the end of
+   the scroll; at 175 % for two thirds of it). So, folded, the strip is the frame's LAST flow item (`order`), as the
+   keyboard docks' keep row is: its place is always at or below the foot, its first line parks there at every scroll
+   position, and the rest of it comes into view at the end of the scroll. Unfolded, and outside a frame, nothing changes. */
+.cockpit-ftstrip[data-fold='on'] {
+  order: 1;
 }
 /* THE PINNED HEADER (SSTV, RTTY, PSK; CockpitHeader `pinned`). The header is the shell's first child
    and carries the mode, the dial, the band, ⊞ Panels, power and the CAT pill. In a shell whose
@@ -815,9 +836,7 @@
    room is short the words end in an ellipsis, and where there is none they are not seen: the whole
    sentence is the TX state's hover and the CAT status. A strip WITH a meters cell holds the words in
    that cell instead (#489), as its one block in place of the meters, so the line gains no item.
-   `.cq-catnote` (FT's strip): the words ride inside `.cq-spacer`, the strip's one absorber, which is
-   already a zero-basis grower on its line. Its min-width is the only thing to add: without it a
-   flex item cannot shrink below its text, and the absorber would push the line. */
+ */
 .cockpit-txstrip-catnote {
   flex-grow: 1;
   flex-shrink: 1;
@@ -826,12 +845,6 @@
   margin-left: calc(-1 * var(--space-2));
   padding-left: 0;
   text-indent: var(--space-2);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.cq-catnote {
-  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -897,13 +910,18 @@
   align-items: center;
   gap: var(--space-1);
 }
-.topbar-now {
-  flex: 0 0 100%;
-}
 .now-bar-inbar {
   padding: 0;
   background: transparent;
   border-bottom: 0;
+}
+/* THE ⋯ BUTTON'S PLATES (REC, SPLIT: what is on behind it, components/HeaderOverflow) KEEP THEIR ROOM WHILE
+   OFF. The Phone and CW headers draw both plates always and mark the ones with nothing to say; a marked
+   plate is not painted and still takes its width, so the button, and with it the header's line, is the same
+   width whether a recording is running or not (the topbarnow probe: at an effective 1700 px wide, starting
+   a recording moved Stop TX 32 px). */
+.ch-overflow-badge-off {
+  visibility: hidden;
 }
 /* THE LISTENING LEVEL'S BUTTON (#468, components/ListenLevel) IS THE TOP BAR'S RX LEVEL METER, so it adds
    no width: the bar has no slack at 1366×768 on FT, and a slider, or even a 25 px chip, beside Help wrapped
@@ -957,17 +975,8 @@
    keeps ONE home, and a window with no `.app` above it (a test, a probe page) draws the stock spacing.
    Only custom properties are declared here on `.app`; its real properties are styles.css's. */
 .app {
-  --chrome-bar-pad: max(4px, min(10px, (var(--vh-eff, 100vh) - 1100px) * 100)) 14px;
-  --chrome-bar-gap: max(var(--space-3), min(18px, (var(--vh-eff, 100vh) - 1100px) * 100));
   --chrome-head-gap: max(var(--space-2), min(var(--gap), (var(--vh-eff, 100vh) - 1100px) * 100));
   --chrome-extras-gap: max(var(--space-2), min(var(--space-3), (var(--vh-eff, 100vh) - 1100px) * 100));
-  /* The left rail's section list (styles.css `.mode-nav-top`, `.mode-btn`, `.mode-btn.sub`): the gap between
-     sections and each button's top and bottom padding. On a laptop the list holds more sections than the
-     rail's height, so the step buys back a section or two before the "N more" cue is needed (measured in
-     laptopfit-probe.mjs: at 1920×1080 ~5 more in view). Icons and labels keep their size. */
-  --chrome-rail-gap: max(2px, min(6px, (var(--vh-eff, 100vh) - 1100px) * 100));
-  --chrome-rail-btn-pad-y: max(3px, min(var(--space-2), (var(--vh-eff, 100vh) - 1100px) * 100));
-  --chrome-rail-sub-pad-y: max(3px, min(6px, (var(--vh-eff, 100vh) - 1100px) * 100));
   /* THE LARGE TX METERS PANE'S LOW FLOOR (CockpitPaneFrame `lowFloor`, named by TxMeters `TxMetersPane` alone):
      where a fill pane floors at the yielding 10em, this one floors lower, at its head and the body's padding
      plus 35.5 / 59 of what 10em left its faces in 1.24.0, so on a screen that stood it on its floor the drawing
@@ -976,7 +985,8 @@
   /* …FT'S, 8.9em FROM AN EFFECTIVE HEIGHT OF 1100 px UP (the tier's step, 2026-11-12; OperateCockpit passes it, no
      other cockpit names it): on a tall window FT's pane is its weight share of the column, and at 1920×1200 the QSO
      strip's own line for the contact's words left it 114.5 px, a dial 44 % of 1.24.0's with the readout 1 px under
-     (txmeterspane-probe holds them to 48–55 % and no smaller). Under 1100 px it is the stock low floor. */
+     (txmeterspane-probe holds them to 48–55 % and no smaller). Under 1100 px it is the stock low floor. FT's board
+     frame names it too, as the pane's floor knob in the widget catalogue (cockpitWidgets `minHeightKnob`). */
   --txmeters-pane-floor-ft: max(var(--txmeters-pane-floor), min(8.9em, 100%, (var(--vh-eff, 100vh) - 1100px) * 100));
 }
 
@@ -1078,7 +1088,7 @@
    1 px border, top and bottom): that line is the same height with an alarm or without one, so an alarm
    arriving never changes the strip's height, and beside the controls it is shorter than their buttons. An
    empty cell without it was 0 px tall on its own line, and an alarm grew the strip 26.5 px and moved Stop
-   TX. FT's cell stands on a line of its own by design (`.ch-txalarm-own`, below). */
+   TX. FT's strip has no such cell: its note cell (components/ftStrip.css) says the alarms. */
 .ch-txalarm {
   flex: 1 1 0;
   min-width: 4.5em;
@@ -1091,16 +1101,6 @@
   gap: var(--space-1);
   overflow: hidden;
   font-size: var(--fs-label);
-}
-/* FT's cell (OperateQsoStrip, TxAlarmBanner `ownLine`): on the strip's second line after the next-over box, Free
-   text, Send and Log, in the room they leave (never before the box: an empty cell there took half the line's
-   room and moved the box 600 px right at 2560x1440, 1.24.0). Where that room is short it wraps with the line's
-   tail, onto a line under them. There the floor is the alarm's name with the count and the ✕, and ONE HEIGHT:
-   an empty cell's own line was 0 px tall, so an alarm grew the strip (FT, 1366x768); fixed, its line is the
-   same height empty or full. */
-.ch-txalarm-own {
-  min-width: 13em;
-  height: 1.6em;
 }
 /* The words: first, after the gap the cell gave back, and the one part that shortens. Line height 1, so a
    cell beside the controls is never taller than they are. */
@@ -1426,6 +1426,13 @@
   flex: 0 0 auto;
 }
 
+/* THE CARD ON A BOARD (FT's frame, RecallPanel `board`): a board item is its own content's height, so the share of
+   `.cockpit-recall`'s ceiling read against the card's own box and cut it to its head at every size (28 px of a 76 px
+   body). On a board the card is capped by its em ceiling alone; the column around it is what scrolls. */
+.cockpit-recall-board {
+  max-height: 14em;
+}
+
 /* FT'S STOCK RAIL WITH THE RECENT CONTACTS PANE AT ITS FOOT. Ticking the pane keeps FT's stock layout:
    Classic's Rx/Tx column, its Tx1–Tx6 machine and the divider between them are exactly as unticked. The
    pane is its own height (fit="content"), and the stock rail's feeds (Classic's Stations, Roster's Band
@@ -1533,13 +1540,15 @@
    It WRAPS: where the title and the group do not fit on one line (the 200 px floor, or a label grown
    by a hidden box — "⊞ Bereiche · 1 ausgeblendet"), the group goes under the title, at the rail's
    right edge. On one line the ✕ went past the window's edge and the page scrolled sideways (measured
-   in German, Spanish and French at 1366×768 and 1920×1080). */
+   in German, Spanish and French at 1366×768 and 1920×1080). Wrapped, its two lines stand 2 px apart:
+   the height goes to the boxes under it, which at the smallest window have about 39 px of body each. */
 .dash-rail-head {
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  row-gap: 2px;
   min-width: 0;
 }
 .dash-rail-acts {
@@ -1557,6 +1566,16 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+}
+/* The full stage's two columns (DashRail, from xxl): a row of two `.dash-rail-col`s, each the column the
+   narrow rail is, sharing the stage's width equally. */
+.dash-rail-cols {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
   gap: var(--space-3);
 }
 
@@ -1678,5 +1697,562 @@
 .freedv-heard {
   flex: 1 1 0;
   min-height: 0;
+  overflow-y: auto;
+}
+
+/* ══ THE BOARD GRID ═══════════════════════════════════════════════════════════════════════════════
+   The frame a board is drawn in, its head, and the three boxes of its canvas (features/boards). FIVE
+   CLASSES, ONE RULE EACH, no state variants: every number that differs from one board or one window to the
+   next is DATA, written inline by the engine as a custom property (features/boards/boardGrid
+   `gridStyle`, `cellStyle`; BoardCanvas `itemStyle`), the way the column dividers write theirs. So this section obeys the
+   file's one law with nothing to spare: uniform (0,1,0), and styles.css may not name any of the five
+   (the fence, cockpit-panes.test.ts). The winners are computed in features/boards/boardSheet.test.ts.
+
+   THE FRAME (`.board-frame`) is the cockpit shell's successor and is built the same way: a bounded
+   flex column whose own `overflow-y: auto` is the deficit valve, inset from the window's top and bottom by the
+   board's own gap and from its sides by the cockpits' own inset (`--board-inset`, 8 px: the operator's "width and
+   height to be consistent", so FT's, Phone's and CW's waterfalls and feeds stand as wide as every other mode's; the
+   digital frames' space pass took theirs to 8 px, and the operator chose to bring these to it, 2026-11-24). Its children, in an order fixed in
+   code (features/boards/frames): the HEAD (the radio line, the waterfall: widgets), the TRANSMIT
+   STRIP, the CANVAS, the DOCK. The strip and the dock are the SAME surfaces as before, `.cockpit-txstrip` and
+   `.cockpit-txdock` above, drawn as direct children of the frame: nothing here restyles them, so
+   everything that keeps Stop TX parked and on top in a shell holds in a frame, and the scroll
+   padding below is the shells' own, both arms of it (styles.css `.layout.single`): it keeps a focused
+   control clear of what is parked at the top (the strip) and at the bottom (a folded dock's keep row,
+   or, in FT, the parked line of its QSO strip AND the dock it parks above, `--board-dock-clear`, which the
+   frame measures: features/boards/useDockPark, see `.cockpit-ftstrip` above; on Phone and CW, whose transmit strip parks right
+   above the dock where its place is below the window, the strip writes what can stand at the foot, itself and the dock or
+   its keep row, `--cockpit-txstrip-foot-h`, CockpitTxStrip). The frame is rendered as the section's `<main>`,
+   which is the element the strips write those heights on.
+
+   THE CANVAS (`.board-canvas`) is the frame's one grower and the only part a board arranges.
+     · It is IN FLOW between the strip and the dock, and it SCROLLS ITS OWN OVERFLOW, so nothing in
+       it can lie outside its box: it cannot overlap the strip or the dock whatever a board holds.
+     · It is a STACKING CONTEXT AT LEVEL 0 (`isolation`, `z-index: 0`), under the strip and the dock
+       (4). Whatever a widget stacks, it stacks inside the canvas; where the frame's valve scrolls and
+       the strip or the dock parks over the canvas, the parked surface is on top.
+     · Vertical deficit has the pane region's three fates, in the same order: a scrollbar in the
+       widget that overflowed (the pane body); a scrollbar in the CELL (a stack taller than its
+       tracks); the canvas's own scrollbar (the strips' heights and the feeds' floors add up to more
+       than the canvas). Past the canvas's floor, the frame's valve. Nothing clips vertically;
+       horizontal overflow is clipped, as in today's columns.
+     · It RESETS the two knobs a pane region hands its frames (`--cockpit-pane-flex`,
+       `--cockpit-fill-min`): a canvas standing inside something that sets one must not inherit a
+       content-height override or a floor meant for that region's columns. Reset to nothing, so every
+       pane in a board reads its own stock value.
+     · The floor is the pane region's stock one, always yielding: 18em, or a quarter of a short
+       window. Legal for the region's reason: the box above it scrolls.
+     · Its tracks are the engine's: `--board-cols` and `--board-rows`. A strip's row is `max-content`
+       (rigid: an `auto` row under a scrolling cell is squeezed to nothing on a short canvas, measured
+       in Chrome); every other row is `minmax(<its feeds' floor>, <w>fr)`, a floor that is safe
+       because the canvas scrolls; a column is `minmax(<a floor that yields to its even share>, <w>fr)`.
+       A floor is the widget's own where its catalogue entry names one, else the stock
+       `--board-row-min` / `--board-col-min` below. With
+       neither written (nothing laid out yet) it is one column of content-height rows that scrolls:
+       the failure direction is "scrolls", never "clips".
+
+   BAND FIRST, THEN MODE, AT THE TOP LEFT (the operating screens' contract): an operating frame's head opens with
+   its radio line (or radio strip) alone on the first row, full width, and that line's first control is the band,
+   its next group the mode. Held for FT's factory boards by features/widgets/ft/ftBoards.test.tsx.
+
+   THE HEAD (`.board-head`) is an operating frame's second region, above its transmit strip: the same
+   grid as the canvas (the engine's `--board-cols` / `--board-rows`, cells, stacks), with three
+   differences. It is its OWN HEIGHT (`flex: 0 0 auto`), so the strip's place is the head's height and
+   nothing else. Every sharing row is ONE height for the whole head, `--board-head-fill-h` (the engine
+   writes it into `--board-rows`, boardGrid `HEAD_FILL_ROW`): the board's stored fill height for this
+   width class (`--board-head-fill`, em, inline) CLAMPED HERE on every resize to at least 5em and at
+   most a share of the window's effective height (`--board-head-fill-cap`, 0.30, or 0.22 on a narrow
+   frame, inline), so a stored size can never push the strip off a smaller window; the 5em floor wins
+   on a window too short for both. It does not scroll: what it does not fit goes to the frame's valve.
+   A TALL HEAD (Tempo's, BoardCanvas `headYields`) has a cap of 0.65 at every width class, and YIELDS
+   to the canvas's floor: its host writes `--board-head-fill` no taller than the room the frame leaves
+   its fill row (BoardCanvas `headRoom`: the row as drawn, plus the canvas above its floor, less any
+   overflow of the frame), measured on every resize, and its divider stops at that room. So its
+   waterfall grows only into room the canvas does not need, and a stored height too tall for the
+   window is drawn at the room on load and is never written back.
+   It clips sideways only (`clip`, which makes no scroller), as the canvas does, and it is the same
+   stacking context at level 0, under the strip.
+
+   THE CELL (`.board-cell`) is a rectangle of tracks holding a STACK of widget frames, top to bottom
+   (a flex column with the board's gap): a column of panes is one cell, so its strips owe nothing to
+   the column beside it. Its placement is the two custom properties and nothing else. It is THE
+   INTERPOSED SCROLLER between the canvas's tracks and a stack that cannot shrink, so `min-height: 0`
+   and `overflow-y: auto`, for every cell alike. A cell of strips that must never be squeezed is held
+   by its ROW (`max-content`, above), not by its cell: a cell carries no size, inline or here.
+
+   THE WIDGET FRAME (`.board-widget`) is the box a widget is drawn in. It declares NO SIZE: its role
+   in its stack arrives inline as the pane frame's own `paneRoleStyle`, from the catalogue: a strip is
+   its own height (the last strip of a cell of strips also takes the cell's spare, so a strip beside a
+   taller one leaves no blank under it), a feed shares the stack's surplus by weight over its own floor. What
+   it does declare is containment: it is the containing block and the stacking context of whatever
+   the widget positions, so a widget's own layers stay in its own box.
+
+   THE PANE BOX (`.board-pane`) is the one box a host draws round a widget that draws only its head and
+   body (FT's feeds and the waterfall: features/widgets/ft/ftBoards `renderFtWidget`); a widget that draws
+   its own frame is drawn bare, so no widget stands in two frames. It fills its widget frame and hands the
+   pane all of it: a one-track grid whose only track is the box's whole content box, so the pane's own
+   root fills it with no rule naming the pane. It scrolls rather than clips, as the feeds' boxes always
+   have: a head taller than a short box scrolls into view. Its look is `.panel`'s (styles.css), which it
+   carries beside it; this rule, later in the cascade, decides its display and its overflow. */
+.board-frame {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--board-gap) var(--board-inset);
+  scroll-padding-top: var(--cockpit-txstrip-h, 0px);
+  scroll-padding-bottom: var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, calc(var(--cockpit-ftstrip-park-h, 0px) + var(--board-dock-clear, 0px))));
+  --board-gap: var(--free-board-gap, 6px);
+  --board-inset: var(--free-board-inset, 8px);
+  --board-col-min: 16em;
+  --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
+}
+.board-canvas {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: min(18em, calc(0.25 * var(--vh-eff)));
+  display: grid;
+  grid-template-columns: var(--board-cols, minmax(0, 1fr));
+  grid-template-rows: var(--board-rows, none);
+  grid-auto-rows: auto;
+  gap: var(--board-gap, 6px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  --cockpit-pane-flex: initial;
+  --cockpit-fill-min: initial;
+}
+.board-head {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--board-cols, minmax(0, 1fr));
+  grid-template-rows: var(--board-rows, none);
+  grid-auto-rows: auto;
+  gap: var(--board-gap, 6px);
+  overflow-x: clip;
+  overflow-y: visible;
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  --cockpit-pane-flex: initial;
+  --board-head-fill-h: clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff)));
+}
+.board-cell {
+  grid-column: var(--board-cell-col, auto);
+  grid-row: var(--board-cell-row, auto);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.board-widget {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+}
+.board-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px 10px;
+}
+
+/* THE SECTION BOARD (features/sections/SectionBoard): a re-laid-out section's screen (Needed, Spots, POTA/SOTA), one
+   FREE board frame and nothing else, its table's toolbar being the table's own head. Structure only, flat selectors.
+   · THE SCREEN (`.section-board`) is a bounded flex column and the frame (`.board-frame`, above) its one grower, so
+     the frame's own valve is the one scroller, as on Conditions.
+   · ITS GUTTERS are the frame's own (a 6 px gap and inset top and bottom, 16 px at the sides, as the operating
+     frames'); components/sections.css hands the frame 8 px sides on a laptop-sized window, where every column
+     counts (a width-class rule cannot stand in this flat sheet). */
+.section-board {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE BAND MAP'S BOX (`.section-bandmap`, features/widgets/sections/BandMapWidget): a bounded column that fills its
+   widget frame, the map's own track filling it (components/BandMap measures that track). */
+.section-bandmap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE MAP'S PANEL (`.section-map`): the Conditions map on a section board, in a panel of its own like every other
+   box there; its one child (`.conditions-cell`) fills it. */
+.section-map {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE ACTIVATING STRIP'S BOX (`.section-activate`, features/widgets/sections/OtaActivateWidget): its own height, the
+   POTA/SOTA view's strip drawn into it; it sizes nothing of the strip's. */
+.section-activate {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE LEAD (`.section-lead`): the section's table, a widget that draws its own frame, drawn bare in the first cell's
+   widget frame. It fills that frame and is a bounded column: its toolbar its own height, its rows the one scroller. */
+.section-lead {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* THE SATELLITES BOARD (features/sections/satsBoard; components/SatellitesView `section`).
+   · THE LEAD'S BODY (`.sats-lead-body`): under its toolbar, a bounded column: the Next and Best lines and the tabbed
+     schedule pane (the grower, its rows the one scroller), the Frequencies · transponder box at its own height under
+     it, and, on a frame too narrow for their places, the Pass and Log boxes and the bird list after them (stacked,
+     `.sats-lead-stack`). It scrolls only what the frame cannot hold (the planning column's own backstop), never the
+     toolbar above it, where the tracking ■ stop is.
+   · A TAB'S PANEL (`.sats-tabpanel`): the schedule pane's body under its tab strip, filling it; a tab not shown is
+     hidden (components/sections.css holds `[hidden]` over this), never unmounted.
+   · A PLACE (`.section-sat`, features/widgets/sections/SatWidgets): a panel the view draws a part into; it fills its
+     widget frame (a fill place: Pass, Birds, the globe) or is its content's height (a content place: Frequencies,
+     Log), and scrolls what it cannot show.
+   · THE PASS BOX (`.sats-pass-box`): the arm bar over the pass graphics and the pass line, a column of its own
+     height. */
+.sats-lead-body {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+}
+/* …STACKED (a frame too narrow for any place): every part in the body at its own height, one under the other, the body
+   scrolling them; a modifier after the base, so it wins the tie by order. */
+.sats-lead-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+}
+.sats-tabpanel {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.section-sat {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  overflow-y: auto;
+}
+.sats-pass-box {
+  flex: 0 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* THE CONDITIONS SCREEN (components/ConditionsScreen): the board bar over one FREE board frame. Structure only,
+   flat selectors, one rule each; its look is components/connect/conditions.css.
+   · THE SCREEN (`.conditions-screen`) is the shell's screen: a bounded flex column, the bar its own height and
+     the frame (`.board-frame`, above) the one grower, so the frame's own valve is the one scroller.
+   · A CELL'S CONTENT (`.conditions-cell`) is the one box a Conditions board draws in a widget frame, round a
+     box (`.pane-frame`) or the map (`.connect-map`). It fills its widget frame and hands its one child all of
+     it: a one-track grid whose track is named `center`, the area the map's own rule (styles.css `.connect-map`,
+     `grid-area: center`) already asks for, so the map stands in the track and not in an implicit one. A box in
+     a strip's place is its own height (the widget frame's role); a feed's shares the surplus. */
+/* THE SCREEN'S TIGHT GUTTER: one 4 px gutter between the boxes and round them, in place of the cockpits' 6 px
+   gap and 16 px inset. The frame has one rule and no variant, so the screen hands it these two inputs (the
+   frame reads them with the cockpits' values as its fallbacks). A cockpit's inset lines its panes up with its
+   strip and dock; a free board has neither, and the screen's budget (content at least 87 / 91 / 93 % of the
+   window at 1366×768 / 1920×1080 / 3440×1440) leaves under 2 % of the window for every gutter once the two
+   bars are paid. */
+.conditions-screen {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  --free-board-gap: 4px;
+  --free-board-inset: 4px;
+}
+.conditions-boardbar {
+  flex: 0 0 auto;
+}
+/* The board's question and answer (components/connect/BoardAnswerLine): one line of its own height under the bar. */
+.conditions-answerline {
+  flex: 0 0 auto;
+}
+.conditions-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-areas: 'center';
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* TEMPO'S BOARD PANES (components/TempoFrame): App's stations list and band activity rail and the conversation's thread,
+   each a panel with its own header, handed the whole cell by a one-track grid, as the three-pane grid's cells did. */
+.tempo-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* JS8'S PANE COLOURS (Js8Cockpit `framed`): a box that draws nothing round the board frame, carrying JS8Call's
+   colour and font variables to the frame's panes, which inherit them. */
+.js8-pane-vars {
+  display: contents;
+}
+
+/* ══ THE DIGITAL FRAMES ═══════════════════════════════════════════════════════════════════════════
+   What the keyboard and image screens add to the transmit strip in their board frames (components/DigitalStrip).
+   THE STRIP'S GROUPS (CockpitTxStrip `lead`, `extras`, `tail`): the screen's arming switches after the cluster, its
+   status and its own stop after the TX state, its rotor at the line's end; each its own width, never shrunk below
+   it. THE STRIP'S READOUT (`.cockpit-txstrip-readout`): what goes out and the note, text only: a zero basis growing
+   into the line's free room and cut at its end, so no state of the radio wraps the strip (the
+   `.cockpit-txstrip-catnote` reasoning). The two rules are the Phone and CW frames' (below): one rule each. */
+/* THE DIGITAL SCREENS' PICTURE BOX (`.digital-pane-box`): the one box a digital frame draws round a pane the cockpit
+   hands over with a head and a body but no frame of its own, whose body is a picture (the waterfall, RTTY's tuning
+   scope: digitalBoards `UNFRAMED`). FT's pane box (`.board-pane`) without its padding: it fills its widget frame
+   and hands the pane all of it (a one-track grid), so the box takes nothing from the picture but its border; the
+   pane's own title bar keeps its own padding. Its look is `.panel`'s, which it carries beside it; this rule,
+   later in the cascade, decides its display and its overflow. */
+.digital-pane-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* THE DIGITAL SCREENS' GUTTERS (`.digital-screen`, round the frame: features/widgets/digital/digitalFrame): an 8 px
+   side inset in place of the cockpits' 16, a 4 px gap in place of 6, and the transmit strip's small padding on
+   every window (1 px; the strip's stepped padding gives a tall window 3). The wrapper is no box (`display:
+   contents`), so the frame stays the shell's own child; it hands the frame and the strip the inputs they read
+   (`--free-board-inset` and `--free-board-gap`, as the Conditions screen does; `--chrome-txstrip-pad`). The strip
+   and the dock stand inside the frame's padding, so the panes still line up with both, and Stop TX's left edge
+   comes out where FT's is. Why: the screens' space budget (content at least 62 / 72 / 82 % of the window at
+   1366×768 / 1920×1080 / 3440×1440) leaves the two bars, the radio line, the strip and the dock about 250 px on
+   the ultra-wide, gutters included; six 6 px gutters and a 44 px strip took 270. */
+.digital-screen {
+  display: contents;
+  --free-board-inset: 8px;
+  --free-board-gap: 4px;
+  --chrome-txstrip-pad: 1px;
+}
+/* THE KEYBOARD DOCK'S OWN PADDING (`.kbd-dock`, beside `.cockpit-txdock`, after it, so it wins the tie): the small
+   step on every window. The dock's stepped padding gives a tall window 8 px above and below; the keyboard dock's
+   send line is 44 px on every window (a stop control's floor), so it is one line of 44 px with 4 px round it. */
+.kbd-dock {
+  padding-block: var(--space-1);
+}
+/* RTTY'S TUNING SCOPE IN THE FRAME'S HEAD (the `rttyTuning` widget): its square is capped by the height of the box it
+   stands in (`100cqh`, `.rtty-tuning-box` above), which in the cockpit is the waterfall's row; in the frame it is its
+   cell (`.rtty-tuning-cell`, the widget's whole box, sized by the head's row), so the cell is the size container. The
+   column has the whole cell (`.rtty-tuning-free`), not 45 % of a row it shares with the waterfall: the board's column
+   already gives the waterfall the larger share. */
+.rtty-tuning-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  container-type: size;
+}
+.rtty-tuning-free {
+  max-width: none;
+}
+
+/* ══ THE PHONE AND CW FRAMES ══════════════════════════════════════════════════════════════════════
+   What the Phone and CW screens add to their board frames (components/PhoneCockpit, CwCockpit `framed`), one class
+   each, sizes only.
+   THE SCOPE'S CELL (`.radio-scope-cell`): in the cockpit the scope's height is its splitter's (`--ph-scope-h`,
+   `--cw-scope-h`, on the cockpit's own class); in a frame it stands in the head's scope row, whose height is the
+   board's (the head divider), so it fills its widget frame and can shrink to it.
+   THE DOCK (`.radio-dock`, on the dock itself): ONE ROW OF ONE HEIGHT, the keys at the left (`.radio-dock-keys`, the
+   keep row: Phone's PTT and Lock), the screen's keyer beside them (`.radio-dock-cell`), the log line at the right
+   (`.radio-dock-log`). The row's height is a number here (`--radio-dock-row`, in em, so it follows the Text size and
+   nothing else): never the radio's, the contact's or the keyer's fold. So the frame's fold is judged on it, the strip
+   parks above it, and a dock that changed height with a callbook card or a fold moved Stop TX on a short window
+   (measured, radioframe probe). The keys' width is a number too: what stands after PTT and Lock in that row (a
+   contest's plate, the Field Day exchange) takes the room left in it and never moves the keyer's keys. A keyer cell
+   scrolls what it cannot show; the log's whole form stands OUT of the row, on the dock's top edge over the canvas,
+   capped to the room under the strip (components/radioScreen). Each part names its place (`grid-area`), which the
+   row ignores and the two grids below read.
+   THE STRIP'S TRANSMIT-PATH SETTINGS (`.cockpit-txstrip-extras`, CockpitTxStrip `extras`): Phone's VOX and Split,
+   CW's Split, one group after the TX state, its own width, never shrunk below it. THE STRIP'S READOUT
+   (`.cockpit-txstrip-readout`): what goes out when the rig is keyed, text only: a zero basis growing into the
+   line's free room and cut at its end, so no state of the radio wraps the strip (the `.cockpit-txstrip-catnote`
+   reasoning). */
+.radio-scope-cell {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.radio-dock {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--board-gap, 6px);
+  padding: 0;
+  border-top: 0;
+  background: var(--bg);
+  /* 6em: the keyer's keys over its hint line, whose ■ Stop is the transmit-control floor tall (`--tx-hit`), in the
+     keyer cell's padding; never under that sum in px, at a Text size that shrinks the em (operator, 2026-11-28). */
+  --radio-dock-row: max(6em, calc(var(--tx-hit) + 48px));
+  --radio-dock-keys: 16em;
+  --radio-dock-cell: 1 1 0;
+  --radio-dock-logcell: 1.15 1 0;
+}
+/* …FOLDED (`data-fold`, written by the strip): the dock is no box, its parts rows of the frame's flow, each its own
+   height and the frame's width. */
+.radio-dock[data-fold='on'] {
+  --radio-dock-body: contents;
+  --radio-dock-logflow: visible;
+  --radio-dock-row: auto;
+  --radio-dock-half: auto;
+  --radio-dock-keys: auto;
+  --radio-dock-cell: 0 0 auto;
+  --radio-dock-logcell: 0 0 auto;
+}
+.radio-dock-keys {
+  grid-area: keys;
+  flex: 0 0 auto;
+  width: var(--radio-dock-keys);
+  height: var(--radio-dock-row);
+  min-width: 0;
+}
+.radio-dock-cell {
+  grid-area: keyer;
+  flex: var(--radio-dock-cell);
+  height: var(--radio-dock-half, var(--radio-dock-row));
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* A keyer folded to its one button: the button's own width, the row's height. */
+.radio-dock-folded {
+  grid-area: keyer;
+  flex: 0 0 auto;
+  height: var(--radio-dock-row);
+  min-width: 0;
+}
+/* The transmit meters, where they are the dock's (below md): a row of their own above the rest, never under the
+   keep row. */
+.radio-dock-meters {
+  grid-area: meters;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+/* CW's keys cell (the macro keys, the keyer back-end and the macro profile): the keys' place in CW's grid. */
+.cw-dock-keys {
+  grid-area: keys;
+}
+.radio-dock-send {
+  grid-area: send;
+  min-width: 0;
+  min-height: 0;
+}
+.radio-dock-log {
+  grid-area: log;
+  flex: var(--radio-dock-logcell);
+  height: var(--radio-dock-half, var(--radio-dock-row));
+  min-width: 0;
+  min-height: 0;
+  overflow-y: var(--radio-dock-logflow, visible);
+}
+/* CW'S DOCK (`.radio-dock-cw`): two half rows. The macro keys (`.cw-dock-keys`) over the send line
+   (`.radio-dock-send`, the keep row), the log line beside both at the row's whole height. A grid, so the send line
+   stays the dock's own child (the strip parks it where the dock folds). */
+.radio-dock-cw {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-rows: calc((var(--radio-dock-row) - var(--board-gap, 6px)) / 2) calc((var(--radio-dock-row) - var(--board-gap, 6px)) / 2);
+  grid-template-areas: 'keys log' 'send log';
+  --radio-dock-row: 5em;
+  --radio-dock-half: 100%;
+}
+/* THE DOCK'S BODY (`.radio-dock-body`): the keyer and the log (Phone), the log (CW). In the row it is no box at
+   all (`display: contents`): its children are the dock's own cells. */
+.radio-dock-body {
+  display: var(--radio-dock-body, contents);
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
+  height: calc(0.28 * var(--vh-eff, 100vh));
+  min-height: 0;
+  overflow-y: auto;
+}
+/* …STACKED on a narrow frame (`.radio-dock-stack`, the frame's width class xs or sm: components/radioScreen
+   `RadioDock`), where the cells do not fit one row. The dock is then what these screens' dock was before the row: a
+   column of the meters' row, CW's keys, THE BODY IN ONE FIXED HEIGHT (a share of the window: the keyer, and the log's
+   WHOLE form, which takes what the keyer leaves, never under 6em, and scrolls), and the keep row at the foot. Neither
+   the radio, the contact nor a fold changes the dock's height; on a short window it is taller than the strip leaves
+   room for, and the strip folds it into the flow, the keep row parked, as it folds every dock (folded, the body is
+   no box again). By the frame's width alone, never by state. After `.radio-dock` and `.radio-dock-cw`, so it
+   outranks neither by weight, only by order. */
+.radio-dock-stack {
+  display: flex;
+  flex-direction: column;
+  --radio-dock-body: flex;
+  --radio-dock-row: auto;
+  --radio-dock-half: auto;
+  --radio-dock-keys: auto;
+  --radio-dock-cell: 0 0 auto;
+  --radio-dock-logcell: 1 0 6em;
+  --radio-dock-logflow: auto;
+}
+.cockpit-txstrip-extras {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 6px);
+}
+.cockpit-txstrip-readout {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* THE BOXES' STACK (`.radio-frame-boxes`, the `cockpitBoxes` frame pane): the boxes the operator placed in Phone or CW,
+   and the dashboard rail's boxes on a window too small for the rail, one column in their widget frame; it scrolls
+   rather than clips. */
+.radio-frame-boxes {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--board-gap, 6px);
   overflow-y: auto;
 }

@@ -91,7 +91,7 @@ mod iota_list;
 /// JS8Call's API for other programs on this computer: TCP and UDP on 127.0.0.1, read-only, off
 /// until the operator turns a side on. What each line says is `tempo_app::engine::js8_api`.
 mod js8_api;
-/// Settings ▸ Digital ▸ JS8 ▸ Sounds: the OS picker for a sound's WAV file, and the sound played here
+/// Settings ▸ JS8 ▸ Sounds: the OS picker for a sound's WAV file, and the sound played here
 /// in Rust on the operator's output, never on a TX audio device. Desktop only.
 mod js8_sounds;
 /// Remote over this network on the PC an operator works from: its key for each station, pairing,
@@ -885,6 +885,18 @@ static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
 /// complaint). The per-band global stream is gated client-side (the broker can't
 /// filter by region).
 const REGION_RADIUS_KM: f64 = 800.0;
+
+/// HEARD NEAR YOU (`propagation::heardnear`): how far from the operator a receiver may be
+/// and still count as near (500 km on HF; 400 km, 250 mi, on 6 m and up, where a sporadic-E
+/// patch is small), how old a report may be, and how many rows the snapshot carries for EACH
+/// of the two band groups, so a busy HF window never pushes a 6 m station out. The boxes
+/// print these two distances (ui HeardNearPane `NEAR_KM_HF`, `NEAR_KM_VHF`).
+const HEARD_NEAR_LIMITS: propagation::NearLimits = propagation::NearLimits {
+    hf_km: 500.0,
+    vhf_km: 400.0,
+    rows_per_group: 40,
+};
+const HEARD_NEAR_WINDOW_SECS: i64 = 900;
 
 /// Liveness of the background live feeds, updated from their daemon threads and
 /// read by `get_feed_health` for the Now-Bar connector pills. Timestamps are Unix
@@ -2538,10 +2550,10 @@ fn get_feed_health(health: State<'_, SharedHealth>) -> FeedHealth {
     read_feed_health(&health)
 }
 
-/// Each human DX-cluster node's standing, for Settings ▸ Spot Sources: the nodes built into this
-/// release and the operator's own, whether each is running and logged in, and why one is failing
-/// or skipped. Desktop only — the Remote page renders no Spot Sources section, and no Remote
-/// collection reads this.
+/// Each human DX-cluster node's standing, for Settings ▸ Services ▸ Integrations & Feeds (Spot
+/// Sources): the nodes built into this release and the operator's own, whether each is running
+/// and logged in, and why one is failing or skipped. Desktop only — the Remote page renders no
+/// Spot Sources section, and no Remote collection reads this.
 #[tauri::command]
 fn get_cluster_nodes() -> cluster_nodes::NodesView {
     cluster_nodes::view()
@@ -11132,6 +11144,21 @@ async fn get_propagation(
     // roster. Capped so a busy RBN window can't flood the canvas.
     snap.spots = propagation::build_map_spots(now, &mycall, &wide, 400);
 
+    // Heard near you: the stations a receiver close to the operator is copying, from the same
+    // merged window, HF and 6 m and up each inside its own radius and cap. Nothing without a
+    // grid, since "near" has no meaning then.
+    snap.heard_near = match me_ll_for_gate {
+        Some(me) => propagation::heard_near(
+            now,
+            &mycall,
+            me,
+            &wide,
+            HEARD_NEAR_LIMITS,
+            HEARD_NEAR_WINDOW_SECS,
+        ),
+        None => Default::default(),
+    };
+
     // --- space-weather trend + trend-aware predictive insights (A2 + A3) ---
     // Push ONE sample per fresh SWPC fetch (rate-limited), then compute the rolling
     // trend and regenerate the insight feed with it (overwriting the engine layer's
@@ -12737,7 +12764,14 @@ async fn get_dxped_windows(
                 Some(e.end_unix),
             )
         });
-        for (call, brg, km, start, end) in cards.chain(cal) {
+        // An operation on the air that is worked on every band has no card, and still has a
+        // window: its row on the DXpeditions screen draws today's strip like every other row.
+        let on_air = s
+            .dxpeditions
+            .on_air
+            .iter()
+            .map(|e| (&e.call, e.bearing_deg, e.distance_km, None, None));
+        for (call, brg, km, start, end) in cards.chain(on_air).chain(cal) {
             if seen.insert(call.clone()) {
                 targets.push((
                     call.clone(),
@@ -17115,6 +17149,11 @@ struct SatDetailDto {
     element_age_days: Option<f64>,
     pass: Option<SatPassDto>,
     pass_track: Vec<(i64, f64, f64)>,
+    /// The range rate (km/s, positive while the bird recedes) at `pass`'s rise, its closest
+    /// approach and its set, each `(unix, km/s)`: what a planning table shifts the bird's
+    /// frequencies by (`propagation::sat::pass_rates`). Empty without a pass. For planning
+    /// only: the tracker reads the range rate itself on every tick.
+    pass_rates: Vec<(i64, f64)>,
 }
 
 #[tauri::command]
@@ -17183,7 +17222,7 @@ async fn satellite_detail_from_inputs(
             .unwrap_or_default();
         let transmitters_covered =
             norad.is_some_and(|n| snap.as_ref().is_some_and(|sn| sn.norads.contains(&n)));
-        let (pass, pass_track) = match (tle, obs) {
+        let (pass, pass_track, pass_rates) = match (tle, obs) {
             (Some(t), Some(o)) => {
                 // 6 h backscan: a mid-pass MEO bird keeps its true AOS (see
                 // get_sat_schedule); +6 h keeps the horizon 24 h forward.
@@ -17193,6 +17232,9 @@ async fn satellite_detail_from_inputs(
                 match next {
                     Some(p) => {
                         let track = sat::pass_track(t, o, p.aos_unix, p.los_unix, 30);
+                        let rates = sat::pass_rates(t, o, p.aos_unix, p.los_unix)
+                            .map(|r| r.to_vec())
+                            .unwrap_or_default();
                         (
                             Some(SatPassDto {
                                 // The REQUESTED name, like the whole DTO: the
@@ -17210,12 +17252,13 @@ async fn satellite_detail_from_inputs(
                                 aos_clamped: false, // detail pane renders its own clock
                             }),
                             track,
+                            rates,
                         )
                     }
-                    None => (None, Vec::new()),
+                    None => (None, Vec::new(), Vec::new()),
                 }
             }
-            _ => (None, Vec::new()),
+            _ => (None, Vec::new(), Vec::new()),
         };
         Ok(SatDetailDto {
             name,
@@ -17227,6 +17270,7 @@ async fn satellite_detail_from_inputs(
             element_age_days,
             pass,
             pass_track,
+            pass_rates,
         })
     })
     .await
@@ -30079,6 +30123,13 @@ struct PskStateDto {
     /// Stop control is live from the instant the latch goes up).
     latched: bool,
     keyer_error: Option<String>,
+    /// THE TX LINE: the over going out now — or the last one — then anything still waiting
+    /// behind it. Empty before the first over of the session. RTTY's `tx_text` contract.
+    tx_text: String,
+    /// How many characters at the start of `tx_text` have gone to the air.
+    tx_keyed: usize,
+    /// The over was stopped before its end: the rest of `tx_text` was never keyed.
+    tx_cut: bool,
 }
 
 fn psk_state_dto(eng: &Engine) -> PskStateDto {
@@ -30099,6 +30150,32 @@ fn psk_state_dto(eng: &Engine) -> PskStateDto {
         sending: s.sending,
         latched: s.latched,
         keyer_error: s.keyer_error,
+        tx_text: s.tx_text,
+        tx_keyed: s.tx_keyed,
+        tx_cut: s.tx_cut,
+    }
+}
+
+#[cfg(test)]
+mod psk_state_dto_tests {
+    use tempo_app::engine::Engine;
+
+    /// The PSK TX line reaches the cockpit under the names RTTY's uses (`txText` / `txKeyed`
+    /// / `txCut`), so the one TX-line component reads both modes' state.
+    #[test]
+    fn the_psk_tx_line_crosses_the_bridge_in_rttys_shape() {
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        let idle = serde_json::to_value(super::psk_state_dto(&e)).unwrap();
+        assert_eq!(idle["txText"], "");
+        assert_eq!(idle["txKeyed"], 0);
+        assert_eq!(idle["txCut"], false);
+        e.psk_over_keyed("CQ DE W9XYZ", tempo_core::psk::PskModeKind::Bpsk31, 0.0);
+        e.psk_over_cut(2_200.0); // the 1.5 s preamble, then a few characters
+        let v = serde_json::to_value(super::psk_state_dto(&e)).unwrap();
+        assert_eq!(v["txText"], "CQ DE W9XYZ");
+        let keyed = v["txKeyed"].as_u64().unwrap();
+        assert!(keyed > 0 && keyed < 11, "part of the over went: {keyed}");
+        assert_eq!(v["txCut"], true);
     }
 }
 
@@ -32899,8 +32976,8 @@ fn get_band_plan(
     state: State<'_, SharedEngine>,
 ) -> Result<Vec<tempo_app::bandplan::BandChannel>, String> {
     // Tier-aware (FT8/FT4 → the standard WSJT-X watering holes; FT1/DX1 →
-    // native plan) WITH the operator's Settings ▸ Frequencies overrides applied
-    // — the band picker must show the dials the engine will actually QSY to.
+    // native plan) WITH the operator's Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides
+    // applied — the band picker must show the dials the engine will actually QSY to.
     let eng = engine_lock(&state);
     let plan = eng.band_plan();
     Ok(plan)
@@ -32971,7 +33048,7 @@ fn get_licensed_band_plan(
                 OperatingMode::Keyboard,
             )
         } else if lower == "js8" {
-            // The operator's own JS8 list when there is one (Settings ▸ Digital ▸ JS8).
+            // The operator's own JS8 list when there is one (Settings ▸ JS8).
             (
                 tempo_app::bandplan::js8_plan_from(eng.settings().js8_frequencies.as_deref()),
                 OperatingMode::Digital,
@@ -33080,7 +33157,7 @@ fn work_spot_recall(
     Ok(eng.snapshot())
 }
 
-/// The SSTV screen's tune on opening (#451, Settings ▸ Digital ▸ SSTV, off by default): the strip
+/// The SSTV screen's tune on opening (#451, Settings ▸ SSTV, off by default): the strip
 /// pick's claim of Phone and QSY, as the APP's tune — `Engine::sstv_tune_on_open` declares
 /// machinery provenance, so the channel never becomes the operator's remembered Phone dial, and
 /// it refuses the ISS downlink and a dial a satellite pass owns. It never arms Phone's Enable-TX
@@ -34065,6 +34142,25 @@ fn start_cq(
         (None, _) => eng.start_cq(dir.as_deref())?,
     }
     command_dispatch::started_from_afar(&mut eng, afar.as_ref());
+    Ok(eng.snapshot())
+}
+
+/// The CQ word Tx6 carries, picked on the FT dock's CQ chip or left by a Tx6 edit
+/// ([`tempo_app::engine::Engine::set_cq_type`]): `dir` is the word, `None` for a plain CQ. Starts
+/// nothing; a station calling CQ keys the word at its next over, and one in a contact returns to
+/// CQ with it. Refused, with the reason, for a word the packer does not take and for a
+/// nonstandard call. `afar`: as [`set_tx_enabled`]'s, refused under a stand-down a halt has moved
+/// since. A computer driving the station may pick the word (the operator's yes of 2026-11-26); it
+/// starts nothing there, so nothing is noted as started from afar.
+#[tauri::command(async)]
+fn set_cq_type(
+    state: State<'_, SharedEngine>,
+    dir: Option<String>,
+    afar: Option<command_dispatch::Afar>,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    command_dispatch::still_bound(&eng, afar.as_ref())?;
+    eng.set_cq_type(dir.as_deref())?;
     Ok(eng.snapshot())
 }
 
@@ -58129,6 +58225,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         override_next_tx,
         redecode,
         start_cq,
+        set_cq_type,
         start_running,
         start_search_and_pounce,
         call_cq,
@@ -75946,7 +76043,7 @@ mod tests {
         use crate::command_dispatch::{tauri_runner, Runner, STOPPED_SINCE};
         use crate::{
             call_cq, call_station, override_next_tx, play_voice_message, qso_freetext, qso_resend,
-            set_tx_enabled, start_cq,
+            set_cq_type, set_tx_enabled, start_cq,
         };
         use serde_json::{json, Value};
         let dir = std::env::temp_dir().join(format!("nexus-afar-{}", std::process::id()));
@@ -75978,6 +76075,7 @@ mod tests {
                 play_voice_message,
                 qso_freetext,
                 qso_resend,
+                set_cq_type,
                 set_tx_enabled,
                 start_cq
             ])
@@ -76017,6 +76115,7 @@ mod tests {
             ("play_voice_message", json!({"slot": 1})),
             ("qso_freetext", json!({"text": "TNX 73"})),
             ("qso_resend", json!({})),
+            ("set_cq_type", json!({"dir": "DX"})),
             ("set_tx_enabled", json!({"enabled": true})),
             ("start_cq", json!({})),
         ] {
@@ -76061,6 +76160,49 @@ mod tests {
         );
         assert!(off.is_ok(), "CONTROL: the off half runs: {off:?}");
         assert!(!engine_lock(&engine).tx_enabled(), "CONTROL: TX off");
+
+        // ⭐ THE CQ WORD PICKED FROM AFAR CHANGES THE WORD AND NOTHING ELSE: idle, nothing starts; on a
+        // run the shack started with TX off, the next CQ carries the word and TX stays off; with TX on
+        // it stays on. Never a key, never a start.
+        let now = || engine_lock(&engine).remote_transmit_stand_down_generation();
+        let snap = || engine_lock(&engine).snapshot();
+        engine_lock(&engine).halt_tx();
+        engine_lock(&engine).set_mode("chat").expect("idle");
+        let idle = snap();
+        let picked = ask("set_cq_type", with(json!({"dir": "POTA"}), Some(now())));
+        assert!(picked.is_ok(), "picked from afar: {picked:?}");
+        let after = snap();
+        assert_eq!(after.cq_type.as_deref(), Some("POTA"));
+        assert!(!engine_lock(&engine).tx_enabled(), "idle: TX stays off");
+        assert_eq!(
+            after.qso.map(|q| q.tx_now),
+            idle.qso.map(|q| q.tx_now),
+            "idle: nothing starts"
+        );
+        engine_lock(&engine)
+            .start_cq(None)
+            .expect("the shack's run");
+        // Call CQ arms TX at the shack; turned off there, so the pick from afar is seen not to arm it.
+        engine_lock(&engine).set_tx_enabled(false);
+        let picked = ask("set_cq_type", with(json!({"dir": "DX"}), Some(now())));
+        assert!(picked.is_ok(), "{picked:?}");
+        assert!(
+            !engine_lock(&engine).tx_enabled(),
+            "a run with TX off: still off"
+        );
+        assert_eq!(
+            snap().qso.and_then(|q| q.tx_now).as_deref(),
+            Some("CQ DX W9XYZ EN52"),
+            "the next CQ carries the word"
+        );
+        engine_lock(&engine).set_tx_enabled(true);
+        let picked = ask("set_cq_type", with(json!({"dir": null}), Some(now())));
+        assert!(picked.is_ok(), "{picked:?}");
+        assert!(
+            engine_lock(&engine).tx_enabled(),
+            "TX on at the shack: still on"
+        );
+        assert_eq!(snap().cq_type, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

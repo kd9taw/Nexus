@@ -62,6 +62,13 @@ still runs on every message sent, for the callsign tables the decoder reads. It 
 work of WSJT-X under the same GPLv3 terms; each file's header names its sources, and the
 module header lists the differences.
 
+Tx4's choice of RR73 or RRR, and the FT screen's Alt+R / Ctrl+R that set it, follow WSJT-X
+3.0.2's rule, ported line for line from its `widgets/mainwindow.cpp` (`keyPressEvent`'s `Key_R`,
+`on_txrb4_doubleClicked`, `readSettings`, `shortList`, and its `m_pfx` / `m_sfx` prefix and
+suffix tables) and `Radio.cpp` (`base_callsign`), in `ui/src/components/tx4Final.ts` and
+`crates/tempo-core/src/tx4.rs`. They are derived works of WSJT-X under the same GPLv3 terms, and
+each file's header names those sources.
+
 WSJT-X is the work of Joe Taylor (K1JT) and the WSJT Development Group,
 including Steve Franke (K9AN), Bill Somerville (G4WJS), Nico Palermo (IV3NWV),
 Uwe Risse (DG2YCB), Brian Moran (N9ADG), and others. See the upstream project
@@ -1577,6 +1584,32 @@ Test-only tooling (**vitest**, **jsdom**, **@testing-library/react** and `/dom`,
 a dev dependency and is **not** part of any shipped bundle. As on the Rust side, the
 authoritative machine-checked set is the lockfile — `ui/package-lock.json` — not this list.
 
+### Bundled interface fonts — Inter and JetBrains Mono
+
+The interface is drawn in two fonts bundled with the app, so it looks the same on every system:
+
+- **Inter** 4.1 — **SIL Open Font License 1.1**, Copyright (c) 2016 The Inter Project Authors
+  (<https://github.com/rsms/inter>), designed by Rasmus Andersson. From the `Inter-4.1.zip`
+  release archive (<https://github.com/rsms/inter/releases/tag/v4.1>, SHA-256
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`), file
+  `web/InterVariable.woff2`.
+- **JetBrains Mono** 2.304 — **SIL Open Font License 1.1**, Copyright 2020 The JetBrains Mono
+  Project Authors (<https://github.com/JetBrains/JetBrainsMono>), designed by Philipp Nurullin and
+  Konstantin Bulenkov. From the `JetBrainsMono-2.304.zip` release archive
+  (<https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304>, SHA-256
+  `6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf`), file
+  `fonts/variable/JetBrainsMono[wght].ttf`.
+
+Each is subset (`scripts/subset-fonts.py`) to the Latin, Cyrillic and common characters the
+interface's languages use, plus the basic Greek letters it uses as symbols; Japanese and Chinese
+text is drawn in the system's fonts. A subset is a Modified Version under the OFL, which may keep
+the font's name because neither font declares a Reserved Font Name. The files and each font's
+`OFL.txt`, with its copyright line, are in `ui/src/assets/fonts/`, whose README records the
+versions, checksums and the exact subsetting. The build adds each bundled font's `OFL.txt` to
+`resources/ui/THIRD-PARTY.txt` in every installer, and Settings ▸ Licenses shows it. "Inter" is a
+trademark of rsms and "JetBrains Mono" a trademark of JetBrains s.r.o.; the names are used only to
+identify the fonts.
+
 ### Licence texts the street map's packages do not publish
 
 `pmtiles` 4.5.0, `@protomaps/basemaps` 5.7.2 and `murmurhash-js` 1.0.0 publish no licence file in
@@ -1814,6 +1847,13 @@ The bundled and linked components combine into the GPLv3 whole:
   generator, BSD-3-Clause; their BSD-2-Clause, ISC and MIT dependencies; `@maplibre/mlt`,
   MIT OR Apache-2.0, MIT elected) combines one way into the GPLv3 whole, on the same
   reasoning. The CC0 style design imposes no condition.
+- The bundled interface fonts, Inter and JetBrains Mono, are under the SIL Open Font License 1.1
+  and stay under it: they are not relicensed under the GPL, and the GPL does not reach them. Each
+  stays a separate work in its own font file among the interface's assets, which the interface
+  loads as data; it is aggregated with the program (GPLv3 section 5), not combined into it. The
+  OFL permits exactly this: its condition 2 lets the fonts be "bundled, redistributed and/or sold
+  with any software", and its condition 5 keeps them under the OFL alone, which they are. The FSF lists the OFL 1.1 as "a free
+  copyleft license for fonts" (<https://www.gnu.org/licenses/license-list.html#SILOFL>).
 - The street-map data (ODbL 1.0, with CC BY 4.0 landcover), its Noto Sans fonts (SIL OFL 1.1)
   and its MIT icons are **separate works**, not part of the program: they are downloaded only
   at the operator's request, never bundled, linked or committed to this repository, and never

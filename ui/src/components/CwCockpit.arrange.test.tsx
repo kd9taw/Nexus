@@ -11,6 +11,8 @@ import { CwCockpit } from './CwCockpit'
 import type { AppSnapshot } from '../types'
 import { BOX_IDS, CW_PANELS, panelStorageKey, usePanelLayout, type CwPanelId, type PanelLayoutApi } from '../features/panelState'
 import { arrangeIds, isStockPlacement, placedColumns, type PaneMove } from '../features/panelPlace'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "50 random moves with tier flips between them: the…", takes 0.56 s
 // and 1.37 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -148,6 +150,9 @@ const neededBoard = { alerts: [], bandPlan: [], selectedCall: null, onQsy: () =>
 function Live() {
   const panels = usePanelLayout(CW_PANELS)
   api = panels
+  // The feed boards as App wires them, self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards({ spotsFeed: { rows: [], board: spotsBoard }, neededBoard: neededBoard })
   return (
     <CwCockpit
       snap={makeSnap()}
@@ -155,8 +160,6 @@ function Live() {
       onWorkSpot={() => {}}
       spots={[]}
       panels={panels}
-      spotsBoard={spotsBoard}
-      neededBoard={neededBoard}
     />
   )
 }

@@ -1,0 +1,35 @@
+/* ===========================================================================
+   Bundled interface fonts: Inter (interface text) and JetBrains Mono (readouts and feeds).
+
+   This sheet only DECLARES the two families; it sets no font on any element. A family is used
+   where a font stack names it, so the font-stack tokens decide: put 'Inter' first in the sans
+   stack and 'JetBrains Mono' first in the mono stack, with the system stacks after them as the
+   fallback (CJK text always falls through to the system fonts; the bundled files hold no CJK).
+
+   Importing this sheet is what makes the build copy the font files into the app, and the build
+   then adds each font's OFL.txt to THIRD-PARTY.txt (vite.config.ts). Nothing imports it until
+   the fonts are wired in, so until then the app is built on the system stacks alone.
+
+   Both are variable fonts covering their whole weight range in one upright file; italic text is
+   slanted by the browser. Provenance, versions and the subsetting: assets/fonts/README.md.
+   Licence: SIL Open Font License 1.1, assets/fonts/<font>/OFL.txt.
+
+   `font-display: block`: the files are local to the app and load at once, so the text waits
+   for its own font rather than painting once in a fallback and moving.
+   =========================================================================== */
+
+@font-face {
+  font-family: 'Inter';
+  src: url('./assets/fonts/inter/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./assets/fonts/jetbrains-mono/JetBrainsMono.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: block;
+}

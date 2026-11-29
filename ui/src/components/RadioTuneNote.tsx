@@ -1,6 +1,17 @@
 import { t } from '../i18n'
 import type { RadioStatus } from '../types'
 
+/** Whether `RadioTuneNote` draws anything for this radio: the radio's own tune readouts, or a refused
+ *  tune. FT's transmit strip ranks it among its notes by this. */
+export function tuneNoteShown(radio: RadioStatus): boolean {
+  return (
+    (radio.flexTune ?? radio.flexAtu?.tune) != null ||
+    !!radio.tuneToneRefused ||
+    !!radio.tuneOverRefused ||
+    radio.atuCarrierRefusedMhz != null
+  )
+}
+
 /**
  * BESIDE TUNE AND THE ATU, while Nexus's own Flex client tunes with the radio's own carrier or runs
  * the radio's own ATU (Beta, each off until a tester's bench: `radio.flexTune`, `radio.flexAtu`).

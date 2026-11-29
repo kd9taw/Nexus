@@ -1,24 +1,25 @@
-// The top bar's height through transmit, in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop topbarnow`.
+// The shell's bars through transmit, in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop topbarnow`.
 //
-// STOP TX NEVER MOVES, and the top bar is above every cockpit: a bar that changes height moves the whole cockpit, Stop TX
-// with it. From md up the bar carries the now-bar as its last group (`.topbar-now`, cockpit-panes.css), and that group
-// stood on the bar's first line where its own content width fit there and took a second line where it did not. So the
-// line it took followed the width of everything on the first line and of its own chips: at 1920×1080 at 150 % OS
-// scaling the TX/RX sign's "TX" let it fit and "RX" did not, and every transmit moved the cockpit and Stop TX 18.9 px
-// (found 2026-11-12, in 1.24.0).
+// STOP TX NEVER MOVES, and the global bar and its second row are above every cockpit: chrome that changes height moves
+// the whole cockpit, Stop TX with it. The top bar this replaces once did exactly that: it carried the now-bar as its last
+// group, on its first line where the group's own content width fit and on a second line where it did not, so at
+// 1920×1080 at 150 % OS scaling the TX/RX sign's "TX" let it fit and "RX" did not, and every transmit moved the cockpit
+// and Stop TX 18.9 px (found 2026-11-12, in 1.24.0). The NOW chips are now in the global bar's one line, and what is on
+// that line is the bar's fit level (shell/useBarFit): a level may change with the radio's state; the height may not.
 //
 // The probe serves the REAL app (index.html, App, every cockpit) with src/api.ts swapped for probe/waterfalls-api.ts, as
-// alarmcell-probe does, with a snapshot it can push live. On FT, Phone, CW and the Logbook (the bar's own Stop TX), on
-// the supported screens and OS scalings (operator ruling 2026-11-11: 1366×768 to 4K at 100-200 %; probe/sizes.mjs `at()`,
-// the window is the screen over the scaling at that device pixel ratio, the app at its own fit), it steps the radio through idle, TX enabled,
-// transmitting, tuning, a QSO recording, CAT lost and idle again, with the now-bar empty and with all three feed pills
-// up, and asserts: the bar's height, the cockpit's top and every Stop TX on screen stand where they stood at the first
-// state of that window, to 0.5 px, and every word of the now-bar is drawn whole, inside the bar and the window.
-// Across the two now-bar contents, the same: the now-bar's chips may never decide the bar's height.
+// alarmcell-probe does, with a snapshot it can push live. On FT, Phone, CW and the Logbook (whose Stop TX is the second
+// row's), on the supported screens and OS scalings (operator ruling 2026-11-11: 1366×768 to 4K at 100-200 %;
+// probe/sizes.mjs `at()`, the window is the screen over the scaling at that device pixel ratio, the app at its own fit)
+// and on the redesign's ultra-wides (3440×1440, 3840×1600, 5120×2160), it steps the radio through idle, TX enabled,
+// transmitting, tuning, a QSO recording, CAT lost and idle again, with the NOW chips empty and with all three feed pills
+// up, and asserts: the chrome's height (bar + row), the cockpit's top and every Stop TX on screen stand where they stood
+// at the first state of that window, to 0.5 px, and the NOW chips (or the button they fold into) are drawn whole, inside
+// the bar and the window. Across the two chip contents, the same: the chips may never decide the chrome's height.
 //
-// THE CONTROL, run every time: the old bar put back at 1920×1080 at 150 %, where the move was measured: the now-bar at
-// its own content width (`flex: 0 1 auto`) and the TX/RX sign and TX On/Off at their text's width. There transmitting
-// must move the cockpit; if it does not, the check cannot fail and the probe says so instead of passing.
+// THE CONTROL, run every time: a planted bar whose height does follow the radio (the TX lamp given a line of its own
+// while transmitting). There transmitting must move the cockpit; if it does not, the check cannot fail and the probe says
+// so instead of passing.
 //
 // TOPBARNOW_SIZES ("1920x1080@150,1366x768@100") and TOPBARNOW_VIEWS ("operate,cw") narrow a local run.
 //
@@ -40,7 +41,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 /** [screen w, screen h, OS scaling %] — every supported screen (the 2026-11-11 ruling). */
 const ALL_SIZES = [[1366, 768, 100], [1366, 768, 125], [1366, 768, 150], [1366, 768, 175], [1440, 900, 150],
   [1920, 1080, 100], [1920, 1080, 125], [1920, 1080, 150], [1920, 1080, 175], [2560, 1440, 100], [2560, 1440, 150],
-  [3840, 2160, 150], [3840, 2160, 200]]
+  [3840, 2160, 150], [3840, 2160, 200], [3440, 1440, 100], [3840, 1600, 100], [5120, 2160, 100]]
 const pick = process.env.TOPBARNOW_SIZES?.split(',').map((s) => s.match(/^(\d+)x(\d+)@(\d+)$/).slice(1).map(Number))
 const SIZES = pick ?? ALL_SIZES
 /** As the webview sees OS scaling (probe/sizes.mjs): the CSS window is the screen over the scale, at that device pixel ratio. */
@@ -64,8 +65,8 @@ const NOWBARS = [
   ['empty', null],
   ['three feeds', { cluster: FEED('live', 12), phoneCluster: FEED('reconnecting', 245), pskr: FEED('live', 3), phoneClusterHost: 'dxc.example.net +2', phoneSpotsSeen: 4, clusterViaOtherWindow: false }],
 ]
-// The control: the bar before the fix — the now-bar at its own content width, the sign and the toggle at their text's.
-const OLD_SIZING = '.topbar-now{flex:0 1 auto!important}.topbar .txrx-indicator{min-width:46px!important}.topbar .op-btn.monitor{min-width:0!important}'
+// The control: a bar whose height follows the radio — the TX lamp takes a whole line of the bar while transmitting.
+const STATE_SIZED = '.shell-bar > .txrx-indicator.tx{flex:0 0 100%!important}'
 
 const realSrc = await readFile(REAL_API, 'utf8')
 let stubSrc = await readFile(STUB_SRC, 'utf8')
@@ -93,7 +94,7 @@ const swap = {
 }
 
 const MEASURE = `(() => {
-  const bar = document.querySelector('.topbar')
+  const bar = document.querySelector('.shell-bar'), row = document.querySelector('.shell-row')
   if (!bar || !document.documentElement.getAttribute('data-viewport')) return null
   // Not before the app has published this window's size (see alarmcell-probe's MEASURE): a layout the app never paints.
   const d = document.documentElement, z = parseFloat(getComputedStyle(d).getPropertyValue('--ui-zoom')) || 1
@@ -105,21 +106,22 @@ const MEASURE = `(() => {
   const main = [...document.querySelectorAll('main')].find(vis)
   const stops = [...document.querySelectorAll('button')].filter((e) => vis(e) && /^stop tx$/i.test(e.textContent.trim()))
     .map((e) => { const r = e.getBoundingClientRect(); return [r1(r.left), r1(r.top)] })
-  const slot = bar.querySelector('.topbar-now')
+  const slot = bar.querySelector('.shell-now')
   // Every word of the now-bar: each of its parts drawn, its text not cut inside it, inside the now-bar's box, the bar and
   // the window.
   let cut = null, line = null
   if (slot) {
     const s = slot.getBoundingClientRect()
     line = r1(s.top - b.top)
-    const parts = [...slot.querySelectorAll('.now-bar > *')]
+    // In the line: every chip. Folded: the one button that opens them.
+    const parts = [...slot.querySelectorAll(':scope > .now-bar > *, :scope > .shell-now-btn')].filter((e) => !e.classList.contains('nb-label'))
     cut = parts.filter((e) => {
       const r = e.getBoundingClientRect()
       return !(r.width > 0 && r.height > 0 && e.scrollWidth <= e.clientWidth + 1 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 &&
         r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.bottom <= b.bottom + 0.5 && r.right <= innerWidth + 0.5)
     }).map((e) => '"' + e.textContent.trim().slice(0, 30) + '"')
   }
-  return { vp: d.getAttribute('data-viewport'), zoom: z, bar: r1(b.height), main: main ? r1(main.getBoundingClientRect().top) : null,
+  return { vp: d.getAttribute('data-viewport'), zoom: z, fit: bar.dataset.fit, bar: r1(b.height + (row ? row.getBoundingClientRect().height : 0)), main: main ? r1(main.getBoundingClientRect().top) : null,
     stops, now: !!slot, line, cut, ind: bar.querySelector('.txrx-indicator')?.textContent ?? null }
 })()`
 
@@ -164,7 +166,7 @@ async function settle(p) {
   }
   return last ? JSON.parse(last) : null
 }
-const fmt = (m) => `bar ${m.bar}, cockpit ${m.main}, Stop TX ${JSON.stringify(m.stops)}, now-bar at +${m.line} [${m.ind}]`
+const fmt = (m) => `chrome ${m.bar}, fit ${m.fit}, cockpit ${m.main}, Stop TX ${JSON.stringify(m.stops)}, NOW at +${m.line} [${m.ind}]`
 
 /** One view with one now-bar content: every size, every radio state. Rows: [size name, step, measure]. */
 async function sweep(route, [nbName, feed], sizes, css) {
@@ -172,7 +174,7 @@ async function sweep(route, [nbName, feed], sizes, css) {
   const p = await openPage(route, feed, wins[0])
   const rows = []
   try {
-    if (!(await settle(p))) return [{ route, nbName, error: 'the top bar never drew' }]
+    if (!(await settle(p))) return [{ route, nbName, error: 'the global bar never drew' }]
     if (!(await p.evaluate(`globalThis.__push(${JSON.stringify(IDLE)})`))) return [{ route, nbName, error: 'no snapshot subscriber' }]
     if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
     for (const s of wins) {
@@ -205,7 +207,7 @@ try {
       if (!ok.length) continue
       const base = ok[0]
       console.log(`topbarnow-probe: ${route} at ${s.name} (${s.w}×${s.h}, ${base.m.vp}, zoom ${base.m.zoom}): ${fmt(base.m)}`)
-      if (!base.m.now && base.m.vp !== 'sm' && base.m.vp !== 'xs') console.log(`topbarnow-probe:   (no now-bar in the bar at ${base.m.vp})`)
+      if (!base.m.now) { console.error(`topbarnow-probe: RED ${route} at ${s.name} — the NOW chips are not in the global bar`); reds++ }
       for (const r of ok) {
         const d = moved(base.m, r.m)
         const at = `${route} at ${s.name}, now-bar ${r.nbName}, ${r.step}`
@@ -217,15 +219,15 @@ try {
   if (reds) code = code || 1
   const n = all.filter((r) => !r.error).length
   console.log(`topbarnow-probe: ${n} rows (${VIEWS.length} views × ${NOWBARS.length} now-bars × ${SIZES.length} sizes × ${STEPS.length} states), ${reds} red`)
-  // THE CONTROL: the old sizing at the measured size must move the cockpit when the radio transmits.
+  // THE CONTROL: a bar whose height follows the radio must move the cockpit when the radio transmits.
   if (!pick || pick.some(([w, h, p]) => w === 1920 && h === 1080 && p === 150)) {
-    const rows = await sweep('operate', NOWBARS[0], [[1920, 1080, 150]], OLD_SIZING)
+    const rows = await sweep('operate', NOWBARS[0], [[1920, 1080, 150]], STATE_SIZED)
     const ok = rows.filter((r) => !r.error)
     const d = ok.length ? Math.max(...ok.map((r) => moved(ok[0].m, r.m))) : 0
-    console.log(`topbarnow-probe: CONTROL operate at 1920×1080 @150 %, the old bar: ${ok.map((r) => `${r.step} ${fmt(r.m)}`).join('; ')} — moves ${Math.round(d * 10) / 10} px${d > 0.5 ? ' (caught)' : ''}`)
-    if (!(d > 0.5)) { console.error('topbarnow-probe: CONTROL FAILED — with the old bar transmitting did not move the cockpit; the check cannot fail'); code = code || 1 }
+    console.log(`topbarnow-probe: CONTROL operate at 1920×1080 @150 %, a bar sized by the radio's state: ${ok.map((r) => `${r.step} ${fmt(r.m)}`).join('; ')} — moves ${Math.round(d * 10) / 10} px${d > 0.5 ? ' (caught)' : ''}`)
+    if (!(d > 0.5)) { console.error('topbarnow-probe: CONTROL FAILED — with the lamp on a line of its own transmitting did not move the cockpit; the check cannot fail'); code = code || 1 }
   }
-  if (code === 0) console.log(`topbarnow-probe: PASS — the top bar's height, the cockpit's top and Stop TX stand still through idle, transmit, tune, recording and CAT lost, with an empty and a busy now-bar, its words whole, on ${VIEWS.join(', ')} at ${SIZES.map((s) => win(s).name).join(', ')}; the old bar moves them (control)`)
+  if (code === 0) console.log(`topbarnow-probe: PASS — the chrome's height, the cockpit's top and Stop TX stand still through idle, transmit, tune, recording and CAT lost, with empty and busy NOW chips, drawn whole, on ${VIEWS.join(', ')} at ${SIZES.map((s) => win(s).name).join(', ')}; a bar sized by the radio's state moves them (control)`)
   process.exitCode = code
 } finally {
   await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })
