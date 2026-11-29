@@ -182,7 +182,8 @@ const MEASURE = `(() => {
     if (sc && saved != null) sc.scrollTop = saved
   }
   // FT's cells (\`[data-cell]\`), each whole inside the strip and the window: a line too long for its width clips at its end.
-  const cells = [...strip.querySelectorAll('[data-cell]')]
+  // A cell with nothing in it has no words to cut: the rotor's, where the station has no rotator, is not drawn.
+  const cells = [...strip.querySelectorAll('[data-cell]')].filter((e) => e.childNodes.length > 0)
   const cut = strip.matches('.cockpit-ftstrip') ? cells.filter((e) => {
     const r = e.getBoundingClientRect()
     return !(r.width > 0 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)

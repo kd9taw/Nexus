@@ -174,6 +174,11 @@
   /* The host's rotator strip, whole (OperateQsoStrip `stripLines`): its Stop rotation must be reachable. */
   flex: none;
 }
+/* …NOT DRAWN while the rotator strip draws nothing (no rotator in the station): on a line it shares, an empty cell is
+   no cell, and takes no gap beside the role. */
+.cockpit-ftstrip .ftstrip-rotor:empty {
+  display: none;
+}
 /* The rotor's own line, not drawn while the rotator strip draws nothing (no rotator in the station). */
 .cockpit-ftstrip .ftstrip-line:has(> .ftstrip-rotor:only-child:empty) {
   display: none;
