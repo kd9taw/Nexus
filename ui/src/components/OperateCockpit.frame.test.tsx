@@ -38,7 +38,7 @@ import { pushToast } from '../toast'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { FT_ROSTER_BOARD } from '../features/widgets/ft/ftBoards'
 import { __resetBoardEditForTests, boardEditPlace, enterBoardEdit, mountBoardEditBar, undoBoardEdit } from './boardEditSession'
-import { EVERYTHING_GOES } from './ownBoard.testkit'
+import { requiredOn, EVERYTHING_GOES } from './ownBoard.testkit'
 import { addWidget, removeWidget } from '../features/boards/boardEdit'
 import { copyOf, removeBoard, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf, type Board } from '../features/boards/boardSchema'
@@ -437,8 +437,9 @@ describe('Boards ▾: a board of the operator’s own, made, shown, renamed, del
     screenOf({ framed: true, layout: 'roster', shell: true })
     await act(async () => {})
     await choose(t('boards.menu.newBlank'))
-    expect(own().map((b) => [b.name, b.frame, widgetsOf(b)])).toEqual([[t('boards.name.blank'), 'ft', []]])
-    expect(widgets()).toEqual([])
+    // Nothing but what every FT board holds: the radio line, which the gate keeps on every board of the screen.
+    expect(own().map((b) => [b.name, b.frame, widgetsOf(b)])).toEqual([[t('boards.name.blank'), 'ft', requiredOn('ft')]])
+    expect(widgets()).toEqual(requiredOn('ft'))
     expect(census()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
     // Restore factory board switches back and deletes nothing.
     await choose(t('boards.menu.restore'))
@@ -624,11 +625,11 @@ describe('the operator’s own board, once one is picked for FT, is what the fra
     cleanup()
     // Every widget off the board, the head's too: the emptiest board a tick sequence can leave.
     pickOwn((b) => off(b, ...widgetsOf(b)))
-    expect(widgetsOf(stored())).toEqual([])
+    expect(widgetsOf(stored())).toEqual(requiredOn('ft'))
     for (const transmitting of [false, true]) {
       screenOf({ framed: true, layout: 'roster', transmitting })
       await act(async () => {})
-      expect(widgets()).toEqual([])
+      expect(widgets()).toEqual(requiredOn('ft'))
       expect(full(), transmitting ? 'on the air' : 'idle').toEqual(factory)
       expect(full()).toEqual({ stop: 1, tune: 1, hold: 1, rows: [1, 1, 1, 1, 1, 1], generate: 1 })
       // The frame's own children, in the frame's order: the strip (Stop TX in it), the canvas, the dock (the Tx rows in it).

@@ -106,6 +106,8 @@ interface CockpitWidgetBase {
   readonly leads?: true
   /** Never taken off a board (boardSchema `BoardWidgetSpec.permanent`). */
   readonly permanent?: true
+  /** On every board of its screen (boardSchema `BoardWidgetSpec.required`). */
+  readonly required?: true
   /** The screen's own table (boardSchema `BoardWidgetSpec.fixed`). */
   readonly fixed?: true
 }
@@ -136,7 +138,7 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
  *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
  *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
 export const COCKPIT_WIDGETS = [
-  { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft', ...DIGITAL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true, head: true, permanent: true },
+  { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft', ...DIGITAL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true, head: true, permanent: true, required: true },
   { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES, 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget, leads: true },
   { id: 'rfScope', title: () => t('rfScope.title'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES, 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RfScopeWidget, ownFrame: true, leads: true },
   { id: 'callRoster', title: () => t('operate.panel.callRoster'), role: 'fill', weight: 1.2, minWidthEm: 30, minHeightEm: 8, usefulWidthEm: 62, frames: ['ft'], transmits: 'starts', remote: false, defaults: SETTINGS, links: STATION, component: CallRosterWidget },

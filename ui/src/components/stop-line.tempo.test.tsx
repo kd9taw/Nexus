@@ -15,7 +15,7 @@ import { Conversation } from './Conversation'
 import { TempoFrame } from './TempoFrame'
 import { TEMPO_BOARD } from '../features/widgets/digital/digitalBoards'
 import { snap } from './stop-line.testkit'
-import { resetBoards, showEmptyOwnBoard } from './ownBoard.testkit'
+import { requiredOn, resetBoards, showEmptyOwnBoard } from './ownBoard.testkit'
 import type { Settings } from '../types'
 
 vi.mock('../api', async (importOriginal) =>
@@ -145,7 +145,7 @@ describe('THE STOP LINE ON TEMPO', () => {
     showEmptyOwnBoard('tempo')
     for (const peer of [null, 'W1ABC']) {
       render(frame(peer, []))
-      expect([...document.querySelectorAll('main.board-frame[data-frame="tempo"] .board-widget')], 'the board on screen is not the empty one').toEqual([])
+      expect([...document.querySelectorAll<HTMLElement>('main.board-frame[data-frame="tempo"] .board-widget')].map((w) => w.dataset.widget), 'the board on screen is not the emptiest one').toEqual(requiredOn('tempo'))
       holdsTheLine(`Tempo's frame on an empty board of the operator's own, ${peer ?? 'launchpad'}`)
       expect(document.querySelector('main.board-frame[data-frame="tempo"] > .cockpit-txstrip .op-btn.stop')).not.toBeNull()
       expect(document.querySelector('main.board-frame[data-frame="tempo"] > .cockpit-txdock'), 'the dock went with the board').not.toBeNull()

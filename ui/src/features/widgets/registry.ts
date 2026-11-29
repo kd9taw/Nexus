@@ -171,6 +171,8 @@ interface WidgetBase {
   readonly leads?: true
   /** Never taken off a board (boardSchema `BoardWidgetSpec.permanent`). */
   readonly permanent?: true
+  /** On every board of its screen: the gate puts it back (boardSchema `BoardWidgetSpec.required`). */
+  readonly required?: true
   /** The screen's own table (boardSchema `BoardWidgetSpec.fixed`). */
   readonly fixed?: true
   /** The palette's group for it, and the one line that says what it is (features/widgets/palette). */
@@ -275,6 +277,7 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     ...(d.homes ? { homes: d.homes } : {}),
     ...(d.leads ? { leads: true as const } : {}),
     ...(d.permanent ? { permanent: true as const } : {}),
+    ...(d.required ? { required: true as const } : {}),
     ...(d.fixed ? { fixed: true as const } : {}),
     ...sizes,
     ...role,
@@ -296,6 +299,7 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.homes ? { homes: w.homes } : {}),
     ...(w.leads ? { leads: true } : {}),
     ...(w.permanent ? { permanent: true } : {}),
+    ...(w.required ? { required: true } : {}),
     ...(w.fixed ? { fixed: true } : {}),
     // What the engine clamps a placement's stored record by: the declaration without its name.
     options: w.options.map(({ label: _label, ...spec }) => spec),

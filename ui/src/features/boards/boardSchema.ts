@@ -61,7 +61,7 @@
 //     (or by a version with no migration here) is not guessed at, and the store that held it keeps
 //     the record byte for byte (features/boards/boardStore).
 import { STOP_CONTROL_WORDS } from '../panelState'
-import { BOARD_TIERS, MAX_ITEMS, normalizeLayout, trackWeight, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type SizingOf, type WidgetRole } from './boardGrid'
+import { BOARD_TIERS, MAX_ITEMS, layoutForTier, normalizeLayout, trackWeight, type BoardCell, type BoardItem, type BoardLayout, type BoardTier, type SizingOf, type WidgetRole } from './boardGrid'
 import { FRAMES, FRAME_SENDERS, FRAME_TX_WORDS, isFrameId, isFrameSender, isOperatingFrame, type FrameId } from './frames'
 
 /** The version this build writes. A change of shape bumps it and adds a step to `MIGRATIONS`. */
@@ -103,6 +103,11 @@ export interface BoardWidgetSpec {
   /** Part of the screen it stands on (the radio line, Phone's and CW's radio head): it can be moved and resized,
    *  never taken off a board. The edit engine's remove and replace refuse it (features/boards/boardEdit). */
   readonly permanent?: boolean
+  /** EVERY board of its screen holds it (the radio line). Narrower than `permanent`, which only says a panel on a
+   *  board stays on it: Phone's and CW's radio head is permanent where an operator placed it, and their stock boards
+   *  draw the head as its parts and do not hold it at all. A required panel that a stored or imported board lacks is
+   *  put back by the gate (`coerceBoard`): the head's first row, at every size. */
+  readonly required?: boolean
   /** The screen's own table, which its board is laid round (a section's lead): it is never taken off, moved, put
    *  behind a tab or stacked under another panel, and it gets no edit cap, so everything in it stays live while the
    *  board is edited (a section's table carries controls of its own, the Satellites tracking stop among them). */
@@ -655,6 +660,46 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
   }
   // A board always has a layout: with none readable it is the empty board at the widest tier.
   if (Object.keys(layouts).length === 0) layouts.xl = { cols: 1, cells: [] }
+  // WHAT EVERY BOARD OF THE SCREEN HOLDS IS PUT BACK (`BoardWidgetSpec.required`: the radio line). The editor never
+  // takes it off a board, but a board also comes from storage and from a file. Where a board
+  // lacks it at ANY size it draws (a size draws the arrangement written for it, else the nearest one written), it
+  // becomes the head's first row at EVERY size: taken out of whatever canvas arrangement held it, and put above
+  // whatever each written head holds; a board with no head gets one that holds it alone. One place for all sizes,
+  // because a head written for one size is drawn at the sizes around it too, and a second copy in a canvas there
+  // would draw it twice. Under its own id as its key, or that id numbered where another panel has the key.
+  if (operating) {
+    for (const id of catalog.ids) {
+      const spec = catalog.get(id)
+      if (!spec?.required || !widgetAllowed(spec, frame)) continue
+      if (spec.homes && opts.home !== undefined && !spec.homes.includes(opts.home)) continue
+      const holds = (l: BoardLayout | null | undefined) => l?.cells.some((c) => c.items.some((i) => i.widget === id)) === true
+      if (BOARD_TIERS.every((tier) => holds(layoutForTier(head, tier)) || holds(layoutForTier(layouts, tier)))) continue
+      const was = [...Object.values(head), ...Object.values(layouts)].flatMap((l) => l.cells.flatMap((c) => c.items)).find((i) => i.widget === id)
+      const taken = new Set([...Object.values(head), ...Object.values(layouts)].flatMap((l) => l.cells.flatMap((c) => c.items.filter((i) => i.widget !== id).map((i) => i.key))))
+      let key = was?.key ?? id
+      for (let n = 2; taken.has(key); n++) key = `${id}-${n}`
+      for (const tier of BOARD_TIERS) {
+        const canvas = layouts[tier]
+        if (holds(canvas)) {
+          const cells = canvas!.cells.map((c) => ({ ...c, items: c.items.filter((i) => i.widget !== id) })).filter((c) => c.items.length > 0).map((c) => (c.tabs && c.items.length < 2 ? (({ tabs: _t, ...rest }) => rest)(c) : c))
+          layouts[tier] = normalizeLayout({ ...canvas!, cells }, sizingOf(catalog))
+          adjusted.add(tier)
+        }
+        const h = head[tier]
+        if (h && !holds(h)) {
+          const next: BoardLayout = { ...h, cells: [{ x: 0, y: 0, w: h.cols, h: 1, items: [{ key, widget: id }] }, ...h.cells.map((c) => ({ ...c, y: c.y + 1 }))] }
+          if (h.rowWeights) next.rowWeights = [1, ...h.rowWeights]
+          head[tier] = next
+          adjusted.add(tier)
+        }
+      }
+      if (Object.keys(head).length === 0) {
+        const tier = BOARD_TIERS.find((t) => layouts[t]) ?? 'xl'
+        head[tier] = { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key, widget: id }] }] }
+        adjusted.add(tier)
+      }
+    }
+  }
   const idOk = typeof raw.id === 'string' && (opts.factory ? FACTORY_ID : BOARD_ID).test(raw.id)
   const board: Board = {
     v: BOARD_SCHEMA_VERSION,

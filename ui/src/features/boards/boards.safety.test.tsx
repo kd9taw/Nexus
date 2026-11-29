@@ -57,7 +57,7 @@ import { EMPTY_LENT, FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '.
 import { controlsIn, nameOf, txControls } from '../widgets/txSweep.testkit'
 import { BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame } from './BoardFrame'
-import { boardCatalog, coerceBoard, importBoard, namesTxControl, type Board, type BoardCatalog } from './boardSchema'
+import { boardCatalog, coerceBoard, importBoard, namesTxControl, widgetAllowed, type Board, type BoardCatalog } from './boardSchema'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
 import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsFor, widgetsOn, type NamedBoard } from './boardGen.testkit'
 import { COCKPIT_WIDGETS } from '../widgets/cockpitWidgets'
@@ -315,7 +315,8 @@ describe('the boards swept are what the sweep claims', () => {
     for (const frame of OPERATING_FRAME_IDS) {
       const boards = frameBoards(frame, SEEDS)
       expect(boards.map((b) => b.name)).toEqual(['empty', 'full', ...Array.from({ length: SEEDS }, (_, i) => `seed${i + 1}`)])
-      expect(widgetsOn(boards[0].board)).toEqual([])
+      // The emptiest board of a frame holds what every board of it must (the radio line, where the frame has one).
+      expect(widgetsOn(boards[0].board)).toEqual(REGISTRY_CATALOG.ids.filter((id) => REGISTRY_CATALOG.get(id)?.required === true && widgetAllowed(REGISTRY_CATALOG.get(id)!, frame)))
       // The fullest board holds every widget the frame may host; once a widget may stand more than once, it
       // fills to the engine's item limit.
       const items = Object.values(boards[1].board.layouts).map((l) => l!.cells.reduce((n, c) => n + c.items.length, 0))

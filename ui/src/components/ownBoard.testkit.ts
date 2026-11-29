@@ -1,10 +1,12 @@
 // TEST KIT — a board of the operator's own with EVERY widget taken off it (the head's too), saved in the library and
-// picked for a home's own screen: emptier than any sequence of edits can leave (the editor never takes the radio
-// line off a board; a stored or imported board may still lack it). The stop-line tests mount a screen on it and hold
-// every transmit control to where it stands on the factory board.
+// picked for a home's own screen: as empty as a board of that screen can be. The editor never takes the radio line
+// off a board, and the gate puts it back on a stored or imported board that lacks it (boardSchema `required`), so
+// what the screen then draws holds the radio line and nothing else where its screen has one (`requiredOn`), and
+// nothing at all on Phone and CW. The stop-line tests mount a screen on it and hold every transmit control to where
+// it stands on the factory board.
 import { removeWidget } from '../features/boards/boardEdit'
 import { copyOf, replaceBoard } from '../features/boards/boardLibrary'
-import { widgetsOf, type BoardCatalog } from '../features/boards/boardSchema'
+import { widgetAllowed, widgetsOf, type BoardCatalog } from '../features/boards/boardSchema'
 import type { OperatingFrameId } from '../features/boards/frames'
 import { __resetDurableForTest } from '../features/durableStore'
 import { __resetBoardHostForTests, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
@@ -44,4 +46,12 @@ export function showEmptyOwnBoard(home: OperatingFrameId): void {
   })
   if (!saved) throw new Error('the empty board was not saved')
   showBoard(home, 'mine')
+}
+
+/** What every board of a frame holds, whatever is taken off it: the panels the gate puts back (`required`). */
+export function requiredOn(frame: OperatingFrameId): string[] {
+  return WIDGET_CATALOG.ids.filter((id) => {
+    const spec = WIDGET_CATALOG.get(id)
+    return spec?.required === true && widgetAllowed(spec, frame)
+  })
 }

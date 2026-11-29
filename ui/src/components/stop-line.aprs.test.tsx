@@ -13,7 +13,7 @@ import { AprsCockpit } from './AprsCockpit'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { snap } from './stop-line.testkit'
-import { resetBoards, showEmptyOwnBoard } from './ownBoard.testkit'
+import { requiredOn, resetBoards, showEmptyOwnBoard } from './ownBoard.testkit'
 import { APRS_BOARD } from '../features/widgets/digital/digitalBoards'
 
 vi.mock('./MapView', () => ({ MapView: () => <div data-testid="map" /> }))
@@ -101,7 +101,7 @@ describe('THE STOP LINE ON APRS', () => {
     resetBoards()
     showEmptyOwnBoard('aprs')
     await framed([])
-    expect([...document.querySelectorAll('main.board-frame[data-frame="aprs"] .board-widget')], 'the board on screen is not the empty one').toEqual([])
+    expect([...document.querySelectorAll<HTMLElement>('main.board-frame[data-frame="aprs"] .board-widget')].map((w) => w.dataset.widget), 'the board on screen is not the emptiest one').toEqual(requiredOn('aprs'))
     holds(`APRS's frame on an empty board of the operator's own`)
     resetBoards()
   })

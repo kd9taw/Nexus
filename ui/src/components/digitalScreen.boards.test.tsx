@@ -25,7 +25,7 @@ import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { __resetBoardHostForTests, boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
 import { factoryBoards } from '../features/widgets/factoryBoards'
-import { EVERYTHING_GOES } from './ownBoard.testkit'
+import { requiredOn, EVERYTHING_GOES } from './ownBoard.testkit'
 import { removeWidget } from '../features/boards/boardEdit'
 import { copyOf, replaceBoard } from '../features/boards/boardLibrary'
 import { widgetsOf } from '../features/boards/boardSchema'
@@ -110,7 +110,7 @@ describe('a digital screen on a board of the operator’s own', () => {
       showBoard(home, 'mine')
       c.render(panelsWith<string>([]))
       await settle()
-      expect(widgets(home), 'the board on screen is not the empty one').toEqual([])
+      expect(widgets(home), 'the board on screen is not the emptiest one').toEqual(requiredOn(home))
       expect(stops(c)).toEqual(before)
       expect(dockOf(home), `${home}: the dock or one of its keys went with the board`).toEqual(dockBefore)
       for (const els of stopsOnScreen(c.stopControls).values()) for (const el of els) expect(el.closest('[data-widget]')).toBeNull()
