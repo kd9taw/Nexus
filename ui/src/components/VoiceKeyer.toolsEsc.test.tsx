@@ -8,6 +8,22 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import { VoiceKeyer } from './VoiceKeyer'
 
+// jsdom has no PointerEvent, so testing-library's pointer events carry no pointerType. React builds onPointerLeave
+// from pointerout (with the element the pointer went to), never from a native pointerleave: fire that, as a browser does.
+class TestPointerEvent extends MouseEvent {
+  pointerType: string
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init)
+    this.pointerType = init.pointerType ?? 'mouse'
+  }
+}
+;(globalThis as unknown as { PointerEvent: unknown }).PointerEvent ??= TestPointerEvent
+function leaveWith(el: Element, pointerType: string) {
+  act(() => {
+    fireEvent.pointerOut(el, { pointerType, relatedTarget: document.body, bubbles: true })
+  })
+}
+
 const { playVoiceMessage, stopVoice } = vi.hoisted(() => ({
   playVoiceMessage: vi.fn(async () => ({})),
   stopVoice: vi.fn(async () => ({})),
@@ -83,7 +99,7 @@ describe("a voice keyer slot's tools", () => {
     fireEvent.pointerDown(view.container.querySelectorAll('.vk-slot')[0].querySelector('.vk-play')!)
     expect(open(), 'a press outside closes them').toBe(false)
     fireEvent.click(handle)
-    fireEvent.pointerLeave(tools)
+    leaveWith(tools, 'mouse')
     expect(open(), 'the pointer leaving closes them').toBe(false)
     expect(playVoiceMessage).not.toHaveBeenCalled()
   })
@@ -113,14 +129,24 @@ describe("a voice keyer slot's tools", () => {
     act(() => view.container.querySelectorAll<HTMLButtonElement>('.vk-slot')[0].querySelector<HTMLButtonElement>('.vk-play')!.focus())
     expect(open(), 'Shift+Tab to the slot before closes them').toBe(false)
     fireEvent.click(handle)
-    const leave = new MouseEvent('pointerleave', { bubbles: false }) as MouseEvent & { pointerType?: string }
-    Object.defineProperty(leave, 'pointerType', { value: 'touch' })
-    act(() => {
-      tools.dispatchEvent(leave)
-    })
+    leaveWith(tools, 'touch')
     expect(open(), "a touch's leave is not a leave").toBe(true)
     fireEvent.click(handle)
     expect(open(), 'the second tap on ⋯ closes them').toBe(false)
     expect(playVoiceMessage).not.toHaveBeenCalled()
   })
+
+  // WHICH LEAVE CLOSES THEM: a mouse's, which can hover, and only a mouse's. A touch, and a pen that does not hover,
+  // send their leave before their click, so a leave there would close what the tap then reopens.
+  for (const [pointerType, closes] of [['mouse', true], ['touch', false], ['pen', false]] as const) {
+    it(`a ${pointerType} leaving the open tools ${closes ? 'closes' : 'does not close'} them`, async () => {
+      const view = render(<VoiceKeyer txEnabled keyed={false} voicePlaying={false} />)
+      await act(async () => {})
+      const tools = view.container.querySelectorAll('.vk-slot')[1].querySelector('.vk-tools') as HTMLElement
+      fireEvent.click(tools.querySelector('.vk-tools-handle')!)
+      expect(tools.classList.contains('open')).toBe(true)
+      leaveWith(tools, pointerType)
+      expect(tools.classList.contains('open')).toBe(!closes)
+    })
+  }
 })

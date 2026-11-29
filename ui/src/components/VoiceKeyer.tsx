@@ -175,7 +175,7 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   // so open it covers no Play whatever keeps it open (beside the slot it reached over two Plays, and three paths in turn
   // left it open there: hover, a slide, the keyboard). Opened only by a click on the slot's ⋯ (or Enter on it), never by
   // the pointer passing over or a focus. Closed by ⋯ again, Esc, a press outside, the focus leaving the tools, or a
-  // mouse leaving them (a touch's leave comes before its click, so it is not one).
+  // mouse leaving them (a touch's or a pen's leave comes before its click, so it is not one).
   const [toolsOpen, setToolsOpen] = useState<number | null>(null)
   useEffect(() => {
     if (toolsOpen === null) return
@@ -471,7 +471,8 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
               <div
                 className={`vk-tools${toolsOpen === m.slot ? ' open' : ''}`}
                 onPointerLeave={(e) => {
-                  if (e.pointerType !== 'touch') setToolsOpen((o) => (o === m.slot ? null : o))
+                  // A mouse's leave only: a touch, and a pen that does not hover, leave before their click.
+                  if (e.pointerType === 'mouse') setToolsOpen((o) => (o === m.slot ? null : o))
                 }}
                 onBlur={(e) => {
                   if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))
