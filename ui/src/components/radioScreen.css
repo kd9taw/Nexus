@@ -430,25 +430,6 @@ button.rw-band {
   background: var(--on-air-bg);
   border-color: var(--on-air-rim);
 }
-/* A contest's exchange in the keys' row: after Lock (`order`), its own 6em (cockpit-panes.css `--radio-dock-keys-fd`
-   counts it), the word over the exchange, which is cut at its end; its title says the whole. */
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys .ph-fd-give {
-  order: 1;
-  flex: 0 0 6em;
-  align-self: stretch;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 0 6px;
-  border-radius: var(--radius-pill, var(--radius-sm));
-}
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys .ph-fd-give-exch {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* Enter Sends Message's plate takes the room left after PTT and Lock (styles.css `.esm-plate`), and in the keys' cell
    none is left: out of the row's flow here, so its empty cell costs PTT no gap when a contest starts. */
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .radio-dock-keys .esm-plate {

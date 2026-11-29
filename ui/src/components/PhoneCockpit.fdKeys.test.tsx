@@ -2,13 +2,14 @@
 //
 // A CONTEST'S EXCHANGE NEVER TAKES PTT OR LOCK. In Phone's board frame the dock's keys cell is a fixed width
 // (cockpit-panes.css `--radio-dock-keys`, 16em) holding PTT and Lock. The Field Day exchange ("GIVE 3A WI") stood
-// first in it and pushed Lock out of the cell and PTT under its edge. Now, while a contest's exchange shows, the
-// cell is wider by the exchange (`.radio-dock-keys-fd`, `--radio-dock-keys-fd`) and the exchange stands after Lock.
-// Computed through the real sheets; the boxes in a real window are measured by the radioframe probe, check (h).
+// first in it and pushed Lock out of the cell and PTT under its edge; given room of its own, it narrowed the voice
+// keyer until CQ and 73 were cut. So the frame's dock draws no exchange (the keyer's contest hint says it), and the
+// cockpit that is not framed keeps it. Computed through the real sheets; the boxes in a real window are measured by
+// the radioframe probe, checks (f) and (h).
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
-import { panelsWith, phoneFramed, settle } from './stop-line.testkit'
+import { panelsWith, phone, phoneFramed, settle } from './stop-line.testkit'
 import { chainOf, expandWith, parseRules, tokensAt, winnerAt } from '../cssCascade'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -42,29 +43,23 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe("Phone's dock keys with a contest's exchange", () => {
-  it('the keys cell is wider by the exchange, which stands after PTT and Lock', async () => {
+describe("Phone's dock keys during a contest", () => {
+  it("the frame's keys cell holds PTT and Lock alone, at its plain 16em", async () => {
     phoneFramed.render(panelsWith<string>([]) as never)
     await settle()
     const keys = document.querySelector('.cockpit-txdock.radio-dock .radio-dock-keys')!
     expect(keys, "the dock's keys cell").not.toBeNull()
-    const give = keys.querySelector('.ph-fd-give')
-    expect(give, 'the running contest shows its exchange in the keys row').not.toBeNull()
-    expect(give!.textContent).toContain('3A WI')
-    expect(keys.classList.contains('radio-dock-keys-fd'), 'the keys cell says it holds an exchange').toBe(true)
-    // 16em for PTT and Lock, then the exchange's 6em and one gap.
-    expect(width(keys)).toBe('calc(22em + 8px)')
-    // The keys' own order: PTT and Lock are the cell's first boxes once the exchange is ordered after them.
-    const order = (sel: string) => RULES.filter((r) => r.selector.endsWith(sel)).flatMap((r) => r.decls.filter((d) => d.prop === 'order').map((d) => d.value))
-    expect(order('.radio-dock-keys .ph-fd-give'), 'the exchange is ordered after Lock in the row').toContain('1')
+    expect(keys.querySelector('.ph-ptt'), 'PTT').not.toBeNull()
+    expect(keys.querySelector('.ph-lock'), 'Lock').not.toBeNull()
+    expect(keys.querySelector('.ph-fd-give'), 'no exchange in the keys cell while the contest runs').toBeNull()
+    expect(width(keys)).toBe('16em')
   })
 
-  it('without an exchange the keys cell is its plain 16em', async () => {
-    phoneFramed.render(panelsWith<string>([]) as never)
+  it('the cockpit that is not framed still shows the exchange by PTT', async () => {
+    phone.render(panelsWith<string>([]) as never)
     await settle()
-    const keys = document.querySelector('.cockpit-txdock.radio-dock .radio-dock-keys')!
-    keys.querySelector('.ph-fd-give')?.remove()
-    keys.classList.remove('radio-dock-keys-fd')
-    expect(width(keys)).toBe('16em')
+    const give = document.querySelector('.ph-ptt-row .ph-fd-give')
+    expect(give, 'the exchange in the PTT row').not.toBeNull()
+    expect(give!.textContent).toContain('3A WI')
   })
 })

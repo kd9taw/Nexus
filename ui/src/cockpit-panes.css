@@ -2107,9 +2107,8 @@
    (`.radio-dock-log`). The row's height is a number here (`--radio-dock-row`, in em, so it follows the Text size and
    nothing else): never the radio's, the contact's or the keyer's fold. So the frame's fold is judged on it, the strip
    parks above it, and a dock that changed height with a callbook card or a fold moved Stop TX on a short window
-   (measured, radioframe probe). The keys' width is a number too: what stands after PTT and Lock in that row takes the
-   room left in it and never moves the keyer's keys; a contest's exchange stands after them in a width of its own
-   (`.radio-dock-keys-fd`), and the keys' cell grows by it, so PTT and Lock never yield to it. A keyer cell
+   (measured, radioframe probe). The keys' width is a number too: what stands after PTT and Lock in that row (a
+   contest's plate, the Field Day exchange) takes the room left in it and never moves the keyer's keys. A keyer cell
    scrolls what it cannot show; the log's whole form stands OUT of the row, on the dock's top edge over the canvas,
    capped to the room under the strip (components/radioScreen). Each part names its place (`grid-area`), which the
    row ignores and the two grids below read.
@@ -2133,8 +2132,6 @@
      keyer cell's padding; never under that sum in px, at a Text size that shrinks the em (operator, 2026-11-28). */
   --radio-dock-row: max(6em, calc(var(--tx-hit) + 48px));
   --radio-dock-keys: 16em;
-  /* …and with a contest's exchange (`.radio-dock-keys-fd`): the keys' 16em, then the exchange's own 6em after Lock. */
-  --radio-dock-keys-fd: calc(22em + 8px);
   --radio-dock-cell: 1 1 0;
   --radio-dock-logcell: 1.15 1 0;
 }
@@ -2146,7 +2143,6 @@
   --radio-dock-row: auto;
   --radio-dock-half: auto;
   --radio-dock-keys: auto;
-  --radio-dock-keys-fd: auto;
   --radio-dock-cell: 0 0 auto;
   --radio-dock-logcell: 0 0 auto;
 }
@@ -2156,11 +2152,6 @@
   width: var(--radio-dock-keys);
   height: var(--radio-dock-row);
   min-width: 0;
-}
-/* The keys with a contest's exchange: wider by the exchange, which stands after Lock, so PTT and Lock keep their
-   size and place when a contest starts (the exchange stood first and pushed Lock out of the cell). */
-.radio-dock-keys-fd {
-  width: var(--radio-dock-keys-fd);
 }
 .radio-dock-cell {
   grid-area: keyer;
@@ -2238,7 +2229,6 @@
   --radio-dock-row: auto;
   --radio-dock-half: auto;
   --radio-dock-keys: auto;
-  --radio-dock-keys-fd: auto;
   --radio-dock-cell: 0 0 auto;
   --radio-dock-logcell: 1 0 6em;
   --radio-dock-logflow: auto;

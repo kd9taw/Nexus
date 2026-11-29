@@ -3784,11 +3784,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
-      <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}${framed && fdExchange ? ' radio-dock-keys-fd' : ''}`}>
-        {fdExchange && (
+      <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}`}>
+        {/* Not in the board frame's dock: its keys cell is PTT's and Lock's, and the exchange there either pushed Lock
+            out of the cell or narrowed the voice keyer until CQ and 73 were cut. The keyer's contest hint says the
+            exchange in the frame (operator, 2026-11-28). */}
+        {fdExchange && !framed && (
           <span
             className="ph-fd-give"
-            title={`Field Day exchange — read this to the station you're working (your class + section): ${fdExchange}`}
+            title="Field Day exchange — read this to the station you're working (your class + section)."
           >
             <span className="ph-fd-give-lbl">Give</span>
             <span className="ph-fd-give-exch mono">{fdExchange}</span>

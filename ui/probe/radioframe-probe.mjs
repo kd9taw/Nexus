@@ -34,6 +34,7 @@
 //       Play is narrower than it was before the keyer's ■ Stop met the 36 px floor (60 px; the longer labels were cut
 //       there before too, and the operator kept that: 2026-11-28). Giving ■ Stop a column of its own beside the slots
 //       cut every label at 1366×768 (CQ and 73 to "C." and "7."); the dock's row grew instead (operator, 2026-11-28).
+//       The same during a contest: the exchange in the dock's keys narrowed the keyer and cut them all at 1366×768.
 //
 //   (g) PHONE'S VOICE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both
 //       showing (raised the real way: a running contest in the snapshot; a Flex over SmartSDR CAT and a message taken),
@@ -46,12 +47,12 @@
 //       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
 //       out of reach; and a slot's tools, opened whenever the slot was pointed at, covered its whole Play.
 //
-//   (h) A CONTEST'S EXCHANGE NEVER TAKES PTT OR LOCK: with a contest's exchange in the dock's keys row (the contest
-//       running, the keyer's DAX note up, the contest paused), at the floor screen, Full HD and the small windows, PTT
-//       and Lock are whole and topmost at the frame's top and end, a real press on PTT keys and its release unkeys, a
-//       real click on Lock ticks it, and where the dock is one row PTT, Lock and Stop TX measure as before the contest
-//       (stacked or folded, the row is the frame's width and shared: PTT keeps its height and its floor width).
-//       The exchange stood first in the row and pushed Lock out of the keys' cell (PTT cut at its right end).
+//   (h) A CONTEST NEVER TAKES PTT OR LOCK: during a contest (running, the keyer's DAX note up, paused), at the floor
+//       screen, Full HD and the small windows, the frame's keys cell holds no exchange; PTT and Lock are whole and
+//       topmost at the frame's top and end, a real press on PTT keys and its release unkeys, a real click on Lock ticks
+//       it, and where the dock is one row PTT, Lock and Stop TX measure as before the contest (stacked or folded, the
+//       row is the frame's width and shared: PTT keeps its height and its floor width). The exchange stood first in the
+//       keys cell and pushed Lock out of it (PTT cut at its right end); the keyer's contest hint says it now.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
@@ -67,7 +68,7 @@
 //   · Phone at the floor screen with the keyer's notes and slots stacked in one column again must leave a slot, ■ Stop or
 //     Got it out of reach (g); and with a slot's tools opened over Play whenever the slot is pointed at, a click at
 //     Play's centre must miss it (g);
-//   · Phone at the floor screen with the exchange first in the keys' row and the cell its old width must lose Lock (h).
+//   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -440,11 +441,18 @@ try {
   })()`
   let labelControl = false
   // [screen, the labels that must be whole (null: all), the narrowest Play allowed (px), a planted fault]
-  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null], [FHD, null, 97, null], [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { max-width: 50% !important }']]
-  for (const [sz, whole, minPlay, css] of LABEL_CASES) {
-    const at = `Phone ${sz.name} 100${css ? ' (CONTROL: the slots squeezed)' : ''}`
+  // …and the same during a contest (the last field: a running contest pushed in the snapshot), when those keys are used
+  // most: the exchange the dock's keys showed narrowed the keyer until every label was cut at 1366×768.
+  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null, false], [FHD, null, 97, null, false], [FLOOR, ['CQ', '73'], 60, null, true], [FHD, null, 97, null, true],
+    [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { max-width: 50% !important }', false]]
+  for (const [sz, whole, minPlay, css, contest] of LABEL_CASES) {
+    const at = `Phone ${sz.name} 100${contest ? ' during a contest' : ''}${css ? ' (CONTROL: the slots squeezed)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES)
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    if (contest) {
+      await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ running: true, state: 'running', qsoCount: 0, sections: 0, points: 0, log: [], composingTextPhone: '1D WI', composingText: '1D WI' })} }), 1)`)
+      await sleep(1000)
+    }
     const ls = await p.evaluate(LABELS)
     const cut = (ls ?? []).filter((l) => l.cut && (!whole || whole.includes(l.text)))
     const narrow = (ls ?? []).filter((l) => l.play < minPlay)
@@ -631,13 +639,11 @@ try {
   if (!notesControl) reds.push("the keyer's notes stacked over the slots left every slot in reach: check (g) cannot fail")
   console.log(`radioframe: CONTROL — the slot's tools opened over Play on pointing: ${toolsControl ? 'a click missed Play (caught)' : 'NOT caught'}`)
   if (!toolsControl) reds.push("the slot's tools over Play left every Play clickable: check (g) cannot fail")
-  // (h) A CONTEST'S EXCHANGE NEVER TAKES PTT OR LOCK: with a contest's exchange in the keys' row (running, the keyer's
-  // DAX note up, then the contest paused), at the floor screen, Full HD and the small windows, PTT and Lock are whole in
-  // their cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT
-  // keys and its release unkeys; a real click on Lock ticks it. Where the dock is one row, PTT, Lock and Stop TX
-  // measure as they did before the contest; stacked or folded, PTT keeps its height and at least its floor width, and
-  // Lock its size. The control: the exchange first in the row and the keys' cell its old width, which put Lock out of
-  // the cell.
+  // (h) A CONTEST NEVER TAKES PTT OR LOCK (the contest running, the keyer's DAX note up, then the contest paused), at
+  // the floor screen, Full HD and the small windows: no exchange in the frame's keys cell; PTT and Lock whole in their
+  // cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT keys and
+  // its release unkeys; a real click on Lock ticks it. Where the dock is one row, PTT, Lock and Stop TX measure as they
+  // did before the contest; stacked or folded, PTT keeps its height and at least its floor width, and Lock its size.
   const KEYS = `(() => {
     const fr = document.querySelector('main.board-frame[data-frame="phone"]')
     const dock = fr?.querySelector(':scope > .cockpit-txdock')
@@ -691,7 +697,7 @@ try {
         await p.evaluate(`window.__rf.to(${y})`)
         await sleep(150)
         const k = await p.evaluate(KEYS)
-        if (!k.give) out.push(`${where}: no exchange in the keys' row: check (h) proves nothing here`)
+        if (k.give) out.push(`${where}: the exchange stands in the frame's keys cell, which is PTT's and Lock's`)
         for (const n of ['ptt', 'lock']) if (!k[n].ok) out.push(`${where}, scroll ${y}: ${n === 'ptt' ? 'PTT' : 'Lock'} not whole and topmost (${k[n].why})`)
         if (y === 0) {
           for (const n of k.row ? ['ptt', 'lock', 'stopTx'] : ['ptt', 'lock']) {
@@ -730,9 +736,10 @@ try {
     return out
   }
   let keysControl = false
-  const KEYS_CONTROL_CSS = '.radio-dock-keys .ph-fd-give { order: 0 !important } .radio-dock-keys-fd { width: var(--radio-dock-keys) !important }'
+  // The control: an exchange-sized box first in the keys cell, as the exchange stood there.
+  const KEYS_CONTROL_CSS = ".radio-dock-keys::before { content: 'GIVE 1D WI'; flex: 0 0 120px; white-space: nowrap }"
   for (const [sz, css] of [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, KEYS_CONTROL_CSS]]) {
-    const at = `Phone ${sz.name} 100 with a contest's exchange${css ? ' (CONTROL: the exchange first, the keys their old width)' : ''}`
+    const at = `Phone ${sz.name} 100 with a contest's exchange${css ? ' (CONTROL: an exchange first in the keys cell)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
     await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
@@ -742,8 +749,8 @@ try {
     else reds.push(...out)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — the exchange first in the keys' row: ${keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
-  if (!keysControl) reds.push("the exchange first in the keys' row left PTT and Lock whole and in place: check (h) cannot fail")
+  console.log(`radioframe: CONTROL — an exchange first in the keys' cell: ${keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
+  if (!keysControl) reds.push("an exchange first in the keys' cell left PTT and Lock whole and in place: check (h) cannot fail")
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
   for (const [what, css, wants] of [
