@@ -75,7 +75,9 @@ const BEFORE = {
   // its dock into the scroll, as every frame does below md, and scrolls more than 1.21.0's shell: held to the frame's
   // own measurement (2026-11-24, after the space pass and with the meters and the rotor in the dock below md), so it
   // cannot grow unseen.
-  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 346, [`${FLOOR_150.name} 100 %`]: 459,
+  // Both raised by the 35 px RTTY's head gained at sm (2026-11-29: its sm fill 6em → 8.5em, 84 → 119 px, so the waterfall
+  // keeps a picture of at least 40 px in every language; the picture rule outranks this scroll budget).
+  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 346 + 35, [`${FLOOR_150.name} 100 %`]: 459 + 35,
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)

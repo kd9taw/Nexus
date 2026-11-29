@@ -129,14 +129,17 @@ const RTTY_HEAD = layout(3, [cell(0, 0, ['radioLine'], 3), cell(0, 1, ['waterfal
 
 /** RTTY'S FACTORY BOARD: the decoded text first, the callsign card over Spots beside it, Needed from lg; the Stats
  *  pane and the last contacts (both ticked on) over Spots, and from xl the last contacts over Needed, so each column
- *  still ends in a feed. Below md the second column is one tabbed cell, and at xs the whole canvas is. */
+ *  still ends in a feed. Below md the second column is one tabbed cell, and at xs the whole canvas is.
+ *  THE HEAD AT sm, 8.5em: under md the app hides every divider, so the operator cannot drag the head taller, and the
+ *  waterfall's header wraps to two lines there (70 px); the factory 6em left an 11.5 px picture (the operator's ruling:
+ *  never a waterfall with no picture). 8.5em leaves at least 46.5 px in every language (rttyfit-probe). */
 export const RTTY_BOARD: Board = {
   v: 1,
   id: 'factory:rtty',
   name: '',
   frame: 'rtty',
   head: { xs: RTTY_HEAD },
-  headFill: { md: 8, lg: 10.7, xl: 13, xxl: 13, xxxl: 13 },
+  headFill: { sm: 8.5, md: 8, lg: 10.7, xl: 13, xxl: 13, xxxl: 13 },
   layouts: {
     xs: layout(1, [cell(0, 0, ['rttyStream', 'recall', 'spotsBoard', 'neededBoard', 'stats', 'recent'], 1, 1, true)]),
     sm: layout(2, [cell(0, 0, ['rttyStream']), cell(1, 0, ['recall', 'spotsBoard', 'neededBoard', 'stats', 'recent'], 1, 1, true)], [1.4, 1]),
