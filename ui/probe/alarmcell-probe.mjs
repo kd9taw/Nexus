@@ -39,9 +39,12 @@
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
 // so before 2026-11-13 no row ever showed it.
 //
-// THE CONTROL, run every time: the cell's one height taken off (`height: auto`, the shape that shipped the second
-// break) on the screens and languages where that break was measured. There an alarm must move Stop TX; if it does
-// not, the check cannot fail and the probe says so instead of passing.
+// THE CONTROL, run every time: the one height taken off (`height: auto`, the shape that shipped the second break), the
+// cell's and, in the digital frames, the readout's that holds it, on the screens and languages where the readout stands
+// on a line of its own (SSTV and JTTY at 514×342; without its height an alarm grew SSTV's strip 16 px, measured). There
+// an alarm must move Stop TX; if it does not, the check cannot fail and the probe says so instead of passing. (It stood
+// on RTTY and CW at 467×533, the old cockpits' cell on a line of its own; in the board frames that line has other
+// content, and the plant moved nothing.)
 // THE REACH CONTROL: the words left unpainted (`visibility: hidden`) on FT at 514×342 (900×600 at 175 %), whose strip
 // is reached by scrolling. Every position of the shell's scroll is tried, so the words must then be judged hidden;
 // if they are not, the reach check cannot fail.
@@ -71,10 +74,11 @@ const SCALES = process.env.ALARMCELL_SCALES ? process.env.ALARMCELL_SCALES.split
 const SIZES = process.env.ALARMCELL_SIZES ? process.env.ALARMCELL_SIZES.split(',').map((s) => s.split('x').map(Number)) : [[467, 533], [400, 457], [600, 400], [514, 342], [910, 512], [780, 438]]
 const LOCALES = process.env.ALARMCELL_LOCALES ? process.env.ALARMCELL_LOCALES.split(',') : ['en', 'ru', 'de', 'fr', 'es', 'it', 'ja', 'zh', 'zh-hant']
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
-const NO_HEIGHT = '.ch-txalarm{height:auto!important}'
-// Where the cell stands on a line of its own and its missing height was measured to move Stop TX (700x800 150 %, drawn
-// at its effective 467×533).
-const CONTROL = [['RTTY', 'rtty', '100', 'es', [467, 533]], ['CW', 'cw', '100', 'de', [467, 533]]]
+/** ALARMCELL_OUT=<file> writes every row's measures, every transmit control's box with them, for a before/after diff. */
+const OUT = process.env.ALARMCELL_OUT ?? null
+const NO_HEIGHT = '.ch-txalarm{height:auto!important}.cockpit-txstrip-readout-alarm{height:auto!important}'
+// Where the digital strip's readout stands on a line of its own, so its missing height moves Stop TX (measured).
+const CONTROL = [['SSTV', 'sstv', '100', 'en', [514, 342]], ['JTTY', 'jtty', '100', 'de', [514, 342]]]
 const UNPAINTED = '.ch-txalarm-text,.ftstrip-note-words{visibility:hidden!important}'
 const REACH_CONTROL = ['FT', 'operate', '100', 'en', [514, 342]]
 /** FT's contact, step by step: [name, radio fields, snapshot fields]. Each step is settled before it is measured. */
@@ -182,12 +186,14 @@ const MEASURE = `(() => {
     if (sc && saved != null) sc.scrollTop = saved
   }
   // FT's cells (\`[data-cell]\`), each whole inside the strip and the window: a line too long for its width clips at its end.
-  const cells = [...strip.querySelectorAll('[data-cell]')]
+  // A cell with nothing in it has no words to cut: the rotor's, where the station has no rotator, is not drawn.
+  const cells = [...strip.querySelectorAll('[data-cell]')].filter((e) => e.childNodes.length > 0)
   const cut = strip.matches('.cockpit-ftstrip') ? cells.filter((e) => {
     const r = e.getBoundingClientRect()
     return !(r.width > 0 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)
   }).map((e) => e.getAttribute('data-cell')) : null
-  return { lang: document.documentElement.lang, h: Math.round(s.height * 10) / 10, top: Math.round(s.top * 10) / 10, cut,
+  return { lang: document.documentElement.lang, h: Math.round(s.height * 10) / 10, top: Math.round(s.top * 10) / 10, cut,${OUT ? `
+    ctl: [...document.querySelectorAll('.cockpit-txstrip button, .cockpit-txstrip input, .cockpit-qso button, .cockpit-qso input, .cockpit-txdock button, .cockpit-txdock input')].filter(vis).map((e) => { const q = e.getBoundingClientRect(); return [(e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 24), Math.round(q.left * 10) / 10, Math.round(q.top * 10) / 10, Math.round(q.width * 10) / 10, Math.round(q.height * 10) / 10] }),` : ''}
     stop: st ? [Math.round(st.left * 10) / 10, Math.round(st.top * 10) / 10] : null, words: !!w, seen, why }
 })()`
 
@@ -325,6 +331,7 @@ try {
     if (r.moved) { console.error(`alarmcell-probe: RED ${at} — an alarm moved the strip or Stop TX: strip ${r.off.h} → ${r.on.h} px, Stop TX ${JSON.stringify(r.off.stop)} → ${JSON.stringify(r.on.stop)}`); code = code || 1 }
     if (r.hidden) { console.error(`alarmcell-probe: RED ${at} — the alarm's words are not on screen and topmost: ${JSON.stringify(r.on.why)}`); code = code || 1 }
   }
+  if (OUT) await writeFile(OUT, JSON.stringify(Object.fromEntries(all.map((r) => [`${r.name} ${r.w}x${r.h} ${r.scale} ${r.loc}${r.banner ? ' nudge' : ''}`, { off: r.off, on: r.on }])), null, 1))
   const ok = all.filter((r) => !r.error)
   console.log(`alarmcell-probe: ${ok.length} rows (${SCREENS.length} screens × ${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages, and English with the first-run nudge up), ${ok.filter((r) => r.moved).length} moved, ${ok.filter((r) => r.hidden).length} hidden`)
   // FT'S CONTACT STATES: Stop TX at one place through a whole contact.

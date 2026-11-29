@@ -96,6 +96,7 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
         tuneAlways
         lead={mode != null ? <div className="dstrip-mode" data-strip={screen}>{mode}</div> : undefined}
         extras={state != null ? <div className="dstrip-state" data-strip={screen}>{state}</div> : undefined}
+        readoutHoldsAlarm
         readout={
           <div className="dstrip-line" data-strip={screen}>
             {out != null && <div className="dstrip-out">{out}</div>}

@@ -80,6 +80,15 @@ describe('the digital strip', () => {
     }
   })
 
+  it('marks the readout that holds the alarm cell, so it keeps the alarm cell’s floor and one height', () => {
+    // At 514×342 the readout stood on a full line at a zero floor, squeezed to 8 px, and the alarm's words were clipped
+    // out of sight (alarmcell-probe): the class carries the floor (cockpit-panes.css `.cockpit-txstrip-readout-alarm`).
+    const { container } = stripAt('sm')
+    const readout = container.querySelector('.cockpit-txstrip-readout')
+    expect(readout?.querySelector('.dstrip-note > .ch-txalarm')).not.toBeNull()
+    expect(readout?.classList.contains('cockpit-txstrip-readout-alarm')).toBe(true)
+  })
+
   it('puts the rotor in the strip from lg and in the shell row at md, never both', () => {
     expect(rotorHome('md')).toBe('shell')
     for (const tier of ['lg', 'xl', 'sm'] as BoardTier[]) expect(rotorHome(tier)).toBe('strip')
