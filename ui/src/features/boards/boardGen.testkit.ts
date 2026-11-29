@@ -158,8 +158,22 @@ export function frameBoards(frame: FrameId, n: number, catalog: BoardCatalog = R
   ]
 }
 
-/** One board by the name `frameBoards` gives it. */
+/** A STORED BOARD THAT LACKS what every board of its frame must hold, as written before the gate: a feed in the canvas
+ *  and, with `head`, another feed in a head of its own. The gate puts the missing panel back as the head's first row
+ *  (boardSchema `required`), so what is drawn has a head no generated board has: the radio line alone (`putback`), or
+ *  the radio line over a feed (`putbackhead`). On a frame that requires nothing they are plain boards. */
+export function lackingRaw(frame: FrameId, head: boolean, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
+  const must = requiredFor(frame, catalog)
+  const feeds = widgetsFor(frame, catalog).filter((id) => !must.includes(id) && catalog.get(id)!.role === 'fill')
+  const one = (widget: string) => ({ x: 0, y: 0, w: 1, h: 1, items: [{ key: widget, widget }] })
+  const board: Record<string, unknown> = { v: 1, id: head ? `lacking-head-${frame}` : `lacking-${frame}`, name: `Lacking ${frame}`, frame, layouts: { xs: { cols: 1, cells: [one(feeds[0])] } } }
+  if (head) board.head = { xs: { cols: 1, cells: [one(feeds[1])] } }
+  return board
+}
+
+/** One board by the name `frameBoards` gives it; and `putback` and `putbackhead`, the two boards of `lackingRaw`. */
 export function namedBoard(frame: FrameId, name: string, catalog: BoardCatalog = REGISTRY_CATALOG): Board {
+  if (name === 'putback' || name === 'putbackhead') return gated(lackingRaw(frame, name === 'putbackhead', catalog), catalog)
   if (name === 'empty') return gated(emptyRaw(frame, catalog), catalog)
   if (name === 'full') return gated(fullestRaw(frame, catalog), catalog)
   const seed = Number(/^seed(\d+)$/.exec(name)?.[1])
