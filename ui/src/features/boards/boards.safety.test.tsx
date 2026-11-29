@@ -331,6 +331,9 @@ describe('the boards swept are what the sweep claims', () => {
     for (const frame of OPERATING_FRAME_IDS) {
       const boards = frameBoards(frame, SEEDS)
       expect(boards.map((b) => b.name)).toEqual(['empty', 'full', ...Array.from({ length: SEEDS }, (_, i) => `seed${i + 1}`)])
+      // No generated board but the fullest has a head: the generator gives what every board must hold a cell of its
+      // own in the canvas, so the gate has nothing to put back, and the probe can hold Stop TX to one place across them.
+      expect(boards.filter((b) => b.name !== 'full' && b.board.head).map((b) => b.name), `${frame}: a generated board got a head from the gate`).toEqual([])
       // The emptiest board of a frame holds what every board of it must (the radio line, where the frame has one).
       expect(widgetsOn(boards[0].board)).toEqual(REGISTRY_CATALOG.ids.filter((id) => REGISTRY_CATALOG.get(id)?.required === true && widgetAllowed(REGISTRY_CATALOG.get(id)!, frame)))
       // The fullest board holds every widget the frame may host; once a widget may stand more than once, it

@@ -672,27 +672,41 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
       const spec = catalog.get(id)
       if (!spec?.required || !widgetAllowed(spec, frame)) continue
       if (spec.homes && opts.home !== undefined && !spec.homes.includes(opts.home)) continue
-      const holds = (l: BoardLayout | null | undefined) => l?.cells.some((c) => c.items.some((i) => i.widget === id)) === true
-      // Right as it stands only where every size draws it exactly ONCE. A size draws the nearest head and the nearest
-      // canvas written, each on its own, so a head written for one size and a canvas written for another can both
-      // hold it without either written size holding it twice: that is two radio lines on screen, and is mended like
-      // a missing one.
-      if (BOARD_TIERS.every((tier) => holds(layoutForTier(head, tier)) !== holds(layoutForTier(layouts, tier)))) continue
+      // HELD means ALONE IN ITS CELL. In a tab stack only one panel is drawn until a tab is clicked, and a feed leads
+      // its stack, so a required panel tabbed with a waterfall is a hidden tab: on the board, and not on the screen.
+      // Stacked or tabbed with anything it is not held, and is mended like a missing one.
+      const alone = (c: BoardCell) => c.items.length === 1 && c.items[0].widget === id
+      const names = (l: BoardLayout | null | undefined) => l?.cells.some((c) => c.items.some((i) => i.widget === id)) === true
+      const holds = (l: BoardLayout | null | undefined) => l?.cells.some(alone) === true
+      const shared = (l: BoardLayout | null | undefined) => names(l) && !holds(l)
+      // Right as it stands only where every size draws it exactly ONCE, alone. A size draws the nearest head and the
+      // nearest canvas written, each on its own, so a head written for one size and a canvas written for another can
+      // both hold it without either written size holding it twice: that is two radio lines on screen, and is mended
+      // like a missing one.
+      if (BOARD_TIERS.every((tier) => !shared(layoutForTier(head, tier)) && !shared(layoutForTier(layouts, tier)) && holds(layoutForTier(head, tier)) !== holds(layoutForTier(layouts, tier)))) continue
       const was = [...Object.values(head), ...Object.values(layouts)].flatMap((l) => l.cells.flatMap((c) => c.items)).find((i) => i.widget === id)
       const taken = new Set([...Object.values(head), ...Object.values(layouts)].flatMap((l) => l.cells.flatMap((c) => c.items.filter((i) => i.widget !== id).map((i) => i.key))))
       let key = was?.key ?? id
       for (let n = 2; taken.has(key); n++) key = `${id}-${n}`
+      /** A layout without the panel: out of whatever cell held it, a cell it stood alone in going with it, a tab
+       *  stack left with one panel a plain cell again. */
+      const without = (l: BoardLayout): BoardLayout =>
+        normalizeLayout(
+          { ...l, cells: l.cells.map((c) => ({ ...c, items: c.items.filter((i) => i.widget !== id) })).filter((c) => c.items.length > 0).map((c) => (c.tabs && c.items.length < 2 ? (({ tabs: _t, ...rest }) => rest)(c) : c)) },
+          sizingOf(catalog),
+        )
       for (const tier of BOARD_TIERS) {
         const canvas = layouts[tier]
-        if (holds(canvas)) {
-          const cells = canvas!.cells.map((c) => ({ ...c, items: c.items.filter((i) => i.widget !== id) })).filter((c) => c.items.length > 0).map((c) => (c.tabs && c.items.length < 2 ? (({ tabs: _t, ...rest }) => rest)(c) : c))
-          layouts[tier] = normalizeLayout({ ...canvas!, cells }, sizingOf(catalog))
+        if (names(canvas)) {
+          layouts[tier] = without(canvas!)
           adjusted.add(tier)
         }
         const h = head[tier]
         if (h && !holds(h)) {
-          const next: BoardLayout = { ...h, cells: [{ x: 0, y: 0, w: h.cols, h: 1, items: [{ key, widget: id }] }, ...h.cells.map((c) => ({ ...c, y: c.y + 1 }))] }
-          if (h.rowWeights) next.rowWeights = [1, ...h.rowWeights]
+          // Out of any stack it shared in this head, then back as the first row.
+          const rest = names(h) ? without(h) : h
+          const next: BoardLayout = { ...rest, cells: [{ x: 0, y: 0, w: rest.cols, h: 1, items: [{ key, widget: id }] }, ...rest.cells.map((c) => ({ ...c, y: c.y + 1 }))] }
+          if (rest.rowWeights) next.rowWeights = [1, ...rest.rowWeights]
           head[tier] = next
           adjusted.add(tier)
         }

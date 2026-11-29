@@ -58,10 +58,11 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
   const all = widgetsFor(frame, catalog)
   // From one widget to every one the frame may host, and never more than a board holds at one size: past that the
   // gate leaves widgets out and names them, and a generated board is one that passes whole.
-  const some = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(Math.min(all.length, MAX_ITEMS)))
-  // …and always what every board of the frame must hold, so it stands in the canvas with the rest (see `emptyRaw`).
-  const must = requiredFor(frame, catalog).filter((id) => !some.includes(id))
-  const ids = [...must, ...some].slice(0, MAX_ITEMS)
+  // What every board of the frame must hold is not shuffled into the stacks: it stands in the canvas in a cell of its
+  // own at every size written (below, and see `emptyRaw`). Stacked or tabbed with anything, the gate takes it out
+  // and puts it back as a head of its own.
+  const must = requiredFor(frame, catalog)
+  const ids = [...all].filter((id) => !must.includes(id)).sort(() => next() - 0.5).slice(0, 1 + pick(Math.min(all.length - must.length, MAX_ITEMS - must.length)))
   const tiers = BOARD_TIERS.filter(() => next() < 0.5)
   if (tiers.length === 0) tiers.push(BOARD_TIERS[pick(BOARD_TIERS.length)])
   const layouts: Partial<Record<BoardTier, unknown>> = {}
@@ -83,6 +84,7 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
       cells.push({ x: pick(cols), y: pick(8), w, h, items })
       i += size
     }
+    for (const widget of must) cells.push({ x: pick(cols), y: pick(8), w: 1, h: 1, items: [{ key: widget, widget }] })
     const layout: Record<string, unknown> = { cols, cells }
     if (next() < 0.4) layout.colWeights = Array.from({ length: cols }, weight)
     if (next() < 0.4) layout.rowWeights = Array.from({ length: 1 + pick(8) }, weight)
@@ -100,20 +102,23 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
  * other to the canvas, which is full).
  */
 export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
-  const ids = widgetsFor(frame, catalog)
+  // (What every board must hold stands in a column of its own, alone: see `rawBoard`.)
+  const must = requiredFor(frame, catalog)
+  const ids = widgetsFor(frame, catalog).filter((id) => !must.includes(id))
   const repeatable = ids.filter((id) => catalog.get(id)!.multiple)
   const entry = (id: string) => ({ key: id, widget: id })
   // The last of the widgets that may stand in a head go there, as many as the canvas cannot hold.
-  const headIds = ids.filter((id) => mayStandInHead(catalog.get(id)!)).slice(ids.length > MAX_ITEMS ? -(ids.length - MAX_ITEMS) : ids.length)
-  if (ids.length - headIds.length > MAX_ITEMS) throw new Error(`the ${frame} frame may host more widgets than its canvas and its head hold`)
+  const room = MAX_ITEMS - must.length
+  const headIds = ids.filter((id) => mayStandInHead(catalog.get(id)!)).slice(ids.length > room ? -(ids.length - room) : ids.length)
+  if (ids.length - headIds.length > room) throw new Error(`the ${frame} frame may host more widgets than its canvas and its head hold`)
   const items: Array<{ key: string; widget: string }> = ids.filter((id) => !headIds.includes(id)).map(entry)
   const over = headIds.map(entry)
-  for (let n = 2; repeatable.length > 0 && items.length < MAX_ITEMS; n++) {
-    for (const id of repeatable) if (items.length < MAX_ITEMS) items.push({ key: `${id}-${n}`, widget: id })
+  for (let n = 2; repeatable.length > 0 && items.length < room; n++) {
+    for (const id of repeatable) if (items.length < room) items.push({ key: `${id}-${n}`, widget: id })
   }
-  const layoutOf = (of: typeof items, cols: number) =>
-    normalizeLayout({ cols, cells: Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: of.filter((_, i) => i % cols === x) })) }, sizingOf(catalog))
-  const board: Record<string, unknown> = { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layoutOf(items, 6), sm: layoutOf(items, 2) } }
+  const layoutOf = (of: typeof items, cols: number, own: readonly string[] = []) =>
+    normalizeLayout({ cols: cols + (own.length ? 1 : 0), cells: [...Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: of.filter((_, i) => i % cols === x) })), ...own.map((id, y) => ({ x: cols, y, w: 1, h: 1, items: [entry(id)] }))] }, sizingOf(catalog))
+  const board: Record<string, unknown> = { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layoutOf(items, 6, must), sm: layoutOf(items, 2, must) } }
   if (over.length > 0) {
     if (!isOperatingFrame(frame)) throw new Error(`the ${frame} frame may host more widgets than a board holds, and has no head`)
     board.head = { xl: layoutOf(over, Math.min(6, over.length)), sm: layoutOf(over, Math.min(2, over.length)) }

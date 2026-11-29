@@ -81,6 +81,29 @@ describe('the radio line is on every board of its screen', () => {
     for (const tier of BOARD_TIERS) expect(drawnAt(other, tier), tier).toEqual([['line'], [F1]])
   })
 
+  it('tabbed behind another panel, or stacked with one, it is not held: it comes out of the stack and is the head’s first row, drawn whole, once', () => {
+    // In a tab stack only the first panel is drawn until a tab is clicked, and a feed leads its stack: a radio line
+    // tabbed with a waterfall was a hidden tab, and the screen had no radio line to see.
+    const items = (...widgets: string[]) => widgets.map((widget) => ({ key: widget, widget }))
+    for (const [what, raw] of [
+      ['tabbed in the head', { head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: items(F2, 'line'), tabs: true }] } }, layouts: { lg: { cols: 1, cells: [cell(0, 0, F1)] } } }],
+      ['tabbed in the canvas', { layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: items(F1, 'line'), tabs: true }] } } }],
+      ['first tab of two', { layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: items('line', F1), tabs: true }] } } }],
+      ['stacked in the head', { head: { lg: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: items(F2, 'line') }] } }, layouts: { lg: { cols: 1, cells: [cell(0, 0, F1)] } } }],
+    ] as const) {
+      const b = read({ v: 1, id: 'mine', name: 'Mine', frame: 'ft', ...raw })
+      for (const tier of BOARD_TIERS) {
+        const head = layoutForTier(b.head ?? {}, tier)!
+        const top = head.cells.find((c) => c.y === 0)!
+        expect(top.items.map((i) => i.widget), `${what} / ${tier}: the head's first row`).toEqual(['line'])
+        const everywhere = [head, layoutForTier(b.layouts, tier)!].flatMap((l) => l.cells)
+        expect(everywhere.filter((c) => c.items.some((i) => i.widget === 'line')).length, `${what} / ${tier}: drawn once`).toBe(1)
+        // No cell is left tabbed with one panel in it.
+        expect(everywhere.filter((c) => c.tabs && c.items.length < 2), `${what} / ${tier}`).toEqual([])
+      }
+    }
+  })
+
   it('with the head written at one size holding it and at another not, the head that lacks it gets it and the other is left', () => {
     const b = read({ v: 1, id: 'mine', name: 'Mine', frame: 'ft', head: { xs: { cols: 1, cells: [cell(0, 0, F2)] }, lg: { cols: 1, cells: [cell(0, 0, 'line'), cell(0, 1, F2)] } }, layouts: { xs: { cols: 1, cells: [cell(0, 0, F1)] } } })
     for (const tier of BOARD_TIERS) expect(drawnAt(b, tier), tier).toEqual([['line', F2], [F1]])
