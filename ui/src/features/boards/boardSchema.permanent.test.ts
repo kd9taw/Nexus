@@ -66,6 +66,21 @@ describe('the radio line is on every board of its screen', () => {
     read(raw)
   })
 
+  it('held by the head written for one size AND by the canvas written for another, it is drawn once: in the head, at every size', () => {
+    // The head is written at xl and holds the line; the canvas is written at xs and holds it too. Neither written
+    // size holds it twice, but every size draws the nearest head and the nearest canvas written, so from xs up both
+    // were drawn: two radio lines.
+    const raw = { v: 1, id: 'mine', name: 'Mine', frame: 'ft', head: { xl: { cols: 1, cells: [cell(0, 0, 'line')] } }, layouts: { xs: { cols: 1, cells: [cell(0, 0, 'line'), cell(0, 1, F1)] } } }
+    const res = coerceBoard(raw, CAT)
+    if (!res.ok) throw new Error(res.reason)
+    for (const tier of BOARD_TIERS) expect(drawnAt(res.board, tier), tier).toEqual([['line'], [F1]])
+    expect(res.adjusted).toContain('xs')
+    read(raw)
+    // The other way round (the canvas written wide, the head narrow) is the same board in the end.
+    const other = read({ v: 1, id: 'mine', name: 'Mine', frame: 'ft', head: { xs: { cols: 1, cells: [cell(0, 0, 'line')] } }, layouts: { xl: { cols: 1, cells: [cell(0, 0, 'line'), cell(0, 1, F1)] } } })
+    for (const tier of BOARD_TIERS) expect(drawnAt(other, tier), tier).toEqual([['line'], [F1]])
+  })
+
   it('with the head written at one size holding it and at another not, the head that lacks it gets it and the other is left', () => {
     const b = read({ v: 1, id: 'mine', name: 'Mine', frame: 'ft', head: { xs: { cols: 1, cells: [cell(0, 0, F2)] }, lg: { cols: 1, cells: [cell(0, 0, 'line'), cell(0, 1, F2)] } }, layouts: { xs: { cols: 1, cells: [cell(0, 0, F1)] } } })
     for (const tier of BOARD_TIERS) expect(drawnAt(b, tier), tier).toEqual([['line', F2], [F1]])

@@ -662,8 +662,8 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
   if (Object.keys(layouts).length === 0) layouts.xl = { cols: 1, cells: [] }
   // WHAT EVERY BOARD OF THE SCREEN HOLDS IS PUT BACK (`BoardWidgetSpec.required`: the radio line). The editor never
   // takes it off a board, but a board also comes from storage and from a file. Where a board
-  // lacks it at ANY size it draws (a size draws the arrangement written for it, else the nearest one written), it
-  // becomes the head's first row at EVERY size: taken out of whatever canvas arrangement held it, and put above
+  // lacks it at ANY size it draws (a size draws the arrangement written for it, else the nearest one written), or
+  // draws it TWICE at any (below), it becomes the head's first row at EVERY size: taken out of whatever canvas arrangement held it, and put above
   // whatever each written head holds; a board with no head gets one that holds it alone. One place for all sizes,
   // because a head written for one size is drawn at the sizes around it too, and a second copy in a canvas there
   // would draw it twice. Under its own id as its key, or that id numbered where another panel has the key.
@@ -673,7 +673,11 @@ export function coerceBoard(input: unknown, catalog: BoardCatalog, opts: CoerceO
       if (!spec?.required || !widgetAllowed(spec, frame)) continue
       if (spec.homes && opts.home !== undefined && !spec.homes.includes(opts.home)) continue
       const holds = (l: BoardLayout | null | undefined) => l?.cells.some((c) => c.items.some((i) => i.widget === id)) === true
-      if (BOARD_TIERS.every((tier) => holds(layoutForTier(head, tier)) || holds(layoutForTier(layouts, tier)))) continue
+      // Right as it stands only where every size draws it exactly ONCE. A size draws the nearest head and the nearest
+      // canvas written, each on its own, so a head written for one size and a canvas written for another can both
+      // hold it without either written size holding it twice: that is two radio lines on screen, and is mended like
+      // a missing one.
+      if (BOARD_TIERS.every((tier) => holds(layoutForTier(head, tier)) !== holds(layoutForTier(layouts, tier)))) continue
       const was = [...Object.values(head), ...Object.values(layouts)].flatMap((l) => l.cells.flatMap((c) => c.items)).find((i) => i.widget === id)
       const taken = new Set([...Object.values(head), ...Object.values(layouts)].flatMap((l) => l.cells.flatMap((c) => c.items.filter((i) => i.widget !== id).map((i) => i.key))))
       let key = was?.key ?? id
