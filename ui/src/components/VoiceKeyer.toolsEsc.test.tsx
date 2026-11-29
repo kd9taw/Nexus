@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+//
+// ESC FOLDS A SLOT'S TOOLS. In the Phone dock's row a slot's tools (● ⤓ ✕) are folded to a handle and open while a
+// tool holds the focus (radioScreen.css), so Tab reaches and opens them. Esc there gives the focus to the slot's
+// Play, which folds them, and plays nothing. The window's Esc stop still runs. The fold itself is CSS and is measured
+// in real Chrome (`scripts/browser-probe --desktop radioframe`, check (g)).
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, cleanup, act, fireEvent } from '@testing-library/react'
+import { VoiceKeyer } from './VoiceKeyer'
+
+const { playVoiceMessage, stopVoice } = vi.hoisted(() => ({
+  playVoiceMessage: vi.fn(async () => ({})),
+  stopVoice: vi.fn(async () => ({})),
+}))
+
+vi.mock('../api', () => ({
+  getVoiceMessages: vi.fn(async () => [
+    { slot: 1, label: 'CQ', file: '/tmp/cq.wav' },
+    { slot: 2, label: 'My Call', file: '/tmp/mc.wav' },
+  ]),
+  playVoiceMessage,
+  stopVoice,
+  startVoiceRecording: vi.fn(async () => ({})),
+  stopVoiceRecording: vi.fn(async () => []),
+  cancelVoiceRecording: vi.fn(async () => ({})),
+  clearVoiceMessage: vi.fn(async () => []),
+  importVoiceMessage: vi.fn(async () => []),
+}))
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe("a voice keyer slot's tools", () => {
+  it('Esc on a tool puts the focus on that slot’s Play, and plays nothing', async () => {
+    const view = render(<VoiceKeyer txEnabled keyed={false} voicePlaying={false} />)
+    await act(async () => {})
+    const slot = view.container.querySelectorAll('.vk-slot')[1] as HTMLElement
+    const record = slot.querySelector<HTMLButtonElement>('.vk-tools .vk-tool')!
+    record.focus()
+    expect(document.activeElement).toBe(record)
+    await act(async () => {
+      fireEvent.keyDown(record, { key: 'Escape' })
+    })
+    expect(document.activeElement).toBe(slot.querySelector('.vk-play'))
+    expect(playVoiceMessage).not.toHaveBeenCalled()
+    expect(stopVoice, "the window's Esc stop still runs").toHaveBeenCalled()
+  })
+
+  it('other keys on a tool leave the focus where it is', async () => {
+    const view = render(<VoiceKeyer txEnabled keyed={false} voicePlaying={false} />)
+    await act(async () => {})
+    const record = view.container.querySelector<HTMLButtonElement>('.vk-slot .vk-tools .vk-tool')!
+    record.focus()
+    fireEvent.keyDown(record, { key: 'a' })
+    expect(document.activeElement).toBe(record)
+  })
+})

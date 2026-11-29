@@ -475,32 +475,63 @@ button.rw-band {
   flex: 1 1 0;
   min-width: 0;
   display: flex;
-  flex-direction: column-reverse;
-  justify-content: space-between;
-  gap: 2px;
+  flex-flow: row wrap;
+  align-content: space-between;
+  gap: 2px 8px;
   padding: 0;
   border: 0;
   background: none;
 }
-/* The hint's line, ■ Stop at its right end: the transmit-control floor tall (`--tx-hit`, 36 px), and the dock's row
-   is tall enough for it over the keys (cockpit-panes.css `--radio-dock-row`), so the keys keep the keyer's whole width
-   and every label reads in full (operator, 2026-11-28: a taller dock, not a column of Stop's own beside the keys,
-   which cut CQ and 73 to "C." and "7." at 1366×768). */
+/* Two lines: the keys, then the hint's line with ■ Stop at its right end: the transmit-control floor tall (`--tx-hit`,
+   36 px), and the dock's row is tall enough for it under the keys (cockpit-panes.css `--radio-dock-row`), so the keys keep
+   the keyer's whole width and every label reads in full (operator, 2026-11-28: a taller dock, not a column of Stop's own
+   beside the keys, which cut CQ and 73 to "C." and "7." at 1366×768).
+   The contest exchange hint and the Flex DAX note join the hint's line, one line each, cut to an ellipsis with their whole
+   text as a title, and the F-key hint steps aside while one shows. A line of their own does not fit the row: stacked over
+   the keys they pushed every slot above the cell's top edge, out of reach (a scroller of the cell cannot scroll above its
+   start), while ■ Stop and the F-keys still worked. The head's own box goes (`display: contents`) so its hint and ■ Stop
+   share that line with the notes. */
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-head {
-  position: static;
-  margin: 0;
-  gap: 8px;
-  align-items: center;
-  min-height: var(--tx-hit);
-  background: none;
+  display: contents;
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-hint {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-grid {
+  order: -1;
+  flex: 1 0 100%;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-spacer {
+  display: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-hint, .vk-fd-hint, .vk-flex-dax-note) {
+  flex: 1 1 0;
+  align-self: center;
   min-width: 0;
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk:has(> .vk-fd-hint, > .vk-flex-dax-note) .vk-hint {
+  display: none;
+}
+/* The DAX note's text is what gives way; its Got it stays whole at the line's end. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-flex-dax-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-note-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-flex-dax-note > button {
+  flex: none;
+}
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-stop {
+  /* After the notes, which come after the head in the markup: ■ Stop ends the line, where it stands without them. */
+  order: 1;
+  flex: none;
+  align-self: center;
   min-height: var(--tx-hit);
   padding: 0 8px;
 }
@@ -528,20 +559,39 @@ button.rw-band {
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-state {
   display: none;
 }
-/* A slot's own tools (record, rename, delete): shown while the slot is pointed at or holds the focus, over the
-   slot's right end, so six slots stand in one row. Always in the tab order. */
+/* A slot's own tools (record, import, clear): folded to a handle (⋯) at the slot's right end, opened over the slot
+   while the handle is pointed at or a tool holds the focus (Esc gives the focus to Play and folds them), and while the
+   slot records; so six slots stand in one row. Always in the tab order; ✕ keeps its Undo (features/voiceDelete).
+   Opened whenever the SLOT was pointed at, they covered Play: 96 px of tools over a 61 px Play at 1366×768 (98 px at
+   1920×1080), so a click on a recorded slot landed on ● ⤓ ✕, never on Play. */
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools {
   position: absolute;
   inset: 0 0 0 auto;
   align-items: center;
-  padding: 0 4px;
+  max-width: 14px;
+  padding: 0;
+  overflow: hidden;
   border-radius: var(--radius-pill, var(--radius-sm));
-  background: var(--bg-elev-2);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools::before {
+  content: '⋯';
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--text-faint);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools > .vk-tool {
   opacity: 0;
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:hover .vk-tools,
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot:focus-within .vk-tools,
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-slot.rec .vk-tools {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools:hover, .vk-tools:focus-within, .vk-slot.rec .vk-tools) {
+  max-width: none;
+  padding: 0 4px;
+  background: var(--bg-elev-2);
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools:hover, .vk-tools:focus-within, .vk-slot.rec .vk-tools)::before {
+  content: none;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools:hover, .vk-tools:focus-within, .vk-slot.rec .vk-tools) > .vk-tool {
   opacity: 1;
 }
 

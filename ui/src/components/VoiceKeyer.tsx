@@ -27,8 +27,12 @@ import {
 } from '../features/voiceDelete'
 import { dismissFlexDaxNote, flexDaxNoteDismissed } from '../features/flexDaxNote'
 import { IS_MAC, FN_KEY_HINT } from '../platform'
-import { t } from '../i18n'
+import { interpolate, parseRich, rawMessage, t, type RichNode } from '../i18n'
 import { T } from '../i18n/T'
+
+/** A rich entry's words without its markers, for a title: what `<T>` shows, as one string. */
+const plainOf = (nodes: RichNode[]): string =>
+  nodes.map((n) => (typeof n === 'string' ? n : plainOf(n.children))).join('')
 
 /** The recorder's own plate — REC is the rig's word, the ● its state glyph. */
 const REC_PLATE = '● REC'
@@ -417,13 +421,19 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
       {/* The `.vk-note` paragraph stood here until 2026-08-04 — see the input-device note
           above, which is where its sentence went. */}
       {fdExchange && (
-        <p className="vk-fd-hint">
+        // The title: the whole sentence where the dock's row cuts it to one line (radioScreen.css).
+        <p
+          className="vk-fd-hint"
+          title={interpolate(plainOf(parseRich(rawMessage('phone.keyer.fd.hint'), ['b'])), { exchange: fdExchange })}
+        >
           <T k="phone.keyer.fd.hint" tags={{ b: <strong /> }} vals={{ exchange: fdExchange }} />
         </p>
       )}
       {flexDaxNote && daxNote && (
         <p className="vk-flex-dax-note" role="note">
-          {t('phone.keyer.flexDax.note')}{' '}
+          <span className="vk-note-text" title={t('phone.keyer.flexDax.note')}>
+            {t('phone.keyer.flexDax.note')}
+          </span>{' '}
           <button
             type="button"
             className="settings-linkbtn"
@@ -442,7 +452,17 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
           const hasFile = !!m.file
           return (
             <div key={m.slot} className={`vk-slot${hasFile ? ' has' : ''}${isRec ? ' rec' : ''}`}>
-              <div className="vk-tools">
+              {/* Esc closes the tools in the dock's row (they open with the focus): the focus goes to the
+                  slot's Play. The window's Esc stop still runs. */}
+              <div
+                className="vk-tools"
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape') return
+                  e.currentTarget.parentElement
+                    ?.querySelector<HTMLButtonElement>('.vk-play')
+                    ?.focus({ preventScroll: true })
+                }}
+              >
                 {isRec ? (
                   // ⚠️ NOT MIGRATED — this one ends the RECORDER, not an over, but it is the
                   // other half of this pane's ■ Stop vocabulary and moves with it, so the pair

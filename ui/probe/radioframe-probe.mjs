@@ -35,6 +35,16 @@
 //       there before too, and the operator kept that: 2026-11-28). Giving ■ Stop a column of its own beside the slots
 //       cut every label at 1366×768 (CQ and 73 to "C." and "7."); the dock's row grew instead (operator, 2026-11-28).
 //
+//   (g) PHONE'S VOICE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both
+//       showing (raised the real way: a running contest in the snapshot; a Flex over SmartSDR CAT and a message taken),
+//       at the floor screen and Full HD (and first with no note), every slot's Play is whole in its cell and the window
+//       and the topmost thing at its centre, and a real click there sends that slot and never records, imports or
+//       deletes; Tab from a Play opens the next slot's tools and Esc folds them onto its Play; the keyer's ■ Stop is
+//       36 px, whole and topmost; Got it is
+//       reachable; ■ Stop ends the notes' line; a note cut to an ellipsis carries its text as a title; and PTT, Lock, Stop TX and the dock measure
+//       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
+//       out of reach; and a slot's tools, opened whenever the slot was pointed at, covered its whole Play.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -45,7 +55,10 @@
 //     the strip's reveal (CockpitTxStrip `centreIfBehind`) centres a Tab stop behind the strip or the keep row by itself,
 //     so the padding is a second guard, and taking one of the two away hides nothing (measured: no Tab stop's centre
 //     under a parked surface, 76 stops). That case is still run and printed, and fails nothing;
-//   · Phone at the floor screen with the slots squeezed into half the keyer's width must cut CQ or 73 and narrow a Play (f).
+//   · Phone at the floor screen with the slots squeezed into half the keyer's width must cut CQ or 73 and narrow a Play (f);
+//   · Phone at the floor screen with the keyer's notes and slots stacked in one column again must leave a slot, ■ Stop or
+//     Got it out of reach (g); and with a slot's tools opened over Play whenever the slot is pointed at, a click at
+//     Play's centre must miss it (g).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -80,6 +93,15 @@ export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return
 if (!stubSrc.includes('__push')) throw new Error('radioframe: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
 // The voice keyer reads its recordings on mount (a list); the generated `{}` answer would crash it.
 // Check (f) plants its messages in localStorage (`probe.voiceMessages`); every other page has none.
+// Check (g) makes the active radio a Flex over SmartSDR CAT (`probe.settingsPatch` over the fixture), which raises the
+// keyer's DAX note once a message is taken, and logs every message the keyer sends (`__played`).
+stubSrc = stubSrc.replace('export async function getSettings(): Promise<any> { return settingsFixture }',
+  "export async function getSettings(): Promise<any> { return { ...settingsFixture, ...JSON.parse(localStorage.getItem('probe.settingsPatch') || '{}') } }")
+if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the settings seam did not apply; probe/waterfalls-api.ts changed shape')
+stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
+// Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
+// screen it was put on fell over).
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function setPtt(): Promise<any> { return snapshot }\n'
 stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -168,7 +190,7 @@ const FOLD = `(() => {
 })()`
 const same = (p, q) => p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5
 
-async function openPage(route, keySel, [size, scale], css = null, voiceMessages = null) {
+async function openPage(route, keySel, [size, scale], css = null, voiceMessages = null, store = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -180,7 +202,7 @@ async function openPage(route, keySel, [size, scale], css = null, voiceMessages 
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} ${voiceMessages ? `localStorage.setItem('probe.voiceMessages', ${JSON.stringify(JSON.stringify(voiceMessages))});` : ''} 1`)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} ${voiceMessages ? `localStorage.setItem('probe.voiceMessages', ${JSON.stringify(JSON.stringify(voiceMessages))});` : ''} ${Object.entries(store ?? {}).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(' ')} 1`)
   await call('Page.navigate', { url: `${origin}/#${route}` })
   let ok = false
   for (let i = 0; i < 120 && !ok; i++) {
@@ -409,7 +431,7 @@ try {
   })()`
   let labelControl = false
   // [screen, the labels that must be whole (null: all), the narrowest Play allowed (px), a planted fault]
-  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null], [FHD, null, 97, null], [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { margin-right: 50% !important }']]
+  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null], [FHD, null, 97, null], [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { max-width: 50% !important }']]
   for (const [sz, whole, minPlay, css] of LABEL_CASES) {
     const at = `Phone ${sz.name} 100${css ? ' (CONTROL: the slots squeezed)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES)
@@ -429,6 +451,159 @@ try {
   }
   console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
   if (!labelControl) reds.push('the keyer slots squeezed cut neither CQ nor 73, or narrowed no Play: check (f) cannot fail')
+  // (g) THE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both showing, at
+  // the floor screen and Full HD, every slot's Play is whole inside the keyer's cell and the window, the topmost thing at
+  // its centre, and a real click on it sends that slot; ■ Stop stays the transmit-control floor tall, whole and topmost;
+  // the note's Got it is reachable; a note cut to an ellipsis carries its whole text as a title; and the notes moved
+  // nothing else: PTT, Lock, Stop TX and the dock measured identical before and after. The DAX note is raised the real
+  // way (a Flex over SmartSDR CAT, a message taken: F1), the contest hint by a running contest pushed in the snapshot.
+  // The control: the keyer's notes and slots stacked in one column again (the layout before), which must red.
+  const SLOT_MESSAGES = DEFAULT_MESSAGES.map((m) => ({ ...m, file: `/tmp/probe-f${m.slot}.wav` }))
+  const FD_STATUS = { running: true, state: 'running', qsoCount: 0, sections: 0, points: 0, log: [], composingTextPhone: '1D WI', composingText: '1D WI' }
+  const KEYER = `main.board-frame[data-frame="phone"] > .cockpit-txdock:not([data-fold="on"]) .ph-keyer-dock`
+  const NOTE_GEO = `(() => {
+    const k = document.querySelector(${JSON.stringify(KEYER)})
+    if (!k) return null
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
+    const reach = (e, at = e) => {
+      if (!e) return { ok: false, why: 'absent' }
+      const r = e.getBoundingClientRect()
+      if (!(r.width > 0 && r.height > 0)) return { ok: false, why: 'no box' }
+      for (let a = e.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a)
+        if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+        const q = a.getBoundingClientRect()
+        if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) return { ok: false, why: 'cut by ' + (a.className || a.tagName).toString().split(' ')[0] + ' (y ' + r.top.toFixed(1) + ' in ' + q.top.toFixed(1) + '..' + q.bottom.toFixed(1) + ')' }
+      }
+      if (r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return { ok: false, why: 'outside the window' }
+      const a = (at ?? e).getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2
+      const t = document.elementFromPoint(x, y)
+      return t && (t === e || e.contains(t)) ? { ok: true, x, y } : { ok: false, why: 'covered by ' + (t ? (t.className || t.tagName).toString().split(' ')[0] : 'nothing') }
+    }
+    const notes = [...k.querySelectorAll('.vk-fd-hint, .vk-flex-dax-note')].map((n) => {
+      const txt = n.querySelector('.vk-note-text') ?? n
+      return { cls: n.className, right: n.getBoundingClientRect().right, shown: reach(n).ok || (n.getBoundingClientRect().height > 0 && reach(n).why === 'covered'), cut: txt.scrollWidth > txt.clientWidth + 1, title: n.getAttribute('title') || txt.getAttribute('title') || '' }
+    })
+    const stop = k.querySelector('.vk-stop')
+    return {
+      notes, fd: !!k.querySelector('.vk-fd-hint'), dax: !!k.querySelector('.vk-flex-dax-note'),
+      slots: [...k.querySelectorAll('.vk-slot')].map((s) => ({ label: s.querySelector('.vk-label')?.textContent.trim(), play: reach(s.querySelector('.vk-play')) })),
+      stop: { h: stop ? stop.getBoundingClientRect().height : 0, left: stop ? stop.getBoundingClientRect().left : 0, ...reach(stop) }, gotIt: reach(k.querySelector('.vk-flex-dax-note button')),
+      ptt: box(document.querySelector('main.board-frame[data-frame="phone"] .ph-ptt')), lock: box(document.querySelector('main.board-frame[data-frame="phone"] .ph-lock')),
+      stopTx: box(document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txstrip .op-btn.stop')), dock: box(document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock')),
+      cell: box(k),
+    }
+  })()`
+  // Every slot's Play clicked at its centre: each sends its slot, and no click records, opens the import's file chooser or
+  // deletes (a delete shows the slot empty inside its Undo window).
+  const clickSlots = async (p, geo, at) => {
+    const out = []
+    await p.evaluate(`(() => { globalThis.__played = []; globalThis.__recorded = []; globalThis.__chooser = 0
+      if (!HTMLInputElement.prototype.__rfClick) { HTMLInputElement.prototype.__rfClick = HTMLInputElement.prototype.click
+        HTMLInputElement.prototype.click = function () { if (this.type === 'file') { globalThis.__chooser++; return } return this.__rfClick() } }
+      return 1 })()`)
+    const want = []
+    for (const s of geo.slots) {
+      if (!s.play.ok) { out.push(`${at}: slot ${s.label}'s Play not in reach (${s.play.why})`); continue }
+      want.push(s.label)
+      await click(p, s.play.x, s.play.y)
+      await sleep(120)
+    }
+    await click(p, 2, 2) // the pointer off the keyer, so no slot's tools stay open on hover
+    const r = await p.evaluate(`({ played: [...(globalThis.__played ?? [])], recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser,
+      has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+    const sent = r.played.map((n) => SLOT_MESSAGES.find((m) => m.slot === n)?.label)
+    if (sent.join('|') !== want.join('|')) out.push(`${at}: clicking ${want.join(', ') || 'no slot'} at Play's centre sent ${sent.join(', ') || 'nothing'}`)
+    if (r.recorded.length) out.push(`${at}: a click on Play started a recording (slots ${r.recorded.join(', ')})`)
+    if (r.chooser) out.push(`${at}: a click on Play opened the import's file chooser (${r.chooser}×)`)
+    if (r.has !== SLOT_MESSAGES.length) out.push(`${at}: ${SLOT_MESSAGES.length - r.has} recordings deleted by clicks on Play`)
+    return { out, sent }
+  }
+  const click = async (p, x, y) => {
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+  }
+  let notesControl = false, toolsControl = false
+  // The tools as they were: opened over Play whenever the slot is pointed at, taking the pointer while unseen.
+  const TOOLS_CONTROL_CSS = `${KEYER} .vk-tools { max-width: none !important; padding: 0 4px !important } ${KEYER} .vk-tools::before { content: none !important }`
+  const NOTE_CONTROL_CSS = `${KEYER} .vk { display: flex !important; flex-direction: column-reverse !important; flex-wrap: nowrap !important; justify-content: space-between !important }
+    ${KEYER} .vk-head { display: flex !important } ${KEYER} .vk-grid { order: 0 !important; flex: none !important }
+    ${KEYER} :is(.vk-fd-hint, .vk-flex-dax-note) { flex: none !important; white-space: normal !important }`
+  for (const [sz, css, ctl] of [[FLOOR, null, null], [FHD, null, null], [FLOOR, NOTE_CONTROL_CSS, 'notes'], [FHD, TOOLS_CONTROL_CSS, 'tools']]) {
+    const at = `Phone ${sz.name} 100 with the keyer's notes${ctl === 'notes' ? ' (CONTROL: the notes and slots in one column)' : ctl === 'tools' ? ' (CONTROL: the tools over Play)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    // First without a note: every slot clicked at Play's centre.
+    const bare = await p.evaluate(NOTE_GEO)
+    const plain = bare ? await clickSlots(p, bare, `${at.replace(' with the keyer\'s notes', '')} (no note)`) : { out: [`${at}: no keyer in the dock's row: check (g) proves nothing here`], sent: [] }
+    local.push(...plain.out)
+    // F1 (a message taken) raises the DAX note; then the contest starts.
+    await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+    await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+    await sleep(400)
+    await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+    await sleep(1000)
+    const g = await p.evaluate(NOTE_GEO)
+    // What the notes moved: the same page measured with the two notes taken out of the layout (a running contest moves
+    // the dock's own parts, which is not the keyer's to answer for).
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'rf-no-notes'; s.textContent = '.vk-fd-hint, .vk-flex-dax-note { display: none !important }'; document.head.appendChild(s); return 1 })()`)
+    await sleep(400)
+    const g0 = await p.evaluate(NOTE_GEO)
+    await p.evaluate(`(document.getElementById('rf-no-notes').remove(), 1)`)
+    await sleep(400)
+    if (!g0 || !g) local.push(`${at}: no keyer in the dock's row: check (g) proves nothing here`)
+    else {
+      if (!g.fd || !g.dax) local.push(`${at}: the notes did not show (contest hint ${g.fd}, DAX note ${g.dax}): check (g) proves nothing here`)
+      const { out, sent } = await clickSlots(p, g, at)
+      local.push(...out)
+      // The keyboard: Tab from a slot's Play reaches the next slot's tools and opens them; Esc folds them, the focus on
+      // that slot's Play.
+      const kb = await (async () => {
+        const TOOLS = `(() => { const s = document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[1]; const a = document.activeElement
+          if (!s) { const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock'); return { w: 0, inTools: false, onPlay: false, gone: (d?.getAttribute('data-fold') ?? 'no dock') + ' ' + (d?.className ?? '') + ' keyer ' + !!document.querySelector('.ph-keyer-dock') + ' ' + (document.querySelector('.ph-keyer-dock')?.getAttribute('data-open') ?? '') } }
+          return { w: s.querySelector('.vk-tools').getBoundingClientRect().width, inTools: !!a && s.querySelector('.vk-tools').contains(a), onPlay: a === s.querySelector('.vk-play') } })()`
+        await p.evaluate(`(document.querySelector(${JSON.stringify(KEYER + ' .vk-slot .vk-play')}).focus({ preventScroll: true }), 1)`)
+        const before = await p.evaluate(TOOLS)
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await sleep(200)
+        const tabbed = await p.evaluate(TOOLS)
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+        await sleep(200)
+        const escaped = await p.evaluate(TOOLS)
+        return { before, tabbed, escaped }
+      })()
+      if (!(kb.tabbed.inTools && kb.tabbed.w > kb.before.w + 20)) local.push(`${at}: Tab from a slot's Play did not reach and open the next slot's tools (${kb.before.w.toFixed(1)} → ${kb.tabbed.w.toFixed(1)} px, focus in them ${kb.tabbed.inTools})`)
+      if (!(kb.escaped.onPlay && kb.escaped.w <= kb.before.w + 0.5)) local.push(`${at}: Esc did not fold the tools onto Play (${kb.escaped.w.toFixed(1)} px, focus on Play ${kb.escaped.onPlay}${kb.escaped.gone ? `; the dock's keyer gone: ${kb.escaped.gone}` : ''})`)
+      if (g.slots.length !== SLOT_MESSAGES.length) local.push(`${at}: ${g.slots.length} slots in the dock's keyer, not ${SLOT_MESSAGES.length}`)
+      if (!g.stop.ok || g.stop.h < 35.5) local.push(`${at}: the keyer's ■ Stop ${g.stop.ok ? `${g.stop.h.toFixed(1)} px tall` : `not in reach (${g.stop.why})`}`)
+      if (g.dax && !g.gotIt.ok) local.push(`${at}: the DAX note's Got it not in reach (${g.gotIt.why})`)
+      for (const n of g.notes) {
+        if (!n.shown) local.push(`${at}: ${n.cls} not shown in the cell`)
+        if (n.cut && !n.title) local.push(`${at}: ${n.cls} cut with no title carrying its text`)
+        if (n.right > g.stop.left + 0.5) local.push(`${at}: ${n.cls} stands right of the keyer's ■ Stop, which ends the line`)
+      }
+      for (const k of ['ptt', 'lock', 'stopTx', 'dock']) {
+        const a = g0[k], b = g[k]
+        if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) local.push(`${at}: ${k} moved when the notes showed (${JSON.stringify(a)} → ${JSON.stringify(b)})`)
+      }
+      console.log(`radioframe: ${at}: no note: sent ${plain.sent.join(',')}; keyboard: tools ${kb.before.w.toFixed(1)} → Tab ${kb.tabbed.w.toFixed(1)} px (focus in them ${kb.tabbed.inTools}) → Esc ${kb.escaped.w.toFixed(1)} px (focus on Play ${kb.escaped.onPlay})`)
+      console.log(`radioframe: ${at}: cell y ${g.cell.y.toFixed(1)} h ${g.cell.h.toFixed(1)}, Play ${g.slots.map((s) => `${s.label} ${s.play.ok ? 'ok' : s.play.why}`).join(' · ')}; sent ${sent.join(',')}; Stop ${g.stop.h.toFixed(1)} px ${g.stop.ok ? 'ok' : g.stop.why}; Got it ${g.gotIt.ok ? 'ok' : g.gotIt.why}; notes ${g.notes.map((n) => `${n.cls}${n.cut ? ' cut' : ''}${n.title ? ' +title' : ''}`).join(', ')}; dock h ${g0.dock?.h.toFixed(1)}→${g.dock?.h.toFixed(1)}`)
+    }
+    if (ctl === 'notes') notesControl = local.some((r) => /not in reach|sent /.test(r))
+    else if (ctl === 'tools') toolsControl = local.some((r) => /Play not in reach|sent |recording|chooser|deleted/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the keyer's notes and slots in one column: ${notesControl ? 'a slot out of reach (caught)' : 'NOT caught'}`)
+  if (!notesControl) reds.push("the keyer's notes stacked over the slots left every slot in reach: check (g) cannot fail")
+  console.log(`radioframe: CONTROL — the slot's tools opened over Play on pointing: ${toolsControl ? 'a click missed Play (caught)' : 'NOT caught'}`)
+  if (!toolsControl) reds.push("the slot's tools over Play left every Play clickable: check (g) cannot fail")
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
   for (const [what, css, wants] of [
