@@ -33,9 +33,9 @@ describe('the import dialog', () => {
     expect(d.buttons()).toEqual(['Cancel', 'Add to my boards', 'Add and switch to it'])
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'From Dave' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add and switch to it' }))
-    expect(d.onAdd.mock.calls).toEqual([['From Dave', true]])
+    expect(d.onAdd.mock.calls).toEqual([['From Dave', true, []]])
     fireEvent.click(screen.getByRole('button', { name: 'Add to my boards' }))
-    expect(d.onAdd.mock.calls[1]).toEqual(['From Dave', false])
+    expect(d.onAdd.mock.calls[1]).toEqual(['From Dave', false, []])
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(d.onClose).toHaveBeenCalled()
   })
@@ -57,7 +57,7 @@ describe('the import dialog', () => {
     expect(d.text()).toContain('Made for CW')
     expect(d.buttons()).toEqual(['Cancel', 'Add to CW’s boards'])
     fireEvent.click(screen.getByRole('button', { name: 'Add to CW’s boards' }))
-    expect(d.onAdd.mock.calls).toEqual([['Theirs', false]])
+    expect(d.onAdd.mock.calls).toEqual([['Theirs', false, []]])
   })
 
   it('a Satellites file without the Satellites table says it cannot be this screen’s board and offers the free boards only', () => {
@@ -77,6 +77,17 @@ describe('the import dialog', () => {
     expect(d.buttons()).toEqual(['Close'])
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(d.onAdd).not.toHaveBeenCalled()
+  })
+
+  it('the tag picker opens with the file’s own tags, and what is ticked when the board is added is what it carries', () => {
+    const text = JSON.stringify({ format: 'nexus-board', board: { v: 1, id: 'theirs', name: 'Theirs', frame: 'free', tags: ['satpass', 'junk'], layouts: { xl: { cols: 1, cells: [cell(0, ['clock'])] } } } })
+    const d = open(planBoardImport(text, 'free', WIDGET_CATALOG))
+    const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+    expect(screen.getAllByRole('checkbox').filter((c) => (c as HTMLInputElement).checked).map((c) => c.closest('label')!.textContent)).toEqual(['Satellite pass'])
+    fireEvent.click(box('Contest'))
+    fireEvent.click(box('Satellite pass'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to my boards' }))
+    expect(d.onAdd.mock.calls).toEqual([['Theirs', false, ['contest']]])
   })
 
   it('holds nothing that keys, sends or stops', () => {

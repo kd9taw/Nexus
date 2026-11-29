@@ -34562,6 +34562,34 @@ tr.sel .aprs-sym {
 .board-import-left li {
   color: var(--state-warn);
 }
+/* A BOARD'S TAGS (components/BoardTagPicker): five tick boxes that wrap, under their legend. */
+.board-tags {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--fs-label);
+}
+.board-tags legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.board-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.board-tags .board-import-note {
+  flex-basis: 100%;
+  margin: var(--space-1) 0 0;
+}
 /* THE CONTEST-OVER CHECKLIST (ContestOverDialog.tsx), in the portaled dialog. Every put-back row
    and its header share one fixed track template, so "Now" and "Before" line up down the list
    whatever the values hold; a long value clips rather than push a column (its title has it all).

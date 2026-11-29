@@ -32,8 +32,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { pushToast } from '../toast'
-import { addImported, copyOf, createBlank, putBack, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
-import { BOARD_FILE_MAX_CHARS, BOARD_NAME_MAX, exportBoard, fixedItemsOf, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import { addImported, copyOf, createBlank, putBack, setBoardTags, removeBoard, renameBoard, restoreTarget, type LibraryResult, type RemovedBoard } from '../features/boards/boardLibrary'
+import { BOARD_FILE_MAX_CHARS, BOARD_NAME_MAX, exportBoard, fixedItemsOf, isFactoryBoardId, type Board, type BoardTag } from '../features/boards/boardSchema'
+import { BoardTagPicker, tagWords } from './BoardTagPicker'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import type { BoardLibrary } from '../features/boards/boardStore'
 import { FREE_HOME_ID, type HomeId } from '../features/boards/homes'
@@ -204,10 +205,15 @@ export function BoardControl({
     }
     if (mounted.current) setImporting(planBoardImport(text, home, WIDGET_CATALOG))
   }
-  const addImportedBoard = (name: string, switchTo: boolean) => {
+  const [tagging, setTagging] = useState<string | null>(null)
+  const addImportedBoard = (name: string, switchTo: boolean, tags: readonly BoardTag[]) => {
     const plan = importing
     if (!plan || !plan.ok) return
-    const b = apply((l) => addImported(l, plan.home, plan.board, name, factoryBoards(plan.home)))
+    // One change of the library: the board added, under the tags the dialog's picker holds (the file's own, as edited).
+    const b = apply((l) => {
+      const added = addImported(l, plan.home, plan.board, name, factoryBoards(plan.home))
+      return added.ok ? setBoardTags(added.library, plan.home, added.board.id, tags) : added
+    })
     if (!b) return
     setImporting(null)
     const screen = importScreenName(plan.home)
@@ -279,7 +285,11 @@ export function BoardControl({
       (b, i): MenuEntry => ({
         label: b.name,
         icon: onScreen === b.id ? '✓' : undefined,
-        hint: lockHint && onScreen !== b.id ? lockHint : b.base && factory.some((f) => f.id === b.base) ? t('boards.menu.from', { name: labelOf(b.base) }) : t('boards.menu.own.hint'),
+        // Where it came from, and what it is for where it is tagged.
+        hint:
+          lockHint && onScreen !== b.id
+            ? lockHint
+            : tagged(b.base && factory.some((f) => f.id === b.base) ? t('boards.menu.from', { name: labelOf(b.base) }) : t('boards.menu.own.hint'), tagWords(b.tags)),
         onSelect: () => show(b.id),
         disabled: locked != null,
         focusableWhenDisabled: true,
@@ -289,6 +299,7 @@ export function BoardControl({
     { label: t('boards.menu.duplicate'), onSelect: duplicate, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true, separatorBefore: true },
     { label: t('boards.menu.newBlank'), onSelect: newBlank, disabled: locked != null, hint: lockHint, focusableWhenDisabled: true },
     { label: t('boards.menu.rename'), onSelect: () => ownOnScreen && setRenaming(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: whyNot, focusableWhenDisabled: true },
+    { label: t('boards.menu.tags'), onSelect: () => ownOnScreen && setTagging(ownOnScreen.id), disabled: locked != null || !ownOnScreen, hint: lockHint ?? (ownOnScreen ? t('boards.menu.tags.hint') : t('boards.menu.tags.ownOnly')), focusableWhenDisabled: true },
     { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
     // A board as a file, out and in. Export reads the board and changes nothing, so it is never locked; an import
     // adds a board, so it waits like every other change.
@@ -377,6 +388,17 @@ export function BoardControl({
         }}
       />
       {importing != null && <BoardImportDialog plan={importing} onAdd={addImportedBoard} onClose={() => setImporting(null)} />}
+      {tagging != null && (
+        <BoardTagsDialog
+          name={own.find((b) => b.id === tagging)?.name ?? ''}
+          tags={own.find((b) => b.id === tagging)?.tags ?? []}
+          onClose={() => setTagging(null)}
+          onSave={(tags) => {
+            apply((l) => setBoardTags(l, home, tagging, tags))
+            setTagging(null)
+          }}
+        />
+      )}
       {renaming != null && (
         <BoardNameDialog
           name={own.find((b) => b.id === renaming)?.name ?? ''}
@@ -388,6 +410,35 @@ export function BoardControl({
         />
       )}
     </>
+  )
+}
+
+/** A list line's hint with the board's tags after it, where it has any. */
+const tagged = (hint: string, tags: string | null): string => (tags ? t('boards.menu.own.tagged', { hint, tags }) : hint)
+
+/** What a board is for: the five tags, ticked. Save keeps them on the board; Esc and Cancel leave them as they were. */
+function BoardTagsDialog({ name, tags, onClose, onSave }: { name: string; tags: readonly BoardTag[]; onClose: () => void; onSave: (tags: BoardTag[]) => void }) {
+  const [value, setValue] = useState<BoardTag[]>([...tags])
+  const onCloseAutoFocus = useFocusReturn(true)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()} title={t('boards.tags.title', { name })} onCloseAutoFocus={onCloseAutoFocus}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSave(value)
+        }}
+      >
+        <BoardTagPicker value={value} onChange={setValue} />
+        <div className="confirm-actions">
+          <button type="button" className="settings-refresh" onClick={onClose}>
+            {t('boards.rename.cancel')}
+          </button>
+          <button type="submit" className="settings-save">
+            {t('boards.tags.save')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
 

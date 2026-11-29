@@ -8,10 +8,12 @@
 //   · A FILE REFUSED WHOLE OFFERS NOTHING TO ADD: its reason, "Nothing was imported", and Close.
 //   · A BOARD FOR ANOTHER SCREEN CANNOT BE SWITCHED TO FROM HERE: one button, which names where it goes. Only a
 //     board for this screen offers "Add and switch to it".
+//   · THE BOARD'S TAGS ARE THE FILE'S, AS EDITED HERE: the same picker as Boards ▸ Tags… (components/BoardTagPicker).
 //   · NOTHING IN IT KEYS, SENDS OR STOPS. It is a dialog over the screen: Esc closes it and is still the screen's stop.
 import { useState } from 'react'
 import { t } from '../i18n'
-import { BOARD_NAME_MAX, type LeftOutReason } from '../features/boards/boardSchema'
+import { BOARD_NAME_MAX, type BoardTag, type LeftOutReason } from '../features/boards/boardSchema'
+import { BoardTagPicker } from './BoardTagPicker'
 import { FREE_HOME_ID, type HomeId } from '../features/boards/homes'
 import type { BoardImportPlan } from '../features/widgets/boardImport'
 import { widgetById } from '../features/widgets/registry'
@@ -36,8 +38,10 @@ function leftOut(widget: string, why: LeftOutReason): string {
   return t('boards.import.left.unknown', { name })
 }
 
-export function BoardImportDialog({ plan, onAdd, onClose }: { plan: BoardImportPlan; onAdd: (name: string, switchTo: boolean) => void; onClose: () => void }) {
+export function BoardImportDialog({ plan, onAdd, onClose }: { plan: BoardImportPlan; onAdd: (name: string, switchTo: boolean, tags: readonly BoardTag[]) => void; onClose: () => void }) {
   const [name, setName] = useState(plan.ok ? plan.board.name : '')
+  // The file's own tags to begin with; what is ticked when the board is added is what it carries.
+  const [tags, setTags] = useState<BoardTag[]>(plan.ok ? [...(plan.board.tags ?? [])] : [])
   // The keyboard goes back to the control the import was asked from (the Boards button) when it closes.
   const onCloseAutoFocus = useFocusReturn(true)
   if (!plan.ok) {
@@ -70,7 +74,7 @@ export function BoardImportDialog({ plan, onAdd, onClose }: { plan: BoardImportP
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (usable) onAdd(name, false)
+          if (usable) onAdd(name, false, tags)
         }}
       >
         <p className="board-import-what">{plan.app ? t('boards.import.what.app', { app: plan.app }) : t('boards.import.what')}</p>
@@ -102,6 +106,7 @@ export function BoardImportDialog({ plan, onAdd, onClose }: { plan: BoardImportP
           <span>{t('boards.import.name')}</span>
           <input type="text" value={name} maxLength={BOARD_NAME_MAX} onChange={(e) => setName(e.target.value)} autoFocus />
         </label>
+        <BoardTagPicker value={tags} onChange={setTags} />
         <div className="confirm-actions">
           <button type="button" className="settings-refresh" onClick={onClose}>
             {t('boards.rename.cancel')}
@@ -110,7 +115,7 @@ export function BoardImportDialog({ plan, onAdd, onClose }: { plan: BoardImportP
             {addWords}
           </button>
           {plan.here && (
-            <button type="button" className="settings-save" disabled={!usable} onClick={() => onAdd(name, true)}>
+            <button type="button" className="settings-save" disabled={!usable} onClick={() => onAdd(name, true, tags)}>
               {t('boards.import.addSwitch')}
             </button>
           )}
