@@ -59,4 +59,3 @@ crates/tempo-audio/tests/fixtures/rigctld/** -text
 *.ico     binary
 *.icns    binary
 *.onnx    binary
-*.woff2   binary
