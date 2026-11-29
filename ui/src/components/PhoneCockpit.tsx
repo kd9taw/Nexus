@@ -3784,11 +3784,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
-      <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}`}>
+      <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}${framed && fdExchange ? ' radio-dock-keys-fd' : ''}`}>
         {fdExchange && (
           <span
             className="ph-fd-give"
-            title="Field Day exchange — read this to the station you're working (your class + section)."
+            title={`Field Day exchange — read this to the station you're working (your class + section): ${fdExchange}`}
           >
             <span className="ph-fd-give-lbl">Give</span>
             <span className="ph-fd-give-exch mono">{fdExchange}</span>
