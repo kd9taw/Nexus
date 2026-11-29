@@ -82,7 +82,8 @@ const CALLS = ['W1AW', 'TN8GD', 'KC4WQ', 'NM3B', 'K0PT', 'KB2DJJ', 'KM7CAB', LON
 const STATIONS = CALLS.map((call, i) => ({ call, grid: 'EM28', snr: 10 - i, lastHeardSlot: 100, heardCount: 1, presence: 'heard', worked: false,
   freqHz: 600 + i * 100, calling: null, country: 'United States' }))
 
-const ROSTER = `[...document.querySelectorAll('main.operate-cockpit .operate-roster')].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0)`
+// FT stands in its board frame since the redesign (main.board-frame[data-frame=ft]); the roster is a widget there.
+const ROSTER = `[...document.querySelectorAll('main.board-frame[data-frame=ft] .operate-roster')].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0)`
 /** The grid's top from the roster's own top and in the window, the bar's lines, Spot's label and the roster's width. */
 const MEASURE = `(() => {
   const r = ${ROSTER}

@@ -109,7 +109,14 @@ const SIZES = [
   ...[...SAFETY_CORE, UWQHD].map((s) => [s, '100']),
 ]
 const ALL_VIEWS = [['Phone', 'phone', '.ph-ptt'], ['CW', 'cw', '.cw-send-btn']]
-/** RADIOFRAME_VIEWS=Phone and RADIOFRAME_SIZES=0,5 (indices into SIZES) narrow a run; the controls always run. */
+/** RADIOFRAME_VIEWS=Phone and RADIOFRAME_SIZES=0,5 (indices into SIZES) narrow a run; the controls always run.
+ *  THE PROBE IS REGISTERED AS FOUR (scripts/browser-probe), each inside one CI shard's time for a probe (whole, it took
+ *  1061-1409 s): RADIOFRAME_PART=scroll (`radioframe`) is checks (a), (b), (d) and (c) at SIZES, then (f) and the scroll
+ *  and Tab controls; =matrix (`radioframematrix`) is (c) at the rest of the screen matrix; =stage with
+ *  RADIOFRAME_VIEWS=Phone or CW (`radioframestage`, `radioframestagecw`) is (e) on that screen. Each part runs the
+ *  controls of the checks it runs. Run with no variable set it is all of it, as before. */
+const PART = process.env.RADIOFRAME_PART ?? null
+const runs = (part) => PART == null || PART === part
 const VIEWS = process.env.RADIOFRAME_VIEWS ? ALL_VIEWS.filter(([n]) => process.env.RADIOFRAME_VIEWS.split(',').includes(n)) : ALL_VIEWS
 const RUN_SIZES = process.env.RADIOFRAME_SIZES ? process.env.RADIOFRAME_SIZES.split(',').map((i) => SIZES[Number(i)]) : SIZES
 
@@ -360,7 +367,7 @@ const TOGGLE_METERS = `(async () => {
 /** Press the global bar's Dashboard button. */
 const STAGE_OPEN = `(() => { const d = [...document.querySelectorAll('button')].find((x) => /dashboard/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.textContent || '')) && !x.closest('main')); if (d) d.click(); return !!d })()`
 try {
-  for (const [name, route, keySel] of VIEWS) {
+  for (const [name, route, keySel] of runs('scroll') ? VIEWS : []) {
     const keyName = route === 'phone' ? 'PTT' : 'Send'
     for (const entry of RUN_SIZES) {
       const at = `${name} ${entry[0].name ?? `${entry[0].w}×${entry[0].h}`} ${entry[1] ?? 'fit'}`
@@ -385,7 +392,7 @@ try {
   // unfolded at every matrix entry"), the screens the scroll checks above did not already open: Phone as it opens, Stop TX
   // and PTT whole and topmost, and the fold.
   const done = new Set(RUN_SIZES.map(([sz]) => sz.name))
-  for (const sz of process.env.RADIOFRAME_SIZES ? [] : MATRIX.filter((m) => !done.has(m.name))) {
+  for (const sz of process.env.RADIOFRAME_SIZES || !runs('matrix') ? [] : MATRIX.filter((m) => !done.has(m.name))) {
     const at = `Phone ${sz.name} 100`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'])
     if (!p.ok) {
@@ -405,7 +412,7 @@ try {
   // large TX meters pane ticked on too; the side column closed; the pane off again) Stop TX and the keep row's key
   // are at the same place (to 0.5 px), whole and topmost; with the column open the frame is narrower where the window
   // has room for it, the head is the same widgets in the same order and no head control is cut by its cell.
-  if (!process.env.RADIOFRAME_SIZES) {
+  if (!process.env.RADIOFRAME_SIZES && runs('stage')) {
     const STAGE_SIZES = [...MATRIX, UWQHD, UW1600, UW5K, offMatrix(1280, 720), offMatrix(1600, 900), offMatrix(1024, 768)]
     let narrowed = 0
     for (const [name, route, keySel] of VIEWS) {
@@ -459,13 +466,13 @@ try {
     return d ? [...d.querySelectorAll('.vk-label')].map((l) => ({ text: l.textContent.trim(), w: Math.round(l.getBoundingClientRect().width * 10) / 10, cut: l.scrollWidth > l.clientWidth,
       play: Math.round(l.closest('.vk-play').getBoundingClientRect().width * 10) / 10 })) : null
   })()`
-  let labelControl = false
+  let labelControl = !runs('scroll')
   // [screen, the labels that must be whole (null: all), the narrowest Play allowed (px), a planted fault]
   // …and the same during a contest (the last field: a running contest pushed in the snapshot), when those keys are used
   // most: the exchange the dock's keys showed narrowed the keyer until every label was cut at 1366×768.
   const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null, false], [FHD, null, 97, null, false], [FLOOR, ['CQ', '73'], 60, null, true], [FHD, null, 97, null, true],
     [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { max-width: 50% !important }', false]]
-  for (const [sz, whole, minPlay, css, contest] of LABEL_CASES) {
+  for (const [sz, whole, minPlay, css, contest] of runs('scroll') ? LABEL_CASES : []) {
     const at = `Phone ${sz.name} 100${contest ? ' during a contest' : ''}${css ? ' (CONTROL: the slots squeezed)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES)
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
@@ -486,7 +493,7 @@ try {
     console.log(`radioframe: ${at}: keyer labels ${line}`)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
+  if (runs('scroll')) console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
   if (!labelControl) reds.push('the keyer slots squeezed cut neither CQ nor 73, or narrowed no Play: check (f) cannot fail')
   // (g) THE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both showing, at
   // the floor screen and Full HD, every slot's Play is whole inside the keyer's cell and the window, the topmost thing at
@@ -1033,7 +1040,7 @@ try {
   if (!esmControl) reds.push('the ESM plate given no room was found fine: check (i) cannot fail')
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
-  for (const [what, css, wants] of [
+  for (const [what, css, wants] of !runs('scroll') ? [] : [
     ['the strip not parked', '.cockpit-txstrip { position: static !important }', /Stop TX/],
     ['a box over the whole dock', ".cockpit-txdock { position: relative } .cockpit-txdock::after { content: ''; position: absolute; inset: 0; z-index: 99 }", /never whole and topmost/],
   ]) {
@@ -1047,7 +1054,7 @@ try {
   // …and the frame's two guards of a Tab stop taken away, the scroll padding and the strip's reveal: a Tab stop must end
   // under a parked surface. The reveal listens for focusin on the frame, so a focusin stopped at the window never
   // reaches it. The padding alone is the documented case (see the header): printed, not counted.
-  for (const [what, cutReveal] of [["the frame's scroll padding and the strip's Tab reveal taken away", true], ["the frame's scroll padding alone taken away (the reveal stands in; not counted)", false]]) {
+  for (const [what, cutReveal] of !runs('scroll') ? [] : [["the frame's scroll padding and the strip's Tab reveal taken away", true], ["the frame's scroll padding alone taken away (the reveal stands in; not counted)", false]]) {
     const p = await openPage('cw', '.cw-send-btn', SIZES[0], '.board-frame { scroll-padding: 0 !important }')
     if (p.ok && cutReveal) await p.evaluate(`(() => { window.addEventListener('focusin', (e) => e.stopPropagation(), true); return 1 })()`)
     const hidden = p.ok ? await tabWalk(p) : []
@@ -1056,6 +1063,8 @@ try {
     await p.close()
   }
   reachControl = caught.every(Boolean)
+  // A part that runs no Phone fold has no fold control to run (the scroll part and the matrix part each run it).
+  if (!runs('scroll') && !runs('matrix')) foldControl = true
 } finally {
   await browser.close?.()
   await server.close()
@@ -1067,5 +1076,5 @@ if (!foldControl) console.log('radioframe: CONTROL NOT CAUGHT: the keyer below P
 if (!reachControl) console.log('radioframe: CONTROL NOT CAUGHT: a planted fault in the strip or the dock was found fine, so checks (a) and (b) cannot fail')
 if (!stageControl) console.log('radioframe: CONTROL NOT CAUGHT: the width class a step down moved nothing, so check (e) cannot fail')
 const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl ? 1 : 0
-console.log(`radioframe: ${exit === 0 ? 'PASS' : 'FAIL'} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
+console.log(`radioframe: ${exit === 0 ? "PASS" : "FAIL"}${PART ? ` (part ${PART})` : ""} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
 process.exit(exit)

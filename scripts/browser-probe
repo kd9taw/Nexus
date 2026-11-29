@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -333,7 +333,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         to. A content-width TX On/Off, an ATU drawn only with a tuner, the fold taken away and the
                         strip left in its place in a folded frame must each be caught (controls)
                         (ui/probe/ftdock-probe.mjs; it builds nothing)
-  --desktop radioframe  Phone and CW in their board frames in the real app, at digishell's small windows, the
+  --desktop radioframematrix   the same probe's voice-keyer fold check at every other screen-matrix entry (Phone)
+  --desktop radioframestage    the same probe's check that neither the Dashboard opening nor the large TX meters pane
+                        moves Stop TX or PTT, at every matrix entry, the ultra-wides and three windows between (Phone)
+  --desktop radioframestagecw  the same, on CW (Stop TX and Send)
+  --desktop radioframe  (run as four: this one is the windows below; see radioframematrix, radioframestage and
+                        radioframestagecw) Phone and CW in their board frames in the real app, at digishell's small windows, the
                         safety screens and 3440×1440: at seven scroll positions Stop TX and PTT (Phone) or Send
                         (CW) are whole and topmost; every strip and dock control can be scrolled to (the frame,
                         or its own scroller); a real Tab walk never leaves the focus under a parked surface;
@@ -539,14 +544,15 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide`
-# and `boardeditlangs` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
+# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide`,
+# `boardeditlangs`, `radioframematrix`, `radioframestage` and `radioframestagecw` are APPENDED, so no probe before them changed
+# shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
   callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage
-  headheight boardeditwide boardeditlangs)
+  headheight boardeditwide boardeditlangs radioframematrix radioframestage radioframestagecw)
 
 SCENARIO='stream'
 SHARD=''
@@ -662,7 +668,13 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = alarmcell ] && exec node "$ROOT/ui/probe/alarmcell-probe.mjs"
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"
   [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
-  [ "$DESKTOP" = radioframe ] && exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  # ONE PROBE FILE, FOUR RUNS: all of it at once (1061-1409 s) is past the shard's cap for one probe, so it runs by part:
+  # the scroll, reach, Tab and fold checks at its windows with the keyer labels and their controls; the fold at the rest
+  # of the screen matrix; the Dashboard and meters-pane check, one screen a run.
+  [ "$DESKTOP" = radioframe ] && RADIOFRAME_PART=scroll exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = radioframematrix ] && RADIOFRAME_PART=matrix exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = radioframestage ] && RADIOFRAME_PART=stage RADIOFRAME_VIEWS=Phone exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = radioframestagecw ] && RADIOFRAME_PART=stage RADIOFRAME_VIEWS=CW exec node "$ROOT/ui/probe/radioframe-probe.mjs"
   [ "$DESKTOP" = seamdrag ] && exec node "$ROOT/ui/probe/seamdrag-probe.mjs"
   [ "$DESKTOP" = rosterdbl ] && exec node "$ROOT/ui/probe/rosterdbl-probe.mjs"
   [ "$DESKTOP" = tempotall ] && exec node "$ROOT/ui/probe/tempotall-probe.mjs"

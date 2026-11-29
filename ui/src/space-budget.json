@@ -26,8 +26,8 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 57.4,
-          "unalloc": 2.2,
+          "content": 54.9,
+          "unalloc": 4.7,
           "top": 141,
           "bottom": 89,
           "strips": {
@@ -9576,6 +9576,22 @@
       "from": 0,
       "to": 16,
       "reason": "With S0 merged, a 1366×768 window draws Phone at 100 % instead of scaled down, so its chrome stands at its full size: the global bar 44 px (37 before), the second row 34 (29), the TX strip 40 (35), the chrome above 84 px (71) and below 74 (59), the unallocated share 8.6 % (6.1), and the band and mode buttons beside the dials end 16 px short of the row's foot; measured the same before the keyer change. Not from the voice keyer."
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "content",
+      "from": 57.4,
+      "to": 54.9,
+      "reason": "FT's one-line callsign card over the Call Roster holds its place with nobody picked (34 px at this size), so a row's first click no longer moves the roster under the pointer; the operator accepted the change on 2026-11-29. With nobody picked the line is empty and counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "1366×768",
+      "field": "unalloc",
+      "from": 2.2,
+      "to": 4.7,
+      "reason": "FT's one-line callsign card over the Call Roster holds its place with nobody picked (34 px at this size), so a row's first click no longer moves the roster under the pointer; the operator accepted the change on 2026-11-29. With nobody picked the line is empty and counts as unallocated."
     }
   ]
 }

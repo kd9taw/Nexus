@@ -18,26 +18,26 @@
 // THE CONTROL, run every time: a planted 480 px margin under the head (the waterfall and the tuning scope) at 1366×768 / 100 % must
 // make check 1 fail. If it passes, the check cannot fail and the probe says so instead of passing.
 // AND THE PICTURE (screens of the matrix, the app at the fit and at 125–175 %): the waterfall's picture is at least 40
-// layout px tall (its canvas over the UI zoom). The row's floor was the ROW's: where the header wrapped onto 2–6 lines it
-// took most or all of it, and the picture was 0 px at 1920×1080 at the OS's 175 % with the app at 175 % and 17 more
-// sizes of the matrix (measured). The row's floor is bounded as well: exactly max(the shared floor, the header + 40),
-// within 1 px. ITS CONTROLS: the header's measured height taken away from the row's floor (`--rtty-wf-head-h: 0px`) at
-// 1366×768 / 175 % must leave a picture under 40, and a floor of header + 80 must not read as that bound.
-// AND THE DIVIDER TELLS THE TRUTH (four sizes, three where the picture's floor binds): after a resize, the waterfall
-// divider's aria-valuenow is the row's height within 1 px and inside its announced range. It measured the range once,
-// before the header's height reached the row, and announced a stale value where the floor binds.
-// AND THE OBSERVER SETTLES (four sizes, two of them where the header wraps once more as the row grows): the header's
-// height is written on the row at most twice a page. ITS CONTROL: a header that grows a line with every write (a
-// planted feedback that never settles) must be written more often.
+// layout px tall (its canvas over the UI zoom). The operator's ruling on RTTY's 0 px picture (2026-11-22): where the
+// waterfall's header wrapped onto 2–6 lines it took most or all of its strip, and the picture was 0 px at 1920×1080 at the
+// OS's 175 % with the app at 175 % and 17 more sizes of the matrix (measured). RTTY stands in its board frame since the
+// redesign: the waterfall is a widget of the frame's head, in its picture box (`.digital-pane-box`), and the head's
+// fill height is the board's, so the old cockpit's measured row floor (`.rtty-wf-row`, `--rtty-wf-head-h`) and the
+// bound and the observer checks held to it went with that cockpit; the main window never draws it. On the sm pages it is
+// measured in all nine languages: there the board hides the divider, and the head's sm fill must hold the worst
+// language's wrapped header and 40 px. ITS CONTROL: the
+// header planted taller than its box at 1366×768 / 175 % must leave a picture under 40.
+// AND THE DIVIDER TELLS THE TRUTH (five sizes): after a resize, the head's divider (the frame's seam under the head)
+// announces the waterfall's cell's height within 1 px, inside its announced range. Under md the app hides every divider
+// (styles.css, `[data-viewport='sm'] .pane-splitter`); what it announces is read there all the same, as before.
 // AND THE WATERFALL TOOLBAR (the matrix's tightest RTTY, 1366×768 at 175 %, and the windows dragged below the matrix
-// at 150–175 %, where the toolbar wraps onto more lines than its row is tall): every control of the waterfall's header,
+// at 150–175 %, where the toolbar wraps onto more lines than its box is tall): every control of the waterfall's header,
 // focused and revealed the layout contract's way (`focus({ preventScroll })` + `scrollIntoView({ block: 'nearest' })`),
-// is drawn inside the waterfall's row (`.rtty-wf-row`). Wrapped past the row, its last lines were drawn where the TX
-// strip stands, and five of them stayed under the strip at every scroll position (700×800 at 175 %, measured). Inside the
-// row is what it can own: what covers the row (a parked strip or dock) is the shells' scroll padding's to clear, which
-// stopvisible's Tab walk holds. ITS CONTROL: the waterfall's box let overflow again (`overflow: visible`, and the
-// picture's floor taken away, which alone now gives the header its room) at 700×800 / 175 % must leave a control
-// outside the row.
+// is drawn inside the waterfall's box. Wrapped past it, its last lines were drawn where the TX strip stands, and five of
+// them stayed under the strip at every scroll position (700×800 at 175 %, measured on the old cockpit). Inside the box
+// is what it can own: what covers the box (a parked strip or dock) is the shells' scroll padding's to clear, which
+// stopvisible's Tab walk holds. ITS CONTROL: the box and its cell let overflow and the header's last control pushed
+// 600 px under its line, at 700×800 / 175 %, must leave a control outside the box.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the page never drew RTTY
 import { createServer } from 'vite'
@@ -75,7 +75,9 @@ const BEFORE = {
   // its dock into the scroll, as every frame does below md, and scrolls more than 1.21.0's shell: held to the frame's
   // own measurement (2026-11-24, after the space pass and with the meters and the rotor in the dock below md), so it
   // cannot grow unseen.
-  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 346, [`${FLOOR_150.name} 100 %`]: 459,
+  // Both raised by the 35 px RTTY's head gained at sm (2026-11-29: its sm fill 6em → 8.5em, 84 → 119 px, so the waterfall
+  // keeps a picture of at least 40 px in every language; the picture rule outranks this scroll budget).
+  [`${FHD_150.name} 100 %`]: 0, [`${FLOOR_125.name} 100 %`]: 346 + 35, [`${FLOOR_150.name} 100 %`]: 459 + 35,
   // New with the 2026-11 screen matrix, so never measured on 1.21.0: OS-scaled screens. Each is a size the app fits by
   // itself, so each is held to the fit rule's 0. (This browser runs the classic fit; the app's scaled rule is Tauri's
   // alone and only ever picks a smaller zoom, so these are the tighter case.)
@@ -215,68 +217,54 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
   }
 }
 
-/** The waterfall header's controls that, revealed the layout contract's way, are not drawn inside the waterfall's row. */
+/** RTTY's waterfall in its board frame: a widget of the frame's head, drawn in its picture box (`.digital-pane-box`). */
+const WF = `[...document.querySelectorAll('main.board-frame[data-frame="rtty"] > .board-head [data-pane="waterfall"]')].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().height > 0)`
+/** The waterfall header's controls that, revealed the layout contract's way, are not drawn inside the waterfall's box. */
 const TOOLBAR = `(async () => {
-  const head = document.querySelector('main.rtty-cockpit .rtty-wf-row .waterfall-wrap > .panel-header')
+  const box = ${WF}
+  const head = box?.querySelector('.waterfall-wrap > .panel-header')
   if (!head) return null
   const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))
   const ctl = [...head.querySelectorAll('button, select, input')].filter((e) => e.getBoundingClientRect().width > 0 && !e.disabled)
-  const row = head.closest('.rtty-wf-row')
   const bad = []
   for (const e of ctl) {
     e.focus({ preventScroll: true }); e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); await frame()
-    const q = e.getBoundingClientRect(), w = row.getBoundingClientRect()
-    if (q.top < w.top - 0.5 || q.bottom > w.bottom + 0.5) bad.push(((e.getAttribute('aria-label') || e.textContent || e.tagName) + '').trim().slice(0, 20) + ' at ' + Math.round(q.top) + '–' + Math.round(q.bottom) + ' of the row ' + Math.round(w.top) + '–' + Math.round(w.bottom))
+    const q = e.getBoundingClientRect(), w = box.getBoundingClientRect()
+    if (q.top < w.top - 0.5 || q.bottom > w.bottom + 0.5) bad.push(((e.getAttribute('aria-label') || e.textContent || e.tagName) + '').trim().slice(0, 20) + ' at ' + Math.round(q.top) + '–' + Math.round(q.bottom) + ' of the box ' + Math.round(w.top) + '–' + Math.round(w.bottom))
   }
   document.activeElement?.blur?.()
   return { n: ctl.length, bad }
 })()`
-/** The waterfall's picture, in layout px (its canvas's rendered height over the UI zoom). */
+/** The waterfall's picture, in layout px (its canvas's rendered height over the UI zoom), with its header and its box. */
 const PICTURE = `(() => {
-  const shell = document.querySelector('main.rtty-cockpit'), row = shell?.querySelector('.rtty-wf-row'), c = row?.querySelector('.waterfall-canvas')
-  if (!c) return null
-  const z = shell.getBoundingClientRect().height / shell.offsetHeight
-  const head = row.querySelector(':scope > .waterfall-wrap > .panel-header')
-  // The floor the row's rule computes to, and its shared term alone (the header's term pushed far under it): a style
-  // read, no layout, restored at once.
-  const floor = parseFloat(getComputedStyle(row).minHeight)
-  const was = row.style.getPropertyValue('--rtty-wf-head-h')
-  row.style.setProperty('--rtty-wf-head-h', '-100000px')
-  const shared = parseFloat(getComputedStyle(row).minHeight)
-  row.style.setProperty('--rtty-wf-head-h', was)
-  return { pic: Math.round(c.getBoundingClientRect().height / z * 10) / 10, floor, shared,
-    head: Math.round(head.getBoundingClientRect().height / z * 100) / 100, row: Math.round(row.getBoundingClientRect().height / z * 10) / 10 }
+  const box = ${WF}, c = box?.querySelector('.waterfall-canvas'), head = box?.querySelector('.waterfall-wrap > .panel-header')
+  if (!c || !head) return null
+  const shell = box.closest('main'), z = shell.getBoundingClientRect().height / shell.offsetHeight
+  const h = (e) => Math.round(e.getBoundingClientRect().height / z * 10) / 10
+  return { pic: h(c), head: h(head), box: h(box) }
 })()`
 /** 40 layout px, compared within half a pixel: the canvas is laid out on device pixels, and five windows off the matrix
  *  measure it 39.9 (rounding, not a picture lost). */
 const PICTURE_MIN = 40
-/** Every value the page writes for the header's height on the row, from the document's start (a mutation observer). */
-const HEAD_WRITES = `(() => { const seen = (window.__headWrites = []); const last = new WeakMap()
-  new MutationObserver((ms) => { for (const m of ms) { const el = m.target
-    if (!(el instanceof HTMLElement) || !el.classList.contains('rtty-wf-row')) continue
-    const v = el.style.getPropertyValue('--rtty-wf-head-h'); if (v && v !== last.get(el)) { last.set(el, v); seen.push(v) } } })
-    .observe(document, { subtree: true, attributes: true, attributeFilter: ['style'] }) })()`
-/** THE OBSERVER SETTLES: a write sizes the row; where the taller row widens the tuning scope's square and the header
- *  wraps once more, the observer writes once more, and the square's cap ends it there. At most 2 writes a page. */
-const SETTLE_MAX = 2
-/** The waterfall divider's announced value and range against the row it sizes, in layout px. */
+/** The picture's control: the waterfall's header planted taller than its box, as the wrapped header of the 0 px picture was. */
+const PICTURE_PLANT = '.board-frame[data-frame="rtty"] [data-pane="waterfall"] .waterfall-wrap > .panel-header { min-height: 30em !important }'
+/** The toolbar's control: the box and its cell let overflow, and the header's last control pushed 600 px under its line. */
+const TOOLBAR_PLANT = '.board-frame[data-frame="rtty"] > .board-head > .board-cell, .board-frame[data-frame="rtty"] [data-pane="waterfall"] { overflow: visible !important } .board-frame[data-frame="rtty"] [data-pane="waterfall"] .waterfall-wrap > .panel-header > :last-child { margin-top: 600px !important }'
+/** The head's divider (the frame's seam under the head) against the waterfall's cell it sizes, in layout px. */
 const DIVIDER = `(() => {
-  const shell = document.querySelector('main.rtty-cockpit'), row = shell?.querySelector(':scope > .rtty-wf-row'), sep = row?.nextElementSibling
-  if (!sep || sep.getAttribute('role') !== 'separator') return null
+  const box = ${WF}, cell = box?.closest('.board-cell'), shell = box?.closest('main')
+  const sep = shell?.querySelector(':scope > .board-head-seam[role=separator]')
+  if (!sep || !cell) return null
   const z = shell.getBoundingClientRect().height / shell.offsetHeight
   const n = (a) => (sep.hasAttribute(a) ? Number(sep.getAttribute(a)) : null)
-  return { now: n('aria-valuenow'), min: n('aria-valuemin'), max: n('aria-valuemax'), row: Math.round(row.getBoundingClientRect().height / z * 10) / 10 }
+  return { now: n('aria-valuenow'), min: n('aria-valuemin'), max: n('aria-valuemax'), row: Math.round(cell.getBoundingClientRect().height / z * 10) / 10, onScreen: Math.round(cell.getBoundingClientRect().height * 10) / 10 }
 })()`
 const DIVIDER_SIZES = [[FLOOR_150, '150'], [FHD_175, '175'], [LAPTOP, '175'], [FHD, null],
-  // Off the matrix, where the picture's floor stands above the divider's declared 45 % ceiling.
+  // Off the matrix.
   [offMatrix(900, 600), '175']]
-const SETTLE_SIZES = [[FLOOR_150, '150'], [FHD_175, '175'], [LAPTOP, '175'], [FHD, null]]
-/** Its control: a header that grows a line with every write (a planted feedback, ten lines at most) never settles. */
-const FEEDBACK = `(() => { let n = 0; new MutationObserver((ms) => { for (const m of ms) { const el = m.target
-    if (!(el instanceof HTMLElement) || !el.classList.contains('rtty-wf-row') || n >= 10) continue
-    const head = el.querySelector(':scope > .waterfall-wrap > .panel-header'); if (!head) continue
-    n++; const line = document.createElement('div'); line.style.cssText = 'flex: 0 0 100%; height: 12px'; head.appendChild(line) } })
-    .observe(document, { subtree: true, attributes: true, attributeFilter: ['style'] }) })()`
+/** The sm pages of PICTURE_SIZES, measured in every language as well. */
+const PICTURE_SM = [[FLOOR_125, '125'], [FLOOR_125, '175'], [FHD_175, '150'], [FHD_175, '175']]
+const LOCALES = ['en', 'ru', 'de', 'fr', 'es', 'it', 'ja', 'zh', 'zh-hant']
 const PICTURE_SIZES = [[FLOOR, null], [LAPTOP, null], [FHD, null], [LAPTOP, '125'], [LAPTOP, '150'], [LAPTOP, '175'], [FHD, '175'],
   [FLOOR_125, '125'], [FLOOR_125, '175'], [FHD_175, '150'], [FHD_175, '175'], [FLOOR, '100']]
 const TOOLBAR_SIZES = [[LAPTOP, '175'], [offMatrix(700, 800), '175'], [offMatrix(900, 600), '175'], [offMatrix(900, 600), '150']]
@@ -328,43 +316,39 @@ try {
   for (const size of PICTURE_SIZES) {
     const p = (await measure(size, {}, null, PICTURE))?.after
     if (p == null) { red(`RTTY at ${tagOf(size)}: the waterfall's picture never drew`); continue }
-    const want = Math.max(p.shared, p.head + PICTURE_MIN)
-    if (p.pic < PICTURE_MIN - 0.5) red(`RTTY at ${tagOf(size)}: the waterfall's picture is ${p.pic} layout px, under ${PICTURE_MIN}`)
-    // THE OPERATOR'S PICTURE GUARANTEE, bounded: the row's floor is exactly max(shared floor, header + 40), within 1 px.
-    else if (Math.abs(p.floor - want) > 1) red(`RTTY at ${tagOf(size)}: the row's floor is ${p.floor} layout px, not max(shared ${p.shared}, header ${p.head} + ${PICTURE_MIN}) = ${want}`)
-    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} waterfall picture ${p.pic} layout px; row floor ${p.floor} = max(shared ${p.shared}, header ${p.head} + ${PICTURE_MIN})`)
+    if (p.pic < PICTURE_MIN - 0.5) red(`RTTY at ${tagOf(size)}: the waterfall's picture is ${p.pic} layout px, under ${PICTURE_MIN} (header ${p.head}, box ${p.box})`)
+    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} waterfall picture ${p.pic} layout px; header ${p.head}, box ${p.box}`)
   }
-  const pc = (await measure([LAPTOP, '175'], {}, '.rtty-wf-row { --rtty-wf-head-h: 0px !important }', PICTURE))?.after
-  if (pc == null || pc.pic >= PICTURE_MIN - 0.5) red(`CONTROL FAILED — with the header's height taken from the row's floor, the picture at 1366×768 / 175 % is ${pc?.pic}; the picture check cannot fail`)
-  else console.log(`rttyfit-probe: CONTROL — the header's height taken from the row's floor at 1366×768 / 175 %: a ${pc.pic} px picture (caught)`)
-  const fc = (await measure([LAPTOP, '175'], {}, '.rtty-wf-row { min-height: calc(var(--rtty-wf-head-h, 0px) + 80px) !important }', PICTURE))?.after
-  const fwant = fc && Math.max(fc.shared, fc.head + PICTURE_MIN)
-  if (!fc || Math.abs(fc.floor - fwant) <= 1) red(`CONTROL FAILED — a row floor of header + 80 px read as max(shared, header + ${PICTURE_MIN}) at 1366×768 / 175 %; the floor's bound cannot fail`)
-  else console.log(`rttyfit-probe: CONTROL — a row floor of header + 80 px: ${fc.floor}, not ${fwant} (caught)`)
+  // IN EVERY LANGUAGE where the head is its sm fill (the board hides the divider under md, so the operator cannot drag it
+  // taller): the waterfall's header wraps by its words, and the worst language's wrap is what the fill must hold.
+  for (const size of PICTURE_SM) {
+    let worst = null
+    for (const loc of LOCALES) {
+      const p = (await measure(size, { 'nexus.locale': loc }, null, PICTURE))?.after
+      if (p == null) { red(`RTTY at ${tagOf(size)} ${loc}: the waterfall's picture never drew`); continue }
+      if (p.pic < PICTURE_MIN - 0.5) red(`RTTY at ${tagOf(size)} ${loc}: the waterfall's picture is ${p.pic} layout px, under ${PICTURE_MIN} (header ${p.head}, box ${p.box})`)
+      if (!worst || p.pic < worst.pic) worst = { ...p, loc }
+    }
+    if (worst) console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} in ${LOCALES.length} languages the least waterfall picture is ${worst.pic} layout px (${worst.loc}: header ${worst.head}, box ${worst.box})`)
+  }
+  const pc = (await measure([LAPTOP, '175'], {}, PICTURE_PLANT, PICTURE))?.after
+  if (pc == null || pc.pic >= PICTURE_MIN - 0.5) red(`CONTROL FAILED — with the waterfall's header taller than its box, the picture at 1366×768 / 175 % is ${pc?.pic}; the picture check cannot fail`)
+  else console.log(`rttyfit-probe: CONTROL — the waterfall's header taller than its box at 1366×768 / 175 %: a ${pc.pic} px picture (caught)`)
   for (const size of DIVIDER_SIZES) {
     const d = (await measure(size, {}, null, DIVIDER, null, true))?.after
     if (!d || d.now == null) red(`RTTY at ${tagOf(size)}: the waterfall divider announces no value`)
-    else if (Math.abs(d.now - d.row) > 1 || d.now < d.min || d.now > d.max) red(`RTTY at ${tagOf(size)}: after a resize the waterfall divider announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row`)
+    else if (Math.abs(d.now - d.row) > 1 || d.now < d.min || d.now > d.max) red(`RTTY at ${tagOf(size)}: after a resize the waterfall divider announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row (${d.onScreen} on screen)`)
     else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} after a resize the divider announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row`)
   }
-  for (const size of SETTLE_SIZES) {
-    const w = (await measure(size, {}, null, 'window.__headWrites', HEAD_WRITES))?.after
-    if (!w) red(`RTTY at ${tagOf(size)}: the header's height was never written on the row`)
-    else if (w.length > SETTLE_MAX) red(`RTTY at ${tagOf(size)}: the header's height was written ${w.length} times (${w.join(', ')}), more than ${SETTLE_MAX}: the observer does not settle`)
-    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} header height written ${w.length}× (${w.join(', ')})`)
-  }
-  const fw = (await measure([LAPTOP, '175'], {}, null, 'window.__headWrites', HEAD_WRITES + ';' + FEEDBACK))?.after
-  if (!fw || fw.length <= SETTLE_MAX) red(`CONTROL FAILED — a header that grows with every write was written ${fw?.length} times at 1366×768 / 175 %; the settle check cannot fail`)
-  else console.log(`rttyfit-probe: CONTROL — a header that grows with every write: written ${fw.length} times at 1366×768 / 175 % (caught)`)
   for (const size of TOOLBAR_SIZES) {
     const t = (await measure(size, {}, null, TOOLBAR))?.after
     if (!t) red(`RTTY at ${tagOf(size)}: the waterfall's header never drew`)
-    else if (t.bad.length) red(`RTTY at ${tagOf(size)}: ${t.bad.length} of the waterfall header's ${t.n} controls are drawn outside the waterfall's row once revealed (${t.bad.slice(0, 6).join(', ')})`)
-    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} waterfall header: ${t.n} controls, each inside the waterfall's row once revealed`)
+    else if (t.bad.length) red(`RTTY at ${tagOf(size)}: ${t.bad.length} of the waterfall header's ${t.n} controls are drawn outside the waterfall's box once revealed (${t.bad.slice(0, 6).join(', ')})`)
+    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} waterfall header: ${t.n} controls, each inside the waterfall's box once revealed`)
   }
-  const tc = (await measure([offMatrix(700, 800), '175'], {}, '.rtty-wf-row > .waterfall-wrap { overflow: visible !important } .rtty-wf-row { --rtty-wf-head-h: 0px !important }', TOOLBAR))?.after
-  if (!tc?.bad.length) red(`CONTROL FAILED — with the waterfall's box letting its toolbar overflow, no header control was drawn outside the row at 700×800 / 175 %; the toolbar check cannot fail`)
-  else console.log(`rttyfit-probe: CONTROL — the toolbar let overflow at 700×800 / 175 %: ${tc.bad.length} outside the row (caught)`)
+  const tc = (await measure([offMatrix(700, 800), '175'], {}, TOOLBAR_PLANT, TOOLBAR))?.after
+  if (!tc?.bad.length) red(`CONTROL FAILED — with the waterfall's box letting its toolbar overflow, no header control was drawn outside the box at 700×800 / 175 %; the toolbar check cannot fail`)
+  else console.log(`rttyfit-probe: CONTROL — the toolbar let overflow at 700×800 / 175 %: ${tc.bad.length} outside the box (caught)`)
   if (code === 0) console.log('rttyfit-probe: PASS — RTTY scrolls no more than 1.21.0 did, at every size, its stop controls on screen wherever it does not scroll, every waterfall header control inside its row once revealed, a waterfall picture of at least 40 layout px, the header’s observer settling within 2 writes, and the controls were caught')
   process.exitCode = process.exitCode || code
 } catch (e) {

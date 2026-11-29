@@ -31,6 +31,7 @@ import { buildHighlightMap, OperateDecodes } from '../../../components/OperateDe
 import { DEFAULT_ROSTER_SORT, OperateRoster, type RosterSort } from '../../../components/OperateRoster'
 import { StationList, type StationFilter } from '../../../components/StationList'
 import { OperateRecall } from '../../../components/OperateRecall'
+import { recallCardClass } from '../../../components/RecallPanel'
 import { CallStatsFrame } from '../../../components/CallStatsPane'
 import { RecentQsosFrame } from '../../../components/RecentQsosPane'
 import { TxMetersPane } from '../../../components/TxMeters'
@@ -251,7 +252,15 @@ export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
   // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
   // whole self behind its ⤢; everywhere else it is whole.
   const line = instance.endsWith(`.${CARD_LINE_KEY}`)
-  if (!r || !radio || !log || !call) return null
+  if (!r || !radio || !log) return null
+  // The line holds its place with nobody picked: drawn only once a row's click picked a station, it pushed the roster
+  // under it down by its own height between the two clicks of a double-click (the rosterdbl probe).
+  if (!call)
+    return line ? (
+      <div className={`${recallCardClass(true, true, true)} recall-rail recall-line`} aria-hidden="true">
+        <div className="recall-head" />
+      </div>
+    ) : null
   const snap = {
     stations: r.stations,
     radio,
