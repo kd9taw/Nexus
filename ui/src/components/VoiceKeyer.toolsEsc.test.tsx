@@ -56,4 +56,35 @@ describe("a voice keyer slot's tools", () => {
     fireEvent.keyDown(record, { key: 'a' })
     expect(document.activeElement).toBe(record)
   })
+
+  // THE HANDLE IS A TOGGLE: the tools open on a click on ⋯ and on nothing the pointer merely passes over. Open, they reach
+  // over the next slot's Play, so a slide across the keyer that opened them put ✕ under the Play then clicked.
+  it('⋯ opens and closes them; hover does not; Esc, a press outside and the pointer leaving close them', async () => {
+    const view = render(<VoiceKeyer txEnabled keyed={false} voicePlaying={false} />)
+    await act(async () => {})
+    const slot = view.container.querySelectorAll('.vk-slot')[1] as HTMLElement
+    const tools = slot.querySelector('.vk-tools') as HTMLElement
+    const handle = tools.querySelector<HTMLButtonElement>('.vk-tools-handle')!
+    expect(handle.getAttribute('aria-label')).toBe('Record, import or clear F2')
+    const open = () => tools.classList.contains('open')
+    fireEvent.pointerEnter(tools)
+    fireEvent.pointerOver(handle)
+    expect(open(), 'pointing at the handle opens nothing').toBe(false)
+    fireEvent.click(handle)
+    expect(open()).toBe(true)
+    expect(handle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(handle)
+    expect(open(), 'a second click closes them').toBe(false)
+    fireEvent.click(handle)
+    fireEvent.keyDown(handle, { key: 'Escape' })
+    expect(open(), 'Esc closes them').toBe(false)
+    expect(document.activeElement).toBe(slot.querySelector('.vk-play'))
+    fireEvent.click(handle)
+    fireEvent.pointerDown(view.container.querySelectorAll('.vk-slot')[0].querySelector('.vk-play')!)
+    expect(open(), 'a press outside closes them').toBe(false)
+    fireEvent.click(handle)
+    fireEvent.pointerLeave(tools)
+    expect(open(), 'the pointer leaving closes them').toBe(false)
+    expect(playVoiceMessage).not.toHaveBeenCalled()
+  })
 })

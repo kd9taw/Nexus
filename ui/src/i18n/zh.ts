@@ -7439,6 +7439,7 @@ export const ZH: PartialCatalog = {
   "phone.keyer.slot.unnamed": "槽位 {{slot}}",
   "phone.keyer.slot.state.record": "录制",
   "phone.keyer.import.title": "导入 .wav 文件",
+  "phone.keyer.slot.tools.title": "录音、导入或清除：F{{slot}}",
   "phone.keyer.clear.title": "清除该录音",
   "phone.keyer.empty": "F{{slot}} 还没有录音 — 请录制或导入",
   "phone.keyer.busyRecording": "请先完成录音",

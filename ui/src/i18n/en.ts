@@ -14886,6 +14886,8 @@ export const EN = {
   'phone.keyer.slot.unnamed': 'Slot {{slot}}',
   'phone.keyer.slot.state.record': 'record',
   'phone.keyer.import.title': 'Import a .wav file',
+  // The ⋯ handle that opens a slot's own tools in the Phone dock (record, import, clear).
+  'phone.keyer.slot.tools.title': 'Record, import or clear F{{slot}}',
   'phone.keyer.clear.title': 'Clear this recording',
   'phone.keyer.empty': 'F{{slot}} has no recording yet — record or import one',
   'phone.keyer.busyRecording': 'Finish the recording first',

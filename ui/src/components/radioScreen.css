@@ -559,11 +559,13 @@ button.rw-band {
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-state {
   display: none;
 }
-/* A slot's own tools (record, import, clear): folded to a handle (⋯) at the slot's right end, opened over the slot
-   beside it while the handle is pointed at or a tool holds the focus (Esc gives the focus to Play and folds them), and while the
+/* A slot's own tools (record, import, clear): folded to their handle (⋯, a toggle) at the slot's right end, opened
+   over the slot beside it by a click on the handle (VoiceKeyer `toolsOpen`) or the keyboard's focus, and while the
    slot records; so six slots stand in one row. Always in the tab order; ✕ keeps its Undo (features/voiceDelete).
-   Opened whenever the SLOT was pointed at, they covered Play: 96 px of tools over a 61 px Play at 1366×768 (98 px at
-   1920×1080), so a click on a recorded slot landed on ● ⤓ ✕, never on Play. */
+   NEVER BY HOVER: open, the tools reach over the next slot's Play, and opened by the pointer passing over (a slide
+   across the keyer) they put ✕ or ⤓ under the Play the operator then clicked. Opened whenever the slot was pointed
+   at, they covered Play itself (96 px of tools over a 61 px Play at 1366×768). The handle stays where it is when they
+   open and the tools stand to its left, ✕ farthest and ⤓ nearest (order is visual only: Tab goes ● ⤓ ✕ ⋯). */
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools {
   position: absolute;
   inset: 0 0 0 auto;
@@ -574,29 +576,29 @@ button.rw-band {
   overflow: hidden;
   border-radius: var(--radius-pill, var(--radius-sm));
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools::before {
-  content: '⋯';
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools-handle {
+  display: block;
   order: 1;
   flex: none;
   width: 14px;
-  text-align: center;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text-faint);
+  text-align: center;
 }
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools > .vk-tool {
   opacity: 0;
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools:hover, .vk-tools:focus-within, .vk-slot.rec .vk-tools) {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools > .vk-tool:nth-child(3) {
+  order: -1;
+}
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-tools:has(:focus-visible), .vk-slot.rec .vk-tools) {
   max-width: none;
   padding: 0 4px;
   background: var(--bg-elev-2);
 }
-/* Open, the tools stand LEFT of the handle, which stays where it was and is no button: the click that opened them lands
-   on nothing. ✕ farthest from it, ⤓ (a file chooser a stray click can cancel) nearest. They opened right-anchored with
-   ✕ last, so one click on ⋯ cleared the slot. (Order is visual only: Tab still goes ● ⤓ ✕.) */
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools > .vk-tool:nth-child(3) {
-  order: -1;
-}
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools:hover, .vk-tools:focus-within, .vk-slot.rec .vk-tools) > .vk-tool {
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-tools:has(:focus-visible), .vk-slot.rec .vk-tools) > .vk-tool {
   opacity: 1;
 }
 

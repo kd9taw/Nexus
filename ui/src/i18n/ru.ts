@@ -7945,6 +7945,7 @@ export const RU: PartialCatalog = {
   "phone.keyer.slot.unnamed": "Слот {{slot}}",
   "phone.keyer.slot.state.record": "запись",
   "phone.keyer.import.title": "Импортировать файл .wav",
+  "phone.keyer.slot.tools.title": "Записать, импортировать или стереть: F{{slot}}",
   "phone.keyer.clear.title": "Очистить эту запись",
   "phone.keyer.empty": "У F{{slot}} ещё нет записи — запишите или импортируйте её",
   "phone.keyer.busyRecording": "Сначала закончите запись",

@@ -14003,6 +14003,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   display: flex;
   gap: var(--space-1);
 }
+/* The tools' ⋯ toggle is the Phone dock's (radioScreen.css); here the tools stand open beside Play. */
+.vk-tools-handle {
+  display: none;
+}
 .vk-tool {
   padding: 2px var(--space-2);
   font-size: calc(12px * var(--text-scale));

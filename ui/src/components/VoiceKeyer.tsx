@@ -171,6 +171,19 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   // THE FLEX DAX NOTE: raised by a message the engine TOOK (a refused one played nothing), never
   // before the send, and shown until dismissed. The prop is read through a ref: Enter Sends
   // Message's player resolves after a render that may have changed it.
+  // THE SLOT WHOSE TOOLS ARE OPEN in the Phone dock's row (radioScreen.css): opened only by a click on its ⋯ handle (or
+  // the keyboard's focus, in CSS), never by the pointer passing over: open, the tools stand over Play, this slot's and
+  // the next one's, and a slide across the keyer that opened them put ✕ under the Play the operator was reaching for.
+  // Closed by the handle again, Esc, a press outside them, or the pointer leaving them.
+  const [toolsOpen, setToolsOpen] = useState<number | null>(null)
+  useEffect(() => {
+    if (toolsOpen === null) return
+    const outside = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.vk-tools.open')) setToolsOpen(null)
+    }
+    document.addEventListener('pointerdown', outside, true)
+    return () => document.removeEventListener('pointerdown', outside, true)
+  }, [toolsOpen])
   const [daxNote, setDaxNote] = useState(false)
   const flexDaxNoteRef = useRef(flexDaxNote)
   flexDaxNoteRef.current = flexDaxNote
@@ -452,12 +465,14 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
           const hasFile = !!m.file
           return (
             <div key={m.slot} className={`vk-slot${hasFile ? ' has' : ''}${isRec ? ' rec' : ''}`}>
-              {/* Esc closes the tools in the dock's row (they open with the focus): the focus goes to the
-                  slot's Play. The window's Esc stop still runs. */}
+              {/* Esc closes the tools in the dock's row (they open with the keyboard's focus or the handle): the
+                  focus goes to the slot's Play. The window's Esc stop still runs. */}
               <div
-                className="vk-tools"
+                className={`vk-tools${toolsOpen === m.slot ? ' open' : ''}`}
+                onPointerLeave={() => setToolsOpen((o) => (o === m.slot ? null : o))}
                 onKeyDown={(e) => {
                   if (e.key !== 'Escape') return
+                  setToolsOpen(null)
                   e.currentTarget.parentElement
                     ?.querySelector<HTMLButtonElement>('.vk-play')
                     ?.focus({ preventScroll: true })
@@ -514,6 +529,18 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
                     e.target.value = '' // allow re-importing the same file
                   }}
                 />
+                {/* The handle (drawn in the Phone dock's row only): a toggle, at the tools' right end, where it
+                    stays when they open, so the click that opened them lands on nothing. */}
+                <button
+                  type="button"
+                  className="vk-tools-handle"
+                  aria-expanded={toolsOpen === m.slot}
+                  aria-label={t('phone.keyer.slot.tools.title', { slot: m.slot })}
+                  title={t('phone.keyer.slot.tools.title', { slot: m.slot })}
+                  onClick={() => setToolsOpen((o) => (o === m.slot ? null : m.slot))}
+                >
+                  ⋯
+                </button>
               </div>
               <button
                 type="button"

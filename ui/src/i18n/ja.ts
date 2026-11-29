@@ -9485,6 +9485,7 @@ export const JA: PartialCatalog = {
   "phone.keyer.slot.unnamed": "スロット{{slot}}",
   "phone.keyer.slot.state.record": "録音",
   "phone.keyer.import.title": ".wavファイルをインポート",
+  "phone.keyer.slot.tools.title": "録音・インポート・消去: F{{slot}}",
   "phone.keyer.clear.title": "この録音をクリア",
   "phone.keyer.empty": "F{{slot}}にはまだ録音がありません — 録音するかインポートしてください",
   "phone.keyer.busyRecording": "先に録音を終了してください",

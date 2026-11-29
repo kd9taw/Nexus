@@ -5718,6 +5718,7 @@ export const FR: PartialCatalog = {
   "phone.keyer.hint": "cliquez sur une mémoire ou appuyez sur sa touche F pour envoyer · Échap arrête",
   "phone.keyer.hint.mac": "cliquez sur une mémoire ou appuyez sur Fn avec sa touche F pour envoyer · Échap arrête",
   "phone.keyer.import.title": "Importer un fichier .wav",
+  "phone.keyer.slot.tools.title": "Enregistrer, importer ou effacer : F{{slot}}",
   "phone.keyer.importFailed": "Impossible d'importer le WAV",
   "phone.keyer.imported": "F{{slot}} importé ({{label}})",
   "phone.keyer.playFailed": "Impossible de jouer F{{slot}}",

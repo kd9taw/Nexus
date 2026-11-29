@@ -8750,6 +8750,7 @@ export const DE: PartialCatalog = {
   "phone.keyer.slot.unnamed": "Slot {{slot}}",
   "phone.keyer.slot.state.record": "aufnehmen",
   "phone.keyer.import.title": "Eine .wav-Datei importieren",
+  "phone.keyer.slot.tools.title": "Aufnehmen, importieren oder löschen: F{{slot}}",
   "phone.keyer.clear.title": "Diese Aufnahme löschen",
   "phone.keyer.empty": "F{{slot}} hat noch keine Aufnahme — aufnehmen oder importieren",
   "phone.keyer.busyRecording": "Erst die Aufnahme beenden",
