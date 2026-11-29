@@ -65,6 +65,7 @@ import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
 import { isOperatingFrame } from '../features/boards/frames'
 import { BoardEditBar } from '../components/BoardEditBar'
+import { useBoardOffer } from '../components/BoardOffer'
 import { mountBoardEditBar, useBoardEditSession } from '../components/boardEditSession'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
@@ -930,6 +931,9 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const editSession = useBoardEditSession()
   // …or the board of the section this row belongs to (Satellites), which has no bar of its own.
   const editing = editSession != null && (isOperatingFrame(editSession.frame) || (c != null && editSession.place === `section-${c.view}`))
+  // THE ACTIVITY OFFER stands in the same place (components/BoardOffer): one line, once, when an activity starts and a
+  // board of this screen carries its tag. Never while a board is edited, and never where there is no row.
+  const offer = useBoardOffer(hasRow && c ? c.view : '')
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c
@@ -950,7 +954,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>
-      <SectionNav over={editing ? <BoardEditBar /> : undefined} />
+      <SectionNav over={editing ? <BoardEditBar /> : (offer ?? undefined)} />
 
       <div className="shell-tools" data-fit-content="" role="group" aria-label={t('frame.tools.aria')}>
         {/* THE GEAR: Settings at this screen's own settings (settings/gear.ts), first in the tools and

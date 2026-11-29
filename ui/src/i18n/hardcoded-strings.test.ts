@@ -263,6 +263,7 @@ const MIGRATED = [
   'components/AwardProgressPane.tsx',
   'components/BoardImportDialog.tsx',
   'components/BoardTagPicker.tsx',
+  'components/BoardOffer.tsx',
   'components/CallStatsPane.tsx',
   'components/RecentQsosPane.tsx',
   'components/AwardsJourney.tsx',

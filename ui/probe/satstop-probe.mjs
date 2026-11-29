@@ -22,7 +22,8 @@
 // table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
 // and with each dialog and menu the screen can open (the import dialog, the rename dialog, Satellites' own arm
 // confirm, and every control on the page that opens a menu) one real click on it stops the track once, asks for the
-// station's halt zero times, and leaves a dialog open (it is a stop control: the stop layer mirrors it); the section's own table has no edit cap and nothing in it is
+// station's halt zero times, and leaves a dialog open (it is a stop control: the stop layer mirrors it); and with the
+// activity offer in the second row (which may not make the row taller or take the keyboard) and after its Switch; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -105,6 +106,7 @@ let topRows = 0
 let toastRows = 0
 let dialogRows = 0
 let haltRows = 0
+let offerRows = 0
 const overlays = new Set()
 const skipped = new Set()
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
@@ -292,6 +294,33 @@ try {
             const after = await p.evaluate('globalThis.__satStops ?? 0')
             const haltsAfter = await haltsNow()
             if (haltsAfter !== haltsBefore) { failed++; lines.push(`RED  ${size.name} ${loc}  a press of the ■ stop asked for the station's halt ${haltsAfter - haltsBefore} times: it stops the track and nothing else`) } else haltRows++
+            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after its press`) }
+            // THE ACTIVITY OFFER, in this screen's second row: a second board of Satellites' own, tagged for a
+            // satellite pass, and a pass that then starts. The line stands in the row without making it taller (the row
+            // is over the screen: a taller row pushes everything down), takes no keyboard, leaves the ■ stop where it
+            // was and on top, and a real click on its Switch shows that board, the table and the stop still on it.
+            // (Out of edit mode first: while a board is edited the edit bar stands in that place, never the offer.)
+            await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => { m.leaveBoardEdit(); return 1 })`)
+            await sleep(400)
+            const rowH = () => p.evaluate(`Math.round(document.querySelector('.shell-row')?.getBoundingClientRect().height ?? -1)`)
+            const h0 = await rowH()
+            const offered = await p.evaluate(`Promise.all([import('/src/features/widgets/boardHost.ts'), import('/src/features/boards/boardLibrary.ts'), import('/src/features/boards/activityOffer.ts')]).then(([h, lib, off]) => { const shown = (h.boardLibraryState().library.homes['section-sats']?.boards ?? [])[0]; if (!shown) return null; let id = null; h.changeBoardLibrary((l) => { const made = lib.copyOf(l, 'section-sats', shown, 'Pass board', []); if (!made.ok) return null; id = made.board.id; const out = lib.setBoardTags(made.library, 'section-sats', id, ['satpass']); return out.ok ? out.library : null }); off.tellActivities({ contest: false, fieldday: false, activation: false, satpass: false }); off.tellActivities({ contest: false, fieldday: false, activation: false, satpass: true }); return id })`)
+            await sleep(500)
+            const line = await p.evaluate(`(() => { const l = document.querySelector('.shell-row .shell-offer'); if (!l) return null; const q = l.getBoundingClientRect(), r = document.querySelector('.shell-row').getBoundingClientRect(); return { words: l.textContent, inRow: q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5, focused: l.contains(document.activeElement) } })()`)
+            if (!offered || !line) { failed++; lines.push(`RED  ${size.name} ${loc}  no activity offer stood in the row (board ${offered}, line ${JSON.stringify(line)})`) }
+            else {
+              const h1 = await rowH()
+              if (h1 !== h0 || !line.inRow) { failed++; lines.push(`RED  ${size.name} ${loc}  the activity offer changed the row: ${h0} px high before, ${h1} with it; inside the row: ${line.inRow}`) }
+              if (line.focused) { failed++; lines.push(`RED  ${size.name} ${loc}  the activity offer took the keyboard`) }
+              await check('offer up')
+              const hit = await realClick(p, `document.querySelector('.shell-row .shell-offer-switch')`)
+              await sleep(600)
+              const shownNow = await p.evaluate(`document.querySelector('.section-board .board-canvas')?.getAttribute('data-board')`)
+              if (hit !== true) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer's Switch cannot be clicked: ${hit}`) }
+              else if (shownNow !== offered) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer's Switch did not show the offered board (shown "${shownNow}", offered "${offered}")`) }
+              else { await check('offer taken'); offerRows++ }
+              if (await p.evaluate(`!!document.querySelector('.shell-offer')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer is still up after Switch`) }
+            }
             if (after - before !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  in edit mode one press of the ■ stop stopped the track ${after - before} times`) }
             else editRows++
           }
@@ -318,6 +347,7 @@ console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} s
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
 console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times with one open: ${[...overlays].sort().join(' · ')}`)
 if (skipped.size) console.log(`menus not pressed at some sizes, their control being off screen until the board is scrolled: ${[...skipped].sort().join(' · ')}`)
+if (offerRows === 0) { failed++; console.log('RED the case is vacuous: no activity offer was shown and taken') }
 if (haltRows === 0) { failed++; console.log('RED the case is vacuous: no press of the ■ stop was checked for a halt') }
 if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a dialog open') }
 if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }

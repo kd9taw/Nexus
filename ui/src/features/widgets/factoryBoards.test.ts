@@ -68,8 +68,8 @@ describe('what the registry declares for the two rules', () => {
     expect(strips.length).toBeGreaterThan(5)
     expect(strips.filter((id) => !widgetById(id)!.head)).toEqual([])
     const declared = WIDGETS.filter((w) => w.head).map((w) => w.id)
-    // radioHead: Phone's and CW's one-box head for a frame too narrow for its parts, a head widget by its name.
-    expect(declared.filter((id) => !inHeads.has(id))).toEqual(['radioHead'])
+    // Every strip declared for a head stands in a factory board's head: none is declared and drawn nowhere.
+    expect(declared.filter((id) => !inHeads.has(id))).toEqual([])
     // The flag is a strip's: a feed needs none (the head's fill row is one fixed height). No sender and no shared
     // panel (a Conditions box, whose strip is as tall as its data) says it may stand there.
     for (const w of WIDGETS.filter((w) => w.head)) {
@@ -89,7 +89,7 @@ describe('what the registry declares for the two rules', () => {
     for (const id of ['waterfall', 'rfScope', 'txMetersPane', 'meterBars']) expect(WIDGET_CATALOG.get(id)!.transmits, id).toBe('never')
     // The needle is Phone's and CW's alone (a free board can stand beside a digital cockpit); the radio line is its
     // screen's.
-    expect(['meterNeedle', 'radioLine', 'radioHead', 'callRoster'].map(free)).toEqual([false, false, false, false])
+    expect(['meterNeedle', 'radioLine', 'callRoster'].map(free)).toEqual([false, false, false])
   })
 
   it('`leads` is declared by the heavy widgets (the waterfall, the scopes, the Conditions map), and each already leads its stack on every factory board at every size', () => {

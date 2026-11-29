@@ -178,6 +178,9 @@ Fourteen panels tear off into their own OS window — see
   POTA/SOTA hunter.
 
 ### System
+- **[Boards](boards.md)** — arrange a screen your way: move, resize, add and remove its
+  panels, keep several arrangements, tag them, and share them as files. Transmit controls
+  are never part of a board.
 - **[Repeaters](program.md)** — the radio-programming workbench: the repeaters
   around a location become a channel list, and the list becomes a CHIRP CSV.
 - **[Remote](remote.md)** — operate the station from a web browser or a second

@@ -122,12 +122,14 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+/* A row's words WRAP: a panel's name and its one line are as long as their language makes them (Russian and Italian
+   run a third longer than English), and the drawer is 22 em wide at most. Cut short, a name could not be told from its
+   neighbour's; nothing in a row may reach past the row. */
 .be-palette-name {
   font-weight: 600;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .be-palette-mark {
   color: var(--text-dim);
@@ -138,6 +140,9 @@
 }
 .be-palette-line {
   grid-column: 1 / -1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--text-dim);
 }
 .be-palette-none {
@@ -145,7 +150,10 @@
   color: var(--text-dim);
 }
 .be-palette-min {
-  white-space: nowrap;
+  /* "at least 6 of 24 wide" stays together where it fits on a line of its own, and breaks where it cannot. */
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
 }
 .be-bar::before {
   content: '';

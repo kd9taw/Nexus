@@ -70,6 +70,12 @@ export function usePlaceLockOf(place: string): BoardLock {
   return useSyncExternalStore(subscribePlaceLocks, () => placeLock(place), () => null)
 }
 
+/** Tests: a place's own lock, written as its screen writes it and outside any render (a lock that arrives between a
+ *  control being drawn and its press). */
+export function __setPlaceLockForTests(place: string, lock: BoardLock): void {
+  write(place, lock)
+}
+
 export function __resetPlaceLocksForTests(): void {
   locks.clear()
   radioOnAir = false

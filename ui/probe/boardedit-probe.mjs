@@ -34,6 +34,9 @@
 //       strip, the dock and Stop TX stand still; after each release they stand where they were, Stop TX is topmost, the
 //       canvas does not scroll sideways and no cell's content is wider than its cell; and the drags did change the
 //       board (a column bar on every screen that has two columns);
+//   (q) IN EVERY ONE OF THE NINE LANGUAGES, on FT at the floor and at the smallest window: every button of the edit
+//       bar is whole and reachable, the row is no taller and Stop TX stands where it stood; the palette's title, close
+//       button, search box and every row fit inside the drawer;
 //   (m) A PANEL CARRIED WITH THE REAL MOUSE ACROSS THE TRANSMIT STRIP AND THE DOCK DRAWS NOTHING OVER THEM: pressed on
 //       its cap's line and moved over Stop TX and over the dock, no ghost exists outside the head and the canvas, the
 //       topmost thing at Stop TX's centre is Stop TX and at the dock's centre the dock's own, and nothing of them
@@ -247,7 +250,7 @@ const HELPERS = (frame) => `(() => {
 const same = (p, q) => (p == null && q == null) || (p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5)
 const fmt = (b) => (b ? `${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.w)}×${Math.round(b.h)}` : 'none')
 
-async function openPage(route, frame, size, css = null) {
+async function openPage(route, frame, size, css = null, locale = 'en') {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -259,7 +262,7 @@ async function openPage(route, frame, size, css = null) {
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', ${JSON.stringify(route === 'chat' ? 'msg' : 'dx')}); localStorage.setItem('nexus.features.v1', ${JSON.stringify(FEATURES)}); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); 1`)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', ${JSON.stringify(route === 'chat' ? 'msg' : 'dx')}); localStorage.setItem('nexus.features.v1', ${JSON.stringify(FEATURES)}); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale', ${JSON.stringify(locale)}); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); 1`)
   await call('Page.navigate', { url: `${origin}/#${route}` })
   let ok = false
   for (let i = 0; i < 160 && !ok; i++) {
@@ -763,6 +766,44 @@ let coverControl = null
   } finally {
     await p.close()
   }
+}
+
+// (q) IN EVERY LANGUAGE THE EDIT BAR AND THE PALETTE FIT. FT at the laptop floor and at the smallest window, in each of
+// the nine languages: in edit mode every button of the edit bar is whole inside the bar and the window (a longer word
+// may not push Done out of reach), the second row is no taller and Stop TX stands where it stood; and with the palette
+// open, its title, its close button and its search box are inside the drawer and no row of it is cut sideways.
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+let languageRows = 0
+if (!process.env.BOARDEDIT_VIEWS || process.env.BOARDEDIT_LANGS) {
+  for (const loc of LOCALES.filter((l) => !process.env.BOARDEDIT_LANGS || process.env.BOARDEDIT_LANGS.split(',').includes(l))) for (const size of [FLOOR, BELOW_FLOOR]) {
+    const at = `FT ${size.name} [${loc}]`
+    const p = await openPage('operate', 'ft', size, null, loc)
+    try {
+      if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+      const before = await p.evaluate('window.__be.boxes()')
+      const began = await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => m.enterBoardEdit('ft'))`)
+      await sleep(600)
+      if (!began || !(await p.evaluate('window.__be.editing()'))) { red(`${at}: edit mode did not begin`); continue }
+      const inEdit = await p.evaluate('window.__be.boxes()')
+      if (!same(before.stop, inEdit.stop) || !same(before.row, inEdit.row)) red(`${at}: in edit mode Stop TX ${fmt(before.stop)} → ${fmt(inEdit.stop)}, the row ${fmt(before.row)} → ${fmt(inEdit.row)}`)
+      const bar = await p.evaluate(`(() => { const b = document.querySelector('.shell-row .shell-edit'); if (!b) return null; const q = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].map((x) => { const r = x.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { words: (x.textContent || x.getAttribute('aria-label') || '').trim(), whole: r.width > 0 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5, cut: x.scrollWidth > x.clientWidth + 1, top: top === x || x.contains(top) || !!top?.closest('[data-stop-mirror]') } }) })()`)
+      if (!bar || bar.length < 4) { red(`${at}: the edit bar has ${bar ? bar.length : 'no'} buttons`); continue }
+      for (const b of bar) if (!b.whole || b.cut || !b.top) red(`${at}: the edit bar's "${b.words}" is ${!b.whole ? 'not whole inside the bar' : b.cut ? 'cut short' : 'covered'}`)
+      const add = await p.evaluate('window.__be.add()')
+      if (add.box) await p.click(add.box)
+      await sleep(400)
+      const drawer = await p.evaluate(`(() => { const d = document.querySelector('.board-palette'); if (!d) return null; const q = d.getBoundingClientRect(); const inside = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 }; const rows = [...d.querySelectorAll('[role="option"]')]; return { title: inside(d.querySelector('.be-palette-title')), close: inside(d.querySelector('.be-palette-head button')), search: inside(d.querySelector('input[type="search"]')), rows: rows.length, cut: rows.filter((r) => r.scrollWidth > r.clientWidth + 1 || !inside(r)).map((r) => r.dataset.widget + ' (' + r.scrollWidth + ' in ' + r.clientWidth + ' px: ' + [...r.children].filter((k) => k.scrollWidth > k.clientWidth + 1 || k.getBoundingClientRect().right > r.getBoundingClientRect().right + 0.5).map((k) => k.className + ' “' + (k.textContent || '').trim().slice(0, 40) + '”').join('; ') + ')'), sideways: d.scrollWidth > d.clientWidth + 1 } })()`)
+      if (!drawer) { red(`${at}: ＋ Add panel opened no palette`); continue }
+      if (!drawer.title || !drawer.close || !drawer.search) red(`${at}: the palette's ${!drawer.title ? 'title' : !drawer.close ? 'close button' : 'search box'} is not inside the drawer`)
+      if (drawer.rows < 10) red(`${at}: the palette lists ${drawer.rows} panels`)
+      if (drawer.cut.length || drawer.sideways) red(`${at}: the palette is cut sideways (${drawer.cut.length} rows: ${drawer.cut.slice(0, 5).join(', ')}${drawer.sideways ? '; the drawer scrolls sideways' : ''})`)
+      languageRows++
+    } finally {
+      await p.close()
+    }
+  }
+  console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * 2} language-and-size rows`)
+  if (!process.env.BOARDEDIT_LANGS && languageRows < LOCALES.length * 2) { reds.push('the case is vacuous or short: not every language was read at both sizes'); console.log('RED ' + reds.at(-1)) }
 }
 
 await browser.stop?.()

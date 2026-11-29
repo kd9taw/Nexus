@@ -128,7 +128,8 @@ import { markerWidthHz } from './waterfall'
 import { LinkPill } from './components/LinkPill'
 import type { View } from './features/registry'
 import { stageShellChrome, type DigitalMode } from './features/selfFed/shell'
-import { contestName } from './fdEvent'
+import { contestName, isFieldDay } from './fdEvent'
+import { readActivities, tellActivities } from './features/boards/activityOffer'
 import { OperateCockpit as OperateCockpitView } from './components/OperateCockpit'
 import { AwardsJourney } from './components/AwardsJourney'
 import { CwCockpit } from './components/CwCockpit'
@@ -1304,6 +1305,8 @@ function App() {
       clearInterval(id)
     }
   }, [])
+  // Null until the track's poll has answered once: "not known yet" is not "no track" (features/boards/activityOffer).
+  const [satTrackOn, setSatTrackOn] = useState<boolean | null>(null)
   // AOS/LOS alerts for the ARMED pass track ("Work this pass") — the operator
   // armed it from Satellites but may be anywhere in the app when the bird
   // rises, so the watch lives HERE, not in a view (every view-scoped poll dies
@@ -1327,6 +1330,8 @@ function App() {
           // The same answer says whether a pass holds the dial now: the Contest screen's QSY wipe
           // stands down while one is up.
           setDopplerTracking(passHoldsDial(t))
+          // A track armed or running: what the activity offer reads as a satellite pass under way (below).
+          setSatTrackOn(t != null)
           tickSatPassAlert(t, Math.floor(Date.now() / 1000), {
             soundOff: settingsRef.current?.satPassAlertSoundOff === true,
             rotPostPass: settingsRef.current?.rotPostPass ?? 'stop',
@@ -3389,6 +3394,21 @@ function App() {
     if (keep == null || !isTauri()) return
     void forgetBoardWindows(keep).catch(() => {})
   }, [])
+  // WHAT IS UNDER WAY, for the activity offer (features/boards/activityOffer): a board tagged for an activity is
+  // offered, once, in the screen's second row when that activity STARTS. Read here because only the window's root sees
+  // all four: a contest running (not a Field Day event, which is the next), Field Day mode switched on for a Field Day
+  // event, a POTA/SOTA activation under way, a satellite track armed. Told only once the station has answered, so a
+  // contest already running when Nexus opens is not a start; and the satellite track is "not known yet" until its own
+  // poll (above) has answered once, so a track already armed when Nexus opens is not a start either, however late
+  // that first answer comes.
+  const contestRunningNow = snap?.fieldDay?.running === true
+  const fieldDayEventNow = isFieldDay(settings?.fdEvent)
+  const activationNow = snap?.activation != null
+  const stationAnswered = snap != null && settings != null
+  useEffect(() => {
+    const now = readActivities({ stationAnswered, contestRunning: contestRunningNow, fieldDayEvent: fieldDayEventNow, fieldDayMode: fdActive, activation: activationNow, satTrack: satTrackOn })
+    if (now) tellActivities(now)
+  }, [stationAnswered, contestRunningNow, fieldDayEventNow, fdActive, activationNow, satTrackOn])
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {

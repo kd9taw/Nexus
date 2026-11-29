@@ -10,6 +10,10 @@
 // whole of it. jsdom lays nothing out, so the fit level is handed to the row here; that the level
 // follows the window, and that the transmit buttons never move for it, is real Chrome's to hold
 // (scripts/browser-probe --desktop shell).
+import { resetBoards } from '../components/ownBoard.testkit'
+import { NO_ACTIVITY, __resetActivityOfferForTests, tellActivities } from '../features/boards/activityOffer'
+import { copyOf, setBoardTags } from '../features/boards/boardLibrary'
+import { changeBoardLibrary } from '../features/widgets/boardHost'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { act, render, cleanup, fireEvent, within } from '@testing-library/react'
 import { ChromeBars } from './chrome.testkit'
@@ -49,6 +53,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   __resetBoardEditForTests()
+  __resetActivityOfferForTests()
+  resetBoards()
   delete document.documentElement.dataset.viewport
 })
 
@@ -225,6 +231,59 @@ describe('the slot timing when the row’s line is full', () => {
     expect(stop.disabled).toBe(false)
     fireEvent.click(stop)
     expect(halt).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the activity offer stands over the section tabs’ own box, like the edit bar', () => {
+  // FT's row: its transmit buttons are the cockpit's strip's, under the row, so the row's own parts are its children,
+  // its tabs and its tools.
+  const shape = (row: HTMLElement) => ({
+    kids: [...row.children].map((el) => el.className),
+    tabs: [...row.querySelectorAll('.shell-sections > .shell-section')].map((b) => `${b.className}|${b.textContent}`),
+    tools: row.querySelector('.shell-tools')?.outerHTML ?? null,
+    tx: row.querySelector('.op-controls')?.outerHTML ?? null,
+  })
+  /** A board of FT's own, tagged for a contest, and a contest that then starts. */
+  const offered = () => {
+    act(
+      () =>
+        void changeBoardLibrary((l) => {
+          const made = copyOf(l, 'ft', factoryBoards('ft')[0], 'Run', factoryBoards('ft'))
+          if (!made.ok) throw new Error(made.reason)
+          const out = setBoardTags(made.library, 'ft', made.board.id, ['contest'])
+          if (!out.ok) throw new Error(out.reason)
+          return out.library
+        }),
+    )
+    act(() => tellActivities({ ...NO_ACTIVITY }))
+    act(() => tellActivities({ ...NO_ACTIVITY, contest: true }))
+  }
+
+  it('the line adds no child to the row and moves nothing: its tools and whatever transmit buttons it holds are untouched, and Not now gives the tabs back', () => {
+    const { row } = bars('operate')
+    const before = shape(row)
+    offered()
+    const line = row.querySelector<HTMLElement>('.shell-sections > .shell-offer')!
+    expect(line, 'the line is not inside the sections’ box').not.toBeNull()
+    expect(shape(row)).toEqual(before)
+    expect(document.activeElement === document.body || !line.contains(document.activeElement), 'the line took the keyboard').toBe(true)
+    fireEvent.click(within(line).getByRole('button', { name: 'Not now' }))
+    expect(row.querySelector('.shell-offer')).toBeNull()
+    expect(shape(row)).toEqual(before)
+    for (const tab of row.querySelectorAll<HTMLButtonElement>('.shell-sections > .shell-section')) expect(tab.disabled, tab.textContent ?? '').toBe(false)
+  })
+
+  it('on another screen’s row, whose boards do not carry the tag, there is no line; and while a board is edited the edit bar stands there, not the offer', () => {
+    const other = bars('logbook')
+    offered()
+    expect(other.row.querySelector('.shell-offer')).toBeNull()
+    cleanup()
+    const { row } = bars('operate')
+    expect(row.querySelector('.shell-offer'), 'control: the offer is up on FT').not.toBeNull()
+    setBoardEditHost({ place: 'ft', home: 'ft', current: factoryBoards('ft')[0], from: 'Roster' })
+    act(() => void enterBoardEdit('ft'))
+    expect(row.querySelector('.shell-offer')).toBeNull()
+    expect(row.querySelector('.shell-sections > .shell-edit')).not.toBeNull()
   })
 })
 

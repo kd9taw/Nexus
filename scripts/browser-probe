@@ -374,6 +374,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         cockpit's own Edit takes the session; on Conditions a delete is undone exactly, and its
                         Undo pressed on the air puts nothing back
                         (ui/probe/freestage-probe.mjs; it builds nothing)
+  --desktop headheight  FT8, Phone, CW and RTTY in the real app at 1366×768, 780×438 and 1920×1080, on the stock
+                        board and on a board whose head holds every panel declared for the head: idle, in a
+                        contact and on the air the head, every panel in it and Stop TX keep their height and
+                        place to the pixel; a head panel planted a line taller on the air must be caught
+                        (ui/probe/headheight-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -529,13 +534,14 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard` and `freestage` are APPENDED, so no probe
-# before them changed shard; fold them into the next re-cut.
+# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage` and `headheight` are APPENDED, so
+# no probe before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage
+  headheight)
 
 SCENARIO='stream'
 SHARD=''
@@ -658,6 +664,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = boardedit ] && exec node "$ROOT/ui/probe/boardedit-probe.mjs"
   [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
+  [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

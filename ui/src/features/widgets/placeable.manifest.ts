@@ -106,7 +106,6 @@ const LIST = [
   { id: 'levels', transmits: 'never', frames: ['phone', 'cw'] },
   { id: 'contact', transmits: 'never', frames: ['phone', 'cw'] },
   { id: 'lastContacts', transmits: 'never', frames: ['phone', 'cw'] },
-  { id: 'radioHead', transmits: 'never', frames: ['phone', 'cw'] },
   { id: 'radioScope', transmits: 'never', frames: ['phone', 'cw'] },
   { id: 'bandSpots', transmits: 'never', frames: ['phone', 'cw'] },
   { id: 'spots', transmits: 'never', frames: ['phone', 'cw'] },
