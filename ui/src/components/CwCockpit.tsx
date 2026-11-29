@@ -449,6 +449,9 @@ const CW_HEAD_FILL_KEY = 'nexus.cw.headFill'
  *  such an entry reads and writes the board (components/radioScreen `useRadioBoardInUse`). An entry that is a group
  *  inside a pane, the meters in the dock and the boxes are not here: they stay this window's record. */
 const CW_PANE_OF_TICK: Readonly<Partial<Record<CwPanelId, RadioFramePaneId>>> = { scope: 'radioScope', decode: 'decode', sent: 'sent', copilot: 'copilot', spots: 'spots', needed: 'needed', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
+/** The ⊞ entries of the record that change what head widgets draw: Band activity's markers stand on the two VFOs'
+ *  band displays (components/radioScreen `useRadioBoardInUse`, refused on the air while a VFO stands in the head). */
+const BAND_ACTIVITY_IN_HEAD: Readonly<Partial<Record<CwPanelId, readonly RadioFramePaneId[]>>> = { bandActivity: ['vfoA', 'vfoB'] }
 const CW_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly CwPanelId[]>>> = {
   radioScope: ['scope'],
   decode: ['decode'],
@@ -1019,6 +1022,7 @@ export function CwCockpit({
     onAir: isOnAir(snap.radio),
     contestRunning: fieldDay?.running === true,
     paneOfTick: CW_PANE_OF_TICK,
+    headOfTick: BAND_ACTIVITY_IN_HEAD,
     from: t('boards.factory.name'),
   })
   const host = panels
@@ -3572,9 +3576,8 @@ export function CwCockpit({
                 // kept per window beside the arrangement; Reset brings them back with the panes.
                 items={[...host.menuItems, ...radioBoard.readoutItems(readouts.items)]}
                 onToggle={tickEntry}
-                // Undo restores the record's last change, which may be one the head draws (Band activity's markers): never on
-                // the air, as Reset and every record entry.
-                onUndo={() => (radioBoard.lock === 'air' ? refuseLocked('air') : panels.undo())}
+                // Undo of Band activity's entry is refused on the air, as the entry is (`useRadioBoardInUse`).
+                onUndo={() => radioBoard.undo(panels.undoFlips, panels.undo)}
                 canUndo={panels.canUndo}
                 onReset={() => void resetBoard()}
                 stopRoot='main.board-frame[data-frame="cw"]'

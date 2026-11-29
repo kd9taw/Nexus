@@ -335,6 +335,9 @@ const PHONE_HEAD_FILL_KEY = 'nexus.phone.headFill'
  *  such an entry reads and writes the board (components/radioScreen `useRadioBoardInUse`). An entry that is a group
  *  inside a pane, the meters in the dock and the boxes are not here: they stay this window's record. */
 const PHONE_PANE_OF_TICK: Readonly<Partial<Record<PhonePanelId, RadioFramePaneId>>> = { scope: 'radioScope', spots: 'spots', needed: 'needed', rigscope: 'rigscope', freedv: 'freedv', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
+/** The ⊞ entries of the record that change what head widgets draw: Band activity's markers stand on the two VFOs'
+ *  band displays (components/radioScreen `useRadioBoardInUse`, refused on the air while a VFO stands in the head). */
+const BAND_ACTIVITY_IN_HEAD: Readonly<Partial<Record<PhonePanelId, readonly RadioFramePaneId[]>>> = { bandActivity: ['vfoA', 'vfoB'] }
 const PHONE_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly PhonePanelId[]>>> = {
   radioScope: ['scope'],
   filterDsp: ['receiver'],
@@ -1731,6 +1734,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     onAir: isOnAir(snap.radio),
     contestRunning: fieldDay?.running === true,
     paneOfTick: PHONE_PANE_OF_TICK,
+    headOfTick: BAND_ACTIVITY_IN_HEAD,
     from: t('boards.factory.name'),
   })
   const host = panels
@@ -4123,9 +4127,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
                   else tickEntry(id, show)
                 }}
-                // Undo restores the record's last change, which may be one the head draws (Band activity's markers): never on
-                // the air, as Reset and every record entry.
-                onUndo={() => (radioBoard.lock === 'air' ? refuseLocked('air') : panels.undo())}
+                // Undo of Band activity's entry is refused on the air, as the entry is (`useRadioBoardInUse`).
+                onUndo={() => radioBoard.undo(panels.undoFlips, panels.undo)}
                 canUndo={panels.canUndo}
                 // Undo acts on the panel record, which does not hold the keyer's fold: it cannot fold it. Reset
                 // opens it (it can only ever MOUNT the keyer), with the panes and the readouts back.

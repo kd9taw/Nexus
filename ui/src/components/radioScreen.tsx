@@ -128,9 +128,10 @@ export type RadioFlip<P extends string> = { tick: P } | { readout: RadioReadout 
  *     board (a pane this radio cannot build), the tick is the window's record's, as before.
  *   · NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a change that would alter the head ON SCREEN (the scope,
  *     the meters, VFO B) is refused with the reason while a transmission is on the air, because the strip stands right under
- *     the head. So is every entry that is the window's record's (Band activity, the Receiver, the Transmitter, the
- *     meters in the dock, CW's rig controls and turn cue): what it changes is a widget's own content, which the board
- *     cannot show, so it is refused at every size and in every arrangement rather than guessed. A pane of the canvas comes and goes as before: the canvas is the one part between the strip and
+ *     the head. So is Band activity's entry (`headOfTick`), the window's record's: it draws or takes away the markers
+ *     on the VFOs' band displays, which no board shows, and the strip moves with them where a VFO stands in the head;
+ *     ⊞ Undo of that entry likewise. The other entries of the record (the Receiver's and Transmitter's groups, CW's
+ *     DSP toggles and levels) change on the air as they always did: the operator's ruling, 2026-11-29. A pane of the canvas comes and goes as before: the canvas is the one part between the strip and
  *     the dock that grows, and moves neither. A SWITCH of boards is the board control's, with its own lock.
  * Every other entry (the meters in the dock, a group inside a pane, the boxes) is the window's record, as ever.
  * PTT, Lock, the voice keyer, the CW keys and send line, VOX, Split, Tune and Stop TX are the frame's own strip and
@@ -143,6 +144,9 @@ export function useRadioBoardInUse<P extends string>(opts: {
   contestRunning: boolean
   /** The ⊞ entries that are one pane of the board each, and that pane's widget id. */
   paneOfTick: Readonly<Partial<Record<P, string>>>
+  /** The ⊞ entries that are the window's record and change what head widgets draw, and those widgets: refused on
+   *  the air while one of them stands in the head on screen. */
+  headOfTick?: Readonly<Partial<Record<P, readonly string[]>>>
   /** The factory board's name in the copy's line. */
   from: string
 }) {
@@ -174,13 +178,16 @@ export function useRadioBoardInUse<P extends string>(opts: {
     const spec = ctx.catalog.get(widget)
     return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
   }
-  /** Whether one entry flipped would change THE HEAD ON SCREEN: read from the board in use, own or factory. An entry
-   *  that is no one pane of the board (`paneOfTick`) is the window's record's, and what it changes is what a widget
-   *  draws, which no board shows (Band activity's markers on the VFOs, a group of the Levels or of the rig's DSP):
-   *  such an entry is taken to change the head, whatever is drawn, so a new record entry is refused on the air until
-   *  it is made a pane of the board. */
+  /** Whether a record's entry draws into a widget of the head on screen (`headOfTick`). */
+  const drawsInHead = (tick: P): boolean => {
+    const widgets = opts.headOfTick?.[tick]
+    return widgets != null && drawn.current != null && widgets.some((w) => boardHeadHas(drawn.current!, w))
+  }
+  /** Whether one entry flipped would change THE HEAD ON SCREEN: read from the board in use, own or factory, and so
+   *  true for a record's entry too where its pane stands in the head (the Receiver's and Transmitter's in Console),
+   *  or where it draws into a head widget (`headOfTick`: Band activity's markers on the VFOs). */
   const headWouldChange = (flip: RadioFlip<P>, on: boolean): boolean => {
-    if ('tick' in flip && paneOfTick[flip.tick] == null) return true
+    if ('tick' in flip && drawsInHead(flip.tick)) return true
     const mine = ownLive.current
     if (mine) {
       const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout
@@ -218,6 +225,12 @@ export function useRadioBoardInUse<P extends string>(opts: {
     factoryWith,
     drawn,
     change,
+    /** ⊞ Undo: refused on the air where an entry it flips draws into the head on screen (Band activity), else the
+     *  record's Undo as ever. */
+    undo: (flips: readonly P[] | undefined, undo: () => void) => {
+      if (opts.onAir && (flips ?? []).some(drawsInHead)) return refuseLocked('air')
+      undo()
+    },
     /** A panel record's api with the board's own entries read from the board in use and written to it. */
     api: <A extends { stateOf: (id: P) => PanelState; setPanelState: (id: P, s: PanelState) => void }>(api: A): A =>
       framed
@@ -241,10 +254,13 @@ export function useRadioBoardInUse<P extends string>(opts: {
   }
 }
 
+/** Whether a widget stands in a board's head, at any size. */
+const boardHeadHas = (board: Board, widget: string): boolean => Object.values(board.head ?? {}).some((l) => l.cells.some((c) => c.items.some((i) => i.widget === widget)))
+
 /** Whether a widget stands in the head of a screen's factory board, at any size and in any arrangement. */
 function inFactoryHead(screen: 'phone' | 'cw', widget: string): boolean {
   const base = screen === 'phone' ? PHONE_BOARD : CW_BOARD
-  return RADIO_ARRANGEMENTS.some((a) => Object.values(radioBoardArranged(base, a).head ?? {}).some((l) => l.cells.some((c) => c.items.some((i) => i.widget === widget))))
+  return RADIO_ARRANGEMENTS.some((a) => boardHeadHas(radioBoardArranged(base, a), widget))
 }
 
 /** The board tools in the shell's second row (see the header). */

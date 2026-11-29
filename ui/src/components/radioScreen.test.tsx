@@ -468,7 +468,7 @@ describe('Phone on the air: no route changes the head', () => {
     expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toContain(t('boards.lock.air'))
   })
 
-  it('in Console, on the air: the Receiver’s tick (Filter and DSP stands in the head) and the Transmitter’s (its group of the Levels in the head) are refused with the reason; the head is the same throughout', async () => {
+  it('in Console, on the air: the Receiver’s tick (Filter and DSP stands in the head) is refused with the reason; the Transmitter’s, which changes no pane of the head while the Receiver’s levels stand, applies; the head is the same throughout', async () => {
     const set = vi.fn()
     let removed: string[] = []
     const mk = () => ({ ...panelsWith<string>(removed), setPanelState: (id: string, s: string) => { set(id, s); removed = s === 'removed' ? [...removed, id] : removed.filter((x) => x !== id) } })
@@ -488,12 +488,16 @@ describe('Phone on the air: no route changes the head', () => {
     }
     expect(head()).toEqual(before)
     expect(before).toEqual(expect.arrayContaining(['filterDsp', 'levels']))
-    expect(set.mock.calls).toEqual([])
-    expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air'), t('boards.lock.air')])
+    expect(set.mock.calls).toEqual([['transmitter', 'removed']])
+    expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air')])
+    // …and with the Transmitter's levels gone, the Receiver's tick would now take Levels out of the head too: refused.
+    await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: t('phone.panel.receiver') })))
+    expect(set.mock.calls).toEqual([['transmitter', 'removed']])
+    expect(head()).toEqual(before)
   })
 })
 
-describe('on the air, no ⊞ Panels entry changes the head: one the board cannot show the effect of is refused', () => {
+describe('on the air, Band activity’s ⊞ entry is refused, and no entry but the operator’s allowed ones changes the head', () => {
   beforeEach(() => {
     localStorage.clear()
     __resetDurableForTest()
@@ -501,6 +505,13 @@ describe('on the air, no ⊞ Panels entry changes the head: one the board cannot
     vi.mocked(pushToast).mockClear()
   })
   const onAir = { ...snap, radio: { ...snap.radio, transmitting: true } } as typeof snap
+  /** THE ENTRIES THE OPERATOR ALLOWED TO CHANGE THE HEAD ON THE AIR (ruling of 2026-11-29: "Allow those, refuse only
+   *  Band activity"): each changes a group inside a pane of the head (the Levels, the rig's DSP). Any other entry that
+   *  changes the head on the air, a new one included, fails the sweep. */
+  const ALLOWED_ON_AIR: Record<'phone' | 'cw', string[]> = {
+    phone: [t('phone.panel.receiver'), t('phone.panel.transmitter')],
+    cw: [t('cw.panel.dsp'), t('cw.panel.rxdsp')],
+  }
   /** The head as drawn: every element and attribute in it, so a widget's own content counts as well as which widgets. */
   const headHtml = (view: string) => frame(view)!.querySelector('.board-head')!.outerHTML
   const mkPanels = () => {
@@ -533,22 +544,27 @@ describe('on the air, no ⊞ Panels entry changes the head: one the board cannot
       expect(headHtml(v)).toBe(before)
     })
 
-    it(`${v}: ⊞ Undo on the air (the record's last change may be Band activity's) is refused with the reason`, async () => {
+    it(`${v}: ⊞ Undo on the air is refused with the reason where it flips Band activity, and is the record's Undo where it flips another entry`, async () => {
       const undo = vi.fn()
-      const panels = { ...panelsWith<string>(['bandActivity']), undo, canUndo: true }
-      const r = render(viewOf(v, snap, panels))
+      const mk = (flips: string[]) => ({ ...panelsWith<string>(['bandActivity']), undo, canUndo: true, undoFlips: flips })
+      const r = render(viewOf(v, snap, mk(['bandActivity'])))
       await settle()
-      r.rerender(viewOf(v, onAir, panels))
+      r.rerender(viewOf(v, onAir, mk(['bandActivity'])))
       await settle()
       fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
       await act(async () => void fireEvent.click(screen.getByRole('button', { name: /undo/i })))
       expect(undo).not.toHaveBeenCalled()
       expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air')])
-      // Off the air it is the record's Undo, as ever.
-      r.rerender(viewOf(v, snap, panels))
+      // Another entry's change: Undo applies on the air, as it always did.
+      r.rerender(viewOf(v, onAir, mk([v === 'phone' ? 'transmitter' : 'dsp'])))
       await settle()
       await act(async () => void fireEvent.click(screen.getByRole('button', { name: /undo/i })))
       expect(undo).toHaveBeenCalledTimes(1)
+      // Off the air Band activity's Undo is the record's, as ever.
+      r.rerender(viewOf(v, snap, mk(['bandActivity'])))
+      await settle()
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: /undo/i })))
+      expect(undo).toHaveBeenCalledTimes(2)
     })
 
     for (const arrangement of ['auto', 'console', 'strip'] as const) {
@@ -564,6 +580,7 @@ describe('on the air, no ⊞ Panels entry changes the head: one the board cannot
         const names = screen.getAllByRole('checkbox').map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent ?? '')
         expect(names.length, 'no ⊞ entries: the sweep is vacuous').toBeGreaterThan(4)
         const offenders: string[] = []
+        const allowed = new Set(ALLOWED_ON_AIR[v])
         for (const [i] of names.entries()) {
           for (const pass of [0, 1]) {
             r.rerender(viewOf(v, onAir, mk()))
@@ -574,7 +591,7 @@ describe('on the air, no ⊞ Panels entry changes the head: one the board cannot
             r.rerender(viewOf(v, onAir, mk()))
             await settle()
             const refused = vi.mocked(pushToast).mock.calls.some((c) => c[0] === t('boards.lock.air'))
-            if (!refused && headHtml(v) !== before) offenders.push(`${names[i]} (${pass === 0 ? 'first' : 'second'} press)`)
+            if (!refused && headHtml(v) !== before && !allowed.has(names[i])) offenders.push(`${names[i]} (${pass === 0 ? 'first' : 'second'} press)`)
           }
         }
         expect(offenders).toEqual([])

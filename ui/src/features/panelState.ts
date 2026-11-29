@@ -801,6 +801,9 @@ export interface PanelLayoutApi<P extends string> {
    *  is 'removed' are the ones a vocabulary ships hidden — which must be panes whose hide ends
    *  nothing (see `defaultRemoved`). So Reset can only ever MOUNT a pane that ends something. */
   undoRemoves: readonly P[]
+  /** Which panes the pending undo would show or hide: the ones whose 'removed' differs between the snapshot and now.
+   *  Read by a host that refuses some of them at some times (components/radioScreen: Band activity on the air). */
+  undoFlips?: readonly P[]
   /** Back to stock — every panel at its default (docked, or hidden for a pane the vocabulary
    *  ships hidden), every share and column width reset. Undoable like any change. */
   reset: () => void
@@ -998,6 +1001,11 @@ export function usePanelLayout<P extends string>(
       (id) => panelStateIn(spec, prev, id) === 'removed' && panelStateIn(spec, hist.cur, id) !== 'removed',
     )
   }, [hist, spec])
+  const undoFlips = useMemo(() => {
+    const prev = hist.prev
+    if (!prev) return [] as P[]
+    return spec.panelIds.filter((id) => (panelStateIn(spec, prev, id) === 'removed') !== (panelStateIn(spec, hist.cur, id) === 'removed'))
+  }, [hist, spec])
   return {
     layout: hist.cur,
     stateOf,
@@ -1014,6 +1022,7 @@ export function usePanelLayout<P extends string>(
     undo,
     canUndo: hist.prev != null,
     undoRemoves,
+    undoFlips,
     reset,
     setLayout,
     scaleOf,
