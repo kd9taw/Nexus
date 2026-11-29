@@ -138,13 +138,8 @@ try {
 } finally { await app.stop() }
 console.log(`\nheadheight: ${rows} boards read in three states; panels seen in a head: ${[...panelsSeen].sort().join(', ')}`)
 // Every panel declared for the head was drawn in one and measured: a declaration nothing measured holds nothing.
-// ONE IS KNOWN TO DRAW NOTHING AND IS PINNED, so that neither it nor another can slip by: `radioHead`, Phone's and
-// CW's one-box radio head, is still registered and placeable but no cockpit builds it any more (the head is its
-// parts), so on a board it is an empty box with no height to hold. The day a cockpit draws it again it is measured
-// here like the rest, and this line goes red until the pin is taken out.
-const DRAWS_NOTHING = ['radioHead']
 const unmeasured = [...declared].filter((id) => !panelsSeen.has(id)).sort()
-if (unmeasured.join() !== DRAWS_NOTHING.filter((id) => declared.has(id)).join()) reds.push(`declared for the head and never drawn in one: ${unmeasured.join(', ') || 'none'} (expected exactly: ${DRAWS_NOTHING.join(', ')})`)
+if (unmeasured.length) reds.push(`declared for the head and never drawn in one: ${unmeasured.join(', ')}`)
 console.log(`CONTROL — a head panel planted a line taller on the air: ${control ? 'caught' : 'NOT caught'}`)
 for (const r of reds) console.log('RED  ' + r)
 if (never) { console.log(`headheight: ${never} screens never drew`); process.exit(2) }
