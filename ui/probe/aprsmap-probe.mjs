@@ -17,10 +17,12 @@
 // THE CONTROL, run every time: a planted rule that stops the toolbar wrapping (one 3000 px row) at the floor
 // must make check 3 fail. If it passes, the check cannot fail and the probe says so instead of passing.
 // AND THE BODY'S FLOOR (the app pinned at 150–175 % on screens where the header and the TX strip take most of the
-// shell): the body, the map and the rail, is at least 10em tall (its own em), and the map and the rail are both
-// drawn. It was 0 px where the two took the whole shell, the beacon's fields clipped where the TX strip stands
-// (900×600 at 175 %, and 1366×768 at the OS's 150 % with the app at 150 %, measured). ITS CONTROL: the floor
-// taken away (`min-height: 0`) at 900×600 / 175 % must leave the body under it.
+// shell): the body (the board frame's canvas), the map and the rail (the station list), is at least 10em tall (its own
+// em), and the map and the rail are both drawn. It was 0 px where the two took the whole shell, the beacon's fields clipped where the TX strip stands
+// (900×600 at 175 %, and 1366×768 at the OS's 150 % with the app at 150 %, measured on the old cockpit). In the board
+// frame the head and the TX strip leave the canvas room at those sizes, so the squeeze is planted as well (the head as
+// tall as the window can never hold) and the floor must hold the body there too. ITS CONTROL: under the squeeze, the
+// floor taken away (`min-height: 0`) at 900×600 / 175 % must leave the body under it.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the page never drew APRS
 import { createServer } from 'vite'
@@ -207,10 +209,12 @@ async function measureBody(size, scale, css = null) {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
     return r.result.value
   }
-  const BODY = `(() => { const shell = document.querySelector('main.aprs-cockpit'), body = shell?.querySelector(':scope > .aprs-body')
+  // APRS stands in its board frame: the body is the frame's canvas, the map its map widget and the rail its station
+  // list widget (the old cockpit's .aprs-body, .aprs-map and .aprs-rail, which the main window no longer draws).
+  const BODY = `(() => { const shell = [...document.querySelectorAll('main.board-frame[data-frame="aprs"]')].find((e) => e.getBoundingClientRect().height > 0), body = shell?.querySelector(':scope > .board-canvas')
     if (!body || !document.documentElement.getAttribute('data-viewport')) return null
     const z = shell.getBoundingClientRect().height / shell.offsetHeight, h = (e) => e ? Math.round(e.getBoundingClientRect().height / z * 10) / 10 : null
-    return { body: h(body), map: h(body.querySelector('.aprs-map')), rail: h(body.querySelector('.aprs-rail')), floor: 10 * parseFloat(getComputedStyle(body).fontSize) } })()`
+    return { body: h(body), map: h(body.querySelector('[data-widget="aprsMap"]')), rail: h(body.querySelector('[data-widget="aprsStations"]')), floor: 10 * parseFloat(getComputedStyle(body).fontSize) } })()`
   try {
     await call('Emulation.setDeviceMetricsOverride', metrics(size))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
@@ -237,6 +241,8 @@ async function measureBody(size, scale, css = null) {
     await browser.call('Target.closeTarget', { targetId })
   }
 }
+/** The squeeze the body's floor exists for, planted: the frame's head taller than the window. */
+const SQUEEZE = '.board-frame[data-frame="aprs"] > .board-head { min-height: 1600px !important }'
 const BODY_SIZES = [[FLOOR_150, '150'], [offMatrix(900, 600), '175'], [offMatrix(900, 600), '150'], [CORE[0], '100']]
 
 let code = 0
@@ -269,9 +275,16 @@ try {
     else if (b.body < b.floor - 0.5 || !(b.map > 0) || !(b.rail > 0)) red(`APRS at ${tag}: the body is ${b.body} layout px (map ${b.map}, rail ${b.rail}), under its 10em (${b.floor} px) floor or a part of it not drawn`)
     else console.log(`aprsmap-probe: ${tag.padEnd(26)} body ${b.body} layout px, map ${b.map}, rail ${b.rail}`)
   }
-  const bc = await measureBody(offMatrix(900, 600), '175', '.aprs-body { min-height: 0 !important }')
-  if (!bc || bc.body >= bc.floor - 0.5) red(`CONTROL FAILED — with the body's floor taken away the body at 900×600 / 175 % is ${bc?.body}; the floor check cannot fail`)
-  else console.log(`aprsmap-probe: CONTROL — the body's floor taken away at 900×600 / 175 %: ${bc.body} layout px (caught)`)
+  // In the board frame the head and the TX strip no longer take the shell at these sizes, so the floor alone binds
+  // nowhere: the squeeze is planted (the head as tall as the window can never hold), and the floor must then hold the
+  // body, and with it taken away the body must fall under it.
+  const sq = await measureBody(offMatrix(900, 600), '175', SQUEEZE)
+  if (!sq) red('APRS at 900×600 / 175 % with the head squeezing the shell: the body never drew')
+  else if (sq.body < sq.floor - 0.5 || !(sq.map > 0) || !(sq.rail > 0)) red(`APRS at 900×600 / 175 % with the head squeezing the shell: the body is ${sq.body} layout px (map ${sq.map}, rail ${sq.rail}), under its 10em (${sq.floor} px) floor or a part of it not drawn`)
+  else console.log(`aprsmap-probe: 900×600 (off-matrix) at 175 % with the head squeezing the shell: body ${sq.body} layout px, map ${sq.map}, rail ${sq.rail}`)
+  const bc = await measureBody(offMatrix(900, 600), '175', SQUEEZE + ' .board-frame[data-frame="aprs"] > .board-canvas { min-height: 0 !important }')
+  if (!bc || bc.body >= bc.floor - 0.5) red(`CONTROL FAILED — with the body's floor taken away under the squeeze the body at 900×600 / 175 % is ${bc?.body}; the floor check cannot fail`)
+  else console.log(`aprsmap-probe: CONTROL — the body's floor taken away under the squeeze at 900×600 / 175 %: ${bc.body} layout px (caught)`)
   if (code === 0) console.log(`aprsmap-probe: PASS — the APRS map and its toolbar fit at ${SIZES.map((s) => s.name).join(', ')}, the map draws, the card opens (in its widget or inside the map), Stop TX and the TX latch stay on screen, the body keeps its 10em floor where the app is pinned large, and the controls were caught`)
   process.exitCode = process.exitCode || code
 } catch (e) {
