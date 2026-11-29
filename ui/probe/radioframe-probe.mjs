@@ -132,13 +132,18 @@ const SIZES = [
 const ALL_VIEWS = [['Phone', 'phone', '.ph-ptt'], ['CW', 'cw', '.cw-send-btn']]
 /** RADIOFRAME_VIEWS=Phone and RADIOFRAME_SIZES=0,5 (indices into SIZES) narrow a run; the controls always run.
  *  THE PROBE IS REGISTERED AS FOUR (scripts/browser-probe), each inside one CI shard's time for a probe (whole, it took
- *  1061-1409 s): RADIOFRAME_PART=scroll (`radioframe`) is checks (a), (b), (d) and (c) at SIZES, then (f) and the scroll
- *  and Tab controls; =matrix (`radioframematrix`) is (c) at the rest of the screen matrix; =stage with
- *  RADIOFRAME_VIEWS=Phone or CW (`radioframestage`, `radioframestagecw`) is (e) on that screen. Each part runs the
- *  controls of the checks it runs. Run with no variable set it is all of it, as before. */
+ *  1061-1409 s): RADIOFRAME_PART=scroll (`radioframe`) is checks (a), (b), (d) and (c) at SIZES, then (f), (l) and the
+ *  scroll and Tab controls; =matrix (`radioframematrix`) is (c) at the rest of the screen matrix; =stage with
+ *  RADIOFRAME_VIEWS=Phone or CW (`radioframestage`, `radioframestagecw`) is (e) on that screen, and the Phone stage part
+ *  also runs the voice keyer's checks (g), (h), (i), (j) and (k), which are Phone's alone. Each part runs the controls of
+ *  the checks it runs, and says "skipped in this part" for the controls of the checks it does not. Run with no variable
+ *  set it is all of it, as before. */
 const PART = process.env.RADIOFRAME_PART ?? null
 const runs = (part) => PART == null || PART === part
 const VIEWS = process.env.RADIOFRAME_VIEWS ? ALL_VIEWS.filter(([n]) => process.env.RADIOFRAME_VIEWS.split(',').includes(n)) : ALL_VIEWS
+/** The voice keyer's checks (g) to (k) and their controls: the whole probe, or the Phone stage part. (Not `KEYER`: the
+ *  keyer's checks have a selector of that name.) */
+const KEYER_CHECKS = PART == null || (PART === 'stage' && VIEWS.some(([n]) => n === 'Phone'))
 const RUN_SIZES = process.env.RADIOFRAME_SIZES ? process.env.RADIOFRAME_SIZES.split(',').map((i) => SIZES[Number(i)]) : SIZES
 
 const realSrc = await readFile(REAL_API, 'utf8')
@@ -642,14 +647,14 @@ try {
     await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
     await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
   }
-  let notesControl = false, toolsControl = false
+  let notesControl = !KEYER_CHECKS, toolsControl = !KEYER_CHECKS
   // The tools as they were: opened over Play whenever the slot is pointed at, taking the pointer while unseen.
   // The tools as they were: in the slot's row over Play (right-anchored, beside ⋯), always taking the pointer.
   const TOOLS_CONTROL_CSS = `${KEYER} .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important; opacity: 0.01 }`
   const NOTE_CONTROL_CSS = `${KEYER} .vk { display: flex !important; flex-direction: column-reverse !important; flex-wrap: nowrap !important; justify-content: space-between !important }
     ${KEYER} .vk-head { display: flex !important } ${KEYER} .vk-grid { order: 0 !important; flex: none !important }
     ${KEYER} :is(.vk-fd-hint, .vk-flex-dax-note) { flex: none !important; white-space: normal !important }`
-  for (const [sz, css, ctl] of [[FLOOR, null, null], [FHD, null, null], [FLOOR, NOTE_CONTROL_CSS, 'notes'], [FHD, TOOLS_CONTROL_CSS, 'tools']]) {
+  for (const [sz, css, ctl] of !KEYER_CHECKS ? [] : [[FLOOR, null, null], [FHD, null, null], [FLOOR, NOTE_CONTROL_CSS, 'notes'], [FHD, TOOLS_CONTROL_CSS, 'tools']]) {
     const at = `Phone ${sz.name} 100 with the keyer's notes${ctl === 'notes' ? ' (CONTROL: the notes and slots in one column)' : ctl === 'tools' ? ' (CONTROL: the tools over Play)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
@@ -770,9 +775,9 @@ try {
     else reds.push(...local)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — the keyer's notes and slots in one column: ${notesControl ? 'a slot out of reach (caught)' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — the keyer's notes and slots in one column: ${!KEYER_CHECKS ? 'skipped in this part' : notesControl ? 'a slot out of reach (caught)' : 'NOT caught'}`)
   if (!notesControl) reds.push("the keyer's notes stacked over the slots left every slot in reach: check (g) cannot fail")
-  console.log(`radioframe: CONTROL — the slot's tools opened over Play on pointing: ${toolsControl ? 'a click missed Play (caught)' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — the slot's tools opened over Play on pointing: ${!KEYER_CHECKS ? 'skipped in this part' : toolsControl ? 'a click missed Play (caught)' : 'NOT caught'}`)
   if (!toolsControl) reds.push("the slot's tools over Play left every Play clickable: check (g) cannot fail")
   // (j) A SLIDE ACROSS THE KEYER OPENS NOTHING: from each slot's ⋯ handle the pointer slides left, 6 px a step, to the
   // centre of every slot's Play to its left, and clicks there, at the floor screen and Full HD, in five states of the
@@ -814,9 +819,9 @@ try {
     console.log(`radioframe: ${at}: ${pairs} slides, ${pairs - wrong.length} played the slot aimed at, ${r.recorded.length} recorded, ${r.chooser} choosers, ${SLOT_MESSAGES.length - r.has} deleted`)
     return out
   }
-  let slideControl = false
+  let slideControl = !KEYER_CHECKS
   const SLIDE_CONTROL_CSS = `${KEYER} .vk-tools:hover .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important }`
-  for (const [sz, css] of [[FLOOR, null], [FHD, null], [FLOOR, SLIDE_CONTROL_CSS]]) {
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], [FLOOR, SLIDE_CONTROL_CSS]]) {
     const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open on hover)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
@@ -842,7 +847,7 @@ try {
     else reds.push(...local)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — the slot's tools opened on hover: ${slideControl ? 'a slide and click missed Play (caught)' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — the slot's tools opened on hover: ${!KEYER_CHECKS ? 'skipped in this part' : slideControl ? 'a slide and click missed Play (caught)' : 'NOT caught'}`)
   if (!slideControl) reds.push("the tools opened on hover left every slide's click on its Play: check (j) cannot fail")
   // (k) A SLOT'S OPEN TOOLS COVER NO PLAY: every slot's tools opened by a real click on its ⋯ (in the dock's row; stacked
   // or folded they stand beside Play, always open) stand clear of every slot's Play, of PTT, Lock, Stop TX, the keyer's
@@ -930,13 +935,13 @@ try {
     console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
     return out
   }
-  let geoControl = false, stripControl = false
+  let geoControl = !KEYER_CHECKS, stripControl = !KEYER_CHECKS
   const GEO_CONTROL_CSS = `${KEYER} .vk-tools.open .vk-tools-pop { right: 14px !important; top: 0 !important; bottom: 0 !important }`
   // The second control: a folded slot's reveal counting the strip at the frame's foot again, as the frame's padding does
   // for the head (the strip stands at one edge at a time), which left a slot brought into view under the strip parked at
   // the top at 514×342 (radioScreen.css, the folded slots' scroll margin).
   const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important }`
-  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
     const base = `Phone ${sz.name} 100${css === GEO_CONTROL_CSS ? ' (CONTROL: the tools open in the slot row)' : css ? ' (CONTROL: a slot reveal counts the strip at the foot)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
@@ -961,9 +966,9 @@ try {
     else reds.push(...local)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${!KEYER_CHECKS ? 'skipped in this part' : geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
   if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
-  console.log(`radioframe: CONTROL — the slot's reveal counting the strip at the foot: ${stripControl ? 'CQ under the strip, its tools buried and ● not recording (caught)' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — the slot's reveal counting the strip at the foot: ${!KEYER_CHECKS ? 'skipped in this part' : stripControl ? 'CQ under the strip, its tools buried and ● not recording (caught)' : 'NOT caught'}`)
   if (!stripControl) reds.push("the slot's reveal counting the strip at the foot left CQ's tools clear: check (k)'s strip and click rows cannot fail")
   // (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every focusable control of the head (before the
   // strip: the radio line's mode, VFO, RIT, tune, the scope), from the frame's top and from its end, brought into view by a
@@ -1145,10 +1150,10 @@ try {
     console.log(`radioframe: ${at}: ${base.row ? 'one row' : 'stacked or folded'}; before the contest PTT ${base.ptt.ok ? `${base.ptt.x.toFixed(1)} ${base.ptt.w.toFixed(1)}×${base.ptt.h.toFixed(1)}` : base.ptt.why}, Lock ${base.lock.ok ? `${base.lock.x.toFixed(1)}` : base.lock.why}; ${lines.join('; ')}`)
     return out
   }
-  let keysControl = false
+  let keysControl = !KEYER_CHECKS
   // The control: an exchange-sized box first in the keys cell, as the exchange stood there.
   const KEYS_CONTROL_CSS = ".radio-dock-keys::before { content: 'GIVE 1D WI'; flex: 0 0 120px; white-space: nowrap }"
-  for (const [sz, css] of [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, KEYS_CONTROL_CSS]]) {
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, KEYS_CONTROL_CSS]]) {
     const at = `Phone ${sz.name} 100 with a contest's exchange${css ? ' (CONTROL: an exchange first in the keys cell)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
@@ -1159,7 +1164,7 @@ try {
     else reds.push(...out)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — an exchange first in the keys' cell: ${keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — an exchange first in the keys' cell: ${!KEYER_CHECKS ? 'skipped in this part' : keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
   if (!keysControl) reds.push("an exchange first in the keys' cell left PTT and Lock whole and in place: check (h) cannot fail")
   // (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
   // screen, Full HD and the small windows (the dock's row, stacked and folded), the plate's switch reads on, and at
@@ -1184,8 +1189,8 @@ try {
     const t = inWin && !cut ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
     return { ok: !!t && (t === sw || sw.contains(t)), why: cut ? 'cut by ' + cut : !inWin ? 'outside the window' : 'covered', x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, on: sw.getAttribute('aria-checked') === 'true' }
   })()`
-  let esmControl = false
-  for (const [sz, css] of [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, '.cockpit-txdock .esm-plate { display: none !important }']]) {
+  let esmControl = !KEYER_CHECKS
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, '.cockpit-txdock .esm-plate { display: none !important }']]) {
     const at = `Phone ${sz.name} 100 with ESM on${css ? ' (CONTROL: the plate given no room)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ contestEsmPhone: true }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
@@ -1220,7 +1225,7 @@ try {
     await p.evaluate('window.__rf.to(0)').catch(() => 0)
     await p.close()
   }
-  console.log(`radioframe: CONTROL — the ESM plate given no room: ${esmControl ? 'caught' : 'NOT caught'}`)
+  console.log(`radioframe: CONTROL — the ESM plate given no room: ${!KEYER_CHECKS ? 'skipped in this part' : esmControl ? 'caught' : 'NOT caught'}`)
   if (!esmControl) reds.push('the ESM plate given no room was found fine: check (i) cannot fail')
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
