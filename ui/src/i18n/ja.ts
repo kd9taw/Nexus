@@ -9477,7 +9477,7 @@ export const JA: PartialCatalog = {
   "phone.rxDsp.agc.off": "オフ",
   "phone.keyer.hint": "スロットをクリックするか、そのFキーで送信・Escで停止",
   "phone.keyer.hint.mac": "スロットをクリックするか、Fn+そのFキーで送信・Escで停止",
-  "phone.keyer.fd.hint": "コンテスト: ナンバー<b>「{{exchange}}」</b>をスロットに録音しておくと、ワンキーで送信できます。",
+  "phone.keyer.fd.hint": "ナンバー<b>「{{exchange}}」</b> · スロットに録音しておくと、ワンキーで送信できます。",
   "phone.keyer.flexDax.note": "Flexの無線機は、音声用にDAXをオンにしない限り、SSBでは本体のマイクから送信します。Nexusのボイスメッセージを送信するには、SmartSDRのP/CWパネルでDAXをオンにしてください。",
   "phone.keyer.flexDax.dismiss": "了解",
   "phone.keyer.slot.play.title": "F{{slot}}を再生 ({{label}})",

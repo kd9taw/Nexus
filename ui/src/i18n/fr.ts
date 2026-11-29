@@ -5709,7 +5709,7 @@ export const FR: PartialCatalog = {
   "phone.keyer.undo": "Annuler",
   "phone.keyer.restored": "F{{slot}} restauré ({{label}})",
   "phone.keyer.empty": "F{{slot}} n'a pas encore d'enregistrement — enregistrez-en un ou importez-le",
-  "phone.keyer.fd.hint": "Concours : enregistrez une mémoire avec votre échange <b>« {{exchange}} »</b> pour l'envoyer d'une touche.",
+  "phone.keyer.fd.hint": "Échange <b>« {{exchange}} »</b> · enregistrez-le dans une mémoire pour l'envoyer d'une touche.",
   "phone.keyer.flexDax.note": "Les radios Flex émettent depuis leur propre micro en SSB tant que DAX n'est pas activé pour la voix. Dans le panneau P/CW de SmartSDR, activez DAX pour que les messages vocaux de Nexus partent.",
   "phone.keyer.flexDax.dismiss": "Compris",
   "phone.keyer.hide.discarded": "Enregistrement de F{{slot}} abandonné — le voice keyer s'est fermé",

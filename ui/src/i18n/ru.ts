@@ -7937,7 +7937,7 @@ export const RU: PartialCatalog = {
   "phone.rxDsp.agc.off": "выключено",
   "phone.keyer.hint": "нажмите слот или его клавишу F, чтобы отправить · Esc останавливает",
   "phone.keyer.hint.mac": "нажмите на слот или клавишу Fn с её F-клавишей, чтобы отправить · Esc останавливает",
-  "phone.keyer.fd.hint": "Соревнование: запишите в слот свой контрольный номер <b>«{{exchange}}»</b>, чтобы отправлять его одной клавишей.",
+  "phone.keyer.fd.hint": "Контрольный номер <b>«{{exchange}}»</b> · запишите его в слот, чтобы отправлять одной клавишей.",
   "phone.keyer.flexDax.note": "Трансиверы Flex в SSB передают со своего микрофона, если для голоса не включён DAX. На панели P/CW в SmartSDR включите DAX, чтобы голосовые сообщения Nexus уходили в эфир.",
   "phone.keyer.flexDax.dismiss": "Понятно",
   "phone.keyer.slot.play.title": "Воспроизвести F{{slot}} ({{label}})",

@@ -222,8 +222,9 @@ function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
 }
 
 /** The log form's place in a Phone or CW dock (see the header). `pinned`: the form stays open (a contest's entry
- *  strip is the whole form). `aside`: what the log line's Enter does, first in the cell in every form of the dock
- *  (Phone's Enter Sends Message plate: Enter in the contest strip plays a message, which keys the rig). */
+ *  strip is the whole form). `aside`: what the log line's Enter does, first in the cell (Phone's Enter Sends Message
+ *  plate: Enter in the contest strip plays a message, which keys the rig). Shown in the one-row dock only: stacked or
+ *  folded, radioScreen.css hides it here and the plate stands in the keys row, which the strip parks in view. */
 export function RadioDockLog({ pinned = false, aside, children }: { pinned?: boolean; aside?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)

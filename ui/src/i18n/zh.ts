@@ -7431,7 +7431,7 @@ export const ZH: PartialCatalog = {
   "phone.rxDsp.agc.off": "关",
   "phone.keyer.hint": "点击某个槽位或按对应 F 键发送 · Esc 停止",
   "phone.keyer.hint.mac": "点击某个槽位或按 Fn + 对应 F 键发送 · Esc 停止",
-  "phone.keyer.fd.hint": "竞赛：把交换信息 <b>“{{exchange}}”</b> 录进一个槽位，即可一键发送。",
+  "phone.keyer.fd.hint": "交换信息 <b>“{{exchange}}”</b> · 录进一个槽位，即可一键发送。",
   "phone.keyer.flexDax.note": "除非为语音开启 DAX，否则 Flex 电台在 SSB 下使用自带话筒发射。请在 SmartSDR 的 P/CW 面板中开启 DAX，Nexus 的语音消息才能发出。",
   "phone.keyer.flexDax.dismiss": "知道了",
   "phone.keyer.slot.play.title": "播放 F{{slot}}（{{label}}）",

@@ -43,7 +43,8 @@
 //       deletes; two real clicks at a slot's ⋯ handle neither record, import nor delete (the tools open beside it, never
 //       under it); Tab from a Play opens the next slot's tools and Esc folds them onto its Play; the keyer's ■ Stop is
 //       36 px, whole and topmost; Got it is
-//       reachable; ■ Stop ends the notes' line; a note cut to an ellipsis carries its text as a title; and PTT, Lock, Stop TX and the dock measure
+//       reachable; ■ Stop ends the notes' line; a note cut to an ellipsis carries its text as a title, and the
+//       contest hint's exchange (first in it) is never what is cut; and PTT, Lock, Stop TX and the dock measure
 //       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
 //       out of reach; and a slot's tools, opened whenever the slot was pointed at, covered its whole Play.
 //
@@ -505,7 +506,10 @@ try {
     }
     const notes = [...k.querySelectorAll('.vk-fd-hint, .vk-flex-dax-note')].map((n) => {
       const txt = n.querySelector('.vk-note-text') ?? n
-      return { cls: n.className, right: n.getBoundingClientRect().right, shown: reach(n).ok || (n.getBoundingClientRect().height > 0 && reach(n).why === 'covered'), cut: txt.scrollWidth > txt.clientWidth + 1, title: n.getAttribute('title') || txt.getAttribute('title') || '' }
+      // The exchange in the contest hint: inside the note's box, not past its ellipsis.
+      const ex = n.querySelector('strong')?.getBoundingClientRect(), nb = n.getBoundingClientRect()
+      const exchange = ex ? (ex.left >= nb.left - 0.5 && ex.right <= nb.right + 0.5 && ex.width > 0) : null
+      return { cls: n.className, exchange, right: n.getBoundingClientRect().right, shown: reach(n).ok || (n.getBoundingClientRect().height > 0 && reach(n).why === 'covered'), cut: txt.scrollWidth > txt.clientWidth + 1, title: n.getAttribute('title') || txt.getAttribute('title') || '' }
     })
     const stop = k.querySelector('.vk-stop')
     return {
@@ -626,6 +630,7 @@ try {
       for (const n of g.notes) {
         if (!n.shown) local.push(`${at}: ${n.cls} not shown in the cell`)
         if (n.cut && !n.title) local.push(`${at}: ${n.cls} cut with no title carrying its text`)
+        if (n.exchange === false) local.push(`${at}: the contest hint's exchange is cut (past the line's end)`)
         if (n.right > g.stop.left + 0.5) local.push(`${at}: ${n.cls} stands right of the keyer's ■ Stop, which ends the line`)
       }
       for (const k of ['ptt', 'lock', 'stopTx', 'dock']) {

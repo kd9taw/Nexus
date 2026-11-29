@@ -14870,8 +14870,8 @@ export const EN = {
   'phone.keyer.hint.mac': 'click a slot or press Fn with its F-key to send · Esc stops',
   // `{{exchange}}` is the running contest's exchange, a token; the element around it comes
   // from the call site.
-  'phone.keyer.fd.hint':
-    'Contest: record a slot with your exchange <b>“{{exchange}}”</b> for one-key sends.',
+  // The exchange first: in the Phone dock the line is cut at its end.
+  'phone.keyer.fd.hint': 'Exchange <b>“{{exchange}}”</b> · record a slot with it for one-key sends.',
   // Shown once, after the first voice message on a Flex driven over SmartSDR CAT or Hamlib
   // (features/flexDaxNote). Flex, SSB, DAX, SmartSDR, P/CW and Nexus are names and stay as they are.
   'phone.keyer.flexDax.note':
