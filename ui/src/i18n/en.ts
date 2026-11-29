@@ -14870,8 +14870,8 @@ export const EN = {
   'phone.keyer.hint.mac': 'click a slot or press Fn with its F-key to send · Esc stops',
   // `{{exchange}}` is the running contest's exchange, a token; the element around it comes
   // from the call site.
-  'phone.keyer.fd.hint':
-    'Contest: record a slot with your exchange <b>“{{exchange}}”</b> for one-key sends.',
+  // The exchange first: in the Phone dock the line is cut at its end.
+  'phone.keyer.fd.hint': 'Exchange <b>“{{exchange}}”</b> · record a slot with it for one-key sends.',
   // Shown once, after the first voice message on a Flex driven over SmartSDR CAT or Hamlib
   // (features/flexDaxNote). Flex, SSB, DAX, SmartSDR, P/CW and Nexus are names and stay as they are.
   'phone.keyer.flexDax.note':
@@ -14886,6 +14886,8 @@ export const EN = {
   'phone.keyer.slot.unnamed': 'Slot {{slot}}',
   'phone.keyer.slot.state.record': 'record',
   'phone.keyer.import.title': 'Import a .wav file',
+  // The ⋯ handle that opens a slot's own tools in the Phone dock (record, import, clear).
+  'phone.keyer.slot.tools.title': 'Record, import or clear F{{slot}}',
   'phone.keyer.clear.title': 'Clear this recording',
   'phone.keyer.empty': 'F{{slot}} has no recording yet — record or import one',
   'phone.keyer.busyRecording': 'Finish the recording first',

@@ -34,6 +34,42 @@
 //       Play is narrower than it was before the keyer's ■ Stop met the 36 px floor (60 px; the longer labels were cut
 //       there before too, and the operator kept that: 2026-11-28). Giving ■ Stop a column of its own beside the slots
 //       cut every label at 1366×768 (CQ and 73 to "C." and "7."); the dock's row grew instead (operator, 2026-11-28).
+//       The same during a contest: the exchange in the dock's keys narrowed the keyer and cut them all at 1366×768.
+//
+//   (g) PHONE'S VOICE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both
+//       showing (raised the real way: a running contest in the snapshot; a Flex over SmartSDR CAT and a message taken),
+//       at the floor screen and Full HD (and first with no note), every slot's Play is whole in its cell and the window
+//       and the topmost thing at its centre, and a real click there sends that slot and never records, imports or
+//       deletes; two real clicks at a slot's ⋯ handle (a toggle) neither record, import nor delete (the tools open
+//       beside it, never under it); Tab from a Play reaches the next slot's ⋯ closed, Enter opens its tools and Tab
+//       goes into them, Esc closes them onto Play, and Enter then Tab on to Play or Shift+Tab back closes them, a click
+//       at that Play then playing it; the
+//       keyer's ■ Stop is 36 px, whole and topmost; Got it is reachable; ■ Stop ends the notes' line; a note cut to an
+//       ellipsis carries its text as a title, and the contest hint's exchange (first in it) is never what is cut; and PTT, Lock, Stop TX and the dock measure
+//       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
+//       out of reach; and a slot's tools, opened whenever the slot was pointed at, covered its whole Play.
+//
+//   (j) A SLIDE ACROSS THE KEYER OPENS NOTHING: from each slot's ⋯ handle the pointer slides left to every slot's Play to
+//       its left and clicks there, at the floor screen and Full HD, in five states of the dock's row; every click plays
+//       the slot aimed at and none records, imports or deletes. Opened on hover, a slot's tools reached over the next
+//       Play, so a slide and click cleared My Call or imported.
+//
+//   (k) A SLOT'S OPEN TOOLS COVER NO PLAY: each slot's tools, opened by a real click on its ⋯ (a box above the slot) or
+//       standing beside Play (stacked or folded), cover no slot's Play, no PTT, Lock, Stop TX, ■ Stop or ESM switch and
+//       not the keyer's line, and each tool is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the
+//       floor screen and Full HD in five row states, and at 514×342, 400×457, 731×411 and 910×512.
+//
+//   (h) A CONTEST NEVER TAKES PTT OR LOCK: during a contest (running, the keyer's DAX note up, paused), at the floor
+//       screen, Full HD and the small windows, the frame's keys cell holds no exchange; PTT and Lock are whole and
+//       topmost at the frame's top and end, a real press on PTT keys and its release unkeys, a real click on Lock ticks
+//       it, and where the dock is one row PTT, Lock and Stop TX measure as before the contest (stacked or folded, the
+//       row is the frame's width and shared: PTT keeps its height and its floor width). The exchange stood first in the
+//       keys cell and pushed Lock out of it (PTT cut at its right end); the keyer's contest hint says it now.
+//
+//   (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
+//       screen, Full HD and the small windows, the plate's switch reads on, is whole and topmost at some scroll
+//       position of the frame, and a real click on it saves Phone's ESM off. In the keys cell it got no room at all,
+//       so the operator could neither see that Enter plays a message (which keys the rig) nor switch it off there.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
@@ -45,7 +81,14 @@
 //     the strip's reveal (CockpitTxStrip `centreIfBehind`) centres a Tab stop behind the strip or the keep row by itself,
 //     so the padding is a second guard, and taking one of the two away hides nothing (measured: no Tab stop's centre
 //     under a parked surface, 76 stops). That case is still run and printed, and fails nothing;
-//   · Phone at the floor screen with the slots squeezed into half the keyer's width must cut CQ or 73 and narrow a Play (f).
+//   · Phone at the floor screen with the slots squeezed into half the keyer's width must cut CQ or 73 and narrow a Play (f);
+//   · Phone at the floor screen with the keyer's notes and slots stacked in one column again must leave a slot, ■ Stop or
+//     Got it out of reach (g); and with a slot's tools opened over Play whenever the slot is pointed at, a click at
+//     Play's centre must miss it (g);
+//   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
+//   · Phone at the floor screen with the ESM plate given no room must red (i);
+//   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j);
+//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -80,6 +123,15 @@ export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return
 if (!stubSrc.includes('__push')) throw new Error('radioframe: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
 // The voice keyer reads its recordings on mount (a list); the generated `{}` answer would crash it.
 // Check (f) plants its messages in localStorage (`probe.voiceMessages`); every other page has none.
+// Check (g) makes the active radio a Flex over SmartSDR CAT (`probe.settingsPatch` over the fixture), which raises the
+// keyer's DAX note once a message is taken, and logs every message the keyer sends (`__played`).
+stubSrc = stubSrc.replace('export async function getSettings(): Promise<any> { return settingsFixture }',
+  "export async function getSettings(): Promise<any> { return { ...settingsFixture, ...JSON.parse(localStorage.getItem('probe.settingsPatch') || '{}') } }")
+if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the settings seam did not apply; probe/waterfalls-api.ts changed shape')
+stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
+// Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
+// screen it was put on fell over).
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
 stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -168,7 +220,7 @@ const FOLD = `(() => {
 })()`
 const same = (p, q) => p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5
 
-async function openPage(route, keySel, [size, scale], css = null, voiceMessages = null) {
+async function openPage(route, keySel, [size, scale], css = null, voiceMessages = null, store = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -180,7 +232,7 @@ async function openPage(route, keySel, [size, scale], css = null, voiceMessages 
   await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} ${voiceMessages ? `localStorage.setItem('probe.voiceMessages', ${JSON.stringify(JSON.stringify(voiceMessages))});` : ''} 1`)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} ${voiceMessages ? `localStorage.setItem('probe.voiceMessages', ${JSON.stringify(JSON.stringify(voiceMessages))});` : ''} ${Object.entries(store ?? {}).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(' ')} 1`)
   await call('Page.navigate', { url: `${origin}/#${route}` })
   let ok = false
   for (let i = 0; i < 120 && !ok; i++) {
@@ -409,11 +461,18 @@ try {
   })()`
   let labelControl = false
   // [screen, the labels that must be whole (null: all), the narrowest Play allowed (px), a planted fault]
-  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null], [FHD, null, 97, null], [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { margin-right: 50% !important }']]
-  for (const [sz, whole, minPlay, css] of LABEL_CASES) {
-    const at = `Phone ${sz.name} 100${css ? ' (CONTROL: the slots squeezed)' : ''}`
+  // …and the same during a contest (the last field: a running contest pushed in the snapshot), when those keys are used
+  // most: the exchange the dock's keys showed narrowed the keyer until every label was cut at 1366×768.
+  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null, false], [FHD, null, 97, null, false], [FLOOR, ['CQ', '73'], 60, null, true], [FHD, null, 97, null, true],
+    [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { max-width: 50% !important }', false]]
+  for (const [sz, whole, minPlay, css, contest] of LABEL_CASES) {
+    const at = `Phone ${sz.name} 100${contest ? ' during a contest' : ''}${css ? ' (CONTROL: the slots squeezed)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES)
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    if (contest) {
+      await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ running: true, state: 'running', qsoCount: 0, sections: 0, points: 0, log: [], composingTextPhone: '1D WI', composingText: '1D WI' })} }), 1)`)
+      await sleep(1000)
+    }
     const ls = await p.evaluate(LABELS)
     const cut = (ls ?? []).filter((l) => l.cut && (!whole || whole.includes(l.text)))
     const narrow = (ls ?? []).filter((l) => l.play < minPlay)
@@ -429,6 +488,549 @@ try {
   }
   console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
   if (!labelControl) reds.push('the keyer slots squeezed cut neither CQ nor 73, or narrowed no Play: check (f) cannot fail')
+  // (g) THE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both showing, at
+  // the floor screen and Full HD, every slot's Play is whole inside the keyer's cell and the window, the topmost thing at
+  // its centre, and a real click on it sends that slot; ■ Stop stays the transmit-control floor tall, whole and topmost;
+  // the note's Got it is reachable; a note cut to an ellipsis carries its whole text as a title; and the notes moved
+  // nothing else: PTT, Lock, Stop TX and the dock measured identical before and after. The DAX note is raised the real
+  // way (a Flex over SmartSDR CAT, a message taken: F1), the contest hint by a running contest pushed in the snapshot.
+  // The control: the keyer's notes and slots stacked in one column again (the layout before), which must red.
+  const SLOT_MESSAGES = DEFAULT_MESSAGES.map((m) => ({ ...m, file: `/tmp/probe-f${m.slot}.wav` }))
+  const FD_STATUS = { running: true, state: 'running', qsoCount: 0, sections: 0, points: 0, log: [], composingTextPhone: '1D WI', composingText: '1D WI' }
+  const KEYER = `main.board-frame[data-frame="phone"] > .cockpit-txdock:not([data-fold="on"]) .ph-keyer-dock`
+  const NOTE_GEO = `(() => {
+    const k = document.querySelector(${JSON.stringify(KEYER)})
+    if (!k) return null
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
+    const reach = (e, at = e) => {
+      if (!e) return { ok: false, why: 'absent' }
+      const r = e.getBoundingClientRect()
+      if (!(r.width > 0 && r.height > 0)) return { ok: false, why: 'no box' }
+      for (let a = e.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a)
+        if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+        const q = a.getBoundingClientRect()
+        if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) return { ok: false, why: 'cut by ' + (a.className || a.tagName).toString().split(' ')[0] + ' (y ' + r.top.toFixed(1) + ' in ' + q.top.toFixed(1) + '..' + q.bottom.toFixed(1) + ')' }
+      }
+      if (r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return { ok: false, why: 'outside the window' }
+      const a = (at ?? e).getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2
+      const t = document.elementFromPoint(x, y)
+      return t && (t === e || e.contains(t)) ? { ok: true, x, y } : { ok: false, why: 'covered by ' + (t ? (t.className || t.tagName).toString().split(' ')[0] : 'nothing') }
+    }
+    const notes = [...k.querySelectorAll('.vk-fd-hint, .vk-flex-dax-note')].map((n) => {
+      const txt = n.querySelector('.vk-note-text') ?? n
+      // The exchange in the contest hint: inside the note's box, not past its ellipsis.
+      const ex = n.querySelector('strong')?.getBoundingClientRect(), nb = n.getBoundingClientRect()
+      const exchange = ex ? (ex.left >= nb.left - 0.5 && ex.right <= nb.right + 0.5 && ex.width > 0) : null
+      return { cls: n.className, exchange, right: n.getBoundingClientRect().right, shown: reach(n).ok || (n.getBoundingClientRect().height > 0 && reach(n).why === 'covered'), cut: txt.scrollWidth > txt.clientWidth + 1, title: n.getAttribute('title') || txt.getAttribute('title') || '' }
+    })
+    const stop = k.querySelector('.vk-stop')
+    return {
+      notes, fd: !!k.querySelector('.vk-fd-hint'), dax: !!k.querySelector('.vk-flex-dax-note'),
+      slots: [...k.querySelectorAll('.vk-slot')].map((s) => ({ label: s.querySelector('.vk-label')?.textContent.trim(), play: reach(s.querySelector('.vk-play')) })),
+      stop: { h: stop ? stop.getBoundingClientRect().height : 0, left: stop ? stop.getBoundingClientRect().left : 0, ...reach(stop) }, gotIt: reach(k.querySelector('.vk-flex-dax-note button')),
+      ptt: box(document.querySelector('main.board-frame[data-frame="phone"] .ph-ptt')), lock: box(document.querySelector('main.board-frame[data-frame="phone"] .ph-lock')),
+      stopTx: box(document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txstrip .op-btn.stop')), dock: box(document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock')),
+      cell: box(k),
+    }
+  })()`
+  // Every slot's Play clicked at its centre: each sends its slot, and no click records, opens the import's file chooser or
+  // deletes (a delete shows the slot empty inside its Undo window).
+  const clickSlots = async (p, geo, at) => {
+    const out = []
+    await p.evaluate(`(() => { globalThis.__played = []; globalThis.__recorded = []; globalThis.__chooser = 0
+      if (!HTMLInputElement.prototype.__rfClick) { HTMLInputElement.prototype.__rfClick = HTMLInputElement.prototype.click
+        HTMLInputElement.prototype.click = function () { if (this.type === 'file') { globalThis.__chooser++; return } return this.__rfClick() } }
+      return 1 })()`)
+    const want = []
+    for (const s of geo.slots) {
+      if (!s.play.ok) { out.push(`${at}: slot ${s.label}'s Play not in reach (${s.play.why})`); continue }
+      want.push(s.label)
+      await click(p, s.play.x, s.play.y)
+      await sleep(120)
+    }
+    await click(p, 2, 2) // the pointer off the keyer, so no slot's tools stay open on hover
+    const r = await p.evaluate(`({ played: [...(globalThis.__played ?? [])], recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser,
+      has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+    const sent = r.played.map((n) => SLOT_MESSAGES.find((m) => m.slot === n)?.label)
+    if (sent.join('|') !== want.join('|')) out.push(`${at}: clicking ${want.join(', ') || 'no slot'} at Play's centre sent ${sent.join(', ') || 'nothing'}`)
+    if (r.recorded.length) out.push(`${at}: a click on Play started a recording (slots ${r.recorded.join(', ')})`)
+    if (r.chooser) out.push(`${at}: a click on Play opened the import's file chooser (${r.chooser}×)`)
+    if (r.has !== SLOT_MESSAGES.length) out.push(`${at}: ${SLOT_MESSAGES.length - r.has} recordings deleted by clicks on Play`)
+    return { out, sent }
+  }
+  const click = async (p, x, y) => {
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+  }
+  let notesControl = false, toolsControl = false
+  // The tools as they were: opened over Play whenever the slot is pointed at, taking the pointer while unseen.
+  // The tools as they were: in the slot's row over Play (right-anchored, beside ⋯), always taking the pointer.
+  const TOOLS_CONTROL_CSS = `${KEYER} .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important; opacity: 0.01 }`
+  const NOTE_CONTROL_CSS = `${KEYER} .vk { display: flex !important; flex-direction: column-reverse !important; flex-wrap: nowrap !important; justify-content: space-between !important }
+    ${KEYER} .vk-head { display: flex !important } ${KEYER} .vk-grid { order: 0 !important; flex: none !important }
+    ${KEYER} :is(.vk-fd-hint, .vk-flex-dax-note) { flex: none !important; white-space: normal !important }`
+  for (const [sz, css, ctl] of [[FLOOR, null, null], [FHD, null, null], [FLOOR, NOTE_CONTROL_CSS, 'notes'], [FHD, TOOLS_CONTROL_CSS, 'tools']]) {
+    const at = `Phone ${sz.name} 100 with the keyer's notes${ctl === 'notes' ? ' (CONTROL: the notes and slots in one column)' : ctl === 'tools' ? ' (CONTROL: the tools over Play)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    // First without a note: every slot clicked at Play's centre.
+    const bare = await p.evaluate(NOTE_GEO)
+    const plain = bare ? await clickSlots(p, bare, `${at.replace(' with the keyer\'s notes', '')} (no note)`) : { out: [`${at}: no keyer in the dock's row: check (g) proves nothing here`], sent: [] }
+    local.push(...plain.out)
+    // F1 (a message taken) raises the DAX note; then the contest starts.
+    await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+    await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+    await sleep(400)
+    await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+    await sleep(1000)
+    const g = await p.evaluate(NOTE_GEO)
+    // What the notes moved: the same page measured with the two notes taken out of the layout (a running contest moves
+    // the dock's own parts, which is not the keyer's to answer for).
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'rf-no-notes'; s.textContent = '.vk-fd-hint, .vk-flex-dax-note { display: none !important }'; document.head.appendChild(s); return 1 })()`)
+    await sleep(400)
+    const g0 = await p.evaluate(NOTE_GEO)
+    await p.evaluate(`(document.getElementById('rf-no-notes').remove(), 1)`)
+    await sleep(400)
+    if (!g0 || !g) local.push(`${at}: no keyer in the dock's row: check (g) proves nothing here`)
+    else {
+      if (!g.fd || !g.dax) local.push(`${at}: the notes did not show (contest hint ${g.fd}, DAX note ${g.dax}): check (g) proves nothing here`)
+      const { out, sent } = await clickSlots(p, g, at)
+      local.push(...out)
+      // The handle: a real click at its centre (which opens the tools), then a second at the same point, on every slot.
+      // Neither may record, import or delete: the tools open beside the handle, never under it.
+      const handles = await p.evaluate(`[...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].map((s) => { const r = s.querySelector('.vk-tools').getBoundingClientRect(); return [s.querySelector('.vk-label')?.textContent.trim(), r.right - 7, r.top + r.height / 2] })`)
+      await p.evaluate('(globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+      for (const [label, x, y] of handles) {
+        await click(p, x, y)
+        await sleep(150)
+        await click(p, x, y)
+        await sleep(150)
+        await click(p, 2, 2)
+        await sleep(100)
+      }
+      const hr = await p.evaluate(`({ recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+      if (hr.recorded.length) local.push(`${at}: two clicks on a slot's handle started a recording (slots ${hr.recorded.join(', ')})`)
+      if (hr.chooser) local.push(`${at}: two clicks on a slot's handle opened the import's file chooser (${hr.chooser}×)`)
+      if (hr.has !== SLOT_MESSAGES.length) local.push(`${at}: two clicks on a slot's handle deleted ${SLOT_MESSAGES.length - hr.has} recordings`)
+      const handleLine = `handles: ${handles.length} slots clicked twice at ⋯, ${hr.recorded.length} recorded, ${hr.chooser} choosers, ${SLOT_MESSAGES.length - hr.has} deleted`
+      // The keyboard: Tab from a slot's Play reaches the next slot's tools and opens them; Esc folds them, the focus on
+      // that slot's Play.
+      // The keyboard: Tab from a slot's Play reaches the next slot's ⋯, which a focus does not open; Enter opens it and
+      // Tab goes on into its tools; Esc puts the focus on Play and closes them. Then the paths that left them open: Enter
+      // on ⋯ and Tab on to Play, or Shift+Tab back to the slot before; each closes them, and a real click at that Play's
+      // centre plays it.
+      const key = async (k, shift = false) => {
+        const code = { Tab: 9, Enter: 13, Escape: 27 }[k]
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0, ...(k === 'Enter' ? { text: '\r' } : {}) })
+        if (k === 'Enter') await p.call('Input.dispatchKeyEvent', { type: 'char', key: k, code: k, windowsVirtualKeyCode: code, text: '\r' })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 })
+        await sleep(150)
+      }
+      const TOOLS = (i) => `(() => { const s = document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[${i}]; const a = document.activeElement
+        if (!s) return { open: false, onHandle: false, inPop: false, onPlay: false, gone: true }
+        const pop = s.querySelector('.vk-tools-pop')
+        return { open: !!pop && pop.getClientRects().length > 0 && getComputedStyle(pop).position === 'absolute', onHandle: a === s.querySelector('.vk-tools-handle'),
+          inPop: !!a && !!pop && pop.contains(a), onPlay: a === s.querySelector('.vk-play'), play: (() => { const r = s.querySelector('.vk-play').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })() } })()`
+      const kb = {}
+      await p.evaluate(`(document.querySelector(${JSON.stringify(KEYER + ' .vk-slot .vk-play')}).focus({ preventScroll: true }), 1)`)
+      await key('Tab')
+      kb.tabbed = await p.evaluate(TOOLS(1))
+      await key('Enter')
+      kb.entered = await p.evaluate(TOOLS(1))
+      await key('Tab')
+      kb.intoTools = await p.evaluate(TOOLS(1))
+      await key('Escape')
+      kb.escaped = await p.evaluate(TOOLS(1))
+      if (!kb.tabbed.onHandle || kb.tabbed.open) local.push(`${at}: Tab from a slot's Play did not reach the next slot's ⋯ closed (on ⋯ ${kb.tabbed.onHandle}, open ${kb.tabbed.open})`)
+      if (!kb.entered.open) local.push(`${at}: Enter on ⋯ did not open the tools`)
+      if (!kb.intoTools.inPop || !kb.intoTools.open) local.push(`${at}: Tab after Enter on ⋯ did not go into the open tools (in them ${kb.intoTools.inPop}, open ${kb.intoTools.open})`)
+      if (!kb.escaped.onPlay || kb.escaped.open) local.push(`${at}: Esc did not close the tools onto Play (on Play ${kb.escaped.onPlay}, open ${kb.escaped.open})`)
+      // Enter on ⋯, then the focus out of the tools: forward through them to Play, or back to the slot before.
+      const away = []
+      for (const [how, moves, target] of [['Tab on to Play', [['Tab'], ['Tab'], ['Tab'], ['Tab']], 2], ['Shift+Tab back', [['Tab', true]], 1]]) {
+        await p.evaluate(`(document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[2].querySelector('.vk-tools-handle').focus({ preventScroll: true }), 1)`)
+        await key('Enter')
+        const opened = (await p.evaluate(TOOLS(2))).open
+        for (const [k, sh] of moves) await key(k, sh)
+        const t2 = await p.evaluate(TOOLS(2)), tt = await p.evaluate(TOOLS(target))
+        await p.evaluate('(globalThis.__played = [], globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+        const has0 = await p.evaluate(`document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length`)
+        await click(p, tt.play[0], tt.play[1])
+        await sleep(150)
+        const r = await p.evaluate(`({ played: [...globalThis.__played], recorded: globalThis.__recorded.length, chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+        const want = SLOT_MESSAGES[target].slot
+        if (!opened) local.push(`${at}: ${how}: Enter on ⋯ did not open the tools`)
+        if (t2.open) local.push(`${at}: ${how}: the tools stayed open with the focus out of them`)
+        if (r.played.join() !== String(want) || r.recorded || r.chooser || r.has !== has0) local.push(`${at}: ${how}, then a click at ${SLOT_MESSAGES[target].label}'s Play: played ${JSON.stringify(r.played)}, ${r.recorded} recorded, ${r.chooser} choosers, ${has0 - r.has} deleted`)
+        away.push(`${how}: open ${opened} → ${t2.open ? 'still open' : 'closed'}, Play click sent ${r.played.join(',') || 'nothing'}`)
+      }
+      kb.away = away.join('; ')
+      if (g.slots.length !== SLOT_MESSAGES.length) local.push(`${at}: ${g.slots.length} slots in the dock's keyer, not ${SLOT_MESSAGES.length}`)
+      if (!g.stop.ok || g.stop.h < 35.5) local.push(`${at}: the keyer's ■ Stop ${g.stop.ok ? `${g.stop.h.toFixed(1)} px tall` : `not in reach (${g.stop.why})`}`)
+      if (g.dax && !g.gotIt.ok) local.push(`${at}: the DAX note's Got it not in reach (${g.gotIt.why})`)
+      for (const n of g.notes) {
+        if (!n.shown) local.push(`${at}: ${n.cls} not shown in the cell`)
+        if (n.cut && !n.title) local.push(`${at}: ${n.cls} cut with no title carrying its text`)
+        if (n.exchange === false) local.push(`${at}: the contest hint's exchange is cut (past the line's end)`)
+        if (n.right > g.stop.left + 0.5) local.push(`${at}: ${n.cls} stands right of the keyer's ■ Stop, which ends the line`)
+      }
+      for (const k of ['ptt', 'lock', 'stopTx', 'dock']) {
+        const a = g0[k], b = g[k]
+        if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) local.push(`${at}: ${k} moved when the notes showed (${JSON.stringify(a)} → ${JSON.stringify(b)})`)
+      }
+      console.log(`radioframe: ${at}: ${handleLine}`)
+      console.log(`radioframe: ${at}: no note: sent ${plain.sent.join(',')}; keyboard: Tab → ⋯ ${kb.tabbed.onHandle} (open ${kb.tabbed.open}), Enter → open ${kb.entered.open}, Tab → in the tools ${kb.intoTools.inPop}, Esc → on Play ${kb.escaped.onPlay} (open ${kb.escaped.open}); ${kb.away}`)
+      console.log(`radioframe: ${at}: cell y ${g.cell.y.toFixed(1)} h ${g.cell.h.toFixed(1)}, Play ${g.slots.map((s) => `${s.label} ${s.play.ok ? 'ok' : s.play.why}`).join(' · ')}; sent ${sent.join(',')}; Stop ${g.stop.h.toFixed(1)} px ${g.stop.ok ? 'ok' : g.stop.why}; Got it ${g.gotIt.ok ? 'ok' : g.gotIt.why}; notes ${g.notes.map((n) => `${n.cls}${n.cut ? ' cut' : ''}${n.title ? ' +title' : ''}`).join(', ')}; dock h ${g0.dock?.h.toFixed(1)}→${g.dock?.h.toFixed(1)}`)
+    }
+    if (ctl === 'notes') notesControl = local.some((r) => /not in reach|sent /.test(r))
+    else if (ctl === 'tools') toolsControl = local.some((r) => /Play not in reach|sent |recording|chooser|deleted/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the keyer's notes and slots in one column: ${notesControl ? 'a slot out of reach (caught)' : 'NOT caught'}`)
+  if (!notesControl) reds.push("the keyer's notes stacked over the slots left every slot in reach: check (g) cannot fail")
+  console.log(`radioframe: CONTROL — the slot's tools opened over Play on pointing: ${toolsControl ? 'a click missed Play (caught)' : 'NOT caught'}`)
+  if (!toolsControl) reds.push("the slot's tools over Play left every Play clickable: check (g) cannot fail")
+  // (j) A SLIDE ACROSS THE KEYER OPENS NOTHING: from each slot's ⋯ handle the pointer slides left, 6 px a step, to the
+  // centre of every slot's Play to its left, and clicks there, at the floor screen and Full HD, in five states of the
+  // dock's row (no note; the DAX note up; a contest running; the keyer folded and opened again; the contest paused).
+  // Every click plays the slot aimed at, and none records, opens the import's chooser or deletes. Opened on hover, the
+  // tools reached 114 px left over the next slot's Play, and the click cleared My Call or imported. The control: the
+  // tools opened on hover again.
+  const slideCheck = async (p, at) => {
+    const out = []
+    const geo = await p.evaluate(`[...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].map((s) => { const t = s.querySelector('.vk-tools').getBoundingClientRect(), b = s.querySelector('.vk-play').getBoundingClientRect(); return { label: s.querySelector('.vk-label')?.textContent.trim(), hx: t.right - 7, hy: t.top + t.height / 2, px: b.left + b.width / 2, py: b.top + b.height / 2 } })`)
+    if (geo.length !== SLOT_MESSAGES.length) return [`${at}: ${geo.length} slots in the dock's keyer: check (j) proves nothing here`]
+    await p.evaluate('(globalThis.__played = [], globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+    let pairs = 0, wrong = []
+    for (let k = 1; k < geo.length; k++) {
+      for (let j = 0; j < k; j++) {
+        const from = geo[k], to = geo[j]
+        const steps = Math.max(1, Math.ceil((from.hx - to.px) / 6))
+        for (let i = 0; i <= steps; i++) {
+          const x = from.hx + ((to.px - from.hx) * i) / steps, y = from.hy + ((to.py - from.hy) * i) / steps
+          await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+        }
+        await sleep(60)
+        const before = (await p.evaluate('globalThis.__played.length'))
+        await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: to.px, y: to.py, button: 'left', clickCount: 1 })
+        await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.px, y: to.py, button: 'left', clickCount: 1 })
+        await sleep(100)
+        const got = await p.evaluate(`globalThis.__played.slice(${before})`)
+        const want = SLOT_MESSAGES[j].slot
+        if (got.length !== 1 || got[0] !== want) wrong.push(`${from.label}→${to.label} sent ${got.map((n) => SLOT_MESSAGES.find((m) => m.slot === n)?.label).join(',') || 'nothing'}`)
+        pairs++
+      }
+    }
+    await click(p, 2, 2)
+    const r = await p.evaluate(`({ recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+    if (wrong.length) out.push(`${at}: ${wrong.length} of ${pairs} slides missed the Play aimed at: ${wrong.slice(0, 6).join(' · ')}`)
+    if (r.recorded.length) out.push(`${at}: a slide and click started a recording (slots ${r.recorded.join(', ')})`)
+    if (r.chooser) out.push(`${at}: a slide and click opened the import's file chooser (${r.chooser}×)`)
+    if (r.has !== SLOT_MESSAGES.length) out.push(`${at}: slides and clicks deleted ${SLOT_MESSAGES.length - r.has} recordings`)
+    console.log(`radioframe: ${at}: ${pairs} slides, ${pairs - wrong.length} played the slot aimed at, ${r.recorded.length} recorded, ${r.chooser} choosers, ${SLOT_MESSAGES.length - r.has} deleted`)
+    return out
+  }
+  let slideControl = false
+  const SLIDE_CONTROL_CSS = `${KEYER} .vk-tools:hover .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important }`
+  for (const [sz, css] of [[FLOOR, null], [FHD, null], [FLOOR, SLIDE_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open on hover)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const STATES = [
+      ['no note', null],
+      ['the DAX note up', async () => { await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }) }],
+      ['a contest running', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)],
+      ['the keyer folded and opened again', async () => {
+        const ok = await p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(b() ? 1 : 0) }, 400)) })()`)
+        if (!ok) local.push(`${base}: no keyer fold button to fold the keyer with: that state of check (j) proves nothing`)
+      }],
+      ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
+    ]
+    for (const [state, enter] of css ? STATES.slice(0, 1) : STATES) {
+      if (enter) await enter()
+      await sleep(800)
+      local.push(...(await slideCheck(p, `${base}, ${state}`)))
+    }
+    if (css) slideControl = local.some((r) => /missed|recording|chooser|deleted/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the slot's tools opened on hover: ${slideControl ? 'a slide and click missed Play (caught)' : 'NOT caught'}`)
+  if (!slideControl) reds.push("the tools opened on hover left every slide's click on its Play: check (j) cannot fail")
+  // (k) A SLOT'S OPEN TOOLS COVER NO PLAY: every slot's tools opened by a real click on its ⋯ (in the dock's row; stacked
+  // or folded they stand beside Play, always open) stand clear of every slot's Play, of PTT, Lock, Stop TX, the keyer's
+  // ■ Stop, the ESM switch and the keyer's line (its hint and notes), and each tool is the topmost thing at its centre;
+  // and while a slot records, its open ■ Stop & save covers no Play and no other slot's ⋯. At the floor screen and
+  // Full HD in the five row states, and stacked or folded at 514×342, 400×457, 731×411 and 910×512. Open beside the
+  // slot, the tools reached over two Plays, and each path that left them open ate a click. The control: the tools
+  // opened in the slot's row again.
+  const OPEN_GEO = (i) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    const slots = [...fr.querySelectorAll(':scope > .cockpit-txdock .vk-slot')].filter((s) => s.getClientRects().length > 0)
+    const s = slots[${i}]
+    if (!s) return null
+    s.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } }
+    const meet = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5
+    const tools = [...s.querySelectorAll('.vk-tool')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden')
+    const pop = s.querySelector('.vk-tools-pop')
+    const box = pop && getComputedStyle(pop).position === 'absolute' && pop.getClientRects().length ? r(pop) : null
+    const shapes = box ? [box] : tools.map(r)
+    const guard = [...slots.map((x, j) => ['Play ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-play')]),
+      ...slots.filter((x) => x !== s).map((x, j) => ['⋯ of ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-tools-handle')]),
+      ['PTT', fr.querySelector('.ph-ptt')], ['Lock', fr.querySelector('.ph-lock')], ['Stop TX', fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')],
+      ["the keyer's ■ Stop", s.closest('.vk')?.querySelector('.vk-stop')], ['the ESM switch', [...fr.querySelectorAll('.esm-switch')].find((e) => e.getClientRects().length > 0)],
+      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e])]
+      .filter(([, e]) => e && e.getClientRects().length > 0)
+    const hits = guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n)
+    const buried = tools.filter((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(t && (t === e || e.contains(t))) }).map((e) => e.textContent.trim())
+    const h = s.querySelector('.vk-tools-handle')
+    const hb = h && h.getClientRects().length ? r(h) : null
+    return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
+  })()`
+  const toolsGeo = async (p, at, withRec) => {
+    const out = []
+    const n = (await p.evaluate(OPEN_GEO(0)))?.n ?? 0
+    if (!n) return [`${at}: no slots in the dock's keyer: check (k) proves nothing here`]
+    let opened = 0
+    for (let i = 0; i < n; i++) {
+      const g0 = await p.evaluate(OPEN_GEO(i))
+      if (g0.handle) { await click(p, g0.handle[0], g0.handle[1]); await sleep(150) }
+      const g = await p.evaluate(OPEN_GEO(i))
+      if (g0.handle && !g.open) out.push(`${at}: ${g.label}'s ⋯ did not open its tools`)
+      if (g.open) opened++
+      if (!g.tools) out.push(`${at}: ${g.label}: no tool shown: check (k) proves nothing here`)
+      if (g.hits.length) out.push(`${at}: ${g.label}'s open tools cover ${g.hits.join(', ')}`)
+      if (g.buried.length) out.push(`${at}: ${g.label}'s open tools ${g.buried.join(' ')} are not the topmost thing at their centre`)
+      if (g0.handle && g.open) { await click(p, g0.handle[0], g0.handle[1]); await sleep(120) }
+    }
+    let rec = ''
+    if (withRec) {
+      const g0 = await p.evaluate(OPEN_GEO(2))
+      await click(p, g0.handle[0], g0.handle[1]); await sleep(150)
+      const recBtn = await p.evaluate(`(() => { const s = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2]; const b = s.querySelector('.vk-tool').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+      await click(p, recBtn[0], recBtn[1]); await sleep(300)
+      await click(p, 2, 2); await sleep(150)
+      const g = await p.evaluate(OPEN_GEO(2))
+      rec = `recording ${g.label}: ${g.open ? 'Stop & save open' : 'NOT open'}, covers ${g.hits.join(', ') || 'nothing'}`
+      if (!g.open) out.push(`${at}: while ${g.label} records its ■ Stop & save is not shown`)
+      if (g.hits.length) out.push(`${at}: while ${g.label} records its ■ Stop & save covers ${g.hits.join(', ')}`)
+      const stop = await p.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2].querySelector('.vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+      if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
+    }
+    console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
+    return out
+  }
+  let geoControl = false
+  const GEO_CONTROL_CSS = `${KEYER} .vk-tools.open .vk-tools-pop { right: 14px !important; top: 0 !important; bottom: 0 !important }`
+  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open in the slot row)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const row = await p.evaluate(`(() => { const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock'); return !!d && d.getAttribute('data-fold') !== 'on' && !d.classList.contains('radio-dock-stack') })()`)
+    const STATES = [
+      ['no note', null],
+      ['the DAX note up', async () => { await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }) }],
+      ['a contest running', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)],
+      ['the keyer folded and opened again', () => p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(1) }, 400)) })()`)],
+      ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
+    ]
+    for (const [state, enter] of css ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
+      if (enter) await enter()
+      await sleep(800)
+      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running')))
+    }
+    if (css) geoControl = local.some((r) => /cover/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
+  if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
+  // (h) A CONTEST NEVER TAKES PTT OR LOCK (the contest running, the keyer's DAX note up, then the contest paused), at
+  // the floor screen, Full HD and the small windows: no exchange in the frame's keys cell; PTT and Lock whole in their
+  // cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT keys and
+  // its release unkeys; a real click on Lock ticks it. Where the dock is one row, PTT, Lock and Stop TX measure as they
+  // did before the contest; stacked or folded, PTT keeps its height and at least its floor width, and Lock its size.
+  const KEYS = `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    const dock = fr?.querySelector(':scope > .cockpit-txdock')
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
+    const reach = (e) => {
+      if (!e) return { ok: false, why: 'absent' }
+      const r = e.getBoundingClientRect()
+      if (!(r.width > 0 && r.height > 0)) return { ok: false, why: 'no box' }
+      for (let a = e.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a)
+        if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+        const q = a.getBoundingClientRect()
+        if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) return { ok: false, why: 'cut by ' + (a.className || a.tagName).toString().split(' ')[0] }
+      }
+      if (r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return { ok: false, why: 'outside the window' }
+      const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return t && (t === e || e.contains(t)) ? { ok: true, x: r.left + r.width / 2, y: r.top + r.height / 2 } : { ok: false, why: 'covered by ' + (t ? (t.className || t.tagName).toString().split(' ')[0] : 'nothing') }
+    }
+    const ptt = fr?.querySelector('.ph-ptt'), lock = fr?.querySelector('.ph-lock'), give = fr?.querySelector('.ph-fd-give')
+    return { row: !!dock && dock.getAttribute('data-fold') !== 'on' && !dock.classList.contains('radio-dock-stack'),
+      ptt: { ...box(ptt), ...reach(ptt) }, pttFloor: ptt ? parseFloat(getComputedStyle(ptt).minWidth) || 0 : 0, lock: { ...box(lock), ...reach(lock), checked: !!lock?.querySelector('input')?.checked },
+      stopTx: box(fr?.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), give: give ? { ...box(give), text: give.textContent } : null }
+  })()`
+  const KEY_STATES = [
+    ['the contest running', `window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} })`],
+    ["the keyer's DAX note up too", null],
+    ['the contest paused', `window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} })`],
+  ]
+  const keysCheck = async (p, at) => {
+    const out = []
+    const lines = []
+    // Before the contest, once the screen has settled (two readings 300 ms apart agree).
+    let base = await p.evaluate(KEYS)
+    for (let i = 0; i < 20; i++) {
+      await sleep(300)
+      const again = await p.evaluate(KEYS)
+      const same = ['ptt', 'lock', 'stopTx'].every((n) => base[n] && again[n] && Math.abs(base[n].x - again[n].x) < 0.1 && Math.abs(base[n].y - again[n].y) < 0.1)
+      base = again
+      if (same) break
+    }
+    for (const [state, push] of KEY_STATES) {
+      if (push) await p.evaluate(`(${push}, 1)`)
+      else {
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+      }
+      await sleep(900)
+      const where = `${at}, ${state}`
+      const range = await p.evaluate('window.__rf.range()')
+      for (const y of [0, range]) {
+        await p.evaluate(`window.__rf.to(${y})`)
+        await sleep(150)
+        const k = await p.evaluate(KEYS)
+        if (k.give) out.push(`${where}: the exchange stands in the frame's keys cell, which is PTT's and Lock's`)
+        for (const n of ['ptt', 'lock']) if (!k[n].ok) out.push(`${where}, scroll ${y}: ${n === 'ptt' ? 'PTT' : 'Lock'} not whole and topmost (${k[n].why})`)
+        if (y === 0) {
+          for (const n of k.row ? ['ptt', 'lock', 'stopTx'] : ['ptt', 'lock']) {
+            const a = base[n], b = k[n]
+            // Stacked or folded, the keys' row is the frame's width and shares it (PTT grows into what is left): there
+            // PTT keeps its height and at least its own floor (its min-width), and Lock its size.
+            const same = k.row ? Math.abs(a?.x - b?.x) <= 0.5 && Math.abs(a?.y - b?.y) <= 0.5 && Math.abs(a?.w - b?.w) <= 0.5 && Math.abs(a?.h - b?.h) <= 0.5
+              : n === 'ptt' ? Math.abs(a?.h - b?.h) <= 0.5 && b?.w >= k.pttFloor - 0.5 : Math.abs(a?.w - b?.w) <= 0.5 && Math.abs(a?.h - b?.h) <= 0.5
+            if (!a || !b || !same) out.push(`${where}: ${n} not where it was before the contest (${JSON.stringify(a && { x: a.x, y: a.y, w: a.w, h: a.h })} → ${JSON.stringify(b && { x: b.x, y: b.y, w: b.w, h: b.h })})`)
+          }
+          if (k.ptt.ok) {
+            await p.evaluate('(globalThis.__ptt = [], 1)')
+            await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: k.ptt.x, y: k.ptt.y })
+            await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: k.ptt.x, y: k.ptt.y, button: 'left', clickCount: 1 })
+            await sleep(150)
+            const down = await p.evaluate('[...(globalThis.__ptt ?? [])]')
+            await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: k.ptt.x, y: k.ptt.y, button: 'left', clickCount: 1 })
+            await sleep(150)
+            const all = await p.evaluate('[...(globalThis.__ptt ?? [])]')
+            if (down[0] !== true || all[all.length - 1] !== false) out.push(`${where}: a real press and release on PTT sent ${JSON.stringify(all)}, not a key then an unkey`)
+          }
+          if (k.lock.ok) {
+            await click(p, k.lock.x, k.lock.y)
+            await sleep(150)
+            const ticked = (await p.evaluate(KEYS)).lock.checked
+            await click(p, k.lock.x, k.lock.y)
+            await sleep(150)
+            if (ticked === k.lock.checked) out.push(`${where}: a real click on Lock did not tick it`)
+          }
+          lines.push(`${state}: PTT ${k.ptt.ok ? `${k.ptt.x.toFixed(1)},${k.ptt.y.toFixed(1)} ${k.ptt.w.toFixed(1)}×${k.ptt.h.toFixed(1)}` : k.ptt.why} · Lock ${k.lock.ok ? `${k.lock.x.toFixed(1)} ${k.lock.w.toFixed(1)}×${k.lock.h.toFixed(1)}` : k.lock.why} · exchange ${k.give ? `${k.give.w.toFixed(1)} px` : 'none'}`)
+        }
+      }
+      await p.evaluate('window.__rf.to(0)')
+    }
+    console.log(`radioframe: ${at}: ${base.row ? 'one row' : 'stacked or folded'}; before the contest PTT ${base.ptt.ok ? `${base.ptt.x.toFixed(1)} ${base.ptt.w.toFixed(1)}×${base.ptt.h.toFixed(1)}` : base.ptt.why}, Lock ${base.lock.ok ? `${base.lock.x.toFixed(1)}` : base.lock.why}; ${lines.join('; ')}`)
+    return out
+  }
+  let keysControl = false
+  // The control: an exchange-sized box first in the keys cell, as the exchange stood there.
+  const KEYS_CONTROL_CSS = ".radio-dock-keys::before { content: 'GIVE 1D WI'; flex: 0 0 120px; white-space: nowrap }"
+  for (const [sz, css] of [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, KEYS_CONTROL_CSS]]) {
+    const at = `Phone ${sz.name} 100 with a contest's exchange${css ? ' (CONTROL: an exchange first in the keys cell)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const out = await keysCheck(p, at)
+    if (css) keysControl = out.some((r) => /Lock not whole|PTT not whole|not where it was/.test(r))
+    else reds.push(...out)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — an exchange first in the keys' cell: ${keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
+  if (!keysControl) reds.push("an exchange first in the keys' cell left PTT and Lock whole and in place: check (h) cannot fail")
+  // (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
+  // screen, Full HD and the small windows (the dock's row, stacked and folded), the plate's switch reads on, and at
+  // some scroll position of the frame it is whole and the topmost thing at its centre; a real click there saves ESM
+  // off for Phone and the switch reads off. In the keys cell it had no room at all. The control: the plate given no
+  // room (`display: none`), which must red.
+  const ESM_AT = `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    // Phone draws the plate in two places and shows one by the dock's form: the shown one, else the first.
+    const all = fr ? [...fr.querySelectorAll(':scope > .cockpit-txdock .esm-plate .esm-switch')] : []
+    const sw = all.find((e) => e.getClientRects().length > 0) ?? all[0]
+    if (!sw) return null
+    const r = sw.getBoundingClientRect()
+    let cut = null
+    for (let a = sw.parentElement; a; a = a.parentElement) {
+      const cs = getComputedStyle(a)
+      if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+      const q = a.getBoundingClientRect()
+      if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) { cut = (a.className || a.tagName).toString().split(' ')[0]; break }
+    }
+    const inWin = r.width > 0 && r.height > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
+    const t = inWin && !cut ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
+    return { ok: !!t && (t === sw || sw.contains(t)), why: cut ? 'cut by ' + cut : !inWin ? 'outside the window' : 'covered', x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, on: sw.getAttribute('aria-checked') === 'true' }
+  })()`
+  let esmControl = false
+  for (const [sz, css] of [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, '.cockpit-txdock .esm-plate { display: none !important }']]) {
+    const at = `Phone ${sz.name} 100 with ESM on${css ? ' (CONTROL: the plate given no room)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ contestEsmPhone: true }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+    await sleep(1000)
+    const range = await p.evaluate('window.__rf.range()')
+    let found = null
+    let first = null
+    for (let k = 0; k <= 6 && !found; k++) {
+      await p.evaluate(`window.__rf.to(${Math.round((range * k) / 6)})`)
+      await sleep(120)
+      const e = await p.evaluate(ESM_AT)
+      first ??= e
+      if (e?.ok) found = e
+    }
+    if (!first) local.push(`${at}: no ESM plate in the dock`)
+    else if (!found) local.push(`${at}: the ESM switch is never whole and topmost at any scroll position (${first.why}, ${first.w.toFixed(1)} px wide)`)
+    else {
+      if (!found.on) local.push(`${at}: the ESM switch does not read on`)
+      await p.evaluate('(globalThis.__esm = [], 1)')
+      await click(p, found.x, found.y)
+      await sleep(400)
+      const saved = await p.evaluate('[...(globalThis.__esm ?? [])]')
+      const after = await p.evaluate(ESM_AT)
+      if (JSON.stringify(saved) !== JSON.stringify([['phone', false]])) local.push(`${at}: a real click on the ESM switch saved ${JSON.stringify(saved)}, not Phone's ESM off`)
+      if (!after || after.on) local.push(`${at}: the ESM switch still reads on after the click`)
+    }
+    console.log(`radioframe: ${at}: ESM switch ${found ? `whole and topmost (${found.w.toFixed(1)} px), on ${found.on}` : first ? `never reached (${first.why})` : 'absent'}; ${local.length ? local.length + ' problems' : 'switched off by a real click'}`)
+    if (css) esmControl = local.length > 0
+    else reds.push(...local)
+    await p.evaluate('window.__rf.to(0)').catch(() => 0)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the ESM plate given no room: ${esmControl ? 'caught' : 'NOT caught'}`)
+  if (!esmControl) reds.push('the ESM plate given no room was found fine: check (i) cannot fail')
   // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
   const caught = []
   for (const [what, css, wants] of [

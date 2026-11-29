@@ -3782,10 +3782,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       </section>
   )
 
+  // ENTER SENDS MESSAGE's plate (the switch, Run or S&P, what the next Enter does), while a contest runs.
+  const esmPlate = esmSetting && fieldDay && (
+    <EsmPlate
+      on={esmSetting.on}
+      onSwitch={esmSetting.onSwitch}
+      mode={esm.host.state.mode}
+      onToggle={esm.toggle}
+      preview={esm.preview}
+    />
+  )
+
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
       <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}`}>
-        {fdExchange && (
+        {/* Not in the board frame's dock: its keys cell is PTT's and Lock's, and the exchange there either pushed Lock
+            out of the cell or narrowed the voice keyer until CQ and 73 were cut. The keyer's contest hint says the
+            exchange in the frame (operator, 2026-11-28). */}
+        {fdExchange && !framed && (
           <span
             className="ph-fd-give"
             title="Field Day exchange — read this to the station you're working (your class + section)."
@@ -3871,16 +3885,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           </span>
         )}
         {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs: AFTER PTT and Lock, and
-            taking only the room left, so nothing it says can move PTT under a held pointer. */}
-        {esmSetting && fieldDay && (
-          <EsmPlate
-            on={esmSetting.on}
-            onSwitch={esmSetting.onSwitch}
-            mode={esm.host.state.mode}
-            onToggle={esm.toggle}
-            preview={esm.preview}
-          />
-        )}
+            taking only the room left, so nothing it says can move PTT under a held pointer. In the
+            board frame's one-row dock this cell is PTT's and Lock's alone and the plate stands in the
+            log's cell instead (below; radioScreen.css shows one of the two by the dock's form). */}
+        {esmPlate}
       </div>
   )
 
@@ -3983,7 +3991,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                     }}
                   />
                 </VoiceKeyerFold>
-                <RadioDockLog pinned={!!fieldDay}>{logPane}</RadioDockLog>
+                {/* ESM's plate in the log's cell, where the dock is one row: there the keys cell (PTT and Lock)
+                    left it no room at all, so a contest operator could neither see that Enter plays a message
+                    nor switch it off. Stacked or folded it stays in the keys row, which is parked in view. */}
+                <RadioDockLog pinned={!!fieldDay} aside={esmPlate || undefined}>
+                  {logPane}
+                </RadioDockLog>
               </div>
             </RadioDock>
           }
