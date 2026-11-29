@@ -127,8 +127,10 @@ export type RadioFlip<P extends string> = { tick: P } | { readout: RadioReadout 
  *     change in it), shown at once and said in one line with Undo. Where the change would change nothing on the
  *     board (a pane this radio cannot build), the tick is the window's record's, as before.
  *   · NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a change that would alter the head ON SCREEN (the scope,
- *     the meters, VFO B; in the Console the Receiver's and Transmitter's entries too) is refused with the reason while a transmission is on the air, because the strip stands right under
- *     the head. A pane of the canvas comes and goes as before: the canvas is the one part between the strip and
+ *     the meters, VFO B) is refused with the reason while a transmission is on the air, because the strip stands right under
+ *     the head. So is every entry that is the window's record's (Band activity, the Receiver, the Transmitter, the
+ *     meters in the dock, CW's rig controls and turn cue): what it changes is a widget's own content, which the board
+ *     cannot show, so it is refused at every size and in every arrangement rather than guessed. A pane of the canvas comes and goes as before: the canvas is the one part between the strip and
  *     the dock that grows, and moves neither. A SWITCH of boards is the board control's, with its own lock.
  * Every other entry (the meters in the dock, a group inside a pane, the boxes) is the window's record, as ever.
  * PTT, Lock, the voice keyer, the CW keys and send line, VOX, Split, Tune and Stop TX are the frame's own strip and
@@ -172,9 +174,13 @@ export function useRadioBoardInUse<P extends string>(opts: {
     const spec = ctx.catalog.get(widget)
     return addWidget(b, widget, ctx, spec && mayStandInHead(spec) && inFactoryHead(screen, widget) ? 'head' : 'canvas')
   }
-  /** Whether one entry flipped would change THE HEAD ON SCREEN: read from the board in use, own or factory, and so
-   *  true for a record's entry too where its pane stands in the head (the Receiver's and Transmitter's in Console). */
+  /** Whether one entry flipped would change THE HEAD ON SCREEN: read from the board in use, own or factory. An entry
+   *  that is no one pane of the board (`paneOfTick`) is the window's record's, and what it changes is what a widget
+   *  draws, which no board shows (Band activity's markers on the VFOs, a group of the Levels or of the rig's DSP):
+   *  such an entry is taken to change the head, whatever is drawn, so a new record entry is refused on the air until
+   *  it is made a pane of the board. */
   const headWouldChange = (flip: RadioFlip<P>, on: boolean): boolean => {
+    if ('tick' in flip && paneOfTick[flip.tick] == null) return true
     const mine = ownLive.current
     if (mine) {
       const widget = 'tick' in flip ? paneOfTick[flip.tick] : flip.readout

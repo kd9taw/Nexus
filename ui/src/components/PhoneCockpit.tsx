@@ -4123,7 +4123,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
                   else tickEntry(id, show)
                 }}
-                onUndo={panels.undo}
+                // Undo restores the record's last change, which may be one the head draws (Band activity's markers): never on
+                // the air, as Reset and every record entry.
+                onUndo={() => (radioBoard.lock === 'air' ? refuseLocked('air') : panels.undo())}
                 canUndo={panels.canUndo}
                 // Undo acts on the panel record, which does not hold the keyer's fold: it cannot fold it. Reset
                 // opens it (it can only ever MOUNT the keyer), with the panes and the readouts back.

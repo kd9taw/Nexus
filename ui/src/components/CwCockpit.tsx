@@ -3572,7 +3572,9 @@ export function CwCockpit({
                 // kept per window beside the arrangement; Reset brings them back with the panes.
                 items={[...host.menuItems, ...radioBoard.readoutItems(readouts.items)]}
                 onToggle={tickEntry}
-                onUndo={panels.undo}
+                // Undo restores the record's last change, which may be one the head draws (Band activity's markers): never on
+                // the air, as Reset and every record entry.
+                onUndo={() => (radioBoard.lock === 'air' ? refuseLocked('air') : panels.undo())}
                 canUndo={panels.canUndo}
                 onReset={() => void resetBoard()}
                 stopRoot='main.board-frame[data-frame="cw"]'
