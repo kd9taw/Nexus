@@ -621,7 +621,12 @@
   font-size: calc(12px * var(--text-scale));
 }
 .shell-edit-badge {
-  flex: none;
+  /* Gives way after the size's words and before a button does: the caps on every panel say the board is being
+     edited too, and a button cut off the row cannot be pressed. */
+  flex: 0 50 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 2px 6px;
   border-radius: var(--radius-pill, 999px);
   background: var(--accent);
@@ -631,8 +636,8 @@
   text-transform: uppercase;
 }
 .shell-edit-name {
-  flex: 0 1 auto;
-  min-width: 4ch;
+  flex: 0 10 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
