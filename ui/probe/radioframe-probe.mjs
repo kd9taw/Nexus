@@ -56,8 +56,17 @@
 //
 //   (k) A SLOT'S OPEN TOOLS COVER NO PLAY: each slot's tools, opened by a real click on its ⋯ (a box above the slot) or
 //       standing beside Play (stacked or folded), cover no slot's Play, no PTT, Lock, Stop TX, ■ Stop or ESM switch and
-//       not the keyer's line, and each tool is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the
-//       floor screen and Full HD in five row states, and at 514×342, 400×457, 731×411 and 910×512.
+//       not the keyer's line, and no control of the parked strip or keep row (Split, its steps, every one), and each tool
+//       is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the floor screen and Full HD in five row
+//       states, and at 514×342, 400×457, 731×411 and 910×512. Stacked or folded with a contest running, a real click at
+//       CQ's ● records CQ and writes no Split and no PTT: the frame's scroll padding counts the strip at both edges, a
+//       188 px frame at 514×342 left a slot's reveal 5 px, CQ brought into view stood under the strip parked at the top, and the
+//       click at ● toggled Split (a CAT write).
+//
+//   (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every head control, brought into view by a native
+//       focus() and by the contract's reveal from the frame's top and end, has its centre under neither the strip nor the
+//       keep row (Phone and CW, plain and in a contest, at 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %).
+//       What already failed on 8052f0b22 is printed as KNOWN and not counted.
 //
 //   (l) ON THE AIR, THE BAND ACTIVITY TICK MOVES NOTHING (part `stage`, the screen it runs): at the floor screen and
 //       Full HD, a transmission pushed in the snapshot, the ⊞ Panels Band Activity entry unticked with a real click
@@ -97,7 +106,10 @@
 //   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
 //   · Phone at the floor screen with the ESM plate given no room must red (i);
 //   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j);
-//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k).
+//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k); and at 514×342 with
+//     a folded slot's reveal counting the strip at the foot again (no scroll margin), CQ's tools must cover a strip
+//     control, be buried, and a click at ● must not record (k);
+//   · Phone at 400×457 with the frame's foot padding not counting the strip must leave head controls under it (l).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -147,7 +159,7 @@ if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the s
 stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
 // Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
 // screen it was put on fell over).
-stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\nexport async function setSplit(txMhz: number | null): Promise<any> { ((globalThis as any).__split ??= []).push(txMhz); return snapshot }\n'
 stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -855,7 +867,9 @@ try {
       ...slots.filter((x) => x !== s).map((x, j) => ['⋯ of ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-tools-handle')]),
       ['PTT', fr.querySelector('.ph-ptt')], ['Lock', fr.querySelector('.ph-lock')], ['Stop TX', fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')],
       ["the keyer's ■ Stop", s.closest('.vk')?.querySelector('.vk-stop')], ['the ESM switch', [...fr.querySelectorAll('.esm-switch')].find((e) => e.getClientRects().length > 0)],
-      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e])]
+      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e]),
+      ...[...fr.querySelectorAll(':scope > .cockpit-txstrip, :scope > .cockpit-txdock .cockpit-txdock-keep')].flatMap((q) => [...q.querySelectorAll('button, input, select, textarea, [role="button"]')])
+        .filter((e) => !e.closest('.vk-slot')).map((e) => ["the strip's " + (e.getAttribute('aria-label') || e.textContent || e.className).trim().replace(/\s+/g, ' ').slice(0, 24) + ' (' + e.className.split(' ')[0] + ')', e])]
       .filter(([, e]) => e && e.getClientRects().length > 0)
     const hits = guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n)
     const buried = tools.filter((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(t && (t === e || e.contains(t))) }).map((e) => e.textContent.trim())
@@ -863,7 +877,7 @@ try {
     const hb = h && h.getClientRects().length ? r(h) : null
     return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
   })()`
-  const toolsGeo = async (p, at, withRec) => {
+  const toolsGeo = async (p, at, withRec, clickRec) => {
     const out = []
     const n = (await p.evaluate(OPEN_GEO(0)))?.n ?? 0
     if (!n) return [`${at}: no slots in the dock's keyer: check (k) proves nothing here`]
@@ -893,13 +907,37 @@ try {
       const stop = await p.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2].querySelector('.vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
       if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
     }
+    // Stacked or folded, a real click at CQ's ● (CQ brought into view as above) records CQ and writes nothing else: it
+    // landed on the parked strip's Split toggle when the frame's scroll padding left CQ under the strip (a CAT write).
+    if (clickRec) {
+      await p.evaluate(OPEN_GEO(0))
+      await sleep(150)
+      const before = await p.evaluate(`({ rec: (globalThis.__recorded ?? []).length, split: (globalThis.__split ?? []).length, ptt: (globalThis.__ptt ?? []).length })`)
+      const dot = await p.evaluate(`(() => { const s = [...document.querySelectorAll('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot')].filter((x) => x.getClientRects().length > 0)[0]; const b = s?.querySelector('.vk-tool')?.getBoundingClientRect(); return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2, t: s.querySelector('.vk-tool').textContent.trim() } : null })()`)
+      if (!dot) out.push(`${at}: CQ has no ● to click: the click check proves nothing here`)
+      else {
+        await click(p, dot.x, dot.y); await sleep(300)
+        // The record call carries no slot (the keyer saves the take to the slot on Stop & save): CQ's own row says it records.
+        const after = await p.evaluate(`({ rec: (globalThis.__recorded ?? []).length - ${before.rec}, split: (globalThis.__split ?? []).slice(${before.split}), ptt: (globalThis.__ptt ?? []).slice(${before.ptt}), recording: [...document.querySelectorAll('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot.rec .vk-label')].map((e) => e.textContent.trim()) })`)
+        rec = `a click at CQ's ${dot.t} (${Math.round(dot.x)},${Math.round(dot.y)}): ${after.rec} record calls, recording [${after.recording}], Split writes [${after.split}], PTT [${after.ptt}]`
+        if (after.rec !== 1 || after.recording.join() !== 'CQ') out.push(`${at}: a real click at CQ's ${dot.t} did not record CQ (${after.rec} record calls, recording [${after.recording}])`)
+        if (after.split.length) out.push(`${at}: a real click at CQ's ${dot.t} wrote Split (${after.split.join(', ')}): it landed on the strip`)
+        if (after.ptt.length) out.push(`${at}: a real click at CQ's ${dot.t} keyed PTT`)
+        const stop = await p.evaluate(`(() => { const b = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot .vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+        if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
+      }
+    }
     console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
     return out
   }
-  let geoControl = false
+  let geoControl = false, stripControl = false
   const GEO_CONTROL_CSS = `${KEYER} .vk-tools.open .vk-tools-pop { right: 14px !important; top: 0 !important; bottom: 0 !important }`
-  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS]]) {
-    const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open in the slot row)' : ''}`
+  // The second control: a folded slot's reveal counting the strip at the frame's foot again, as the frame's padding does
+  // for the head (the strip stands at one edge at a time), which left a slot brought into view under the strip parked at
+  // the top at 514×342 (radioScreen.css, the folded slots' scroll margin).
+  const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important }`
+  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css === GEO_CONTROL_CSS ? ' (CONTROL: the tools open in the slot row)' : css ? ' (CONTROL: a slot reveal counts the strip at the foot)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
     const local = []
@@ -913,17 +951,104 @@ try {
       ['the keyer folded and opened again', () => p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(1) }, 400)) })()`)],
       ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
     ]
-    for (const [state, enter] of css ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
+    for (const [state, enter] of css === GEO_CONTROL_CSS ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
       if (enter) await enter()
       await sleep(800)
-      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running')))
+      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running', !row && state === 'a contest running')))
     }
-    if (css) geoControl = local.some((r) => /cover/.test(r))
+    if (css === GEO_CONTROL_CSS) geoControl = local.some((r) => /cover/.test(r))
+    else if (css) stripControl = ['cover the strip', 'not the topmost', 'did not record'].every((w) => local.some((r) => r.includes(w)))
     else reds.push(...local)
     await p.close()
   }
   console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
   if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
+  console.log(`radioframe: CONTROL — the slot's reveal counting the strip at the foot: ${stripControl ? 'CQ under the strip, its tools buried and ● not recording (caught)' : 'NOT caught'}`)
+  if (!stripControl) reds.push("the slot's reveal counting the strip at the foot left CQ's tools clear: check (k)'s strip and click rows cannot fail")
+  // (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every focusable control of the head (before the
+  // strip: the radio line's mode, VFO, RIT, tune, the scope), from the frame's top and from its end, brought into view by a
+  // native focus() and by the layout contract's reveal (focus with preventScroll, then scrollIntoView nearest): the centre
+  // of what can be seen of it is never under the strip or the keep row. Phone and CW, plain and with a contest running, at
+  // 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %. Each is a CAT write on Enter or Space. Real Tab is (d)'s
+  // and centreInFrame's; this is every other path, which dropping the strip from the frame's foot padding (to clear the
+  // keyer's slots) left under the strip resting at the foot (76 of Phone's at 514×342). KNOWN, as on 8052f0b22 before any
+  // keyer fix: where the frame is too short for its paddings the contract reveal (and on CW at 514×342 with a contest,
+  // native focus too) leaves head controls under the strip; exactly those are printed and not counted, any other is a red. The control: the foot padding
+  // without the strip (`--cockpit-txdock-keep-h` alone) must leave Phone's head controls covered at 400×457.
+  // Exactly what each KNOWN page left covered on 8052f0b22 (measured; the same with this fix): a control not listed, or a
+  // page not listed, is a red.
+  const HEAD_KNOWN = {
+    "contract CW 514×342 (off-matrix)": ["from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "contract CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "contract Phone 1366×768 @175 %": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
+    "contract Phone 1366×768 @175 % contest": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
+    "contract Phone 400×457 (off-matrix) contest": ["from the top: AUTO·USB", "from the top: LSB", "from the top: USB"],
+    "contract Phone 514×342 (off-matrix)": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "contract Phone 514×342 (off-matrix) contest": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "native CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+  }
+  const known = (how, at) => HEAD_KNOWN[`${how} ${at}`] != null
+  const HEAD_FOCUSABLES = (route) => `(() => { const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); const strip = fr.querySelector(':scope > .cockpit-txstrip'); window.__rfHead = [...fr.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter((e) => e.getClientRects().length > 0 && !e.disabled && (strip.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING) !== 0); return window.__rfHead.length })()`
+  const HEAD_COVERED = (route) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
+    const el = document.activeElement
+    if (!el || !fr.contains(el)) return null
+    const parked = [fr.querySelector(':scope > .cockpit-txstrip'), fr.querySelector(':scope > .cockpit-txdock .cockpit-txdock-keep')].filter(Boolean)
+    const r0 = el.getBoundingClientRect()
+    if (r0.width === 0 || r0.height === 0) return null
+    const r = { left: r0.left, top: r0.top, right: r0.right, bottom: r0.bottom }
+    for (let a = el.parentElement; a && a !== fr; a = a.parentElement) {
+      const cs = getComputedStyle(a)
+      if (cs.display === 'contents' || (cs.overflowY === 'visible' && cs.overflowX === 'visible')) continue
+      const q = a.getBoundingClientRect()
+      r.left = Math.max(r.left, q.left); r.top = Math.max(r.top, q.top); r.right = Math.min(r.right, q.right); r.bottom = Math.min(r.bottom, q.bottom)
+    }
+    if (r.right - r.left < 1 || r.bottom - r.top < 1) return null
+    const t = document.elementFromPoint(Math.min(Math.max((r.left + r.right) / 2, 0), innerWidth - 1), Math.min(Math.max((r.top + r.bottom) / 2, 0), innerHeight - 1))
+    return t && parked.some((p) => p.contains(t)) ? (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30) : ''
+  })()`
+  const headReveals = async (p, route) => {
+    const n = await p.evaluate(HEAD_FOCUSABLES(route))
+    const hit = { native: new Set(), contract: new Set() }
+    for (let i = 0; i < n; i++) {
+      for (const end of [0, 1]) {
+        for (const [how, js] of [['native', 'el.focus()'], ['contract', "el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' })"]]) {
+          await p.evaluate(`(() => { document.activeElement?.blur?.(); const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); fr.scrollTop = ${end} ? fr.scrollHeight : 0; return 1 })()`)
+          await sleep(20)
+          await p.evaluate(`(() => { const el = window.__rfHead[${i}]; if (!el?.isConnected) return 0; ${js}; return 1 })()`)
+          await sleep(40)
+          const h = await p.evaluate(HEAD_COVERED(route))
+          if (h) hit[how].add((end ? 'from the end: ' : 'from the top: ') + h)
+        }
+      }
+    }
+    return { n, hit }
+  }
+  const HEAD_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [SAFETY_CORE[0], '100']]
+  const HEAD_CONTROL_CSS = `main.board-frame[data-frame] { scroll-padding-bottom: var(--cockpit-txdock-keep-h, 0px) !important }`
+  let headControl = false
+  for (const [name, route, keySel, entry, state, css] of !runs('scroll') ? [] : [
+    ...VIEWS.flatMap(([name, route, keySel]) => HEAD_SIZES.flatMap((e) => ['plain', 'a contest running'].map((st) => [name, route, keySel, e, st, null]))),
+    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[1], 'plain', HEAD_CONTROL_CSS],
+  ]) {
+    const at = `${name} ${entry[0].name}${state === 'plain' ? '' : ' contest'}`
+    const p = await openPage(route, keySel, entry, css, null, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    if (state !== 'plain') { await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`); await sleep(900) }
+    const { n, hit } = await headReveals(p, route)
+    await p.close()
+    const line = (how) => `${how} ${hit[how].size}${known(how, at) ? ' (KNOWN, not counted)' : ''}`
+    console.log(`radioframe: (l) ${at}${css ? ' (CONTROL: the foot padding without the strip)' : ''}: ${n} head controls; centre under the strip or keep row: ${line('native')}, ${line('contract')}${[...hit.native, ...hit.contract].length ? ' · e.g. ' + [...hit.native, ...hit.contract].slice(0, 3).join(' · ') : ''}`)
+    for (const how of ['native', 'contract']) for (const h of [...hit[how]].sort()) console.log(`radioframe: (l)   ${how} ${at}: ${h}`)
+    if (!n) { reds.push(`${at}: no head control found: check (l) proves nothing here`); continue }
+    if (css) { headControl = hit.native.size > 0; continue }
+    for (const how of ['native', 'contract']) for (const h of known(how, at) ? [...hit[how]].filter((x) => !HEAD_KNOWN[`${how} ${at}`].includes(x)) : []) reds.push(`${at}: ${h} revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stands with its centre under the strip or the keep row, which it did not on 8052f0b22`)
+    for (const how of ['native', 'contract']) if (hit[how].size && !known(how, at)) reds.push(`${at}: ${hit[how].size} head controls revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stand with their centre under the strip or the keep row: ${[...hit[how]].slice(0, 4).join(' · ')}`)
+  }
+  if (runs('scroll')) {
+    console.log(`radioframe: CONTROL — the foot padding without the strip: ${headControl ? "Phone's head controls left under the strip at the foot (caught)" : 'NOT caught'}`)
+    if (!headControl) reds.push("the foot padding without the strip left every head control clear: check (l) cannot fail")
+  }
   // (h) A CONTEST NEVER TAKES PTT OR LOCK (the contest running, the keyer's DAX note up, then the contest paused), at
   // the floor screen, Full HD and the small windows: no exchange in the frame's keys cell; PTT and Lock whole in their
   // cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT keys and
