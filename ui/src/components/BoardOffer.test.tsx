@@ -12,7 +12,7 @@ import { NO_ACTIVITY, __resetActivityOfferForTests, tellActivities, type Activit
 import { copyOf, setBoardTags } from '../features/boards/boardLibrary'
 import { loadBoardPlaces } from '../features/boards/boardStore'
 import { changeBoardLibrary } from '../features/widgets/boardHost'
-import { __resetPlaceLocksForTests, setRadioOnAir, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
+import { __resetPlaceLocksForTests, __setPlaceLockForTests, setRadioOnAir, usePlaceLock, type BoardLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 
 const tell = (over: Partial<ActivitiesNow>) => act(() => tellActivities({ ...NO_ACTIVITY, ...over }))
@@ -139,6 +139,60 @@ describe('the activity offer’s line', () => {
     expect(container.querySelector('.shell-offer')!.textContent).toContain('Contest started')
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Switch' })))
     expect(shownAtFt()).toBe(run)
+  })
+
+  // THE LOCK IS READ WHEN SWITCH IS PRESSED, not when the line was drawn. Each case below presses the button the line
+  // drew BEFORE the lock arrived, in the same turn the lock arrives, so the line has not been redrawn yet.
+  it('a transmission that begins after the line was drawn and before the press lands: Switch switches nothing', () => {
+    render(<Row />)
+    tagged('Run', ['contest'])
+    tell({})
+    tell({ contest: true })
+    const sw = screen.getByRole('button', { name: 'Switch' })
+    act(() => {
+      setRadioOnAir(true)
+      expect(sw.isConnected, 'the case is vacuous: the line was redrawn before the press').toBe(true)
+      fireEvent.click(sw)
+    })
+    expect(shownAtFt(), 'the board was switched on the air').toBeUndefined()
+  })
+
+  it('a contest’s lock that arrives after another activity’s line was drawn and before the press lands: its Switch switches nothing', () => {
+    render(<Row />)
+    tagged('Birds', ['satpass'])
+    tell({})
+    tell({ satpass: true })
+    const sw = screen.getByRole('button', { name: 'Switch' })
+    expect(sw.getAttribute('aria-disabled'), 'control: drawn with no lock, the button is live').toBeNull()
+    act(() => {
+      __setPlaceLockForTests('ft', 'contest')
+      expect(sw.isConnected, 'the case is vacuous: the line was redrawn before the press').toBe(true)
+      fireEvent.click(sw)
+    })
+    expect(shownAtFt(), 'a pass’s offer switched boards under the contest’s lock').toBeUndefined()
+  })
+
+  it('does not appear while the keyboard is in the section tabs it stands over; it stands once the keyboard has left them', () => {
+    const { container } = render(
+      <div>
+        <button type="button">elsewhere</button>
+        <nav className="shell-sections">
+          <button type="button" className="shell-section">
+            a tab
+          </button>
+          <BoardOffer view="operate" />
+        </nav>
+      </div>,
+    )
+    tagged('Run', ['contest'])
+    const tab = screen.getByRole('button', { name: 'a tab' })
+    act(() => tab.focus())
+    tell({})
+    tell({ contest: true })
+    expect(container.querySelector('.shell-offer'), 'the line took the tabs from under the keyboard').toBeNull()
+    expect(document.activeElement).toBe(tab)
+    act(() => screen.getByRole('button', { name: 'elsewhere' }).focus())
+    expect(container.querySelector('.shell-offer'), 'the keyboard has left the tabs').not.toBeNull()
   })
 
   it('on the board that already carries the tag there is nothing to offer; and only on the screen whose boards carry it', () => {
