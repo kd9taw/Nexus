@@ -1,7 +1,7 @@
 // THE ACTIVITY OFFER, AS RULES (features/boards/activityOffer): which activity has STARTED and is still waiting for an
 // answer, and which board is offered for it. Pure: the line that shows it is components/BoardOffer.
 import { describe, expect, it } from 'vitest'
-import { NO_ACTIVITY, followActivities, offerOf, type ActivitiesNow, type OfferState } from './activityOffer'
+import { NO_ACTIVITY, followActivities, offerOf, readActivities, type ActivitiesNow, type OfferState } from './activityOffer'
 import type { Board } from './boardSchema'
 
 const now = (over: Partial<ActivitiesNow> = {}): ActivitiesNow => ({ ...NO_ACTIVITY, ...over })
@@ -31,6 +31,50 @@ describe('what has started', () => {
 
   it('two under way are both open, in the fixed order', () => {
     expect(run(now(), now({ satpass: true, contest: true })).open).toEqual(['contest', 'satpass'])
+  })
+})
+
+describe('an activity that is not known yet has not started', () => {
+  // The satellite track is read by a poll of its own, and its first answer can come seconds after the station's
+  // snapshot (a slow start, a first call that fails). Until it has answered, the pass is UNKNOWN, not "off".
+  it('a track already armed when Nexus opens is not a start, however late its first answer comes', () => {
+    const late = run(now({ satpass: null }), now({ satpass: null, contest: false }), now({ satpass: true }))
+    expect(late.open).toEqual([])
+    // …while the readings before it still followed the other activities.
+    expect(run(now({ satpass: null }), now({ satpass: null, contest: true })).open).toEqual(['contest'])
+  })
+
+  it('a track armed AFTER the poll has answered "none" is a start', () => {
+    expect(run(now({ satpass: null }), now({ satpass: false }), now({ satpass: true })).open).toEqual(['satpass'])
+    // …and so is the next one, after the armed-at-open pass has ended.
+    expect(run(now({ satpass: null }), now({ satpass: true }), now({ satpass: false }), now({ satpass: true })).open).toEqual(['satpass'])
+  })
+
+  it('going unknown again (a poll that stops answering) neither ends what is open nor starts anything when it comes back', () => {
+    const open = run(now({ satpass: false }), now({ satpass: true }))
+    expect(open.open).toEqual(['satpass'])
+    const lost = followActivities(open, now({ satpass: null }))
+    expect(lost.open, 'still open: nothing says the pass ended').toEqual(['satpass'])
+    const answered: OfferState = { ...lost, open: [] }
+    expect(followActivities(answered, now({ satpass: true })).open, 'the same pass, seen again').toEqual([])
+  })
+})
+
+describe('what the window tells: readActivities', () => {
+  const base = { stationAnswered: true, contestRunning: false, fieldDayEvent: false, fieldDayMode: false, activation: false, satTrack: null as boolean | null }
+  it('nothing is told before the station has answered: a contest already running is then not a start', () => {
+    expect(readActivities({ ...base, stationAnswered: false, contestRunning: true })).toBeNull()
+  })
+  it('the satellite pass is unknown until the track’s poll has answered, and is what it answered after', () => {
+    expect(readActivities(base)).toEqual({ contest: false, fieldday: false, activation: false, satpass: null })
+    expect(readActivities({ ...base, satTrack: true })!.satpass).toBe(true)
+    expect(readActivities({ ...base, satTrack: false })!.satpass).toBe(false)
+  })
+  it('a contest is a contest that is running and is not a Field Day event; Field Day is the mode on for a Field Day event', () => {
+    expect(readActivities({ ...base, contestRunning: true })).toMatchObject({ contest: true, fieldday: false })
+    expect(readActivities({ ...base, contestRunning: true, fieldDayEvent: true })).toMatchObject({ contest: false, fieldday: false })
+    expect(readActivities({ ...base, fieldDayEvent: true, fieldDayMode: true })).toMatchObject({ contest: false, fieldday: true })
+    expect(readActivities({ ...base, fieldDayMode: true })).toMatchObject({ contest: false, fieldday: false })
   })
 })
 

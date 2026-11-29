@@ -20,8 +20,9 @@ import type { Board, BoardTag } from './boardSchema'
 /** The activities that start, in the order they are offered where more than one is open. */
 export const OFFER_ACTIVITIES = ['contest', 'fieldday', 'activation', 'satpass'] as const
 export type OfferActivity = (typeof OFFER_ACTIVITIES)[number]
-/** What is under way now, as the window's root reads it. */
-export type ActivitiesNow = Readonly<Record<OfferActivity, boolean>>
+/** What is under way now, as the window's root reads it. NULL IS "NOT KNOWN YET", which is not "off": an activity
+ *  read by a poll of its own (the satellite track) has no answer until that poll has one. */
+export type ActivitiesNow = Readonly<Record<OfferActivity, boolean | null>>
 export const NO_ACTIVITY: ActivitiesNow = { contest: false, fieldday: false, activation: false, satpass: false }
 
 export interface OfferState {
@@ -31,12 +32,41 @@ export interface OfferState {
   open: readonly OfferActivity[]
 }
 
-/** The state after a reading of what is under way (see the header). */
+/** The state after a reading of what is under way (see the header). An activity starts only from a reading that SAID
+ *  it was off: from no reading at all, or from "not known yet", on is not a start. And "not known" changes nothing:
+ *  what was open stays open, and what was last known stays what was last known. */
 export function followActivities(state: OfferState, now: ActivitiesNow): OfferState {
   const seen = state.seen
-  const open = OFFER_ACTIVITIES.filter((a) => now[a] && (state.open.includes(a) || (seen != null && !seen[a])))
-  const same = seen != null && OFFER_ACTIVITIES.every((a) => seen[a] === now[a]) && open.length === state.open.length && open.every((a, i) => a === state.open[i])
-  return same ? state : { seen: { ...now }, open }
+  const known = (a: OfferActivity): boolean | null => now[a] ?? seen?.[a] ?? null
+  const open = OFFER_ACTIVITIES.filter((a) => (now[a] === null ? state.open.includes(a) : now[a] && (state.open.includes(a) || seen?.[a] === false)))
+  const next = Object.fromEntries(OFFER_ACTIVITIES.map((a) => [a, known(a)])) as Record<OfferActivity, boolean | null>
+  const same = seen != null && OFFER_ACTIVITIES.every((a) => seen[a] === next[a]) && open.length === state.open.length && open.every((a, i) => a === state.open[i])
+  return same ? state : { seen: next, open }
+}
+
+/** What the window's root knows, as it holds it. */
+export interface ActivityFacts {
+  /** The station's snapshot and settings have both arrived. */
+  stationAnswered: boolean
+  /** A contest is running (the station's own word for it). */
+  contestRunning: boolean
+  /** The contest picked is a Field Day event. */
+  fieldDayEvent: boolean
+  /** Field Day mode (the contest mode's switch) is on. */
+  fieldDayMode: boolean
+  /** A POTA/SOTA activation is under way. */
+  activation: boolean
+  /** A satellite track is armed or running; null until the track's own poll has answered once. */
+  satTrack: boolean | null
+}
+
+/** The reading the window tells (`tellActivities`), or null where there is nothing to tell yet: before the station
+ *  has answered, a contest already running would be read as off and then, a moment later, as starting. The satellite
+ *  pass is the track poll's own answer, unknown until it has one (its first answer can be seconds behind the
+ *  station's). A contest is one that is running and is not a Field Day event; Field Day is its mode switched on. */
+export function readActivities(f: ActivityFacts): ActivitiesNow | null {
+  if (!f.stationAnswered) return null
+  return { contest: f.contestRunning && !f.fieldDayEvent, fieldday: f.fieldDayMode && f.fieldDayEvent, activation: f.activation, satpass: f.satTrack }
 }
 
 /** The tag a started activity looks for: its own name (every activity that starts is a tag; not every tag starts). */
