@@ -31,7 +31,7 @@
 //   4. THE SCALE'S NUMBERS STAY LEGIBLE (review 2026-11-12): they are drawn at 1.24.0's size around the half-size arc,
 //      so each one's glyph box is at least 1.24.0's high, and on every face none overlaps another, the needle (which
 //      reads 100 W, so it points straight at "100"), the band, or the drawing's top edge.
-// THE CONTROLS, run every time: Phone at 1920×1080 100 % with 150 px taken from its Band Activity strip beside the pane must fail check
+// THE CONTROLS, run every time: Phone at 1920×1080 100 % with its Recent contacts pane beside the pane planted 40 px high must fail check
 // 3; Phone at 1366×768 at 175 % (under the floor) with Stop TX pushed down 40 px must fail check 3's transmit half; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
 // scale taken away) must fail check 1, and FT8 at the floor (1366×768 175 %) with the numbers planted at twice 1.24.0's
 // size must fail check 4, and FT8 at 1920×1080 100 % with the numbers planted at half 1.24.0's size must fail check
@@ -73,6 +73,13 @@ const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
 // 1 says why this is the upper bound there). A page is added here only with the same evidence: 1.24.0's own
 // larger face for the same pane on the same screen.
 const UNSQUEEZED = { 'FT8 1366×768 @175 %': [80.7, 14.7] }
+// The pages 1.24.0 drew at an app scale under 100 % that the app now draws at 100 %, and the scale it drew them at.
+// Auto scale fitted the main window into a 1200×900 box, 85 % at 1366×768; since the redesign it never goes below
+// 100 % there (useScale MAIN_AUTO_FLOOR, the laptop layout at the floor, the operator's call), so every face on the page,
+// the dial with it, is drawn 1 / 0.85 larger for that alone. Check 1's half is of 1.24.0's dial in the app's own units:
+// its on-screen size here divided by this scale, times the page's own (--ui-zoom). Readouts are still held to 1.24.0's
+// on-screen size. A page is added here only with the same evidence: 1.24.0's own app scale on it.
+const SCALED_SINCE = { 'Phone 1366×768 @100 %': 0.85, 'CW 1366×768 @100 %': 0.85 }
 const VIEWS = [
   ['FT8', 'operate', 'operate'],
   ['Phone', 'phone', 'phone'],
@@ -123,6 +130,7 @@ const MEASURE = `(async () => {
     bars,
     faceCount: faces.length,
     vp: document.documentElement.getAttribute('data-viewport'),
+    zoom: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1,
     pane: round(rect(pane)),
     panes: [...shell.querySelectorAll('[data-pane]')].filter((p) => vis(p) && p !== pane && !p.contains(pane) && !pane.contains(p))
       .map((p) => [p.dataset.pane, Math.round(p.getBoundingClientRect().height)]),
@@ -452,10 +460,12 @@ function faults(tag, m, before, bare, view = null) {
   const f = []
   for (const face of m.faces) {
     for (const [dim, k, i] of [['wide', 'w', 0], ['high', 'h', 1]]) {
-      const ratio = face.arc[k] / before.arc[i]
+      // 1.24.0's dial at this page's app scale (SCALED_SINCE): its own on every page that kept 1.24.0's scale.
+      const was = SCALED_SINCE[tag] ? Math.round((before.arc[i] / SCALED_SINCE[tag]) * (m.zoom ?? 1) * 10) / 10 : before.arc[i]
+      const ratio = face.arc[k] / was
       // 1.24.0's face on this page with nothing squeezing it: its own, except on the page UNSQUEEZED names.
-      const free = UNSQUEEZED[tag]?.[i] ?? before.arc[i]
-      if (ratio < 0.45 || face.arc[k] > 0.55 * free) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${before.arc[i]}${free > before.arc[i] ? ` (${((face.arc[k] / free) * 100).toFixed(0)} % of its unsqueezed ${free})` : ''}`)
+      const free = UNSQUEEZED[tag]?.[i] ?? was
+      if (ratio < 0.45 || face.arc[k] > 0.55 * free) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${was}${was !== before.arc[i] ? ` (its ${before.arc[i]} at 1.24.0's ${SCALED_SINCE[tag] * 100} % app scale)` : ''}${free > was ? ` (${((face.arc[k] / free) * 100).toFixed(0)} % of its unsqueezed ${free})` : ''}`)
     }
     if (face.value.h < before.value - 0.5) f.push(`${face.key}'s value is ${face.value.h} px high, under 1.24.0's ${before.value}`)
     if (face.label.h < before.label - 0.5) f.push(`${face.key}'s name is ${face.label.h} px high, under 1.24.0's ${before.label}`)
@@ -545,14 +555,16 @@ try {
     if (!caught.some((x) => x.includes('needle face'))) red("CONTROL FAILED: a face in FT's pane was not seen; the digital check cannot fail")
   }
   if (!PRINT && !ONLY) {
-    // CHECK 3'S CONTROL: 150 px stolen from Phone's Band Activity strip by the pane's page alone (the strip, which
-    // stands in the third column and shares none with the meters pane, planted 150 px shorter) must be caught.
+    // CHECK 3'S CONTROL: room stolen from Phone's Recent contacts pane by the pane's page alone (the pane, which stands
+    // in the third column and shares none with the meters pane, planted 40 px high) must be caught. It stood on the
+    // Band Activity strip until the redesign took that pane off Phone's board (the band's spots stand on the VFO
+    // band displays now).
     const tag = 'Phone 1920×1080 @100 %'
     const bare = await measure('phone', 'phone', [1920, 1080, 1], null, true)
-    const m = await measure('phone', 'phone', [1920, 1080, 1], '[data-pane="bandActivity"] { height: 40px !important; flex: none !important }')
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '[data-pane="recent"] { height: 40px !important; flex: none !important }')
     const caught = m ? faults(tag, m, BEFORE[tag], bare, 'phone') : []
-    console.log(`txmeterspane-probe: CONTROL 150 px stolen from Phone's Band Activity strip: caught ${JSON.stringify(caught.filter((s) => s.includes('gives up')))}`)
-    if (!caught.some((s) => s.includes('the bandActivity pane gives up'))) red("CONTROL FAILED: 150 px taken from Phone's Band Activity strip was not seen; check 3 cannot fail")
+    console.log(`txmeterspane-probe: CONTROL room stolen from Phone's Recent contacts pane: caught ${JSON.stringify(caught.filter((s) => s.includes('gives up')))}`)
+    if (!caught.some((s) => s.includes('the recent pane gives up'))) red("CONTROL FAILED: room taken from Phone's Recent contacts pane was not seen; check 3 cannot fail")
   }
   if (!PRINT && !ONLY) {
     // THE NUMBERS' CONTROL: the scale's numbers planted at twice 1.24.0's size must be caught crowding one another.
