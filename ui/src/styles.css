@@ -11994,6 +11994,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 .recall-line .recall-head {
   align-items: center;
+  /* The ⤢'s own min-height: the line is as tall with nobody picked (an empty head, FtWidgets) as with a station. */
+  min-height: 24px;
 }
 .recall-line .recall-name {
   font-size: 1rem;
