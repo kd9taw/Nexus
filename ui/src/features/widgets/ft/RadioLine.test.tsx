@@ -174,11 +174,46 @@ describe('the clarifiers’ one home', () => {
     expect(more().textContent).toContain('RIT +20')
     expect(more().textContent).toContain('XIT -30')
     // Off: no badge. A radio with no XIT shows none for it, as the menu draws no XIT rows.
+    // Off: the dot's place is kept, dark (so nothing on the row moves sideways when one comes on), and the name and
+    // title say nothing of a clarifier.
     RADIO({ ritHz: 0, xitHz: 0 })
-    expect(more().querySelector('.rl-more-clar')).toBeNull()
+    expect(more().querySelector('.rl-more-clar')?.getAttribute('data-on')).toBe('false')
+    expect(more().querySelector('.rl-more-clar-dot'), 'the dot keeps its place').not.toBeNull()
+    expect(more().querySelectorAll('.sr-only').length).toBe(0)
     expect(more().title).toBe(t('radioLine.more.title'))
     RADIO({ ritHz: 0, xitHz: -50, xitUnsupported: true })
-    expect(more().querySelector('.rl-more-clar')).toBeNull()
+    expect(more().querySelector('.rl-more-clar')?.getAttribute('data-on')).toBe('false')
+  })
+
+  it('at md a caption under the dial, its place always kept, reads the clarifiers that are on, as the strip reads them', () => {
+    line('md', {}, ON_BOARD, true)
+    // Inside the dial's display well, under the number; hidden from assistive tech (More ▾'s name carries the offsets).
+    const cap = () => lineEl().querySelector<HTMLElement>('.rl-dial .ch-readout.well > .rl-dial-clar')
+    const words = () => [...cap()!.querySelectorAll('.rl-dial-clar-item')].map((e) => e.textContent)
+    RADIO({ ritHz: 120, xitHz: 0 })
+    expect(cap(), 'no caption in the dial’s well at md').not.toBeNull()
+    expect(cap()!.getAttribute('aria-hidden')).toBe('true')
+    expect(words()).toEqual(['RIT +120'])
+    RADIO({ ritHz: 0, xitHz: -50 })
+    expect(words()).toEqual(['XIT -50'])
+    RADIO({ ritHz: 120, xitHz: -50 })
+    expect(words()).toEqual(['RIT +120', 'XIT -50'])
+    // Off: the caption keeps its place, empty, so nothing moves when one comes on.
+    RADIO({ ritHz: 0, xitHz: 0 })
+    expect(cap()).not.toBeNull()
+    expect(words()).toEqual([])
+    // A rig with no XIT: none for it, as the strip and the menu draw none.
+    RADIO({ ritHz: 0, xitHz: -50, xitUnsupported: true })
+    expect(words()).toEqual([])
+    // CAT down: the strip still reads the offsets (its buttons greyed), and so does the caption.
+    RADIO({ catOk: false, ritHz: 30, xitHz: 0 })
+    expect(words()).toEqual(['RIT +30'])
+  })
+
+  it('from lg the dial has no caption: the clarifiers read in the strip', () => {
+    line('lg', {}, new Set(['radioLine']), false)
+    RADIO({ ritHz: 120, xitHz: -50 })
+    expect(lineEl().querySelector('.rl-dial-clar')).toBeNull()
   })
 
   it('from lg, where the clarifiers stand in the strip, no trigger carries their state', () => {

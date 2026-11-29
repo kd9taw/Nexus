@@ -275,6 +275,7 @@ export function CockpitDial({
   digitTune = false,
   wheelStepHz = 100,
   wheelSensitivity,
+  caption,
 }: {
   radio: AppSnapshot['radio']
   onSnap?: (s: AppSnapshot) => void
@@ -283,6 +284,9 @@ export function CockpitDial({
   digitTune?: boolean
   wheelStepHz?: number
   wheelSensitivity?: number
+  /** A line drawn inside the well, under the number (FT's radio line at md: the clarifiers that are on), in the
+   *  well's own light-on-dark ink, as a rig's display shows its RIT. */
+  caption?: ReactNode
 }) {
   const catOk = radio.catOk === true
   const dial = radio.dialMhz
@@ -382,6 +386,7 @@ export function CockpitDial({
         // readout, because every other readout in the tree (the top bar, Settings, the memory
         // rows) must keep showing the station's own number and nothing else.
       />
+      {caption}
     </div>
   )
 }
