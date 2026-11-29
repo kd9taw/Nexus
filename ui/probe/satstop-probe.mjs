@@ -20,8 +20,9 @@
 // edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
 // click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
 // table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
-// and with the import dialog and the rename dialog open one real click on it stops the track once and leaves the
-// dialog open (it is a stop control: the stop layer mirrors it above a dialog); the section's own table has no edit cap and nothing in it is
+// and with each dialog and menu the screen can open (the import dialog, the rename dialog, Satellites' own arm
+// confirm, and every control on the page that opens a menu) one real click on it stops the track once, asks for the
+// station's halt zero times, and leaves a dialog open (it is a stop control: the stop layer mirrors it); the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
@@ -44,8 +45,15 @@ export async function getSatTrackStatus(): Promise<any> {
     transponder: null, transponderIndex: null, inverting: false, offsetHz: 0, halfWidthHz: 0, elementAgeDays: 1.2,
     elementEpochUnix: now - 100000, aosUnix: now - 300, losUnix: now + 300 }
 }
+// One pass still to come, of a second bird the station chases: the schedule row whose Track button arms a pass (the
+// arm confirm's way in). The tracked bird's own pass is the one running.
+export async function getSatPassNeeds(names: string[]): Promise<any> {
+  const now = Math.floor(Date.now() / 1000)
+  return (names ?? []).filter((n) => n !== 'ISS (ZARYA)').map((name, i) => ({ name, norad: 27607 + i, aosUnix: now + 2400 + i * 900, losUnix: now + 3000 + i * 900, maxElDeg: 41, aosAzDeg: 205, losAzDeg: 38, status: 'alive', earn: null }))
+}
 export async function getSatDetail(name: string): Promise<any> {
-  return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [] }
+  // Elements twenty days old: past the fourteen at which arming a pass asks first (the arm confirm, a dialog).
+  return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [], elementAgeDays: 20 }
 }
 export async function getSatTransponder(): Promise<any> { return null }
 // The ■ stop's own command, counted (the edit-mode row presses it once).
@@ -97,6 +105,8 @@ let topRows = 0
 let toastRows = 0
 let dialogRows = 0
 let haltRows = 0
+const overlays = new Set()
+const skipped = new Set()
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
  *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
 async function realClick(p, expr) {
@@ -109,11 +119,13 @@ let drew = true
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
   const jobs = []
-  for (const size of MATRIX) for (const loc of LOCALES) {
+  // SATSTOP_SIZES=1366×768 narrows a local run to the sizes whose names begin so.
+  const ONLY = process.env.SATSTOP_SIZES
+  for (const size of MATRIX.filter((m) => !ONLY || ONLY.split(',').some((n) => m.name.startsWith(n)))) for (const loc of LOCALES) {
     if (loc !== 'en' && !LOCALE_SIZES.has(size.name)) continue
     jobs.push(async () => {
       const lines = []
-      const p = await app.openPage('sats', size, { 'nexus.locale': loc, 'nexus-ui-scale-mode': '100', 'nexus.sats.chasing': JSON.stringify(['ISS (ZARYA)']) })
+      const p = await app.openPage('sats', size, { 'nexus.locale': loc, 'nexus-ui-scale-mode': '100', 'nexus.sats.chasing': JSON.stringify(['ISS (ZARYA)', 'SO-50']) })
       try {
         const first = await app.settle(p, MEASURE, 80, 250)
         if (first == null) { drew = false; lines.push(`NEVER DREW  ${size.name} ${loc}`); return lines }
@@ -201,6 +213,9 @@ try {
             const toasts = await p.evaluate(`[...document.querySelectorAll('.ui-toast')].filter((x) => x.getBoundingClientRect().height > 0).length`)
             if (!up || toasts < 1) { failed++; lines.push(`RED  ${size.name} ${loc}  no pop-up was raised (${toasts} on screen)`) }
             else { await check('pop-ups up'); toastRows++ }
+            // …and away again: they stand over the board's lower right, where a panel's own controls are, for half a minute.
+            await p.evaluate(`document.querySelectorAll('.ui-toast-close').forEach((b) => b.click()); 1`)
+            await sleep(400)
             // ABOVE A DIALOG, LIKE STOP TX (the operator's ruling). With the import dialog open, and then the rename
             // dialog, one REAL click where the ■ stop is drawn stops the track exactly once, and the dialog stays open:
             // a dialog locks the page under it, so without the stop layer's mirror that click reaches nothing.
@@ -208,22 +223,23 @@ try {
             const haltsNow = () => p.evaluate('globalThis.__halts ?? 0')
             const stopBack = async () => { for (let i = 0; i < 40; i++) { if (await p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); return !!b && b.getBoundingClientRect().width > 0 })()`)) return true; await sleep(250) } return false }
             const clickStop = async () => { const at = await p.evaluate(`(() => { const q = document.querySelector('.sats-track-stop').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`); for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 }); await sleep(400) }
-            const dialogUp = () => p.evaluate(`!!document.querySelector('[role="dialog"]')`)
-            const underDialog = async (name, open, shut) => {
-              if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen before the ${name} dialog`); return }
+            const dialogUp = (role = 'dialog') => p.evaluate(`!!document.querySelector('[role="${role}"]')`)
+            const underDialog = async (name, open, shut, role = 'dialog') => {
+              if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen before the ${name} ${role}`); return }
               await open()
               await sleep(500)
-              if (!(await dialogUp())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} dialog did not open`); return }
+              if (!(await dialogUp(role))) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} ${role} did not open`); return }
               const n0 = await stopsNow()
               const h0 = await haltsNow()
               await clickStop()
               const got = (await stopsNow()) - n0
               const halted = (await haltsNow()) - h0
               if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, the click on the ■ stop asked for the station's halt ${halted} times: it stops the track and nothing else`) }
-              const still = await dialogUp()
-              if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, one real click on the ■ stop stopped the track ${got} times`) }
-              else if (!still) { failed++; lines.push(`RED  ${size.name} ${loc}  the click on the ■ stop closed the ${name} dialog`) }
-              else dialogRows++
+              const still = await dialogUp(role)
+              if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} ${role} open, one real click on the ■ stop stopped the track ${got} times`) }
+              // A dialog stays open under the press. A menu the stop is clear of closes and lets the press through: either is right.
+              else if (!still && role === 'dialog') { failed++; lines.push(`RED  ${size.name} ${loc}  the click on the ■ stop closed the ${name} dialog`) }
+              else { dialogRows++; overlays.add(`${role}: ${name}`) }
               await shut()
               await sleep(300)
             }
@@ -241,10 +257,37 @@ try {
               },
               () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
             )
-            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after the dialogs`) }
+            // THE ARM CONFIRM, Satellites' own dialog: working a pass whose elements are past fourteen days asks first.
+            await underDialog(
+              'arm confirm',
+              async () => { const n = await p.evaluate(`(() => { const b = document.querySelector('.sat-work, .sat-track'); b?.click(); return document.querySelectorAll('.sat-work, .sat-track').length })()`); if (!n) lines.push(`note ${size.name} ${loc}  no Work button on the page to arm a pass from`) },
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            // EVERY MENU THE SCREEN CAN OPEN: each control on the page that opens a menu (the Boards menu, a panel's
+            // options in edit mode, the top bar's own), opened by a real click, one after another. Not the navigation's
+            // area buttons: a click on one of those goes to its area, and leaves this screen.
+            const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup="menu"]')].filter((b) => !b.disabled && b.getBoundingClientRect().width > 0 && b.closest('[hidden], [inert], .shell-areas, .shell-sections') == null)`
+            const menus = await p.evaluate(`${TRIGGERS}.length`)
+            for (let m = 0; m < menus; m++) {
+              const trigger = `${TRIGGERS}[${m}]`
+              const label = await p.evaluate(`(() => { const b = ${trigger}; return b ? (b.getAttribute('aria-label') || b.textContent || b.title || '').trim().slice(0, 30) : null })()`)
+              if (label == null) continue
+              // A control that is not on screen without scrolling the board (a panel's options, low on a short window)
+              // cannot be pressed with the ■ stop in view: scrolling to it scrolls the table's toolbar away. Not a row.
+              const reach = await p.evaluate(`(() => { const q = ${trigger}.getBoundingClientRect(); return q.top >= 0 && q.left >= 0 && q.bottom <= innerHeight && q.right <= innerWidth })()`)
+              if (!reach) { skipped.add(label); continue }
+              await underDialog(
+                label,
+                async () => { const hit = await realClick(p, trigger); if (hit !== true) lines.push(`RED  ${size.name} ${loc}  the control that opens the ${label} menu cannot be clicked: ${hit}`) },
+                async () => { if (await dialogUp('menu')) { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }) } },
+                'menu',
+              )
+            }
+            if (menus === 0) { failed++; lines.push(`RED  ${size.name} ${loc}  the Satellites screen offers no menu to open`) }
+            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after the dialogs and menus`) }
             const before = await p.evaluate('globalThis.__satStops ?? 0')
             const haltsBefore = await haltsNow()
-            await p.evaluate(`document.querySelector('.sats-track-stop').click(); 1`)
+            await p.evaluate(`document.querySelector('.sats-track-stop')?.click(); 1`)
             await sleep(300)
             const after = await p.evaluate('globalThis.__satStops ?? 0')
             const haltsAfter = await haltsNow()
@@ -273,7 +316,8 @@ try {
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
-console.log(`dialogs: the ■ stop clicked through a dialog ${dialogRows} times`)
+console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times with one open: ${[...overlays].sort().join(' · ')}`)
+if (skipped.size) console.log(`menus not pressed at some sizes, their control being off screen until the board is scrolled: ${[...skipped].sort().join(' · ')}`)
 if (haltRows === 0) { failed++; console.log('RED the case is vacuous: no press of the ■ stop was checked for a halt') }
 if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a dialog open') }
 if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }

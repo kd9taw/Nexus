@@ -58,7 +58,10 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
   const all = widgetsFor(frame, catalog)
   // From one widget to every one the frame may host, and never more than a board holds at one size: past that the
   // gate leaves widgets out and names them, and a generated board is one that passes whole.
-  const ids = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(Math.min(all.length, MAX_ITEMS)))
+  const some = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(Math.min(all.length, MAX_ITEMS)))
+  // …and always what every board of the frame must hold, so it stands in the canvas with the rest (see `emptyRaw`).
+  const must = requiredFor(frame, catalog).filter((id) => !some.includes(id))
+  const ids = [...must, ...some].slice(0, MAX_ITEMS)
   const tiers = BOARD_TIERS.filter(() => next() < 0.5)
   if (tiers.length === 0) tiers.push(BOARD_TIERS[pick(BOARD_TIERS.length)])
   const layouts: Partial<Record<BoardTier, unknown>> = {}
@@ -118,8 +121,18 @@ export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATA
   return board
 }
 
-export function emptyRaw(frame: FrameId): Record<string, unknown> {
-  return { v: 1, id: `empty-${frame}`, name: `Empty ${frame}`, frame, layouts: { lg: { cols: 1, cells: [] } } }
+/** What every board of a frame must hold (boardSchema `required`: the radio line, where the frame has one). */
+export function requiredFor(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): string[] {
+  return widgetsFor(frame, catalog).filter((id) => catalog.get(id)!.required === true)
+}
+
+/** The emptiest board a frame can draw: nothing but what every board of it must hold, in its canvas. In the CANVAS,
+ *  as every generated board holds it, so none of them has a head: the gate would put a missing one back as a head of
+ *  its own, and the transmit strip stands under the head, so boards with and without one could not be compared for
+ *  where Stop TX stands. */
+export function emptyRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
+  const items = requiredFor(frame, catalog).map((widget) => ({ key: widget, widget }))
+  return { v: 1, id: `empty-${frame}`, name: `Empty ${frame}`, frame, layouts: { lg: { cols: 1, cells: items.length ? [{ x: 0, y: 0, w: 1, h: 1, items }] : [] } } }
 }
 
 /** A board through the gate; throws unless it passes whole (nothing dropped, nothing renamed). */
@@ -139,7 +152,7 @@ export interface NamedBoard {
 /** The boards swept in a frame: the empty board, the fullest, and `n` seeded ones (seeds 1..n). */
 export function frameBoards(frame: FrameId, n: number, catalog: BoardCatalog = REGISTRY_CATALOG): NamedBoard[] {
   return [
-    { name: 'empty', board: gated(emptyRaw(frame), catalog) },
+    { name: 'empty', board: gated(emptyRaw(frame, catalog), catalog) },
     { name: 'full', board: gated(fullestRaw(frame, catalog), catalog) },
     ...Array.from({ length: n }, (_, i) => ({ name: `seed${i + 1}`, board: gated(rawBoard(frame, i + 1, catalog), catalog) })),
   ]
@@ -147,7 +160,7 @@ export function frameBoards(frame: FrameId, n: number, catalog: BoardCatalog = R
 
 /** One board by the name `frameBoards` gives it. */
 export function namedBoard(frame: FrameId, name: string, catalog: BoardCatalog = REGISTRY_CATALOG): Board {
-  if (name === 'empty') return gated(emptyRaw(frame), catalog)
+  if (name === 'empty') return gated(emptyRaw(frame, catalog), catalog)
   if (name === 'full') return gated(fullestRaw(frame, catalog), catalog)
   const seed = Number(/^seed(\d+)$/.exec(name)?.[1])
   if (!Number.isInteger(seed) || seed < 1) throw new Error(`no generated board "${name}"`)
