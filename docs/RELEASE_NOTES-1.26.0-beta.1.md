@@ -55,6 +55,9 @@ The full list is in the CHANGELOG under 1.26.0.
   leaves the Tab order until the window is wider, and Stop TX is not affected.
 - **FT: text typed into Tx6 during a CQ run** is sent as a CQ using its first word, not as typed (WSJT-X sends the
   text itself). Fixed in the next beta.
+- **Very small windows (514×342, 400×457, or 1366 wide at 175 %):** when the app moves focus to a radio-line control
+  itself — for example after a menu closes — that control can sit under the transmit strip until you scroll or Tab.
+  Stop TX stays visible.
 - **Voice keyer labels at 1366×768:** CQ and 73 read in full, and the longer message labels are cut, as in 1.25.1.
   At 1920×1080 every label reads in full.
 - **Phone, AGN message during a contest at 1366×768 and 1280 px:** once you open the AGN message's ⋯ tools, their
