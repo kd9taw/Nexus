@@ -610,6 +610,18 @@ button.rw-band {
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock.radio-dock-cell:has(:is(.vk-tools.open, .vk-slot.rec)) {
   overflow: visible;
 }
+/* FOLDED, A SLOT BROUGHT INTO VIEW STANDS CLEAR OF THE STRIP. The slots are then in the frame's flow, after the
+   strip, so the strip stands at the frame's TOP over them, never at its foot. The frame's bottom scroll padding counts the
+   strip as well (`--cockpit-txstrip-foot-h`, for the head before it, which meets the strip resting at the foot), so a
+   slot's reveal clears only the keep row at the foot: its margin gives back the strip's share. Counted at both edges, the
+   two paddings left a 188 px frame (Phone at 514×342) 5 px of room, a slot brought into view stood under the strip parked
+   at the top, and a click at its ● landed on the strip's Split toggle (radioframe probe). The frame's padding, and every
+   reveal in the head, are unchanged. Folded only: stacked whole, the dock parks at the foot with the keyer in it, and the
+   keyer's cell scrolls its own slots, where a margin taken off would leave a slot cut at the cell's foot (1366×768 at
+   150 %, measured). */
+.board-frame .radio-dock[data-fold='on'] .ph-keyer-dock :is(.vk-slot, .vk-slot button) {
+  scroll-margin-bottom: calc(var(--cockpit-txdock-keep-h, 0px) - var(--cockpit-txstrip-foot-h, var(--cockpit-txdock-keep-h, 0px)));
+}
 
 /* The log: one line, the whole form upward behind Form ▴, or (folded) the whole form in the flow. */
 .radio-dock-log {
