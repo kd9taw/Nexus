@@ -542,7 +542,11 @@ describe('a panel carried to a place', () => {
     expect(api!.move({ kind: 'new', widget: 'clock' }, { to: 'stack', anchor, where: 'after' }, head, true)).toBe(false)
     expect(api!.move({ kind: 'new', widget: 'clock' }, { to: 'stack', anchor: widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })[0], where: 'after' }, AT, true)).toBe(true)
     const feed = widgetsOf({ layouts: { lg: own()[0].layouts.lg! } }).find((w) => mayStandInHead(WIDGET_CATALOG.get(w)!))!
-    expect(api!.move({ kind: 'panel', key: feed }, { to: 'stack', anchor, where: 'after' }, head, true)).toBe(true)
+    // …beside the radio line, in half of its column. Not stacked onto it: nothing is stacked or tabbed with what every
+    // board must hold, where it could end up a hidden tab.
+    expect(api!.move({ kind: 'panel', key: feed }, { to: 'split', anchor, side: 'right' }, head, true)).toBe(true)
+    expect(api!.move({ kind: 'panel', key: feed }, { to: 'stack', anchor, where: 'after' }, head, true)).toBe(false)
+    expect(api!.move({ kind: 'panel', key: feed }, { to: 'tab', anchor }, head, true)).toBe(false)
   })
 })
 
