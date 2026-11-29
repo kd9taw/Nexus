@@ -53,6 +53,8 @@ The full list is in the CHANGELOG under 1.26.0.
 
 - **FT8/FT4 between about 1600 and 1780 px wide:** the radio line can cut off its last controls. A cut-off control
   leaves the Tab order until the window is wider, and Stop TX is not affected.
+- **FT: text typed into Tx6 during a CQ run** is sent as a CQ using its first word, not as typed (WSJT-X sends the
+  text itself). Fixed in the next beta.
 - **Voice keyer labels at 1366×768:** CQ and 73 read in full, and the longer message labels are cut, as in 1.25.1.
   At 1920×1080 every label reads in full.
 - **Phone, AGN message during a contest at 1366×768 and 1280 px:** once you open the AGN message's ⋯ tools, their
