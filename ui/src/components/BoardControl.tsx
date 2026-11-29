@@ -122,6 +122,10 @@ export function BoardControl({
   const ownOnScreen = own.find((b) => b.id === onScreen) ?? null
   const lockHint = locked === 'air' ? t('boards.lock.air') : locked === 'contest' ? t('boards.lock.contest') : undefined
   const labelOf = (id: string) => factory.find((f) => f.id === id)?.label ?? id
+  /** The name of the board on screen, as the operator knows it: a board of their own by its name; a factory board by
+   *  the label its screen gives it, else (a screen whose stock boards are its own and hands none over, Conditions) by
+   *  the board's own name. Never its id, which is not a name. */
+  const shownName = isFactoryBoardId(current.id) ? (factory.find((f) => f.id === current.id)?.label ?? (current.name.trim() || labelOf(current.id))) : current.name
   // What this place shows, for edit mode (see the header): told on every render, taken away when the control goes.
   const editable = useCanEditBoards()
   const editing = useBoardEditSession()?.place === place
@@ -177,7 +181,7 @@ export function BoardControl({
   // board and its portable options, nothing of the station (boardSchema `exportBoard`). The file's name is the board's,
   // held to letters and digits; cancelling the dialog saves nothing and says nothing.
   const exportShown = () => {
-    const name = isFactoryBoardId(current.id) ? labelOf(current.id) : current.name
+    const name = shownName
     const stem = name.normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'board'
     void (async () => {
       try {
@@ -303,7 +307,7 @@ export function BoardControl({
     { label: t('boards.menu.delete'), onSelect: remove, disabled: locked != null || !ownOnScreen, hint: whyNot, danger: true, focusableWhenDisabled: true },
     // A board as a file, out and in. Export reads the board and changes nothing, so it is never locked; an import
     // adds a board, so it waits like every other change.
-    { label: t('boards.menu.export', { name: isFactoryBoardId(current.id) ? labelOf(current.id) : current.name }), onSelect: exportShown, hint: t('boards.menu.export.hint'), separatorBefore: true },
+    { label: t('boards.menu.export', { name: shownName }), onSelect: exportShown, hint: t('boards.menu.export.hint'), separatorBefore: true },
     { label: t('boards.menu.import'), onSelect: () => fileInput.current?.click(), disabled: locked != null, hint: lockHint ?? t('boards.menu.import.hint'), focusableWhenDisabled: true },
     // (On a free place only a board of the operator's own is edited here: its stock boards are its screen's.)
     ...(editable && (isOperatingFrame(current.frame) || ownOnScreen != null || editFactory)
