@@ -23,7 +23,9 @@
 // OS's 175 % with the app at 175 % and 17 more sizes of the matrix (measured). RTTY stands in its board frame since the
 // redesign: the waterfall is a widget of the frame's head, in its picture box (`.digital-pane-box`), and the head's
 // fill height is the board's, so the old cockpit's measured row floor (`.rtty-wf-row`, `--rtty-wf-head-h`) and the
-// bound and the observer checks held to it went with that cockpit; the main window never draws it. ITS CONTROL: the
+// bound and the observer checks held to it went with that cockpit; the main window never draws it. On the sm pages it is
+// measured in all nine languages: there the board hides the divider, and the head's sm fill must hold the worst
+// language's wrapped header and 40 px. ITS CONTROL: the
 // header planted taller than its box at 1366×768 / 175 % must leave a picture under 40.
 // AND THE DIVIDER TELLS THE TRUTH (five sizes): after a resize, the head's divider (the frame's seam under the head)
 // announces the waterfall's cell's height within 1 px, inside its announced range. Under md the app hides every divider
@@ -258,6 +260,9 @@ const DIVIDER = `(() => {
 const DIVIDER_SIZES = [[FLOOR_150, '150'], [FHD_175, '175'], [LAPTOP, '175'], [FHD, null],
   // Off the matrix.
   [offMatrix(900, 600), '175']]
+/** The sm pages of PICTURE_SIZES, measured in every language as well. */
+const PICTURE_SM = [[FLOOR_125, '125'], [FLOOR_125, '175'], [FHD_175, '150'], [FHD_175, '175']]
+const LOCALES = ['en', 'ru', 'de', 'fr', 'es', 'it', 'ja', 'zh', 'zh-hant']
 const PICTURE_SIZES = [[FLOOR, null], [LAPTOP, null], [FHD, null], [LAPTOP, '125'], [LAPTOP, '150'], [LAPTOP, '175'], [FHD, '175'],
   [FLOOR_125, '125'], [FLOOR_125, '175'], [FHD_175, '150'], [FHD_175, '175'], [FLOOR, '100']]
 const TOOLBAR_SIZES = [[LAPTOP, '175'], [offMatrix(700, 800), '175'], [offMatrix(900, 600), '175'], [offMatrix(900, 600), '150']]
@@ -311,6 +316,18 @@ try {
     if (p == null) { red(`RTTY at ${tagOf(size)}: the waterfall's picture never drew`); continue }
     if (p.pic < PICTURE_MIN - 0.5) red(`RTTY at ${tagOf(size)}: the waterfall's picture is ${p.pic} layout px, under ${PICTURE_MIN} (header ${p.head}, box ${p.box})`)
     else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} waterfall picture ${p.pic} layout px; header ${p.head}, box ${p.box}`)
+  }
+  // IN EVERY LANGUAGE where the head is its sm fill (the board hides the divider under md, so the operator cannot drag it
+  // taller): the waterfall's header wraps by its words, and the worst language's wrap is what the fill must hold.
+  for (const size of PICTURE_SM) {
+    let worst = null
+    for (const loc of LOCALES) {
+      const p = (await measure(size, { 'nexus.locale': loc }, null, PICTURE))?.after
+      if (p == null) { red(`RTTY at ${tagOf(size)} ${loc}: the waterfall's picture never drew`); continue }
+      if (p.pic < PICTURE_MIN - 0.5) red(`RTTY at ${tagOf(size)} ${loc}: the waterfall's picture is ${p.pic} layout px, under ${PICTURE_MIN} (header ${p.head}, box ${p.box})`)
+      if (!worst || p.pic < worst.pic) worst = { ...p, loc }
+    }
+    if (worst) console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} in ${LOCALES.length} languages the least waterfall picture is ${worst.pic} layout px (${worst.loc}: header ${worst.head}, box ${worst.box})`)
   }
   const pc = (await measure([LAPTOP, '175'], {}, PICTURE_PLANT, PICTURE))?.after
   if (pc == null || pc.pic >= PICTURE_MIN - 0.5) red(`CONTROL FAILED — with the waterfall's header taller than its box, the picture at 1366×768 / 175 % is ${pc?.pic}; the picture check cannot fail`)
