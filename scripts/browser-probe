@@ -375,7 +375,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         Undo pressed on the air puts nothing back
                         (ui/probe/freestage-probe.mjs; it builds nothing)
   --desktop headheight  FT8, Phone, CW and RTTY in the real app at 1366×768, 780×438 and 1920×1080, on the stock
-                        board and on a board whose head holds every panel declared for the head: idle, in a
+                        board and on a board whose head holds every strip declared for the head and the stock
+                        head's own panels: idle, in a
                         contact and on the air the head, every panel in it and Stop TX keep their height and
                         place to the pixel; a head panel planted a line taller on the air must be caught
                         (ui/probe/headheight-probe.mjs; it builds nothing)

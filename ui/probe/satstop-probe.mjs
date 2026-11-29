@@ -20,7 +20,7 @@
 // edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
 // click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
 // table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
-// and with each dialog and menu the screen can open (the import dialog, the rename dialog, Satellites' own arm
+// and with each dialog and menu the screen can open (the import dialog, the rename and tags dialogs, Satellites' own arm
 // confirm, and every control on the page that opens a menu) one real click on it stops the track once, asks for the
 // station's halt zero times, and leaves a dialog open (it is a stop control: the stop layer mirrors it); and with the
 // activity offer in the second row (which may not make the row taller or take the keyboard) and after its Switch; the section's own table has no edit cap and nothing in it is
@@ -256,6 +256,15 @@ try {
                 await realClick(p, `document.querySelector('.board-menu-btn')`)
                 await sleep(400)
                 await realClick(p, `[...document.querySelectorAll('[role="menuitem"]')].find((i) => /^Rename/.test(i.textContent))`)
+              },
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            await underDialog(
+              'tags',
+              async () => {
+                await realClick(p, `document.querySelector('.board-menu-btn')`)
+                await sleep(400)
+                await realClick(p, `[...document.querySelectorAll('[role="menuitem"]')].find((i) => /^Tags/.test(i.textContent))`)
               },
               () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
             )

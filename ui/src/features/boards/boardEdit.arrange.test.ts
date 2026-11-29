@@ -286,6 +286,47 @@ describe('what is part of the screen stays on its board', () => {
   })
 })
 
+describe('what every board of the screen holds (`required`) is never tabbed or stacked', () => {
+  const REQ = boardCatalog([...SHARED_SPECS, { id: 'line', role: 'content', frames: ['ft'], transmits: 'never', head: true, permanent: true, required: true }])
+  const rctx: EditContext = { catalog: REQ, home: 'ft' }
+  const made = (): Board => {
+    const res = coerceBoard({ v: 1, id: 'b', name: 'B', frame: 'ft', layouts: { lg: { cols: 2, cells: [{ x: 0, y: 0, items: [{ widget: 'line' }] }, { x: 1, y: 0, items: [{ widget: F1 }, { widget: F2 }] }] } } }, REQ, { home: 'ft' })
+    if (!res.ok) throw new Error(res.reason)
+    return res.board
+  }
+
+  it('it is not put in a tab or a stack, and nothing is tabbed or stacked onto it: behind a tab it would be a radio line nobody can see', () => {
+    for (const target of [{ to: 'tab', anchor: F1 }, { to: 'stack', anchor: F1, where: 'before' }, { to: 'stack', anchor: F1, where: 'after' }] as const) {
+      expect(moveWidget(made(), 'line', target, rctx, 'lg'), `the line → ${JSON.stringify(target)}`).toEqual({ ok: false, reason: 'permanent' })
+    }
+    for (const target of [{ to: 'tab', anchor: 'line' }, { to: 'stack', anchor: 'line', where: 'before' }, { to: 'stack', anchor: 'line', where: 'after' }] as const) {
+      expect(moveWidget(made(), F2, target, rctx, 'lg'), `a panel → ${JSON.stringify(target)}`).toEqual({ ok: false, reason: 'permanent' })
+    }
+  })
+
+  it('a panel added where the line’s cell would have taken it gets a column of its own: the line stays alone', () => {
+    const res0 = coerceBoard({ v: 1, id: 'b', name: 'B', frame: 'ft', layouts: { lg: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'line' }] }] } } }, REQ, { home: 'ft' })
+    if (!res0.ok) throw new Error(res0.reason)
+    for (const id of [F1, STRIP_IDS[0]]) {
+      const res = addWidget(res0.board, id, rctx)
+      if (!res.ok) throw new Error(res.reason)
+      expect(res.board.layouts.lg!.cells.map((c) => c.items.map((i) => i.widget)), id).toEqual([['line'], [id]])
+      expect(res.board.head, `${id}: the gate had nothing to mend`).toBeUndefined()
+    }
+  })
+
+  it('it still moves and resizes: to an edge, beside another panel, into the head, alone in its cell each time', () => {
+    for (const target of [{ to: 'edge', side: 'bottom' }, { to: 'edge', side: 'right' }, { to: 'split', anchor: F1, side: 'left' }] as const) {
+      const res = moveWidget(made(), 'line', target, rctx, 'lg')
+      if (!res.ok) throw new Error(`${JSON.stringify(target)}: ${res.reason}`)
+      const cells = [...Object.values(res.board.head ?? {}), ...Object.values(res.board.layouts)].flatMap((l) => l.cells).filter((c) => c.items.some((i) => i.widget === 'line'))
+      expect(cells.every((c) => c.items.length === 1), JSON.stringify(target)).toBe(true)
+    }
+    const beside = moveWidget(made(), F2, { to: 'split', anchor: 'line', side: 'right' }, rctx, 'lg')
+    expect(beside.ok, 'a panel may take half of the line’s column').toBe(true)
+  })
+})
+
 describe('the screen’s own table (`fixed`) stays where it is', () => {
   const FIXED = boardCatalog([...SHARED_SPECS, { id: 'table', role: 'fill', frames: ['free'], transmits: 'never', fixed: true }])
   const fctx: EditContext = { catalog: FIXED, home: 'free' }

@@ -59,7 +59,7 @@ import { BoardPane, type BoardItemContext } from './BoardCanvas'
 import { BoardFrame } from './BoardFrame'
 import { boardCatalog, coerceBoard, importBoard, namesTxControl, widgetAllowed, type Board, type BoardCatalog } from './boardSchema'
 import { FRAMES, OPERATING_FRAME_IDS, type OperatingFrameId } from './frames'
-import { REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsFor, widgetsOn, type NamedBoard } from './boardGen.testkit'
+import { namedBoard, REGISTRY_CATALOG, frameBoards, gated, rawBoard, specOf, widgetsFor, widgetsOn, type NamedBoard } from './boardGen.testkit'
 import { COCKPIT_WIDGETS } from '../widgets/cockpitWidgets'
 import { t } from '../../i18n'
 import { BOARD_TIERS, MAX_ITEMS } from './boardGrid'
@@ -307,6 +307,22 @@ describe('the transmit calls the sweep holds at zero', () => {
 })
 
 describe('the boards swept are what the sweep claims', () => {
+  it('the two boards that lack the radio line come out of the gate with it as the head’s first row, on every frame that has one', () => {
+    let withLine = 0
+    for (const frame of OPERATING_FRAME_IDS) {
+      const must = REGISTRY_CATALOG.ids.filter((id) => REGISTRY_CATALOG.get(id)?.required === true && widgetAllowed(REGISTRY_CATALOG.get(id)!, frame))
+      for (const name of ['putback', 'putbackhead']) {
+        const b = namedBoard(frame, name)
+        const head = Object.values(b.head ?? {})[0]
+        if (must.length === 0) continue
+        withLine++
+        expect(head!.cells.find((c) => c.y === 0)!.items.map((i) => i.widget), `${frame} / ${name}`).toEqual(must)
+        expect(head!.cells.length, `${frame} / ${name}`).toBe(name === 'putbackhead' ? 2 : 1)
+      }
+    }
+    expect(withLine, 'the case is vacuous: no frame requires a panel').toBeGreaterThan(6)
+  })
+
   it('every frame gets the empty board, the fullest and the seeded ones, all valid, in stacks, from the real registry', () => {
     // The catalogue is the whole shared list and the whole cockpit list: an entry left out of the registry for
     // naming a transmit control would shrink it, and is a red here as well as in the registry's own test.
@@ -315,6 +331,9 @@ describe('the boards swept are what the sweep claims', () => {
     for (const frame of OPERATING_FRAME_IDS) {
       const boards = frameBoards(frame, SEEDS)
       expect(boards.map((b) => b.name)).toEqual(['empty', 'full', ...Array.from({ length: SEEDS }, (_, i) => `seed${i + 1}`)])
+      // No generated board but the fullest has a head: the generator gives what every board must hold a cell of its
+      // own in the canvas, so the gate has nothing to put back, and the probe can hold Stop TX to one place across them.
+      expect(boards.filter((b) => b.name !== 'full' && b.board.head).map((b) => b.name), `${frame}: a generated board got a head from the gate`).toEqual([])
       // The emptiest board of a frame holds what every board of it must (the radio line, where the frame has one).
       expect(widgetsOn(boards[0].board)).toEqual(REGISTRY_CATALOG.ids.filter((id) => REGISTRY_CATALOG.get(id)?.required === true && widgetAllowed(REGISTRY_CATALOG.get(id)!, frame)))
       // The fullest board holds every widget the frame may host; once a widget may stand more than once, it

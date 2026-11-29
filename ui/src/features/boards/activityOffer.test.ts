@@ -58,6 +58,11 @@ describe('an activity that is not known yet has not started', () => {
     const answered: OfferState = { ...lost, open: [] }
     expect(followActivities(answered, now({ satpass: true })).open, 'the same pass, seen again').toEqual([])
   })
+
+  it('off, then not known, then on IS a start: what was last known is "off", and not knowing for a while does not forget it', () => {
+    expect(run(now({ satpass: false }), now({ satpass: null }), now({ satpass: true })).open).toEqual(['satpass'])
+    expect(run(now({ satpass: false }), now({ satpass: null }), now({ satpass: null }), now({ satpass: true })).open).toEqual(['satpass'])
+  })
 })
 
 describe('what the window tells: readActivities', () => {

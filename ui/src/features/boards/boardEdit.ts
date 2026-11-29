@@ -257,7 +257,8 @@ export function addWidget(board: Board, widget: string, ctx: EditContext, region
   const at: BoardTier[] = tiers.length > 0 ? tiers : [region === 'head' ? 'xs' : 'xl']
   if (at.some((t) => (src[t]?.cells ?? []).reduce((n, c) => n + c.items.length, 0) >= MAX_ITEMS)) return { ok: false, reason: 'full' }
   const next: Partial<Record<BoardTier, BoardLayout>> = { ...src }
-  const holdsFixed = (c: BoardCell) => c.items.some((i) => ctx.catalog.get(i.widget)?.fixed)
+  // A cell nothing is put into: the screen's own table's, and the cell of what every board must hold (see `moveWidget`).
+  const holdsFixed = (c: BoardCell) => c.items.some((i) => ctx.catalog.get(i.widget)?.fixed || ctx.catalog.get(i.widget)?.required)
   for (const t of at) next[t] = placed(src[t], { key, widget }, spec.role === 'content', holdsFixed)
   return gated(region === 'head' ? { ...board, head: next } : { ...board, layouts: next }, ctx, board)
 }
@@ -406,9 +407,14 @@ export function moveWidget(board: Board, key: string, target: MoveTarget, ctx: E
   // The screen's own table stays where it is, and nothing is stacked into its cell or tabbed with it (see `fixed`):
   // a panel beside it takes a column of its own.
   if (spec.fixed) return { ok: false, reason: 'permanent' }
+  // What every board of the screen holds (`required`: the radio line) moves and resizes, and is never put in a tab or a
+  // stack, nor is anything tabbed or stacked onto it: in a tab stack only one panel is drawn, and a feed leads its
+  // stack, so the line behind a waterfall's tab would be on the board and not on the screen. Beside it is a place.
+  if (spec.required && target.to !== 'split' && target.to !== 'edge') return { ok: false, reason: 'permanent' }
   if ('anchor' in target && target.to !== 'split') {
     const anchored = allItems(board).find((i) => i.key === target.anchor)
-    if (anchored && ctx.catalog.get(anchored.widget)?.fixed) return { ok: false, reason: 'permanent' }
+    const of = anchored ? ctx.catalog.get(anchored.widget) : undefined
+    if (of?.fixed || of?.required) return { ok: false, reason: 'permanent' }
   }
   // Out of where it stands, at this size.
   let next = withArrangement(board, from, tier, without(arrangementAt(board, from, tier)!, key))
