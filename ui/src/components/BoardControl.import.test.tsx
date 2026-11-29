@@ -29,6 +29,7 @@ import { boardLibraryState, useBoardInUse } from '../features/widgets/boardHost'
 import { __resetPlaceLocksForTests, setRadioOnAir, usePlaceLockOf } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { planBoardImport } from '../features/widgets/boardImport'
 import { ShellSlotHost } from '../shell/shellSlots'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -168,6 +169,27 @@ describe('importing a free board: no sender and no transmit control comes in', (
     expect(screen.getByRole('menuitem', { name: /Import a board/ }).getAttribute('aria-disabled')).toBe('true')
     // Export changes nothing and is still offered.
     expect(screen.getByRole('menuitem', { name: /Export/ }).getAttribute('aria-disabled')).not.toBe('true')
+  })
+})
+
+describe('export from a screen whose stock boards are its own (Conditions)', () => {
+  it('names the stock board by its name, never by its id: in the menu, in the file’s name and in the file; and the file imports back as that board', async () => {
+    render(<FreePlace />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    const entry = screen.getByRole('menuitem', { name: /Export/ })
+    expect(entry.textContent).toContain('Export “DX”…')
+    expect(entry.textContent).not.toContain('factory:')
+    act(() => void fireEvent.click(entry))
+    await waitFor(() => expect(vi.mocked(api.saveTextAs)).toHaveBeenCalledTimes(1))
+    const [name, text] = vi.mocked(api.saveTextAs).mock.calls[0]
+    expect(name).toBe('DX.nexus-board.json')
+    const out = JSON.parse(text)
+    expect(out.board.name).toBe('DX')
+    // Back in through the import's own reading: the same board, under the same name.
+    const plan = planBoardImport(text, 'free', WIDGET_CATALOG)
+    if (!plan.ok) throw new Error(plan.reason)
+    expect([plan.home, plan.here, plan.board.name, plan.left]).toEqual(['free', true, 'DX', []])
+    expect(plan.board.layouts).toEqual(out.board.layouts)
   })
 })
 

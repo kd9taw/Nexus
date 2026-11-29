@@ -74,7 +74,10 @@ const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk:
 const SIZES = [FLOOR, FHD, UWQHD, BELOW_FLOOR]
 /** [name, the main window's route, the frame's id]. */
 const ALL_VIEWS = [['FT', 'operate', 'ft'], ['Tempo', 'chat', 'tempo'], ['Phone', 'phone', 'phone'], ['CW', 'cw', 'cw'], ['RTTY', 'rtty', 'rtty'], ['PSK', 'psk', 'psk'], ['JTTY', 'jtty', 'jtty'], ['SSTV', 'sstv', 'sstv'], ['JS8', 'js8', 'js8'], ['APRS', 'aprs', 'aprs']]
-/** BOARDEDIT_VIEWS=FT,CW and BOARDEDIT_SIZES=0,2 (indices into SIZES) narrow a run; the controls always run. */
+/** BOARDEDIT_VIEWS=FT,CW and BOARDEDIT_SIZES=0,2 (indices into SIZES) narrow a run; the controls always run.
+ *  THE PROBE IS REGISTERED AS THREE (scripts/browser-probe), each inside one CI shard's time for a probe: `boardedit`
+ *  is every screen at the first two sizes, `boardeditwide` every screen at the last two, `boardeditlangs` the nine
+ *  languages (BOARDEDIT_LANGS=all, no screens). Run with no variable set it is all the screens at all four sizes. */
 const VIEWS = process.env.BOARDEDIT_VIEWS ? ALL_VIEWS.filter(([n]) => process.env.BOARDEDIT_VIEWS.split(',').includes(n)) : ALL_VIEWS
 const RUN_SIZES = process.env.BOARDEDIT_SIZES ? process.env.BOARDEDIT_SIZES.split(',').map((i) => SIZES[Number(i)]) : SIZES
 
@@ -774,8 +777,11 @@ let coverControl = null
 // open, its title, its close button and its search box are inside the drawer and no row of it is cut sideways.
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 let languageRows = 0
-if (!process.env.BOARDEDIT_VIEWS || process.env.BOARDEDIT_LANGS) {
-  for (const loc of LOCALES.filter((l) => !process.env.BOARDEDIT_LANGS || process.env.BOARDEDIT_LANGS.split(',').includes(l))) for (const size of [FLOOR, BELOW_FLOOR]) {
+// A run of its own (`--desktop boardeditlangs` sets BOARDEDIT_LANGS=all with no screens): the screens' rows alone take
+// most of a CI shard's time for one probe, and eighteen more pages put the whole past it.
+const LANGS = process.env.BOARDEDIT_LANGS
+if (LANGS) {
+  for (const loc of LOCALES.filter((l) => LANGS === 'all' || LANGS.split(',').includes(l))) for (const size of [FLOOR, BELOW_FLOOR]) {
     const at = `FT ${size.name} [${loc}]`
     const p = await openPage('operate', 'ft', size, null, loc)
     try {
@@ -803,7 +809,7 @@ if (!process.env.BOARDEDIT_VIEWS || process.env.BOARDEDIT_LANGS) {
     }
   }
   console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * 2} language-and-size rows`)
-  if (!process.env.BOARDEDIT_LANGS && languageRows < LOCALES.length * 2) { reds.push('the case is vacuous or short: not every language was read at both sizes'); console.log('RED ' + reds.at(-1)) }
+  if (LANGS === 'all' && languageRows < LOCALES.length * 2) { reds.push('the case is vacuous or short: not every language was read at both sizes'); console.log('RED ' + reds.at(-1)) }
 }
 
 await browser.stop?.()
