@@ -46,7 +46,9 @@
 //      and the second line came out of the picture.
 //  11. EVERY STRIP DIVIDER FOLLOWS THE POINTER (2026-11-21), IN EDIT MODE (2026-11-26: a board head's height changes
 //      only while its board is edited, and is applied on the drop; outside edit mode the divider's box is no control,
-//      which the table's rows assert). So each framed screen is put in edit mode first, as an operator does, and what
+//      which the table's rows assert; Tempo is the one named exception, the operator's ruling on #549: its factory board
+//      keeps the live drag outside edit mode while off the air, and on the air its box is no control either, which
+//      the Tempo-on-the-air rows assert). So each framed screen is put in edit mode first, as an operator does, and what
 //      follows the pointer is the divider itself, as a preview: the head and the transmit strip under it move once, on
 //      the release. With a REAL mouse (pressed on the divider, moved 10 px at a
 //      time to 40 px, each way, and let go), on every horizontal strip divider of FT in both layouts, Tempo, SSTV,
@@ -537,6 +539,10 @@ function sameRed(size, rows) {
   return reds
 }
 
+/** The radio keyed (waterfalls-api's `probe.radio`): on the air, where no head's divider is a control. */
+const ON_AIR = JSON.stringify({ transmitting: true, txEnabled: true })
+const onAirRed = (name, m) => (!m.framed ? `${name}: the waterfall is not in its board frame's head` : m.headLive ? `${name}: the head's divider is a live control on the air` : null)
+
 let code = 0
 const red = (msg) => {
   console.error(`waterfalls-probe: RED — ${msg}`)
@@ -558,8 +564,19 @@ try {
       }
       rows.push([name, m])
       table.push(`${tag.padEnd(16)} ${name.padEnd(12)} ${String(m.px.w).padStart(5)} × ${String(m.px.h).padStart(3)} px  picture ${String(m.px.canvasW).padStart(4)} × ${String(m.px.canvasH).padStart(3)}  (25 % of ${m.shellCs.toFixed(0)} CSS px = ${(0.25 * m.shellCs).toFixed(0)}, divider ${m.now} of ${m.min}–${m.max}${m.now >= m.max - 1 ? ', AT ITS CEILING' : ''})`)
-      // The head's height changes only in edit mode: on the operating screen its divider is no control.
-      if (m.framed && m.headLive) red(`${name} at ${tag}: the head's divider is a live control outside edit mode`)
+      // The head's height changes only in edit mode: on the operating screen its divider is no control. Tempo is the one
+      // named exception (BoardCanvas, the operator's ruling on #549): off the air its factory board keeps the live drag.
+      if (name === 'Tempo') {
+        if (m.framed && !m.headLive) red(`Tempo at ${tag}: off the air the head's divider is not live outside edit mode (the drag Tempo keeps)`)
+        // On the air the exception is refused: Stop TX stands right under the head.
+        const air = await measure(hash, size, { ...extra, 'probe.radio': ON_AIR })
+        if (!air) red(`Tempo on the air at ${tag}: never drew its waterfall`)
+        else {
+          const r = onAirRed(`Tempo on the air at ${tag}`, air)
+          if (r) red(r)
+          else console.log(`waterfalls-probe: Tempo at ${tag}: the head's divider is live off the air and no control on the air`)
+        }
+      } else if (m.framed && m.headLive) red(`${name} at ${tag}: the head's divider is a live control outside edit mode`)
       if (m.now == null) red(`${name} at ${tag}: no height divider beside the waterfall`)
       else if (!NO_HEIGHT.has(name)) {
         const r = defaultRed(`${name} at ${tag}`, m)
@@ -639,6 +656,13 @@ try {
   }
 
   // THE CONTROLS.
+  // The on-the-air rule's: Tempo's page OFF the air (its live divider, the exception) held to the on-the-air rule must be red.
+  {
+    const off = bySize.get('1366×768').find(([n]) => n === 'Tempo')?.[1]
+    const r = off ? onAirRed('Tempo off the air (held to the on-the-air rule)', off) : null
+    if (r == null) red('CONTROL FAILED — Tempo off the air passed the on-the-air rule; the check cannot fail')
+    else console.log(`waterfalls-probe: CONTROL — ${r} (caught)`)
+  }
   // Check 8's: the radio-scope CW page held to the no-scope rule (25 %) must be red at 1920×1080, where 25 %
   // and 40 % both fit, or check 1 could not tell a no-scope radio opening at 40 % from one at 25 %.
   if (!NO_HEIGHT.has('CW')) {

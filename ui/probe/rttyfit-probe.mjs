@@ -27,9 +27,14 @@
 // measured in all nine languages: there the board hides the divider, and the head's sm fill must hold the worst
 // language's wrapped header and 40 px. ITS CONTROL: the
 // header planted taller than its box at 1366×768 / 175 % must leave a picture under 40.
-// AND THE DIVIDER TELLS THE TRUTH (five sizes): after a resize, the head's divider (the frame's seam under the head)
-// announces the waterfall's cell's height within 1 px, inside its announced range. Under md the app hides every divider
-// (styles.css, `[data-viewport='sm'] .pane-splitter`); what it announces is read there all the same, as before.
+// AND THE DIVIDER TELLS THE TRUTH (five sizes): the head's height is edited only in edit mode (features/boards/BoardCanvas:
+// outside it the divider's box stands under the head and is no control), so the page is put in edit mode as an operator
+// does (Boards ▸ Edit this board…, with the real mouse); after a resize, the head's divider (the frame's seam under the
+// head) announces the waterfall's cell's height within 1 px, inside its announced range. Before edit mode its box is
+// inert: no separator, and the pointer passes through it. Under md the app hides every divider (styles.css,
+// `[data-viewport='sm'] .pane-splitter`); what it announces is read there all the same, as before. ITS CONTROLS: the
+// waterfall's cell planted 30 px tall at 1920×1080 must make the divider's value miss its row; and the divider read in
+// edit mode, held to the inert rule, must be red.
 // AND THE WATERFALL TOOLBAR (the matrix's tightest RTTY, 1366×768 at 175 %, and the windows dragged below the matrix
 // at 150–175 %, where the toolbar wraps onto more lines than its box is tall): every control of the waterfall's header,
 // focused and revealed the layout contract's way (`focus({ preventScroll })` + `scrollIntoView({ block: 'nearest' })`),
@@ -164,7 +169,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function measure([size, scale], extra = {}, css = null, after = null, init = null, bounce = false) {
+async function measure([size, scale], extra = {}, css = null, after = null, init = null, bounce = false, edit = false) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -198,6 +203,22 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
       if (last && JSON.stringify(m) === JSON.stringify(last)) break
       last = m
     }
+    let outside, editing
+    if (edit) {
+      // The head's divider is a control only while the board is edited: read its box first, then begin edit mode as an
+      // operator does (Boards ▸ Edit this board…), with the real mouse.
+      outside = await evaluate(SEAM)
+      const mouse = (type, x, y, buttons) => call('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+      const centre = (sel, text) => evaluate(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getBoundingClientRect().width > 0 && (e.textContent ?? '').includes(${JSON.stringify(text)})); if (!el) return null; const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      const click = async (at) => { await mouse('mouseMoved', at[0], at[1], 0); await mouse('mousePressed', at[0], at[1], 1); await mouse('mouseReleased', at[0], at[1], 0); await sleep(300) }
+      const menu = await centre('.board-menu-btn', '')
+      if (menu) await click(menu)
+      let item = null
+      for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await centre('[role="menuitem"]', 'Edit this board') }
+      if (item) await click(item)
+      editing = false
+      for (let i = 0; i < 30 && !editing; i++) { await sleep(100); editing = await evaluate(`document.querySelector('main.board-frame[data-frame="rtty"][data-board-editing]') != null`) }
+    }
     if (bounce) {
       // Resized away and back, as an operator dragging the window: what is read after must hold after a resize.
       await call('Emulation.setDeviceMetricsOverride', { ...metrics(size), width: size.w + 37 })
@@ -211,6 +232,8 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
       }
     }
     if (after) m.after = await evaluate(after)
+    // Read before the resize re-measured the page.
+    if (edit) Object.assign(m, { outside, editing })
     return m
   } finally {
     await browser.call('Target.closeTarget', { targetId })
@@ -259,6 +282,13 @@ const DIVIDER = `(() => {
   const n = (a) => (sep.hasAttribute(a) ? Number(sep.getAttribute(a)) : null)
   return { now: n('aria-valuenow'), min: n('aria-valuemin'), max: n('aria-valuemax'), row: Math.round(cell.getBoundingClientRect().height / z * 10) / 10, onScreen: Math.round(cell.getBoundingClientRect().height * 10) / 10 }
 })()`
+/** The box under the head, as an operator's pointer meets it: there at all, a separator, and taking the pointer. */
+const SEAM = `(() => {
+  const s = document.querySelector('main.board-frame[data-frame="rtty"] > .board-head-seam')
+  return s ? { box: true, separator: s.getAttribute('role') === 'separator', pointer: getComputedStyle(s).pointerEvents !== 'none' } : { box: false, separator: false, pointer: false }
+})()`
+/** Outside edit mode the head's divider is no control: absent, or a box that is no separator and lets the pointer through. */
+const inertRed = (tag, s) => (s && (s.separator || s.pointer) ? `RTTY at ${tag}: outside edit mode the head's divider is a live control (${JSON.stringify(s)})` : null)
 const DIVIDER_SIZES = [[FLOOR_150, '150'], [FHD_175, '175'], [LAPTOP, '175'], [FHD, null],
   // Off the matrix.
   [offMatrix(900, 600), '175']]
@@ -334,11 +364,30 @@ try {
   const pc = (await measure([LAPTOP, '175'], {}, PICTURE_PLANT, PICTURE))?.after
   if (pc == null || pc.pic >= PICTURE_MIN - 0.5) red(`CONTROL FAILED — with the waterfall's header taller than its box, the picture at 1366×768 / 175 % is ${pc?.pic}; the picture check cannot fail`)
   else console.log(`rttyfit-probe: CONTROL — the waterfall's header taller than its box at 1366×768 / 175 %: a ${pc.pic} px picture (caught)`)
+  const dividerRed = (tag, d) => (!d || d.now == null ? `RTTY at ${tag}: in edit mode the waterfall divider announces no value`
+    : Math.abs(d.now - d.row) > 1 || d.now < d.min || d.now > d.max ? `RTTY at ${tag}: after a resize the waterfall divider announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row (${d.onScreen} on screen)` : null)
+  let liveInEdit = null
   for (const size of DIVIDER_SIZES) {
-    const d = (await measure(size, {}, null, DIVIDER, null, true))?.after
-    if (!d || d.now == null) red(`RTTY at ${tagOf(size)}: the waterfall divider announces no value`)
-    else if (Math.abs(d.now - d.row) > 1 || d.now < d.min || d.now > d.max) red(`RTTY at ${tagOf(size)}: after a resize the waterfall divider announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row (${d.onScreen} on screen)`)
-    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} after a resize the divider announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row`)
+    const m = await measure(size, {}, null, DIVIDER, null, true, true)
+    const ir = inertRed(tagOf(size), m?.outside)
+    if (ir) red(ir)
+    if (!m?.editing) { red(`RTTY at ${tagOf(size)}: edit mode did not begin from Boards ▸ Edit this board…`); continue }
+    const d = m.after
+    const r = dividerRed(tagOf(size), d)
+    if (r) red(r)
+    else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} outside edit mode the divider's box is inert (${JSON.stringify(m.outside)}); in edit mode, after a resize, it announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row`)
+    liveInEdit ??= await measure(size, {}, null, SEAM, null, false, true).then((e) => e?.after ?? null)
+  }
+  // THE DIVIDER'S CONTROLS: the waterfall's cell planted 30 px tall, which its divider does not announce; and the box read
+  // in edit mode (a live divider) held to the inert rule.
+  {
+    const c = (await measure([FHD, null], {}, '.board-frame[data-frame="rtty"] > .board-head > .board-cell:has([data-pane="waterfall"]) { height: 30px !important; min-height: 0 !important }', DIVIDER, null, true, true))?.after
+    const r = c ? dividerRed('1920×1080 (cell planted 30 px)', c) : null
+    if (r == null) red(`CONTROL FAILED — the waterfall's cell planted 30 px tall passed the divider check (${JSON.stringify(c)}); the check cannot fail`)
+    else console.log(`rttyfit-probe: CONTROL — ${r} (caught)`)
+    const i = inertRed('edit mode (held to the inert rule)', liveInEdit)
+    if (i == null) red(`CONTROL FAILED — the head's divider in edit mode passed the inert rule (${JSON.stringify(liveInEdit)}); the check cannot fail`)
+    else console.log(`rttyfit-probe: CONTROL — ${i} (caught)`)
   }
   for (const size of TOOLBAR_SIZES) {
     const t = (await measure(size, {}, null, TOOLBAR))?.after
