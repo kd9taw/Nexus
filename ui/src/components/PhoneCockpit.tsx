@@ -334,12 +334,11 @@ const PHONE_HEAD_FILL_KEY = 'nexus.phone.headFill'
 /** The ⊞ Panels entries that are ONE pane of the board each, and that pane's widget: on a board of the operator's own
  *  such an entry reads and writes the board (components/radioScreen `useRadioBoardInUse`). An entry that is a group
  *  inside a pane, the meters in the dock and the boxes are not here: they stay this window's record. */
-const PHONE_PANE_OF_TICK: Readonly<Partial<Record<PhonePanelId, RadioFramePaneId>>> = { scope: 'radioScope', bandActivity: 'bandSpots', spots: 'spots', needed: 'needed', rigscope: 'rigscope', freedv: 'freedv', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
+const PHONE_PANE_OF_TICK: Readonly<Partial<Record<PhonePanelId, RadioFramePaneId>>> = { scope: 'radioScope', spots: 'spots', needed: 'needed', rigscope: 'rigscope', freedv: 'freedv', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
 const PHONE_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly PhonePanelId[]>>> = {
   radioScope: ['scope'],
   filterDsp: ['receiver'],
   levels: ['receiver', 'transmitter'],
-  bandSpots: ['bandActivity'],
   spots: ['spots'],
   needed: ['needed'],
   rigscope: ['rigscope'],
@@ -3939,8 +3938,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     contact: contactPane,
     radioScope: scopeSectionEl(true),
     // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
-    // under the same ⊞ Panels tick.
-    bandSpots: null,
+    // under the same ⊞ Panels tick, which stays this window's record.
     spots: spotsPane,
     needed: neededPane,
     rigscope: civScope || flexScope ? rigscopePane : null,

@@ -16928,7 +16928,6 @@ export const EN = {
   'palette.describe.contact': 'The station you are working, as you type its call',
   'palette.describe.lastContacts': 'The contacts you logged last',
   'palette.describe.radioScope': 'The scope and waterfall of the band',
-  'palette.describe.bandSpots': 'Spots on this band, along the dial',
   'palette.describe.spots': 'Spots for this mode, newest first',
   'palette.describe.needed': 'Needed stations spotted now',
   'palette.describe.rigscope': 'The radio’s own scope picture',

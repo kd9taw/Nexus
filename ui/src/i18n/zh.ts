@@ -11356,7 +11356,6 @@ export const ZH: PartialCatalog = {
   "palette.describe.contact": "你正在通联的电台，随你输入呼号显示",
   "palette.describe.lastContacts": "你最近记录的通联",
   "palette.describe.radioScope": "本波段的频谱和瀑布图",
-  "palette.describe.bandSpots": "本波段的报点，沿频率刻度排列",
   "palette.describe.spots": "本模式的报点，最新在前",
   "palette.describe.needed": "现在被报点的所需电台",
   "palette.describe.rigscope": "电台自带的频谱画面",

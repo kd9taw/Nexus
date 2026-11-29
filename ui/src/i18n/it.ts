@@ -11364,7 +11364,6 @@ export const IT: PartialCatalog = {
   "palette.describe.contact": "La stazione che stai lavorando, mentre scrivi il suo nominativo",
   "palette.describe.lastContacts": "Gli ultimi collegamenti che hai registrato",
   "palette.describe.radioScope": "L’analizzatore e il waterfall della banda",
-  "palette.describe.bandSpots": "Gli spot di questa banda, lungo la scala",
   "palette.describe.spots": "Gli spot di questo modo, i più recenti per primi",
   "palette.describe.needed": "Le stazioni che ti servono, segnalate ora",
   "palette.describe.rigscope": "L’immagine dell’analizzatore della radio",

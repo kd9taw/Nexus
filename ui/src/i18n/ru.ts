@@ -11365,7 +11365,6 @@ export const RU: PartialCatalog = {
   "palette.describe.contact": "Станция, с которой вы работаете, пока набираете её позывной",
   "palette.describe.lastContacts": "Последние записанные связи",
   "palette.describe.radioScope": "Анализатор и водопад диапазона",
-  "palette.describe.bandSpots": "Споты этого диапазона вдоль шкалы",
   "palette.describe.spots": "Споты этого режима, сначала новые",
   "palette.describe.needed": "Нужные станции, замеченные сейчас",
   "palette.describe.rigscope": "Картинка анализатора самой радиостанции",

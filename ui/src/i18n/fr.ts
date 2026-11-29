@@ -11402,7 +11402,6 @@ export const FR: PartialCatalog = {
   "palette.describe.contact": "La station que vous contactez, pendant que vous tapez son indicatif",
   "palette.describe.lastContacts": "Les derniers contacts que vous avez enregistrés",
   "palette.describe.radioScope": "L’analyseur et la cascade de la bande",
-  "palette.describe.bandSpots": "Les spots de cette bande, le long du cadran",
   "palette.describe.spots": "Les spots de ce mode, les plus récents d’abord",
   "palette.describe.needed": "Les stations recherchées, spottées maintenant",
   "palette.describe.rigscope": "L’image de l’analyseur de la radio",

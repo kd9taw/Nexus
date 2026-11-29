@@ -11385,7 +11385,6 @@ export const JA: PartialCatalog = {
   "palette.describe.contact": "コールサインを入力中の、交信相手の局",
   "palette.describe.lastContacts": "最近ログした交信",
   "palette.describe.radioScope": "バンドのスコープとウォーターフォール",
-  "palette.describe.bandSpots": "このバンドのスポットをダイヤルに沿って",
   "palette.describe.spots": "このモードのスポット（新しい順）",
   "palette.describe.needed": "いまスポットされている必要な局",
   "palette.describe.rigscope": "無線機本体のスコープ画面",

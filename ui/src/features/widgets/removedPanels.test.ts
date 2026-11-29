@@ -52,3 +52,40 @@ describe('the one-box radio head is not a panel any more', () => {
     expect(all(plan.board)).toEqual(['clock'])
   })
 })
+
+// "Band spots" (`bandSpots`), Phone's and CW's band activity pane: its stations stand on the two VFOs' band displays
+// now (VfoBandActivity), and the Band Activity tick shows and hides those markers. Placed on a board it drew
+// nothing, so the operator ruled it out the same way as the radio head.
+describe('the band activity pane of Phone and CW is not a panel any more', () => {
+  const BAND = 'bandSpots'
+
+  it('is in no list a panel is offered from, on Phone, CW or anywhere', () => {
+    expect(WIDGET_CATALOG.get(BAND)).toBeUndefined()
+    expect(WIDGETS.map((w) => w.id)).not.toContain(BAND)
+    expect(PLACEABLE.map((p) => p.id)).not.toContain(BAND)
+    for (const frame of ['phone', 'cw'] as const) {
+      const offered = WIDGET_CATALOG.ids.filter((id) => widgetAllowed(WIDGET_CATALOG.get(id)!, frame))
+      expect(offered, frame).not.toContain(BAND)
+      // Phone keeps its Stats pane: the removal takes nothing else with it.
+      expect(offered, frame).toContain('stats')
+    }
+  })
+
+  it('a stored board that names it loads without it, named as a panel this Nexus has not; the rest is kept', () => {
+    for (const frame of ['phone', 'cw'] as const) {
+      const res = coerceBoard({ v: 1, id: 'mine', name: 'Mine', frame, head: { lg: { cols: 1, cells: [cell(0, 0, 'vfoA')] } }, layouts: { lg: { cols: 2, cells: [cell(0, 0, BAND), cell(1, 0, 'stats')] } } }, WIDGET_CATALOG, { home: frame })
+      if (!res.ok) throw new Error(res.reason)
+      expect(res.left, frame).toEqual([{ widget: BAND, why: 'unknown' }])
+      expect(all(res.board).sort(), frame).toEqual(['stats', 'vfoA'])
+    }
+  })
+
+  it('a file that names it is imported without it, and the import says so', () => {
+    const text = JSON.stringify({ format: 'nexus-board', board: { v: 1, id: 'theirs', name: 'Theirs', frame: 'phone', layouts: { lg: { cols: 2, cells: [cell(0, 0, BAND), cell(1, 0, 'clock')] } } } })
+    const plan = planBoardImport(text, 'phone', WIDGET_CATALOG)
+    if (!plan.ok) throw new Error(plan.reason)
+    expect(plan.left).toEqual([{ widget: BAND, why: 'unknown' }])
+    expect(all(plan.board)).toContain('clock')
+    expect(all(plan.board)).not.toContain(BAND)
+  })
+})

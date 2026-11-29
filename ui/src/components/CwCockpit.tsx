@@ -448,12 +448,11 @@ const CW_HEAD_FILL_KEY = 'nexus.cw.headFill'
 /** The ⊞ Panels entries that are ONE pane of the board each, and that pane's widget: on a board of the operator's own
  *  such an entry reads and writes the board (components/radioScreen `useRadioBoardInUse`). An entry that is a group
  *  inside a pane, the meters in the dock and the boxes are not here: they stay this window's record. */
-const CW_PANE_OF_TICK: Readonly<Partial<Record<CwPanelId, RadioFramePaneId>>> = { scope: 'radioScope', decode: 'decode', sent: 'sent', bandActivity: 'bandSpots', copilot: 'copilot', spots: 'spots', needed: 'needed', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
+const CW_PANE_OF_TICK: Readonly<Partial<Record<CwPanelId, RadioFramePaneId>>> = { scope: 'radioScope', decode: 'decode', sent: 'sent', copilot: 'copilot', spots: 'spots', needed: 'needed', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
 const CW_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly CwPanelId[]>>> = {
   radioScope: ['scope'],
   decode: ['decode'],
   sent: ['sent'],
-  bandSpots: ['bandActivity'],
   copilot: ['copilot'],
   spots: ['spots'],
   needed: ['needed'],
@@ -3423,8 +3422,7 @@ export function CwCockpit({
     decode: decodePane,
     sent: sentPane,
     // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
-    // under the same ⊞ Panels tick.
-    bandSpots: null,
+    // under the same ⊞ Panels tick, which stays this window's record.
     copilot: copilotPane,
     spots: spotsPane,
     needed: neededPane,

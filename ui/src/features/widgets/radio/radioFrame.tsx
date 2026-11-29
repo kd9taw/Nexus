@@ -40,8 +40,7 @@ export const RADIO_FRAME_PANES = [
   // The last contacts as the foot of the third column: the cockpit's own Recent contacts pane, as a feed there (it
   // takes the column's spare height, and its column may span the canvas's rows), under its own ⊞ tick.
   'lastContacts',
-  // The canvas, both screens.
-  'bandSpots',
+  // The canvas, both screens. (Band activity is no pane: its stations stand on the VFOs' band displays.)
   'spots',
   'needed',
   // Phone's.
