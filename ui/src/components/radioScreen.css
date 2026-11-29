@@ -559,47 +559,56 @@ button.rw-band {
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-state {
   display: none;
 }
-/* A slot's own tools (record, import, clear): folded to their handle (⋯, a toggle) at the slot's right end, opened
-   over the slot beside it by a click on the handle (VoiceKeyer `toolsOpen`) or the keyboard's focus, and while the
-   slot records; so six slots stand in one row. Always in the tab order; ✕ keeps its Undo (features/voiceDelete).
-   NEVER BY HOVER: open, the tools reach over the next slot's Play, and opened by the pointer passing over (a slide
-   across the keyer) they put ✕ or ⤓ under the Play the operator then clicked. Opened whenever the slot was pointed
-   at, they covered Play itself (96 px of tools over a 61 px Play at 1366×768). The handle stays where it is when they
-   open and the tools stand to its left, ✕ farthest and ⤓ nearest (order is visual only: Tab goes ● ⤓ ✕ ⋯). */
+/* A slot's own tools (record, import, clear): behind their handle (⋯, a toggle) at the slot's right end, and open in
+   a small box ABOVE the slot, out of the row, anchored to ⋯: opened by a click on ⋯ or Enter on it (VoiceKeyer
+   `toolsOpen`), and while the slot records; so six slots stand in one row. ✕ keeps its Undo (features/voiceDelete).
+   THE BOX COVERS NO PLAY, whatever keeps it open. Open beside the slot, the tools reached over this slot's Play and
+   the next one's, and every path that left them open there (the pointer passing over, a slide across the keyer, Tab
+   after Enter) put ✕ or ⤓ under a Play the operator then clicked. Above the slot they stand over the frame, never
+   over PTT, Lock or the strip's Stop TX, and never over the keyer's own line (■ Stop, the notes). The keyer's cell
+   lets them out while they are open (it scrolls what it cannot show, which clipped them). */
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools {
   position: absolute;
   inset: 0 0 0 auto;
-  align-items: center;
-  justify-content: flex-end;
-  max-width: 14px;
-  padding: 0;
-  overflow: hidden;
-  border-radius: var(--radius-pill, var(--radius-sm));
+  display: flex;
+  align-items: stretch;
+  width: 14px;
 }
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools-handle {
   display: block;
-  order: 1;
   flex: none;
   width: 14px;
   padding: 0;
   border: 0;
+  border-radius: var(--radius-pill, var(--radius-sm));
   background: none;
   color: var(--text-faint);
   text-align: center;
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools > .vk-tool {
-  opacity: 0;
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools-pop {
+  display: none;
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools > .vk-tool:nth-child(3) {
-  order: -1;
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-slot.rec .vk-tools) .vk-tools-pop {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel, var(--radius));
+  background: var(--bg-elev-2);
+  box-shadow: 0 -4px 16px color-mix(in srgb, var(--bg) 60%, transparent);
+  white-space: nowrap;
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-tools:has(:focus-visible), .vk-slot.rec .vk-tools) {
-  max-width: none;
-  padding: 0 4px;
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools.open .vk-tools-handle {
+  color: var(--text);
   background: var(--bg-elev-2);
 }
-.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-tools:has(:focus-visible), .vk-slot.rec .vk-tools) > .vk-tool {
-  opacity: 1;
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock.radio-dock-cell:has(:is(.vk-tools.open, .vk-slot.rec)) {
+  overflow: visible;
 }
 
 /* The log: one line, the whole form upward behind Form ▴, or (folded) the whole form in the flow. */

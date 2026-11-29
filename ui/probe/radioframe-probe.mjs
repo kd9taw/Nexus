@@ -41,7 +41,9 @@
 //       at the floor screen and Full HD (and first with no note), every slot's Play is whole in its cell and the window
 //       and the topmost thing at its centre, and a real click there sends that slot and never records, imports or
 //       deletes; two real clicks at a slot's ⋯ handle (a toggle) neither record, import nor delete (the tools open
-//       beside it, never under it); Tab from a Play opens the next slot's tools and Esc folds them onto its Play; the
+//       beside it, never under it); Tab from a Play reaches the next slot's ⋯ closed, Enter opens its tools and Tab
+//       goes into them, Esc closes them onto Play, and Enter then Tab on to Play or Shift+Tab back closes them, a click
+//       at that Play then playing it; the
 //       keyer's ■ Stop is 36 px, whole and topmost; Got it is reachable; ■ Stop ends the notes' line; a note cut to an
 //       ellipsis carries its text as a title, and the contest hint's exchange (first in it) is never what is cut; and PTT, Lock, Stop TX and the dock measure
 //       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
@@ -51,6 +53,11 @@
 //       its left and clicks there, at the floor screen and Full HD, in five states of the dock's row; every click plays
 //       the slot aimed at and none records, imports or deletes. Opened on hover, a slot's tools reached over the next
 //       Play, so a slide and click cleared My Call or imported.
+//
+//   (k) A SLOT'S OPEN TOOLS COVER NO PLAY: each slot's tools, opened by a real click on its ⋯ (a box above the slot) or
+//       standing beside Play (stacked or folded), cover no slot's Play, no PTT, Lock, Stop TX, ■ Stop or ESM switch and
+//       not the keyer's line, and each tool is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the
+//       floor screen and Full HD in five row states, and at 514×342, 400×457, 731×411 and 910×512.
 //
 //   (h) A CONTEST NEVER TAKES PTT OR LOCK: during a contest (running, the keyer's DAX note up, paused), at the floor
 //       screen, Full HD and the small windows, the frame's keys cell holds no exchange; PTT and Lock are whole and
@@ -80,7 +87,8 @@
 //     Play's centre must miss it (g);
 //   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
 //   · Phone at the floor screen with the ESM plate given no room must red (i);
-//   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j).
+//   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j);
+//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -123,7 +131,7 @@ if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the s
 stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
 // Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
 // screen it was put on fell over).
-stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
 stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -558,7 +566,8 @@ try {
   }
   let notesControl = false, toolsControl = false
   // The tools as they were: opened over Play whenever the slot is pointed at, taking the pointer while unseen.
-  const TOOLS_CONTROL_CSS = `${KEYER} .vk-tools { max-width: none !important; padding: 0 4px !important } ${KEYER} .vk-tools::before { content: none !important }`
+  // The tools as they were: in the slot's row over Play (right-anchored, beside ⋯), always taking the pointer.
+  const TOOLS_CONTROL_CSS = `${KEYER} .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important; opacity: 0.01 }`
   const NOTE_CONTROL_CSS = `${KEYER} .vk { display: flex !important; flex-direction: column-reverse !important; flex-wrap: nowrap !important; justify-content: space-between !important }
     ${KEYER} .vk-head { display: flex !important } ${KEYER} .vk-grid { order: 0 !important; flex: none !important }
     ${KEYER} :is(.vk-fd-hint, .vk-flex-dax-note) { flex: none !important; white-space: normal !important }`
@@ -611,24 +620,56 @@ try {
       const handleLine = `handles: ${handles.length} slots clicked twice at ⋯, ${hr.recorded.length} recorded, ${hr.chooser} choosers, ${SLOT_MESSAGES.length - hr.has} deleted`
       // The keyboard: Tab from a slot's Play reaches the next slot's tools and opens them; Esc folds them, the focus on
       // that slot's Play.
-      const kb = await (async () => {
-        const TOOLS = `(() => { const s = document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[1]; const a = document.activeElement
-          if (!s) { const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock'); return { w: 0, inTools: false, onPlay: false, gone: (d?.getAttribute('data-fold') ?? 'no dock') + ' ' + (d?.className ?? '') + ' keyer ' + !!document.querySelector('.ph-keyer-dock') + ' ' + (document.querySelector('.ph-keyer-dock')?.getAttribute('data-open') ?? '') } }
-          return { w: s.querySelector('.vk-tools').getBoundingClientRect().width, inTools: !!a && s.querySelector('.vk-tools').contains(a), onPlay: a === s.querySelector('.vk-play') } })()`
-        await p.evaluate(`(document.querySelector(${JSON.stringify(KEYER + ' .vk-slot .vk-play')}).focus({ preventScroll: true }), 1)`)
-        const before = await p.evaluate(TOOLS)
-        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-        await sleep(200)
-        const tabbed = await p.evaluate(TOOLS)
-        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
-        await sleep(200)
-        const escaped = await p.evaluate(TOOLS)
-        return { before, tabbed, escaped }
-      })()
-      if (!(kb.tabbed.inTools && kb.tabbed.w > kb.before.w + 20)) local.push(`${at}: Tab from a slot's Play did not reach and open the next slot's tools (${kb.before.w.toFixed(1)} → ${kb.tabbed.w.toFixed(1)} px, focus in them ${kb.tabbed.inTools})`)
-      if (!(kb.escaped.onPlay && kb.escaped.w <= kb.before.w + 0.5)) local.push(`${at}: Esc did not fold the tools onto Play (${kb.escaped.w.toFixed(1)} px, focus on Play ${kb.escaped.onPlay}${kb.escaped.gone ? `; the dock's keyer gone: ${kb.escaped.gone}` : ''})`)
+      // The keyboard: Tab from a slot's Play reaches the next slot's ⋯, which a focus does not open; Enter opens it and
+      // Tab goes on into its tools; Esc puts the focus on Play and closes them. Then the paths that left them open: Enter
+      // on ⋯ and Tab on to Play, or Shift+Tab back to the slot before; each closes them, and a real click at that Play's
+      // centre plays it.
+      const key = async (k, shift = false) => {
+        const code = { Tab: 9, Enter: 13, Escape: 27 }[k]
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0, ...(k === 'Enter' ? { text: '\r' } : {}) })
+        if (k === 'Enter') await p.call('Input.dispatchKeyEvent', { type: 'char', key: k, code: k, windowsVirtualKeyCode: code, text: '\r' })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 })
+        await sleep(150)
+      }
+      const TOOLS = (i) => `(() => { const s = document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[${i}]; const a = document.activeElement
+        if (!s) return { open: false, onHandle: false, inPop: false, onPlay: false, gone: true }
+        const pop = s.querySelector('.vk-tools-pop')
+        return { open: !!pop && pop.getClientRects().length > 0 && getComputedStyle(pop).position === 'absolute', onHandle: a === s.querySelector('.vk-tools-handle'),
+          inPop: !!a && !!pop && pop.contains(a), onPlay: a === s.querySelector('.vk-play'), play: (() => { const r = s.querySelector('.vk-play').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })() } })()`
+      const kb = {}
+      await p.evaluate(`(document.querySelector(${JSON.stringify(KEYER + ' .vk-slot .vk-play')}).focus({ preventScroll: true }), 1)`)
+      await key('Tab')
+      kb.tabbed = await p.evaluate(TOOLS(1))
+      await key('Enter')
+      kb.entered = await p.evaluate(TOOLS(1))
+      await key('Tab')
+      kb.intoTools = await p.evaluate(TOOLS(1))
+      await key('Escape')
+      kb.escaped = await p.evaluate(TOOLS(1))
+      if (!kb.tabbed.onHandle || kb.tabbed.open) local.push(`${at}: Tab from a slot's Play did not reach the next slot's ⋯ closed (on ⋯ ${kb.tabbed.onHandle}, open ${kb.tabbed.open})`)
+      if (!kb.entered.open) local.push(`${at}: Enter on ⋯ did not open the tools`)
+      if (!kb.intoTools.inPop || !kb.intoTools.open) local.push(`${at}: Tab after Enter on ⋯ did not go into the open tools (in them ${kb.intoTools.inPop}, open ${kb.intoTools.open})`)
+      if (!kb.escaped.onPlay || kb.escaped.open) local.push(`${at}: Esc did not close the tools onto Play (on Play ${kb.escaped.onPlay}, open ${kb.escaped.open})`)
+      // Enter on ⋯, then the focus out of the tools: forward through them to Play, or back to the slot before.
+      const away = []
+      for (const [how, moves, target] of [['Tab on to Play', [['Tab'], ['Tab'], ['Tab'], ['Tab']], 2], ['Shift+Tab back', [['Tab', true]], 1]]) {
+        await p.evaluate(`(document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[2].querySelector('.vk-tools-handle').focus({ preventScroll: true }), 1)`)
+        await key('Enter')
+        const opened = (await p.evaluate(TOOLS(2))).open
+        for (const [k, sh] of moves) await key(k, sh)
+        const t2 = await p.evaluate(TOOLS(2)), tt = await p.evaluate(TOOLS(target))
+        await p.evaluate('(globalThis.__played = [], globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+        const has0 = await p.evaluate(`document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length`)
+        await click(p, tt.play[0], tt.play[1])
+        await sleep(150)
+        const r = await p.evaluate(`({ played: [...globalThis.__played], recorded: globalThis.__recorded.length, chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+        const want = SLOT_MESSAGES[target].slot
+        if (!opened) local.push(`${at}: ${how}: Enter on ⋯ did not open the tools`)
+        if (t2.open) local.push(`${at}: ${how}: the tools stayed open with the focus out of them`)
+        if (r.played.join() !== String(want) || r.recorded || r.chooser || r.has !== has0) local.push(`${at}: ${how}, then a click at ${SLOT_MESSAGES[target].label}'s Play: played ${JSON.stringify(r.played)}, ${r.recorded} recorded, ${r.chooser} choosers, ${has0 - r.has} deleted`)
+        away.push(`${how}: open ${opened} → ${t2.open ? 'still open' : 'closed'}, Play click sent ${r.played.join(',') || 'nothing'}`)
+      }
+      kb.away = away.join('; ')
       if (g.slots.length !== SLOT_MESSAGES.length) local.push(`${at}: ${g.slots.length} slots in the dock's keyer, not ${SLOT_MESSAGES.length}`)
       if (!g.stop.ok || g.stop.h < 35.5) local.push(`${at}: the keyer's ■ Stop ${g.stop.ok ? `${g.stop.h.toFixed(1)} px tall` : `not in reach (${g.stop.why})`}`)
       if (g.dax && !g.gotIt.ok) local.push(`${at}: the DAX note's Got it not in reach (${g.gotIt.why})`)
@@ -643,7 +684,7 @@ try {
         if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) local.push(`${at}: ${k} moved when the notes showed (${JSON.stringify(a)} → ${JSON.stringify(b)})`)
       }
       console.log(`radioframe: ${at}: ${handleLine}`)
-      console.log(`radioframe: ${at}: no note: sent ${plain.sent.join(',')}; keyboard: tools ${kb.before.w.toFixed(1)} → Tab ${kb.tabbed.w.toFixed(1)} px (focus in them ${kb.tabbed.inTools}) → Esc ${kb.escaped.w.toFixed(1)} px (focus on Play ${kb.escaped.onPlay})`)
+      console.log(`radioframe: ${at}: no note: sent ${plain.sent.join(',')}; keyboard: Tab → ⋯ ${kb.tabbed.onHandle} (open ${kb.tabbed.open}), Enter → open ${kb.entered.open}, Tab → in the tools ${kb.intoTools.inPop}, Esc → on Play ${kb.escaped.onPlay} (open ${kb.escaped.open}); ${kb.away}`)
       console.log(`radioframe: ${at}: cell y ${g.cell.y.toFixed(1)} h ${g.cell.h.toFixed(1)}, Play ${g.slots.map((s) => `${s.label} ${s.play.ok ? 'ok' : s.play.why}`).join(' · ')}; sent ${sent.join(',')}; Stop ${g.stop.h.toFixed(1)} px ${g.stop.ok ? 'ok' : g.stop.why}; Got it ${g.gotIt.ok ? 'ok' : g.gotIt.why}; notes ${g.notes.map((n) => `${n.cls}${n.cut ? ' cut' : ''}${n.title ? ' +title' : ''}`).join(', ')}; dock h ${g0.dock?.h.toFixed(1)}→${g.dock?.h.toFixed(1)}`)
     }
     if (ctl === 'notes') notesControl = local.some((r) => /not in reach|sent /.test(r))
@@ -696,7 +737,7 @@ try {
     return out
   }
   let slideControl = false
-  const SLIDE_CONTROL_CSS = `${KEYER} .vk-tools:hover { max-width: none !important; padding: 0 4px !important } ${KEYER} .vk-tools:hover > .vk-tool { opacity: 1 !important }`
+  const SLIDE_CONTROL_CSS = `${KEYER} .vk-tools:hover .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important }`
   for (const [sz, css] of [[FLOOR, null], [FHD, null], [FLOOR, SLIDE_CONTROL_CSS]]) {
     const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open on hover)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
@@ -725,6 +766,98 @@ try {
   }
   console.log(`radioframe: CONTROL — the slot's tools opened on hover: ${slideControl ? 'a slide and click missed Play (caught)' : 'NOT caught'}`)
   if (!slideControl) reds.push("the tools opened on hover left every slide's click on its Play: check (j) cannot fail")
+  // (k) A SLOT'S OPEN TOOLS COVER NO PLAY: every slot's tools opened by a real click on its ⋯ (in the dock's row; stacked
+  // or folded they stand beside Play, always open) stand clear of every slot's Play, of PTT, Lock, Stop TX, the keyer's
+  // ■ Stop, the ESM switch and the keyer's line (its hint and notes), and each tool is the topmost thing at its centre;
+  // and while a slot records, its open ■ Stop & save covers no Play and no other slot's ⋯. At the floor screen and
+  // Full HD in the five row states, and stacked or folded at 514×342, 400×457, 731×411 and 910×512. Open beside the
+  // slot, the tools reached over two Plays, and each path that left them open ate a click. The control: the tools
+  // opened in the slot's row again.
+  const OPEN_GEO = (i) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    const slots = [...fr.querySelectorAll(':scope > .cockpit-txdock .vk-slot')].filter((s) => s.getClientRects().length > 0)
+    const s = slots[${i}]
+    if (!s) return null
+    s.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } }
+    const meet = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5
+    const tools = [...s.querySelectorAll('.vk-tool')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden')
+    const pop = s.querySelector('.vk-tools-pop')
+    const box = pop && getComputedStyle(pop).position === 'absolute' && pop.getClientRects().length ? r(pop) : null
+    const shapes = box ? [box] : tools.map(r)
+    const guard = [...slots.map((x, j) => ['Play ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-play')]),
+      ...slots.filter((x) => x !== s).map((x, j) => ['⋯ of ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-tools-handle')]),
+      ['PTT', fr.querySelector('.ph-ptt')], ['Lock', fr.querySelector('.ph-lock')], ['Stop TX', fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')],
+      ["the keyer's ■ Stop", s.closest('.vk')?.querySelector('.vk-stop')], ['the ESM switch', [...fr.querySelectorAll('.esm-switch')].find((e) => e.getClientRects().length > 0)],
+      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e])]
+      .filter(([, e]) => e && e.getClientRects().length > 0)
+    const hits = guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n)
+    const buried = tools.filter((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(t && (t === e || e.contains(t))) }).map((e) => e.textContent.trim())
+    const h = s.querySelector('.vk-tools-handle')
+    const hb = h && h.getClientRects().length ? r(h) : null
+    return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
+  })()`
+  const toolsGeo = async (p, at, withRec) => {
+    const out = []
+    const n = (await p.evaluate(OPEN_GEO(0)))?.n ?? 0
+    if (!n) return [`${at}: no slots in the dock's keyer: check (k) proves nothing here`]
+    let opened = 0
+    for (let i = 0; i < n; i++) {
+      const g0 = await p.evaluate(OPEN_GEO(i))
+      if (g0.handle) { await click(p, g0.handle[0], g0.handle[1]); await sleep(150) }
+      const g = await p.evaluate(OPEN_GEO(i))
+      if (g0.handle && !g.open) out.push(`${at}: ${g.label}'s ⋯ did not open its tools`)
+      if (g.open) opened++
+      if (!g.tools) out.push(`${at}: ${g.label}: no tool shown: check (k) proves nothing here`)
+      if (g.hits.length) out.push(`${at}: ${g.label}'s open tools cover ${g.hits.join(', ')}`)
+      if (g.buried.length) out.push(`${at}: ${g.label}'s open tools ${g.buried.join(' ')} are not the topmost thing at their centre`)
+      if (g0.handle && g.open) { await click(p, g0.handle[0], g0.handle[1]); await sleep(120) }
+    }
+    let rec = ''
+    if (withRec) {
+      const g0 = await p.evaluate(OPEN_GEO(2))
+      await click(p, g0.handle[0], g0.handle[1]); await sleep(150)
+      const recBtn = await p.evaluate(`(() => { const s = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2]; const b = s.querySelector('.vk-tool').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+      await click(p, recBtn[0], recBtn[1]); await sleep(300)
+      await click(p, 2, 2); await sleep(150)
+      const g = await p.evaluate(OPEN_GEO(2))
+      rec = `recording ${g.label}: ${g.open ? 'Stop & save open' : 'NOT open'}, covers ${g.hits.join(', ') || 'nothing'}`
+      if (!g.open) out.push(`${at}: while ${g.label} records its ■ Stop & save is not shown`)
+      if (g.hits.length) out.push(`${at}: while ${g.label} records its ■ Stop & save covers ${g.hits.join(', ')}`)
+      const stop = await p.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2].querySelector('.vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+      if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
+    }
+    console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
+    return out
+  }
+  let geoControl = false
+  const GEO_CONTROL_CSS = `${KEYER} .vk-tools.open .vk-tools-pop { right: 14px !important; top: 0 !important; bottom: 0 !important }`
+  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open in the slot row)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const row = await p.evaluate(`(() => { const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock'); return !!d && d.getAttribute('data-fold') !== 'on' && !d.classList.contains('radio-dock-stack') })()`)
+    const STATES = [
+      ['no note', null],
+      ['the DAX note up', async () => { await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }) }],
+      ['a contest running', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)],
+      ['the keyer folded and opened again', () => p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(1) }, 400)) })()`)],
+      ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
+    ]
+    for (const [state, enter] of css ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
+      if (enter) await enter()
+      await sleep(800)
+      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running')))
+    }
+    if (css) geoControl = local.some((r) => /cover/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
+  if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
   // (h) A CONTEST NEVER TAKES PTT OR LOCK (the contest running, the keyer's DAX note up, then the contest paused), at
   // the floor screen, Full HD and the small windows: no exchange in the frame's keys cell; PTT and Lock whole in their
   // cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT keys and

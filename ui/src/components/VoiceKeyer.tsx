@@ -171,10 +171,11 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   // THE FLEX DAX NOTE: raised by a message the engine TOOK (a refused one played nothing), never
   // before the send, and shown until dismissed. The prop is read through a ref: Enter Sends
   // Message's player resolves after a render that may have changed it.
-  // THE SLOT WHOSE TOOLS ARE OPEN in the Phone dock's row (radioScreen.css): opened only by a click on its ⋯ handle (or
-  // the keyboard's focus, in CSS), never by the pointer passing over: open, the tools stand over Play, this slot's and
-  // the next one's, and a slide across the keyer that opened them put ✕ under the Play the operator was reaching for.
-  // Closed by the handle again, Esc, a press outside them, or the pointer leaving them.
+  // THE SLOT WHOSE TOOLS ARE OPEN in the Phone dock's row (radioScreen.css): a small box ABOVE the slot, out of the row,
+  // so open it covers no Play whatever keeps it open (beside the slot it reached over two Plays, and three paths in turn
+  // left it open there: hover, a slide, the keyboard). Opened only by a click on the slot's ⋯ (or Enter on it), never by
+  // the pointer passing over or a focus. Closed by ⋯ again, Esc, a press outside, the focus leaving the tools, or a
+  // mouse leaving them (a touch's leave comes before its click, so it is not one).
   const [toolsOpen, setToolsOpen] = useState<number | null>(null)
   useEffect(() => {
     if (toolsOpen === null) return
@@ -465,11 +466,17 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
           const hasFile = !!m.file
           return (
             <div key={m.slot} className={`vk-slot${hasFile ? ' has' : ''}${isRec ? ' rec' : ''}`}>
-              {/* Esc closes the tools in the dock's row (they open with the keyboard's focus or the handle): the
-                  focus goes to the slot's Play. The window's Esc stop still runs. */}
+              {/* Esc closes the tools in the dock's row (they open from ⋯): the focus goes to the slot's Play.
+                  The window's Esc stop still runs. */}
               <div
                 className={`vk-tools${toolsOpen === m.slot ? ' open' : ''}`}
-                onPointerLeave={() => setToolsOpen((o) => (o === m.slot ? null : o))}
+                onPointerLeave={(e) => {
+                  if (e.pointerType !== 'touch') setToolsOpen((o) => (o === m.slot ? null : o))
+                }}
+                onBlur={(e) => {
+                  if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))
+                    setToolsOpen((o) => (o === m.slot ? null : o))
+                }}
                 onKeyDown={(e) => {
                   if (e.key !== 'Escape') return
                   setToolsOpen(null)
@@ -478,59 +485,8 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
                     ?.focus({ preventScroll: true })
                 }}
               >
-                {isRec ? (
-                  // ⚠️ NOT MIGRATED — this one ends the RECORDER, not an over, but it is the
-                  // other half of this pane's ■ Stop vocabulary and moves with it, so the pair
-                  // cannot be reworded apart.
-                  <button type="button" className="vk-tool stop" onClick={() => void stopRec(m.slot)}>
-                    ■ Stop &amp; save
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="vk-tool"
-                      onClick={() => startRec(m.slot)}
-                      disabled={recording !== null}
-                      title={t('phone.keyer.slot.record.title', { slot: m.slot })}
-                    >
-                      ●
-                    </button>
-                    <button
-                      type="button"
-                      className="vk-tool"
-                      onClick={() => fileRefs.current[m.slot]?.click()}
-                      disabled={recording !== null}
-                      title={t('phone.keyer.import.title')}
-                    >
-                      ⤓
-                    </button>
-                    <button
-                      type="button"
-                      className="vk-tool"
-                      onClick={() => clear(m)}
-                      disabled={recording !== null || !hasFile}
-                      title={t('phone.keyer.clear.title')}
-                    >
-                      ✕
-                    </button>
-                  </>
-                )}
-                <input
-                  ref={(el) => {
-                    fileRefs.current[m.slot] = el
-                  }}
-                  type="file"
-                  accept=".wav"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) void onImport(m.slot, f)
-                    e.target.value = '' // allow re-importing the same file
-                  }}
-                />
-                {/* The handle (drawn in the Phone dock's row only): a toggle, at the tools' right end, where it
-                    stays when they open, so the click that opened them lands on nothing. */}
+                {/* The handle (drawn in the Phone dock's row only): a toggle at the slot's right end. First in the
+                    tools, so Tab goes ⋯, then (open) ● ⤓ ✕ above the slot, then Play. */}
                 <button
                   type="button"
                   className="vk-tools-handle"
@@ -541,6 +497,59 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
                 >
                   ⋯
                 </button>
+                <span className="vk-tools-pop">
+                  {isRec ? (
+                    // ⚠️ NOT MIGRATED — this one ends the RECORDER, not an over, but it is the
+                    // other half of this pane's ■ Stop vocabulary and moves with it, so the pair
+                    // cannot be reworded apart.
+                    <button type="button" className="vk-tool stop" onClick={() => void stopRec(m.slot)}>
+                      ■ Stop &amp; save
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="vk-tool"
+                        onClick={() => startRec(m.slot)}
+                        disabled={recording !== null}
+                        title={t('phone.keyer.slot.record.title', { slot: m.slot })}
+                      >
+                        ●
+                      </button>
+                      <button
+                        type="button"
+                        className="vk-tool"
+                        onClick={() => fileRefs.current[m.slot]?.click()}
+                        disabled={recording !== null}
+                        title={t('phone.keyer.import.title')}
+                      >
+                        ⤓
+                      </button>
+                      <button
+                        type="button"
+                        className="vk-tool"
+                        onClick={() => clear(m)}
+                        disabled={recording !== null || !hasFile}
+                        title={t('phone.keyer.clear.title')}
+                      >
+                        ✕
+                      </button>
+                    </>
+                  )}
+                  <input
+                    ref={(el) => {
+                      fileRefs.current[m.slot] = el
+                    }}
+                    type="file"
+                    accept=".wav"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (f) void onImport(m.slot, f)
+                      e.target.value = '' // allow re-importing the same file
+                    }}
+                  />
+                </span>
               </div>
               <button
                 type="button"

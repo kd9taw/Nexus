@@ -87,4 +87,40 @@ describe("a voice keyer slot's tools", () => {
     expect(open(), 'the pointer leaving closes them').toBe(false)
     expect(playVoiceMessage).not.toHaveBeenCalled()
   })
+
+  // THE KEYBOARD AND TOUCH PATHS THAT LEFT THEM OPEN. Enter on ⋯ (a button's click) opens; the focus moving out of the
+  // tools (Tab to Play, Shift+Tab to the slot before) closes. A touch's pointerleave comes before its click, so it is not
+  // a leave: a second tap on ⋯ closes. A focus alone (a key after a mouse click on ⋯) opens nothing.
+  it('Enter on ⋯ opens; the focus leaving the tools closes them; a touch leave does not; a focus alone opens nothing', async () => {
+    const view = render(<VoiceKeyer txEnabled keyed={false} voicePlaying={false} />)
+    await act(async () => {})
+    const slot = view.container.querySelectorAll('.vk-slot')[1] as HTMLElement
+    const tools = slot.querySelector('.vk-tools') as HTMLElement
+    const handle = tools.querySelector<HTMLButtonElement>('.vk-tools-handle')!
+    const open = () => tools.classList.contains('open')
+    expect(tools.firstElementChild, '⋯ is first in the tools, so Tab goes ⋯, then the tools, then Play').toBe(handle)
+    act(() => handle.focus())
+    expect(open(), 'a focus on ⋯ opens nothing').toBe(false)
+    fireEvent.click(handle)
+    expect(open()).toBe(true)
+    const record = tools.querySelector<HTMLButtonElement>('.vk-tool')!
+    act(() => record.focus())
+    expect(open(), 'the focus moving within the tools keeps them open').toBe(true)
+    act(() => slot.querySelector<HTMLButtonElement>('.vk-play')!.focus())
+    expect(open(), 'Tab on to Play closes them').toBe(false)
+    act(() => handle.focus())
+    fireEvent.click(handle)
+    act(() => view.container.querySelectorAll<HTMLButtonElement>('.vk-slot')[0].querySelector<HTMLButtonElement>('.vk-play')!.focus())
+    expect(open(), 'Shift+Tab to the slot before closes them').toBe(false)
+    fireEvent.click(handle)
+    const leave = new MouseEvent('pointerleave', { bubbles: false }) as MouseEvent & { pointerType?: string }
+    Object.defineProperty(leave, 'pointerType', { value: 'touch' })
+    act(() => {
+      tools.dispatchEvent(leave)
+    })
+    expect(open(), "a touch's leave is not a leave").toBe(true)
+    fireEvent.click(handle)
+    expect(open(), 'the second tap on ⋯ closes them').toBe(false)
+    expect(playVoiceMessage).not.toHaveBeenCalled()
+  })
 })
