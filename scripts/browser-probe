@@ -323,7 +323,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         leaves the dock one height, there and at every other screen-matrix entry. The keyer below the PTT row, the strip
                         not parked and a box over the dock must each be caught (controls)
                         (ui/probe/radioframe-probe.mjs; it builds nothing)
-  --desktop boardedit   edit mode on every operating screen in the real app, at 1366×768, 1920×1080, 3440×1440 and
+  --desktop boardeditwide   the same probe as boardedit at its last two sizes, 3440×1440 and the smallest window
+  --desktop boardeditlangs  the same probe's nine-language block alone: on FT at 1366×768 and the smallest window the
+                        edit bar's buttons and the Add panel list fit in every language
+  --desktop boardedit   (run as three: this one is the first two sizes, 1366×768 and 1920×1080; see boardeditwide
+                        and boardeditlangs) edit mode on every operating screen in the real app, at 1366×768, 1920×1080, 3440×1440 and
                         the smallest window (1366×768 at 175 %, where the strip and the dock park over the canvas:
                         a panel carried onto them there draws no ghost and drops nothing; Enter in the dock asks
                         for what it asks for outside edit mode):
@@ -514,14 +518,14 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings`, `boardedit`, `freeboard`, `freestage` and `headheight` are APPENDED, so no probe before them changed shard; fold them into the next
+# `satblur`, `settings`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide` and `boardeditlangs` are APPENDED, so no probe before them changed shard; fold them into the next
 # re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
   callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings boardedit freeboard freestage
-  headheight)
+  headheight boardeditwide boardeditlangs)
 
 SCENARIO='stream'
 SHARD=''
@@ -636,7 +640,11 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"
   [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
   [ "$DESKTOP" = radioframe ] && exec node "$ROOT/ui/probe/radioframe-probe.mjs"
-  [ "$DESKTOP" = boardedit ] && exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  # ONE PROBE FILE, THREE RUNS: all of it at once is past the shard's cap for one probe (PROBE_CAP_S), so the screens
+  # are halved by size and the nine languages run on their own.
+  [ "$DESKTOP" = boardedit ] && BOARDEDIT_SIZES=0,1 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardeditwide ] && BOARDEDIT_SIZES=2,3 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardeditlangs ] && BOARDEDIT_VIEWS=NONE BOARDEDIT_LANGS=all exec node "$ROOT/ui/probe/boardedit-probe.mjs"
   [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
